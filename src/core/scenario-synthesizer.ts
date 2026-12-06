@@ -431,6 +431,7 @@ function buildStepBehavioralChange(params: {
 }
 
 function buildScenarioStoryAndOutcome(params: {
+  triggerKind: TriggerKind;
   triggerLabel: string;
   steps: ScenarioStep[];
   externalDeps: ExternalDependencyBadgeInfo[];
@@ -439,80 +440,81 @@ function buildScenarioStoryAndOutcome(params: {
   improvementIds: string[];
 }): { story: string; outcome: string } {
   const {
+    triggerKind,
     triggerLabel,
     steps,
     externalDeps,
-    decisionsCount,
-    changedStepsCount,
-    improvementIds
+    decisionsCount
   } = params;
 
   const activeSteps = steps.filter((s) => s.diffStatus !== "removed");
   const entryStep = activeSteps[0] ?? steps[0];
   const lastStep = activeSteps[activeSteps.length - 1] ?? entryStep;
   const middleSteps = activeSteps.slice(1, -1);
+  const pathTargets =
+    middleSteps.length > 0
+      ? joinHumanList(middleSteps.slice(0, 3).map((s) => s.title))
+      : lastStep.title;
 
-  const cleanTriggerCategory = triggerLabel.split("·")[0]?.trim() || "System Trigger";
+  const routeDetail = triggerLabel.includes("·")
+    ? triggerLabel.split("·").slice(1).join("·").trim()
+    : "";
   const sentences: string[] = [];
 
-  if (middleSteps.length > 0) {
-    const midTitles = joinHumanList(middleSteps.slice(0, 3).map((s) => s.title));
+  if (activeSteps.length <= 1) {
     sentences.push(
-      `Begins at ${entryStep.title} when triggered via ${cleanTriggerCategory} and orchestrates work through ${midTitles}.`
-    );
-  } else if (lastStep && lastStep.id !== entryStep.id) {
-    sentences.push(
-      `Begins at ${entryStep.title} when triggered via ${cleanTriggerCategory} and dispatches execution directly to ${lastStep.title}.`
+      `Handles requests directly inside ${entryStep.title} and returns the processed outcome.`
     );
   } else {
-    sentences.push(
-      `Executes end-to-end inside ${entryStep.title} when invoked through ${cleanTriggerCategory}.`
-    );
+    switch (triggerKind) {
+      case "ui_action":
+        sentences.push(
+          `User interactions in ${entryStep.title} flow through ${pathTargets} to ${lastStep.title} so visual state stays synchronized.`
+        );
+        break;
+      case "http_route":
+        sentences.push(
+          `Incoming ${routeDetail || "HTTP API"} requests enter ${entryStep.title}, run through ${pathTargets}, and complete in ${lastStep.title}.`
+        );
+        break;
+      case "cli_command":
+        sentences.push(
+          `Command-line runs start in ${entryStep.title} and drive ${pathTargets} through ${lastStep.title}.`
+        );
+        break;
+      case "mcp_tool":
+        sentences.push(
+          `AI agent tool calls enter ${entryStep.title} and query ${pathTargets} through ${lastStep.title}.`
+        );
+        break;
+      case "event_consumer":
+        sentences.push(
+          `Incoming events arrive at ${entryStep.title} and stream through ${pathTargets} into ${lastStep.title}.`
+        );
+        break;
+      default:
+        sentences.push(
+          `${entryStep.title} coordinates ${pathTargets} through ${lastStep.title} across the core workflow.`
+        );
+        break;
+    }
   }
 
-  const extLabels = externalDeps.map((d) => d.label);
-  if (decisionsCount > 0 && extLabels.length > 0) {
+  const extLabels = externalDeps.slice(0, 3).map((d) => d.label);
+  if (extLabels.length > 0) {
     sentences.push(
-      `Evaluates ${decisionsCount} control-flow guard and branch conditions before completing external operations across ${joinHumanList(extLabels)} via ${lastStep.title}.`
-    );
-  } else if (extLabels.length > 0) {
-    sentences.push(
-      `Propagates validated domain state to ${lastStep.title} to complete side effects across ${joinHumanList(extLabels)}.`
+      `Integrates with ${joinHumanList(extLabels)} while enforcing validation and error recovery.`
     );
   } else if (decisionsCount > 0) {
     sentences.push(
-      `Applies ${decisionsCount} runtime validation, branching, and recovery checks on the path to ${lastStep.title}.`
+      `Validates inputs and handles edge-case branches before returning.`
     );
-  } else {
-    sentences.push(
-      `Maintains a clean causal handoff across each architectural boundary through ${lastStep.title}.`
-    );
-  }
-
-  if (changedStepsCount > 0 || improvementIds.length > 0) {
-    const changeNote =
-      changedStepsCount === 1
-        ? "1 step carries active code changes"
-        : `${changedStepsCount} steps carry active code changes`;
-    const hotspotNote =
-      improvementIds.length === 1
-        ? "1 architectural improvement opportunity"
-        : `${improvementIds.length} architectural improvement opportunities`;
-    if (changedStepsCount > 0 && improvementIds.length > 0) {
-      sentences.push(
-        `In the current target, ${changeNote} and surfaces ${hotspotNote} along this path.`
-      );
-    } else if (changedStepsCount > 0) {
-      sentences.push(`In the current target, ${changeNote} along this execution path.`);
-    } else {
-      sentences.push(`Highlights ${hotspotNote} affecting this execution path.`);
-    }
   }
 
   const outcome =
     extLabels.length > 0
-      ? `Completes the end-to-end flow with durable side effects in ${joinHumanList(extLabels)} and returns the resulting state to the caller.`
-      : `Completes validated processing through ${lastStep.title} and returns the structured outcome to the caller.`;
+      ? `Completes external work across ${joinHumanList(extLabels)} and returns the updated state.`
+      : `Returns the structured result from ${lastStep.title} to the caller.`;
 
   return {
     story: sentences.join(" "),
@@ -1294,6 +1296,7 @@ export function synthesizeScenarios(
     });
 
     const { story, outcome } = buildScenarioStoryAndOutcome({
+      triggerKind,
       triggerLabel,
       steps,
       externalDeps: scenarioExternals,

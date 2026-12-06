@@ -44,6 +44,8 @@ export interface ParsedFileResult {
   calls: RawCallRef[];
   externalCalls: RawExternalCall[];
   diRegistrations: DiRegistration[];
+  httpClientPaths?: string[];
+  httpServerRoutes?: string[];
 }
 
 export function detectLanguage(filePath: string): SourceLanguage {
@@ -567,97 +569,343 @@ function synthesizeFunctionalSummary(params: {
   return `${sentence}.`;
 }
 
-const EXTERNAL_PATTERNS: Array<{
+const CODE_SYMBOL_EXTERNAL_PATTERNS: Array<{
   regex: RegExp;
   serviceKind: ExternalServiceKind;
   category: string;
   label: string;
 }> = [
   {
-    regex: /\b(?:EventHubProducerClient|EventHubConsumerClient|EventHubClient|@azure\/event-hubs|Azure\.Messaging\.EventHubs|Endpoint=sb:\/\/)\b/i,
+    regex: /\b(?:EventHubProducerClient|EventHubConsumerClient|EventHubClient)\b/,
     serviceKind: "azure-eventhub",
     category: "ext:azure-eventhub",
     label: "Azure Event Hubs"
   },
   {
-    regex: /\b(?:ServiceBusClient|ServiceBusSender|@azure\/service-bus|RabbitMQ|Confluent\.Kafka|amqplib)\b/i,
+    regex: /\b(?:ServiceBusClient|ServiceBusSender|ServiceBusProcessor)\b/,
     serviceKind: "service-bus",
     category: "ext:service-bus",
     label: "Message Queue / Service Bus"
   },
   {
-    regex: /\b(?:BlobServiceClient|BlobContainerClient|Azure\.Storage\.Blobs|@azure\/storage-blob|S3Client|@aws-sdk\/client-s3|CloudStorageAccount)\b/i,
+    regex: /\b(?:BlobServiceClient|BlobContainerClient|S3Client|CloudStorageAccount)\b/,
     serviceKind: "blob-storage",
     category: "ext:blob-storage",
     label: "Blob / Object Storage"
   },
   {
-    regex: /\b(?:CslQueryProvider|KustoClient|KustoConnectionStringBuilder|azure-kusto-data|kusto\.windows\.net)\b/i,
+    regex: /\b(?:CslQueryProvider|KustoClient|KustoConnectionStringBuilder)\b/,
     serviceKind: "kusto",
     category: "ext:kusto",
     label: "Azure Data Explorer (Kusto)"
   },
   {
-    regex: /\b(?:CosmosClient|@azure\/cosmos|MongoClient|mongoose|DynamoDBClient)\b/i,
+    regex: /\b(?:CosmosClient|MongoClient|DynamoDBClient)\b/,
     serviceKind: "cosmos-nosql",
     category: "ext:cosmos-nosql",
     label: "Cosmos DB / NoSQL Store"
   },
   {
-    regex: /\b(?:IConnectionMultiplexer|StackExchange\.Redis|ioredis|createClient\([^)]*redis|RedisCache)\b/i,
+    regex: /\b(?:IConnectionMultiplexer|RedisCache)\b/,
     serviceKind: "redis-cache",
     category: "ext:redis-cache",
     label: "Redis Cache"
   },
   {
-    regex: /\b(?:SecretClient|KeyVaultClient|@azure\/keyvault-secrets|DefaultAzureCredential)\b/i,
+    regex: /\b(?:SecretClient|KeyVaultClient|DefaultAzureCredential)\b/,
     serviceKind: "key-vault",
     category: "ext:key-vault",
     label: "Azure Key Vault & Identity"
   },
   {
-    regex: /\b(?:DbContext|SqlConnection|NpgsqlConnection|PrismaClient|typeorm|better-sqlite3|sqlite3|SELECT\s+\S+\s+FROM|INSERT\s+INTO\s+\w+)\b/i,
+    regex: /\b(?:DbContext|SqlConnection|NpgsqlConnection|PrismaClient|SqliteConnection)\b/,
     serviceKind: "sql-database",
     category: "ext:sql-database",
     label: "SQL Database"
   },
   {
-    regex: /\b(?:api\.github\.com|Octokit|runCmd\(\s*["']gh["']|execFile\([^)]*["']gh["']|\bgh\s+pr\b)/,
+    regex: /\b(?:Octokit|GitHubClient)\b/,
     serviceKind: "github",
     category: "ext:github",
     label: "GitHub API"
   },
   {
-    regex: /\b(?:dev\.azure\.com|\.visualstudio\.com|azure-devops-node-api|runCmd\(\s*["']az["'])\b/i,
-    serviceKind: "azure-devops",
-    category: "ext:azure-devops",
-    label: "Azure DevOps Services"
-  },
-  {
-    regex: /\b(?:runCmd\(\s*["']git["']|execFile\([^)]*["']git["']|LibGit2Sharp|\bgit\s+(?:diff|fetch|clone|worktree))\b/,
+    regex: /\b(?:LibGit2Sharp)\b/,
     serviceKind: "git-vcs",
     category: "ext:git-vcs",
     label: "Git Version Control"
   },
   {
-    regex: /\b(?:copilot-sdk|joinSession|createCanvas|api\.anthropic\.com|api\.openai\.com|generativelanguage\.googleapis|runCmd\(\s*["'](?:copilot|claude)["'])\b/,
+    regex: /\b(?:joinSession|createCanvas|OpenAIClient|Anthropic)\b/,
     serviceKind: "ai-provider",
     category: "ext:ai-provider",
     label: "AI Model & Agent Runtime"
   },
   {
-    regex: /\b(?:fs\.(?:readFile|writeFile|readdir|watch|cpSync|mkdirSync)|File\.(?:ReadAll|WriteAll)|FileSystemWatcher)\b/,
+    regex: /\b(?:fs\.(?:readFile|readFileSync|writeFile|writeFileSync|readdir|readdirSync|watch|cpSync|mkdirSync)|File\.(?:ReadAll|WriteAll)|FileSystemWatcher)\b/,
     serviceKind: "filesystem",
     category: "ext:filesystem",
     label: "Local Disk Storage"
   },
   {
-    regex: /\b(?:HttpClient|fetch\s*\(|axios)\b/,
+    regex: /\b(?:HttpClient|fetch\s*\(|axios\b)/,
     serviceKind: "http-api",
     category: "ext:http-api",
     label: "External HTTP / REST API"
   }
 ];
+
+const CALL_EXPRESSION_EXTERNAL_PATTERNS: Array<{
+  regex: RegExp;
+  serviceKind: ExternalServiceKind;
+  category: string;
+  label: string;
+}> = [
+  {
+    regex: /\b(?:runCmd|execFile|spawn)\(\s*["']gh["']|["'`]https:\/\/api\.github\.com\b/,
+    serviceKind: "github",
+    category: "ext:github",
+    label: "GitHub API"
+  },
+  {
+    regex: /\b(?:runCmd|execFile|spawn)\(\s*["']az["']|["'`]https:\/\/dev\.azure\.com\b/,
+    serviceKind: "azure-devops",
+    category: "ext:azure-devops",
+    label: "Azure DevOps Services"
+  },
+  {
+    regex: /\b(?:runCmd|execFile|spawn)\(\s*["']git["']/,
+    serviceKind: "git-vcs",
+    category: "ext:git-vcs",
+    label: "Git Version Control"
+  },
+  {
+    regex: /\b(?:runCmd|execFile|spawn)\(\s*["'](?:copilot|claude|codex)["']|["'`]https:\/\/(?:api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com)\b/,
+    serviceKind: "ai-provider",
+    category: "ext:ai-provider",
+    label: "AI Model & Agent Runtime"
+  }
+];
+
+const IMPORT_PACKAGE_EXTERNAL_PATTERNS: Array<{
+  regex: RegExp;
+  serviceKind: ExternalServiceKind;
+  category: string;
+  label: string;
+}> = [
+  {
+    regex: /^(?:@azure\/event-hubs|Azure\.Messaging\.EventHubs)$/,
+    serviceKind: "azure-eventhub",
+    category: "ext:azure-eventhub",
+    label: "Azure Event Hubs"
+  },
+  {
+    regex: /^(?:@azure\/service-bus|Azure\.Messaging\.ServiceBus|amqplib|kafkajs|Confluent\.Kafka)$/,
+    serviceKind: "service-bus",
+    category: "ext:service-bus",
+    label: "Message Queue / Service Bus"
+  },
+  {
+    regex: /^(?:@azure\/storage-blob|Azure\.Storage\.Blobs|@aws-sdk\/client-s3)$/,
+    serviceKind: "blob-storage",
+    category: "ext:blob-storage",
+    label: "Blob / Object Storage"
+  },
+  {
+    regex: /^(?:azure-kusto-data|Kusto\.Data)$/,
+    serviceKind: "kusto",
+    category: "ext:kusto",
+    label: "Azure Data Explorer (Kusto)"
+  },
+  {
+    regex: /^(?:@azure\/cosmos|mongodb|mongoose|@aws-sdk\/client-dynamodb)$/,
+    serviceKind: "cosmos-nosql",
+    category: "ext:cosmos-nosql",
+    label: "Cosmos DB / NoSQL Store"
+  },
+  {
+    regex: /^(?:ioredis|redis|StackExchange\.Redis)$/,
+    serviceKind: "redis-cache",
+    category: "ext:redis-cache",
+    label: "Redis Cache"
+  },
+  {
+    regex: /^(?:@azure\/keyvault-secrets|@azure\/identity|Azure\.Security\.KeyVault)$/,
+    serviceKind: "key-vault",
+    category: "ext:key-vault",
+    label: "Azure Key Vault & Identity"
+  },
+  {
+    regex: /^(?:pg|mysql2|typeorm|@prisma\/client|better-sqlite3|sqlite3|Microsoft\.EntityFrameworkCore|System\.Data\.SqlClient|Microsoft\.Data\.SqlClient|Npgsql)$/,
+    serviceKind: "sql-database",
+    category: "ext:sql-database",
+    label: "SQL Database"
+  },
+  {
+    regex: /^(?:@octokit\/rest|octokit)$/,
+    serviceKind: "github",
+    category: "ext:github",
+    label: "GitHub API"
+  },
+  {
+    regex: /^(?:azure-devops-node-api)$/,
+    serviceKind: "azure-devops",
+    category: "ext:azure-devops",
+    label: "Azure DevOps Services"
+  },
+  {
+    regex: /^(?:@microsoft\/copilot-sdk(?:\/extension)?|openai|@anthropic-ai\/sdk)$/,
+    serviceKind: "ai-provider",
+    category: "ext:ai-provider",
+    label: "AI Model & Agent Runtime"
+  },
+  {
+    regex: /^(?:requests|httpx|aiohttp|axios)$/,
+    serviceKind: "http-api",
+    category: "ext:http-api",
+    label: "External HTTP / REST API"
+  }
+];
+
+/**
+ * Strips comments, string literals ('...', "...", `...`), and regex literals (/.../)
+ * while preserving exact line breaks (`\n`) so line numbers remain 100% aligned
+ * and string/regex tables never cause false-positive SDK matches.
+ */
+export function stripCommentsAndLiterals(source: string): string {
+  const out: string[] = [];
+  const len = source.length;
+  let i = 0;
+  let lastNonSpace = "";
+
+  const regexFollowers = new Set([
+    "(",
+    "=",
+    ":",
+    ",",
+    "[",
+    "!",
+    "&",
+    "|",
+    "?",
+    "{",
+    ";",
+    ""
+  ]);
+
+  while (i < len) {
+    const ch = source[i];
+    const next = i + 1 < len ? source[i + 1] : "";
+
+    // Line comment //
+    if (ch === "/" && next === "/") {
+      while (i < len && source[i] !== "\n") {
+        out.push(" ");
+        i += 1;
+      }
+      continue;
+    }
+
+    // Block comment /* ... */
+    if (ch === "/" && next === "*") {
+      out.push(" ", " ");
+      i += 2;
+      while (i < len && !(source[i] === "*" && source[i + 1] === "/")) {
+        out.push(source[i] === "\n" ? "\n" : " ");
+        i += 1;
+      }
+      if (i < len) {
+        out.push(" ", " ");
+        i += 2;
+      }
+      continue;
+    }
+
+    // String or template literal
+    if (ch === '"' || ch === "'" || ch === "`") {
+      const quote = ch;
+      out.push(quote);
+      i += 1;
+      while (i < len && source[i] !== quote) {
+        if (source[i] === "\\") {
+          out.push(" ", i + 1 < len && source[i + 1] === "\n" ? "\n" : " ");
+          i += 2;
+          continue;
+        }
+        out.push(source[i] === "\n" ? "\n" : " ");
+        i += 1;
+      }
+      if (i < len) {
+        out.push(quote);
+        i += 1;
+      }
+      lastNonSpace = quote;
+      continue;
+    }
+
+    // Regex literal /.../
+    if (ch === "/" && next !== "/" && next !== "*" && regexFollowers.has(lastNonSpace)) {
+      out.push(" ");
+      i += 1;
+      let inCharClass = false;
+      while (i < len) {
+        const rc = source[i];
+        if (rc === "\n") {
+          break;
+        }
+        if (rc === "\\") {
+          out.push(" ", " ");
+          i += 2;
+          continue;
+        }
+        if (rc === "[") inCharClass = true;
+        else if (rc === "]") inCharClass = false;
+        else if (rc === "/" && !inCharClass) {
+          out.push(" ");
+          i += 1;
+          while (i < len && /[gimsuy]/.test(source[i])) {
+            out.push(" ");
+            i += 1;
+          }
+          break;
+        }
+        out.push(" ");
+        i += 1;
+      }
+      lastNonSpace = "/";
+      continue;
+    }
+
+    out.push(ch);
+    if (ch !== " " && ch !== "\t" && ch !== "\r" && ch !== "\n") {
+      lastNonSpace = ch;
+    }
+    i += 1;
+  }
+
+  return out.join("");
+}
+
+function isTrivialPlumbingPredicate(predicate: string): boolean {
+  const p = predicate.trim();
+  if (!p) return true;
+  if (
+    /\b(?:typeof\s+(?:window|document|localStorage|navigator|value|raw|obj)|window\.innerWidth|document\.activeElement|target\?\.tagName|isContentEditable)\b/.test(
+      p
+    )
+  ) {
+    return true;
+  }
+  if (
+    /\b(?:e|evt|event)\.(?:key|metaKey|ctrlKey|altKey|shiftKey|button)\b/.test(p)
+  ) {
+    return true;
+  }
+  if (/^(?:isRecord|Array\.isArray)\s*\([^)]+\)$/.test(p)) {
+    return true;
+  }
+  return false;
+}
 
 function extractBalancedParenFromLines(
   lines: string[],
@@ -1111,7 +1359,12 @@ export function extractDecisionsFromBody(
     predicateSource: string,
     plainLanguage: string
   ): void => {
-    if (seenLines.has(absLine) || decisions.length >= 25) {
+    if (
+      seenLines.has(absLine) ||
+      decisions.length >= 25 ||
+      ((kind === "guard" || kind === "branch") &&
+        isTrivialPlumbingPredicate(predicateSource))
+    ) {
       return;
     }
     seenLines.add(absLine);
@@ -1559,33 +1812,57 @@ function scanMethodCallsAndExternals(
   methodExternalOut: string[]
 ): void {
   const fullBody = bodyLines.join("\n");
-  const hasTryCatch = /\btry\s*\{|\btry\s*:|\.catch\s*\(/.test(fullBody);
+  const strippedBody = stripCommentsAndLiterals(fullBody);
+  const strippedLines = strippedBody.split("\n");
+  const hasTryCatch = /\btry\s*\{|\btry\s*:|\.catch\s*\(/.test(strippedBody);
+  const isMockOrDemoFile = /(?:^|\/)(?:demoData|__mocks__|fixtures?)(?:\.|\/)/i.test(
+    nodeId.split("::")[0] ?? ""
+  );
 
-  for (const ext of EXTERNAL_PATTERNS) {
-    const matchIndex = bodyLines.findIndex((l) => {
-      const trimmed = l.trim();
-      if (
-        trimmed.startsWith("//") ||
-        trimmed.startsWith("*") ||
-        trimmed.startsWith("///") ||
-        /^\s*regex\s*:\s*\//.test(l) ||
-        l.includes("\\b(?:")
-      ) {
-        return false;
+  if (!isMockOrDemoFile) {
+    // 1. Stripped AST-safe symbol detection (zero string/comment/regex false positives!)
+    for (const ext of CODE_SYMBOL_EXTERNAL_PATTERNS) {
+      const matchIndex = strippedLines.findIndex((l) => ext.regex.test(l));
+      if (matchIndex !== -1) {
+        externalsOut.push({
+          sourceNodeId: nodeId,
+          sourceMethodName: methodName,
+          serviceKind: ext.serviceKind,
+          externalCategory: ext.category,
+          externalLabel: ext.label,
+          hasTryCatch,
+          line: startLine + matchIndex
+        });
+        if (!methodExternalOut.includes(ext.label)) {
+          methodExternalOut.push(ext.label);
+        }
       }
-      return ext.regex.test(l);
-    });
-    if (matchIndex !== -1) {
-      externalsOut.push({
-        sourceNodeId: nodeId,
-        sourceMethodName: methodName,
-        serviceKind: ext.serviceKind,
-        externalCategory: ext.category,
-        externalLabel: ext.label,
-        hasTryCatch,
-        line: startLine + matchIndex
+    }
+
+    // 2. Real subprocess & endpoint URL call expressions (skipping comments & regex tables)
+    for (const ext of CALL_EXPRESSION_EXTERNAL_PATTERNS) {
+      const matchIndex = bodyLines.findIndex((l) => {
+        const t = l.trim();
+        if (
+          t.startsWith("//") ||
+          t.startsWith("*") ||
+          t.startsWith("#") ||
+          /^\s*regex\s*:/.test(l)
+        ) {
+          return false;
+        }
+        return ext.regex.test(l);
       });
-      if (!methodExternalOut.includes(ext.label)) {
+      if (matchIndex !== -1 && !methodExternalOut.includes(ext.label)) {
+        externalsOut.push({
+          sourceNodeId: nodeId,
+          sourceMethodName: methodName,
+          serviceKind: ext.serviceKind,
+          externalCategory: ext.category,
+          externalLabel: ext.label,
+          hasTryCatch,
+          line: startLine + matchIndex
+        });
         methodExternalOut.push(ext.label);
       }
     }
@@ -1960,6 +2237,16 @@ function parseTsJsFile(
           importedSymbolMap.set(clean, spec);
         }
       }
+    }
+  }
+
+  // Also capture re-exports (`export * from "./..."`), dynamic `import("./...")`, and `require("./...")`
+  const extraModuleRefRegex =
+    /(?:\bexport\s+[\s\S]*?\s+from\s+|\bimport\s*\(\s*|\brequire\s*\(\s*)["']([^"']+)["']/g;
+  let extraRefMatch: RegExpExecArray | null;
+  while ((extraRefMatch = extraModuleRefRegex.exec(content)) !== null) {
+    if (extraRefMatch[1] && !imports.includes(extraRefMatch[1])) {
+      imports.push(extraRefMatch[1]);
     }
   }
 
@@ -2622,6 +2909,52 @@ function parseGenericFile(filePath: string, content: string): ParsedFileResult {
   };
 }
 
+function normalizeApiRoutePrefix(rawRoute: string): string | null {
+  const clean = rawRoute.trim().split("?")[0]?.replace(/\/+$/, "") ?? "";
+  const m = clean.match(/^(\/api\/[A-Za-z0-9_-]+)/);
+  return m ? m[1].toLowerCase() : null;
+}
+
+function extractHttpRoutesFromFile(
+  filePath: string,
+  lines: string[]
+): { clientPaths: string[]; serverRoutes: string[] } {
+  if (/(?:^|\/)(?:demoData|__mocks__|fixtures?)(?:\.|\/)/i.test(filePath)) {
+    return { clientPaths: [], serverRoutes: [] };
+  }
+
+  const clientSet = new Set<string>();
+  const serverSet = new Set<string>();
+
+  const clientRegex =
+    /\b(?:fetch|requestJson|EventSource|axios\.(?:get|post|put|patch|delete))\s*(?:<[^>]*>)?\s*\(\s*[`"'](\/api\/[A-Za-z0-9/_-]+)/g;
+  const serverRegex =
+    /(?:pathname\s*===\s*|pathname\.startsWith\s*\(\s*|\b(?:app|router)\.(?:get|post|put|patch|delete)\s*\(\s*|\[Http(?:Get|Post|Put|Patch|Delete)\s*\(\s*)[`"'](\/api\/[A-Za-z0-9/_-]+)/g;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("#")) {
+      continue;
+    }
+    let m: RegExpExecArray | null;
+    clientRegex.lastIndex = 0;
+    while ((m = clientRegex.exec(line)) !== null) {
+      const prefix = normalizeApiRoutePrefix(m[1]);
+      if (prefix) clientSet.add(prefix);
+    }
+    serverRegex.lastIndex = 0;
+    while ((m = serverRegex.exec(line)) !== null) {
+      const prefix = normalizeApiRoutePrefix(m[1]);
+      if (prefix) serverSet.add(prefix);
+    }
+  }
+
+  return {
+    clientPaths: Array.from(clientSet),
+    serverRoutes: Array.from(serverSet)
+  };
+}
+
 export function parseSourceFile(filePath: string, content: string): ParsedFileResult {
   const normalizedPath = filePath.replace(/\\/g, "/");
   const lang = detectLanguage(normalizedPath);
@@ -2635,6 +2968,36 @@ export function parseSourceFile(filePath: string, content: string): ParsedFileRe
           : parseGenericFile(normalizedPath, content);
 
   const allLines = content.split(/\r?\n/);
+  const isMockOrDemoFile = /(?:^|\/)(?:demoData|__mocks__|fixtures?)(?:\.|\/)/i.test(
+    normalizedPath
+  );
+
+  // Attach external dependencies from real package/namespace imports
+  if (!isMockOrDemoFile && res.nodes.length > 0 && res.imports.length > 0) {
+    const primaryNode = res.nodes[0];
+    for (const impSpec of res.imports) {
+      for (const pkgPat of IMPORT_PACKAGE_EXTERNAL_PATTERNS) {
+        if (
+          pkgPat.regex.test(impSpec) &&
+          !res.externalCalls.some((e) => e.externalCategory === pkgPat.category)
+        ) {
+          res.externalCalls.push({
+            sourceNodeId: primaryNode.id,
+            serviceKind: pkgPat.serviceKind,
+            externalCategory: pkgPat.category,
+            externalLabel: pkgPat.label,
+            hasTryCatch: true,
+            line: 1
+          });
+        }
+      }
+    }
+  }
+
+  const routes = extractHttpRoutesFromFile(normalizedPath, allLines);
+  res.httpClientPaths = routes.clientPaths;
+  res.httpServerRoutes = routes.serverRoutes;
+
   for (const node of res.nodes) {
     if (!node.displayName) {
       node.displayName = formatArchitecturalTitle(

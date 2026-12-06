@@ -634,4 +634,76 @@ public class OrdersController
 
     engine.dispose();
   });
+
+  it("analyzes FlowLens itself with zero SQL/EventHub/Kusto false positives and true App -> api -> http-server -> engine edges", async () => {
+    const engine = new FlowLensEngine({
+      watch: false,
+      initialTarget: {
+        cwd: process.cwd()
+      }
+    });
+
+    const snap = await engine.initialize();
+
+    // 1. Zero false-positive external service detections from string/regex literals or demoData
+    const extKinds = snap.nodes
+      .filter((n) => n.kind === "external")
+      .map((n) => n.externalServiceKind);
+    expect(extKinds).not.toContain("sql-database");
+    expect(extKinds).not.toContain("azure-eventhub");
+    expect(extKinds).not.toContain("kusto");
+    expect(extKinds).not.toContain("blob-storage");
+    expect(extKinds).toContain("git-vcs");
+    expect(extKinds).toContain("github");
+
+    // 2. App.tsx must NOT have any bogus cross-module edge to cli.ts
+    const appNode = snap.nodes.find((n) => n.filePath === "src/ui/App.tsx");
+    const apiNode = snap.nodes.find((n) => n.filePath === "src/ui/api.ts");
+    const httpServerNode = snap.nodes.find(
+      (n) => n.filePath === "src/server/http-server.ts"
+    );
+    const engineNode = snap.nodes.find(
+      (n) => n.filePath === "src/core/engine.ts" && n.name === "FlowLensEngine"
+    );
+    const cliNode = snap.nodes.find((n) => n.filePath === "src/cli.ts");
+
+    expect(appNode).toBeDefined();
+    expect(apiNode).toBeDefined();
+    expect(httpServerNode).toBeDefined();
+    expect(engineNode).toBeDefined();
+    expect(cliNode).toBeDefined();
+
+    const bogusAppToCli = snap.edges.find(
+      (e) => e.source === appNode!.id && e.target === cliNode!.id
+    );
+    expect(bogusAppToCli).toBeUndefined();
+
+    // 3. Verify true full-stack execution path: App.tsx -> api.ts -> http-server.ts -> engine.ts
+    const appToApi = snap.edges.find(
+      (e) => e.source === appNode!.id && e.target === apiNode!.id
+    );
+    const apiToHttpServer = snap.edges.find(
+      (e) =>
+        e.source === apiNode!.id &&
+        e.target === httpServerNode!.id &&
+        e.label === "HTTP API request"
+    );
+    const httpServerToEngine = snap.edges.find(
+      (e) => e.source === httpServerNode!.id && e.target === engineNode!.id
+    );
+
+    expect(appToApi).toBeDefined();
+    expect(apiToHttpServer).toBeDefined();
+    expect(httpServerToEngine).toBeDefined();
+
+    // 4. Verify scenario prose is natural and free of robotic guard-count boilerplate
+    for (const sc of snap.scenarios ?? []) {
+      expect(sc.story).not.toMatch(/Evaluates \d+ control-flow guard/i);
+      expect(
+        sc.externalDependencies.some((d) => d.kind === "sql-database")
+      ).toBe(false);
+    }
+
+    engine.dispose();
+  });
 });

@@ -84,32 +84,50 @@ function buildIntentEdgeLabel(
 function resolveImportToFilePath(
   fromFile: string,
   importSpec: string,
-  knownFiles: Set<string>
+  knownFiles: Set<string>,
+  language?: string
 ): string | null {
-  if (!importSpec.startsWith(".")) {
+  if (importSpec.startsWith(".")) {
+    const fromDir = path.posix.dirname(fromFile);
+    const rawTarget = path.posix
+      .normalize(path.posix.join(fromDir, importSpec))
+      .replace(/\.(?:js|mjs|cjs)$/, "");
+
+    const candidates = [
+      rawTarget,
+      `${rawTarget}.ts`,
+      `${rawTarget}.tsx`,
+      `${rawTarget}.js`,
+      `${rawTarget}.jsx`,
+      `${rawTarget}.mjs`,
+      `${rawTarget}.py`,
+      `${rawTarget}/index.ts`,
+      `${rawTarget}/index.tsx`,
+      `${rawTarget}/index.js`,
+      `${rawTarget}/__init__.py`
+    ];
+    for (const c of candidates) {
+      if (knownFiles.has(c)) {
+        return c;
+      }
+    }
     return null;
   }
-  const fromDir = path.posix.dirname(fromFile);
-  const rawTarget = path.posix
-    .normalize(path.posix.join(fromDir, importSpec))
-    .replace(/\.(?:js|mjs|cjs)$/, "");
 
-  const candidates = [
-    rawTarget,
-    `${rawTarget}.ts`,
-    `${rawTarget}.tsx`,
-    `${rawTarget}.js`,
-    `${rawTarget}.jsx`,
-    `${rawTarget}.mjs`,
-    `${rawTarget}/index.ts`,
-    `${rawTarget}/index.tsx`,
-    `${rawTarget}/index.js`
-  ];
-  for (const c of candidates) {
-    if (knownFiles.has(c)) {
-      return c;
+  if (language === "python") {
+    const pyPath = importSpec.replace(/\./g, "/");
+    const pyCandidates = [
+      `${pyPath}.py`,
+      `src/${pyPath}.py`,
+      `${pyPath}/__init__.py`
+    ];
+    for (const c of pyCandidates) {
+      if (knownFiles.has(c)) {
+        return c;
+      }
     }
   }
+
   return null;
 }
 
@@ -202,17 +220,43 @@ function buildGraphFromParsedFiles(
     }
   }
 
+  // Precompute direct + 1-hop barrel imports per file
+  const directImportsByFile = new Map<string, Set<string>>();
+  for (const pf of parsedFiles) {
+    const set = new Set<string>();
+    for (const imp of pf.imports) {
+      const resolved = resolveImportToFilePath(
+        pf.filePath,
+        imp,
+        knownFiles,
+        pf.language
+      );
+      if (resolved) {
+        set.add(resolved);
+      }
+    }
+    directImportsByFile.set(pf.filePath, set);
+  }
+
   // Add method call, DI injection, import, and external I/O edges
   for (const pf of parsedFiles) {
-    // Module import relationships
+    // Module import relationships (direct + 1-hop re-export barrel files)
     const sourceFileNodes = pf.nodes;
-    const importedFileSet = new Set<string>();
-    for (const imp of pf.imports) {
-      const resolvedFile = resolveImportToFilePath(pf.filePath, imp, knownFiles);
-      if (resolvedFile) {
-        importedFileSet.add(resolvedFile);
+    const directImported = directImportsByFile.get(pf.filePath) ?? new Set<string>();
+    const importedFileSet = new Set<string>(directImported);
+    for (const impFile of directImported) {
+      if (/\/(?:index|__init__)\.[A-Za-z0-9]+$/.test(impFile)) {
+        const barrelTargets = directImportsByFile.get(impFile);
+        if (barrelTargets) {
+          for (const bt of barrelTargets) {
+            importedFileSet.add(bt);
+          }
+        }
       }
-      if (resolvedFile && sourceFileNodes.length > 0) {
+    }
+
+    for (const resolvedFile of directImported) {
+      if (sourceFileNodes.length > 0) {
         const targetFileNodes = nodesByFile.get(resolvedFile) ?? [];
         if (targetFileNodes.length > 0) {
           const src = sourceFileNodes[0];
@@ -229,11 +273,32 @@ function buildGraphFromParsedFiles(
       }
     }
 
+    const isExplicitImportLang =
+      pf.language === "typescript" ||
+      pf.language === "javascript" ||
+      pf.language === "python";
+
+    const isAllowedCrossFileTarget = (target: ArchNode): boolean => {
+      if (target.filePath === pf.filePath) {
+        return true;
+      }
+      const targetAlsoExplicitImportLang =
+        target.language === "typescript" ||
+        target.language === "javascript" ||
+        target.language === "python";
+      if (isExplicitImportLang && targetAlsoExplicitImportLang) {
+        return importedFileSet.has(target.filePath);
+      }
+      return true;
+    };
+
     // Field injection relationships
     for (const srcNode of pf.nodes) {
       for (const field of srcNode.fields) {
         const cleanType = field.typeName.replace(/<.*>$/, "").replace(/\?$/, "").trim();
-        const targets = nodesByName.get(cleanType) ?? [];
+        const targets = (nodesByName.get(cleanType) ?? []).filter(
+          isAllowedCrossFileTarget
+        );
         for (const target of targets) {
           if (target.id === srcNode.id) continue;
           addEdge({
@@ -262,28 +327,31 @@ function buildGraphFromParsedFiles(
       }
     }
 
-    // Call relationships
+    // Call relationships (import-scoped for TS/JS/Python; namespace/DI-resolved for C#)
     for (const call of pf.calls) {
       const srcNode = nodeById.get(call.sourceNodeId);
       if (!srcNode) continue;
 
       let matchedTargets: ArchNode[] = [];
       if (call.receiverName) {
-        matchedTargets = nodesByName.get(call.receiverName) ?? [];
+        matchedTargets = (nodesByName.get(call.receiverName) ?? []).filter(
+          isAllowedCrossFileTarget
+        );
       }
       if (matchedTargets.length === 0) {
-        const byType = nodesByName.get(call.targetName) ?? [];
+        const byType = (nodesByName.get(call.targetName) ?? []).filter(
+          isAllowedCrossFileTarget
+        );
         if (byType.length > 0) {
           matchedTargets = byType;
         } else {
           const byMethod = nodesByMethodName.get(call.targetName) ?? [];
-          const importedMethodMatches =
-            importedFileSet.size > 0
-              ? byMethod.filter((n) => importedFileSet.has(n.filePath))
-              : [];
+          const importedMethodMatches = byMethod.filter(
+            (n) => n.filePath === pf.filePath || importedFileSet.has(n.filePath)
+          );
           if (importedMethodMatches.length > 0) {
             matchedTargets = importedMethodMatches;
-          } else if (byMethod.length <= 3) {
+          } else if (!isExplicitImportLang && byMethod.length <= 3) {
             matchedTargets =
               srcNode.layer !== "presentation"
                 ? byMethod.filter((n) => n.layer !== "presentation")
@@ -371,6 +439,45 @@ function buildGraphFromParsedFiles(
         sourceMethod: ext.sourceMethodName,
         diffStatus: "unchanged"
       });
+    }
+  }
+
+  // Bridge Client-to-Server HTTP `/api/...` route boundaries truthfully
+  const serverNodesByRoute = new Map<string, ArchNode[]>();
+  for (const pf of parsedFiles) {
+    if (!pf.httpServerRoutes || pf.httpServerRoutes.length === 0 || pf.nodes.length === 0) {
+      continue;
+    }
+    const srvNode =
+      pf.nodes.find((n) => n.triggerKind === "http_route" || n.layer === "api") ??
+      pf.nodes[0];
+    for (const route of pf.httpServerRoutes) {
+      const list = serverNodesByRoute.get(route) ?? [];
+      if (!list.some((n) => n.id === srvNode.id)) {
+        list.push(srvNode);
+      }
+      serverNodesByRoute.set(route, list);
+    }
+  }
+
+  for (const pf of parsedFiles) {
+    if (!pf.httpClientPaths || pf.httpClientPaths.length === 0 || pf.nodes.length === 0) {
+      continue;
+    }
+    const clientNode = pf.nodes[0];
+    for (const clientRoute of pf.httpClientPaths) {
+      const srvTargets = serverNodesByRoute.get(clientRoute) ?? [];
+      for (const srvNode of srvTargets) {
+        if (srvNode.filePath === clientNode.filePath) continue;
+        addEdge({
+          id: `http::${clientNode.id}->${srvNode.id}`,
+          source: clientNode.id,
+          target: srvNode.id,
+          kind: "calls",
+          label: "HTTP API request",
+          diffStatus: "unchanged"
+        });
+      }
     }
   }
 
