@@ -4383,7 +4383,7 @@ function buildGraphFromParsedFiles(parsedFiles) {
       }
       for (const target of matchedTargets) {
         if (target.id === srcNode.id) continue;
-        const isBypass = (srcNode.layer === "presentation" || srcNode.layer === "api") && target.layer === "infrastructure" && nodes.some((n) => n.layer === "application");
+        const isBypass = (srcNode.layer === "presentation" || srcNode.layer === "api") && target.layer === "infrastructure" && target.kind !== "interface" && nodes.some((n) => n.layer === "application");
         addEdge({
           id: `call::${srcNode.id}->${target.id}::${call.targetName}`,
           source: srcNode.id,
@@ -4465,12 +4465,13 @@ function buildGraphFromParsedFiles(parsedFiles) {
     const edgeRank = KIND_PRIORITY[edge.kind] - (edge.isResolvedFromInterface ? 0.2 : 0);
     const existingRank = KIND_PRIORITY[existing.kind] - (existing.isResolvedFromInterface ? 0.2 : 0);
     if (edgeRank < existingRank) {
+      const nextIsBypass = edge.kind === "layer_bypass";
       bestByPair.set(pairKey, {
         ...edge,
-        viaInterface: edge.viaInterface ?? existing.viaInterface,
-        isResolvedFromInterface: edge.isResolvedFromInterface || existing.isResolvedFromInterface
+        viaInterface: nextIsBypass ? void 0 : edge.viaInterface ?? existing.viaInterface,
+        isResolvedFromInterface: nextIsBypass ? false : edge.isResolvedFromInterface || existing.isResolvedFromInterface
       });
-    } else {
+    } else if (existing.kind !== "layer_bypass") {
       if (!existing.viaInterface && edge.viaInterface) {
         existing.viaInterface = edge.viaInterface;
         existing.isResolvedFromInterface = true;
@@ -4680,53 +4681,120 @@ var STAGE_BLUEPRINTS = [
   {
     layer: "presentation",
     order: 1,
-    defaultTitle: "Interactive UI & Visual Experience",
-    defaultSubtitle: "Presentation & User Surfaces",
-    rolePhrase: "renders the user interface, visual graph views, and interactive controls"
+    subtitle: "User Interface & Interactive Views",
+    actionPhrase: "renders interactive views, visual state, and user-driven actions"
   },
   {
     layer: "api",
     order: 2,
-    defaultTitle: "Entrypoints, API & Host Integrations",
-    defaultSubtitle: "CLI, HTTP/SSE, MCP & Copilot Canvas",
-    rolePhrase: "accepts user, CLI, HTTP/SSE, MCP, and Copilot Canvas requests and routes commands"
+    subtitle: "Request Ingress & Command Routing",
+    actionPhrase: "receives incoming requests, validates inputs, and dispatches handlers"
   },
   {
     layer: "application",
     order: 3,
-    defaultTitle: "Core Orchestration & Analysis Pipeline",
-    defaultSubtitle: "Application Services & Engines",
-    rolePhrase: "coordinates structural code extraction, diff synthesis, flow modeling, and agent execution"
+    subtitle: "Core Workflows & Business Services",
+    actionPhrase: "orchestrates business workflows, analysis rules, and cross-component coordination"
   },
   {
     layer: "domain",
     order: 4,
-    defaultTitle: "Domain Models & Business Rules",
-    defaultSubtitle: "Core Entities & Contracts",
-    rolePhrase: "encapsulates core domain models, invariants, and business logic"
+    subtitle: "Domain Entities & Business Rules",
+    actionPhrase: "enforces core domain models, policies, and state invariants"
   },
   {
     layer: "infrastructure",
     order: 5,
-    defaultTitle: "Persistence, Git & Infrastructure",
-    defaultSubtitle: "Repositories, VCS & Gateways",
-    rolePhrase: "manages Git refs/worktrees, persistence, and low-level system adapters"
+    subtitle: "Data Persistence & System Adapters",
+    actionPhrase: "manages persistence stores, repositories, and low-level system adapters"
   },
   {
     layer: "shared",
     order: 6,
-    defaultTitle: "Shared Contracts & Utilities",
-    defaultSubtitle: "Cross-Cutting Schemas & Helpers",
-    rolePhrase: "provides shared data schemas, contracts, and foundational utilities"
+    subtitle: "Shared Contracts & Helpers",
+    actionPhrase: "defines shared data schemas, contracts, and cross-cutting utilities"
   },
   {
     layer: "external",
     order: 7,
-    defaultTitle: "External Runtimes & Systems",
-    defaultSubtitle: "Git, GitHub, AI Agents & External I/O",
-    rolePhrase: "interfaces with external runtimes, Git/GitHub CLIs, databases, and network APIs"
+    subtitle: "External Systems & I/O Boundaries",
+    actionPhrase: "communicates with external APIs, databases, and runtime boundaries"
   }
 ];
+var ACRONYM_MAP = {
+  ui: "UI",
+  api: "API",
+  http: "HTTP",
+  sse: "SSE",
+  mcp: "MCP",
+  cli: "CLI",
+  sql: "SQL",
+  db: "DB",
+  pr: "PR",
+  ai: "AI",
+  ast: "AST",
+  io: "I/O",
+  git: "Git",
+  azdo: "Azure DevOps"
+};
+function cleanConceptStem(rawName) {
+  if (rawName.includes("/index")) {
+    rawName = rawName.replace(/\/index$/, "");
+  }
+  const stripped = rawName.replace(/^I([A-Z])/, "$1").replace(
+    /(?:Controller|Endpoint|Router|Page|View|Canvas|Drawer|Modal|Banner|Bar|Node|Service|Orchestrator|Engine|Synthesizer|Resolver|Repository|Store|Provider|Adapter|Client|Gateway|Helper|Utils|Manager|Bridge)$/i,
+    ""
+  ).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
+  const base = stripped.length >= 2 ? stripped : rawName.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
+  return base.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => {
+    const lower = w.toLowerCase();
+    if (ACRONYM_MAP[lower]) return ACRONYM_MAP[lower];
+    return w.charAt(0).toUpperCase() + w.slice(1);
+  }).join(" ");
+}
+function buildDynamicStageTitle(layer, layerNodes) {
+  if (layer === "external") {
+    const extStems = Array.from(
+      new Set(
+        layerNodes.map(
+          (n) => n.name.replace(/\s*\/.*$/, "").replace(/\b(?:External|Local|Engine|Store|Service|Runtime)\b/gi, "").trim()
+        )
+      )
+    ).filter(Boolean);
+    if (extStems.length === 1) return `${extStems[0]} Integration`;
+    if (extStems.length >= 2) {
+      return `${extStems.slice(0, 2).join(" & ")} Integrations`;
+    }
+    return "External System Integrations";
+  }
+  const nonInterfaces = layerNodes.filter((n) => n.kind !== "interface");
+  const sourceList = nonInterfaces.length > 0 ? nonInterfaces : layerNodes;
+  const stems = [];
+  for (const n of sourceList) {
+    const stem = cleanConceptStem(n.name);
+    if (stem && !stems.some((s) => s.toLowerCase() === stem.toLowerCase())) {
+      stems.push(stem);
+    }
+    if (stems.length >= 2) break;
+  }
+  const conceptPrefix = stems.length === 0 ? "" : stems.length === 1 ? stems[0] : `${stems[0]} & ${stems[1]}`;
+  switch (layer) {
+    case "presentation":
+      return conceptPrefix ? `${conceptPrefix} UI & Views` : "Interactive UI & Views";
+    case "api":
+      return conceptPrefix ? `${conceptPrefix} API & Ingress` : "API & Request Ingress";
+    case "application":
+      return conceptPrefix ? `${conceptPrefix} Orchestration` : "Core Workflow Orchestration";
+    case "domain":
+      return conceptPrefix ? `${conceptPrefix} Domain Model` : "Core Domain Model";
+    case "infrastructure":
+      return conceptPrefix ? `${conceptPrefix} Persistence & Adapters` : "Persistence & Infrastructure";
+    case "shared":
+      return "Shared Contracts & Schemas";
+    default:
+      return conceptPrefix || "System Stage";
+  }
+}
 function synthesizeMainSystemFlow(repoName, nodes, edges) {
   const nodesByLayer = /* @__PURE__ */ new Map();
   for (const node of nodes) {
@@ -4742,8 +4810,7 @@ function synthesizeMainSystemFlow(repoName, nodes, edges) {
     if (layerNodes.length === 0) {
       continue;
     }
-    const hasChangesInLayer = layerNodes.some((n) => n.diffStatus !== "unchanged");
-    if (bp.layer === "shared" && stages.length >= 3 && !hasChangesInLayer && nodes.length > 8) {
+    if (bp.layer === "shared" && stages.length >= 2) {
       const fallbackStage = stages.find((s) => s.layer === "domain") ?? stages.find((s) => s.layer === "application") ?? stages[stages.length - 1];
       if (fallbackStage) {
         for (const n of layerNodes) {
@@ -4751,6 +4818,15 @@ function synthesizeMainSystemFlow(repoName, nodes, edges) {
           fallbackStage.nodeIds.push(n.id);
           nodeToStageId.set(n.id, fallbackStage.id);
         }
+        fallbackStage.diffCounts.added += layerNodes.filter(
+          (n) => n.diffStatus === "added"
+        ).length;
+        fallbackStage.diffCounts.modified += layerNodes.filter(
+          (n) => n.diffStatus === "modified"
+        ).length;
+        fallbackStage.diffCounts.removed += layerNodes.filter(
+          (n) => n.diffStatus === "removed"
+        ).length;
         continue;
       }
     }
@@ -4760,7 +4836,11 @@ function synthesizeMainSystemFlow(repoName, nodes, edges) {
         layerNodes.filter((n) => n.filePath !== "external").map((n) => n.filePath)
       )
     ).slice(0, 6);
-    const entrySymbols = layerNodes.slice(0, 5).map((n) => n.name);
+    const concreteFirst = [
+      ...layerNodes.filter((n) => n.kind !== "interface"),
+      ...layerNodes.filter((n) => n.kind === "interface")
+    ];
+    const entrySymbols = concreteFirst.slice(0, 5).map((n) => n.name);
     const diffCounts = {
       added: layerNodes.filter((n) => n.diffStatus === "added").length,
       modified: layerNodes.filter((n) => n.diffStatus === "modified").length,
@@ -4773,16 +4853,17 @@ function synthesizeMainSystemFlow(repoName, nodes, edges) {
     const topNames = entrySymbols.slice(0, 3).join(", ");
     const keyOperations = Array.from(
       new Set(
-        layerNodes.flatMap((n) => n.methods.map((m) => m.name)).filter((m) => m !== "entrypoint" && !m.startsWith("_"))
+        concreteFirst.flatMap((n) => n.methods.map((m) => m.name)).filter((m) => m !== "entrypoint" && !m.startsWith("_"))
       )
-    ).slice(0, 4).map((m) => `${m}()`);
-    const opsClause = keyOperations.length > 0 ? ` Key operations: ${keyOperations.join(", ")}.` : "";
-    const description = `${topNames} ${bp.rolePhrase}.${opsClause}`;
+    ).slice(0, 3).map((m) => `${m}()`);
+    const opsClause = keyOperations.length > 0 ? ` Key methods: ${keyOperations.join(", ")}.` : "";
+    const description = `${topNames} ${bp.actionPhrase}.${opsClause}`;
+    const dynamicTitle = buildDynamicStageTitle(bp.layer, concreteFirst);
     stages.push({
       id: stageId,
       order: seq++,
-      title: bp.defaultTitle,
-      subtitle: bp.defaultSubtitle,
+      title: dynamicTitle,
+      subtitle: bp.subtitle,
       description,
       layer: bp.layer,
       nodeIds: layerNodes.map((n) => n.id),
@@ -4884,13 +4965,17 @@ function detectImprovements(nodes, edges, stages, parsedFiles, allFilePaths) {
     }
     recommendations.push(rec);
   };
+  const seenBypassCallers = /* @__PURE__ */ new Set();
   for (const edge of edges) {
     if (edge.kind !== "layer_bypass") {
       continue;
     }
     const src = nodeById.get(edge.source);
     const dst = nodeById.get(edge.target);
-    if (!src || !dst) continue;
+    if (!src || !dst || dst.kind === "interface") continue;
+    const conceptKey = `${src.id}=>${dst.name.replace(/^I([A-Z])/, "$1")}`;
+    if (seenBypassCallers.has(conceptKey)) continue;
+    seenBypassCallers.add(conceptKey);
     const id = `imp:bypass:${src.name}->${dst.name}`;
     if (recommendations.some((r) => r.id === id)) continue;
     attachImprovement({

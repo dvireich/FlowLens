@@ -1015,6 +1015,7 @@ export function buildMainFlowGraph(
     selectedStageId?: string | null;
     focusStageId?: string | null;
     highlightHotspots?: boolean;
+    showAllLinks?: boolean;
     onSelectStage?: (stageId: string) => void;
     onDrillDownStage?: (stageId: string) => void;
     onOpenImprovement?: (improvementId: string) => void;
@@ -1022,6 +1023,7 @@ export function buildMainFlowGraph(
 ): {
   nodes: Node<StageFlowNodeData>[];
   edges: Edge[];
+  hiddenLinksCount: number;
 } {
   const stages = [...(snapshot.mainFlow?.stages ?? [])].sort(
     (a, b) => a.order - b.order
@@ -1029,6 +1031,9 @@ export function buildMainFlowGraph(
   const flowEdges = snapshot.mainFlow?.edges ?? [];
 
   const stageIds = new Set(stages.map((s) => s.id));
+  const stageIndexById = new Map(stages.map((s, idx) => [s.id, idx]));
+  const stageById = new Map(stages.map((s) => [s.id, s]));
+
   const validEdges: MainFlowEdge[] = flowEdges.filter(
     (e) =>
       stageIds.has(e.sourceStageId) &&
@@ -1036,7 +1041,6 @@ export function buildMainFlowGraph(
       e.sourceStageId !== e.targetStageId
   );
 
-  // Deduplicate parallel MainFlowEdges between the same (sourceStageId, targetStageId)
   const dedupedStageEdgesMap = new Map<string, MainFlowEdge>();
   for (const e of validEdges) {
     const k = `${e.sourceStageId}=>${e.targetStageId}`;
@@ -1044,11 +1048,11 @@ export function buildMainFlowGraph(
       dedupedStageEdgesMap.set(k, e);
     }
   }
-  const dedupedValid = Array.from(dedupedStageEdgesMap.values());
+  const allDedupedEdges = Array.from(dedupedStageEdgesMap.values());
 
-  const effectiveEdges: MainFlowEdge[] =
-    dedupedValid.length > 0
-      ? dedupedValid
+  const candidateEdges: MainFlowEdge[] =
+    allDedupedEdges.length > 0
+      ? allDedupedEdges
       : stages.slice(0, -1).map((stage, idx) => ({
           id: `auto-stage-edge-${idx}`,
           sourceStageId: stage.id,
@@ -1058,27 +1062,109 @@ export function buildMainFlowGraph(
           underlyingEdgeIds: []
         }));
 
-  // Group stages into architectural columns (preserving monotonic left-to-right stage progression;
-  // domain & infrastructure can share a parallel column only when both sit at the same rank,
-  // while keeping strict monotonic order when stages are sequential!)
-  const initialCols = stages.map((s) => [s.id]);
-  const optimizedCols = minimizeColumnCrossings(
-    initialCols,
-    effectiveEdges.map((e) => ({
-      source: e.sourceStageId,
-      target: e.targetStageId
-    }))
-  );
+  // Layout placement:
+  // - For <= 4 stages: clean 1-row horizontal strip (L -> R)
+  // - For > 4 stages: balanced 2-row boustrophedon (snake) grid (Row 0 L -> R, Row 1 R -> L)
+  //   so sequential stages stay physically adjacent, crossings drop to 0, and fitView renders at ~0.9x zoom!
+  const useTwoRows = stages.length > 4;
+  const row1Count = useTwoRows ? Math.ceil(stages.length / 2) : stages.length;
+  const colGap = 184;
+  const rowGap = 184;
+  const colStep = STAGE_CARD_WIDTH + colGap;
 
-  const boxMap = layoutColumnsCentered({
-    orderedColumns: optimizedCols,
-    widthOf: () => STAGE_CARD_WIDTH,
-    heightOf: () => STAGE_CARD_HEIGHT,
-    direction: "LR",
-    rankGap: 224,
-    nodeGap: 76
+  interface StageGridCell {
+    row: number;
+    col: number;
+    box: PositionedBox;
+  }
+  const cellMap = new Map<string, StageGridCell>();
+
+  stages.forEach((stage, idx) => {
+    let row = 0;
+    let col = idx;
+    if (useTwoRows && idx >= row1Count) {
+      row = 1;
+      const offsetFromRight = idx - row1Count;
+      col = Math.max(0, row1Count - 1 - offsetFromRight);
+    }
+    const x = Math.round(60 + col * colStep);
+    const y = Math.round(row * (STAGE_CARD_HEIGHT + rowGap));
+    cellMap.set(stage.id, {
+      row,
+      col,
+      box: {
+        id: stage.id,
+        col,
+        x,
+        y,
+        width: STAGE_CARD_WIDTH,
+        height: STAGE_CARD_HEIGHT,
+        centerX: x + STAGE_CARD_WIDTH / 2,
+        centerY: y + STAGE_CARD_HEIGHT / 2
+      }
+    });
   });
-  const allBoxes = Array.from(boxMap.values());
+
+  // Build clean Primary Causal Spine (`stage[i] -> stage[i+1]`) + optional non-crossing highlight chord
+  let hiddenLinksCount = 0;
+  let effectiveEdges: MainFlowEdge[] = candidateEdges;
+
+  if (!options.showAllLinks) {
+    const usedIds = new Set<string>();
+    const spine: MainFlowEdge[] = [];
+
+    for (let i = 0; i < stages.length - 1; i += 1) {
+      const sA = stages[i].id;
+      const sB = stages[i + 1].id;
+      const direct =
+        dedupedStageEdgesMap.get(`${sA}=>${sB}`) ??
+        dedupedStageEdgesMap.get(`${sB}=>${sA}`);
+      if (direct && direct.sourceStageId === sA) {
+        spine.push(direct);
+        usedIds.add(direct.id);
+      } else {
+        spine.push({
+          id: `spine:${sA}=>${sB}`,
+          sourceStageId: sA,
+          targetStageId: sB,
+          label: "",
+          diffStatus: "unchanged",
+          underlyingEdgeIds: []
+        });
+      }
+    }
+
+    // Allow at most 1 non-crossing high-signal chord (either same-column vertical bypass or outer same-row arc)
+    const nonCrossingChords: MainFlowEdge[] = [];
+    for (const edge of candidateEdges) {
+      if (usedIds.has(edge.id)) continue;
+      const iS = stageIndexById.get(edge.sourceStageId) ?? 0;
+      const iT = stageIndexById.get(edge.targetStageId) ?? 0;
+      if (Math.abs(iT - iS) <= 1) {
+        hiddenLinksCount += 1;
+        continue;
+      }
+      const dstStage = stageById.get(edge.targetStageId);
+      const cS = cellMap.get(edge.sourceStageId);
+      const cT = cellMap.get(edge.targetStageId);
+      const isCleanGeometry =
+        cS && cT && (cS.col === cT.col || cS.row === cT.row);
+
+      if (
+        edge.diffStatus !== "unchanged" &&
+        dstStage?.layer !== "external" &&
+        isCleanGeometry
+      ) {
+        nonCrossingChords.push(edge);
+      } else {
+        hiddenLinksCount += 1;
+      }
+    }
+
+    const chosenChord = nonCrossingChords.slice(0, 1);
+    hiddenLinksCount += Math.max(0, nonCrossingChords.length - chosenChord.length);
+    effectiveEdges = [...spine, ...chosenChord];
+  }
 
   const activeFocusId = options.focusStageId ?? options.selectedStageId ?? null;
   const connectedStageIds = new Set<string>();
@@ -1098,9 +1184,9 @@ export function buildMainFlowGraph(
   }
 
   const rfNodes: Node<StageFlowNodeData>[] = stages.map((stage, index) => {
-    const box = boxMap.get(stage.id);
-    const x = box ? box.x : index * (STAGE_CARD_WIDTH + 224);
-    const y = box ? box.y : 0;
+    const cell = cellMap.get(stage.id);
+    const x = cell ? cell.box.x : index * colStep;
+    const y = cell ? cell.box.y : 0;
     const meta = getStageVisualMeta(
       stage,
       snapshot.improvements ?? [],
@@ -1116,8 +1202,8 @@ export function buildMainFlowGraph(
       id: stage.id,
       type: "stageFlow",
       position: { x, y },
-      sourcePosition: Position.Right,
-      targetPosition: Position.Left,
+      sourcePosition: cell?.row === 1 ? Position.Left : Position.Right,
+      targetPosition: cell?.row === 1 ? Position.Right : Position.Left,
       data: {
         stage,
         meta,
@@ -1132,7 +1218,11 @@ export function buildMainFlowGraph(
     };
   });
 
-  const rfEdges: Edge[] = effectiveEdges.map((edge, idx) => {
+  let midChannelTrack = 0;
+  let topArcTrack = 0;
+  let bottomArcTrack = 0;
+
+  const rfEdges: Edge[] = effectiveEdges.map((edge) => {
     const stroke =
       edge.diffStatus === "added"
         ? "#10b981"
@@ -1143,27 +1233,53 @@ export function buildMainFlowGraph(
             : "#6366f1";
 
     const isRemoved = edge.diffStatus === "removed";
+    const cleanedRawLabel = (edge.label || "").replace(/\s*\(\+\d+\)$/, "");
     const conciseLabel =
-      edge.label && edge.label.length > 24
-        ? `${edge.label.slice(0, 22)}…`
-        : edge.label;
+      cleanedRawLabel.length > 18
+        ? `${cleanedRawLabel.slice(0, 17)}…`
+        : cleanedRawLabel;
 
-    const srcBox = boxMap.get(edge.sourceStageId);
-    const dstBox = boxMap.get(edge.targetStageId);
-    const routing =
-      srcBox && dstBox
-        ? selectOptimalHandles({
-            sourceBox: srcBox,
-            targetBox: dstBox,
-            allBoxes,
-            direction: "LR",
-            edgeIndex: idx
-          })
-        : {
-            sourceHandle: "source-right",
-            targetHandle: "target-left",
-            offset: 28
-          };
+    const srcCell = cellMap.get(edge.sourceStageId);
+    const dstCell = cellMap.get(edge.targetStageId);
+
+    let sourceHandle = "source-right";
+    let targetHandle = "target-left";
+    let offset = 28;
+
+    if (srcCell && dstCell) {
+      if (srcCell.row === dstCell.row) {
+        const colDelta = dstCell.col - srcCell.col;
+        if (colDelta === 1) {
+          sourceHandle = "source-right";
+          targetHandle = "target-left";
+          offset = 26;
+        } else if (colDelta === -1) {
+          sourceHandle = "source-left";
+          targetHandle = "target-right";
+          offset = 26;
+        } else if (srcCell.row === 0) {
+          sourceHandle = "source-top";
+          targetHandle = "target-top";
+          offset = 34 + topArcTrack * 32;
+          topArcTrack += 1;
+        } else {
+          sourceHandle = "source-bottom";
+          targetHandle = "target-bottom";
+          offset = 34 + bottomArcTrack * 32;
+          bottomArcTrack += 1;
+        }
+      } else if (srcCell.row < dstCell.row) {
+        sourceHandle = "source-bottom";
+        targetHandle = "target-top";
+        offset = 32 + midChannelTrack * 32;
+        midChannelTrack += 1;
+      } else {
+        sourceHandle = "source-top";
+        targetHandle = "target-bottom";
+        offset = 32 + midChannelTrack * 32;
+        midChannelTrack += 1;
+      }
+    }
 
     const isDimmed = Boolean(activeFocusId && !connectedEdgeIds.has(edge.id));
     const isSpotlight = Boolean(activeFocusId && connectedEdgeIds.has(edge.id));
@@ -1172,12 +1288,12 @@ export function buildMainFlowGraph(
       id: edge.id,
       source: edge.sourceStageId,
       target: edge.targetStageId,
-      sourceHandle: routing.sourceHandle,
-      targetHandle: routing.targetHandle,
+      sourceHandle,
+      targetHandle,
       type: "smoothstep",
       pathOptions: {
         borderRadius: 16,
-        offset: routing.offset
+        offset
       },
       animated: !isDimmed,
       label: isDimmed ? undefined : conciseLabel || undefined,
@@ -1209,7 +1325,7 @@ export function buildMainFlowGraph(
     } as Edge;
   });
 
-  return { nodes: rfNodes, edges: rfEdges };
+  return { nodes: rfNodes, edges: rfEdges, hiddenLinksCount };
 }
 
 export function buildArchitectureGraph(

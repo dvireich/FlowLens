@@ -38,14 +38,19 @@ export function detectImprovements(
     recommendations.push(rec);
   };
 
-  // 1. Layer Bypass Detection (Presentation / API directly invoking Infrastructure / Repository)
+  // 1. Layer Bypass Detection (Presentation / API directly invoking concrete Infrastructure / Repository)
+  const seenBypassCallers = new Set<string>();
   for (const edge of edges) {
     if (edge.kind !== "layer_bypass") {
       continue;
     }
     const src = nodeById.get(edge.source);
     const dst = nodeById.get(edge.target);
-    if (!src || !dst) continue;
+    if (!src || !dst || dst.kind === "interface") continue;
+
+    const conceptKey = `${src.id}=>${dst.name.replace(/^I([A-Z])/, "$1")}`;
+    if (seenBypassCallers.has(conceptKey)) continue;
+    seenBypassCallers.add(conceptKey);
 
     const id = `imp:bypass:${src.name}->${dst.name}`;
     if (recommendations.some((r) => r.id === id)) continue;

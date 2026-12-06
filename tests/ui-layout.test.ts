@@ -447,4 +447,35 @@ describe("FlowLens UI Layout, Filtering & Badge Contracts", () => {
     expect(backPorts.sourceHandle).toBe("source-bottom");
     expect(backPorts.targetHandle).toBe("target-bottom");
   });
+
+  it("arranges >4 Main Flow stages into a 2-row snake grid for legible zoom and filters noisy skip-to-external links by default", () => {
+    const snap = createDemoSnapshot();
+    snap.mainFlow.stages = [
+      { ...snap.mainFlow.stages[0], id: "s1", order: 1, layer: "presentation" },
+      { ...snap.mainFlow.stages[1], id: "s2", order: 2, layer: "api" },
+      { ...snap.mainFlow.stages[2], id: "s3", order: 3, layer: "application" },
+      { ...snap.mainFlow.stages[3], id: "s4", order: 4, layer: "domain" },
+      { ...snap.mainFlow.stages[3], id: "s5", order: 5, layer: "infrastructure" },
+      { ...snap.mainFlow.stages[3], id: "s6", order: 6, layer: "external" }
+    ];
+    snap.mainFlow.edges = [
+      { id: "e12", sourceStageId: "s1", targetStageId: "s2", label: "call", diffStatus: "unchanged", underlyingEdgeIds: [] },
+      { id: "e23", sourceStageId: "s2", targetStageId: "s3", label: "call", diffStatus: "unchanged", underlyingEdgeIds: [] },
+      { id: "e34", sourceStageId: "s3", targetStageId: "s4", label: "call", diffStatus: "unchanged", underlyingEdgeIds: [] },
+      { id: "e45", sourceStageId: "s4", targetStageId: "s5", label: "call", diffStatus: "unchanged", underlyingEdgeIds: [] },
+      { id: "e56", sourceStageId: "s5", targetStageId: "s6", label: "io", diffStatus: "unchanged", underlyingEdgeIds: [] },
+      { id: "e26-noisy", sourceStageId: "s2", targetStageId: "s6", label: "noisy ext", diffStatus: "unchanged", underlyingEdgeIds: [] },
+      { id: "e36-noisy", sourceStageId: "s3", targetStageId: "s6", label: "noisy ext", diffStatus: "unchanged", underlyingEdgeIds: [] }
+    ];
+
+    const compact = buildMainFlowGraph(snap, { showAllLinks: false });
+    expect(compact.nodes).toHaveLength(6);
+    const distinctYs = new Set(compact.nodes.map((n) => n.position.y));
+    expect(distinctYs.size).toBe(2);
+    expect(compact.hiddenLinksCount).toBe(2);
+    expect(compact.edges.some((e) => e.id === "e26-noisy")).toBe(false);
+
+    const expanded = buildMainFlowGraph(snap, { showAllLinks: true });
+    expect(expanded.edges.some((e) => e.id === "e26-noisy")).toBe(true);
+  });
 });

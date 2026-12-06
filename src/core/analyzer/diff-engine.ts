@@ -228,6 +228,7 @@ function buildGraphFromParsedFiles(
         const isBypass =
           (srcNode.layer === "presentation" || srcNode.layer === "api") &&
           target.layer === "infrastructure" &&
+          target.kind !== "interface" &&
           nodes.some((n) => n.layer === "application");
 
         addEdge({
@@ -319,13 +320,17 @@ function buildGraphFromParsedFiles(
     const existingRank =
       KIND_PRIORITY[existing.kind] - (existing.isResolvedFromInterface ? 0.2 : 0);
     if (edgeRank < existingRank) {
+      const nextIsBypass = edge.kind === "layer_bypass";
       bestByPair.set(pairKey, {
         ...edge,
-        viaInterface: edge.viaInterface ?? existing.viaInterface,
-        isResolvedFromInterface:
-          edge.isResolvedFromInterface || existing.isResolvedFromInterface
+        viaInterface: nextIsBypass
+          ? undefined
+          : (edge.viaInterface ?? existing.viaInterface),
+        isResolvedFromInterface: nextIsBypass
+          ? false
+          : (edge.isResolvedFromInterface || existing.isResolvedFromInterface)
       });
-    } else {
+    } else if (existing.kind !== "layer_bypass") {
       if (!existing.viaInterface && edge.viaInterface) {
         existing.viaInterface = edge.viaInterface;
         existing.isResolvedFromInterface = true;

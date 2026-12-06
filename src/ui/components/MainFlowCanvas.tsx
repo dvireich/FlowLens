@@ -36,18 +36,20 @@ function MainFlowInner({
   onOpenImprovement
 }: MainFlowCanvasProps) {
   const [narrativeCollapsed, setNarrativeCollapsed] = useState(false);
+  const [showAllLinks, setShowAllLinks] = useState(false);
   const [hoveredStageId, setHoveredStageId] = useState<string | null>(null);
   const shellRef = useRef<HTMLDivElement | null>(null);
   const { fitView } = useReactFlow();
 
   const selectedStageId = selected?.kind === "stage" ? selected.id : null;
 
-  const { nodes, edges } = useMemo(
+  const { nodes, edges, hiddenLinksCount } = useMemo(
     () =>
       buildMainFlowGraph(snapshot, {
         selectedStageId,
         focusStageId: hoveredStageId ?? selectedStageId,
         highlightHotspots,
+        showAllLinks,
         onSelectStage: (stageId) =>
           onSelectElement({ kind: "stage", id: stageId }),
         onDrillDownStage,
@@ -58,6 +60,7 @@ function MainFlowInner({
       selectedStageId,
       hoveredStageId,
       highlightHotspots,
+      showAllLinks,
       onSelectElement,
       onDrillDownStage,
       onOpenImprovement
@@ -66,10 +69,10 @@ function MainFlowInner({
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
-      void fitView({ padding: 0.24, duration: 280 });
+      void fitView({ padding: 0.16, duration: 280 });
     }, 40);
     return () => window.clearTimeout(handle);
-  }, [nodes.length, snapshot.target.rawInput, fitView]);
+  }, [nodes.length, showAllLinks, snapshot.target.rawInput, fitView]);
 
   useEffect(() => {
     const el = shellRef.current;
@@ -129,20 +132,36 @@ function MainFlowInner({
               </span>
             </div>
 
-            <button
-              type="button"
-              className="fl-icon-ghost-btn"
-              onClick={() => setNarrativeCollapsed((prev) => !prev)}
-              aria-label={
-                narrativeCollapsed ? "Expand narrative" : "Collapse narrative"
-              }
-            >
-              {narrativeCollapsed ? (
-                <ChevronDown size={14} />
-              ) : (
-                <ChevronUp size={14} />
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              {(hiddenLinksCount > 0 || showAllLinks) && (
+                <button
+                  type="button"
+                  className={`fl-filter-chip ${showAllLinks ? "is-active" : ""}`}
+                  onClick={() => setShowAllLinks((v) => !v)}
+                  title="Toggle secondary cross-stage links"
+                >
+                  <span>
+                    {showAllLinks
+                      ? "Primary flow"
+                      : `All links (+${hiddenLinksCount})`}
+                  </span>
+                </button>
               )}
-            </button>
+              <button
+                type="button"
+                className="fl-icon-ghost-btn"
+                onClick={() => setNarrativeCollapsed((prev) => !prev)}
+                aria-label={
+                  narrativeCollapsed ? "Expand narrative" : "Collapse narrative"
+                }
+              >
+                {narrativeCollapsed ? (
+                  <ChevronDown size={14} />
+                ) : (
+                  <ChevronUp size={14} />
+                )}
+              </button>
+            </div>
           </div>
 
           {!narrativeCollapsed && (
@@ -163,30 +182,32 @@ function MainFlowInner({
           </p>
         </div>
       ) : (
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={NODE_TYPES}
-          fitView
-          fitViewOptions={{ padding: 0.24, maxZoom: 1.08 }}
-          minZoom={0.25}
-          maxZoom={1.8}
-          proOptions={{ hideAttribution: true }}
-          onPaneClick={() => onSelectElement(null)}
-          onNodeMouseEnter={(_evt, node) => setHoveredStageId(node.id)}
-          onNodeMouseLeave={() => setHoveredStageId(null)}
-          onEdgeClick={(_evt, edge: Edge) =>
-            onSelectElement({ kind: "edge", id: edge.id, isMainFlow: true })
-          }
-        >
-          <Background
-            variant={BackgroundVariant.Dots}
-            gap={22}
-            size={1.25}
-            color="var(--fl-canvas-dot)"
-          />
-          <Controls showInteractive={false} className="fl-rf-controls" />
-        </ReactFlow>
+        <div className="fl-mainflow-viewport">
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={NODE_TYPES}
+            fitView
+            fitViewOptions={{ padding: 0.16, maxZoom: 1.05 }}
+            minZoom={0.25}
+            maxZoom={1.8}
+            proOptions={{ hideAttribution: true }}
+            onPaneClick={() => onSelectElement(null)}
+            onNodeMouseEnter={(_evt, node) => setHoveredStageId(node.id)}
+            onNodeMouseLeave={() => setHoveredStageId(null)}
+            onEdgeClick={(_evt, edge: Edge) =>
+              onSelectElement({ kind: "edge", id: edge.id, isMainFlow: true })
+            }
+          >
+            <Background
+              variant={BackgroundVariant.Dots}
+              gap={22}
+              size={1.25}
+              color="var(--fl-canvas-dot)"
+            />
+            <Controls showInteractive={false} className="fl-rf-controls" />
+          </ReactFlow>
+        </div>
       )}
 
       <div className="fl-floating-legend">
