@@ -1115,3 +1115,144 @@ export async function createForgePullRequest(
 
   throw new Error("Cannot create a remote Pull Request on a local-only repository without an origin remote.");
 }
+
+export async function mergeForgePullRequest(params: {
+  repoPath: string;
+  forge: ForgeRepoRef;
+  prNumber: number;
+  mergeMethod?: "squash" | "merge" | "rebase";
+}): Promise<{ merged: boolean; message: string }> {
+  const { repoPath, forge, prNumber, mergeMethod = "squash" } = params;
+
+  if (forge.provider === "github") {
+    const auth = await resolveGitHubAuth(forge.host, repoPath);
+    if (auth.token) {
+      const apiUrl = `${getGitHubApiBase(forge.host)}/repos/${
+        forge.ownerOrOrg
+      }/${forge.repoName}/pulls/${prNumber}/merge`;
+      const resp = await fetch(apiUrl, {
+        method: "PUT",
+        headers: {
+          Accept: "application/vnd.github+json",
+          Authorization: `Bearer ${auth.token}`,
+          "Content-Type": "application/json",
+          "User-Agent": "FlowLens/1.0"
+        },
+        body: JSON.stringify({ merge_method: mergeMethod }),
+        signal: AbortSignal.timeout(15000)
+      });
+      if (resp.ok) {
+        return {
+          merged: true,
+          message: `Merged GitHub PR #${prNumber} (${mergeMethod}).`
+        };
+      }
+      const errText = await resp.text();
+      throw new Error(`GitHub merge refused (HTTP ${resp.status}): ${errText.slice(0, 180)}`);
+    }
+
+    const flag =
+      mergeMethod === "rebase"
+        ? "--rebase"
+        : mergeMethod === "merge"
+          ? "--merge"
+          : "--squash";
+    const ghMerge = await runCmd(
+      "gh",
+      ["pr", "merge", String(prNumber), flag],
+      repoPath,
+      20000
+    );
+    if (ghMerge.code === 0) {
+      return {
+        merged: true,
+        message: `Merged GitHub PR #${prNumber} via gh CLI.`
+      };
+    }
+    throw new Error(
+      `Failed to merge GitHub PR #${prNumber}: ${ghMerge.stderr || "Authentication required."}`
+    );
+  }
+
+  if (forge.provider === "azdo") {
+    const auth = await resolveAzdoAuth(forge.host, forge.ownerOrOrg, repoPath);
+    if (auth.header) {
+      const prApiUrl = `${getAzdoApiBase(forge)}/pullrequests/${prNumber}?api-version=7.1`;
+      const getResp = await fetch(prApiUrl, {
+        headers: {
+          Accept: "application/json",
+          Authorization: auth.header,
+          "User-Agent": "FlowLens/1.0"
+        },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!getResp.ok) {
+        throw new Error(`Unable to read Azure DevOps PR #${prNumber} (HTTP ${getResp.status}).`);
+      }
+      const prInfo = (await getResp.json()) as {
+        lastMergeSourceCommit?: { commitId?: string };
+      };
+      const mergeStrategy =
+        mergeMethod === "rebase"
+          ? "rebase"
+          : mergeMethod === "merge"
+            ? "noFastForward"
+            : "squash";
+      const patchResp = await fetch(prApiUrl, {
+        method: "PATCH",
+        headers: {
+          Accept: "application/json",
+          Authorization: auth.header,
+          "Content-Type": "application/json",
+          "User-Agent": "FlowLens/1.0"
+        },
+        body: JSON.stringify({
+          status: "completed",
+          lastMergeSourceCommit: prInfo.lastMergeSourceCommit,
+          completionOptions: {
+            mergeStrategy
+          }
+        }),
+        signal: AbortSignal.timeout(15000)
+      });
+      if (patchResp.ok) {
+        return {
+          merged: true,
+          message: `Completed Azure DevOps PR #${prNumber} (${mergeMethod}).`
+        };
+      }
+      const errText = await patchResp.text();
+      throw new Error(`Azure DevOps merge refused (HTTP ${patchResp.status}): ${errText.slice(0, 180)}`);
+    }
+
+    if (forge.orgUrl) {
+      const azMerge = await runCmd(
+        "az",
+        [
+          "repos",
+          "pr",
+          "update",
+          "--id",
+          String(prNumber),
+          "--org",
+          forge.orgUrl,
+          "--status",
+          "completed",
+          "-o",
+          "json"
+        ],
+        repoPath,
+        20000
+      );
+      if (azMerge.code === 0) {
+        return {
+          merged: true,
+          message: `Completed Azure DevOps PR #${prNumber}.`
+        };
+      }
+    }
+    throw new Error("Azure DevOps authentication required to complete PR.");
+  }
+
+  throw new Error("Repository has no connected GitHub or Azure DevOps remote.");
+}

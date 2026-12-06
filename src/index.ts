@@ -5,6 +5,7 @@ export * from "./core/target-resolver.js";
 export * from "./core/analyzer/polyglot-parser.js";
 export * from "./core/analyzer/diff-engine.js";
 export * from "./core/flow-synthesizer.js";
+export * from "./core/scenario-synthesizer.js";
 export * from "./core/improvements.js";
 export * from "./core/agent-bridge.js";
 export * from "./core/settings.js";

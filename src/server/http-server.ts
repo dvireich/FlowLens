@@ -3,6 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { FlowLensEngine, type FlowLensEngineOptions } from "../core/engine.js";
+import { mergeForgePullRequest } from "../core/forge.js";
 import {
   buildSettingsResponse,
   type FlowLensSettings,
@@ -285,6 +286,31 @@ export async function startFlowLensServer(
         sendJson(res, run.status === "failed" ? 422 : 200, {
           run,
           snapshot: snap
+        });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/pr/merge") {
+        const body = await readJsonBody<{
+          prNumber?: number;
+          mergeMethod?: "squash" | "merge" | "rebase";
+        }>(req);
+        const currentSnap = await engine.getSnapshot();
+        const prNum = body.prNumber ?? currentSnap.target.prMetadata?.number;
+        if (!prNum) {
+          sendJson(res, 400, { error: "No active Pull Request number to merge." });
+          return;
+        }
+        const merged = await mergeForgePullRequest({
+          repoPath: currentSnap.target.repoPath,
+          forge: currentSnap.target.forge,
+          prNumber: prNum,
+          mergeMethod: body.mergeMethod ?? "squash"
+        });
+        const refreshedSnap = await engine.refresh();
+        sendJson(res, 200, {
+          ...merged,
+          snapshot: refreshedSnap
         });
         return;
       }

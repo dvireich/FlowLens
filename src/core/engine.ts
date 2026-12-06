@@ -9,9 +9,16 @@ import {
   detectEnvironmentCapabilities,
   executeAgentChanges
 } from "./agent-bridge.js";
+import {
+  applySemanticEnrichmentToSnapshot,
+  computeSemanticSignature,
+  loadCachedSemanticEnrichment,
+  runBackgroundSemanticEnrichment
+} from "./ai-enricher.js";
 import { analyzeRepositoryGraph } from "./analyzer/diff-engine.js";
 import { synthesizeMainSystemFlow } from "./flow-synthesizer.js";
 import { detectImprovements } from "./improvements.js";
+import { synthesizeScenarios } from "./scenario-synthesizer.js";
 import { type ResolveTargetOptions, resolveTarget } from "./target-resolver.js";
 import type {
   AgentRunState,
@@ -96,12 +103,30 @@ export class FlowLensEngine extends EventEmitter {
       graph.allFilePaths
     );
 
+    // Propagate improvementIds onto matching Level-2 SubFlows
+    const nodeImpMap = new Map(graph.nodes.map((n) => [n.id, n.improvementIds]));
+    for (const sf of mainFlow.subFlows) {
+      const sfImps = new Set<string>();
+      for (const nid of sf.nodeIds) {
+        for (const impId of nodeImpMap.get(nid) ?? []) {
+          sfImps.add(impId);
+        }
+      }
+      sf.improvementIds = Array.from(sfImps);
+    }
+
+    const scenarios = synthesizeScenarios(
+      resolvedTarget.repoName,
+      graph.nodes,
+      graph.edges
+    );
+
     const addedNodes = graph.nodes.filter((n) => n.diffStatus === "added").length;
     const modifiedNodes = graph.nodes.filter((n) => n.diffStatus === "modified").length;
     const removedNodes = graph.nodes.filter((n) => n.diffStatus === "removed").length;
     const blastRadiusNodes = graph.nodes.filter((n) => n.inBlastRadius).length;
 
-    const nextSnapshot: FlowLensSnapshot = {
+    let nextSnapshot: FlowLensSnapshot = {
       generatedAt: new Date().toISOString(),
       target: resolvedTarget,
       capabilities,
@@ -118,10 +143,33 @@ export class FlowLensEngine extends EventEmitter {
       mainFlow,
       nodes: graph.nodes,
       edges: graph.edges,
+      scenarios,
       improvements,
       pinnedChanges: [...this.pinnedChanges],
       activeAgentRun: this.activeAgentRun
     };
+
+    const sig = computeSemanticSignature(nextSnapshot);
+    const cachedAi = loadCachedSemanticEnrichment(sig);
+    if (cachedAi) {
+      nextSnapshot = applySemanticEnrichmentToSnapshot(nextSnapshot, cachedAi);
+    } else if (
+      this.watchEnabled &&
+      capabilities.agents.preferredProvider !== "deterministic-structural"
+    ) {
+      void runBackgroundSemanticEnrichment(nextSnapshot, sig).then((enriched) => {
+        if (enriched && this.snapshot) {
+          const curSig = computeSemanticSignature(this.snapshot);
+          if (curSig === sig) {
+            this.snapshot = applySemanticEnrichmentToSnapshot(
+              this.snapshot,
+              enriched
+            );
+            this.emit("snapshot", this.snapshot);
+          }
+        }
+      });
+    }
 
     this.snapshot = nextSnapshot;
     this.emit("snapshot", nextSnapshot);

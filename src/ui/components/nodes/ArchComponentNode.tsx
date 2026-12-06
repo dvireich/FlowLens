@@ -12,8 +12,9 @@ import {
   Server,
   Sparkles
 } from "lucide-react";
+import { ExternalServiceEmblem } from "../ExternalServiceIcon";
 import { KIND_LABELS, LAYER_LABELS, resolveTextDir } from "../../i18n";
-import type { ArchComponentNodeData } from "../../layout";
+import { humanizeArchTitle, type ArchComponentNodeData } from "../../layout";
 import type { ArchNodeKind } from "../../types";
 
 function renderKindIcon(kind: ArchNodeKind) {
@@ -49,8 +50,12 @@ function ArchComponentNodeInner({ data }: NodeProps) {
   } = typed;
   const layerInfo = LAYER_LABELS[node.layer] ?? LAYER_LABELS.application;
 
+  const isExternalNode =
+    node.kind === "external" || Boolean(node.externalServiceKind);
+
   const classes = [
     "fl-arch-card",
+    isExternalNode ? "is-external-service" : "",
     `diff-${node.diffStatus}`,
     isSelected ? "is-selected" : "",
     isDimmed ? "is-dimmed" : "",
@@ -61,13 +66,9 @@ function ArchComponentNodeInner({ data }: NodeProps) {
     .filter(Boolean)
     .join(" ");
 
-  const shortFile =
-    node.filePath && node.filePath !== "external"
-      ? node.filePath.split(/[\\/]/).slice(-2).join("/")
-      : "";
-
   const roleText =
     node.role || `${KIND_LABELS[node.kind] ?? node.kind} · ${layerInfo.en}`;
+  const architecturalTitle = humanizeArchTitle(node);
 
   return (
     <div
@@ -91,32 +92,36 @@ function ArchComponentNodeInner({ data }: NodeProps) {
 
       <div className="fl-arch-header">
         <div className="fl-arch-title-wrap">
-          <span
-            className="fl-arch-kind-icon"
-            style={{ color: layerInfo.accent }}
-            title={`${KIND_LABELS[node.kind] ?? node.kind} · ${layerInfo.en}`}
-          >
-            {renderKindIcon(node.kind)}
-          </span>
+          {isExternalNode ? (
+            <ExternalServiceEmblem
+              kind={node.externalServiceKind ?? "http-api"}
+              size={36}
+            />
+          ) : (
+            <span
+              className="fl-arch-kind-icon"
+              style={{ color: layerInfo.accent }}
+              title={`${KIND_LABELS[node.kind] ?? node.kind} · ${layerInfo.en}`}
+            >
+              {renderKindIcon(node.kind)}
+            </span>
+          )}
           <div className="fl-arch-title-stack">
             <div className="fl-arch-name-row">
               <span
                 className={`fl-arch-name ${meta.isRemoved ? "is-removed" : ""}`}
-                title={node.name}
+                title={architecturalTitle}
               >
-                {node.name}
+                {architecturalTitle}
               </span>
             </div>
-            <span className="fl-arch-role-pill" title={node.filePath}>
-              {roleText}
-              {shortFile ? ` · ${shortFile}` : ""}
-            </span>
+            <span className="fl-arch-role-pill">{roleText}</span>
           </div>
         </div>
 
         <div className="fl-arch-badges">
           {meta.pinnedCount > 0 && (
-            <span className="fl-pin-badge" title="Pinned change notes">
+            <span className="fl-pin-badge" title="Pinned design notes">
               <Pin size={10} />
               {meta.pinnedCount}
             </span>
@@ -149,59 +154,6 @@ function ArchComponentNodeInner({ data }: NodeProps) {
         </div>
       )}
 
-      {node.implementsInterfaces.length > 0 && (
-        <div className="fl-arch-di-row">
-          <GitFork size={10} />
-          <span className="fl-arch-di-label">
-            Implements{" "}
-            <code>{node.implementsInterfaces.slice(0, 2).join(", ")}</code>
-            {node.implementsInterfaces.length > 2 &&
-              ` +${node.implementsInterfaces.length - 2}`}
-          </span>
-        </div>
-      )}
-
-      {meta.previewMembers.items.length > 0 && (
-        <div className="fl-arch-members">
-          {meta.previewMembers.items.map((member) => (
-            <div
-              key={member.id}
-              className={`fl-arch-member-row diff-${member.diffStatus}`}
-              onClick={(e) => {
-                if (member.methodId) {
-                  e.stopPropagation();
-                  typed.onSelectMethod(node.id, member.methodId);
-                }
-              }}
-              title={
-                member.detail
-                  ? `${member.name}: ${member.detail}`
-                  : member.name
-              }
-            >
-              <span className={`fl-member-dot is-${member.diffStatus}`}>
-                {member.diffStatus === "added"
-                  ? "+"
-                  : member.diffStatus === "modified"
-                    ? "~"
-                    : member.diffStatus === "removed"
-                      ? "−"
-                      : "·"}
-              </span>
-              <code className="fl-member-name">{member.name}</code>
-              {member.detail && (
-                <span className="fl-member-type">{member.detail}</span>
-              )}
-            </div>
-          ))}
-          {meta.previewMembers.hiddenCount > 0 && (
-            <div className="fl-arch-more-members">
-              +{meta.previewMembers.hiddenCount} more in inspector
-            </div>
-          )}
-        </div>
-      )}
-
       {meta.hasImprovements && (
         <div className="fl-arch-hotspot-row">
           <button
@@ -218,8 +170,8 @@ function ArchComponentNodeInner({ data }: NodeProps) {
             <Sparkles size={11} />
             <span>
               {meta.improvements.length === 1
-                ? "Improvement Opportunity"
-                : `${meta.improvements.length} Improvement Opportunities`}
+                ? "Architectural Opportunity"
+                : `${meta.improvements.length} Architectural Opportunities`}
             </span>
           </button>
         </div>

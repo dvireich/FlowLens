@@ -418,7 +418,7 @@ export function parseUnifiedDiff(rawDiff: string): Map<string, FileDiffRecord> {
       status,
       addedLines,
       removedLines,
-      hunks: hunkLines.slice(0, 120).join("\n")
+      hunks: hunkLines.slice(0, 1500).join("\n")
     });
   }
 
@@ -463,7 +463,7 @@ export async function computeGitDiffRecords(
           }
           const preview = content
             .split(/\r?\n/)
-            .slice(0, 60)
+            .slice(0, 400)
             .map((l) => `+${l}`)
             .join("\n");
           map.set(rel, {

@@ -1,21 +1,32 @@
 import { memo } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { ArrowRight, FileCode2, Pin, Sparkles } from "lucide-react";
+import { Pin, Sparkles, ZoomIn } from "lucide-react";
+import { ExternalServiceBadge } from "../ExternalServiceIcon";
 import { LAYER_LABELS, resolveTextDir } from "../../i18n";
 import type { StageFlowNodeData } from "../../layout";
 
 function StageFlowNodeComponent({ data }: NodeProps) {
   const typed = data as unknown as StageFlowNodeData;
-  const { stage, meta, isSelected, highlightHotspots, isDimmed, isHighlighted } =
-    typed;
+  const {
+    stage,
+    meta,
+    isSelected,
+    highlightHotspots,
+    isDimmed,
+    isHighlighted,
+    macroWidth,
+    macroHeight
+  } = typed;
   const layerInfo = LAYER_LABELS[stage.layer] ?? LAYER_LABELS.application;
 
   const hasAdded = (stage.diffCounts?.added ?? 0) > 0;
   const hasModified = (stage.diffCounts?.modified ?? 0) > 0;
   const hasRemoved = (stage.diffCounts?.removed ?? 0) > 0;
+  const isMacro = Boolean(macroWidth && macroWidth > 450);
 
   const cardClasses = [
     "fl-stage-card",
+    isMacro ? "is-macro-scaled" : "",
     isSelected ? "is-selected" : "",
     isDimmed ? "is-dimmed" : "",
     isHighlighted ? "is-spotlight" : "",
@@ -26,12 +37,19 @@ function StageFlowNodeComponent({ data }: NodeProps) {
     .join(" ");
 
   const stepNumber = String(stage.order).padStart(2, "0");
-  const topEntries = (stage.entrySymbols ?? []).slice(0, 2);
-  const extraEntries = Math.max(0, (stage.entrySymbols?.length ?? 0) - topEntries.length);
+  const extDeps = (stage.externalDependencies ?? []).slice(0, 3);
+
+  const inlineStyle = isMacro
+    ? {
+        width: `${macroWidth}px`,
+        minHeight: `${macroHeight ?? 480}px`
+      }
+    : undefined;
 
   return (
     <div
       className={cardClasses}
+      style={inlineStyle}
       onClick={() => typed.onSelectStage(stage.id)}
       role="button"
       tabIndex={0}
@@ -70,7 +88,7 @@ function StageFlowNodeComponent({ data }: NodeProps) {
         <div className="fl-stage-top-badges">
           {meta.pinnedCount > 0 && (
             <span className="fl-pin-badge" title="Pinned change notes">
-              <Pin size={10} />
+              <Pin size={isMacro ? 18 : 10} />
               {meta.pinnedCount}
             </span>
           )}
@@ -88,7 +106,7 @@ function StageFlowNodeComponent({ data }: NodeProps) {
               }}
               title="Open proactive improvement recommendation"
             >
-              <Sparkles size={11} />
+              <Sparkles size={isMacro ? 20 : 11} />
               <span>
                 {meta.improvements.length > 1
                   ? `${meta.improvements.length} Improvements`
@@ -144,17 +162,13 @@ function StageFlowNodeComponent({ data }: NodeProps) {
           <span className="fl-diff-chip is-unchanged">Unchanged</span>
         )}
 
-        {topEntries.map((sym) => (
-          <span key={sym} className="fl-entry-symbol-chip" title={stage.entrySymbols.join(", ")}>
-            <FileCode2 size={11} />
-            <code>{sym}</code>
-          </span>
+        {extDeps.map((ext) => (
+          <ExternalServiceBadge
+            key={ext.kind}
+            kind={ext.kind}
+            label={ext.label}
+          />
         ))}
-        {extraEntries > 0 && (
-          <span className="fl-entry-more-chip" title={stage.entrySymbols.join(", ")}>
-            +{extraEntries}
-          </span>
-        )}
       </div>
 
       <div className="fl-stage-footer">
@@ -171,8 +185,8 @@ function StageFlowNodeComponent({ data }: NodeProps) {
             typed.onDrillDownStage(stage.id);
           }}
         >
-          <span>Inspect stage</span>
-          <ArrowRight size={13} />
+          <ZoomIn size={isMacro ? 22 : 13} />
+          <span>Zoom into stage</span>
         </button>
       </div>
 

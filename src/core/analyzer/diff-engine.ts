@@ -24,6 +24,63 @@ function hasAnyLineInRange(
   return false;
 }
 
+function buildIntentEdgeLabel(
+  srcNode: ArchNode,
+  targetNode: ArchNode,
+  kind: ArchEdge["kind"]
+): string {
+  if (kind === "layer_bypass") {
+    return "Direct layer bypass";
+  }
+  if (kind === "implements") {
+    return "Fulfills contract";
+  }
+  if (kind === "external_io") {
+    switch (targetNode.externalServiceKind) {
+      case "azure-eventhub":
+        return "Event stream";
+      case "service-bus":
+        return "Queue message";
+      case "blob-storage":
+        return "Blob storage I/O";
+      case "sql-database":
+        return "SQL read / write";
+      case "kusto":
+        return "Analytics query";
+      case "cosmos-nosql":
+        return "Document store";
+      case "redis-cache":
+        return "Cache lookup";
+      case "key-vault":
+        return "Secret lookup";
+      case "ai-provider":
+        return "Model inference";
+      case "github":
+      case "azure-devops":
+        return "PR & repo API";
+      case "git-vcs":
+        return "Git ref inspection";
+      case "filesystem":
+        return "Disk storage";
+      default:
+        return "External call";
+    }
+  }
+  if (srcNode.layer === "presentation" && targetNode.layer === "api") {
+    return "User action";
+  }
+  if (srcNode.layer === "api" && targetNode.layer === "application") {
+    return "Dispatches workflow";
+  }
+  if (targetNode.layer === "domain") {
+    return "Applies domain rules";
+  }
+  if (targetNode.layer === "infrastructure") {
+    return "Persists records";
+  }
+  return "Delegates flow";
+}
+
 function resolveImportToFilePath(
   fromFile: string,
   importSpec: string,
@@ -149,8 +206,12 @@ function buildGraphFromParsedFiles(
   for (const pf of parsedFiles) {
     // Module import relationships
     const sourceFileNodes = pf.nodes;
+    const importedFileSet = new Set<string>();
     for (const imp of pf.imports) {
       const resolvedFile = resolveImportToFilePath(pf.filePath, imp, knownFiles);
+      if (resolvedFile) {
+        importedFileSet.add(resolvedFile);
+      }
       if (resolvedFile && sourceFileNodes.length > 0) {
         const targetFileNodes = nodesByFile.get(resolvedFile) ?? [];
         if (targetFileNodes.length > 0) {
@@ -180,7 +241,7 @@ function buildGraphFromParsedFiles(
             source: srcNode.id,
             target: target.id,
             kind: "injects",
-            label: field.name,
+            label: buildIntentEdgeLabel(srcNode, target, "injects"),
             diffStatus: "unchanged"
           });
           // Resolve interface to concrete implementation
@@ -191,7 +252,7 @@ function buildGraphFromParsedFiles(
               source: srcNode.id,
               target: impl.id,
               kind: "calls",
-              label: `via ${target.name}`,
+              label: buildIntentEdgeLabel(srcNode, impl, "calls"),
               diffStatus: "unchanged",
               isResolvedFromInterface: true,
               viaInterface: target.name
@@ -216,8 +277,17 @@ function buildGraphFromParsedFiles(
           matchedTargets = byType;
         } else {
           const byMethod = nodesByMethodName.get(call.targetName) ?? [];
-          if (byMethod.length <= 3) {
-            matchedTargets = byMethod;
+          const importedMethodMatches =
+            importedFileSet.size > 0
+              ? byMethod.filter((n) => importedFileSet.has(n.filePath))
+              : [];
+          if (importedMethodMatches.length > 0) {
+            matchedTargets = importedMethodMatches;
+          } else if (byMethod.length <= 3) {
+            matchedTargets =
+              srcNode.layer !== "presentation"
+                ? byMethod.filter((n) => n.layer !== "presentation")
+                : byMethod;
           }
         }
       }
@@ -231,12 +301,13 @@ function buildGraphFromParsedFiles(
           target.kind !== "interface" &&
           nodes.some((n) => n.layer === "application");
 
+        const edgeKind: ArchEdge["kind"] = isBypass ? "layer_bypass" : "calls";
         addEdge({
           id: `call::${srcNode.id}->${target.id}::${call.targetName}`,
           source: srcNode.id,
           target: target.id,
-          kind: isBypass ? "layer_bypass" : "calls",
-          label: `${call.targetName}()`,
+          kind: edgeKind,
+          label: buildIntentEdgeLabel(srcNode, target, edgeKind),
           sourceMethod: call.sourceMethodName,
           targetMethod: call.targetName,
           diffStatus: "unchanged"
@@ -249,7 +320,7 @@ function buildGraphFromParsedFiles(
             source: srcNode.id,
             target: impl.id,
             kind: "calls",
-            label: `${call.targetName}() via ${target.name}`,
+            label: buildIntentEdgeLabel(srcNode, impl, "calls"),
             sourceMethod: call.sourceMethodName,
             targetMethod: call.targetName,
             diffStatus: "unchanged",
@@ -267,7 +338,9 @@ function buildGraphFromParsedFiles(
         extNode = {
           id: ext.externalCategory,
           name: ext.externalLabel,
+          role: "External Dependency Boundary",
           kind: "external",
+          externalServiceKind: ext.serviceKind,
           language: "external",
           layer: "external",
           filePath: "external",
@@ -275,7 +348,7 @@ function buildGraphFromParsedFiles(
           endLine: 1,
           diffStatus: "unchanged",
           inBlastRadius: false,
-          summary: `External boundary: ${ext.externalLabel}`,
+          summary: `External integration boundary connecting the system to ${ext.externalLabel}.`,
           implementsInterfaces: [],
           fields: [],
           methods: [],
@@ -286,12 +359,15 @@ function buildGraphFromParsedFiles(
         nodeById.set(extNode.id, extNode);
       }
 
+      const srcNodeForExt = nodeById.get(ext.sourceNodeId);
       addEdge({
         id: `ext::${ext.sourceNodeId}->${extNode.id}`,
         source: ext.sourceNodeId,
         target: extNode.id,
         kind: "external_io",
-        label: ext.sourceMethodName ? `from ${ext.sourceMethodName}()` : "I/O",
+        label: srcNodeForExt
+          ? buildIntentEdgeLabel(srcNodeForExt, extNode, "external_io")
+          : "External I/O",
         sourceMethod: ext.sourceMethodName,
         diffStatus: "unchanged"
       });
@@ -338,7 +414,42 @@ function buildGraphFromParsedFiles(
     }
   }
 
-  return { nodes, edges: Array.from(bestByPair.values()) };
+  const collapsedEdges = Array.from(bestByPair.values());
+
+  // Promote top-level Engine / Orchestrator / Service nodes with 0 inbound non-UI/API callers
+  for (const node of nodes) {
+    const isOrchestratorCandidate =
+      !node.triggerKind &&
+      node.kind !== "interface" &&
+      node.kind !== "external" &&
+      node.layer !== "shared" &&
+      (node.kind === "service" || /(?:Engine|Orchestrator|Service)$/i.test(node.name));
+
+    if (!isOrchestratorCandidate) {
+      continue;
+    }
+
+    const inboundCausalEdges = collapsedEdges.filter(
+      (e) =>
+        e.target === node.id &&
+        (e.kind === "calls" || e.kind === "injects" || e.kind === "layer_bypass")
+    );
+    const hasNonUiApiCaller = inboundCausalEdges.some((e) => {
+      const caller = nodeById.get(e.source);
+      return (
+        caller !== undefined &&
+        caller.layer !== "presentation" &&
+        caller.layer !== "api"
+      );
+    });
+
+    if (!hasNonUiApiCaller && node.methods.length > 0) {
+      node.triggerKind = "orchestrator";
+      node.triggerLabel = "Core Workflow · Orchestrator";
+    }
+  }
+
+  return { nodes, edges: collapsedEdges };
 }
 
 export async function analyzeRepositoryGraph(
@@ -409,21 +520,23 @@ export async function analyzeRepositoryGraph(
       for (const m of node.methods) {
         m.diffStatus = "added";
         m.diffHunk = fileDiff.hunks;
+        for (const dec of m.decisions ?? []) {
+          dec.diffStatus = "added";
+        }
       }
-      const mNames = node.methods
-        .map((m) => `${m.name}()`)
-        .filter((m) => m !== "entrypoint()")
-        .slice(0, 3);
-      node.diffSummary =
-        mNames.length > 0
-          ? `Added ${node.kind} introducing ${mNames.join(", ")}`
-          : `Newly added ${node.kind} in ${node.layer} layer`;
+      for (const dec of node.decisions ?? []) {
+        dec.diffStatus = "added";
+      }
+      node.diffSummary = `New architectural capability added in the ${node.layer} layer.`;
       continue;
     }
 
     const baseNode = baseNodesById.get(node.id)!;
     const baseMethodMap = new Map(baseNode.methods.map((m) => [m.name, m]));
     const baseFieldNames = new Set(baseNode.fields.map((f) => f.name));
+    const baseNodeDecisionSignatures = new Set(
+      (baseNode.decisions ?? []).map((d) => `${d.kind}:${d.predicateSource}`)
+    );
 
     let addedMembers = 0;
     let modifiedMembers = 0;
@@ -439,18 +552,54 @@ export async function analyzeRepositoryGraph(
       }
     }
 
+    const decisionStatusByLine = new Map<number, DiffStatus>();
+
     for (const method of node.methods) {
-      if (!baseMethodMap.has(method.name)) {
+      const baseMethod = baseMethodMap.get(method.name);
+      if (!baseMethod) {
         method.diffStatus = "added";
         method.diffHunk = fileDiff.hunks;
+        for (const dec of method.decisions ?? []) {
+          dec.diffStatus = "added";
+          decisionStatusByLine.set(dec.line, "added");
+        }
         addedMembers += 1;
-      } else if (
-        hasAnyLineInRange(fileDiff.addedLines, method.startLine, method.endLine) ||
-        method.codeSnippet !== baseMethodMap.get(method.name)?.codeSnippet
-      ) {
-        method.diffStatus = "modified";
-        method.diffHunk = fileDiff.hunks;
-        modifiedMembers += 1;
+      } else {
+        const baseDecList = baseMethod.decisions ?? [];
+        const curDecList = method.decisions ?? [];
+        const grewDecisions = curDecList.length > baseDecList.length;
+        const hasRemovedLines = fileDiff.removedLines.size > 0;
+
+        for (const dec of curDecList) {
+          if (fileDiff.addedLines.has(dec.line)) {
+            const nextStatus: DiffStatus =
+              !grewDecisions && hasRemovedLines ? "modified" : "added";
+            dec.diffStatus = nextStatus;
+            decisionStatusByLine.set(dec.line, nextStatus);
+          }
+        }
+
+        if (
+          hasAnyLineInRange(fileDiff.addedLines, method.startLine, method.endLine) ||
+          method.codeSnippet !== baseMethod.codeSnippet
+        ) {
+          method.diffStatus = "modified";
+          method.diffHunk = fileDiff.hunks;
+          modifiedMembers += 1;
+        }
+      }
+    }
+
+    for (const dec of node.decisions ?? []) {
+      const mappedStatus = decisionStatusByLine.get(dec.line);
+      if (mappedStatus) {
+        dec.diffStatus = mappedStatus;
+      } else if (fileDiff.addedLines.has(dec.line)) {
+        const existedSame = baseNodeDecisionSignatures.has(
+          `${dec.kind}:${dec.predicateSource}`
+        );
+        dec.diffStatus =
+          existedSame && fileDiff.removedLines.size > 0 ? "modified" : "added";
       }
     }
 
@@ -461,7 +610,11 @@ export async function analyzeRepositoryGraph(
         node.methods.push({
           ...baseMethod,
           diffStatus: "removed",
-          diffHunk: fileDiff.hunks
+          diffHunk: fileDiff.hunks,
+          decisions: baseMethod.decisions?.map((d) => ({
+            ...d,
+            diffStatus: "removed"
+          }))
         });
         removedMembers += 1;
       }
@@ -476,34 +629,32 @@ export async function analyzeRepositoryGraph(
 
     if (nodeTouched) {
       node.diffStatus = "modified";
-      const addedM = node.methods
-        .filter((m) => m.diffStatus === "added")
-        .map((m) => `+${m.name}()`)
-        .slice(0, 2);
-      const modM = node.methods
-        .filter((m) => m.diffStatus === "modified")
-        .map((m) => `~${m.name}()`)
-        .slice(0, 2);
-      const remM = node.methods
-        .filter((m) => m.diffStatus === "removed")
-        .map((m) => `-${m.name}()`)
-        .slice(0, 2);
-      const addedF = node.fields
-        .filter((f) => f.diffStatus === "added")
-        .map((f) => `+${f.name}`)
-        .slice(0, 2);
-
-      const namedTokens = [...addedM, ...modM, ...remM, ...addedF];
-      if (namedTokens.length > 0) {
-        node.diffSummary = `Changed: ${namedTokens.join(", ")}`;
-      } else {
-        const parts: string[] = [];
-        if (addedMembers > 0) parts.push(`+${addedMembers} added`);
-        if (modifiedMembers > 0) parts.push(`~${modifiedMembers} modified`);
-        if (removedMembers > 0) parts.push(`-${removedMembers} removed`);
-        node.diffSummary =
-          parts.length > 0 ? `Updated (${parts.join(", ")})` : "Internal logic updated";
+      const impactParts: string[] = [];
+      if (addedMembers > 0) {
+        impactParts.push(
+          addedMembers === 1
+            ? "expanded with a new capability or dependency"
+            : `expanded with ${addedMembers} new capabilities or dependencies`
+        );
       }
+      if (modifiedMembers > 0) {
+        impactParts.push(
+          modifiedMembers === 1
+            ? "updated core behavior"
+            : `updated ${modifiedMembers} behavioral paths`
+        );
+      }
+      if (removedMembers > 0) {
+        impactParts.push(
+          removedMembers === 1
+            ? "retired a legacy operation"
+            : `retired ${removedMembers} legacy operations`
+        );
+      }
+      node.diffSummary =
+        impactParts.length > 0
+          ? `Behavior updated: ${impactParts.join(", ")}.`
+          : "Refined internal logic and execution flow.";
     }
   }
 
@@ -516,20 +667,19 @@ export async function analyzeRepositoryGraph(
     if (!baseDiff) {
       continue;
     }
-    const removedMethods = baseNode.methods
-      .map((m) => `${m.name}()`)
-      .slice(0, 2)
-      .join(", ");
     const removedClone: ArchNode = {
       ...baseNode,
       diffStatus: "removed",
       inBlastRadius: true,
       diffHunk: baseDiff.hunks,
-      diffSummary: removedMethods
-        ? `Deleted ${baseNode.kind} (${removedMethods})`
-        : `Deleted ${baseNode.kind}`,
+      diffSummary: "Capability retired and removed from the active architecture.",
       fields: baseNode.fields.map((f) => ({ ...f, diffStatus: "removed" })),
-      methods: baseNode.methods.map((m) => ({ ...m, diffStatus: "removed" }))
+      methods: baseNode.methods.map((m) => ({
+        ...m,
+        diffStatus: "removed",
+        decisions: m.decisions?.map((d) => ({ ...d, diffStatus: "removed" }))
+      })),
+      decisions: baseNode.decisions?.map((d) => ({ ...d, diffStatus: "removed" }))
     };
     headGraph.nodes.push(removedClone);
     headNodeIds.add(removedClone.id);

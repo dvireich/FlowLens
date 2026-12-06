@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Code2,
@@ -21,7 +21,14 @@ import {
   resolveTextDir
 } from "../i18n";
 import { BilingualText } from "./BilingualText";
-import { getNodeConnections } from "../layout";
+import {
+  getNodeConnections,
+  humanizeArchTitle,
+  parseTrueDiffLines,
+  resolveSnapshotScenarios,
+  sanitizePlainTextLabel,
+  TRIGGER_KIND_LABELS
+} from "../layout";
 import type {
   ApplyChangesRequest,
   DeepQuestionRequest,
@@ -39,6 +46,11 @@ interface InspectorDrawerProps {
   questions: QuestionThreadItem[];
   submittingPin: boolean;
   applyingAgent: boolean;
+  requestedAction?: {
+    seq: number;
+    tab?: "overview" | "connections" | "ask";
+    focusChangeBox?: boolean;
+  } | null;
   onClose: () => void;
   onSelectElement: (el: SelectedElement) => void;
   onDrillDownStage: (stageId: string) => void;
@@ -66,22 +78,24 @@ const QUICK_CHANGE_CHIPS = [
   "הוסף טיפול בשגיאות ובדיקות יחידה"
 ];
 
-function renderUnifiedDiff(diffHunk: string) {
-  const lines = diffHunk.split(/\r?\n/);
+function renderUnifiedDiff(diffHunk: string, fallbackStartLine = 1) {
+  const parsed = parseTrueDiffLines(diffHunk, fallbackStartLine);
   return (
     <div className="fl-diff-viewer" dir="ltr">
-      {lines.map((line, index) => {
-        const lineClass = line.startsWith("@@")
-          ? "is-hunk"
-          : line.startsWith("+") && !line.startsWith("+++")
-            ? "is-add"
-            : line.startsWith("-") && !line.startsWith("---")
-              ? "is-del"
-              : "is-ctx";
+      {parsed.map((row, index) => {
+        const lineClass =
+          row.kind === "hunk" || row.kind === "meta"
+            ? "is-hunk"
+            : row.kind === "add"
+              ? "is-add"
+              : row.kind === "del"
+                ? "is-del"
+                : "is-ctx";
+        const lineNo = row.newLine ?? row.oldLine ?? "";
         return (
           <div key={index} className={`fl-diff-line ${lineClass}`}>
-            <span className="fl-diff-gutter">{index + 1}</span>
-            <code>{line || " "}</code>
+            <span className="fl-diff-gutter">{lineNo}</span>
+            <code>{row.rawLine || " "}</code>
           </div>
         );
       })}
@@ -96,6 +110,7 @@ export function InspectorDrawer({
   questions,
   submittingPin,
   applyingAgent,
+  requestedAction,
   onClose,
   onSelectElement,
   onDrillDownStage,
@@ -109,8 +124,98 @@ export function InspectorDrawer({
   const [questionText, setQuestionText] = useState("");
   const [changeInstruction, setChangeInstruction] = useState("");
   const [pinFeedback, setPinFeedback] = useState<string | null>(null);
+  const changeTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (!requestedAction) return;
+    if (requestedAction.tab) {
+      setActiveTab(requestedAction.tab);
+    }
+    if (requestedAction.focusChangeBox) {
+      window.setTimeout(() => changeTextareaRef.current?.focus(), 20);
+    }
+  }, [requestedAction]);
 
   const resolvedContext = useMemo(() => {
+    if (selected.kind === "scenario") {
+      const scenarios = resolveSnapshotScenarios(snapshot);
+      const scenario = scenarios.find((s) => s.id === selected.id);
+      if (!scenario) {
+        return null;
+      }
+      const nodeIds = new Set(
+        scenario.steps.flatMap((st) => [st.nodeId, ...st.collaboratorNodeIds])
+      );
+      const stageNodes = snapshot.nodes.filter((n) => nodeIds.has(n.id));
+      const improvements = snapshot.improvements.filter((imp) =>
+        scenario.improvementIds.includes(imp.id)
+      );
+      return {
+        elementType: "stage" as const,
+        elementId: scenario.id,
+        title: sanitizePlainTextLabel(scenario.title),
+        subtitle: `${TRIGGER_KIND_LABELS[scenario.triggerKind]} · ${scenario.steps.length} steps`,
+        diffStatus: scenario.diffStatus,
+        filePath: scenario.steps[0]?.filePath,
+        line: scenario.steps[0]?.startLine,
+        summary: `${scenario.story} ${scenario.outcome}`.trim(),
+        diffSummary: scenario.behavioralDiffSummary,
+        diffHunk: scenario.steps.find((s) => Boolean(s.diffHunk))?.diffHunk,
+        codeSnippet: scenario.steps[0]?.codeSnippet,
+        stage: undefined,
+        stageNodes,
+        node: undefined,
+        method: undefined,
+        edge: undefined,
+        improvement: undefined,
+        improvements
+      };
+    }
+
+    if (selected.kind === "step") {
+      const scenarios = resolveSnapshotScenarios(snapshot);
+      const scenario = scenarios.find((s) => s.id === selected.scenarioId);
+      const step =
+        scenario?.steps.find((st) => st.id === selected.stepId) ??
+        scenarios
+          .flatMap((s) => s.steps)
+          .find((st) => st.id === selected.stepId);
+      if (!step) {
+        return null;
+      }
+      const primaryNode = snapshot.nodes.find((n) => n.id === step.nodeId);
+      const primaryMethod = primaryNode?.methods.find(
+        (m) => m.id === step.methodId
+      );
+      const improvements = snapshot.improvements.filter(
+        (imp) =>
+          step.improvementIds.includes(imp.id) ||
+          (primaryNode ? imp.affectedNodeIds.includes(primaryNode.id) : false)
+      );
+      const stepCollabNodes = snapshot.nodes.filter((n) =>
+        step.collaboratorNodeIds.includes(n.id)
+      );
+      return {
+        elementType: step.methodId ? ("method" as const) : ("node" as const),
+        elementId: step.methodId || step.nodeId || step.id,
+        title: `Step ${String(step.order).padStart(2, "0")} · ${sanitizePlainTextLabel(step.title)}`,
+        subtitle: `${step.role} · ${step.filePath}`,
+        diffStatus: step.diffStatus,
+        filePath: step.filePath,
+        line: step.startLine,
+        summary: step.story,
+        diffSummary: step.behavioralChange,
+        diffHunk: step.diffHunk ?? primaryNode?.diffHunk,
+        codeSnippet: step.codeSnippet ?? primaryNode?.codeSnippet,
+        stage: undefined,
+        stageNodes: stepCollabNodes,
+        node: primaryNode,
+        method: primaryMethod,
+        edge: undefined,
+        improvement: undefined,
+        improvements
+      };
+    }
     if (selected.kind === "stage") {
       const stage = snapshot.mainFlow.stages.find((s) => s.id === selected.id);
       if (!stage) {
@@ -155,6 +260,49 @@ export function InspectorDrawer({
       };
     }
 
+    if (selected.kind === "subflow") {
+      const sf = (snapshot.mainFlow.subFlows ?? []).find(
+        (s) => s.id === selected.id
+      );
+      if (!sf) {
+        return null;
+      }
+      const parentStage = snapshot.mainFlow.stages.find(
+        (st) => st.id === sf.stageId
+      );
+      const sfNodes = snapshot.nodes.filter((n) => sf.nodeIds.includes(n.id));
+      const improvements = snapshot.improvements.filter((imp) =>
+        sf.improvementIds.includes(imp.id)
+      );
+      return {
+        elementType: "stage" as const,
+        elementId: sf.stageId || sf.id,
+        title: sf.title,
+        subtitle: `Sub-Flow · ${sf.role}`,
+        diffStatus:
+          sf.diffCounts.added > 0
+            ? ("added" as const)
+            : sf.diffCounts.modified > 0
+              ? ("modified" as const)
+              : sf.diffCounts.removed > 0
+                ? ("removed" as const)
+                : ("unchanged" as const),
+        filePath: sfNodes[0]?.filePath,
+        line: undefined,
+        summary: sf.description,
+        diffSummary: undefined,
+        diffHunk: undefined,
+        codeSnippet: undefined,
+        stage: parentStage,
+        stageNodes: sfNodes,
+        node: undefined,
+        method: undefined,
+        edge: undefined,
+        improvement: undefined,
+        improvements
+      };
+    }
+
     if (selected.kind === "node") {
       const node = snapshot.nodes.find((n) => n.id === selected.id);
       if (!node) {
@@ -168,10 +316,12 @@ export function InspectorDrawer({
       return {
         elementType: "node" as const,
         elementId: node.id,
-        title: node.name,
-        subtitle: `${KIND_LABELS[node.kind] ?? node.kind} · ${
-          LAYER_LABELS[node.layer]?.en ?? node.layer
-        }`,
+        title: humanizeArchTitle(node),
+        subtitle:
+          node.role ||
+          `${KIND_LABELS[node.kind] ?? node.kind} · ${
+            LAYER_LABELS[node.layer]?.en ?? node.layer
+          }`,
         diffStatus: node.diffStatus,
         filePath: node.filePath,
         line: node.startLine,
@@ -225,20 +375,47 @@ export function InspectorDrawer({
     }
 
     if (selected.kind === "edge") {
-      if (selected.isMainFlow) {
-        const mfEdge = snapshot.mainFlow.edges.find((e) => e.id === selected.id);
-        if (!mfEdge) {
-          return null;
-        }
+      const mfEdge = snapshot.mainFlow.edges.find((e) => e.id === selected.id);
+      if (mfEdge) {
         return {
           elementType: "edge" as const,
           elementId: mfEdge.id,
-          title: mfEdge.label || "Stage Transition",
+          title: mfEdge.label || selected.label || "Stage Transition",
           subtitle: `${mfEdge.sourceStageId} → ${mfEdge.targetStageId}`,
           diffStatus: mfEdge.diffStatus,
           filePath: undefined,
           line: undefined,
-          summary: `Main flow transition connecting ${mfEdge.sourceStageId} to ${mfEdge.targetStageId}.`,
+          summary:
+            selected.summary ||
+            `Main flow transition connecting ${mfEdge.sourceStageId} to ${mfEdge.targetStageId}.`,
+          diffSummary: undefined,
+          diffHunk: undefined,
+          codeSnippet: undefined,
+          stage: undefined,
+          stageNodes: [],
+          node: undefined,
+          method: undefined,
+          edge: undefined,
+          improvement: undefined,
+          improvements: []
+        };
+      }
+
+      const sfEdge = (snapshot.mainFlow.subFlowEdges ?? []).find(
+        (e) => e.id === selected.id
+      );
+      if (sfEdge) {
+        return {
+          elementType: "edge" as const,
+          elementId: sfEdge.id,
+          title: sfEdge.label || selected.label || "Sub-Flow Transition",
+          subtitle: `${sfEdge.sourceSubFlowId} → ${sfEdge.targetSubFlowId}`,
+          diffStatus: sfEdge.diffStatus,
+          filePath: undefined,
+          line: undefined,
+          summary:
+            selected.summary ||
+            `Sub-flow handoff connecting ${sfEdge.sourceSubFlowId} to ${sfEdge.targetSubFlowId}.`,
           diffSummary: undefined,
           diffHunk: undefined,
           codeSnippet: undefined,
@@ -253,38 +430,62 @@ export function InspectorDrawer({
       }
 
       const edge = snapshot.edges.find((e) => e.id === selected.id);
-      if (!edge) {
-        return null;
+      if (edge) {
+        const sourceNode = snapshot.nodes.find((n) => n.id === edge.source);
+        const targetNode = snapshot.nodes.find((n) => n.id === edge.target);
+        return {
+          elementType: "edge" as const,
+          elementId: edge.id,
+          title: `${
+            sourceNode ? humanizeArchTitle(sourceNode) : edge.source
+          } → ${targetNode ? humanizeArchTitle(targetNode) : edge.target}`,
+          subtitle: `${edge.kind.toUpperCase()}${
+            edge.viaInterface ? ` · via ${edge.viaInterface}` : ""
+          }`,
+          diffStatus: edge.diffStatus,
+          filePath: sourceNode?.filePath,
+          line: sourceNode?.startLine,
+          summary: edge.viaInterface
+            ? `Dependency-injected call resolved across ${edge.viaInterface} to ${
+                targetNode?.name ?? edge.target
+              }.`
+            : `Direct ${edge.kind} dependency from ${
+                sourceNode?.name ?? edge.source
+              } to ${targetNode?.name ?? edge.target}.`,
+          diffSummary: undefined,
+          diffHunk: sourceNode?.diffHunk,
+          codeSnippet: undefined,
+          stage: undefined,
+          stageNodes: [],
+          node: sourceNode,
+          method: undefined,
+          edge,
+          improvement: undefined,
+          improvements: []
+        };
       }
-      const sourceNode = snapshot.nodes.find((n) => n.id === edge.source);
-      const targetNode = snapshot.nodes.find((n) => n.id === edge.target);
+
+      // Graceful fallback for synthesized spine/step/subflow edges at any rung
       return {
         elementType: "edge" as const,
-        elementId: edge.id,
-        title: `${sourceNode?.name ?? edge.source} → ${
-          targetNode?.name ?? edge.target
-        }`,
-        subtitle: `${edge.kind.toUpperCase()}${
-          edge.viaInterface ? ` · via ${edge.viaInterface}` : ""
-        }`,
-        diffStatus: edge.diffStatus,
-        filePath: sourceNode?.filePath,
-        line: sourceNode?.startLine,
-        summary: edge.viaInterface
-          ? `Dependency-injected call resolved across ${edge.viaInterface} to ${
-              targetNode?.name ?? edge.target
-            }.`
-          : `Direct ${edge.kind} dependency from ${
-              sourceNode?.name ?? edge.source
-            } to ${targetNode?.name ?? edge.target}.`,
+        elementId: selected.id,
+        title: selected.label || "Causal Flow Transition",
+        subtitle: selected.isMainFlow ? "Macro Spine Link" : "Execution Handoff",
+        diffStatus: selected.diffStatus ?? ("unchanged" as const),
+        filePath: undefined,
+        line: undefined,
+        summary:
+          selected.summary ||
+          selected.label ||
+          "Causal execution handoff between connected flow elements.",
         diffSummary: undefined,
-        diffHunk: sourceNode?.diffHunk,
+        diffHunk: undefined,
         codeSnippet: undefined,
         stage: undefined,
         stageNodes: [],
-        node: sourceNode,
+        node: undefined,
         method: undefined,
-        edge,
+        edge: undefined,
         improvement: undefined,
         improvements: []
       };
@@ -411,15 +612,6 @@ export function InspectorDrawer({
             {resolvedContext.title}
           </h2>
           <p className="fl-drawer-subtitle">{resolvedContext.subtitle}</p>
-          {resolvedContext.filePath && (
-            <div className="fl-file-path-bar" dir="ltr">
-              <FileCode2 size={12} />
-              <code>
-                {resolvedContext.filePath}
-                {resolvedContext.line ? `:${resolvedContext.line}` : ""}
-              </code>
-            </div>
-          )}
         </div>
 
         <button
@@ -439,8 +631,8 @@ export function InspectorDrawer({
             <div>
               <strong>
                 {resolvedContext.improvements.length === 1
-                  ? "Proactive Improvement Opportunity"
-                  : `${resolvedContext.improvements.length} Improvement Opportunities`}
+                  ? "Proactive Architectural Opportunity"
+                  : `${resolvedContext.improvements.length} Architectural Opportunities`}
               </strong>
               <p dir={resolveTextDir(resolvedContext.improvements[0].title)}>
                 {resolvedContext.improvements[0].title}
@@ -468,18 +660,8 @@ export function InspectorDrawer({
           }`}
           onClick={() => setActiveTab("overview")}
         >
-          <Code2 size={13} />
-          <span>Overview &amp; Diff</span>
-        </button>
-        <button
-          type="button"
-          className={`fl-drawer-tab ${
-            activeTab === "connections" ? "is-active" : ""
-          }`}
-          onClick={() => setActiveTab("connections")}
-        >
           <Network size={13} />
-          <span>Structure &amp; Calls</span>
+          <span>Design &amp; Impact</span>
         </button>
         <button
           type="button"
@@ -492,13 +674,23 @@ export function InspectorDrawer({
             <span className="fl-tab-badge">{scopedQuestions.length}</span>
           )}
         </button>
+        <button
+          type="button"
+          className={`fl-drawer-tab ${
+            activeTab === "connections" ? "is-active" : ""
+          }`}
+          onClick={() => setActiveTab("connections")}
+        >
+          <Code2 size={13} />
+          <span>Source Details</span>
+        </button>
       </div>
 
       <div className="fl-drawer-content">
         {activeTab === "overview" && (
           <div className="fl-inspector-section-stack">
             <section className="fl-inspector-block">
-              <h4>Summary</h4>
+              <h4>Architectural Responsibility</h4>
               <p
                 className="fl-prose"
                 dir={resolveTextDir(resolvedContext.summary, language)}
@@ -507,7 +699,7 @@ export function InspectorDrawer({
               </p>
               {resolvedContext.diffSummary && (
                 <div className="fl-diff-summary-box">
-                  <span className="fl-mini-label">Change Impact</span>
+                  <span className="fl-mini-label">Behavioral Change Impact</span>
                   <p
                     dir={resolveTextDir(resolvedContext.diffSummary, language)}
                   >
@@ -517,20 +709,22 @@ export function InspectorDrawer({
               )}
             </section>
 
-            {resolvedContext.stage && (
+            {resolvedContext.stageNodes.length > 0 && (
               <section className="fl-inspector-block">
                 <div className="fl-section-row-between">
                   <h4>
-                    Stage Components ({resolvedContext.stageNodes.length})
+                    Capabilities in Stage ({resolvedContext.stageNodes.length})
                   </h4>
-                  <button
-                    type="button"
-                    className="fl-link-btn"
-                    onClick={() => onDrillDownStage(resolvedContext.stage!.id)}
-                  >
-                    <span>Focus on Graph</span>
-                    <ArrowRight size={12} />
-                  </button>
+                  {resolvedContext.stage && (
+                    <button
+                      type="button"
+                      className="fl-link-btn"
+                      onClick={() => onDrillDownStage(resolvedContext.stage!.id)}
+                    >
+                      <span>Zoom into Sub-Flows</span>
+                      <ArrowRight size={12} />
+                    </button>
+                  )}
                 </div>
                 <div className="fl-chip-grid">
                   {resolvedContext.stageNodes.map((n) => (
@@ -540,7 +734,7 @@ export function InspectorDrawer({
                       className={`fl-jump-chip diff-${n.diffStatus}`}
                       onClick={() => onSelectElement({ kind: "node", id: n.id })}
                     >
-                      <span>{n.name}</span>
+                      <span>{humanizeArchTitle(n)}</span>
                       {n.diffStatus !== "unchanged" && (
                         <span className={`fl-dot is-${n.diffStatus}`} />
                       )}
@@ -550,36 +744,103 @@ export function InspectorDrawer({
               </section>
             )}
 
-            {resolvedContext.edge && (
+            {nodeConnections && (
+              <>
+                <section className="fl-inspector-block">
+                  <h4>
+                    Upstream Triggers ({nodeConnections.inboundCallers.length})
+                  </h4>
+                  {nodeConnections.inboundCallers.length === 0 ? (
+                    <p className="fl-muted-note">
+                      Entrypoint boundary — receives external or user triggers directly.
+                    </p>
+                  ) : (
+                    <div className="fl-conn-list">
+                      {nodeConnections.inboundCallers.map(
+                        ({ edge, peerNode, peerName }) => (
+                          <button
+                            key={edge.id}
+                            type="button"
+                            className="fl-conn-row"
+                            onClick={() =>
+                              onSelectElement({ kind: "node", id: edge.source })
+                            }
+                          >
+                            <span className="fl-conn-name">
+                              {peerNode ? humanizeArchTitle(peerNode) : peerName}
+                            </span>
+                            <span className="fl-conn-detail">
+                              {edge.label || "Flows into"}
+                            </span>
+                            <ArrowRight size={12} />
+                          </button>
+                        )
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                <section className="fl-inspector-block">
+                  <h4>
+                    Downstream Dependencies ({nodeConnections.outboundCalls.length})
+                  </h4>
+                  {nodeConnections.outboundCalls.length === 0 ? (
+                    <p className="fl-muted-note">
+                      Terminal boundary — does not delegate further downstream.
+                    </p>
+                  ) : (
+                    <div className="fl-conn-list">
+                      {nodeConnections.outboundCalls.map(
+                        ({ edge, peerNode, peerName }) => (
+                          <button
+                            key={edge.id}
+                            type="button"
+                            className="fl-conn-row"
+                            onClick={() =>
+                              onSelectElement({ kind: "node", id: edge.target })
+                            }
+                          >
+                            <div className="fl-conn-main">
+                              <span className="fl-conn-name">
+                                {peerNode ? humanizeArchTitle(peerNode) : peerName}
+                              </span>
+                            </div>
+                            <span className="fl-conn-detail">
+                              {edge.label || "Delegates to"}
+                            </span>
+                          </button>
+                        )
+                      )}
+                    </div>
+                  )}
+                </section>
+              </>
+            )}
+          </div>
+        )}
+
+        {activeTab === "connections" && (
+          <div className="fl-inspector-section-stack">
+            {resolvedContext.filePath && (
               <section className="fl-inspector-block">
-                <h4>Call Metadata</h4>
-                <div className="fl-kv-list">
-                  {resolvedContext.edge.sourceMethod && (
-                    <div className="fl-kv-row">
-                      <span>Caller Method</span>
-                      <code>{resolvedContext.edge.sourceMethod}()</code>
-                    </div>
-                  )}
-                  {resolvedContext.edge.targetMethod && (
-                    <div className="fl-kv-row">
-                      <span>Target Method</span>
-                      <code>{resolvedContext.edge.targetMethod}()</code>
-                    </div>
-                  )}
-                  {resolvedContext.edge.viaInterface && (
-                    <div className="fl-kv-row">
-                      <span>DI Interface</span>
-                      <code>{resolvedContext.edge.viaInterface}</code>
-                    </div>
-                  )}
+                <h4>Underlying Source Location</h4>
+                <div className="fl-file-path-bar" dir="ltr">
+                  <FileCode2 size={12} />
+                  <code>
+                    {resolvedContext.filePath}
+                    {resolvedContext.line ? `:${resolvedContext.line}` : ""}
+                  </code>
                 </div>
               </section>
             )}
 
             {resolvedContext.diffHunk && (
               <section className="fl-inspector-block">
-                <h4>Unified Diff</h4>
-                {renderUnifiedDiff(resolvedContext.diffHunk)}
+                <h4>Unified Git Diff</h4>
+                {renderUnifiedDiff(
+                  resolvedContext.diffHunk,
+                  resolvedContext.line ?? 1
+                )}
               </section>
             )}
 
@@ -602,11 +863,6 @@ export function InspectorDrawer({
                 )}
               </section>
             )}
-          </div>
-        )}
-
-        {activeTab === "connections" && (
-          <div className="fl-inspector-section-stack">
             {resolvedContext.stage && (
               <section className="fl-inspector-block">
                 <h4>Entry Symbols &amp; Files</h4>
@@ -919,6 +1175,7 @@ export function InspectorDrawer({
         </div>
 
         <textarea
+          ref={changeTextareaRef}
           dir="auto"
           rows={2}
           value={changeInstruction}

@@ -1,0 +1,329 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowUpRight,
+  MessageSquare,
+  Rocket,
+  Send,
+  Sparkles,
+  Wrench,
+  X
+} from "lucide-react";
+import { resolveTextDir } from "../i18n";
+import type {
+  ApplyChangesRequest,
+  DeepQuestionRequest,
+  FlowLensSnapshot,
+  UiLanguage
+} from "../types";
+import { BilingualText } from "./BilingualText";
+
+export interface CommandComposerProps {
+  snapshot: FlowLensSnapshot;
+  activeRung: number;
+  language: UiLanguage;
+  applyingAgent: boolean;
+  externalModeTrigger?: { seq: number; mode: "ask" | "build" } | null;
+  onAskSystem: (req: DeepQuestionRequest) => Promise<{
+    answer: string;
+    provider: string;
+    referencedFiles: string[];
+  }>;
+  onFocusMatchedScenario: (scenarioId: string, stepId?: string) => void;
+  onBuildFeature: (req: ApplyChangesRequest) => Promise<void>;
+}
+
+export function CommandComposer({
+  snapshot,
+  activeRung,
+  language,
+  applyingAgent,
+  externalModeTrigger,
+  onAskSystem,
+  onFocusMatchedScenario,
+  onBuildFeature
+}: CommandComposerProps) {
+  const [expanded, setExpanded] = useState(false);
+  const [mode, setMode] = useState<"ask" | "build">("ask");
+  const [buildTarget, setBuildTarget] = useState<"pr" | "local">("pr");
+  const [prompt, setPrompt] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [latestAnswer, setLatestAnswer] = useState<{
+    question: string;
+    answer: string;
+    provider: string;
+    matchedFlowTitle?: string;
+  } | null>(null);
+
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!externalModeTrigger) return;
+    setMode(externalModeTrigger.mode);
+    setExpanded(true);
+    window.setTimeout(() => inputRef.current?.focus(), 30);
+  }, [externalModeTrigger]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setExpanded((prev) => {
+          const next = !prev;
+          if (next) {
+            window.setTimeout(() => inputRef.current?.focus(), 30);
+          }
+          return next;
+        });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const findMatchingScenarioForAnswer = (
+    q: string,
+    referencedFiles: string[]
+  ): { scenarioId: string; stepId?: string; title: string } | null => {
+    const scenarios = snapshot.scenarios ?? [];
+    if (scenarios.length === 0) return null;
+
+    const qLower = q.toLowerCase();
+    const refSet = new Set(referencedFiles.map((f) => f.replace(/\\/g, "/")));
+
+    let best: {
+      scenarioId: string;
+      stepId?: string;
+      title: string;
+      score: number;
+    } | null = null;
+
+    for (const sc of scenarios) {
+      let score = 0;
+      let matchedStepId: string | undefined;
+
+      for (const word of qLower.split(/\s+/).filter((w) => w.length >= 4)) {
+        if (sc.title.toLowerCase().includes(word) || sc.story.toLowerCase().includes(word)) {
+          score += 3;
+        }
+      }
+
+      for (const st of sc.steps) {
+        const normFile = st.filePath.replace(/\\/g, "/");
+        if (refSet.has(normFile)) {
+          score += 5;
+          matchedStepId = matchedStepId ?? st.id;
+        }
+        for (const word of qLower.split(/\s+/).filter((w) => w.length >= 4)) {
+          if (st.title.toLowerCase().includes(word) || st.story.toLowerCase().includes(word)) {
+            score += 2;
+            matchedStepId = matchedStepId ?? st.id;
+          }
+        }
+      }
+
+      if (score > 0 && (!best || score > best.score)) {
+        best = {
+          scenarioId: sc.id,
+          stepId: matchedStepId,
+          title: sc.title,
+          score
+        };
+      }
+    }
+
+    return best;
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = prompt.trim();
+    if (!trimmed) return;
+
+    if (mode === "ask") {
+      setAsking(true);
+      try {
+        const res = await onAskSystem({
+          question: trimmed,
+          elementType: "stage",
+          elementId: "system"
+        });
+        const matched = findMatchingScenarioForAnswer(
+          trimmed,
+          res.referencedFiles
+        );
+        if (matched) {
+          onFocusMatchedScenario(matched.scenarioId, matched.stepId);
+        }
+        setLatestAnswer({
+          question: trimmed,
+          answer: res.answer,
+          provider: res.provider,
+          matchedFlowTitle: matched?.title
+        });
+        setPrompt("");
+      } finally {
+        setAsking(false);
+      }
+      return;
+    }
+
+    // Build / Change Mode -> run autonomous agent across system & open PR (or apply locally)
+    const instruction = trimmed;
+    setPrompt("");
+    await onBuildFeature({
+      mode: buildTarget,
+      title: `FlowLens: ${instruction.slice(0, 56)}`,
+      directInstruction: {
+        targetType: "stage",
+        targetId: "system",
+        targetLabel: snapshot.target.repoName,
+        instruction
+      }
+    });
+  };
+
+  if (!expanded && !latestAnswer) {
+    if (activeRung === 4) {
+      return null;
+    }
+    return (
+      <div className="fl-composer-dock is-compact">
+        <button
+          type="button"
+          className="fl-composer-pill-trigger"
+          onClick={() => {
+            setExpanded(true);
+            window.setTimeout(() => inputRef.current?.focus(), 30);
+          }}
+          title="Ask any question or build a feature with AI (Ctrl+J)"
+        >
+          <Sparkles size={14} className="is-violet-icon" />
+          <span>Ask anything or describe a change to build...</span>
+          <kbd className="fl-kbd-hint">⌘J</kbd>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="fl-composer-dock is-expanded">
+      {latestAnswer && (
+        <div className="fl-composer-answer-card">
+          <div className="fl-composer-answer-header">
+            <span
+              className="fl-composer-answer-q"
+              dir={resolveTextDir(latestAnswer.question)}
+            >
+              {latestAnswer.question}
+            </span>
+            <button
+              type="button"
+              className="fl-icon-ghost-btn"
+              onClick={() => setLatestAnswer(null)}
+              aria-label="Dismiss answer"
+            >
+              <X size={13} />
+            </button>
+          </div>
+          <div
+            className="fl-composer-answer-body"
+            dir={resolveTextDir(latestAnswer.answer)}
+          >
+            <BilingualText text={latestAnswer.answer} language={language} />
+          </div>
+          <div className="fl-composer-answer-footer">
+            <span className="fl-qa-provider">via {latestAnswer.provider}</span>
+            {latestAnswer.matchedFlowTitle && (
+              <span className="fl-composer-spotlight-tag">
+                <ArrowUpRight size={11} />
+                Focused flow: {latestAnswer.matchedFlowTitle}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      <form className="fl-composer-bar" onSubmit={(e) => void handleSubmit(e)}>
+        <div className="fl-composer-mode-switch" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "ask"}
+            className={`fl-composer-mode-btn ${mode === "ask" ? "is-active" : ""}`}
+            onClick={() => setMode("ask")}
+          >
+            <MessageSquare size={12} />
+            <span>Ask</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "build"}
+            className={`fl-composer-mode-btn is-build ${
+              mode === "build" ? "is-active" : ""
+            }`}
+            onClick={() => setMode("build")}
+          >
+            <Wrench size={12} />
+            <span>Build</span>
+          </button>
+        </div>
+
+        <input
+          ref={inputRef}
+          type="text"
+          dir="auto"
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          placeholder={
+            mode === "ask"
+              ? "Ask how any flow works, what changed, or where a rule lives..."
+              : "Describe a feature or architectural change for the AI agent to build..."
+          }
+          className="fl-composer-input"
+          disabled={asking || applyingAgent}
+        />
+
+        {mode === "build" && (
+          <select
+            value={buildTarget}
+            onChange={(e) => setBuildTarget(e.target.value as "pr" | "local")}
+            className="fl-select-compact"
+            aria-label="Build output mode"
+          >
+            <option value="pr">Open PR</option>
+            <option value="local">Local</option>
+          </select>
+        )}
+
+        <button
+          type="submit"
+          className="fl-btn fl-btn-primary fl-btn-sm"
+          disabled={!prompt.trim() || asking || applyingAgent}
+        >
+          {mode === "ask" ? <Send size={12} /> : <Rocket size={12} />}
+          <span>
+            {asking
+              ? "Thinking..."
+              : applyingAgent
+                ? "Building..."
+                : mode === "ask"
+                  ? "Ask"
+                  : buildTarget === "pr"
+                    ? "Build & PR"
+                    : "Apply"}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="fl-icon-ghost-btn"
+          onClick={() => setExpanded(false)}
+          aria-label="Minimize command bar"
+        >
+          <X size={14} />
+        </button>
+      </form>
+    </div>
+  );
+}

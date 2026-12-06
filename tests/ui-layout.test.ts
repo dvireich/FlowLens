@@ -6,20 +6,31 @@ import {
   ARCH_CARD_WIDTH,
   buildArchitectureGraph,
   buildMainFlowGraph,
+  buildScenarioOverviewGraph,
+  buildScenarioSpineGraph,
+  buildSemanticZoomGraph,
   computeBlastRadiusNodeIds,
   countLayeredEdgeCrossings,
   estimateArchCardHeight,
+  estimateScenarioCardHeight,
+  estimateScenarioStepHeight,
   filterArchitectureElements,
   getEdgeVisualPresentation,
   getNodeConnections,
   getNodeVisualMeta,
   getStageVisualMeta,
+  humanizeArchTitle,
   minimizeColumnCrossings,
   parseOmniboxPreview,
+  resolveSemanticZoomLevel,
+  SCENARIO_CARD_WIDTH,
+  SCENARIO_STEP_COMPACT_WIDTH,
+  SCENARIO_STEP_EXPANDED_WIDTH,
   selectOptimalHandles,
   selectPreviewMembers,
   STAGE_CARD_WIDTH
 } from "../src/ui/layout";
+import { parseTrueDiffLines } from "../src/ui/components/PrecisionMicroscopeView";
 import type { ArchNode, FlowLensSnapshot } from "../src/ui/types";
 
 describe("FlowLens UI Layout, Filtering & Badge Contracts", () => {
@@ -477,5 +488,221 @@ describe("FlowLens UI Layout, Filtering & Badge Contracts", () => {
 
     const expanded = buildMainFlowGraph(snap, { showAllLinks: true });
     expect(expanded.edges.some((e) => e.id === "e26-noisy")).toBe(true);
+  });
+
+  it("supports 3-level Google-Maps Semantic Zoom (macro <-> subflow <-> component) with hysteresis and spatially anchored territories", () => {
+    // Verify hysteresis prevents threshold flicker
+    expect(resolveSemanticZoomLevel(0.38, "macro")).toBe("macro");
+    expect(resolveSemanticZoomLevel(0.45, "macro")).toBe("macro");
+    expect(resolveSemanticZoomLevel(0.49, "macro")).toBe("subflow");
+    expect(resolveSemanticZoomLevel(0.44, "subflow")).toBe("subflow");
+    expect(resolveSemanticZoomLevel(0.4, "subflow")).toBe("macro");
+    expect(resolveSemanticZoomLevel(0.87, "subflow")).toBe("component");
+    expect(resolveSemanticZoomLevel(0.81, "component")).toBe("component");
+    expect(resolveSemanticZoomLevel(0.76, "component")).toBe("subflow");
+
+    const snap = createDemoSnapshot();
+    const l1 = buildSemanticZoomGraph(snap, "macro");
+    const l2 = buildSemanticZoomGraph(snap, "subflow");
+    const l3 = buildSemanticZoomGraph(snap, "component");
+
+    expect(l1.nodes.every((n) => n.type === "stageFlow")).toBe(true);
+    expect(l2.nodes.some((n) => n.type === "stageContainer")).toBe(true);
+    expect(l2.nodes.some((n) => n.type === "subFlow")).toBe(true);
+    expect(l3.nodes.some((n) => n.type === "archComponent")).toBe(true);
+
+    // Stage world territories stay 100% anchored in-place across L1, L2, and L3!
+    for (const [stageId, b1] of l1.stageBounds.entries()) {
+      expect(l2.stageBounds.get(stageId)).toEqual(b1);
+      expect(l3.stageBounds.get(stageId)).toEqual(b1);
+    }
+
+    // Verify zero L3 component bounding-box overlaps inside anchored territories
+    const compNodes = l3.nodes.filter((n) => n.type === "archComponent");
+    for (let i = 0; i < compNodes.length; i += 1) {
+      for (let j = i + 1; j < compNodes.length; j += 1) {
+        const a = compNodes[i];
+        const b = compNodes[j];
+        const hA = estimateArchCardHeight(a.data.node as ArchNode);
+        const hB = estimateArchCardHeight(b.data.node as ArchNode);
+        const xOverlap =
+          a.position.x < b.position.x + ARCH_CARD_WIDTH &&
+          a.position.x + ARCH_CARD_WIDTH > b.position.x;
+        const yOverlap =
+          a.position.y < b.position.y + hB &&
+          a.position.y + hA > b.position.y;
+        expect(xOverlap && yOverlap).toBe(false);
+      }
+    }
+
+    expect(
+      humanizeArchTitle({
+        name: "SqlLedgerRepository",
+        kind: "repository",
+        layer: "infrastructure"
+      })
+    ).toBe("SQL Ledger Persistence");
+  });
+
+  it("builds non-overlapping Scenario Rung 1, Rung 2 (compact), and Rung 3 (expanded) graphs with zero foo() edge syntax and fallback synthesis", () => {
+    const snap = createDemoSnapshot();
+
+    // Rung 1: Ranked End-to-End Scenarios (changed scenarios first, zero overlaps)
+    const r1 = buildScenarioOverviewGraph(snap);
+    expect(r1.nodes.length).toBeGreaterThanOrEqual(3);
+    expect(r1.edges).toHaveLength(0);
+    expect(r1.scenarios[0].diffStatus).not.toBe("unchanged");
+
+    for (let i = 0; i < r1.nodes.length; i += 1) {
+      for (let j = i + 1; j < r1.nodes.length; j += 1) {
+        const a = r1.nodes[i];
+        const b = r1.nodes[j];
+        const hA = estimateScenarioCardHeight(a.data.scenario);
+        const hB = estimateScenarioCardHeight(b.data.scenario);
+        const xOverlap =
+          a.position.x < b.position.x + SCENARIO_CARD_WIDTH &&
+          a.position.x + SCENARIO_CARD_WIDTH > b.position.x;
+        const yOverlap =
+          a.position.y < b.position.y + hB &&
+          a.position.y + hA > b.position.y;
+        expect(xOverlap && yOverlap).toBe(false);
+      }
+    }
+
+    // Rung 2: Compact Causal Spine (2-row snake for 4 steps, zero overlaps, zero foo() edge labels)
+    const r2 = buildScenarioSpineGraph(snap, "scen-realtime-checkout", {
+      expanded: false,
+      playheadStepId: "step-fraud-scoring"
+    });
+    expect(r2.nodes).toHaveLength(4);
+    expect(r2.edges).toHaveLength(3);
+    expect(
+      r2.nodes.find((n) => n.id === "step:step-fraud-scoring")?.data
+        .isPlayheadActive
+    ).toBe(true);
+
+    for (const edge of r2.edges) {
+      const labelText = typeof edge.label === "string" ? edge.label : "";
+      expect(labelText).not.toMatch(/\(\)/);
+    }
+
+    for (let i = 0; i < r2.nodes.length; i += 1) {
+      for (let j = i + 1; j < r2.nodes.length; j += 1) {
+        const a = r2.nodes[i];
+        const b = r2.nodes[j];
+        const hA = estimateScenarioStepHeight(
+          a.data.step,
+          false,
+          a.data.collaborators.length
+        );
+        const hB = estimateScenarioStepHeight(
+          b.data.step,
+          false,
+          b.data.collaborators.length
+        );
+        const xOverlap =
+          a.position.x < b.position.x + SCENARIO_STEP_COMPACT_WIDTH &&
+          a.position.x + SCENARIO_STEP_COMPACT_WIDTH > b.position.x;
+        const yOverlap =
+          a.position.y < b.position.y + hB &&
+          a.position.y + hA > b.position.y;
+        expect(xOverlap && yOverlap).toBe(false);
+      }
+    }
+
+    // Rung 3: Expanded Decisions, Collaborators & Data Contracts (zero overlaps, DI badges resolved)
+    const r3 = buildScenarioSpineGraph(snap, "scen-realtime-checkout", {
+      expanded: true
+    });
+    expect(r3.nodes).toHaveLength(4);
+    const fraudStepNode = r3.nodes.find(
+      (n) => n.id === "step:step-fraud-scoring"
+    );
+    expect(
+      fraudStepNode?.data.collaborators.some((c) =>
+        c.diBadge?.includes("IFraudRiskEvaluator")
+      )
+    ).toBe(true);
+
+    for (let i = 0; i < r3.nodes.length; i += 1) {
+      for (let j = i + 1; j < r3.nodes.length; j += 1) {
+        const a = r3.nodes[i];
+        const b = r3.nodes[j];
+        const hA = estimateScenarioStepHeight(
+          a.data.step,
+          true,
+          a.data.collaborators.length
+        );
+        const hB = estimateScenarioStepHeight(
+          b.data.step,
+          true,
+          b.data.collaborators.length
+        );
+        const xOverlap =
+          a.position.x < b.position.x + SCENARIO_STEP_EXPANDED_WIDTH &&
+          a.position.x + SCENARIO_STEP_EXPANDED_WIDTH > b.position.x;
+        const yOverlap =
+          a.position.y < b.position.y + hB &&
+          a.position.y + hA > b.position.y;
+        expect(xOverlap && yOverlap).toBe(false);
+      }
+    }
+
+    // Fallback scenario synthesis when backend snapshot omits scenarios
+    const legacySnap = normalizeSnapshot({
+      ...snap,
+      scenarios: undefined
+    });
+    expect(legacySnap.scenarios?.length).toBeGreaterThanOrEqual(1);
+    expect(legacySnap.scenarios?.[0].steps.length).toBe(4);
+  });
+
+  it("parses unified git diff headers into true oldLine and newLine file numbers", () => {
+    const hunk = [
+      "@@ -10,4 +15,5 @@ public async Task ExecuteAsync()",
+      "   var a = 1;",
+      "-  var legacy = true;",
+      "+  var guard = CheckRisk();",
+      "+  if (!guard) return;",
+      "   var b = 2;",
+      "   return;"
+    ].join("\n");
+
+    const parsed = parseTrueDiffLines(hunk);
+    expect(parsed[0]).toMatchObject({
+      kind: "hunk",
+      oldLine: null,
+      newLine: null
+    });
+    expect(parsed[1]).toMatchObject({
+      kind: "context",
+      oldLine: 10,
+      newLine: 15
+    });
+    expect(parsed[2]).toMatchObject({
+      kind: "del",
+      oldLine: 11,
+      newLine: null
+    });
+    expect(parsed[3]).toMatchObject({
+      kind: "add",
+      oldLine: null,
+      newLine: 16
+    });
+    expect(parsed[4]).toMatchObject({
+      kind: "add",
+      oldLine: null,
+      newLine: 17
+    });
+    expect(parsed[5]).toMatchObject({
+      kind: "context",
+      oldLine: 12,
+      newLine: 18
+    });
+    expect(parsed[6]).toMatchObject({
+      kind: "context",
+      oldLine: 13,
+      newLine: 19
+    });
   });
 });

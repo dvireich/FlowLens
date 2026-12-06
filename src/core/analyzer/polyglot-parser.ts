@@ -3,9 +3,13 @@ import type {
   ArchitectureLayer,
   ArchNode,
   ArchNodeKind,
+  DecisionFact,
+  DecisionKind,
+  ExternalServiceKind,
   MemberField,
   MemberMethod,
-  SourceLanguage
+  SourceLanguage,
+  TriggerKind
 } from "../types.js";
 
 export interface RawCallRef {
@@ -19,6 +23,7 @@ export interface RawCallRef {
 export interface RawExternalCall {
   sourceNodeId: string;
   sourceMethodName?: string;
+  serviceKind: ExternalServiceKind;
   externalCategory: string;
   externalLabel: string;
   hasTryCatch: boolean;
@@ -77,7 +82,7 @@ export function classifyLayer(
     norm.includes("/controllers/") ||
     norm.includes("/endpoints/") ||
     norm.includes("/routes/") ||
-    norm.includes("/api/") ||
+    (norm.includes("/api/") && !norm.includes("/ui/")) ||
     norm.includes("/mcp/") ||
     norm.includes("/server/") ||
     norm.endsWith("cli.ts") ||
@@ -86,8 +91,8 @@ export function classifyLayer(
     lowerName.endsWith("controller") ||
     lowerName.endsWith("endpoint") ||
     lowerName.endsWith("router") ||
-    content.includes("[ApiController]") ||
-    content.includes("@Controller")
+    /^\s*\[ApiController\]/m.test(content) ||
+    /^\s*@Controller\b/m.test(content)
   ) {
     return "api";
   }
@@ -208,6 +213,79 @@ function humanizeIdentifier(name: string): string {
     .trim();
 }
 
+export function formatArchitecturalTitle(
+  symbolName: string,
+  kind: ArchNodeKind,
+  layer: ArchitectureLayer
+): string {
+  const lower = symbolName.toLowerCase();
+  const exactMap: Record<string, string> = {
+    "polyglot-parser": "Multi-Language Code Analyzer",
+    "diff-engine": "Semantic Diff & Impact Engine",
+    "flow-synthesizer": "System Flow Synthesizer",
+    "scenario-synthesizer": "End-to-End Scenario Synthesizer",
+    "target-resolver": "Target, Branch & PR Loader",
+    "agent-bridge": "AI Q&A & Worktree PR Runner",
+    "ai-enricher": "Semantic Flow Enricher",
+    "http-server": "Local Web & Live Event Host",
+    "mcp-server": "Agent Protocol Bridge (MCP)",
+    "ai-provider": "Pluggable AI Model Router",
+    "forge-provider": "GitHub & Azure DevOps Client",
+    forge: "Multi-Forge PR Connector",
+    "settings-store": "Encrypted Settings Store",
+    settings: "Workspace Preferences & Auth",
+    "git-utils": "Git Object & Diff Reader",
+    improvements: "Architectural Hotspot Detector",
+    integrations: "Copilot & Claude Installer",
+    cli: "Command-Line Entrypoint",
+    extension: "GitHub Copilot Canvas Bridge",
+    flowlensengine: "Core Workspace Orchestrator",
+    app: "Interactive Workspace Shell",
+    api: "Frontend Live Sync Client",
+    layout: "Spatial Graph & Zoom Engine",
+    i18n: "Localization & Directionality",
+    demodata: "Sample Architecture Fixture"
+  };
+  if (exactMap[lower]) {
+    return exactMap[lower];
+  }
+
+  let base = symbolName.includes("/") ? symbolName.split("/")[0] : symbolName;
+  if (kind === "interface" && /^I[A-Z]/.test(base)) {
+    base = `${base.slice(1)} Contract`;
+  } else if (/Controller$/i.test(base)) {
+    base = `${base.replace(/Controller$/i, "")} Request Handler`;
+  } else if (/Repository$/i.test(base)) {
+    base = `${base.replace(/Repository$/i, "")} Persistence`;
+  } else if (/Deprecated|Legacy/i.test(base)) {
+    base = base.replace(/Helper|Util|Service/gi, "").trim();
+  }
+
+  const words = base
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => {
+      const lw = w.toLowerCase();
+      if (
+        ["sql", "http", "sse", "mcp", "cli", "api", "ui", "ai", "pr", "db", "io", "id", "url", "adx"].includes(
+          lw
+        )
+      ) {
+        return lw.toUpperCase();
+      }
+      if (lw === "azdo") return "Azure DevOps";
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    });
+
+  if (words.length === 1 && layer === "presentation") {
+    return `${words[0]} View`;
+  }
+  return words.join(" ");
+}
+
 function synthesizeRolePhrase(
   symbolName: string,
   kind: ArchNodeKind,
@@ -270,6 +348,122 @@ function synthesizeRolePhrase(
   return `${humanizeIdentifier(symbolName)} Service`;
 }
 
+const LOW_LEVEL_HELPER_PATTERN =
+  /^(?:entrypoint|main|init|constructor|render\w*|is[A-Z]\w*|as[A-Z]\w*|to[A-Z]\w*|from[A-Z]\w*|has[A-Z]\w*|walk|clamp|noop|sleep|delay|escape\w*|unescape\w*|mask\w*|clean\w*|slugify\w*|tokenize\w*|strip\w*|ensure\w*|parseOmnibox\w*|findMatching\w*|extractLeading\w*|humanize\w*|readJsonBody|sendJson|fallbackHtml|resolveTextDir|formatTime\w*)$/;
+
+function isMeaningfulDomainMethod(methodName: string): boolean {
+  if (!methodName || methodName.startsWith("_") || methodName.length < 4) {
+    return false;
+  }
+  return !LOW_LEVEL_HELPER_PATTERN.test(methodName);
+}
+
+function verbToGerund(word: string): string {
+  const lower = word.toLowerCase();
+  const irregular: Record<string, string> = {
+    run: "running",
+    get: "retrieving",
+    set: "updating",
+    put: "saving",
+    add: "adding",
+    ask: "answering questions on",
+    pin: "pinning",
+    map: "mapping",
+    log: "logging",
+    fit: "fitting"
+  };
+  if (irregular[lower]) return irregular[lower];
+  if (lower.endsWith("ie")) return `${lower.slice(0, -2)}ying`;
+  if (lower.endsWith("e") && !lower.endsWith("ee")) {
+    return `${lower.slice(0, -1)}ing`;
+  }
+  return `${lower}ing`;
+}
+
+function methodToPlainPhrase(methodName: string): string {
+  const words = humanizeIdentifier(methodName)
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return "";
+  const first = words[0].toLowerCase();
+  const rest = words
+    .slice(1)
+    .map((w) => {
+      const lw = w.toLowerCase();
+      if (["pr", "prs", "api", "ui", "sql", "http", "sse", "mcp", "ai", "di", "ast", "cli", "id", "ids", "url"].includes(lw)) {
+        return lw === "prs" ? "pull requests" : lw === "pr" ? "pull request" : lw.toUpperCase();
+      }
+      return lw;
+    })
+    .join(" ");
+
+  const knownVerbs = new Set([
+    "create",
+    "build",
+    "submit",
+    "process",
+    "place",
+    "save",
+    "record",
+    "evaluate",
+    "validate",
+    "calculate",
+    "compute",
+    "analyze",
+    "synthesize",
+    "detect",
+    "resolve",
+    "fetch",
+    "load",
+    "switch",
+    "refresh",
+    "apply",
+    "execute",
+    "start",
+    "open",
+    "install",
+    "test",
+    "query",
+    "list",
+    "filter",
+    "select",
+    "subscribe",
+    "answer",
+    "handle",
+    "charge",
+    "verify",
+    "remove",
+    "clear",
+    "update"
+  ]);
+
+  if (knownVerbs.has(first)) {
+    const gerund = verbToGerund(first);
+    return rest ? `${gerund} ${rest}` : gerund;
+  }
+  return [first, rest].filter(Boolean).join(" ");
+}
+
+function cleanHumanSubject(name: string): string {
+  const base = name.includes("/") ? name.split("/")[0] : name;
+  const words = humanizeIdentifier(base)
+    .replace(
+      /\b(?:Controller|Service|Repository|Orchestrator|Engine|Synthesizer|Resolver|Provider|Component|Drawer|Modal|Canvas|Banner|Node|Module|Impl)\b/gi,
+      ""
+    )
+    .trim();
+  const subject = (words || humanizeIdentifier(base)).toLowerCase();
+  return subject
+    .replace(/\bmcp\b/g, "MCP")
+    .replace(/\bhttp\b/g, "HTTP")
+    .replace(/\bsql\b/g, "SQL")
+    .replace(/\bapi\b/g, "API")
+    .replace(/\bui\b/g, "UI")
+    .replace(/\bpr\b/g, "pull request")
+    .replace(/\bai\b/g, "AI")
+    .replace(/\bcli\b/g, "CLI");
+}
+
 function synthesizeFunctionalSummary(params: {
   name: string;
   kind: ArchNodeKind;
@@ -279,121 +473,1079 @@ function synthesizeFunctionalSummary(params: {
   fields: MemberField[];
 }): string {
   const { name, kind, layer, docComment, methods, fields } = params;
-  if (docComment && docComment.trim().length >= 18) {
-    return docComment.trim();
+  if (
+    docComment &&
+    docComment.trim().length >= 22 &&
+    !docComment.toLowerCase().includes("important:") &&
+    !docComment.toLowerCase().includes("copyright")
+  ) {
+    const cleaned = docComment.trim();
+    return cleaned.endsWith(".") ? cleaned : `${cleaned}.`;
   }
 
-  const publicMethods = methods
+  const domainSubject = cleanHumanSubject(name);
+  const meaningfulMethods = methods
     .map((m) => m.name)
-    .filter((m) => m !== "entrypoint" && !m.startsWith("_"));
-  const topMethods = publicMethods.slice(0, 3).map((m) => `${m}()`);
+    .filter(isMeaningfulDomainMethod);
 
-  const collaborators = Array.from(
+  const actionPhrases = Array.from(
+    new Set(meaningfulMethods.map(methodToPlainPhrase).filter(Boolean))
+  ).slice(0, 3);
+
+  const collaboratorRoles = Array.from(
     new Set(
       [
         ...fields
           .map((f) => f.typeName.replace(/<.*>$/, "").replace(/\?$/, "").trim())
           .filter(
             (t) =>
-              t.length > 2 &&
-              !/^(string|number|boolean|int|decimal|float|double|void|any|unknown|Date|interface|type)$/i.test(
+              t.length > 3 &&
+              !/^(string|number|boolean|int|decimal|float|double|void|any|unknown|Date|interface|type|Record|Array|Map|Set|Promise)$/i.test(
                 t
               )
           ),
         ...methods.flatMap((m) =>
-          m.callsInternal.map((c) => c.split(".")[0]).filter((c) => c.length > 2)
+          m.callsInternal
+            .map((c) => c.split(".")[0])
+            .filter(
+              (c) =>
+                c.length > 3 &&
+                !/^(window|document|localStorage|process|Buffer|crypto|url)$/i.test(c)
+            )
         )
-      ].filter((c) => c !== name)
+      ]
+        .filter((c) => c !== name)
+        .map((c) => cleanHumanSubject(c))
+        .filter((c) => c.length > 2 && c !== domainSubject)
     )
-  ).slice(0, 3);
+  ).slice(0, 2);
 
   const externals = Array.from(
-    new Set(methods.flatMap((m) => m.callsExternal))
+    new Set(
+      methods
+        .flatMap((m) => m.callsExternal)
+        .map((e) => e.toLowerCase())
+    )
   ).slice(0, 2);
 
   if (kind === "interface") {
-    return topMethods.length > 0
-      ? `Defines the ${humanizeIdentifier(name)} contract (${topMethods.join(
-          ", "
-        )}) decoupling callers from concrete implementations.`
-      : `Defines the ${humanizeIdentifier(name)} abstraction boundary across layers.`;
+    return actionPhrases.length > 0
+      ? `Defines the service boundary for ${actionPhrases.join(" and ")}, decoupling callers from concrete implementations.`
+      : `Defines the clean abstraction contract for ${domainSubject} operations across architectural layers.`;
   }
 
-  const parts: string[] = [];
-  if (topMethods.length > 0) {
-    const actionVerb =
-      layer === "presentation"
-        ? "Renders interactive UI state and handles"
-        : layer === "api"
-          ? "Handles incoming requests via"
-          : layer === "infrastructure"
-            ? "Executes infrastructure operations through"
-            : layer === "domain"
-              ? "Enforces domain logic and invariants via"
-              : "Coordinates core workflow operations through";
-    parts.push(`${actionVerb} ${topMethods.join(", ")}`);
-  } else if (fields.length > 0) {
-    parts.push(
-      `Models ${fields
-        .slice(0, 3)
-        .map((f) => f.name)
-        .join(", ")} data contracts`
-    );
-  } else {
-    parts.push(`Implements ${humanizeIdentifier(name).toLowerCase()} logic in the ${layer} layer`);
+  const leadByLayer: Record<ArchitectureLayer, string> = {
+    presentation: `Presents the ${domainSubject} visual experience`,
+    api: `Handles ${domainSubject} requests and host commands`,
+    application: `Coordinates ${domainSubject} workflows`,
+    domain: `Models core ${domainSubject} rules and state`,
+    infrastructure: `Manages ${domainSubject} persistence and system integration`,
+    shared: `Provides shared ${domainSubject} schemas and contracts`,
+    external: `Connects to external ${domainSubject} services`
+  };
+
+  let sentence = leadByLayer[layer] ?? `Handles ${domainSubject} operations`;
+
+  if (actionPhrases.length > 0) {
+    const joinedActions =
+      actionPhrases.length === 1
+        ? actionPhrases[0]
+        : `${actionPhrases.slice(0, -1).join(", ")} and ${
+            actionPhrases[actionPhrases.length - 1]
+          }`;
+    sentence += `, including ${joinedActions}`;
   }
 
-  if (collaborators.length > 0) {
-    parts.push(`delegating across ${collaborators.join(", ")}`);
+  if (collaboratorRoles.length > 0) {
+    sentence += ` across ${collaboratorRoles.join(" and ")} components`;
   }
+
   if (externals.length > 0) {
-    parts.push(`and interfacing with ${externals.join(" & ")}`);
+    sentence += ` while integrating with ${externals.join(" and ")}`;
   }
 
-  return `${parts.join(", ")}.`;
+  return `${sentence}.`;
 }
 
 const EXTERNAL_PATTERNS: Array<{
   regex: RegExp;
+  serviceKind: ExternalServiceKind;
   category: string;
   label: string;
 }> = [
   {
-    regex: /\b(?:HttpClient|fetch|axios)\b/,
-    category: "ext:http",
-    label: "External HTTP / REST API"
+    regex: /\b(?:EventHubProducerClient|EventHubConsumerClient|EventHubClient|@azure\/event-hubs|Azure\.Messaging\.EventHubs|Endpoint=sb:\/\/)\b/i,
+    serviceKind: "azure-eventhub",
+    category: "ext:azure-eventhub",
+    label: "Azure Event Hubs"
   },
   {
-    regex: /\b(?:DbContext|SqlConnection|Npgsql|PrismaClient|mongoose|sqlite|SELECT\s+.+\s+FROM|INSERT\s+INTO)\b/i,
-    category: "ext:database",
-    label: "Database / Persistence Store"
+    regex: /\b(?:ServiceBusClient|ServiceBusSender|@azure\/service-bus|RabbitMQ|Confluent\.Kafka|amqplib)\b/i,
+    serviceKind: "service-bus",
+    category: "ext:service-bus",
+    label: "Message Queue / Service Bus"
   },
   {
-    regex: /\b(?:runCmd\(\s*["']git["']|execFile\([^)]*["']git["']|\bgit\s+(?:diff|fetch|clone|worktree))\b/,
-    category: "ext:git",
-    label: "Git VCS Engine"
+    regex: /\b(?:BlobServiceClient|BlobContainerClient|Azure\.Storage\.Blobs|@azure\/storage-blob|S3Client|@aws-sdk\/client-s3|CloudStorageAccount)\b/i,
+    serviceKind: "blob-storage",
+    category: "ext:blob-storage",
+    label: "Blob / Object Storage"
   },
   {
-    regex: /\b(?:runCmd\(\s*["']gh["']|execFile\([^)]*["']gh["']|\bgh\s+pr\b)/,
+    regex: /\b(?:CslQueryProvider|KustoClient|KustoConnectionStringBuilder|azure-kusto-data|kusto\.windows\.net)\b/i,
+    serviceKind: "kusto",
+    category: "ext:kusto",
+    label: "Azure Data Explorer (Kusto)"
+  },
+  {
+    regex: /\b(?:CosmosClient|@azure\/cosmos|MongoClient|mongoose|DynamoDBClient)\b/i,
+    serviceKind: "cosmos-nosql",
+    category: "ext:cosmos-nosql",
+    label: "Cosmos DB / NoSQL Store"
+  },
+  {
+    regex: /\b(?:IConnectionMultiplexer|StackExchange\.Redis|ioredis|createClient\([^)]*redis|RedisCache)\b/i,
+    serviceKind: "redis-cache",
+    category: "ext:redis-cache",
+    label: "Redis Cache"
+  },
+  {
+    regex: /\b(?:SecretClient|KeyVaultClient|@azure\/keyvault-secrets|DefaultAzureCredential)\b/i,
+    serviceKind: "key-vault",
+    category: "ext:key-vault",
+    label: "Azure Key Vault & Identity"
+  },
+  {
+    regex: /\b(?:DbContext|SqlConnection|NpgsqlConnection|PrismaClient|typeorm|better-sqlite3|sqlite3|SELECT\s+\S+\s+FROM|INSERT\s+INTO\s+\w+)\b/i,
+    serviceKind: "sql-database",
+    category: "ext:sql-database",
+    label: "SQL Database"
+  },
+  {
+    regex: /\b(?:api\.github\.com|Octokit|runCmd\(\s*["']gh["']|execFile\([^)]*["']gh["']|\bgh\s+pr\b)/,
+    serviceKind: "github",
     category: "ext:github",
-    label: "GitHub CLI / API"
+    label: "GitHub API"
   },
   {
-    regex: /\b(?:copilot-sdk|joinSession|createCanvas|runCmd\(\s*["'](?:copilot|claude)["'])\b/,
-    category: "ext:agent",
-    label: "Copilot / Claude Agent Runtime"
+    regex: /\b(?:dev\.azure\.com|\.visualstudio\.com|azure-devops-node-api|runCmd\(\s*["']az["'])\b/i,
+    serviceKind: "azure-devops",
+    category: "ext:azure-devops",
+    label: "Azure DevOps Services"
+  },
+  {
+    regex: /\b(?:runCmd\(\s*["']git["']|execFile\([^)]*["']git["']|LibGit2Sharp|\bgit\s+(?:diff|fetch|clone|worktree))\b/,
+    serviceKind: "git-vcs",
+    category: "ext:git-vcs",
+    label: "Git Version Control"
+  },
+  {
+    regex: /\b(?:copilot-sdk|joinSession|createCanvas|api\.anthropic\.com|api\.openai\.com|generativelanguage\.googleapis|runCmd\(\s*["'](?:copilot|claude)["'])\b/,
+    serviceKind: "ai-provider",
+    category: "ext:ai-provider",
+    label: "AI Model & Agent Runtime"
   },
   {
     regex: /\b(?:fs\.(?:readFile|writeFile|readdir|watch|cpSync|mkdirSync)|File\.(?:ReadAll|WriteAll)|FileSystemWatcher)\b/,
+    serviceKind: "filesystem",
     category: "ext:filesystem",
-    label: "Local File System"
+    label: "Local Disk Storage"
   },
   {
-    regex: /\b(?:ServiceBus|RabbitMQ|Kafka|Redis|S3Client|BlobServiceClient)\b/,
-    category: "ext:cloud",
-    label: "Cloud Queue / Blob Service"
+    regex: /\b(?:HttpClient|fetch\s*\(|axios)\b/,
+    serviceKind: "http-api",
+    category: "ext:http-api",
+    label: "External HTTP / REST API"
   }
 ];
+
+function extractBalancedParenFromLines(
+  lines: string[],
+  startIdx: number,
+  openParenCol: number
+): { condition: string; endIdx: number; remainder: string } | null {
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  const parts: string[] = [];
+  const maxIdx = Math.min(lines.length - 1, startIdx + 4);
+
+  for (let idx = startIdx; idx <= maxIdx; idx++) {
+    const line = lines[idx];
+    const startCol = idx === startIdx ? openParenCol : 0;
+    let sliceStart = idx === startIdx ? openParenCol + 1 : 0;
+
+    for (let c = startCol; c < line.length; c++) {
+      const ch = line[c];
+      const prev = c > 0 ? line[c - 1] : "";
+      if (ch === "'" && !inDouble && prev !== "\\") {
+        inSingle = !inSingle;
+      } else if (ch === '"' && !inSingle && prev !== "\\") {
+        inDouble = !inDouble;
+      } else if (!inSingle && !inDouble) {
+        if (ch === "(") {
+          depth += 1;
+          if (depth === 1) {
+            sliceStart = c + 1;
+          }
+        } else if (ch === ")") {
+          depth -= 1;
+          if (depth === 0) {
+            parts.push(line.slice(sliceStart, c).trim());
+            return {
+              condition: parts.filter(Boolean).join(" "),
+              endIdx: idx,
+              remainder: line.slice(c + 1).trim()
+            };
+          }
+        }
+      }
+    }
+
+    if (depth > 0) {
+      parts.push(line.slice(sliceStart).trim());
+    }
+  }
+
+  return null;
+}
+
+function truncatePredicate(raw: string): string {
+  const compact = raw.replace(/\s+/g, " ").trim();
+  if (compact.length <= 90) {
+    return compact;
+  }
+  return `${compact.slice(0, 87).trimEnd()}...`;
+}
+
+const NOISE_PREDICATE_TOKENS = new Set([
+  "string",
+  "isnullorempty",
+  "isnullorwhitespace",
+  "null",
+  "undefined",
+  "none",
+  "true",
+  "false",
+  "this",
+  "self",
+  "await",
+  "async",
+  "typeof",
+  "instanceof",
+  "nameof",
+  "new",
+  "var",
+  "let",
+  "const",
+  "int",
+  "float",
+  "double",
+  "decimal",
+  "bool",
+  "boolean",
+  "number",
+  "object",
+  "array",
+  "isarray",
+  "keys",
+  "values",
+  "entries",
+  "length",
+  "count",
+  "size",
+  "trim",
+  "tolowercase",
+  "touppercase",
+  "startswith",
+  "endswith",
+  "includes",
+  "contains",
+  "has",
+  "get",
+  "set",
+  "not",
+  "and",
+  "or",
+  "in",
+  "of",
+  "is",
+  "as",
+  "from",
+  "return",
+  "throw",
+  "raise",
+  "error",
+  "exception",
+  "argumentexception",
+  "argumentnullexception",
+  "invalidoperationexception",
+  "valueerror",
+  "typeerror",
+  "runtimeerror",
+  "math",
+  "parseint",
+  "parsefloat",
+  "isnan",
+  "range",
+  "len"
+]);
+
+const ACRONYM_TOKENS = new Set([
+  "sku",
+  "id",
+  "ids",
+  "api",
+  "url",
+  "sql",
+  "http",
+  "sse",
+  "mcp",
+  "cli",
+  "ui",
+  "ai",
+  "pr",
+  "db",
+  "io"
+]);
+
+function extractConditionSubject(raw: string): string {
+  const withoutStrings = raw
+    .replace(/"[^"]*"/g, " ")
+    .replace(/'[^']*'/g, " ")
+    .replace(/`[^`]*`/g, " ");
+  const rawTokens = withoutStrings.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
+  const words: string[] = [];
+
+  for (const token of rawTokens) {
+    const cleaned = token.replace(/^_+/, "");
+    if (!cleaned || NOISE_PREDICATE_TOKENS.has(cleaned.toLowerCase())) {
+      continue;
+    }
+    const splitParts = humanizeIdentifier(cleaned).split(/\s+/).filter(Boolean);
+    for (const part of splitParts) {
+      const lower = part.toLowerCase();
+      if (NOISE_PREDICATE_TOKENS.has(lower) || lower.length <= 1) {
+        if (!ACRONYM_TOKENS.has(lower)) {
+          continue;
+        }
+      }
+      const formatted =
+        lower === "pr"
+          ? "pull request"
+          : ACRONYM_TOKENS.has(lower)
+            ? lower.toUpperCase()
+            : lower;
+      if (!words.includes(formatted)) {
+        words.push(formatted);
+      }
+      if (words.length >= 3) {
+        break;
+      }
+    }
+    if (words.length >= 3) {
+      break;
+    }
+  }
+
+  return words.join(" ");
+}
+
+function isEarlyExitBody(
+  bodyLines: string[],
+  afterCondLineIdx: number,
+  remainderOnCondLine: string,
+  language: SourceLanguage,
+  condLineIndent: number
+): { isGuard: boolean; throwsError: boolean } {
+  const trimmedRem = remainderOnCondLine.replace(/^:\s*/, "").trim();
+  if (/^(?:return|throw|raise)\b/.test(trimmedRem)) {
+    return {
+      isGuard: true,
+      throwsError: /^(?:throw|raise)\b/.test(trimmedRem)
+    };
+  }
+
+  if (language === "python") {
+    let stmtIdx = -1;
+    for (let k = afterCondLineIdx + 1; k <= Math.min(bodyLines.length - 1, afterCondLineIdx + 3); k++) {
+      const candidate = bodyLines[k];
+      if (!candidate.trim() || candidate.trim().startsWith("#")) {
+        continue;
+      }
+      stmtIdx = k;
+      break;
+    }
+    if (stmtIdx === -1) {
+      return { isGuard: false, throwsError: false };
+    }
+    const stmtLine = bodyLines[stmtIdx];
+    const stmtIndent = stmtLine.match(/^(\s*)/)?.[1].length ?? 0;
+    const stmtTrimmed = stmtLine.trim();
+    if (stmtIndent <= condLineIndent || !/^(?:return|raise)\b/.test(stmtTrimmed)) {
+      return { isGuard: false, throwsError: false };
+    }
+    for (let k = stmtIdx + 1; k <= Math.min(bodyLines.length - 1, stmtIdx + 3); k++) {
+      const after = bodyLines[k];
+      if (!after.trim() || after.trim().startsWith("#")) {
+        continue;
+      }
+      const afterIndent = after.match(/^(\s*)/)?.[1].length ?? 0;
+      if (afterIndent > condLineIndent) {
+        return { isGuard: false, throwsError: false };
+      }
+      if (/^(?:else\s*:|elif\b)/.test(after.trim()) && afterIndent === condLineIndent) {
+        return { isGuard: false, throwsError: false };
+      }
+      break;
+    }
+    return {
+      isGuard: true,
+      throwsError: /^raise\b/.test(stmtTrimmed)
+    };
+  }
+
+  const sawOpenBrace = trimmedRem === "{" || trimmedRem.endsWith("{");
+  let openBraceSeen = sawOpenBrace;
+  let stmtLine = "";
+  let stmtIdx = -1;
+
+  for (let k = afterCondLineIdx + 1; k <= Math.min(bodyLines.length - 1, afterCondLineIdx + 3); k++) {
+    const t = bodyLines[k].trim();
+    if (!t || t.startsWith("//") || t.startsWith("*")) {
+      continue;
+    }
+    if (t === "{") {
+      openBraceSeen = true;
+      continue;
+    }
+    stmtLine = t;
+    stmtIdx = k;
+    break;
+  }
+
+  if (!stmtLine || !/^(?:return|throw)\b/.test(stmtLine)) {
+    return { isGuard: false, throwsError: false };
+  }
+
+  const throwsError = /^throw\b/.test(stmtLine);
+  if (!openBraceSeen) {
+    const nextAfterStmt = bodyLines[stmtIdx + 1]?.trim() ?? "";
+    if (/^else\b/.test(nextAfterStmt)) {
+      return { isGuard: false, throwsError: false };
+    }
+    return { isGuard: true, throwsError };
+  }
+
+  if (stmtLine.includes("}")) {
+    const hasInlineElse = /\}\s*else\b/.test(stmtLine);
+    return { isGuard: !hasInlineElse, throwsError };
+  }
+
+  for (let k = stmtIdx + 1; k <= Math.min(bodyLines.length - 1, stmtIdx + 3); k++) {
+    const closeCandidate = bodyLines[k].trim();
+    if (!closeCandidate || closeCandidate.startsWith("//")) {
+      continue;
+    }
+    if (closeCandidate === "}") {
+      const following = bodyLines[k + 1]?.trim() ?? "";
+      if (/^else\b/.test(following)) {
+        return { isGuard: false, throwsError: false };
+      }
+      return { isGuard: true, throwsError };
+    }
+    return { isGuard: false, throwsError: false };
+  }
+
+  return { isGuard: true, throwsError };
+}
+
+function describeDecisionPlainLanguage(params: {
+  kind: DecisionKind;
+  predicate: string;
+  throwsInGuard?: boolean;
+  isWhileLoop?: boolean;
+  isSwitch?: boolean;
+  lookaheadLines?: string[];
+}): string {
+  const { kind, predicate, throwsInGuard, isWhileLoop, isSwitch, lookaheadLines } = params;
+  const lower = predicate.toLowerCase();
+  const subject = extractConditionSubject(predicate);
+
+  if (kind === "guard") {
+    const isNullOrEmptyCheck =
+      lower.includes("isnullorempty") ||
+      lower.includes("isnullorwhitespace") ||
+      lower.includes("== null") ||
+      lower.includes("=== null") ||
+      lower.includes("!= null") ||
+      lower.includes("!== null") ||
+      lower.includes("undefined") ||
+      lower.includes("is none") ||
+      lower.startsWith("!") ||
+      lower.startsWith("not ") ||
+      lower.includes(".length === 0") ||
+      lower.includes(".length == 0");
+
+    if (isNullOrEmptyCheck) {
+      return subject
+        ? `Guards against invalid or empty ${subject} before continuing`
+        : "Guards against invalid or empty input before continuing";
+    }
+    if (lower.includes("auth") || lower.includes("token") || lower.includes("permission")) {
+      return "Guards against unauthorized or unauthenticated access before continuing";
+    }
+    if (/[<>]=?\s*0\b/.test(lower) || lower.includes("isnan")) {
+      return subject
+        ? `Guards against out-of-range ${subject} before continuing`
+        : "Guards against out-of-range numeric input before continuing";
+    }
+    if (throwsInGuard) {
+      return subject
+        ? `Rejects execution early when ${subject} validation fails`
+        : "Rejects execution early when precondition validation fails";
+    }
+    return subject
+      ? `Returns early when ${subject} precondition is not met`
+      : "Guards against invalid state before continuing";
+  }
+
+  if (kind === "retry") {
+    if (lower.includes("429") || lower.includes("rate") || lower.includes("throttl")) {
+      return "Retries operation when rate-limited or throttled by upstream service";
+    }
+    if (lower.includes("backoff")) {
+      return "Retries transient failure using exponential backoff";
+    }
+    return "Retries operation on transient failure across bounded attempts";
+  }
+
+  if (kind === "branch") {
+    if (isSwitch) {
+      return subject
+        ? `Routes workflow across distinct ${subject} cases`
+        : "Routes workflow across distinct execution cases";
+    }
+    if (lower.includes("fraud") || lower.includes("risk") || lower.includes("valid")) {
+      return "Branches when fraud or validation condition matches";
+    }
+    if (lower.includes("pathname") || lower.includes("route") || lower.includes("method ===")) {
+      return "Routes incoming request based on endpoint path or HTTP verb";
+    }
+    if (lower.includes("cache")) {
+      return "Branches depending on whether cached state is available";
+    }
+    if (lower.includes("status") || lower.includes("code")) {
+      return "Branches execution based on operation status or outcome";
+    }
+    return subject
+      ? `Branches workflow when ${subject} condition matches`
+      : "Branches execution path when runtime condition matches";
+  }
+
+  if (kind === "loop") {
+    if (isWhileLoop) {
+      return subject
+        ? `Repeats processing while ${subject} condition holds`
+        : "Repeats processing while continuation condition holds";
+    }
+    return subject
+      ? `Iterates through each item in ${subject}`
+      : "Iterates through collection items in sequence";
+  }
+
+  if (kind === "try_catch") {
+    const joinedLookahead = (lookaheadLines ?? []).join("\n").toLowerCase();
+    if (joinedLookahead.includes("sql") || joinedLookahead.includes("db")) {
+      return "Wraps execution in error recovery block for database operations";
+    }
+    if (
+      joinedLookahead.includes("http") ||
+      joinedLookahead.includes("fetch") ||
+      joinedLookahead.includes("timeout")
+    ) {
+      return "Wraps execution in error recovery block for external network calls";
+    }
+    return "Wraps execution in error recovery block";
+  }
+
+  // kind === "throw"
+  if (
+    lower.includes("argument") ||
+    lower.includes("valueerror") ||
+    lower.includes("typeerror") ||
+    lower.includes("validation")
+  ) {
+    return subject
+      ? `Raises validation error when ${subject} is invalid`
+      : "Raises validation error when input violates domain rules";
+  }
+  if (lower.includes("unauthorized") || lower.includes("forbidden") || lower.includes("permission")) {
+    return "Raises authorization error when caller lacks required access";
+  }
+  if (lower.includes("notfound") || lower.includes("keyerror")) {
+    return "Raises not-found error when target record is missing";
+  }
+  return subject
+    ? `Raises explicit failure when ${subject} operation cannot complete`
+    : "Raises explicit error to halt invalid execution";
+}
+
+const RETRY_SIGNAL_REGEX =
+  /\b(?:retry|retries|maxRetries|max_retries|retryCount|attempt|attempts|maxAttempts|backoff|TooManyRequests)\b|\bstatus\s*===\s*429\b|\bstatusCode\s*==\s*429\b|\b429\b/i;
+
+export function extractDecisionsFromBody(
+  nodeId: string,
+  bodyLines: string[],
+  startLine: number,
+  language: SourceLanguage,
+  skipSignatureHeader = true
+): DecisionFact[] {
+  const decisions: DecisionFact[] = [];
+  const seenLines = new Set<number>();
+  const beginIdx = skipSignatureHeader && bodyLines.length > 1 ? 1 : 0;
+
+  const pushDecision = (
+    absLine: number,
+    kind: DecisionKind,
+    predicateSource: string,
+    plainLanguage: string
+  ): void => {
+    if (seenLines.has(absLine) || decisions.length >= 25) {
+      return;
+    }
+    seenLines.add(absLine);
+    decisions.push({
+      id: `${nodeId}:dec:${absLine}`,
+      kind,
+      predicateSource: truncatePredicate(predicateSource),
+      plainLanguage,
+      line: absLine,
+      diffStatus: "unchanged"
+    });
+  };
+
+  for (let relIdx = beginIdx; relIdx < bodyLines.length; relIdx++) {
+    const rawLine = bodyLines[relIdx];
+    const trimmed = rawLine.trim();
+    if (
+      !trimmed ||
+      trimmed.startsWith("//") ||
+      trimmed.startsWith("#") ||
+      trimmed.startsWith("*") ||
+      trimmed.startsWith("/*")
+    ) {
+      continue;
+    }
+
+    const absLine = startLine + relIdx;
+    const indent = rawLine.match(/^(\s*)/)?.[1].length ?? 0;
+
+    // 1. try / catch / except
+    if (
+      (language === "python" && /^try\s*:/.test(trimmed)) ||
+      (language !== "python" && /^try(?:\s*\{|\s*$)/.test(trimmed))
+    ) {
+      const lookahead = bodyLines.slice(relIdx + 1, relIdx + 30);
+      const catchLine = lookahead.find((l) =>
+        language === "python"
+          ? /^\s*except\b/.test(l)
+          : /^\s*(?:\}\s*)?catch\b/.test(l)
+      );
+      const catchLabel = catchLine
+        ? catchLine.trim().replace(/^}\s*/, "").replace(/\s*\{$/, "")
+        : language === "python"
+          ? "except"
+          : "catch";
+      pushDecision(
+        absLine,
+        "try_catch",
+        `try ... ${catchLabel}`,
+        describeDecisionPlainLanguage({
+          kind: "try_catch",
+          predicate: catchLabel,
+          lookaheadLines: lookahead
+        })
+      );
+      continue;
+    }
+
+    // 2. Python control-flow statements
+    if (language === "python") {
+      const pyIfMatch = trimmed.match(/^(if|elif)\s+(.+?)\s*:\s*(.*)$/);
+      if (pyIfMatch) {
+        const keyword = pyIfMatch[1];
+        const cond = pyIfMatch[2];
+        const inlineBody = pyIfMatch[3] ?? "";
+        if (keyword === "if") {
+          const guardInfo = isEarlyExitBody(
+            bodyLines,
+            relIdx,
+            inlineBody,
+            "python",
+            indent
+          );
+          if (guardInfo.isGuard) {
+            pushDecision(
+              absLine,
+              "guard",
+              cond,
+              describeDecisionPlainLanguage({
+                kind: "guard",
+                predicate: cond,
+                throwsInGuard: guardInfo.throwsError
+              })
+            );
+            continue;
+          }
+        }
+        const kind: DecisionKind = RETRY_SIGNAL_REGEX.test(cond) ? "retry" : "branch";
+        pushDecision(
+          absLine,
+          kind,
+          cond,
+          describeDecisionPlainLanguage({ kind, predicate: cond })
+        );
+        continue;
+      }
+
+      const pyLoopMatch = trimmed.match(/^(?:async\s+)?(for|while)\s+(.+?)\s*:/);
+      if (pyLoopMatch) {
+        const loopKw = pyLoopMatch[1];
+        const loopHeader = pyLoopMatch[2];
+        const isRetry = RETRY_SIGNAL_REGEX.test(loopHeader);
+        const kind: DecisionKind = isRetry ? "retry" : "loop";
+        pushDecision(
+          absLine,
+          kind,
+          `${loopKw} ${loopHeader}`,
+          describeDecisionPlainLanguage({
+            kind,
+            predicate: loopHeader,
+            isWhileLoop: loopKw === "while"
+          })
+        );
+        continue;
+      }
+
+      const pyRaiseMatch = trimmed.match(/^raise\b\s*(.*)$/);
+      if (pyRaiseMatch) {
+        const expr = pyRaiseMatch[1].trim() || "raise";
+        pushDecision(
+          absLine,
+          "throw",
+          `raise ${expr}`.trim(),
+          describeDecisionPlainLanguage({ kind: "throw", predicate: expr })
+        );
+        continue;
+      }
+
+      continue;
+    }
+
+    // 3. C# / TypeScript / JavaScript if & else if
+    const cLikeIfMatch = rawLine.match(/^\s*(?:\}\s*)?(else\s+)?if\s*\(/);
+    if (cLikeIfMatch) {
+      const isElseIf = Boolean(cLikeIfMatch[1]);
+      const openParenCol = rawLine.indexOf("(", rawLine.indexOf("if"));
+      const parsed =
+        openParenCol >= 0
+          ? extractBalancedParenFromLines(bodyLines, relIdx, openParenCol)
+          : null;
+      const cond = parsed?.condition ?? trimmed;
+      const endRel = parsed?.endIdx ?? relIdx;
+      const rem = parsed?.remainder ?? "";
+
+      if (!isElseIf) {
+        const guardInfo = isEarlyExitBody(bodyLines, endRel, rem, language, indent);
+        if (guardInfo.isGuard) {
+          pushDecision(
+            absLine,
+            "guard",
+            cond,
+            describeDecisionPlainLanguage({
+              kind: "guard",
+              predicate: cond,
+              throwsInGuard: guardInfo.throwsError
+            })
+          );
+          continue;
+        }
+      }
+
+      const kind: DecisionKind = RETRY_SIGNAL_REGEX.test(cond) ? "retry" : "branch";
+      pushDecision(
+        absLine,
+        kind,
+        cond,
+        describeDecisionPlainLanguage({ kind, predicate: cond })
+      );
+      continue;
+    }
+
+    // 4. switch (...)
+    const switchMatch = rawLine.match(/^\s*switch\s*\(/);
+    if (switchMatch) {
+      const openParenCol = rawLine.indexOf("(");
+      const parsed =
+        openParenCol >= 0
+          ? extractBalancedParenFromLines(bodyLines, relIdx, openParenCol)
+          : null;
+      const expr = parsed?.condition ?? trimmed;
+      pushDecision(
+        absLine,
+        "branch",
+        `switch (${expr})`,
+        describeDecisionPlainLanguage({
+          kind: "branch",
+          predicate: expr,
+          isSwitch: true
+        })
+      );
+      continue;
+    }
+
+    // 5. for / foreach / while loops (and retry loops)
+    const loopMatch = rawLine.match(/^\s*(for\s+await|foreach|for|while)\s*\(/);
+    if (loopMatch) {
+      const loopKw = loopMatch[1].replace(/\s+/g, " ");
+      const openParenCol = rawLine.indexOf("(");
+      const parsed =
+        openParenCol >= 0
+          ? extractBalancedParenFromLines(bodyLines, relIdx, openParenCol)
+          : null;
+      const header = parsed?.condition ?? trimmed;
+      const nearBody = bodyLines.slice(relIdx, Math.min(bodyLines.length, relIdx + 5)).join(" ");
+      const isRetry =
+        RETRY_SIGNAL_REGEX.test(header) ||
+        (RETRY_SIGNAL_REGEX.test(nearBody) && /\b(?:attempt|retry|backoff|429)\b/i.test(header));
+      const kind: DecisionKind = isRetry ? "retry" : "loop";
+      pushDecision(
+        absLine,
+        kind,
+        `${loopKw} (${header})`,
+        describeDecisionPlainLanguage({
+          kind,
+          predicate: header,
+          isWhileLoop: loopKw === "while"
+        })
+      );
+      continue;
+    }
+
+    // 6. Explicit throw
+    const throwMatch = trimmed.match(/^throw\b\s*(.*?);?\s*$/);
+    if (throwMatch) {
+      const thrownExpr = throwMatch[1].trim();
+      pushDecision(
+        absLine,
+        "throw",
+        thrownExpr ? `throw ${thrownExpr}` : "throw",
+        describeDecisionPlainLanguage({
+          kind: "throw",
+          predicate: thrownExpr || "exception"
+        })
+      );
+    }
+  }
+
+  return decisions;
+}
+
+function collectNodeDecisions(
+  nodeId: string,
+  methods: MemberMethod[],
+  fallbackBodyLines?: string[],
+  fallbackStartLine = 1,
+  language: SourceLanguage = "other"
+): DecisionFact[] {
+  const byLine = new Map<number, DecisionFact>();
+  const methodRanges: Array<[number, number]> = [];
+  for (const method of methods) {
+    methodRanges.push([method.startLine, method.endLine]);
+    for (const dec of method.decisions ?? []) {
+      byLine.set(dec.line, dec);
+    }
+  }
+  if (fallbackBodyLines && fallbackBodyLines.length > 0) {
+    const extra = extractDecisionsFromBody(
+      nodeId,
+      fallbackBodyLines,
+      fallbackStartLine,
+      language,
+      false
+    );
+    for (const dec of extra) {
+      const insideMethod = methodRanges.some(
+        ([s, e]) => dec.line >= s && dec.line <= e
+      );
+      if (!insideMethod && !byLine.has(dec.line)) {
+        byLine.set(dec.line, dec);
+      }
+    }
+  }
+  return Array.from(byLine.values()).sort((a, b) => a.line - b.line);
+}
+
+function formatTitleCaseSubject(rawName: string): string {
+  const stripped = rawName
+    .includes("/")
+    ? rawName.split("/")[0]
+    : rawName;
+  const cleaned = humanizeIdentifier(stripped)
+    .replace(
+      /\b(?:Controller|Endpoint|Router|Consumer|Processor|Worker|Listener|Subscriber|Server|Page|Sidebar|Canvas|View|App|Service|Engine|Orchestrator)\b/gi,
+      ""
+    )
+    .trim();
+  const base = cleaned || humanizeIdentifier(stripped);
+  return base
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => {
+      const lw = w.toLowerCase();
+      if (ACRONYM_TOKENS.has(lw)) {
+        return lw.toUpperCase();
+      }
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    })
+    .join(" ");
+}
+
+function detectNodeTrigger(
+  node: ArchNode,
+  allLines: string[]
+): { triggerKind: TriggerKind; triggerLabel: string } | null {
+  if (
+    node.kind === "interface" ||
+    node.kind === "external" ||
+    node.layer === "shared"
+  ) {
+    return null;
+  }
+
+  const normPath = node.filePath.replace(/\\/g, "/");
+  const lowerPath = normPath.toLowerCase();
+  const lowerName = node.name.toLowerCase();
+
+  if (
+    /(?:demodata|fixture|mock|sample)/i.test(lowerName) ||
+    lowerPath.includes("/analyzer/")
+  ) {
+    return null;
+  }
+
+  const contextStart = Math.max(0, node.startLine - 4);
+  const nodeSource = allLines.slice(contextStart, node.endLine).join("\n");
+  const subject = formatTitleCaseSubject(node.name);
+
+  if (
+    lowerPath.endsWith("mcp-server.ts") ||
+    lowerPath.endsWith("mcp-server.js") ||
+    lowerPath.includes("/mcp/") ||
+    (node.layer === "api" && /\bMcpServer\b|["']tools\/call["']/.test(nodeSource))
+  ) {
+    return {
+      triggerKind: "mcp_tool",
+      triggerLabel: "MCP · Agent Tool Request"
+    };
+  }
+
+  if (
+    lowerPath.endsWith("/cli.ts") ||
+    lowerPath === "cli.ts" ||
+    lowerPath.endsWith("/cli.js") ||
+    lowerPath.endsWith("/cli.py") ||
+    lowerName === "cli" ||
+    (node.layer === "api" &&
+      /\bprocess\.argv\b|\bargparse\.ArgumentParser\b|\bSystem\.CommandLine\b/.test(
+        nodeSource
+      ))
+  ) {
+    return {
+      triggerKind: "cli_command",
+      triggerLabel: "CLI · Command Invocation"
+    };
+  }
+
+  const hasHttpServer =
+    (node.layer === "api" &&
+      /\bhttp\.createServer\b|\bhttps\.createServer\b/.test(nodeSource)) ||
+    lowerName === "http-server";
+  const hasCSharpControllerAttr =
+    node.language === "csharp" &&
+    /^\s*\[\s*(?:ApiController|Http(?:Get|Post|Put|Delete|Patch)|Route)\b/m.test(
+      nodeSource
+    );
+  const hasPythonRouteDecorator =
+    node.language === "python" &&
+    /^\s*@(?:app|router)\.(?:get|post|put|delete|patch|route)\b/m.test(nodeSource);
+  const hasApiRouteCheck =
+    node.layer === "api" &&
+    /\bpathname\s*===\s*["']\/api\/|\bpathname\.startsWith\(\s*["']\/api\//.test(
+      nodeSource
+    );
+  const hasHttpRoute =
+    hasHttpServer ||
+    node.kind === "controller" ||
+    /(?:Controller|Endpoint|Router)$/i.test(node.name) ||
+    hasCSharpControllerAttr ||
+    hasPythonRouteDecorator ||
+    hasApiRouteCheck;
+
+  if (hasHttpRoute) {
+    if (hasHttpServer) {
+      const hasSse = /text\/event-stream|\bsse\b/i.test(nodeSource);
+      return {
+        triggerKind: "http_route",
+        triggerLabel: hasSse
+          ? "HTTP Server · Local API & SSE"
+          : "HTTP Server · API Host"
+      };
+    }
+    return {
+      triggerKind: "http_route",
+      triggerLabel: subject
+        ? `HTTP API · ${subject} Request`
+        : "HTTP API · Request Handler"
+    };
+  }
+
+  if (
+    /\b(?:EventHubConsumer\w*|ServiceBusProcessor\w*|KafkaConsumer\w*|BackgroundService)\b/.test(
+      nodeSource
+    ) ||
+    /(?:Consumer|Processor|Worker|Subscriber|Listener)$/i.test(node.name)
+  ) {
+    if (
+      node.language === "csharp" ||
+      node.language === "python" ||
+      /(?:Consumer|Worker|Subscriber|Listener)$/i.test(node.name)
+    ) {
+      return {
+        triggerKind: "event_consumer",
+        triggerLabel: subject
+          ? `Event Stream · ${subject} Consumer`
+          : "Event Stream · Message Consumer"
+      };
+    }
+  }
+
+  const isReactViewFile = lowerPath.endsWith(".tsx") || lowerPath.endsWith(".jsx");
+  const isChildComponentDir = lowerPath.includes("/components/");
+  if (
+    isReactViewFile &&
+    !isChildComponentDir &&
+    (/(?:Page|App|Workspace|Dashboard)$/i.test(node.name) || lowerName === "app")
+  ) {
+    return {
+      triggerKind: "ui_action",
+      triggerLabel: "User Action · Interactive UI"
+    };
+  }
+
+  return null;
+}
 
 function scanMethodCallsAndExternals(
   nodeId: string,
@@ -410,11 +1562,24 @@ function scanMethodCallsAndExternals(
   const hasTryCatch = /\btry\s*\{|\btry\s*:|\.catch\s*\(/.test(fullBody);
 
   for (const ext of EXTERNAL_PATTERNS) {
-    const matchIndex = bodyLines.findIndex((l) => ext.regex.test(l));
+    const matchIndex = bodyLines.findIndex((l) => {
+      const trimmed = l.trim();
+      if (
+        trimmed.startsWith("//") ||
+        trimmed.startsWith("*") ||
+        trimmed.startsWith("///") ||
+        /^\s*regex\s*:\s*\//.test(l) ||
+        l.includes("\\b(?:")
+      ) {
+        return false;
+      }
+      return ext.regex.test(l);
+    });
     if (matchIndex !== -1) {
       externalsOut.push({
         sourceNodeId: nodeId,
         sourceMethodName: methodName,
+        serviceKind: ext.serviceKind,
         externalCategory: ext.category,
         externalLabel: ext.label,
         hasTryCatch,
@@ -698,6 +1863,10 @@ function parseCSharpFile(filePath: string, content: string): ParsedFileResult {
         );
 
         const doc = extractLeadingDocComment(lines, absIdx);
+        const methodDecisions =
+          kind === "interface"
+            ? []
+            : extractDecisionsFromBody(nodeId, mBody, mStart, "csharp", true);
         methods.push({
           id: `${nodeId}#${mMatch[3]}`,
           name: mMatch[3],
@@ -707,9 +1876,10 @@ function parseCSharpFile(filePath: string, content: string): ParsedFileResult {
           endLine: mEnd,
           diffStatus: "unchanged",
           summary: doc || `${humanizeIdentifier(mMatch[3])} -> ${mMatch[2]}`,
-          codeSnippet: mBody.slice(0, 35).join("\n"),
+          codeSnippet: mBody.slice(0, 120).join("\n"),
           callsInternal,
-          callsExternal
+          callsExternal,
+          decisions: methodDecisions
         });
         relIdx += Math.max(0, mEnd - mStart);
       }
@@ -736,10 +1906,11 @@ function parseCSharpFile(filePath: string, content: string): ParsedFileResult {
         methods,
         fields
       }),
-      codeSnippet: lines.slice(i, Math.min(endLine, i + 45)).join("\n"),
+      codeSnippet: lines.slice(i, Math.min(endLine, i + 140)).join("\n"),
       implementsInterfaces,
       fields,
       methods,
+      decisions: collectNodeDecisions(nodeId, methods),
       improvementIds: []
     });
   }
@@ -899,6 +2070,10 @@ function parseTsJsFile(
           callsInternal,
           callsExternal
         );
+        const methodDecisions =
+          kind === "interface" || line.trim().endsWith(";")
+            ? []
+            : extractDecisionsFromBody(nodeId, mBody, mStart, language, true);
         methods.push({
           id: `${nodeId}#${methodMatch[1]}`,
           name: methodMatch[1],
@@ -910,9 +2085,10 @@ function parseTsJsFile(
           summary:
             extractLeadingDocComment(lines, absIdx) ||
             humanizeIdentifier(methodMatch[1]),
-          codeSnippet: mBody.slice(0, 35).join("\n"),
+          codeSnippet: mBody.slice(0, 120).join("\n"),
           callsInternal,
-          callsExternal
+          callsExternal,
+          decisions: methodDecisions
         });
         absIdx = Math.max(absIdx, mEnd - 1);
       }
@@ -938,10 +2114,11 @@ function parseTsJsFile(
         methods,
         fields
       }),
-      codeSnippet: lines.slice(i, Math.min(endLine, i + 45)).join("\n"),
+      codeSnippet: lines.slice(i, Math.min(endLine, i + 140)).join("\n"),
       implementsInterfaces,
       fields,
       methods,
+      decisions: collectNodeDecisions(nodeId, methods),
       improvementIds: []
     });
   }
@@ -959,8 +2136,8 @@ function parseTsJsFile(
   const moduleFields: MemberField[] = [];
   const moduleNodeId = `${filePath}::${moduleDisplayName}`;
 
-  const fnRegex =
-    /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*\(([^)]*)\)(?:\s*:\s*([^{]+))?/;
+  const fnStartRegex =
+    /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*\(/;
   const arrowFnRegex =
     /^\s*(?:export\s+)?const\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*[^=]+)?=\s*(?:async\s*)?\(([^)]*)\)\s*(?::\s*[^=]+)?=>/;
   const exportedInterfaceRegex =
@@ -984,13 +2161,31 @@ function parseTsJsFile(
       continue;
     }
 
-    const fnMatch = line.match(fnRegex) ?? line.match(arrowFnRegex);
-    if (fnMatch) {
-      const fnName = fnMatch[1];
-      const fnParams = fnMatch[2] ?? "";
-      const fnRet = fnMatch[3]?.trim();
+    const fnStartMatch = line.match(fnStartRegex);
+    const arrowMatch = fnStartMatch ? null : line.match(arrowFnRegex);
+    if (fnStartMatch || arrowMatch) {
+      const fnName = (fnStartMatch ?? arrowMatch)![1];
+      let fnParams = "";
+      let fnRet: string | undefined;
+      let braceSearchIdx = i;
+
+      if (fnStartMatch) {
+        const openCol = line.indexOf("(", line.indexOf(fnName));
+        const balanced =
+          openCol >= 0 ? extractBalancedParenFromLines(lines, i, openCol) : null;
+        fnParams = balanced?.condition ?? "";
+        braceSearchIdx = balanced?.endIdx ?? i;
+        const rem = balanced?.remainder ?? "";
+        const retMatch = rem.match(/^:\s*([^{]+)/);
+        if (retMatch) {
+          fnRet = retMatch[1].trim();
+        }
+      } else if (arrowMatch) {
+        fnParams = arrowMatch[2] ?? "";
+      }
+
       const mStart = i + 1;
-      const mEnd = findMatchingBraceLine(lines, i);
+      const mEnd = findMatchingBraceLine(lines, braceSearchIdx);
       const mBody = lines.slice(i, mEnd);
       const callsInternal: string[] = [];
       const callsExternal: string[] = [];
@@ -1005,6 +2200,13 @@ function parseTsJsFile(
         callsInternal,
         callsExternal
       );
+      const fnDecisions = extractDecisionsFromBody(
+        moduleNodeId,
+        mBody,
+        mStart,
+        language,
+        true
+      );
       moduleMethods.push({
         id: `${moduleNodeId}#${fnName}`,
         name: fnName,
@@ -1015,9 +2217,10 @@ function parseTsJsFile(
         diffStatus: "unchanged",
         summary:
           extractLeadingDocComment(lines, i) || humanizeIdentifier(fnName),
-        codeSnippet: mBody.slice(0, 35).join("\n"),
+        codeSnippet: mBody.slice(0, 120).join("\n"),
         callsInternal,
-        callsExternal
+        callsExternal,
+        decisions: fnDecisions
       });
       i = Math.max(i, mEnd - 1);
     }
@@ -1042,9 +2245,14 @@ function parseTsJsFile(
       );
     }
 
+    const uncoveredScriptLines = lines.map((ln, idx) =>
+      coveredLines.has(idx + 1) ? "" : ln
+    );
+
     nodes.push({
       id: moduleNodeId,
       name: moduleDisplayName,
+      displayName: formatArchitecturalTitle(moduleDisplayName, kind, layer),
       role: synthesizeRolePhrase(moduleDisplayName, kind, layer),
       kind,
       language,
@@ -1062,10 +2270,17 @@ function parseTsJsFile(
         methods: moduleMethods,
         fields: moduleFields
       }),
-      codeSnippet: lines.slice(0, 45).join("\n"),
+      codeSnippet: lines.slice(0, 140).join("\n"),
       implementsInterfaces: [],
       fields: moduleFields.slice(0, 18),
       methods: moduleMethods,
+      decisions: collectNodeDecisions(
+        moduleNodeId,
+        moduleMethods,
+        uncoveredScriptLines,
+        1,
+        language
+      ),
       improvementIds: []
     });
   } else if (nodes.length === 0 && lines.length > 0) {
@@ -1085,6 +2300,13 @@ function parseTsJsFile(
       callsInternal,
       callsExternal
     );
+    const entryDecisions = extractDecisionsFromBody(
+      moduleNodeId,
+      lines,
+      1,
+      language,
+      false
+    );
     nodes.push({
       id: moduleNodeId,
       name: moduleDisplayName,
@@ -1097,7 +2319,7 @@ function parseTsJsFile(
       diffStatus: "unchanged",
       inBlastRadius: false,
       summary: `${humanizeIdentifier(moduleDisplayName)} entrypoint module`,
-      codeSnippet: lines.slice(0, 45).join("\n"),
+      codeSnippet: lines.slice(0, 140).join("\n"),
       implementsInterfaces: [],
       fields: [],
       methods: [
@@ -1109,11 +2331,13 @@ function parseTsJsFile(
           endLine: lines.length,
           diffStatus: "unchanged",
           summary: "Module top-level execution",
-          codeSnippet: lines.slice(0, 30).join("\n"),
+          codeSnippet: lines.slice(0, 120).join("\n"),
           callsInternal,
-          callsExternal
+          callsExternal,
+          decisions: entryDecisions
         }
       ],
+      decisions: entryDecisions,
       improvementIds: []
     });
   }
@@ -1210,6 +2434,13 @@ function parsePythonFile(filePath: string, content: string): ParsedFileResult {
             callsInternal,
             callsExternal
           );
+          const pyMethodDecisions = extractDecisionsFromBody(
+            nodeId,
+            mBody,
+            mStart,
+            "python",
+            true
+          );
           methods.push({
             id: `${nodeId}#${defMatch[1]}`,
             name: defMatch[1],
@@ -1218,9 +2449,10 @@ function parsePythonFile(filePath: string, content: string): ParsedFileResult {
             endLine: mEnd,
             diffStatus: "unchanged",
             summary: humanizeIdentifier(defMatch[1]),
-            codeSnippet: mBody.slice(0, 30).join("\n"),
+            codeSnippet: mBody.slice(0, 120).join("\n"),
             callsInternal,
-            callsExternal
+            callsExternal,
+            decisions: pyMethodDecisions
           });
           j = Math.max(j, mEnd - 1);
         }
@@ -1229,6 +2461,7 @@ function parsePythonFile(filePath: string, content: string): ParsedFileResult {
       nodes.push({
         id: nodeId,
         name: clsName,
+        role: synthesizeRolePhrase(clsName, kind, layer),
         kind,
         language: "python",
         layer,
@@ -1237,11 +2470,18 @@ function parsePythonFile(filePath: string, content: string): ParsedFileResult {
         endLine,
         diffStatus: "unchanged",
         inBlastRadius: false,
-        summary: `${humanizeIdentifier(clsName)} (${kind} in ${layer} layer)`,
-        codeSnippet: lines.slice(i, Math.min(endLine, i + 40)).join("\n"),
+        summary: synthesizeFunctionalSummary({
+          name: clsName,
+          kind,
+          layer,
+          methods,
+          fields
+        }),
+        codeSnippet: lines.slice(i, Math.min(endLine, i + 140)).join("\n"),
         implementsInterfaces: bases,
         fields,
         methods,
+        decisions: collectNodeDecisions(nodeId, methods),
         improvementIds: []
       });
       i = Math.max(i, endLine - 1);
@@ -1266,6 +2506,13 @@ function parsePythonFile(filePath: string, content: string): ParsedFileResult {
         callsInternal,
         callsExternal
       );
+      const pyTopDecisions = extractDecisionsFromBody(
+        moduleNodeId,
+        mBody,
+        mStart,
+        "python",
+        true
+      );
       moduleMethods.push({
         id: `${moduleNodeId}#${topDefMatch[1]}`,
         name: topDefMatch[1],
@@ -1274,9 +2521,10 @@ function parsePythonFile(filePath: string, content: string): ParsedFileResult {
         endLine: mEnd,
         diffStatus: "unchanged",
         summary: humanizeIdentifier(topDefMatch[1]),
-        codeSnippet: mBody.slice(0, 30).join("\n"),
+        codeSnippet: mBody.slice(0, 120).join("\n"),
         callsInternal,
-        callsExternal
+        callsExternal,
+        decisions: pyTopDecisions
       });
       i = Math.max(i, mEnd - 1);
     }
@@ -1287,6 +2535,7 @@ function parsePythonFile(filePath: string, content: string): ParsedFileResult {
     nodes.push({
       id: moduleNodeId,
       name: moduleName,
+      role: synthesizeRolePhrase(moduleName, "module", layer),
       kind: "module",
       language: "python",
       layer,
@@ -1295,11 +2544,18 @@ function parsePythonFile(filePath: string, content: string): ParsedFileResult {
       endLine: lines.length,
       diffStatus: "unchanged",
       inBlastRadius: false,
-      summary: `${humanizeIdentifier(moduleName)} Python module (${moduleMethods.length} functions)`,
-      codeSnippet: lines.slice(0, 40).join("\n"),
+      summary: synthesizeFunctionalSummary({
+        name: moduleName,
+        kind: "module",
+        layer,
+        methods: moduleMethods,
+        fields: []
+      }),
+      codeSnippet: lines.slice(0, 140).join("\n"),
       implementsInterfaces: [],
       fields: [],
       methods: moduleMethods,
+      decisions: collectNodeDecisions(moduleNodeId, moduleMethods),
       improvementIds: []
     });
   }
@@ -1351,10 +2607,11 @@ function parseGenericFile(filePath: string, content: string): ParsedFileResult {
         diffStatus: "unchanged",
         inBlastRadius: false,
         summary: `${humanizeIdentifier(baseName)} source module`,
-        codeSnippet: lines.slice(0, 40).join("\n"),
+        codeSnippet: lines.slice(0, 140).join("\n"),
         implementsInterfaces: [],
         fields: [],
         methods: [],
+        decisions: extractDecisionsFromBody(nodeId, lines, 1, "other", false),
         improvementIds: []
       }
     ],
@@ -1368,14 +2625,29 @@ function parseGenericFile(filePath: string, content: string): ParsedFileResult {
 export function parseSourceFile(filePath: string, content: string): ParsedFileResult {
   const normalizedPath = filePath.replace(/\\/g, "/");
   const lang = detectLanguage(normalizedPath);
-  if (lang === "csharp") {
-    return parseCSharpFile(normalizedPath, content);
+  const res =
+    lang === "csharp"
+      ? parseCSharpFile(normalizedPath, content)
+      : lang === "typescript" || lang === "javascript"
+        ? parseTsJsFile(normalizedPath, content, lang)
+        : lang === "python"
+          ? parsePythonFile(normalizedPath, content)
+          : parseGenericFile(normalizedPath, content);
+
+  const allLines = content.split(/\r?\n/);
+  for (const node of res.nodes) {
+    if (!node.displayName) {
+      node.displayName = formatArchitecturalTitle(
+        node.name,
+        node.kind,
+        node.layer
+      );
+    }
+    const trigger = detectNodeTrigger(node, allLines);
+    if (trigger) {
+      node.triggerKind = trigger.triggerKind;
+      node.triggerLabel = trigger.triggerLabel;
+    }
   }
-  if (lang === "typescript" || lang === "javascript") {
-    return parseTsJsFile(normalizedPath, content, lang);
-  }
-  if (lang === "python") {
-    return parsePythonFile(normalizedPath, content);
-  }
-  return parseGenericFile(normalizedPath, content);
+  return res;
 }

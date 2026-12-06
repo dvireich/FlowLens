@@ -1,0 +1,721 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Boxes,
+  Code2,
+  FileCode2,
+  GitCompare,
+  GitFork,
+  MessageSquare,
+  Package,
+  Sparkles,
+  Wrench,
+  Zap
+} from "lucide-react";
+import {
+  DECISION_KIND_META,
+  humanizeArchTitle,
+  parseTrueDiffLines,
+  resolveStepCollaborators,
+  sanitizePlainTextLabel,
+  type ParsedDiffLine,
+  type StepCollaboratorItem
+} from "../layout";
+import type {
+  ArchNode,
+  DataContractShape,
+  DecisionFact,
+  DiffStatus,
+  ExternalDependencyBadgeInfo,
+  FlowLensSnapshot,
+  FlowScenario,
+  MemberMethod,
+  ScenarioStep,
+  SelectedElement,
+  WorkspaceLens
+} from "../types";
+import { ExternalServiceBadge } from "./ExternalServiceIcon";
+
+export { parseTrueDiffLines, type ParsedDiffLine };
+
+export interface PrecisionMicroscopeViewProps {
+  snapshot: FlowLensSnapshot;
+  lens: WorkspaceLens;
+  activeScenario: FlowScenario | null;
+  activeStep: ScenarioStep | null;
+  selectedNode: ArchNode | null;
+  selectedMethod: MemberMethod | null;
+  activeLine: number | null;
+  onSelectStep: (stepId: string) => void;
+  onSelectNodeMethod: (nodeId: string, methodId?: string) => void;
+  onChangeActiveLine: (line: number | null) => void;
+  onOpenInspectorAsk: (el: SelectedElement) => void;
+  onOpenInspectorSteer: (el: SelectedElement) => void;
+  onSelectCollaborator: (nodeId: string) => void;
+  onOpenImprovement: (improvementId: string) => void;
+}
+
+function getDiffBadgeText(status: DiffStatus): string | null {
+  if (status === "added") return "+ NEW";
+  if (status === "modified") return "~ CHANGED";
+  if (status === "removed") return "- REMOVED";
+  return null;
+}
+
+export function PrecisionMicroscopeView({
+  snapshot,
+  lens,
+  activeScenario,
+  activeStep,
+  selectedNode,
+  selectedMethod,
+  activeLine,
+  onSelectStep,
+  onSelectNodeMethod,
+  onChangeActiveLine,
+  onOpenInspectorAsk,
+  onOpenInspectorSteer,
+  onSelectCollaborator,
+  onOpenImprovement
+}: PrecisionMicroscopeViewProps) {
+  const targetData = useMemo(() => {
+    if (lens === "scenarios" && activeScenario && activeStep) {
+      const collaborators = resolveStepCollaborators(activeStep, snapshot);
+      const selectedTarget: SelectedElement = {
+        kind: "step",
+        scenarioId: activeScenario.id,
+        stepId: activeStep.id
+      };
+      return {
+        title: sanitizePlainTextLabel(activeStep.title),
+        role: activeStep.role,
+        story: activeStep.story,
+        behavioralChange: activeStep.behavioralChange,
+        diffStatus: activeStep.diffStatus,
+        filePath: activeStep.filePath,
+        startLine: activeStep.startLine,
+        endLine: activeStep.endLine,
+        decisions: activeStep.decisions,
+        contracts: activeStep.contracts,
+        externalDependencies: activeStep.externalDependencies,
+        improvementIds: activeStep.improvementIds,
+        codeSnippet: activeStep.codeSnippet,
+        diffHunk: activeStep.diffHunk,
+        collaborators,
+        selectedTarget
+      };
+    }
+
+    const fallbackNode =
+      selectedNode ??
+      snapshot.nodes.find((n) => n.diffStatus !== "unchanged") ??
+      snapshot.nodes[0] ??
+      null;
+
+    if (!fallbackNode) {
+      return null;
+    }
+
+    const method = selectedMethod ?? fallbackNode.methods[0] ?? null;
+    const decisions: DecisionFact[] =
+      method?.decisions && method.decisions.length > 0
+        ? method.decisions
+        : fallbackNode.decisions ?? [];
+
+    const contracts: DataContractShape[] =
+      fallbackNode.fields.length > 0
+        ? [
+            {
+              id: `node-fields-${fallbackNode.id}`,
+              name: fallbackNode.name,
+              displayName: `${humanizeArchTitle(fallbackNode)} State`,
+              diffStatus: fallbackNode.diffStatus,
+              fields: fallbackNode.fields.map((f) => ({
+                name: f.name,
+                typeName: f.typeName,
+                diffStatus: f.diffStatus
+              }))
+            }
+          ]
+        : [];
+
+    const extDeps: ExternalDependencyBadgeInfo[] =
+      fallbackNode.externalServiceKind
+        ? [
+            {
+              kind: fallbackNode.externalServiceKind,
+              label: humanizeArchTitle(fallbackNode)
+            }
+          ]
+        : [];
+
+    const peerIds = snapshot.edges
+      .filter((e) => e.source === fallbackNode.id)
+      .map((e) => e.target);
+    const collaborators: StepCollaboratorItem[] = resolveStepCollaborators(
+      {
+        id: fallbackNode.id,
+        order: 1,
+        title: humanizeArchTitle(fallbackNode),
+        role: fallbackNode.role || fallbackNode.kind,
+        story: fallbackNode.summary,
+        diffStatus: fallbackNode.diffStatus,
+        nodeId: fallbackNode.id,
+        collaboratorNodeIds: peerIds,
+        filePath: fallbackNode.filePath,
+        startLine: fallbackNode.startLine,
+        endLine: fallbackNode.endLine,
+        decisions,
+        contracts,
+        externalDependencies: extDeps,
+        improvementIds: fallbackNode.improvementIds
+      },
+      snapshot
+    );
+
+    const selectedTarget: SelectedElement = method
+      ? { kind: "method", nodeId: fallbackNode.id, methodId: method.id }
+      : { kind: "node", id: fallbackNode.id };
+
+    return {
+      title: method
+        ? `${humanizeArchTitle(fallbackNode)} · ${sanitizePlainTextLabel(method.name)}`
+        : humanizeArchTitle(fallbackNode),
+      role: fallbackNode.role || `${fallbackNode.layer.toUpperCase()} ${fallbackNode.kind}`,
+      story: method?.summary || fallbackNode.summary,
+      behavioralChange: fallbackNode.diffSummary,
+      diffStatus: method?.diffStatus ?? fallbackNode.diffStatus,
+      filePath: fallbackNode.filePath,
+      startLine: method?.startLine ?? fallbackNode.startLine,
+      endLine: method?.endLine ?? fallbackNode.endLine,
+      decisions,
+      contracts,
+      externalDependencies: extDeps,
+      improvementIds: fallbackNode.improvementIds ?? [],
+      codeSnippet: method?.codeSnippet ?? fallbackNode.codeSnippet,
+      diffHunk: method?.diffHunk ?? fallbackNode.diffHunk,
+      collaborators,
+      selectedTarget
+    };
+  }, [
+    lens,
+    activeScenario,
+    activeStep,
+    selectedNode,
+    selectedMethod,
+    snapshot
+  ]);
+
+  const hasDiffHunk = Boolean(targetData?.diffHunk?.trim());
+  const hasCodeSnippet = Boolean(targetData?.codeSnippet?.trim());
+  const [sourceMode, setSourceMode] = useState<"diff" | "source">(
+    hasDiffHunk ? "diff" : "source"
+  );
+
+  useEffect(() => {
+    setSourceMode(hasDiffHunk ? "diff" : "source");
+  }, [targetData?.filePath, targetData?.startLine, hasDiffHunk]);
+
+  const parsedDiff = useMemo(
+    () =>
+      targetData?.diffHunk
+        ? parseTrueDiffLines(targetData.diffHunk, targetData.startLine)
+        : [],
+    [targetData?.diffHunk, targetData?.startLine]
+  );
+
+  const sourceLines = useMemo(() => {
+    if (!targetData?.codeSnippet) {
+      return [];
+    }
+    const start = Math.max(1, targetData.startLine || 1);
+    return targetData.codeSnippet.split(/\r?\n/).map((line, idx) => ({
+      lineNumber: start + idx,
+      content: line
+    }));
+  }, [targetData?.codeSnippet, targetData?.startLine]);
+
+  const activeRowRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (activeLine !== null && activeRowRef.current) {
+      if (typeof activeRowRef.current.scrollIntoView === "function") {
+        activeRowRef.current.scrollIntoView({
+          block: "center",
+          behavior: "smooth"
+        });
+      }
+    }
+  }, [activeLine, sourceMode, targetData?.filePath]);
+
+  if (!targetData) {
+    return (
+      <div className="fl-microscope-empty">
+        <Code2 size={24} />
+        <h3>No Component Source Available</h3>
+        <p>Select a scenario step or system component to inspect exact code.</p>
+      </div>
+    );
+  }
+
+  const diffBadge = getDiffBadgeText(targetData.diffStatus);
+
+  return (
+    <div className="fl-microscope-shell">
+      {/* Top Step / Method Selector Strip */}
+      <div className="fl-microscope-step-strip" role="tablist" aria-label="Execution Steps">
+        {lens === "scenarios" && activeScenario ? (
+          activeScenario.steps.map((step) => {
+            const active = activeStep?.id === step.id;
+            return (
+              <button
+                key={step.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={[
+                  "fl-microscope-step-pill",
+                  active ? "is-active" : "",
+                  `diff-${step.diffStatus}`
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                onClick={() => onSelectStep(step.id)}
+              >
+                <span className="fl-microscope-step-num">
+                  {String(step.order).padStart(2, "0")}
+                </span>
+                <span className="fl-microscope-step-name">
+                  {sanitizePlainTextLabel(step.title)}
+                </span>
+                {step.diffStatus !== "unchanged" && (
+                  <span className={`fl-dot is-${step.diffStatus}`} />
+                )}
+              </button>
+            );
+          })
+        ) : (
+          (selectedNode?.methods && selectedNode.methods.length > 0
+            ? selectedNode.methods.map((m, idx) => {
+                const active =
+                  (selectedMethod?.id ?? selectedNode.methods[0]?.id) === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={[
+                      "fl-microscope-step-pill",
+                      active ? "is-active" : "",
+                      `diff-${m.diffStatus}`
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    onClick={() => onSelectNodeMethod(selectedNode.id, m.id)}
+                  >
+                    <span className="fl-microscope-step-num">
+                      {String(idx + 1).padStart(2, "0")}
+                    </span>
+                    <span className="fl-microscope-step-name">
+                      {sanitizePlainTextLabel(m.name)}
+                    </span>
+                    {m.diffStatus !== "unchanged" && (
+                      <span className={`fl-dot is-${m.diffStatus}`} />
+                    )}
+                  </button>
+                );
+              })
+            : snapshot.nodes.slice(0, 6).map((n, idx) => {
+                const active = selectedNode?.id === n.id;
+                return (
+                  <button
+                    key={n.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={[
+                      "fl-microscope-step-pill",
+                      active ? "is-active" : "",
+                      `diff-${n.diffStatus}`
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    onClick={() => onSelectNodeMethod(n.id)}
+                  >
+                    <span className="fl-microscope-step-num">
+                      {String(idx + 1).padStart(2, "0")}
+                    </span>
+                    <span className="fl-microscope-step-name">
+                      {humanizeArchTitle(n)}
+                    </span>
+                  </button>
+                );
+              }))
+        )}
+      </div>
+
+      {/* Synchronized Split View (>= 900px side-by-side, < 900px stacked) */}
+      <div className="fl-microscope-split">
+        {/* LEFT PANE: Execution Logic & Decisions */}
+        <section
+          className="fl-microscope-left-pane"
+          aria-label="Execution Logic and Decisions"
+        >
+          <div className="fl-microscope-pane-header">
+            <div className="fl-microscope-eyebrow-row">
+              <span className="fl-step-role-pill">{targetData.role}</span>
+              {diffBadge && (
+                <span className={`fl-diff-badge is-${targetData.diffStatus}`}>
+                  {diffBadge}
+                </span>
+              )}
+              {targetData.improvementIds.length > 0 && (
+                <button
+                  type="button"
+                  className="fl-violet-pill"
+                  onClick={() =>
+                    onOpenImprovement(targetData.improvementIds[0])
+                  }
+                >
+                  <Sparkles size={11} />
+                  <span>
+                    {targetData.improvementIds.length} Risk{" "}
+                    {targetData.improvementIds.length === 1
+                      ? "Hotspot"
+                      : "Hotspots"}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            <h2 className="fl-microscope-title" dir="auto">
+              {targetData.title}
+            </h2>
+
+            <p className="fl-microscope-story" dir="auto">
+              {targetData.story}
+            </p>
+
+            {targetData.diffStatus !== "unchanged" &&
+              Boolean(targetData.behavioralChange) && (
+                <div
+                  className={`fl-step-diff-callout is-${targetData.diffStatus}`}
+                  dir="auto"
+                >
+                  <strong>Behavioral Delta:</strong>{" "}
+                  {targetData.behavioralChange}
+                </div>
+              )}
+          </div>
+
+          <div className="fl-microscope-left-scroll">
+            {/* Collaborators & External I/O */}
+            {(targetData.collaborators.length > 0 ||
+              targetData.externalDependencies.length > 0) && (
+              <div className="fl-microscope-section">
+                <div className="fl-step-exp-heading">
+                  <Boxes size={12} />
+                  <span>Collaborators &amp; External I/O</span>
+                </div>
+
+                {targetData.collaborators.length > 0 && (
+                  <div className="fl-step-collab-list">
+                    {targetData.collaborators.map((collab) => (
+                      <button
+                        key={collab.nodeId}
+                        type="button"
+                        className={`fl-step-collab-chip diff-${collab.diffStatus}`}
+                        onClick={() => onSelectCollaborator(collab.nodeId)}
+                      >
+                        <span className="fl-step-collab-title">
+                          {collab.title}
+                        </span>
+                        {collab.diBadge && (
+                          <span className="fl-step-di-badge">
+                            <GitFork size={10} />
+                            <span>{collab.diBadge}</span>
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {targetData.externalDependencies.length > 0 && (
+                  <div className="fl-step-ext-row">
+                    {targetData.externalDependencies.map((dep) => (
+                      <ExternalServiceBadge
+                        key={`${dep.kind}-${dep.label}`}
+                        kind={dep.kind}
+                        label={dep.label}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Ordered Execution & Decision Blocks */}
+            <div className="fl-microscope-section">
+              <div className="fl-step-exp-heading">
+                <Zap size={12} />
+                <span>
+                  Execution &amp; Decision Blocks ({targetData.decisions.length})
+                </span>
+              </div>
+
+              {targetData.decisions.length === 0 ? (
+                <p className="fl-step-empty-note">
+                  Deterministic linear execution — click any line on the right to spotlight it.
+                </p>
+              ) : (
+                <div className="fl-microscope-decisions-list">
+                  {targetData.decisions.map((dec) => {
+                    const meta =
+                      DECISION_KIND_META[dec.kind] ?? DECISION_KIND_META.guard;
+                    const decDiff = getDiffBadgeText(dec.diffStatus);
+                    const isSynced = activeLine === dec.line;
+                    return (
+                      <button
+                        key={dec.id}
+                        type="button"
+                        className={[
+                          "fl-microscope-decision-card",
+                          `diff-${dec.diffStatus}`,
+                          isSynced ? "is-synced" : ""
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                        onClick={() =>
+                          onChangeActiveLine(
+                            activeLine === dec.line ? null : dec.line
+                          )
+                        }
+                      >
+                        <div className="fl-step-decision-top">
+                          <span className={`fl-decision-kind-pill is-${dec.kind}`}>
+                            <span>{meta.icon}</span>
+                            <span>{meta.badge}</span>
+                          </span>
+                          {decDiff && (
+                            <span className={`fl-diff-badge is-${dec.diffStatus}`}>
+                              {decDiff}
+                            </span>
+                          )}
+                          <span className="fl-decision-line-pill">
+                            L{dec.line}
+                          </span>
+                        </div>
+
+                        <p className="fl-microscope-decision-plain" dir="auto">
+                          {dec.plainLanguage}
+                        </p>
+
+                        {dec.predicateSource && (
+                          <code className="fl-microscope-predicate" dir="ltr">
+                            {dec.predicateSource}
+                          </code>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Data Contracts */}
+            {targetData.contracts.length > 0 && (
+              <div className="fl-microscope-section">
+                <div className="fl-step-exp-heading">
+                  <Package size={12} />
+                  <span>Data Contracts ({targetData.contracts.length})</span>
+                </div>
+                <div className="fl-step-contracts-list">
+                  {targetData.contracts.map((ct) => (
+                    <div
+                      key={ct.id}
+                      className={`fl-step-contract-card diff-${ct.diffStatus}`}
+                    >
+                      <div className="fl-step-contract-header">
+                        <span className="fl-step-contract-name">
+                          {ct.displayName || ct.name}
+                        </span>
+                      </div>
+                      <div className="fl-step-contract-fields" dir="ltr">
+                        {ct.fields.map((f) => (
+                          <div
+                            key={f.name}
+                            className={`fl-contract-field-row diff-${f.diffStatus}`}
+                          >
+                            <code className="fl-contract-field-name">
+                              {f.name}
+                            </code>
+                            <span className="fl-contract-field-type">
+                              {f.typeName}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="fl-microscope-left-actions">
+            <button
+              type="button"
+              className="fl-btn fl-btn-secondary"
+              onClick={() => onOpenInspectorAsk(targetData.selectedTarget)}
+            >
+              <MessageSquare size={13} />
+              <span>Ask AI about this logic</span>
+            </button>
+
+            <button
+              type="button"
+              className="fl-btn fl-btn-violet"
+              onClick={() => onOpenInspectorSteer(targetData.selectedTarget)}
+            >
+              <Wrench size={13} />
+              <span>Steer / Request Change</span>
+            </button>
+          </div>
+        </section>
+
+        {/* RIGHT PANE: Exact Source & True-Line Unified Diff */}
+        <section
+          className="fl-microscope-right-pane"
+          aria-label="Exact Source and True-Line Unified Diff"
+        >
+          <div className="fl-microscope-code-toolbar">
+            <div className="fl-microscope-filepath" dir="ltr">
+              <FileCode2 size={13} />
+              <code>
+                {targetData.filePath}:L{targetData.startLine}–{targetData.endLine}
+              </code>
+            </div>
+
+            <div className="fl-microscope-mode-toggle">
+              <button
+                type="button"
+                className={`fl-scope-pill ${
+                  sourceMode === "diff" ? "is-active" : ""
+                }`}
+                disabled={!hasDiffHunk}
+                onClick={() => setSourceMode("diff")}
+              >
+                <GitCompare size={12} />
+                <span>Unified Diff</span>
+              </button>
+              <button
+                type="button"
+                className={`fl-scope-pill ${
+                  sourceMode === "source" ? "is-active" : ""
+                }`}
+                disabled={!hasCodeSnippet}
+                onClick={() => setSourceMode("source")}
+              >
+                <Code2 size={12} />
+                <span>Full Source</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="fl-microscope-code-scroll" dir="ltr">
+            {sourceMode === "diff" && parsedDiff.length > 0 ? (
+              <div className="fl-true-diff-table">
+                {parsedDiff.map((row, idx) => {
+                  const effectiveLine = row.newLine ?? row.oldLine;
+                  const isLineActive =
+                    activeLine !== null &&
+                    effectiveLine !== null &&
+                    (row.newLine === activeLine ||
+                      (row.newLine === null && row.oldLine === activeLine));
+                  const prefixChar =
+                    row.kind === "add"
+                      ? "+"
+                      : row.kind === "del"
+                        ? "-"
+                        : row.kind === "hunk" || row.kind === "meta"
+                          ? ""
+                          : " ";
+
+                  return (
+                    <div
+                      key={`${idx}-${row.oldLine ?? "n"}-${row.newLine ?? "n"}`}
+                      ref={isLineActive ? activeRowRef : undefined}
+                      className={[
+                        "fl-true-diff-row",
+                        `is-${row.kind}`,
+                        isLineActive ? "is-active-line" : ""
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                      onClick={() => {
+                        if (effectiveLine !== null) {
+                          onChangeActiveLine(
+                            activeLine === effectiveLine ? null : effectiveLine
+                          );
+                        }
+                      }}
+                    >
+                      <span className="fl-true-gutter is-old">
+                        {row.oldLine ?? ""}
+                      </span>
+                      <span className="fl-true-gutter is-new">
+                        {row.newLine ?? ""}
+                      </span>
+                      <span className="fl-true-sign">{prefixChar}</span>
+                      <code className="fl-true-code">{row.content || " "}</code>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : sourceLines.length > 0 ? (
+              <div className="fl-true-diff-table">
+                {sourceLines.map((row) => {
+                  const isLineActive = activeLine === row.lineNumber;
+                  const matchedDec = targetData.decisions.find(
+                    (d) => d.line === row.lineNumber
+                  );
+                  return (
+                    <div
+                      key={row.lineNumber}
+                      ref={isLineActive ? activeRowRef : undefined}
+                      className={[
+                        "fl-true-diff-row is-source",
+                        matchedDec ? "has-decision-marker" : "",
+                        isLineActive ? "is-active-line" : ""
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                      onClick={() =>
+                        onChangeActiveLine(
+                          activeLine === row.lineNumber ? null : row.lineNumber
+                        )
+                      }
+                    >
+                      <span className="fl-true-gutter is-single">
+                        {row.lineNumber}
+                      </span>
+                      <span className="fl-true-sign">
+                        {matchedDec ? "⚡" : " "}
+                      </span>
+                      <code className="fl-true-code">{row.content || " "}</code>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="fl-microscope-no-code">
+                No inline diff hunk or source excerpt captured for{" "}
+                <code>{targetData.filePath}</code>.
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

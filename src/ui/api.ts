@@ -9,15 +9,25 @@ import type {
   ArchEdge,
   ArchNode,
   ConnectionTestResult,
+  DataContractShape,
+  DecisionFact,
+  DecisionKind,
   DeepQuestionRequest,
   DeepQuestionResponse,
+  DiffStatus,
+  ExternalDependencyBadgeInfo,
   FlowLensSettings,
   FlowLensSnapshot,
+  FlowScenario,
   ImprovementRecommendation,
   IntegrationInstallResult,
   MainFlowEdge,
   MainFlowStage,
-  PinnedChangeItem
+  PinnedChangeItem,
+  ScenarioStep,
+  SubFlowCluster,
+  SubFlowEdge,
+  TriggerKind
 } from "./types";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -43,13 +53,483 @@ function asStringArray(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === "string");
 }
 
+function normalizeExtDeps(raw: unknown): ExternalDependencyBadgeInfo[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(isRecord)
+    .map((item) => ({
+      kind: asString(
+        item.kind,
+        "http-api"
+      ) as ExternalDependencyBadgeInfo["kind"],
+      label: asString(item.label, "External Service")
+    }));
+}
+
+const VALID_DIFF_STATUSES = new Set<DiffStatus>([
+  "added",
+  "modified",
+  "removed",
+  "unchanged"
+]);
+
+function normalizeDiffStatus(raw: unknown): DiffStatus {
+  const str = asString(raw, "unchanged") as DiffStatus;
+  return VALID_DIFF_STATUSES.has(str) ? str : "unchanged";
+}
+
+const VALID_DECISION_KINDS = new Set<DecisionKind>([
+  "guard",
+  "branch",
+  "retry",
+  "loop",
+  "try_catch",
+  "throw"
+]);
+
+function normalizeDecision(raw: unknown, idx: number): DecisionFact {
+  const obj = isRecord(raw) ? raw : {};
+  const kindStr = asString(obj.kind, "guard") as DecisionKind;
+  return {
+    id: asString(obj.id, `decision-${idx + 1}`),
+    kind: VALID_DECISION_KINDS.has(kindStr) ? kindStr : "guard",
+    predicateSource: asString(obj.predicateSource, ""),
+    plainLanguage: asString(
+      obj.plainLanguage,
+      asString(obj.predicateSource, "Conditional execution rule")
+    ),
+    line: Math.max(1, asNumber(obj.line, 1)),
+    diffStatus: normalizeDiffStatus(obj.diffStatus)
+  };
+}
+
+function normalizeDecisions(raw: unknown): DecisionFact[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.map(normalizeDecision);
+}
+
+function normalizeContract(raw: unknown, idx: number): DataContractShape {
+  const obj = isRecord(raw) ? raw : {};
+  const name = asString(obj.name, `Contract${idx + 1}`);
+  return {
+    id: asString(obj.id, `contract-${idx + 1}`),
+    name,
+    displayName: asString(obj.displayName, name),
+    diffStatus: normalizeDiffStatus(obj.diffStatus),
+    fields: Array.isArray(obj.fields)
+      ? obj.fields.map((f, fIdx) => {
+          const field = isRecord(f) ? f : {};
+          return {
+            name: asString(field.name, `field_${fIdx + 1}`),
+            typeName: asString(field.typeName, "unknown"),
+            diffStatus: normalizeDiffStatus(field.diffStatus)
+          };
+        })
+      : []
+  };
+}
+
+function normalizeContracts(raw: unknown): DataContractShape[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.map(normalizeContract);
+}
+
+const VALID_TRIGGER_KINDS = new Set<TriggerKind>([
+  "http_route",
+  "cli_command",
+  "mcp_tool",
+  "event_consumer",
+  "ui_action",
+  "orchestrator"
+]);
+
+function normalizeTriggerKind(
+  raw: unknown,
+  fallback: TriggerKind = "orchestrator"
+): TriggerKind {
+  const str = asString(raw, fallback) as TriggerKind;
+  return VALID_TRIGGER_KINDS.has(str) ? str : fallback;
+}
+
+function normalizeScenarioStep(raw: unknown, idx: number): ScenarioStep {
+  const obj = isRecord(raw) ? raw : {};
+  return {
+    id: asString(obj.id, `step-${idx + 1}`),
+    order: asNumber(obj.order, idx + 1),
+    title: asString(obj.title, `Execution Step ${idx + 1}`),
+    role: asString(obj.role, "Flow Step"),
+    story: asString(obj.story, ""),
+    diffStatus: normalizeDiffStatus(obj.diffStatus),
+    behavioralChange: obj.behavioralChange
+      ? asString(obj.behavioralChange)
+      : undefined,
+    nodeId: asString(obj.nodeId, ""),
+    collaboratorNodeIds: asStringArray(obj.collaboratorNodeIds),
+    methodId: obj.methodId ? asString(obj.methodId) : undefined,
+    filePath: asString(obj.filePath, ""),
+    startLine: Math.max(1, asNumber(obj.startLine, 1)),
+    endLine: Math.max(1, asNumber(obj.endLine, asNumber(obj.startLine, 1))),
+    decisions: normalizeDecisions(obj.decisions),
+    contracts: normalizeContracts(obj.contracts),
+    externalDependencies: normalizeExtDeps(obj.externalDependencies),
+    improvementIds: asStringArray(obj.improvementIds),
+    codeSnippet: obj.codeSnippet ? asString(obj.codeSnippet) : undefined,
+    diffHunk: obj.diffHunk ? asString(obj.diffHunk) : undefined
+  };
+}
+
+function normalizeScenario(raw: unknown, idx: number): FlowScenario {
+  const obj = isRecord(raw) ? raw : {};
+  const steps = Array.isArray(obj.steps)
+    ? obj.steps
+        .map(normalizeScenarioStep)
+        .sort((a, b) => a.order - b.order)
+    : [];
+  const computedDecisionsCount = steps.reduce(
+    (sum, s) => sum + s.decisions.length,
+    0
+  );
+  const computedChangedSteps = steps.filter(
+    (s) => s.diffStatus !== "unchanged"
+  ).length;
+  return {
+    id: asString(obj.id, `scenario-${idx + 1}`),
+    rank: asNumber(obj.rank, idx + 1),
+    title: asString(obj.title, `End-to-End Flow ${idx + 1}`),
+    triggerKind: normalizeTriggerKind(obj.triggerKind, "orchestrator"),
+    triggerLabel: asString(obj.triggerLabel, "System Entry"),
+    story: asString(obj.story, ""),
+    outcome: asString(obj.outcome, ""),
+    diffStatus: normalizeDiffStatus(obj.diffStatus),
+    behavioralDiffSummary: obj.behavioralDiffSummary
+      ? asString(obj.behavioralDiffSummary)
+      : undefined,
+    steps,
+    externalDependencies: normalizeExtDeps(obj.externalDependencies),
+    improvementIds: asStringArray(obj.improvementIds),
+    decisionsCount:
+      typeof obj.decisionsCount === "number"
+        ? obj.decisionsCount
+        : computedDecisionsCount,
+    changedStepsCount:
+      typeof obj.changedStepsCount === "number"
+        ? obj.changedStepsCount
+        : computedChangedSteps
+  };
+}
+
+function formatPlainSymbolTitle(rawName: string): string {
+  const withoutParens = rawName.replace(/\(\)/g, "").trim();
+  const base = withoutParens.includes("/")
+    ? withoutParens.split("/")[0]
+    : withoutParens;
+  return base
+    .replace(/Async$/i, "")
+    .replace(/Controller$/i, " Request Handler")
+    .replace(/Repository$/i, " Persistence")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function inferTriggerFromNode(node?: ArchNode): {
+  kind: TriggerKind;
+  label: string;
+} {
+  if (node?.triggerKind) {
+    return {
+      kind: node.triggerKind,
+      label: node.triggerLabel || formatPlainSymbolTitle(node.name)
+    };
+  }
+  const lowerName = (node?.name ?? "").toLowerCase();
+  const lowerPath = (node?.filePath ?? "").toLowerCase();
+  if (node?.kind === "controller" || lowerName.includes("controller")) {
+    return {
+      kind: "http_route",
+      label: node?.triggerLabel || "HTTP Endpoint"
+    };
+  }
+  if (lowerName.includes("mcp") || lowerPath.includes("mcp")) {
+    return { kind: "mcp_tool", label: "MCP Tool" };
+  }
+  if (lowerName.includes("cli") || lowerPath.includes("cli")) {
+    return { kind: "cli_command", label: "CLI Command" };
+  }
+  if (lowerName.includes("webhook") || lowerName.includes("consumer")) {
+    return { kind: "event_consumer", label: "Event Consumer" };
+  }
+  if (node?.layer === "presentation" || node?.kind === "component") {
+    return { kind: "ui_action", label: "User Interaction" };
+  }
+  return { kind: "orchestrator", label: "System Workflow" };
+}
+
+export function synthesizeFallbackScenarios(params: {
+  stages: MainFlowStage[];
+  nodes: ArchNode[];
+  edges: ArchEdge[];
+  improvements: ImprovementRecommendation[];
+  narrative?: string;
+}): FlowScenario[] {
+  const { stages, nodes, edges, improvements, narrative } = params;
+  if (stages.length === 0 && nodes.length === 0) {
+    return [];
+  }
+
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const orderedStages = [...stages].sort((a, b) => a.order - b.order);
+
+  const collectNodeExtDeps = (
+    nodeList: ArchNode[],
+    stageDeps?: ExternalDependencyBadgeInfo[]
+  ): ExternalDependencyBadgeInfo[] => {
+    const seen = new Set<string>();
+    const out: ExternalDependencyBadgeInfo[] = [];
+    for (const d of stageDeps ?? []) {
+      const k = `${d.kind}:${d.label}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        out.push(d);
+      }
+    }
+    for (const n of nodeList) {
+      if (n.externalServiceKind) {
+        const label = n.displayName || formatPlainSymbolTitle(n.name);
+        const k = `${n.externalServiceKind}:${label}`;
+        if (!seen.has(k)) {
+          seen.add(k);
+          out.push({ kind: n.externalServiceKind, label });
+        }
+      }
+    }
+    return out;
+  };
+
+  if (orderedStages.length > 0) {
+    const steps: ScenarioStep[] = orderedStages.map((stage, sIdx) => {
+      const stageNodes = nodes.filter(
+        (n) => stage.nodeIds.includes(n.id) || n.stageId === stage.id
+      );
+      const primaryNode =
+        stageNodes.find((n) => n.diffStatus !== "unchanged") ??
+        stageNodes[0] ??
+        nodes[0];
+      const collaborators = stageNodes
+        .filter((n) => n.id !== primaryNode?.id)
+        .map((n) => n.id);
+      if (primaryNode) {
+        for (const e of edges) {
+          if (
+            e.source === primaryNode.id &&
+            !collaborators.includes(e.target) &&
+            nodeById.has(e.target)
+          ) {
+            collaborators.push(e.target);
+          }
+        }
+      }
+
+      const stepDiffStatus: DiffStatus =
+        stage.diffCounts.added > 0
+          ? "added"
+          : stage.diffCounts.modified > 0
+            ? "modified"
+            : stage.diffCounts.removed > 0
+              ? "removed"
+              : primaryNode?.diffStatus ?? "unchanged";
+
+      const gatheredDecisions: DecisionFact[] = [];
+      for (const n of stageNodes) {
+        for (const d of n.decisions ?? []) {
+          gatheredDecisions.push(d);
+        }
+        for (const m of n.methods ?? []) {
+          for (const d of m.decisions ?? []) {
+            if (!gatheredDecisions.some((existing) => existing.id === d.id)) {
+              gatheredDecisions.push(d);
+            }
+          }
+        }
+      }
+
+      const contracts: DataContractShape[] = stageNodes
+        .filter((n) => n.fields.length > 0)
+        .slice(0, 2)
+        .map((n) => ({
+          id: `synth-contract-${n.id}`,
+          name: n.name,
+          displayName: formatPlainSymbolTitle(n.name),
+          diffStatus: n.diffStatus,
+          fields: n.fields.slice(0, 4).map((f) => ({
+            name: f.name,
+            typeName: f.typeName,
+            diffStatus: f.diffStatus
+          }))
+        }));
+
+      const matchedImps = improvements
+        .filter(
+          (imp) =>
+            stage.improvementIds.includes(imp.id) ||
+            imp.affectedStageIds.includes(stage.id) ||
+            stageNodes.some((sn) => imp.affectedNodeIds.includes(sn.id))
+        )
+        .map((imp) => imp.id);
+
+      const primaryMethod = primaryNode?.methods[0];
+      return {
+        id: `synth-step-${stage.id}`,
+        order: sIdx + 1,
+        title: stage.title.replace(/\(\)/g, ""),
+        role: stage.subtitle || `${stage.layer.toUpperCase()} Stage`,
+        story:
+          stage.description ||
+          primaryNode?.summary ||
+          `Executes ${stage.title} responsibilities within the flow.`,
+        diffStatus: stepDiffStatus,
+        behavioralChange: primaryNode?.diffSummary,
+        nodeId: primaryNode?.id ?? "",
+        collaboratorNodeIds: collaborators.slice(0, 4),
+        methodId: primaryMethod?.id,
+        filePath:
+          stage.primaryFiles[0] || primaryNode?.filePath || "src/index.ts",
+        startLine: primaryMethod?.startLine ?? primaryNode?.startLine ?? 1,
+        endLine: primaryMethod?.endLine ?? primaryNode?.endLine ?? 25,
+        decisions: gatheredDecisions,
+        contracts,
+        externalDependencies: collectNodeExtDeps(
+          stageNodes,
+          stage.externalDependencies
+        ),
+        improvementIds: Array.from(new Set(matchedImps)),
+        codeSnippet: primaryMethod?.codeSnippet ?? primaryNode?.codeSnippet,
+        diffHunk: primaryMethod?.diffHunk ?? primaryNode?.diffHunk
+      };
+    });
+
+    const entryNode =
+      nodes.find(
+        (n) =>
+          orderedStages[0].nodeIds.includes(n.id) ||
+          n.stageId === orderedStages[0].id
+      ) ?? nodes[0];
+    const trigger = inferTriggerFromNode(entryNode);
+    const changedStepsCount = steps.filter(
+      (s) => s.diffStatus !== "unchanged"
+    ).length;
+    const scenarioDiff: DiffStatus = steps.some((s) => s.diffStatus === "added")
+      ? "added"
+      : changedStepsCount > 0
+        ? "modified"
+        : "unchanged";
+
+    const allExt = collectNodeExtDeps(
+      nodes,
+      steps.flatMap((s) => s.externalDependencies)
+    );
+    const allImps = Array.from(new Set(steps.flatMap((s) => s.improvementIds)));
+    const changedDiffSummaries = steps
+      .map((s) => s.behavioralChange)
+      .filter((v): v is string => Boolean(v));
+
+    return [
+      {
+        id: "synth-primary-scenario",
+        rank: 1,
+        title: `${orderedStages[0].title} to ${
+          orderedStages[orderedStages.length - 1].title
+        }`.replace(/\(\)/g, ""),
+        triggerKind: trigger.kind,
+        triggerLabel: trigger.label,
+        story:
+          narrative ||
+          `Traces end-to-end execution across ${steps.length} architectural stages from ingress to completion.`,
+        outcome:
+          orderedStages[orderedStages.length - 1].description ||
+          "Completes end-to-end processing and commits downstream effects.",
+        diffStatus: scenarioDiff,
+        behavioralDiffSummary: changedDiffSummaries[0],
+        steps,
+        externalDependencies: allExt,
+        improvementIds: allImps,
+        decisionsCount: steps.reduce((acc, s) => acc + s.decisions.length, 0),
+        changedStepsCount
+      }
+    ];
+  }
+
+  // Fallback when stages are empty but nodes exist
+  const steps: ScenarioStep[] = nodes.slice(0, 6).map((node, idx) => ({
+    id: `synth-node-step-${node.id}`,
+    order: idx + 1,
+    title: formatPlainSymbolTitle(node.displayName || node.name),
+    role: node.role || `${node.layer.toUpperCase()} ${node.kind}`,
+    story:
+      node.summary ||
+      `Executes ${formatPlainSymbolTitle(node.name)} responsibilities.`,
+    diffStatus: node.diffStatus,
+    behavioralChange: node.diffSummary,
+    nodeId: node.id,
+    collaboratorNodeIds: edges
+      .filter((e) => e.source === node.id)
+      .map((e) => e.target)
+      .slice(0, 3),
+    methodId: node.methods[0]?.id,
+    filePath: node.filePath || "src/index.ts",
+    startLine: node.startLine || 1,
+    endLine: node.endLine || 20,
+    decisions: node.decisions ?? [],
+    contracts: [],
+    externalDependencies: collectNodeExtDeps([node]),
+    improvementIds: node.improvementIds ?? [],
+    codeSnippet: node.codeSnippet,
+    diffHunk: node.diffHunk
+  }));
+
+  const trigger = inferTriggerFromNode(nodes[0]);
+  const changedStepsCount = steps.filter(
+    (s) => s.diffStatus !== "unchanged"
+  ).length;
+  return [
+    {
+      id: "synth-nodes-scenario",
+      rank: 1,
+      title: `${formatPlainSymbolTitle(nodes[0].name)} Execution Flow`,
+      triggerKind: trigger.kind,
+      triggerLabel: trigger.label,
+      story:
+        narrative ||
+        `End-to-end execution across ${steps.length} discovered modules.`,
+      outcome: "Completes component flow execution.",
+      diffStatus: changedStepsCount > 0 ? "modified" : "unchanged",
+      steps,
+      externalDependencies: collectNodeExtDeps(nodes),
+      improvementIds: Array.from(
+        new Set(steps.flatMap((s) => s.improvementIds))
+      ),
+      decisionsCount: steps.reduce((acc, s) => acc + s.decisions.length, 0),
+      changedStepsCount
+    }
+  ];
+}
+
 function normalizeNode(raw: unknown, idx: number): ArchNode {
   const obj = isRecord(raw) ? raw : {};
   return {
     id: asString(obj.id, `node-${idx}`),
     name: asString(obj.name, `Component ${idx + 1}`),
+    displayName: obj.displayName ? asString(obj.displayName) : undefined,
     role: obj.role ? asString(obj.role) : undefined,
     kind: (asString(obj.kind, "class") as ArchNode["kind"]),
+    externalServiceKind: obj.externalServiceKind
+      ? (asString(obj.externalServiceKind) as ArchNode["externalServiceKind"])
+      : undefined,
     language: (asString(obj.language, "typescript") as ArchNode["language"]),
     layer: (asString(obj.layer, "application") as ArchNode["layer"]),
     filePath: asString(obj.filePath, ""),
@@ -98,12 +578,22 @@ function normalizeNode(raw: unknown, idx: number): ArchNode {
               : undefined,
             diffHunk: method.diffHunk ? asString(method.diffHunk) : undefined,
             callsInternal: asStringArray(method.callsInternal),
-            callsExternal: asStringArray(method.callsExternal)
+            callsExternal: asStringArray(method.callsExternal),
+            decisions: Array.isArray(method.decisions)
+              ? normalizeDecisions(method.decisions)
+              : undefined
           };
         })
       : [],
     stageId: obj.stageId ? asString(obj.stageId) : undefined,
-    improvementIds: asStringArray(obj.improvementIds)
+    improvementIds: asStringArray(obj.improvementIds),
+    decisions: Array.isArray(obj.decisions)
+      ? normalizeDecisions(obj.decisions)
+      : undefined,
+    triggerKind: obj.triggerKind
+      ? normalizeTriggerKind(obj.triggerKind)
+      : undefined,
+    triggerLabel: obj.triggerLabel ? asString(obj.triggerLabel) : undefined
   };
 }
 
@@ -141,7 +631,8 @@ function normalizeStage(raw: unknown, idx: number): MainFlowStage {
       modified: asNumber(counts.modified, 0),
       removed: asNumber(counts.removed, 0)
     },
-    improvementIds: asStringArray(obj.improvementIds)
+    improvementIds: asStringArray(obj.improvementIds),
+    externalDependencies: normalizeExtDeps(obj.externalDependencies)
   };
 }
 
@@ -157,6 +648,41 @@ function normalizeMainFlowEdge(raw: unknown, idx: number): MainFlowEdge {
       "unchanged"
     ) as MainFlowEdge["diffStatus"]),
     underlyingEdgeIds: asStringArray(obj.underlyingEdgeIds)
+  };
+}
+
+function normalizeSubFlow(raw: unknown, idx: number): SubFlowCluster {
+  const obj = isRecord(raw) ? raw : {};
+  const counts = isRecord(obj.diffCounts) ? obj.diffCounts : {};
+  return {
+    id: asString(obj.id, `subflow-${idx + 1}`),
+    stageId: asString(obj.stageId, ""),
+    order: asNumber(obj.order, idx + 1),
+    title: asString(obj.title, `Sub-Flow ${idx + 1}`),
+    role: asString(obj.role, "Functional Pipeline"),
+    description: asString(obj.description, ""),
+    nodeIds: asStringArray(obj.nodeIds),
+    diffCounts: {
+      added: asNumber(counts.added, 0),
+      modified: asNumber(counts.modified, 0),
+      removed: asNumber(counts.removed, 0)
+    },
+    improvementIds: asStringArray(obj.improvementIds),
+    externalDependencies: normalizeExtDeps(obj.externalDependencies)
+  };
+}
+
+function normalizeSubFlowEdge(raw: unknown, idx: number): SubFlowEdge {
+  const obj = isRecord(raw) ? raw : {};
+  return {
+    id: asString(obj.id, `sf-edge-${idx}`),
+    sourceSubFlowId: asString(obj.sourceSubFlowId, ""),
+    targetSubFlowId: asString(obj.targetSubFlowId, ""),
+    label: asString(obj.label, ""),
+    diffStatus: (asString(
+      obj.diffStatus,
+      "unchanged"
+    ) as SubFlowEdge["diffStatus"])
   };
 }
 
@@ -252,6 +778,23 @@ export function normalizeSnapshot(payload: unknown): FlowLensSnapshot {
   const improvements = Array.isArray(root.improvements)
     ? root.improvements.map(normalizeImprovement)
     : [];
+  const normalizedScenarios = Array.isArray(root.scenarios)
+    ? root.scenarios.map(normalizeScenario)
+    : [];
+  const narrativeText = asString(
+    mainFlowObj.narrative,
+    `End-to-end architecture flow across ${stages.length || nodes.length} system components.`
+  );
+  const scenarios =
+    normalizedScenarios.length > 0
+      ? normalizedScenarios
+      : synthesizeFallbackScenarios({
+          stages,
+          nodes,
+          edges,
+          improvements,
+          narrative: narrativeText
+        });
   const pinnedChanges: PinnedChangeItem[] = Array.isArray(root.pinnedChanges)
     ? root.pinnedChanges.map((p, idx) => {
         const item = isRecord(p) ? p : {};
@@ -425,10 +968,19 @@ export function normalizeSnapshot(payload: unknown): FlowLensSnapshot {
           ? "ai_enriched"
           : "deterministic",
       stages,
-      edges: mainFlowEdges
+      edges: mainFlowEdges,
+      subFlows: Array.isArray(mainFlowObj.subFlows)
+        ? mainFlowObj.subFlows.map(normalizeSubFlow)
+        : [],
+      subFlowEdges: Array.isArray(mainFlowObj.subFlowEdges)
+        ? mainFlowObj.subFlowEdges
+            .map(normalizeSubFlowEdge)
+            .filter((e) => Boolean(e.sourceSubFlowId) && Boolean(e.targetSubFlowId))
+        : []
     },
     nodes,
     edges,
+    scenarios,
     improvements,
     pinnedChanges,
     activeAgentRun: normalizeAgentRun(root.activeAgentRun)
@@ -794,6 +1346,37 @@ export async function applyChanges(
     ? normalizeSnapshot(obj.snapshot)
     : undefined;
   return { run, snapshot };
+}
+
+export async function mergePullRequest(params: {
+  prNumber?: number;
+  mergeMethod?: "squash" | "merge" | "rebase";
+}): Promise<{
+  merged: boolean;
+  message: string;
+  snapshot?: FlowLensSnapshot;
+}> {
+  if (isDemoModeRequested()) {
+    const demo = createDemoSnapshot();
+    if (demo.target.prMetadata) {
+      demo.target.prMetadata.state = "MERGED";
+    }
+    return {
+      merged: true,
+      message: `Merged PR #${params.prNumber ?? 42} (${params.mergeMethod ?? "squash"}).`,
+      snapshot: demo
+    };
+  }
+  const { data } = await requestJson<unknown>("/api/pr/merge", {
+    method: "POST",
+    body: JSON.stringify(params)
+  });
+  const obj = isRecord(data) ? data : {};
+  return {
+    merged: asBoolean(obj.merged, true),
+    message: asString(obj.message, "Pull Request merged."),
+    snapshot: isRecord(obj.snapshot) ? normalizeSnapshot(obj.snapshot) : undefined
+  };
 }
 
 export async function fetchSettings(

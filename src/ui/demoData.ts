@@ -5,7 +5,7 @@ export const DEFAULT_MCP_SNIPPET = JSON.stringify(
     mcpServers: {
       flowlens: {
         command: "npx",
-        args: ["-y", "flowlens", "--mcp"]
+        args: ["-y", "github:dvireich/FlowLens", "mcp"]
       }
     }
   },
@@ -62,7 +62,7 @@ export function createDemoSnapshot(): FlowLensSnapshot {
     target: {
       rawInput: "https://github.com/dvireich/FlowLens/pull/42",
       kind: "pr",
-      repoPath: "C:\\Repositories\\OrderPulse",
+      repoPath: "/workspace/OrderPulse",
       repoName: "OrderPulse",
       repoFullName: "dvireich/OrderPulse",
       githubHost: "github.com",
@@ -280,6 +280,8 @@ export function createDemoSnapshot(): FlowLensSnapshot {
         endLine: 112,
         diffStatus: "modified",
         inBlastRadius: true,
+        triggerKind: "http_route",
+        triggerLabel: "POST /api/checkout",
         summary:
           "HTTP entry point for customer checkouts and signed Stripe settlement webhooks.",
         diffSummary:
@@ -291,28 +293,47 @@ export function createDemoSnapshot(): FlowLensSnapshot {
 +    [FromHeader(Name = "X-Idempotency-Key")] string idempotencyKey,
      CancellationToken cancellationToken)
    {
++    if (string.IsNullOrWhiteSpace(idempotencyKey))
++      return BadRequest("Missing X-Idempotency-Key header.");
 -    var receipt = await _orchestrator.ExecuteOrderFlowAsync(request, cancellationToken);
 +    var existing = await _sqlLedger.FindByIdempotencyKeyAsync(idempotencyKey, cancellationToken);
 +    if (existing is not null) return Ok(existing);
 +    var receipt = await _orchestrator.ExecuteOrderFlowAsync(request, idempotencyKey, cancellationToken);
      return Accepted(receipt);
    }`,
-        codeSnippet: `public sealed class CheckoutController : ControllerBase
-{
-  private readonly OrderOrchestrator _orchestrator;
-  private readonly SqlLedgerRepository _sqlLedger;
-
+        codeSnippet: `  [HttpPost("checkout")]
   public async Task<IActionResult> SubmitCheckoutAsync(
-    CheckoutRequest request,
-    string idempotencyKey,
+    [FromBody] CheckoutRequest request,
+    [FromHeader(Name = "X-Idempotency-Key")] string idempotencyKey,
     CancellationToken cancellationToken)
   {
+    if (string.IsNullOrWhiteSpace(idempotencyKey))
+      return BadRequest("Missing X-Idempotency-Key header.");
     var existing = await _sqlLedger.FindByIdempotencyKeyAsync(idempotencyKey, cancellationToken);
     if (existing is not null) return Ok(existing);
     var receipt = await _orchestrator.ExecuteOrderFlowAsync(request, idempotencyKey, cancellationToken);
     return Accepted(receipt);
-  }
-}`,
+  }`,
+        decisions: [
+          {
+            id: "dec-ctrl-missing-key",
+            kind: "guard",
+            predicateSource: "string.IsNullOrWhiteSpace(idempotencyKey)",
+            plainLanguage:
+              "Reject checkout requests missing an X-Idempotency-Key header with HTTP 400.",
+            line: 47,
+            diffStatus: "added"
+          },
+          {
+            id: "dec-ctrl-existing-receipt",
+            kind: "guard",
+            predicateSource: "existing is not null",
+            plainLanguage:
+              "Return the previously settled OrderReceipt immediately when X-Idempotency-Key matches.",
+            line: 50,
+            diffStatus: "added"
+          }
+        ],
         implementsInterfaces: [],
         fields: [
           {
@@ -338,7 +359,7 @@ export function createDemoSnapshot(): FlowLensSnapshot {
               "SubmitCheckoutAsync(CheckoutRequest, string, CancellationToken): Task<IActionResult>",
             returnType: "Task<IActionResult>",
             startLine: 42,
-            endLine: 56,
+            endLine: 55,
             diffStatus: "modified",
             summary:
               "Validates idempotency header and dispatches checkout flow.",
@@ -346,6 +367,26 @@ export function createDemoSnapshot(): FlowLensSnapshot {
             callsExternal: [
               "SqlLedgerRepository.FindByIdempotencyKeyAsync",
               "OrderOrchestrator.ExecuteOrderFlowAsync"
+            ],
+            decisions: [
+              {
+                id: "dec-ctrl-missing-key",
+                kind: "guard",
+                predicateSource: "string.IsNullOrWhiteSpace(idempotencyKey)",
+                plainLanguage:
+                  "Reject checkout requests missing an X-Idempotency-Key header with HTTP 400.",
+                line: 47,
+                diffStatus: "added"
+              },
+              {
+                id: "dec-ctrl-existing-receipt",
+                kind: "guard",
+                predicateSource: "existing is not null",
+                plainLanguage:
+                  "Return the previously settled OrderReceipt immediately when X-Idempotency-Key matches.",
+                line: 50,
+                diffStatus: "added"
+              }
             ]
           },
           {
@@ -831,6 +872,731 @@ export function createDemoSnapshot(): FlowLensSnapshot {
         suggestedPrompt:
           "Create tests/FraudRiskEvaluatorTests.cs covering score < 0.82m, score == 0.82m, and velocity spike scenarios.",
         source: "static"
+      }
+    ],
+    scenarios: [
+      {
+        id: "scen-realtime-checkout",
+        rank: 1,
+        title: "Realtime Customer Checkout & Fraud Settlement",
+        triggerKind: "http_route",
+        triggerLabel: "POST /api/checkout",
+        story:
+          "Customer checkout requests arrive over HTTP with an idempotency token, score real-time card velocity and geographic anomalies before authorization, and commit balanced double-entry rows prior to gateway capture.",
+        outcome:
+          "Returns an idempotent settlement receipt once PostgreSQL ledger entries and Stripe funds capture complete, or declines high-risk attempts before any ledger mutation.",
+        diffStatus: "modified",
+        behavioralDiffSummary:
+          "Adds pre-flight SQL idempotency lookup at API ingress, replaces the static country blocklist with weighted 0.82 fraud scoring, and captures Stripe PaymentIntents post-commit.",
+        externalDependencies: [
+          { kind: "sql-database", label: "PostgreSQL Ledger" },
+          { kind: "http-api", label: "Stripe Capture API" }
+        ],
+        improvementIds: [
+          "imp-layer-bypass",
+          "imp-missing-tests",
+          "imp-external-timeout"
+        ],
+        decisionsCount: 7,
+        changedStepsCount: 3,
+        steps: [
+          {
+            id: "step-checkout-ingress",
+            order: 1,
+            title: "Validate Idempotency Token & Deduplicate Request",
+            role: "API Ingress & Deduplication",
+            story:
+              "Validates the inbound checkout payload and checks whether X-Idempotency-Key already produced a settled receipt. Duplicate retries return the cached receipt immediately while new orders advance to orchestration.",
+            diffStatus: "modified",
+            behavioralChange:
+              "Propagates X-Idempotency-Key header and queries PostgreSQL directly from the API controller before orchestration.",
+            nodeId: "node-checkout-controller",
+            collaboratorNodeIds: [
+              "node-sql-ledger-repo",
+              "node-order-orchestrator"
+            ],
+            methodId: "m-submit-checkout",
+            filePath: "src/Api/CheckoutController.cs",
+            startLine: 42,
+            endLine: 54,
+            decisions: [
+              {
+                id: "dec-s1-missing-key",
+                kind: "guard",
+                predicateSource: "string.IsNullOrWhiteSpace(idempotencyKey)",
+                plainLanguage:
+                  "Reject checkout requests missing an X-Idempotency-Key header with HTTP 400.",
+                line: 47,
+                diffStatus: "added"
+              },
+              {
+                id: "dec-s1-existing-receipt",
+                kind: "guard",
+                predicateSource: "existing is not null",
+                plainLanguage:
+                  "Short-circuit and return HTTP 200 immediately if a settled receipt already exists for this key.",
+                line: 50,
+                diffStatus: "added"
+              }
+            ],
+            contracts: [
+              {
+                id: "ct-checkout-request",
+                name: "CheckoutRequest",
+                displayName: "Checkout Request Payload",
+                diffStatus: "modified",
+                fields: [
+                  {
+                    name: "PaymentIntentId",
+                    typeName: "string",
+                    diffStatus: "unchanged"
+                  },
+                  {
+                    name: "AmountCents",
+                    typeName: "long",
+                    diffStatus: "unchanged"
+                  },
+                  {
+                    name: "CardFingerprint",
+                    typeName: "string",
+                    diffStatus: "added"
+                  },
+                  {
+                    name: "ClientIp",
+                    typeName: "string",
+                    diffStatus: "added"
+                  }
+                ]
+              }
+            ],
+            externalDependencies: [
+              { kind: "sql-database", label: "PostgreSQL Ledger" }
+            ],
+            improvementIds: ["imp-layer-bypass"],
+            codeSnippet: `  [HttpPost("checkout")]
+  public async Task<IActionResult> SubmitCheckoutAsync(
+    [FromBody] CheckoutRequest request,
+    [FromHeader(Name = "X-Idempotency-Key")] string idempotencyKey,
+    CancellationToken cancellationToken)
+  {
+    if (string.IsNullOrWhiteSpace(idempotencyKey))
+      return BadRequest("Missing X-Idempotency-Key header.");
+    var existing = await _sqlLedger.FindByIdempotencyKeyAsync(idempotencyKey, cancellationToken);
+    if (existing is not null) return Ok(existing);
+    var receipt = await _orchestrator.ExecuteOrderFlowAsync(request, idempotencyKey, cancellationToken);
+    return Accepted(receipt);
+  }`,
+            diffHunk: `@@ -42,8 +42,13 @@ public sealed class CheckoutController : ControllerBase
+   [HttpPost("checkout")]
+   public async Task<IActionResult> SubmitCheckoutAsync(
+     [FromBody] CheckoutRequest request,
++    [FromHeader(Name = "X-Idempotency-Key")] string idempotencyKey,
+     CancellationToken cancellationToken)
+   {
++    if (string.IsNullOrWhiteSpace(idempotencyKey))
++      return BadRequest("Missing X-Idempotency-Key header.");
+-    var receipt = await _orchestrator.ExecuteOrderFlowAsync(request, cancellationToken);
++    var existing = await _sqlLedger.FindByIdempotencyKeyAsync(idempotencyKey, cancellationToken);
++    if (existing is not null) return Ok(existing);
++    var receipt = await _orchestrator.ExecuteOrderFlowAsync(request, idempotencyKey, cancellationToken);
+     return Accepted(receipt);
+   }`
+          },
+          {
+            id: "step-fraud-scoring",
+            order: 2,
+            title: "Evaluate Real-Time Card Velocity & Geo Risk Gate",
+            role: "Pre-Authorization Fraud Scoring",
+            story:
+              "Measures sliding-window card attempt velocity and IP-to-billing country distance before funds move. Declines checkouts scoring at or above 0.82 cleanly without mutating the settlement ledger.",
+            diffStatus: "added",
+            behavioralChange:
+              "Replaces deprecated LegacyRuleChecker blocklist with weighted real-time risk scoring and deterministic fallback.",
+            nodeId: "node-fraud-evaluator",
+            collaboratorNodeIds: [
+              "node-order-orchestrator",
+              "node-legacy-rule-checker"
+            ],
+            methodId: "m-eval-risk",
+            filePath: "src/Application/FraudRiskEvaluator.cs",
+            startLine: 12,
+            endLine: 25,
+            decisions: [
+              {
+                id: "dec-s2-geo-fallback",
+                kind: "branch",
+                predicateSource: "string.IsNullOrEmpty(request.ClientIp)",
+                plainLanguage:
+                  "Fall back to neutral 0.15 distance weight when client IP metadata is absent from proxy headers.",
+                line: 17,
+                diffStatus: "added"
+              },
+              {
+                id: "dec-s2-decline-threshold",
+                kind: "guard",
+                predicateSource: "score >= HighRiskThreshold",
+                plainLanguage:
+                  "Decline order pre-settlement with HIGH_VELOCITY_RISK when composite risk score reaches 0.82 or higher.",
+                line: 21,
+                diffStatus: "added"
+              }
+            ],
+            contracts: [
+              {
+                id: "ct-risk-decision",
+                name: "RiskDecision",
+                displayName: "Fraud Risk Decision",
+                diffStatus: "added",
+                fields: [
+                  {
+                    name: "Score",
+                    typeName: "decimal",
+                    diffStatus: "added"
+                  },
+                  {
+                    name: "FeeTier",
+                    typeName: "FeeTier",
+                    diffStatus: "added"
+                  },
+                  {
+                    name: "ReasonCode",
+                    typeName: "string?",
+                    diffStatus: "added"
+                  }
+                ]
+              }
+            ],
+            externalDependencies: [],
+            improvementIds: ["imp-missing-tests"],
+            codeSnippet: `  public async Task<RiskDecision> EvaluateRiskScoreAsync(
+    CheckoutRequest request,
+    CancellationToken cancellationToken)
+  {
+    var velocity = await ComputeCardVelocityAsync(request.CardFingerprint, cancellationToken);
+    var geoWeight = string.IsNullOrEmpty(request.ClientIp)
+      ? 0.15m
+      : MeasureIpBillingDistance(request.ClientIp, request.BillingCountry);
+    var score = Math.Round(velocity * 0.65m + geoWeight * 0.35m, 2);
+    if (score >= HighRiskThreshold)
+      return RiskDecision.Declined(score, "HIGH_VELOCITY_RISK");
+    return RiskDecision.Approved(score, FeeTier.FromScore(score));
+  }`,
+            diffHunk: `@@ -12,8 +12,14 @@ public sealed class FraudRiskEvaluator : IFraudRiskEvaluator
+   public async Task<RiskDecision> EvaluateRiskScoreAsync(
+     CheckoutRequest request,
+     CancellationToken cancellationToken)
+   {
+-    var allowed = LegacyCountryList.Contains(request.BillingCountry);
+-    if (!allowed) return RiskDecision.Declined(1.0m, "COUNTRY_BLOCKED");
+-    return RiskDecision.Approved(0.0m, FeeTier.Standard);
++    var velocity = await ComputeCardVelocityAsync(request.CardFingerprint, cancellationToken);
++    var geoWeight = string.IsNullOrEmpty(request.ClientIp)
++      ? 0.15m
++      : MeasureIpBillingDistance(request.ClientIp, request.BillingCountry);
++    var score = Math.Round(velocity * 0.65m + geoWeight * 0.35m, 2);
++    if (score >= HighRiskThreshold)
++      return RiskDecision.Declined(score, "HIGH_VELOCITY_RISK");
++    return RiskDecision.Approved(score, FeeTier.FromScore(score));
+   }`
+          },
+          {
+            id: "step-ledger-commit",
+            order: 3,
+            title: "Compute & Commit Balanced Double-Entry Ledger",
+            role: "Domain Policy & SQL Persistence",
+            story:
+              "Constructs balanced customer debit, merchant credit, and platform fee entries for the approved risk tier. Appends all rows atomically inside a serializable PostgreSQL transaction.",
+            diffStatus: "unchanged",
+            nodeId: "node-settlement-policy",
+            collaboratorNodeIds: [
+              "node-sql-ledger-repo",
+              "node-ledger-interface"
+            ],
+            methodId: "m-balanced-entries",
+            filePath: "src/Domain/SettlementPolicy.cs",
+            startLine: 19,
+            endLine: 31,
+            decisions: [
+              {
+                id: "dec-s3-invariant",
+                kind: "throw",
+                predicateSource: "debitSum != creditSum",
+                plainLanguage:
+                  "Abort transaction with LedgerImbalanceException if computed debits and credits diverge by even one cent.",
+                line: 27,
+                diffStatus: "unchanged"
+              }
+            ],
+            contracts: [
+              {
+                id: "ct-ledger-entry",
+                name: "LedgerEntry",
+                displayName: "Immutable Ledger Entry",
+                diffStatus: "unchanged",
+                fields: [
+                  {
+                    name: "EntryId",
+                    typeName: "Guid",
+                    diffStatus: "unchanged"
+                  },
+                  {
+                    name: "Direction",
+                    typeName: "Debit | Credit",
+                    diffStatus: "unchanged"
+                  },
+                  {
+                    name: "AmountCents",
+                    typeName: "long",
+                    diffStatus: "unchanged"
+                  }
+                ]
+              }
+            ],
+            externalDependencies: [
+              { kind: "sql-database", label: "PostgreSQL Ledger" }
+            ],
+            improvementIds: [],
+            codeSnippet: `  public IReadOnlyList<LedgerEntry> BuildBalancedEntries(
+    CheckoutRequest request,
+    FeeTier feeTier)
+  {
+    var feeCents = feeTier.ComputePlatformFee(request.AmountCents);
+    var entries = LedgerEntry.CreateBalancedPair(request.OrderId, request.AmountCents, feeCents);
+    var (debitSum, creditSum) = LedgerMath.SumSides(entries);
+    if (debitSum != creditSum)
+      throw new LedgerImbalanceException(request.OrderId, debitSum, creditSum);
+    return entries;
+  }`
+          },
+          {
+            id: "step-gateway-capture",
+            order: 4,
+            title: "Capture Authorized Funds via Stripe Gateway",
+            role: "External Payment Capture I/O",
+            story:
+              "Executes the outbound Stripe PaymentIntent capture call once double-entry ledger rows commit. Confirms HTTP 2xx settlement status before returning the final receipt.",
+            diffStatus: "added",
+            behavioralChange:
+              "Adds synchronous POST /v1/payment_intents/{id}/capture call immediately after SQL commit.",
+            nodeId: "node-stripe-gateway",
+            collaboratorNodeIds: ["node-order-orchestrator"],
+            methodId: "m-capture-intent",
+            filePath: "src/Infrastructure/StripeGatewayClient.cs",
+            startLine: 12,
+            endLine: 24,
+            decisions: [
+              {
+                id: "dec-s4-empty-intent",
+                kind: "guard",
+                predicateSource: "string.IsNullOrWhiteSpace(intentId)",
+                plainLanguage:
+                  "Guard against empty PaymentIntent identifiers before issuing an outbound HTTP POST.",
+                line: 15,
+                diffStatus: "added"
+              },
+              {
+                id: "dec-s4-http-status",
+                kind: "throw",
+                predicateSource: "!response.IsSuccessStatusCode",
+                plainLanguage:
+                  "Raise PaymentCaptureException when Stripe responds with a non-2xx HTTP status code.",
+                line: 21,
+                diffStatus: "added"
+              }
+            ],
+            contracts: [
+              {
+                id: "ct-order-receipt",
+                name: "OrderReceipt",
+                displayName: "Settlement Receipt",
+                diffStatus: "modified",
+                fields: [
+                  {
+                    name: "OrderId",
+                    typeName: "Guid",
+                    diffStatus: "unchanged"
+                  },
+                  {
+                    name: "Status",
+                    typeName: "ReceiptStatus",
+                    diffStatus: "modified"
+                  },
+                  {
+                    name: "CapturedAtUtc",
+                    typeName: "DateTimeOffset?",
+                    diffStatus: "added"
+                  },
+                  {
+                    name: "LegacyRuleTag",
+                    typeName: "string",
+                    diffStatus: "removed"
+                  }
+                ]
+              }
+            ],
+            externalDependencies: [
+              { kind: "http-api", label: "Stripe Capture API" }
+            ],
+            improvementIds: ["imp-external-timeout"],
+            codeSnippet: `  public async Task CapturePaymentIntentAsync(
+    string intentId,
+    CancellationToken ct)
+  {
+    if (string.IsNullOrWhiteSpace(intentId))
+      throw new ArgumentException("PaymentIntent ID is required.", nameof(intentId));
+    using var response = await _httpClient.PostAsync(
+      $"/v1/payment_intents/{intentId}/capture",
+      content: null,
+      ct);
+    if (!response.IsSuccessStatusCode)
+      throw new PaymentCaptureException(intentId, response.StatusCode);
+  }`,
+            diffHunk: `@@ -12,4 +12,13 @@ public sealed class StripeGatewayClient : IPaymentGateway
+   public async Task CapturePaymentIntentAsync(
+     string intentId,
+     CancellationToken ct)
+   {
++    if (string.IsNullOrWhiteSpace(intentId))
++      throw new ArgumentException("PaymentIntent ID is required.", nameof(intentId));
++    using var response = await _httpClient.PostAsync(
++      $"/v1/payment_intents/{intentId}/capture",
++      content: null,
++      ct);
++    if (!response.IsSuccessStatusCode)
++      throw new PaymentCaptureException(intentId, response.StatusCode);
+   }`
+          }
+        ]
+      },
+      {
+        id: "scen-webhook-reconciliation",
+        rank: 2,
+        title: "Streaming Webhook Reconciliation & Audit Archival",
+        triggerKind: "event_consumer",
+        triggerLabel: "Event Hub · settlement-webhooks",
+        story:
+          "Signed Stripe settlement events stream from Azure Event Hubs into the webhook consumer, verify HMAC replay windows, archive raw signed envelopes to Blob Storage, and reconcile SQL ledger status.",
+        outcome:
+          "Guarantees eventual ledger reconciliation and immutable compliance archives even when synchronous capture calls time out.",
+        diffStatus: "added",
+        behavioralDiffSummary:
+          "Introduces Azure Event Hubs partition consumer with Blob Storage raw payload archival and idempotent SQL ledger reconciliation.",
+        externalDependencies: [
+          { kind: "azure-eventhub", label: "Settlement Event Hub" },
+          { kind: "blob-storage", label: "Audit Blob Archive" },
+          { kind: "sql-database", label: "PostgreSQL Ledger" }
+        ],
+        improvementIds: [],
+        decisionsCount: 4,
+        changedStepsCount: 2,
+        steps: [
+          {
+            id: "step-webhook-verify",
+            order: 1,
+            title: "Consume Event Hub Batch & Verify Signature Window",
+            role: "Event Stream Ingress",
+            story:
+              "Reads partitioned settlement envelopes from Azure Event Hubs and validates cryptographic HMAC signatures within a 5-minute replay tolerance. Invalid or expired envelopes route to dead-letter quarantine.",
+            diffStatus: "added",
+            behavioralChange:
+              "Adds HMAC signature timestamp guard before deserializing webhook envelopes.",
+            nodeId: "node-checkout-controller",
+            collaboratorNodeIds: ["node-order-orchestrator"],
+            methodId: "m-webhook",
+            filePath: "src/Api/CheckoutController.cs",
+            startLine: 62,
+            endLine: 74,
+            decisions: [
+              {
+                id: "dec-w1-sig",
+                kind: "guard",
+                predicateSource: "!StripeSignature.Verify(rawJson, sigHeader, toleranceSeconds: 300)",
+                plainLanguage:
+                  "Reject unsigned or replay-expired webhook payloads before touching reconciliation state.",
+                line: 66,
+                diffStatus: "added"
+              },
+              {
+                id: "dec-w1-try",
+                kind: "try_catch",
+                predicateSource: "catch (JsonException ex)",
+                plainLanguage:
+                  "Quarantine malformed event payloads to dead-letter storage without blocking the Event Hub partition.",
+                line: 71,
+                diffStatus: "added"
+              }
+            ],
+            contracts: [
+              {
+                id: "ct-stripe-event",
+                name: "StripeSettlementEvent",
+                displayName: "Signed Webhook Envelope",
+                diffStatus: "added",
+                fields: [
+                  {
+                    name: "EventId",
+                    typeName: "string",
+                    diffStatus: "added"
+                  },
+                  {
+                    name: "PaymentIntentId",
+                    typeName: "string",
+                    diffStatus: "added"
+                  },
+                  {
+                    name: "SettledAmountCents",
+                    typeName: "long",
+                    diffStatus: "added"
+                  }
+                ]
+              }
+            ],
+            externalDependencies: [
+              { kind: "azure-eventhub", label: "Settlement Event Hub" }
+            ],
+            improvementIds: [],
+            codeSnippet: `  public async Task<IActionResult> HandleWebhookAsync(
+    string rawJson,
+    string sigHeader,
+    CancellationToken ct)
+  {
+    if (!StripeSignature.Verify(rawJson, sigHeader, toleranceSeconds: 300))
+      return Unauthorized("Invalid or expired webhook signature.");
+    try
+    {
+      var evt = StripeSettlementEvent.Parse(rawJson);
+      await _orchestrator.ReconcileWebhookAsync(evt, ct);
+      return Ok();
+    }
+    catch (JsonException ex) { return BadRequest(ex.Message); }
+  }`,
+            diffHunk: `@@ -62,6 +62,14 @@ public sealed class CheckoutController : ControllerBase
+   public async Task<IActionResult> HandleWebhookAsync(
+     string rawJson,
+     string sigHeader,
+     CancellationToken ct)
+   {
++    if (!StripeSignature.Verify(rawJson, sigHeader, toleranceSeconds: 300))
++      return Unauthorized("Invalid or expired webhook signature.");
++    try
++    {
+       var evt = StripeSettlementEvent.Parse(rawJson);
+       await _orchestrator.ReconcileWebhookAsync(evt, ct);
+       return Ok();
++    }
++    catch (JsonException ex) { return BadRequest(ex.Message); }
+   }`
+          },
+          {
+            id: "step-webhook-archive-reconcile",
+            order: 2,
+            title: "Archive Signed Envelope & Reconcile SQL Ledger",
+            role: "Audit Archive & Ledger Reconciliation",
+            story:
+              "Writes the immutable signed webhook payload to Azure Blob Storage with exponential retry on transient storage throttling, then appends any missing settlement entries in PostgreSQL.",
+            diffStatus: "added",
+            behavioralChange:
+              "Persists compliance blob archive prior to marking ledger partition settled.",
+            nodeId: "node-order-orchestrator",
+            collaboratorNodeIds: ["node-sql-ledger-repo"],
+            methodId: "m-reconcile",
+            filePath: "src/Application/OrderOrchestrator.cs",
+            startLine: 88,
+            endLine: 100,
+            decisions: [
+              {
+                id: "dec-w2-retry",
+                kind: "retry",
+                predicateSource: "RetryPolicy.Exponential(maxAttempts: 3)",
+                plainLanguage:
+                  "Retry Blob Storage archival up to 3 attempts with exponential backoff on HTTP 429/503 responses.",
+                line: 92,
+                diffStatus: "added"
+              },
+              {
+                id: "dec-w2-already-settled",
+                kind: "guard",
+                predicateSource: "await _ledgerRepository.IsEventReconciledAsync(evt.EventId, ct)",
+                plainLanguage:
+                  "Skip duplicate Event Hub redeliveries when EventId is already recorded in PostgreSQL.",
+                line: 95,
+                diffStatus: "unchanged"
+              }
+            ],
+            contracts: [
+              {
+                id: "ct-reconcile-checkpoint",
+                name: "ReconciliationRecord",
+                displayName: "Reconciliation Checkpoint",
+                diffStatus: "added",
+                fields: [
+                  {
+                    name: "EventId",
+                    typeName: "string",
+                    diffStatus: "added"
+                  },
+                  {
+                    name: "BlobUri",
+                    typeName: "Uri",
+                    diffStatus: "added"
+                  },
+                  {
+                    name: "ReconciledAtUtc",
+                    typeName: "DateTimeOffset",
+                    diffStatus: "unchanged"
+                  }
+                ]
+              }
+            ],
+            externalDependencies: [
+              { kind: "blob-storage", label: "Audit Blob Archive" },
+              { kind: "sql-database", label: "PostgreSQL Ledger" }
+            ],
+            improvementIds: [],
+            codeSnippet: `  public async Task ReconcileWebhookAsync(
+    StripeSettlementEvent evt,
+    CancellationToken ct)
+  {
+    var blobUri = await RetryPolicy.Exponential(maxAttempts: 3)
+      .ExecuteAsync(() => _auditBlobStore.ArchiveEventAsync(evt, ct));
+    if (await _ledgerRepository.IsEventReconciledAsync(evt.EventId, ct))
+      return;
+    var entries = _settlementPolicy.BuildReconciliationEntries(evt, blobUri);
+    await _ledgerRepository.AppendEntriesAsync(entries, ct);
+  }`,
+            diffHunk: `@@ -88,7 +88,11 @@ public sealed class OrderOrchestrator
+   public async Task ReconcileWebhookAsync(
+     StripeSettlementEvent evt,
+     CancellationToken ct)
+   {
++    var blobUri = await RetryPolicy.Exponential(maxAttempts: 3)
++      .ExecuteAsync(() => _auditBlobStore.ArchiveEventAsync(evt, ct));
+     if (await _ledgerRepository.IsEventReconciledAsync(evt.EventId, ct))
+       return;
+-    var entries = _settlementPolicy.BuildReconciliationEntries(evt);
++    var entries = _settlementPolicy.BuildReconciliationEntries(evt, blobUri);
+     await _ledgerRepository.AppendEntriesAsync(entries, ct);
+   }`
+          }
+        ]
+      },
+      {
+        id: "scen-nightly-trial-balance",
+        rank: 3,
+        title: "Nightly Multi-Currency Trial Balance & Snapshot",
+        triggerKind: "orchestrator",
+        triggerLabel: "Scheduled · 00:15 UTC Close",
+        story:
+          "Scheduled settlement verification scans finalized PostgreSQL ledger partitions across currencies, validates zero-sum double-entry invariants, and exports signed daily manifests to Blob Storage.",
+        outcome:
+          "Produces an immutable finance close snapshot and raises an immediate balance alert if any currency book drifts.",
+        diffStatus: "unchanged",
+        externalDependencies: [
+          { kind: "sql-database", label: "PostgreSQL Ledger" },
+          { kind: "blob-storage", label: "Snapshot Blob Store" }
+        ],
+        improvementIds: [],
+        decisionsCount: 2,
+        changedStepsCount: 0,
+        steps: [
+          {
+            id: "step-trial-scan",
+            order: 1,
+            title: "Aggregate Partition Totals Across Currency Books",
+            role: "SQL Read-Replica Aggregation",
+            story:
+              "Streams closed settlement entries from PostgreSQL grouped by ISO currency code and verifies debit-credit parity before generating export manifests.",
+            diffStatus: "unchanged",
+            nodeId: "node-sql-ledger-repo",
+            collaboratorNodeIds: ["node-ledger-interface"],
+            methodId: "m-append-sql",
+            filePath: "src/Infrastructure/SqlLedgerRepository.cs",
+            startLine: 102,
+            endLine: 114,
+            decisions: [
+              {
+                id: "dec-tb-loop",
+                kind: "loop",
+                predicateSource: "foreach (var book in currencyBooks)",
+                plainLanguage:
+                  "Iterate each active ISO currency book and verify net settlement balance equals zero.",
+                line: 107,
+                diffStatus: "unchanged"
+              }
+            ],
+            contracts: [
+              {
+                id: "ct-currency-book",
+                name: "CurrencyTrialBalance",
+                displayName: "Currency Trial Balance",
+                diffStatus: "unchanged",
+                fields: [
+                  {
+                    name: "CurrencyCode",
+                    typeName: "string",
+                    diffStatus: "unchanged"
+                  },
+                  {
+                    name: "NetDeltaCents",
+                    typeName: "long",
+                    diffStatus: "unchanged"
+                  }
+                ]
+              }
+            ],
+            externalDependencies: [
+              { kind: "sql-database", label: "PostgreSQL Ledger" }
+            ],
+            improvementIds: [],
+            codeSnippet: `  public async Task<IReadOnlyList<CurrencyTrialBalance>> ReadDailyBalancesAsync(
+    DateOnly closeDate,
+    CancellationToken ct)
+  {
+    var currencyBooks = await QueryPartitionTotalsAsync(closeDate, ct);
+    foreach (var book in currencyBooks)
+      book.EnsureBalanced();
+    return currencyBooks;
+  }`
+          },
+          {
+            id: "step-trial-export",
+            order: 2,
+            title: "Export Signed Close Manifest to Blob Storage",
+            role: "Compliance Snapshot Export",
+            story:
+              "Serializes the verified multi-currency trial balance into a SHA-256 signed manifest and uploads it to immutable Azure Blob Storage.",
+            diffStatus: "unchanged",
+            nodeId: "node-settlement-policy",
+            collaboratorNodeIds: ["node-sql-ledger-repo"],
+            filePath: "src/Domain/SettlementPolicy.cs",
+            startLine: 74,
+            endLine: 84,
+            decisions: [
+              {
+                id: "dec-tb-empty",
+                kind: "guard",
+                predicateSource: "books.Count == 0",
+                plainLanguage:
+                  "Emit an empty-day heartbeat manifest when zero settlement transactions occurred during the close window.",
+                line: 78,
+                diffStatus: "unchanged"
+              }
+            ],
+            contracts: [],
+            externalDependencies: [
+              { kind: "blob-storage", label: "Snapshot Blob Store" }
+            ],
+            improvementIds: [],
+            codeSnippet: `  public DailyCloseManifest BuildDailyManifest(
+    DateOnly closeDate,
+    IReadOnlyList<CurrencyTrialBalance> books)
+  {
+    if (books.Count == 0)
+      return DailyCloseManifest.EmptyHeartbeat(closeDate);
+    return DailyCloseManifest.FromVerifiedBooks(closeDate, books);
+  }`
+          }
+        ]
       }
     ],
     pinnedChanges: [

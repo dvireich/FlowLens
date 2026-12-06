@@ -203,6 +203,31 @@ describe("FlowLens Loopback HTTP/SSE Server, Deep Q&A & Worktree Agent Loop", ()
     expect(settingsPayload.settings.ai.apiKey).not.toContain("supersecret");
     expect(settingsPayload.settings.ai.apiKey).toContain("••••");
 
+    // 7. Verify system-wide Ask (Omni-Bar CommandComposer contract) & PR Merge guard
+    const sysAskRes = await fetch(`${srv.url}api/ask`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        elementType: "stage",
+        elementId: "system",
+        question: "How does BillingService calculate loyalty discounts?"
+      })
+    });
+    expect(sysAskRes.status).toBe(200);
+    const sysAskBody = (await sysAskRes.json()) as {
+      answer: string;
+      referencedFiles: string[];
+    };
+    expect(sysAskBody.answer).toContain("system");
+    expect(sysAskBody.referencedFiles).toContain("src/services/billing.ts");
+
+    const mergeWithoutPrRes = await fetch(`${srv.url}api/pr/merge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mergeMethod: "squash" })
+    });
+    expect(mergeWithoutPrRes.status).toBe(400);
+
     sseAbort.abort();
     await ssePromise;
     expect(sseEvents.join("")).toContain("event: snapshot");

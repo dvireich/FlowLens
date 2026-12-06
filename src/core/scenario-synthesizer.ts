@@ -1,0 +1,1366 @@
+import { formatArchitecturalTitle } from "./analyzer/polyglot-parser.js";
+import type {
+  ArchitectureLayer,
+  ArchEdge,
+  ArchNode,
+  DataContractShape,
+  DecisionFact,
+  DiffStatus,
+  ExternalDependencyBadgeInfo,
+  FlowScenario,
+  MemberField,
+  MemberMethod,
+  ScenarioStep,
+  TriggerKind
+} from "./types.js";
+
+const TRIGGER_PRIORITY: Record<TriggerKind, number> = {
+  http_route: 1,
+  mcp_tool: 2,
+  cli_command: 3,
+  event_consumer: 4,
+  ui_action: 5,
+  orchestrator: 6
+};
+
+const LAYER_CHRONOLOGY: Record<ArchitectureLayer, number> = {
+  presentation: 0,
+  api: 1,
+  application: 2,
+  domain: 3,
+  infrastructure: 4,
+  shared: 5,
+  external: 6
+};
+
+const EDGE_KIND_WEIGHT: Record<ArchEdge["kind"], number> = {
+  layer_bypass: 0,
+  calls: 1,
+  injects: 2,
+  imports: 3,
+  external_io: 4,
+  implements: 5
+};
+
+const ACRONYMS = new Set([
+  "sql",
+  "http",
+  "sse",
+  "mcp",
+  "cli",
+  "api",
+  "ui",
+  "ai",
+  "pr",
+  "db",
+  "io",
+  "id",
+  "url",
+  "sku",
+  "adx"
+]);
+
+function sanitizeHumanText(raw: string): string {
+  return raw
+    .replace(/\.[A-Za-z0-9]{1,4}\b/g, "")
+    .replace(/[\\/]+/g, " ")
+    .replace(/::|#/g, " ")
+    .replace(/\(\)/g, "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function toTitleCaseWords(raw: string): string {
+  return sanitizeHumanText(raw)
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => {
+      const lower = word.toLowerCase();
+      if (ACRONYMS.has(lower)) {
+        return lower.toUpperCase();
+      }
+      if (lower === "azdo") {
+        return "Azure DevOps";
+      }
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    })
+    .join(" ");
+}
+
+function getCleanNodeTitle(node: ArchNode): string {
+  const raw =
+    node.displayName || formatArchitecturalTitle(node.name, node.kind, node.layer);
+  if (raw.includes("(") && raw.includes(")")) {
+    return raw
+      .replace(/\(\)/g, "")
+      .replace(/\.[A-Za-z0-9]{1,4}\b/g, "")
+      .trim();
+  }
+  return sanitizeHumanText(raw) || toTitleCaseWords(node.name);
+}
+
+function joinHumanList(items: string[]): string {
+  const unique = Array.from(new Set(items.filter(Boolean)));
+  if (unique.length === 0) return "";
+  if (unique.length === 1) return unique[0];
+  if (unique.length === 2) return `${unique[0]} and ${unique[1]}`;
+  return `${unique.slice(0, -1).join(", ")}, and ${unique[unique.length - 1]}`;
+}
+
+function slugifyId(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+}
+
+function isMeaningfulEntryMethod(methodName: string): boolean {
+  if (!methodName || methodName.startsWith("_") || methodName.length < 4) {
+    return false;
+  }
+  const ignored =
+    /^(?:constructor|entrypoint|main|init|dispose|stop\w*|setup\w*|clear\w*|getSnapshot|getPending\w*|addPinned\w*|removePinned\w*|toJSON|toString|render\w*|on[A-Z]\w*|is[A-Z]\w*|has[A-Z]\w*)$/;
+  return !ignored.test(methodName);
+}
+
+function humanizeMethodAction(methodName: string): string {
+  const words = toTitleCaseWords(methodName).split(/\s+/).filter(Boolean);
+  if (words.length === 0) {
+    return "";
+  }
+  if (words.length === 1) {
+    return `Execute ${words[0]}`;
+  }
+  return words.slice(0, 4).join(" ");
+}
+
+function extractDomainSubjectTitle(node: ArchNode): string {
+  const stripped = node.name
+    .replace(/^I([A-Z])/, "$1")
+    .replace(
+      /(?:Controller|Service|Repository|Orchestrator|Engine|Synthesizer|Resolver|Handler|Consumer|Worker|Processor|Component|Page|View|Server|Module|Helper|Util)$/i,
+      ""
+    )
+    .trim();
+  return toTitleCaseWords(stripped || node.name);
+}
+
+function buildScenarioTitle(params: {
+  triggerNode: ArchNode;
+  triggerKind: TriggerKind;
+  focusMethod?: MemberMethod;
+  activeSteps: ArchNode[];
+  externalDeps: ExternalDependencyBadgeInfo[];
+}): string {
+  const { triggerNode, triggerKind, focusMethod, activeSteps, externalDeps } = params;
+  const lowerName = triggerNode.name.toLowerCase();
+
+  if (!focusMethod) {
+    const builtinTitles: Record<string, string> = {
+      "http-server": "Start Interactive Flow Server & Stream Updates",
+      "mcp-server": "Serve Agent Protocol Tools & Query Architecture",
+      cli: "Launch Command-Line Workspace & Open Live View",
+      extension: "Connect Copilot Canvas & Sync Live Graph",
+      flowlensengine: "Analyze Repository Graph & Synthesize System Flows",
+      "agent-bridge": "Execute Isolated Worktree Agent & Open Pull Request",
+      app: "Drive Interactive Workspace Shell & Inspect Flows"
+    };
+    if (builtinTitles[lowerName]) {
+      return builtinTitles[lowerName];
+    }
+  } else {
+    const lowerMethod = focusMethod.name.toLowerCase();
+    if (lowerName === "flowlensengine" && lowerMethod === "applychanges") {
+      return "Execute Isolated Worktree Agent & Open Pull Request";
+    }
+    if (lowerName === "flowlensengine" && lowerMethod === "askquestion") {
+      return "Answer Deep Architecture Question With Code Evidence";
+    }
+    if (lowerName === "flowlensengine" && lowerMethod === "refresh") {
+      return "Analyze Repository Diff & Synthesize Architecture Snapshot";
+    }
+  }
+
+  let leadPhrase = "";
+  if (focusMethod && isMeaningfulEntryMethod(focusMethod.name)) {
+    leadPhrase = humanizeMethodAction(focusMethod.name);
+  } else {
+    const primaryMethod = triggerNode.methods.find(
+      (m) => m.diffStatus !== "removed" && isMeaningfulEntryMethod(m.name)
+    );
+    const domainSubject = extractDomainSubjectTitle(triggerNode);
+
+    if (primaryMethod && triggerNode.methods.length <= 3) {
+      leadPhrase = humanizeMethodAction(primaryMethod.name);
+    } else if (triggerKind === "http_route") {
+      leadPhrase = `Process ${domainSubject}`;
+    } else if (triggerKind === "cli_command") {
+      leadPhrase = `Execute ${domainSubject} Command`;
+    } else if (triggerKind === "mcp_tool") {
+      leadPhrase = `Handle ${domainSubject} Tool Request`;
+    } else if (triggerKind === "event_consumer") {
+      leadPhrase = `Consume ${domainSubject} Events`;
+    } else if (triggerKind === "ui_action") {
+      leadPhrase = `Handle ${domainSubject} Interaction`;
+    } else {
+      leadPhrase = `Coordinate ${domainSubject} Workflow`;
+    }
+  }
+
+  const lastStep = activeSteps[activeSteps.length - 1];
+  const lastSubject = lastStep ? extractDomainSubjectTitle(lastStep) : "";
+  const hasSql = externalDeps.some(
+    (d) => d.kind === "sql-database" || d.kind === "cosmos-nosql"
+  );
+  const hasQueue = externalDeps.some(
+    (d) => d.kind === "azure-eventhub" || d.kind === "service-bus"
+  );
+  const hasForge = externalDeps.some(
+    (d) => d.kind === "github" || d.kind === "azure-devops"
+  );
+  const hasAi = externalDeps.some((d) => d.kind === "ai-provider");
+
+  let tailPhrase = "";
+  if (hasSql || lastStep?.kind === "repository") {
+    const noun =
+      lastSubject && !leadPhrase.toLowerCase().includes(lastSubject.toLowerCase())
+        ? `${lastSubject} Records`
+        : "Order & Ledger State";
+    const cleanNoun =
+      lastSubject && leadPhrase.toLowerCase().includes(lastSubject.toLowerCase())
+        ? `${lastSubject} State`
+        : noun;
+    tailPhrase = hasSql ? `Persist SQL ${cleanNoun}` : `Persist ${cleanNoun}`;
+  } else if (hasQueue) {
+    tailPhrase = "Publish Stream Events";
+  } else if (hasForge) {
+    tailPhrase = "Sync Pull Request State";
+  } else if (hasAi) {
+    tailPhrase = "Run AI Semantic Analysis";
+  } else if (lastStep && lastStep.id !== triggerNode.id) {
+    const cleanLast = getCleanNodeTitle(lastStep);
+    if (!leadPhrase.toLowerCase().includes(cleanLast.toLowerCase())) {
+      tailPhrase = `Complete ${cleanLast}`;
+    }
+  }
+
+  const rawTitle = tailPhrase ? `${leadPhrase} & ${tailPhrase}` : leadPhrase;
+  return rawTitle.replace(/\b([A-Za-z0-9]+)\s+\1\b/gi, "$1");
+}
+
+function buildContractsForStep(
+  node: ArchNode,
+  collaborators: ArchNode[]
+): DataContractShape[] {
+  const shapes: DataContractShape[] = [];
+
+  const toContractShape = (
+    owner: ArchNode,
+    fields: MemberField[],
+    suffix: string
+  ): DataContractShape => {
+    let status: DiffStatus = "unchanged";
+    if (owner.diffStatus === "added") {
+      status = "added";
+    } else if (owner.diffStatus === "removed") {
+      status = "removed";
+    } else if (fields.some((f) => f.diffStatus !== "unchanged")) {
+      status = "modified";
+    }
+
+    return {
+      id: `${owner.id}:contract`,
+      name: owner.name,
+      displayName: `${getCleanNodeTitle(owner)} ${suffix}`,
+      fields: fields.slice(0, 10).map((f) => ({
+        name: f.name.replace(/^_+/, ""),
+        typeName: f.typeName,
+        diffStatus: f.diffStatus
+      })),
+      diffStatus: status
+    };
+  };
+
+  if (node.fields.length > 0) {
+    const isExportedTypes = node.fields.every((f) => f.visibility === "export");
+    const suffix =
+      node.kind === "record"
+        ? "Payload"
+        : isExportedTypes
+          ? "Contracts"
+          : "Dependencies & State";
+    shapes.push(toContractShape(node, node.fields, suffix));
+  }
+
+  for (const collab of collaborators) {
+    if (shapes.length >= 3) {
+      break;
+    }
+    if (collab.fields.length > 0) {
+      const suffix = collab.kind === "record" ? "Payload" : "Contract";
+      shapes.push(toContractShape(collab, collab.fields, suffix));
+    }
+  }
+
+  return shapes;
+}
+
+function buildStepStory(params: {
+  node: ArchNode;
+  stepIndex: number;
+  totalSteps: number;
+  prevTitle?: string;
+  nextTitle?: string;
+  decisions: DecisionFact[];
+  externalDeps: ExternalDependencyBadgeInfo[];
+  hasBypassOut: boolean;
+}): string {
+  const {
+    node,
+    stepIndex,
+    totalSteps,
+    prevTitle,
+    nextTitle,
+    decisions,
+    externalDeps,
+    hasBypassOut
+  } = params;
+  const title = getCleanNodeTitle(node);
+
+  if (node.diffStatus === "removed") {
+    return `${title} previously participated in this workflow and has been retired in the current change.`;
+  }
+
+  const guardCount = decisions.filter((d) => d.kind === "guard").length;
+  const recoveryCount = decisions.filter(
+    (d) => d.kind === "try_catch" || d.kind === "retry"
+  ).length;
+
+  const parts: string[] = [];
+  if (stepIndex === 0) {
+    parts.push(
+      nextTitle
+        ? `Receives the incoming trigger at ${title} and coordinates execution into ${nextTitle}.`
+        : `Receives the incoming trigger at ${title} and executes the request.`
+    );
+  } else if (stepIndex === totalSteps - 1) {
+    if (externalDeps.length > 0) {
+      const extNames = joinHumanList(externalDeps.map((e) => e.label));
+      parts.push(
+        `Completes the workflow inside ${title} by interacting with ${extNames}.`
+      );
+    } else {
+      parts.push(
+        prevTitle
+          ? `Finalizes domain work delegated from ${prevTitle} inside ${title}.`
+          : `Finalizes the workflow inside ${title}.`
+      );
+    }
+  } else {
+    parts.push(
+      nextTitle
+        ? `Processes domain logic in ${title} and forwards validated work to ${nextTitle}.`
+        : `Coordinates intermediate workflow logic inside ${title}.`
+    );
+  }
+
+  if (hasBypassOut) {
+    parts.push(
+      "Includes a direct cross-layer call into infrastructure persistence, bypassing intermediate application boundaries."
+    );
+  } else if (guardCount > 0 && recoveryCount > 0) {
+    parts.push(
+      "Enforces early input guards and wraps downstream operations in error recovery."
+    );
+  } else if (guardCount > 0) {
+    parts.push("Validates preconditions with early guard checks before proceeding.");
+  } else if (recoveryCount > 0) {
+    parts.push("Protects execution with structured error recovery and retry handling.");
+  } else if (externalDeps.length > 0 && stepIndex < totalSteps - 1) {
+    parts.push(
+      `Integrates directly with ${joinHumanList(externalDeps.map((e) => e.label))}.`
+    );
+  }
+
+  return parts.join(" ");
+}
+
+function buildStepBehavioralChange(params: {
+  node: ArchNode;
+  bypassTargetTitles: string[];
+  addedCalleeTitles: string[];
+  changedDecisionsCount: number;
+}): string | undefined {
+  const { node, bypassTargetTitles, addedCalleeTitles, changedDecisionsCount } = params;
+  if (node.diffStatus === "unchanged" && bypassTargetTitles.length === 0) {
+    return undefined;
+  }
+  if (node.diffStatus === "removed") {
+    return "Retired legacy step removed in this change";
+  }
+  if (node.diffStatus === "added") {
+    return `Newly introduced ${getCleanNodeTitle(node)} step added to this workflow`;
+  }
+
+  const details: string[] = [];
+  if (bypassTargetTitles.length > 0) {
+    details.push(
+      `Adds direct bypass call to ${joinHumanList(bypassTargetTitles)}`
+    );
+  }
+  if (addedCalleeTitles.length > 0) {
+    details.push(`integrates with ${joinHumanList(addedCalleeTitles)}`);
+  }
+  if (changedDecisionsCount > 0) {
+    details.push(
+      changedDecisionsCount === 1
+        ? "updates 1 control-flow decision check"
+        : `updates ${changedDecisionsCount} control-flow decision checks`
+    );
+  }
+  if (details.length > 0) {
+    const joined = details.join(" and ");
+    return joined.charAt(0).toUpperCase() + joined.slice(1);
+  }
+  return node.diffSummary
+    ? node.diffSummary.replace(/\.$/, "")
+    : "Updates behavioral execution logic in this step";
+}
+
+function buildScenarioStoryAndOutcome(params: {
+  triggerLabel: string;
+  steps: ScenarioStep[];
+  externalDeps: ExternalDependencyBadgeInfo[];
+  decisionsCount: number;
+  changedStepsCount: number;
+  improvementIds: string[];
+}): { story: string; outcome: string } {
+  const {
+    triggerLabel,
+    steps,
+    externalDeps,
+    decisionsCount,
+    changedStepsCount,
+    improvementIds
+  } = params;
+
+  const activeSteps = steps.filter((s) => s.diffStatus !== "removed");
+  const entryStep = activeSteps[0] ?? steps[0];
+  const lastStep = activeSteps[activeSteps.length - 1] ?? entryStep;
+  const middleSteps = activeSteps.slice(1, -1);
+
+  const cleanTriggerCategory = triggerLabel.split("·")[0]?.trim() || "System Trigger";
+  const sentences: string[] = [];
+
+  if (middleSteps.length > 0) {
+    const midTitles = joinHumanList(middleSteps.slice(0, 3).map((s) => s.title));
+    sentences.push(
+      `Begins at ${entryStep.title} when triggered via ${cleanTriggerCategory} and orchestrates work through ${midTitles}.`
+    );
+  } else if (lastStep && lastStep.id !== entryStep.id) {
+    sentences.push(
+      `Begins at ${entryStep.title} when triggered via ${cleanTriggerCategory} and dispatches execution directly to ${lastStep.title}.`
+    );
+  } else {
+    sentences.push(
+      `Executes end-to-end inside ${entryStep.title} when invoked through ${cleanTriggerCategory}.`
+    );
+  }
+
+  const extLabels = externalDeps.map((d) => d.label);
+  if (decisionsCount > 0 && extLabels.length > 0) {
+    sentences.push(
+      `Evaluates ${decisionsCount} control-flow guard and branch conditions before completing external operations across ${joinHumanList(extLabels)} via ${lastStep.title}.`
+    );
+  } else if (extLabels.length > 0) {
+    sentences.push(
+      `Propagates validated domain state to ${lastStep.title} to complete side effects across ${joinHumanList(extLabels)}.`
+    );
+  } else if (decisionsCount > 0) {
+    sentences.push(
+      `Applies ${decisionsCount} runtime validation, branching, and recovery checks on the path to ${lastStep.title}.`
+    );
+  } else {
+    sentences.push(
+      `Maintains a clean causal handoff across each architectural boundary through ${lastStep.title}.`
+    );
+  }
+
+  if (changedStepsCount > 0 || improvementIds.length > 0) {
+    const changeNote =
+      changedStepsCount === 1
+        ? "1 step carries active code changes"
+        : `${changedStepsCount} steps carry active code changes`;
+    const hotspotNote =
+      improvementIds.length === 1
+        ? "1 architectural improvement opportunity"
+        : `${improvementIds.length} architectural improvement opportunities`;
+    if (changedStepsCount > 0 && improvementIds.length > 0) {
+      sentences.push(
+        `In the current target, ${changeNote} and surfaces ${hotspotNote} along this path.`
+      );
+    } else if (changedStepsCount > 0) {
+      sentences.push(`In the current target, ${changeNote} along this execution path.`);
+    } else {
+      sentences.push(`Highlights ${hotspotNote} affecting this execution path.`);
+    }
+  }
+
+  const outcome =
+    extLabels.length > 0
+      ? `Completes the end-to-end flow with durable side effects in ${joinHumanList(extLabels)} and returns the resulting state to the caller.`
+      : `Completes validated processing through ${lastStep.title} and returns the structured outcome to the caller.`;
+
+  return {
+    story: sentences.join(" "),
+    outcome
+  };
+}
+
+function buildScenarioBehavioralDiffSummary(
+  steps: ScenarioStep[],
+  scenarioEdges: ArchEdge[],
+  nodeById: Map<string, ArchNode>
+): string | undefined {
+  const addedSteps = steps.filter((s) => s.diffStatus === "added");
+  const modifiedSteps = steps.filter((s) => s.diffStatus === "modified");
+  const removedSteps = steps.filter((s) => s.diffStatus === "removed");
+  const bypassEdges = scenarioEdges.filter(
+    (e) => e.kind === "layer_bypass" && e.diffStatus !== "removed"
+  );
+
+  if (
+    addedSteps.length === 0 &&
+    modifiedSteps.length === 0 &&
+    removedSteps.length === 0 &&
+    bypassEdges.length === 0
+  ) {
+    return undefined;
+  }
+
+  const activeClauses: string[] = [];
+  if (addedSteps.length > 0) {
+    activeClauses.push(
+      `Introduces ${joinHumanList(addedSteps.map((s) => s.title))}`
+    );
+  }
+
+  const bypassCoveredNodeIds = new Set<string>();
+  if (bypassEdges.length > 0) {
+    const firstBypass = bypassEdges[0];
+    const srcNode = nodeById.get(firstBypass.source);
+    const dstNode = nodeById.get(firstBypass.target);
+    if (srcNode && dstNode) {
+      bypassCoveredNodeIds.add(srcNode.id);
+      const verb = activeClauses.length === 0 ? "Adds" : "adds";
+      activeClauses.push(
+        `${verb} direct bypass call from ${getCleanNodeTitle(srcNode)} to ${getCleanNodeTitle(dstNode)}`
+      );
+    }
+  }
+
+  const remainingModified = modifiedSteps.filter(
+    (s) => !bypassCoveredNodeIds.has(s.nodeId)
+  );
+  if (remainingModified.length > 0) {
+    const verb = activeClauses.length === 0 ? "Updates" : "updates";
+    activeClauses.push(
+      `${verb} ${joinHumanList(remainingModified.map((s) => s.title))}`
+    );
+  }
+
+  let summary = activeClauses.join(" and ");
+  if (removedSteps.length > 0) {
+    const retiredText = joinHumanList(removedSteps.map((s) => s.title));
+    summary = summary
+      ? `${summary}; retires ${retiredText}`
+      : `Retires ${retiredText}`;
+  }
+
+  return summary || undefined;
+}
+
+interface CandidateSeed {
+  triggerNode: ArchNode;
+  triggerKind: TriggerKind;
+  triggerLabel: string;
+  priority: number;
+  focusMethod?: MemberMethod;
+}
+
+export function synthesizeScenarios(
+  _repoName: string,
+  nodes: ArchNode[],
+  edges: ArchEdge[]
+): FlowScenario[] {
+  const codeNodes = nodes.filter((n) => n.kind !== "external");
+  if (codeNodes.length === 0) {
+    return [];
+  }
+
+  const nodeById = new Map<string, ArchNode>();
+  for (const node of nodes) {
+    nodeById.set(node.id, node);
+  }
+
+  const implsByInterface = new Map<string, ArchNode[]>();
+  const interfacesByImpl = new Map<string, ArchNode[]>();
+  for (const edge of edges) {
+    if (edge.kind === "implements") {
+      const impl = nodeById.get(edge.source);
+      const iface = nodeById.get(edge.target);
+      if (impl && iface) {
+        const implList = implsByInterface.get(iface.id) ?? [];
+        if (!implList.some((n) => n.id === impl.id)) {
+          implList.push(impl);
+        }
+        implsByInterface.set(iface.id, implList);
+
+        const ifaceList = interfacesByImpl.get(impl.id) ?? [];
+        if (!ifaceList.some((n) => n.id === iface.id)) {
+          ifaceList.push(iface);
+        }
+        interfacesByImpl.set(impl.id, ifaceList);
+      }
+    }
+  }
+
+  const externalBadgesByNode = new Map<string, ExternalDependencyBadgeInfo[]>();
+  for (const edge of edges) {
+    if (edge.kind === "external_io" && edge.diffStatus !== "removed") {
+      const extNode = nodeById.get(edge.target);
+      if (extNode && extNode.externalServiceKind) {
+        const list = externalBadgesByNode.get(edge.source) ?? [];
+        if (!list.some((b) => b.kind === extNode.externalServiceKind)) {
+          list.push({
+            kind: extNode.externalServiceKind,
+            label: extNode.name
+          });
+        }
+        externalBadgesByNode.set(edge.source, list);
+      }
+    }
+  }
+
+  const activeOutEdges = new Map<string, ArchEdge[]>();
+  const activeInCount = new Map<string, number>();
+  const removedCalleesByCaller = new Map<string, ArchNode[]>();
+  const allReferencedRemovedIds = new Set<string>();
+
+  for (const edge of edges) {
+    if (edge.kind === "implements" || edge.kind === "external_io") {
+      continue;
+    }
+    const src = nodeById.get(edge.source);
+    const dst = nodeById.get(edge.target);
+    if (!src || !dst || dst.kind === "external") {
+      continue;
+    }
+
+    if (edge.diffStatus === "removed" || dst.diffStatus === "removed") {
+      const resolvedRemovedTargets =
+        dst.kind === "interface"
+          ? (implsByInterface.get(dst.id) ?? []).filter((n) => n.diffStatus === "removed")
+          : dst.diffStatus === "removed"
+            ? [dst]
+            : [];
+
+      for (const remTarget of resolvedRemovedTargets) {
+        const list = removedCalleesByCaller.get(src.id) ?? [];
+        if (!list.some((n) => n.id === remTarget.id)) {
+          list.push(remTarget);
+        }
+        removedCalleesByCaller.set(src.id, list);
+        allReferencedRemovedIds.add(remTarget.id);
+      }
+      continue;
+    }
+
+    if (src.diffStatus === "removed") {
+      continue;
+    }
+
+    const outList = activeOutEdges.get(src.id) ?? [];
+    outList.push(edge);
+    activeOutEdges.set(src.id, outList);
+
+    if (edge.kind !== "imports") {
+      activeInCount.set(dst.id, (activeInCount.get(dst.id) ?? 0) + 1);
+    }
+  }
+
+  for (const [nid, list] of activeOutEdges.entries()) {
+    list.sort((a, b) => EDGE_KIND_WEIGHT[a.kind] - EDGE_KIND_WEIGHT[b.kind]);
+    activeOutEdges.set(nid, list);
+  }
+
+  const isPureContractOrFixtureModule = (node: ArchNode): boolean => {
+    const lowerName = node.name.toLowerCase();
+    if (lowerName === "types" || lowerName === "demodata") {
+      return true;
+    }
+    if (
+      node.methods.length === 0 &&
+      node.fields.length > 0 &&
+      node.fields.every((f) => f.visibility === "export")
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const isTrivialUtilityLeaf = (node: ArchNode): boolean => {
+    if (isPureContractOrFixtureModule(node)) {
+      return true;
+    }
+    if (
+      node.diffStatus !== "unchanged" ||
+      node.improvementIds.length > 0 ||
+      Boolean(node.triggerKind) ||
+      (externalBadgesByNode.get(node.id)?.length ?? 0) > 0
+    ) {
+      return false;
+    }
+    const isSharedOrUtil =
+      node.layer === "shared" ||
+      /^(?:types|constants|i18n|utils|helpers|demodata)$/i.test(node.name);
+    if (!isSharedOrUtil) {
+      return false;
+    }
+    const nonSharedOut = (activeOutEdges.get(node.id) ?? []).filter((e) => {
+      const target = nodeById.get(e.target);
+      return target !== undefined && target.layer !== "shared";
+    });
+    return nonSharedOut.length === 0;
+  };
+
+  // 1. Collect candidate trigger seeds
+  const activeConcreteNodes = codeNodes.filter(
+    (n) =>
+      n.diffStatus !== "removed" &&
+      n.kind !== "interface" &&
+      !isTrivialUtilityLeaf(n)
+  );
+
+  const seeds: CandidateSeed[] = [];
+  for (const node of activeConcreteNodes) {
+    if (node.triggerKind) {
+      seeds.push({
+        triggerNode: node,
+        triggerKind: node.triggerKind,
+        triggerLabel: node.triggerLabel ?? "Core Workflow · Orchestrator",
+        priority: TRIGGER_PRIORITY[node.triggerKind]
+      });
+    }
+  }
+
+  // Add method-scoped sub-workflow seeds on rich orchestrators/controllers so distinct
+  // capability branches (e.g. Snapshot Analysis vs Worktree Agent PR Runner) surface cleanly
+  for (const node of activeConcreteNodes) {
+    const isRichEntry =
+      Boolean(node.triggerKind) &&
+      (node.triggerKind === "orchestrator" || node.triggerKind === "http_route");
+    if (!isRichEntry || node.methods.length < 2) {
+      continue;
+    }
+    const nodeEdges = activeOutEdges.get(node.id) ?? [];
+    for (const method of node.methods) {
+      if (method.diffStatus === "removed" || !isMeaningfulEntryMethod(method.name)) {
+        continue;
+      }
+      const methodEdges = nodeEdges.filter((e) => e.sourceMethod === method.name);
+      if (methodEdges.length > 0) {
+        seeds.push({
+          triggerNode: node,
+          triggerKind: node.triggerKind!,
+          triggerLabel: node.triggerLabel ?? "Core Workflow · Orchestrator",
+          priority: TRIGGER_PRIORITY[node.triggerKind!] + 0.5,
+          focusMethod: method
+        });
+      }
+    }
+  }
+
+  // Fallback entrypoints with lowest in-degree if few explicit triggers exist
+  if (seeds.length < 3) {
+    const seededNodeIds = new Set(seeds.map((s) => s.triggerNode.id));
+    const fallbacks = activeConcreteNodes
+      .filter((n) => !seededNodeIds.has(n.id))
+      .sort((a, b) => {
+        const inDiff = (activeInCount.get(a.id) ?? 0) - (activeInCount.get(b.id) ?? 0);
+        if (inDiff !== 0) return inDiff;
+        const layerDiff = LAYER_CHRONOLOGY[a.layer] - LAYER_CHRONOLOGY[b.layer];
+        if (layerDiff !== 0) return layerDiff;
+        return (
+          (activeOutEdges.get(b.id)?.length ?? 0) -
+          (activeOutEdges.get(a.id)?.length ?? 0)
+        );
+      });
+
+    for (const fb of fallbacks.slice(0, 4)) {
+      const inferredKind: TriggerKind =
+        fb.layer === "presentation"
+          ? "ui_action"
+          : fb.layer === "api"
+            ? "http_route"
+            : "orchestrator";
+      const subject = extractDomainSubjectTitle(fb);
+      const inferredLabel =
+        inferredKind === "ui_action"
+          ? "User Action · Interactive UI"
+          : inferredKind === "http_route"
+            ? `HTTP API · ${subject} Request`
+            : "Core Workflow · Orchestrator";
+      seeds.push({
+        triggerNode: fb,
+        triggerKind: inferredKind,
+        triggerLabel: inferredLabel,
+        priority: 7
+      });
+    }
+  }
+
+  seeds.sort((a, b) => a.priority - b.priority);
+
+  // Orphan removed nodes (deleted classes with no reconstructed caller edges) grouped by directory
+  const orphanRemovedNodes = codeNodes.filter(
+    (n) =>
+      n.diffStatus === "removed" &&
+      n.kind !== "interface" &&
+      !allReferencedRemovedIds.has(n.id)
+  );
+  const claimedOrphanRemovedIds = new Set<string>();
+
+  // 2. Trace forward causal steps for each seed
+  interface BuiltCandidate {
+    scenario: FlowScenario;
+    activeNodeIds: Set<string>;
+    priority: number;
+  }
+
+  const accepted: BuiltCandidate[] = [];
+
+  for (const seed of seeds) {
+    if (accepted.length >= 8) {
+      break;
+    }
+
+    const { triggerNode, triggerKind, triggerLabel, focusMethod } = seed;
+    const visited = new Set<string>([triggerNode.id]);
+    const discoveredOrder: ArchNode[] = [triggerNode];
+    const collaboratorsByStepNode = new Map<string, Set<string>>();
+
+    const addCollaborator = (ownerId: string, collabId: string): void => {
+      if (ownerId === collabId) return;
+      const set = collaboratorsByStepNode.get(ownerId) ?? new Set<string>();
+      set.add(collabId);
+      collaboratorsByStepNode.set(ownerId, set);
+    };
+
+    const queue: Array<{ node: ArchNode; depth: number }> = [
+      { node: triggerNode, depth: 0 }
+    ];
+
+    while (queue.length > 0 && discoveredOrder.length < 16) {
+      const { node: current, depth } = queue.shift()!;
+      if (depth >= 6) {
+        continue;
+      }
+
+      let rawEdges = activeOutEdges.get(current.id) ?? [];
+      if (depth === 0 && focusMethod) {
+        const methodSpecific = rawEdges.filter(
+          (e) => e.sourceMethod === focusMethod.name
+        );
+        if (methodSpecific.length > 0) {
+          rawEdges = methodSpecific;
+        }
+      }
+
+      const hasNonImportEdge = rawEdges.some((e) => e.kind !== "imports");
+      const filteredEdges = hasNonImportEdge
+        ? rawEdges.filter((e) => e.kind !== "imports")
+        : rawEdges;
+
+      for (const edge of filteredEdges) {
+        const rawTarget = nodeById.get(edge.target);
+        if (!rawTarget || rawTarget.diffStatus === "removed") {
+          continue;
+        }
+
+        if (rawTarget.kind === "interface") {
+          addCollaborator(current.id, rawTarget.id);
+          const concreteTargets = (implsByInterface.get(rawTarget.id) ?? []).filter(
+            (impl) => impl.diffStatus !== "removed"
+          );
+          for (const impl of concreteTargets) {
+            addCollaborator(impl.id, rawTarget.id);
+            if (!visited.has(impl.id) && !isTrivialUtilityLeaf(impl)) {
+              visited.add(impl.id);
+              discoveredOrder.push(impl);
+              queue.push({ node: impl, depth: depth + 1 });
+            }
+          }
+          continue;
+        }
+
+        if (edge.viaInterface) {
+          const matchingIface = codeNodes.find(
+            (n) => n.kind === "interface" && n.name === edge.viaInterface
+          );
+          if (matchingIface) {
+            addCollaborator(rawTarget.id, matchingIface.id);
+          }
+        }
+
+        if (isTrivialUtilityLeaf(rawTarget)) {
+          addCollaborator(current.id, rawTarget.id);
+          continue;
+        }
+
+        if (!visited.has(rawTarget.id)) {
+          visited.add(rawTarget.id);
+          discoveredOrder.push(rawTarget);
+          queue.push({ node: rawTarget, depth: depth + 1 });
+        }
+      }
+    }
+
+    if (discoveredOrder.length < 2 && codeNodes.length >= 2) {
+      continue;
+    }
+
+    // Select up to 7 active steps (leaving room for retired steps within 3..8 cap)
+    let selectedActive = discoveredOrder;
+    if (discoveredOrder.length > 7) {
+      const directCalleeIds = new Set(
+        (activeOutEdges.get(triggerNode.id) ?? []).map((e) => e.target)
+      );
+      const bypassNodeIds = new Set<string>();
+      for (const e of edges) {
+        if (e.kind === "layer_bypass" && visited.has(e.source) && visited.has(e.target)) {
+          bypassNodeIds.add(e.source);
+          bypassNodeIds.add(e.target);
+        }
+      }
+
+      const scoredRest = discoveredOrder.slice(1).map((n, idx) => {
+        let score = Math.max(0, 20 - idx);
+        if (n.diffStatus !== "unchanged") score += 120;
+        if (bypassNodeIds.has(n.id)) score += 80;
+        if (n.improvementIds.length > 0) score += 60;
+        if ((externalBadgesByNode.get(n.id)?.length ?? 0) > 0) score += 50;
+        if (directCalleeIds.has(n.id)) score += 30;
+        if ((n.decisions?.length ?? 0) > 0) score += 20;
+        if (n.kind === "controller" || n.kind === "service" || n.kind === "repository") {
+          score += 15;
+        }
+        return { node: n, score, idx };
+      });
+
+      scoredRest.sort((a, b) => b.score - a.score || a.idx - b.idx);
+      const keptSet = new Set<string>([
+        triggerNode.id,
+        ...scoredRest.slice(0, 6).map((s) => s.node.id)
+      ]);
+
+      // Fold skipped nodes into nearest kept predecessor's collaborators
+      let lastKeptId = triggerNode.id;
+      for (const n of discoveredOrder) {
+        if (keptSet.has(n.id)) {
+          lastKeptId = n.id;
+        } else {
+          addCollaborator(lastKeptId, n.id);
+        }
+      }
+
+      selectedActive = discoveredOrder.filter((n) => keptSet.has(n.id));
+    }
+
+    // Order selected active steps chronologically: Trigger first, then causal topological + layer order
+    const discoveryIndex = new Map(selectedActive.map((n, idx) => [n.id, idx]));
+    const activeRest = selectedActive.slice(1);
+    const activeSet = new Set(selectedActive.map((n) => n.id));
+
+    // Kahn-style topological ordering among activeRest weighted by architectural layer & discovery index
+    const inDeg = new Map<string, number>();
+    const localAdj = new Map<string, string[]>();
+    for (const n of activeRest) {
+      inDeg.set(n.id, 0);
+      localAdj.set(n.id, []);
+    }
+    for (const edge of edges) {
+      if (
+        edge.diffStatus === "removed" ||
+        edge.kind === "implements" ||
+        edge.kind === "external_io"
+      ) {
+        continue;
+      }
+      if (
+        edge.source !== triggerNode.id &&
+        activeSet.has(edge.source) &&
+        activeSet.has(edge.target) &&
+        inDeg.has(edge.source) &&
+        inDeg.has(edge.target)
+      ) {
+        localAdj.get(edge.source)!.push(edge.target);
+        inDeg.set(edge.target, (inDeg.get(edge.target) ?? 0) + 1);
+      }
+    }
+
+    const orderedRest: ArchNode[] = [];
+    const placedIds = new Set<string>();
+    while (orderedRest.length < activeRest.length) {
+      const ready = activeRest.filter(
+        (n) => !placedIds.has(n.id) && (inDeg.get(n.id) ?? 0) === 0
+      );
+      const pool =
+        ready.length > 0
+          ? ready
+          : activeRest.filter((n) => !placedIds.has(n.id));
+
+      pool.sort((a, b) => {
+        const layerDiff = LAYER_CHRONOLOGY[a.layer] - LAYER_CHRONOLOGY[b.layer];
+        if (layerDiff !== 0) return layerDiff;
+        return (discoveryIndex.get(a.id) ?? 0) - (discoveryIndex.get(b.id) ?? 0);
+      });
+
+      const chosen = pool[0];
+      orderedRest.push(chosen);
+      placedIds.add(chosen.id);
+      for (const nextId of localAdj.get(chosen.id) ?? []) {
+        inDeg.set(nextId, Math.max(0, (inDeg.get(nextId) ?? 1) - 1));
+      }
+    }
+
+    const orderedActiveNodes = [triggerNode, ...orderedRest];
+
+    // Check deduplication against already-accepted scenarios before finalizing
+    const candActiveIds = new Set(orderedActiveNodes.map((n) => n.id));
+    let isRedundant = false;
+    for (const prev of accepted) {
+      let overlap = 0;
+      for (const id of candActiveIds) {
+        if (prev.activeNodeIds.has(id)) {
+          overlap += 1;
+        }
+      }
+      const isSubsetOfPrev = overlap === candActiveIds.size;
+      const unionSize =
+        candActiveIds.size + prev.activeNodeIds.size - overlap;
+      const jaccard = unionSize > 0 ? overlap / unionSize : 1;
+
+      if (isSubsetOfPrev && seed.priority >= prev.priority) {
+        isRedundant = true;
+        break;
+      }
+      if (jaccard >= 0.8 && seed.triggerKind === prev.scenario.triggerKind) {
+        isRedundant = true;
+        break;
+      }
+    }
+    if (isRedundant) {
+      continue;
+    }
+
+    // Interleave retired (`removed`) steps right after their former callers (or matching-dir orphan fallback)
+    const finalStepNodes: ArchNode[] = [];
+    const includedNodeIds = new Set<string>();
+    const hasChangedActive = orderedActiveNodes.some(
+      (n) => n.diffStatus !== "unchanged"
+    );
+
+    for (const activeNode of orderedActiveNodes) {
+      if (finalStepNodes.length >= 8) {
+        break;
+      }
+      finalStepNodes.push(activeNode);
+      includedNodeIds.add(activeNode.id);
+
+      const retiredList = removedCalleesByCaller.get(activeNode.id) ?? [];
+      for (const retiredNode of retiredList) {
+        if (finalStepNodes.length < 8 && !includedNodeIds.has(retiredNode.id)) {
+          finalStepNodes.push(retiredNode);
+          includedNodeIds.add(retiredNode.id);
+        }
+      }
+
+      if (hasChangedActive && orphanRemovedNodes.length > 0 && finalStepNodes.length < 8) {
+        const activeDir = activeNode.filePath.includes("/")
+          ? activeNode.filePath.slice(0, activeNode.filePath.lastIndexOf("/"))
+          : "";
+        for (const orphanRem of orphanRemovedNodes) {
+          if (claimedOrphanRemovedIds.has(orphanRem.id) || includedNodeIds.has(orphanRem.id)) {
+            continue;
+          }
+          const orphanDir = orphanRem.filePath.includes("/")
+            ? orphanRem.filePath.slice(0, orphanRem.filePath.lastIndexOf("/"))
+            : "";
+          if (activeDir && activeDir === orphanDir) {
+            finalStepNodes.push(orphanRem);
+            includedNodeIds.add(orphanRem.id);
+            claimedOrphanRemovedIds.add(orphanRem.id);
+          }
+        }
+      }
+    }
+
+    // Attach interfaces implemented by each step node into its collaboratorNodeIds
+    for (const stepNode of finalStepNodes) {
+      for (const iface of interfacesByImpl.get(stepNode.id) ?? []) {
+        addCollaborator(stepNode.id, iface.id);
+      }
+    }
+
+    const scenarioSlug = focusMethod
+      ? `${slugifyId(triggerNode.name)}-${slugifyId(focusMethod.name)}`
+      : slugifyId(triggerNode.name);
+    const scenarioId = `scenario-${scenarioSlug || accepted.length + 1}`;
+
+    const scenarioEdges = edges.filter(
+      (e) => includedNodeIds.has(e.source) && includedNodeIds.has(e.target)
+    );
+
+    // Build ScenarioStep[]
+    const steps: ScenarioStep[] = finalStepNodes.map((stepNode, idx) => {
+      const prevNode = idx > 0 ? finalStepNodes[idx - 1] : undefined;
+      const nextNode =
+        idx < finalStepNodes.length - 1 ? finalStepNodes[idx + 1] : undefined;
+
+      const collabSet = collaboratorsByStepNode.get(stepNode.id) ?? new Set<string>();
+      const collaboratorIds = Array.from(collabSet).filter(
+        (cid) => cid !== stepNode.id && !includedNodeIds.has(cid)
+      );
+      const collaboratorNodes = collaboratorIds
+        .map((cid) => nodeById.get(cid))
+        .filter((n): n is ArchNode => n !== undefined);
+
+      // Select anchor method when available
+      let anchorMethod: MemberMethod | undefined;
+      if (idx === 0 && focusMethod) {
+        anchorMethod = focusMethod;
+      } else {
+        const incomingEdge = scenarioEdges.find(
+          (e) => e.target === stepNode.id && Boolean(e.targetMethod)
+        );
+        if (incomingEdge?.targetMethod) {
+          anchorMethod = stepNode.methods.find(
+            (m) => m.name === incomingEdge.targetMethod
+          );
+        }
+        if (!anchorMethod) {
+          const outgoingEdge = scenarioEdges.find(
+            (e) => e.source === stepNode.id && Boolean(e.sourceMethod)
+          );
+          if (outgoingEdge?.sourceMethod) {
+            anchorMethod = stepNode.methods.find(
+              (m) => m.name === outgoingEdge.sourceMethod
+            );
+          }
+        }
+        if (!anchorMethod) {
+          anchorMethod =
+            stepNode.methods.find(
+              (m) => m.diffStatus !== "removed" && isMeaningfulEntryMethod(m.name)
+            ) ?? stepNode.methods[0];
+        }
+      }
+
+      const nodeSpan = stepNode.endLine - stepNode.startLine;
+      const useMethodSlice =
+        Boolean(anchorMethod?.codeSnippet) && nodeSpan > 140;
+      const startLine = useMethodSlice
+        ? anchorMethod!.startLine
+        : stepNode.startLine;
+      const endLine = useMethodSlice ? anchorMethod!.endLine : stepNode.endLine;
+      const codeSnippet = useMethodSlice
+        ? anchorMethod!.codeSnippet
+        : stepNode.codeSnippet;
+
+      const allNodeDecisions = stepNode.decisions ?? [];
+      const stepDecisions = useMethodSlice
+        ? allNodeDecisions.filter((d) => d.line >= startLine && d.line <= endLine)
+        : allNodeDecisions;
+
+      const stepExtMap = new Map<string, ExternalDependencyBadgeInfo>();
+      for (const b of externalBadgesByNode.get(stepNode.id) ?? []) {
+        stepExtMap.set(b.kind, b);
+      }
+      for (const collab of collaboratorNodes) {
+        for (const b of externalBadgesByNode.get(collab.id) ?? []) {
+          stepExtMap.set(b.kind, b);
+        }
+      }
+      const stepExternals = Array.from(stepExtMap.values());
+
+      const stepImprovements = Array.from(
+        new Set([
+          ...stepNode.improvementIds,
+          ...collaboratorNodes.flatMap((c) => c.improvementIds)
+        ])
+      );
+
+      const bypassTargetTitles = scenarioEdges
+        .filter((e) => e.source === stepNode.id && e.kind === "layer_bypass")
+        .map((e) => nodeById.get(e.target))
+        .filter((n): n is ArchNode => n !== undefined)
+        .map((n) => getCleanNodeTitle(n));
+
+      const addedCalleeTitles = scenarioEdges
+        .filter(
+          (e) =>
+            e.source === stepNode.id &&
+            e.kind !== "layer_bypass" &&
+            e.diffStatus === "added"
+        )
+        .map((e) => nodeById.get(e.target))
+        .filter((n): n is ArchNode => n !== undefined)
+        .map((n) => getCleanNodeTitle(n));
+
+      const changedDecisionsCount = stepDecisions.filter(
+        (d) => d.diffStatus !== "unchanged"
+      ).length;
+
+      return {
+        id: `${scenarioId}:step:${idx + 1}`,
+        order: idx + 1,
+        title: getCleanNodeTitle(stepNode),
+        role: stepNode.role ?? "Workflow Step",
+        story: buildStepStory({
+          node: stepNode,
+          stepIndex: idx,
+          totalSteps: finalStepNodes.length,
+          prevTitle: prevNode ? getCleanNodeTitle(prevNode) : undefined,
+          nextTitle: nextNode ? getCleanNodeTitle(nextNode) : undefined,
+          decisions: stepDecisions,
+          externalDeps: stepExternals,
+          hasBypassOut: bypassTargetTitles.length > 0
+        }),
+        diffStatus: stepNode.diffStatus,
+        behavioralChange: buildStepBehavioralChange({
+          node: stepNode,
+          bypassTargetTitles,
+          addedCalleeTitles,
+          changedDecisionsCount
+        }),
+        nodeId: stepNode.id,
+        collaboratorNodeIds: collaboratorIds,
+        methodId: anchorMethod?.id,
+        filePath: stepNode.filePath,
+        startLine,
+        endLine,
+        decisions: stepDecisions,
+        contracts: buildContractsForStep(stepNode, collaboratorNodes),
+        externalDependencies: stepExternals,
+        improvementIds: stepImprovements,
+        codeSnippet,
+        diffHunk: anchorMethod?.diffHunk ?? stepNode.diffHunk
+      };
+    });
+
+    const scenarioExtMap = new Map<string, ExternalDependencyBadgeInfo>();
+    for (const st of steps) {
+      for (const b of st.externalDependencies) {
+        scenarioExtMap.set(b.kind, b);
+      }
+    }
+    const scenarioExternals = Array.from(scenarioExtMap.values());
+
+    const scenarioImprovementIds = Array.from(
+      new Set(steps.flatMap((s) => s.improvementIds))
+    );
+    const decisionsCount = steps.reduce((sum, s) => sum + s.decisions.length, 0);
+    const changedStepsCount = steps.filter(
+      (s) => s.diffStatus !== "unchanged"
+    ).length;
+
+    const scenarioDiffStatus: DiffStatus =
+      steps[0]?.diffStatus === "added" || steps.every((s) => s.diffStatus === "added")
+        ? "added"
+        : changedStepsCount > 0 || scenarioEdges.some((e) => e.diffStatus !== "unchanged")
+          ? "modified"
+          : "unchanged";
+
+    const title = buildScenarioTitle({
+      triggerNode,
+      triggerKind,
+      focusMethod,
+      activeSteps: orderedActiveNodes,
+      externalDeps: scenarioExternals
+    });
+
+    const { story, outcome } = buildScenarioStoryAndOutcome({
+      triggerLabel,
+      steps,
+      externalDeps: scenarioExternals,
+      decisionsCount,
+      changedStepsCount,
+      improvementIds: scenarioImprovementIds
+    });
+
+    const behavioralDiffSummary = buildScenarioBehavioralDiffSummary(
+      steps,
+      scenarioEdges,
+      nodeById
+    );
+
+    accepted.push({
+      activeNodeIds: candActiveIds,
+      priority: seed.priority,
+      scenario: {
+        id: scenarioId,
+        rank: 0,
+        title,
+        triggerKind,
+        triggerLabel,
+        story,
+        outcome,
+        diffStatus: scenarioDiffStatus,
+        behavioralDiffSummary,
+        steps,
+        externalDependencies: scenarioExternals,
+        improvementIds: scenarioImprovementIds,
+        decisionsCount,
+        changedStepsCount
+      }
+    });
+  }
+
+  // Sort scenarios with changedStepsCount > 0 or improvementIds.length > 0 FIRST!
+  accepted.sort((a, b) => {
+    const aSpotlight =
+      a.scenario.changedStepsCount > 0 || a.scenario.improvementIds.length > 0
+        ? 1
+        : 0;
+    const bSpotlight =
+      b.scenario.changedStepsCount > 0 || b.scenario.improvementIds.length > 0
+        ? 1
+        : 0;
+    if (aSpotlight !== bSpotlight) {
+      return bSpotlight - aSpotlight;
+    }
+
+    const aImpact =
+      a.scenario.changedStepsCount * 3 + a.scenario.improvementIds.length * 2;
+    const bImpact =
+      b.scenario.changedStepsCount * 3 + b.scenario.improvementIds.length * 2;
+    if (aImpact !== bImpact) {
+      return bImpact - aImpact;
+    }
+
+    if (a.priority !== b.priority) {
+      return a.priority - b.priority;
+    }
+
+    return b.scenario.steps.length - a.scenario.steps.length;
+  });
+
+  return accepted.slice(0, 8).map((entry, idx) => ({
+    ...entry.scenario,
+    rank: idx + 1
+  }));
+}

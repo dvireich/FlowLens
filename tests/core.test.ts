@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FlowLensEngine } from "../src/core/engine.js";
 import { findMatchingLocalCheckout, parseForgeUrlOrRemote } from "../src/core/forge.js";
-import { runCmd } from "../src/core/git-utils.js";
+import { parseUnifiedDiff, runCmd } from "../src/core/git-utils.js";
 import { parseSourceFile } from "../src/core/analyzer/polyglot-parser.js";
 import { parseTargetInput } from "../src/core/target-resolver.js";
 
@@ -263,11 +263,28 @@ public class OrdersController
     expect(snap.target.currentBranch).toBe("main");
     expect(snap.target.kind).toBe("compare");
     expect(snap.mainFlow.stages.length).toBeGreaterThanOrEqual(3);
+    expect((snap.mainFlow.subFlows ?? []).length).toBeGreaterThanOrEqual(3);
+
+    // Verify 100% plain-English human descriptions (zero "Key methods:" or foo() edge labels)
+    for (const stage of snap.mainFlow.stages) {
+      expect(stage.description).not.toContain("Key methods:");
+      expect(stage.description).not.toMatch(/\(\)/);
+    }
+    for (const sf of snap.mainFlow.subFlows ?? []) {
+      expect(sf.description).not.toContain("Key methods:");
+      expect(sf.description).not.toMatch(/\(\)/);
+    }
+    for (const edge of snap.edges) {
+      expect(edge.label ?? "").not.toMatch(/\(\)/);
+    }
 
     const fraudNode = snap.nodes.find((n) => n.name === "FraudValidator");
     const controllerNode = snap.nodes.find((n) => n.name === "OrdersController");
     const removedNode = snap.nodes.find((n) => n.name === "LegacyAuditHelper");
+    const sqlExtNode = snap.nodes.find((n) => n.externalServiceKind === "sql-database");
 
+    expect(controllerNode?.displayName).toBe("Orders Request Handler");
+    expect(sqlExtNode).toBeDefined();
     expect(fraudNode?.diffStatus).toBe("added");
     expect(controllerNode?.diffStatus).toBe("modified");
     expect(removedNode?.diffStatus).toBe("removed");
@@ -310,5 +327,311 @@ class PaymentWorker:
     expect(cls?.language).toBe("python");
     expect(cls?.methods.some((m) => m.name === "charge_customer")).toBe(true);
     expect(py.externalCalls.length).toBeGreaterThan(0);
+  });
+
+  it("extracts DecisionFact guards, retries, branches, loops, try_catch, and throws with plain-English explanations and exact line numbers", () => {
+    const csCode = [
+      "public class CheckoutProcessor", // line 1
+      "{", // line 2
+      "    public async Task ProcessCheckout(string sku, decimal amount, string[] items)", // line 3
+      "    {", // line 4
+      "        if (string.IsNullOrWhiteSpace(sku)) return;", // line 5 -> guard
+      "        for (int attempt = 1; attempt <= maxRetries; attempt++)", // line 6 -> retry
+      "        {", // line 7
+      "            try", // line 8 -> try_catch
+      "            {", // line 9
+      "                if (amount > 5000m)", // line 10 -> branch
+      "                {", // line 11
+      "                    FlagHighRiskOrder(sku);", // line 12 -> non-exit branch work
+      "                }", // line 13
+      "                foreach (var item in items)", // line 14 -> loop
+      "                {", // line 15
+      "                    Console.WriteLine(item);", // line 16
+      "                }", // line 17
+      "            }", // line 18
+      "            catch (SqlException ex)", // line 19
+      "            {", // line 20
+      '                throw new InvalidOperationException("Database failure", ex);', // line 21 -> throw
+      "            }", // line 22
+      "        }", // line 23
+      "    }", // line 24
+      "}" // line 25
+    ].join("\n");
+
+    const parsed = parseSourceFile("Services/CheckoutProcessor.cs", csCode);
+    const procNode = parsed.nodes.find((n) => n.name === "CheckoutProcessor");
+    expect(procNode).toBeDefined();
+
+    const decisions = procNode?.decisions ?? [];
+    const byKind = (kind: string) => decisions.find((d) => d.kind === kind);
+
+    const guardDec = byKind("guard");
+    expect(guardDec).toBeDefined();
+    expect(guardDec?.line).toBe(5);
+    expect(guardDec?.id).toBe("Services/CheckoutProcessor.cs::CheckoutProcessor:dec:5");
+    expect(guardDec?.plainLanguage).toContain("Guards against");
+
+    const retryDec = byKind("retry");
+    expect(retryDec).toBeDefined();
+    expect(retryDec?.line).toBe(6);
+    expect(retryDec?.plainLanguage).toContain("Retries");
+
+    const tryCatchDec = byKind("try_catch");
+    expect(tryCatchDec).toBeDefined();
+    expect(tryCatchDec?.line).toBe(8);
+    expect(tryCatchDec?.plainLanguage).toContain("Wraps execution in error recovery block");
+
+    const branchDec = byKind("branch");
+    expect(branchDec).toBeDefined();
+    expect(branchDec?.line).toBe(10);
+    expect(branchDec?.plainLanguage).toContain("Branches");
+
+    const throwDec = decisions.find((d) => d.kind === "throw" && d.line === 21);
+    expect(throwDec).toBeDefined();
+    expect(throwDec?.plainLanguage).toContain("Raises");
+
+    const loopDec = byKind("loop");
+    expect(loopDec).toBeDefined();
+    expect(loopDec?.line).toBe(14);
+    expect(loopDec?.plainLanguage).toContain("Iterates");
+
+    for (const dec of decisions) {
+      expect(dec.plainLanguage).not.toMatch(/===|!==|&&|\|\||\{|\}/);
+    }
+
+    // Verify untruncated diff hunks (> 200 lines) preserve exact @@ headers
+    const largeAddedLines = Array.from(
+      { length: 260 },
+      (_, idx) => `+    const line${idx + 1} = ${idx + 1};`
+    );
+    const rawDiff = [
+      "diff --git a/src/big.ts b/src/big.ts",
+      "index 1111111..2222222 100644",
+      "--- a/src/big.ts",
+      "+++ b/src/big.ts",
+      "@@ -10,2 +10,262 @@",
+      " export function big() {",
+      ...largeAddedLines,
+      " }"
+    ].join("\n");
+    const diffMap = parseUnifiedDiff(rawDiff);
+    const bigRecord = diffMap.get("src/big.ts");
+    expect(bigRecord).toBeDefined();
+    expect(bigRecord!.hunks.startsWith("@@ -10,2 +10,262 @@")).toBe(true);
+    expect(bigRecord!.hunks.split("\n").length).toBe(263);
+  });
+
+  it("synthesizes chronological end-to-end FlowScenarios with FraudValidator, retired LegacyAuditHelper, and layer bypass summary", async () => {
+    const repoDir = createTempDir("scenario-trace");
+    await initGitRepo(repoDir, "https://github.com/acme/checkout-ledger.git");
+
+    fs.mkdirSync(path.join(repoDir, "Controllers"), { recursive: true });
+    fs.mkdirSync(path.join(repoDir, "Services"), { recursive: true });
+    fs.mkdirSync(path.join(repoDir, "Repositories"), { recursive: true });
+
+    fs.writeFileSync(
+      path.join(repoDir, "Controllers", "OrdersController.cs"),
+      `using System.Threading.Tasks;
+[ApiController]
+public class OrdersController
+{
+    private readonly IOrderService _orderService;
+    public OrdersController(IOrderService orderService)
+    {
+        _orderService = orderService;
+    }
+    [HttpPost]
+    public async Task CreateOrder(string sku)
+    {
+        if (string.IsNullOrEmpty(sku)) return;
+        await _orderService.PlaceOrder(sku);
+    }
+}
+`
+    );
+
+    fs.writeFileSync(
+      path.join(repoDir, "Services", "LegacyAuditHelper.cs"),
+      `public class LegacyAuditHelper
+{
+    public void WriteAudit(string sku) {}
+}
+`
+    );
+
+    fs.writeFileSync(
+      path.join(repoDir, "Services", "OrderService.cs"),
+      `public interface IOrderService
+{
+    Task PlaceOrder(string sku);
+}
+
+public class OrderService : IOrderService
+{
+    private readonly IOrderRepository _repo;
+    private readonly LegacyAuditHelper _audit;
+    public OrderService(IOrderRepository repo, LegacyAuditHelper audit)
+    {
+        _repo = repo;
+        _audit = audit;
+    }
+    public async Task PlaceOrder(string sku)
+    {
+        _audit.WriteAudit(sku);
+        await _repo.SaveOrder(sku);
+    }
+}
+`
+    );
+
+    fs.writeFileSync(
+      path.join(repoDir, "Repositories", "SqlOrderRepository.cs"),
+      `public interface IOrderRepository
+{
+    Task SaveOrder(string sku);
+}
+
+public class SqlOrderRepository : IOrderRepository
+{
+    public async Task SaveOrder(string sku)
+    {
+        var conn = new SqlConnection("Server=db");
+    }
+}
+`
+    );
+
+    await runCmd("git", ["add", "-A"], repoDir);
+    await runCmd("git", ["commit", "-m", "Baseline order flow"], repoDir);
+    await runCmd("git", ["checkout", "-b", "feature/fraud-engine"], repoDir);
+
+    fs.unlinkSync(path.join(repoDir, "Services", "LegacyAuditHelper.cs"));
+
+    fs.writeFileSync(
+      path.join(repoDir, "Services", "FraudValidator.cs"),
+      `public class FraudValidator
+{
+    public bool ValidateRisk(string sku)
+    {
+        if (string.IsNullOrEmpty(sku)) throw new ArgumentException("Missing SKU");
+        return true;
+    }
+}
+`
+    );
+
+    fs.writeFileSync(
+      path.join(repoDir, "Services", "OrderService.cs"),
+      `public interface IOrderService
+{
+    Task PlaceOrder(string sku);
+}
+
+public class OrderService : IOrderService
+{
+    private readonly IOrderRepository _repo;
+    private readonly FraudValidator _fraudValidator;
+    public OrderService(IOrderRepository repo, FraudValidator fraudValidator)
+    {
+        _repo = repo;
+        _fraudValidator = fraudValidator;
+    }
+    public async Task PlaceOrder(string sku)
+    {
+        if (!_fraudValidator.ValidateRisk(sku))
+        {
+            throw new InvalidOperationException("Fraud detected");
+        }
+        await _repo.SaveOrder(sku);
+    }
+}
+`
+    );
+
+    fs.writeFileSync(
+      path.join(repoDir, "Controllers", "OrdersController.cs"),
+      `using System.Threading.Tasks;
+[ApiController]
+public class OrdersController
+{
+    private readonly IOrderService _orderService;
+    private readonly SqlOrderRepository _rawRepo;
+    public OrdersController(IOrderService orderService, SqlOrderRepository rawRepo)
+    {
+        _orderService = orderService;
+        _rawRepo = rawRepo;
+    }
+    [HttpPost]
+    public async Task CreateOrder(string sku)
+    {
+        if (string.IsNullOrEmpty(sku)) return;
+        await _orderService.PlaceOrder(sku);
+        await _rawRepo.SaveOrder(sku);
+    }
+}
+`
+    );
+
+    await runCmd("git", ["add", "-A"], repoDir);
+    await runCmd("git", ["commit", "-m", "Introduce fraud validator and direct SQL bypass"], repoDir);
+
+    const engine = new FlowLensEngine({
+      watch: false,
+      initialTarget: {
+        cwd: repoDir,
+        kind: "compare",
+        base: "main",
+        branch: "feature/fraud-engine"
+      }
+    });
+
+    const snap = await engine.initialize();
+    const scenarios = snap.scenarios ?? [];
+    expect(scenarios.length).toBeGreaterThanOrEqual(1);
+
+    const primary = scenarios[0];
+    expect(primary.rank).toBe(1);
+    expect(primary.triggerKind).toBe("http_route");
+    expect(primary.triggerLabel).toContain("HTTP API");
+    expect(primary.diffStatus).toBe("modified");
+    expect(primary.title).not.toMatch(/\.cs|\(\)|OrdersController/);
+    expect(primary.story).not.toMatch(/\.cs|\(\)/);
+    expect(primary.changedStepsCount).toBeGreaterThanOrEqual(3);
+    expect(primary.improvementIds.length).toBeGreaterThan(0);
+
+    const stepNodeNames = primary.steps.map((s) => s.nodeId.split("::").pop());
+    const idxController = stepNodeNames.indexOf("OrdersController");
+    const idxService = stepNodeNames.indexOf("OrderService");
+    const idxFraud = stepNodeNames.indexOf("FraudValidator");
+    const idxLegacy = stepNodeNames.indexOf("LegacyAuditHelper");
+    const idxRepo = stepNodeNames.indexOf("SqlOrderRepository");
+
+    expect(idxController).toBe(0);
+    expect(idxService).toBeGreaterThan(idxController);
+    expect(idxFraud).toBeGreaterThan(idxService);
+    expect(idxLegacy).toBeGreaterThan(idxService);
+    expect(idxRepo).toBeGreaterThan(idxFraud);
+
+    const retiredStep = primary.steps[idxLegacy];
+    expect(retiredStep.diffStatus).toBe("removed");
+    expect(retiredStep.behavioralChange).toBe("Retired legacy step removed in this change");
+
+    const fraudStep = primary.steps[idxFraud];
+    expect(fraudStep.diffStatus).toBe("added");
+    expect(fraudStep.decisions.some((d) => d.diffStatus === "added")).toBe(true);
+
+    const serviceStep = primary.steps[idxService];
+    expect(
+      serviceStep.collaboratorNodeIds.some((id) => id.endsWith("::IOrderService"))
+    ).toBe(true);
+    expect(serviceStep.contracts.length).toBeGreaterThan(0);
+
+    expect(primary.externalDependencies.some((e) => e.kind === "sql-database")).toBe(true);
+    expect(primary.behavioralDiffSummary).toBeDefined();
+    expect(primary.behavioralDiffSummary).toContain("Fraud Validator");
+    expect(primary.behavioralDiffSummary).toContain("bypass");
+    expect(primary.behavioralDiffSummary).toContain("retires Legacy Audit");
+
+    engine.dispose();
   });
 });

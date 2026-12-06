@@ -1,10 +1,13 @@
 import { MarkerType, Position, type Edge, type Node } from "@xyflow/react";
+import { synthesizeFallbackScenarios } from "./api";
 import type {
   ArchitectureLayer,
   ArchEdge,
   ArchNode,
+  DecisionKind,
   DiffStatus,
   FlowLensSnapshot,
+  FlowScenario,
   GraphDirection,
   ImprovementRecommendation,
   MainFlowEdge,
@@ -12,11 +15,19 @@ import type {
   MemberField,
   MemberMethod,
   PinnedChangeItem,
-  ViewMode
+  ScenarioStep,
+  SemanticZoomLevel,
+  SubFlowCluster,
+  SubFlowEdge,
+  TriggerKind,
+  ViewMode,
+  ZoomRung
 } from "./types";
 
 export const STAGE_CARD_WIDTH = 368;
 export const STAGE_CARD_HEIGHT = 278;
+export const SUBFLOW_CARD_WIDTH = 420;
+export const SUBFLOW_CARD_HEIGHT = 264;
 export const ARCH_CARD_WIDTH = 344;
 export const MAX_PREVIEW_MEMBERS = 4;
 
@@ -85,26 +96,40 @@ export function selectPreviewMembers(
   };
 }
 
+export function humanizeArchTitle(
+  node: Pick<ArchNode, "name" | "displayName" | "kind" | "layer">
+): string {
+  if (node.displayName && node.displayName.trim().length > 0) {
+    return node.displayName.trim();
+  }
+  let base = node.name.includes("/") ? node.name.split("/")[0] : node.name;
+  if (node.kind === "interface" && /^I[A-Z]/.test(base)) {
+    base = `${base.slice(1)} Contract`;
+  } else if (/Controller$/i.test(base)) {
+    base = `${base.replace(/Controller$/i, "")} Request Handler`;
+  } else if (/Repository$/i.test(base)) {
+    base = `${base.replace(/Repository$/i, "")} Persistence`;
+  }
+  return base
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .replace(/\bSql\b/gi, "SQL")
+    .replace(/\bHttp\b/gi, "HTTP")
+    .replace(/\bApi\b/gi, "API")
+    .replace(/\bUi\b/gi, "UI")
+    .replace(/\bMcp\b/gi, "MCP")
+    .replace(/\bCli\b/gi, "CLI")
+    .replace(/\bAi\b/gi, "AI");
+}
+
 export function estimateArchCardHeight(node: ArchNode): number {
-  const preview = selectPreviewMembers(node, MAX_PREVIEW_MEMBERS);
-  const baseHeader = 80;
-  const summaryBlock = node.summary ? 58 : 0;
+  const baseHeader = 86;
+  const summaryBlock = node.summary ? 66 : 0;
   const diffCallout =
-    node.diffStatus !== "unchanged" && node.diffSummary ? 36 : 0;
-  const interfacesRow = (node.implementsInterfaces?.length ?? 0) > 0 ? 28 : 0;
-  const memberRows =
-    preview.items.length > 0 ? 14 + preview.items.length * 25 : 0;
-  const moreRow = preview.hiddenCount > 0 ? 22 : 0;
-  const hotspotBar = (node.improvementIds?.length ?? 0) > 0 ? 34 : 0;
-  return (
-    baseHeader +
-    summaryBlock +
-    diffCallout +
-    interfacesRow +
-    memberRows +
-    moreRow +
-    hotspotBar
-  );
+    node.diffStatus !== "unchanged" && node.diffSummary ? 44 : 0;
+  const hotspotBar = (node.improvementIds?.length ?? 0) > 0 ? 38 : 0;
+  return baseHeader + summaryBlock + diffCallout + hotspotBar;
 }
 
 export interface NodeVisualMeta {
@@ -466,11 +491,17 @@ export function getEdgeVisualPresentation(
     label = "Layer Bypass";
   }
 
-  let canvasLabel = edge.viaInterface
-    ? `via ${edge.viaInterface}`
-    : edge.label || (isLayerBypass ? "Layer Bypass" : "");
-  if (canvasLabel.length > 28) {
-    canvasLabel = `${canvasLabel.slice(0, 26)}…`;
+  const rawCanvasText = isLayerBypass
+    ? "Direct layer bypass"
+    : (edge.label || "")
+        .replace(/\(\)/g, "")
+        .replace(/\bvia\s+I[A-Z][A-Za-z0-9_]*/g, "service contract")
+        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+        .trim();
+
+  let canvasLabel = rawCanvasText;
+  if (canvasLabel.length > 26) {
+    canvasLabel = `${canvasLabel.slice(0, 24)}…`;
   }
 
   return {
@@ -990,9 +1021,32 @@ export interface StageFlowNodeData extends Record<string, unknown> {
   isSelected: boolean;
   isDimmed?: boolean;
   isHighlighted?: boolean;
+  macroWidth?: number;
+  macroHeight?: number;
   highlightHotspots: boolean;
   onSelectStage: (stageId: string) => void;
   onDrillDownStage: (stageId: string) => void;
+  onOpenImprovement: (improvementId: string) => void;
+}
+
+export interface StageContainerNodeData extends Record<string, unknown> {
+  stage: MainFlowStage;
+  width: number;
+  height: number;
+  subFlowCount: number;
+  zoomLevel: SemanticZoomLevel;
+  onSelectStage: (stageId: string) => void;
+}
+
+export interface SubFlowNodeData extends Record<string, unknown> {
+  subFlow: SubFlowCluster;
+  layer: ArchitectureLayer;
+  isSelected: boolean;
+  isDimmed?: boolean;
+  isHighlighted?: boolean;
+  highlightHotspots: boolean;
+  onSelectSubFlow: (subFlowId: string) => void;
+  onZoomIntoSubFlow: (subFlowId: string) => void;
   onOpenImprovement: (improvementId: string) => void;
 }
 
@@ -1691,3 +1745,1596 @@ export function parseOmniboxPreview(rawInput: string): OmniboxPreview {
     detail: trimmed
   };
 }
+
+export interface WorldBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function resolveSemanticZoomLevel(
+  zoom: number,
+  current: SemanticZoomLevel = "macro"
+): SemanticZoomLevel {
+  if (current === "macro") {
+    if (zoom >= 0.85) return "component";
+    if (zoom >= 0.47) return "subflow";
+    return "macro";
+  }
+  if (current === "subflow") {
+    if (zoom <= 0.41) return "macro";
+    if (zoom >= 0.85) return "component";
+    return "subflow";
+  }
+  // current === "component"
+  if (zoom <= 0.41) return "macro";
+  if (zoom <= 0.79) return "subflow";
+  return "component";
+}
+
+function ensureStageSubFlows(
+  snapshot: FlowLensSnapshot,
+  stage: MainFlowStage,
+  visibleNodeMap: Map<string, ArchNode>
+): SubFlowCluster[] {
+  const existing = (snapshot.mainFlow?.subFlows ?? []).filter(
+    (sf) => sf.stageId === stage.id
+  );
+  if (existing.length > 0) {
+    return existing
+      .map((sf) => ({
+        ...sf,
+        nodeIds: sf.nodeIds.filter((id) => visibleNodeMap.has(id))
+      }))
+      .filter((sf) => sf.nodeIds.length > 0);
+  }
+
+  const stageNodes = stage.nodeIds
+    .map((id) => visibleNodeMap.get(id))
+    .filter((n): n is ArchNode => Boolean(n));
+  if (stageNodes.length === 0) {
+    return [];
+  }
+
+  // Fallback deterministic split into at most 2 sub-flows when mock snapshots omit subFlows
+  const chunkSize = Math.ceil(stageNodes.length / Math.min(2, stageNodes.length));
+  const result: SubFlowCluster[] = [];
+  for (let i = 0; i < stageNodes.length; i += chunkSize) {
+    const chunk = stageNodes.slice(i, i + chunkSize);
+    result.push({
+      id: `${stage.id}::auto-sf-${i}`,
+      stageId: stage.id,
+      order: result.length + 1,
+      title:
+        result.length === 0
+          ? `${stage.title} Core`
+          : `${stage.title} Collaborators`,
+      role: stage.subtitle || "Functional Pipeline",
+      description: stage.description,
+      nodeIds: chunk.map((c) => c.id),
+      diffCounts: {
+        added: chunk.filter((c) => c.diffStatus === "added").length,
+        modified: chunk.filter((c) => c.diffStatus === "modified").length,
+        removed: chunk.filter((c) => c.diffStatus === "removed").length
+      },
+      improvementIds: Array.from(
+        new Set(chunk.flatMap((c) => c.improvementIds ?? []))
+      ),
+      externalDependencies: stage.externalDependencies
+    });
+  }
+  return result;
+}
+
+export interface SemanticZoomFilterOptions {
+  onlyChanged?: boolean;
+  onlyImprovements?: boolean;
+  searchQuery?: string;
+  showAllLinks?: boolean;
+}
+
+export interface SemanticZoomBuildResult {
+  nodes: Node[];
+  edges: Edge[];
+  stageBounds: Map<string, WorldBounds>;
+  subFlowBounds: Map<string, WorldBounds>;
+  visibleComponentCount: number;
+  changedComponentCount: number;
+  hiddenLinksCount: number;
+}
+
+/**
+ * Builds the spatially anchored 3-level Semantic Zoom graph:
+ * - `macro` (L1): Bold Macro Stage Cards occupying the exact Stage Territory `(x, y, width, height)`
+ * - `subflow` (L2): Stage Container Frames at the exact same `(x, y, width, height)` holding Sub-Flow Cards
+ * - `component` (L3): Stage Container Frames revealing constituent `ArchComponentNode`s in-place!
+ */
+export function buildSemanticZoomGraph(
+  snapshot: FlowLensSnapshot,
+  zoomLevel: SemanticZoomLevel,
+  filter: SemanticZoomFilterOptions = {},
+  callbacks: {
+    selectedElement?: { kind: string; id?: string; nodeId?: string } | null;
+    focusId?: string | null;
+    highlightHotspots?: boolean;
+    onSelectStage?: (stageId: string) => void;
+    onZoomIntoStage?: (stageId: string) => void;
+    onSelectSubFlow?: (subFlowId: string) => void;
+    onZoomIntoSubFlow?: (subFlowId: string) => void;
+    onSelectNode?: (nodeId: string) => void;
+    onSelectMethod?: (nodeId: string, methodId: string) => void;
+    onOpenImprovement?: (improvementId: string) => void;
+  } = {}
+): SemanticZoomBuildResult {
+  const allNodes = snapshot.nodes ?? [];
+  const allEdges = snapshot.edges ?? [];
+  const blastIds = computeBlastRadiusNodeIds(allNodes, allEdges);
+
+  const impNodeIds = new Set<string>();
+  for (const imp of snapshot.improvements ?? []) {
+    for (const nid of imp.affectedNodeIds ?? []) {
+      impNodeIds.add(nid);
+    }
+  }
+
+  const query = (filter.searchQuery ?? "").trim().toLowerCase();
+  const stageById = new Map(
+    (snapshot.mainFlow?.stages ?? []).map((s) => [s.id, s])
+  );
+
+  const visibleNodes = allNodes.filter((node) => {
+    if (filter.onlyChanged && blastIds.size > 0 && !blastIds.has(node.id)) {
+      return false;
+    }
+    if (filter.onlyImprovements) {
+      const hasDirect = (node.improvementIds?.length ?? 0) > 0;
+      if (!hasDirect && !impNodeIds.has(node.id)) {
+        return false;
+      }
+    }
+    if (query) {
+      const st = node.stageId ? stageById.get(node.stageId) : undefined;
+      const hay = [
+        node.name,
+        node.role ?? "",
+        node.summary,
+        node.filePath,
+        st?.title ?? "",
+        ...node.methods.map((m) => m.name)
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(query)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const visibleNodeMap = new Map(visibleNodes.map((n) => [n.id, n]));
+  const rawStages = [...(snapshot.mainFlow?.stages ?? [])].sort(
+    (a, b) => a.order - b.order
+  );
+
+  // Measure exact anchored Sub-Flow and Stage footprints from L3 component bounding boxes
+  interface MeasuredSubFlow {
+    subFlow: SubFlowCluster;
+    relX: number;
+    relY: number;
+    width: number;
+    height: number;
+    compRelPositions: Array<{
+      node: ArchNode;
+      relX: number;
+      relY: number;
+      height: number;
+    }>;
+  }
+
+  interface MeasuredStage {
+    stage: MainFlowStage;
+    width: number;
+    height: number;
+    subFlows: MeasuredSubFlow[];
+  }
+
+  const measuredStages: MeasuredStage[] = [];
+  const compGapX = 48;
+  const compGapY = 44;
+  const sfGapX = 72;
+  const sfGapY = 72;
+  const stagePadX = 56;
+  const stageHeaderH = 88;
+  const stagePadBottom = 52;
+
+  for (const stage of rawStages) {
+    const sfs = ensureStageSubFlows(snapshot, stage, visibleNodeMap);
+    if (sfs.length === 0) continue;
+
+    const measuredSfs: MeasuredSubFlow[] = sfs.map((sf) => {
+      const members = sf.nodeIds
+        .map((id) => visibleNodeMap.get(id))
+        .filter((n): n is ArchNode => Boolean(n));
+      const compCols =
+        members.length <= 1 ? 1 : members.length <= 4 ? 2 : 3;
+      const compRows = Math.ceil(members.length / compCols);
+
+      const rowHeights: number[] = Array.from({ length: compRows }, () => 0);
+      members.forEach((m, idx) => {
+        const r = Math.floor(idx / compCols);
+        rowHeights[r] = Math.max(rowHeights[r], estimateArchCardHeight(m));
+      });
+
+      const rawCompW =
+        compCols * ARCH_CARD_WIDTH + Math.max(0, compCols - 1) * compGapX + 28;
+      const rawCompH =
+        rowHeights.reduce((a, b) => a + b, 0) +
+        Math.max(0, compRows - 1) * compGapY +
+        28;
+
+      const sfW = Math.max(SUBFLOW_CARD_WIDTH + 32, rawCompW);
+      const sfH = Math.max(SUBFLOW_CARD_HEIGHT + 28, rawCompH);
+
+      const startX = Math.round((sfW - (rawCompW - 28)) / 2);
+      const startY = Math.round((sfH - (rawCompH - 28)) / 2);
+
+      const compRelPositions: MeasuredSubFlow["compRelPositions"] = [];
+      let curY = startY;
+      for (let r = 0; r < compRows; r += 1) {
+        for (let c = 0; c < compCols; c += 1) {
+          const idx = r * compCols + c;
+          if (idx >= members.length) break;
+          const m = members[idx];
+          compRelPositions.push({
+            node: m,
+            relX: startX + c * (ARCH_CARD_WIDTH + compGapX),
+            relY: curY,
+            height: estimateArchCardHeight(m)
+          });
+        }
+        curY += rowHeights[r] + compGapY;
+      }
+
+      return {
+        subFlow: sf,
+        relX: 0,
+        relY: 0,
+        width: sfW,
+        height: sfH,
+        compRelPositions
+      };
+    });
+
+    const sfCols = measuredSfs.length <= 1 ? 1 : 2;
+    const sfRows = Math.ceil(measuredSfs.length / sfCols);
+    const colWidths = Array.from({ length: sfCols }, () => 0);
+    const rowHeights = Array.from({ length: sfRows }, () => 0);
+
+    measuredSfs.forEach((msf, idx) => {
+      const c = idx % sfCols;
+      const r = Math.floor(idx / sfCols);
+      colWidths[c] = Math.max(colWidths[c], msf.width);
+      rowHeights[r] = Math.max(rowHeights[r], msf.height);
+    });
+
+    const innerW =
+      colWidths.reduce((a, b) => a + b, 0) +
+      Math.max(0, sfCols - 1) * sfGapX;
+    const innerH =
+      rowHeights.reduce((a, b) => a + b, 0) +
+      Math.max(0, sfRows - 1) * sfGapY;
+
+    const stageW = Math.max(860, innerW + stagePadX * 2);
+    const stageH = Math.max(540, innerH + stageHeaderH + stagePadBottom);
+
+    const offsetLeft = Math.round((stageW - innerW) / 2);
+    const offsetTop = Math.round(
+      stageHeaderH + (stageH - stageHeaderH - stagePadBottom - innerH) / 2
+    );
+
+    let yCursor = offsetTop;
+    for (let r = 0; r < sfRows; r += 1) {
+      let xCursor = offsetLeft;
+      for (let c = 0; c < sfCols; c += 1) {
+        const idx = r * sfCols + c;
+        if (idx >= measuredSfs.length) break;
+        const msf = measuredSfs[idx];
+        msf.relX = xCursor + Math.round((colWidths[c] - msf.width) / 2);
+        msf.relY = yCursor + Math.round((rowHeights[r] - msf.height) / 2);
+        xCursor += colWidths[c] + sfGapX;
+      }
+      yCursor += rowHeights[r] + sfGapY;
+    }
+
+    measuredStages.push({
+      stage,
+      width: stageW,
+      height: stageH,
+      subFlows: measuredSfs
+    });
+  }
+
+  // Place Macro Stage Territories on a balanced 2-column snake grid (for >=4 stages)
+  // so aspect ratio fits BOTH narrow 820px Copilot Canvas AND 1520px Desktop cleanly!
+  const gridCols =
+    measuredStages.length <= 3 ? Math.max(1, measuredStages.length) : 2;
+  const gridRows = Math.ceil(measuredStages.length / gridCols);
+  const stageGapX = 220;
+  const stageGapY = 210;
+
+  const gridColWidths = Array.from({ length: gridCols }, () => 0);
+  const gridRowHeights = Array.from({ length: gridRows }, () => 0);
+
+  const stageGridCoords: Array<{ row: number; col: number }> =
+    measuredStages.map((_, idx) => {
+      const row = Math.floor(idx / gridCols);
+      const posInRow = idx % gridCols;
+      const col = row % 2 === 0 ? posInRow : gridCols - 1 - posInRow;
+      gridColWidths[col] = Math.max(gridColWidths[col], measuredStages[idx].width);
+      gridRowHeights[row] = Math.max(
+        gridRowHeights[row],
+        measuredStages[idx].height
+      );
+      return { row, col };
+    });
+
+  const colStartX: number[] = [];
+  let accX = 60;
+  for (let c = 0; c < gridCols; c += 1) {
+    colStartX.push(accX);
+    accX += gridColWidths[c] + stageGapX;
+  }
+
+  const rowStartY: number[] = [];
+  let accY = 60;
+  for (let r = 0; r < gridRows; r += 1) {
+    rowStartY.push(accY);
+    accY += gridRowHeights[r] + stageGapY;
+  }
+
+  const stageBounds = new Map<string, WorldBounds>();
+  const subFlowBounds = new Map<string, WorldBounds>();
+  const stageCellInfo = new Map<
+    string,
+    { row: number; col: number; box: PositionedBox }
+  >();
+
+  measuredStages.forEach((ms, idx) => {
+    const { row, col } = stageGridCoords[idx];
+    const sx =
+      colStartX[col] + Math.round((gridColWidths[col] - ms.width) / 2);
+    const sy =
+      rowStartY[row] + Math.round((gridRowHeights[row] - ms.height) / 2);
+
+    stageBounds.set(ms.stage.id, {
+      x: sx,
+      y: sy,
+      width: ms.width,
+      height: ms.height
+    });
+    stageCellInfo.set(ms.stage.id, {
+      row,
+      col,
+      box: {
+        id: ms.stage.id,
+        col,
+        x: sx,
+        y: sy,
+        width: ms.width,
+        height: ms.height,
+        centerX: sx + ms.width / 2,
+        centerY: sy + ms.height / 2
+      }
+    });
+
+    for (const msf of ms.subFlows) {
+      subFlowBounds.set(msf.subFlow.id, {
+        x: sx + msf.relX,
+        y: sy + msf.relY,
+        width: msf.width,
+        height: msf.height
+      });
+    }
+  });
+
+  // LEVEL 1: MACRO SYSTEM FLOW
+  if (zoomLevel === "macro") {
+    const flowEdges = snapshot.mainFlow?.edges ?? [];
+    const validStageIds = new Set(measuredStages.map((m) => m.stage.id));
+    const dedupMap = new Map<string, MainFlowEdge>();
+    for (const e of flowEdges) {
+      if (
+        validStageIds.has(e.sourceStageId) &&
+        validStageIds.has(e.targetStageId) &&
+        e.sourceStageId !== e.targetStageId
+      ) {
+        const k = `${e.sourceStageId}=>${e.targetStageId}`;
+        if (!dedupMap.has(k)) dedupMap.set(k, e);
+      }
+    }
+
+    const usedIds = new Set<string>();
+    const spine: MainFlowEdge[] = [];
+    for (let i = 0; i < measuredStages.length - 1; i += 1) {
+      const sA = measuredStages[i].stage.id;
+      const sB = measuredStages[i + 1].stage.id;
+      const direct = dedupMap.get(`${sA}=>${sB}`);
+      if (direct) {
+        spine.push(direct);
+        usedIds.add(direct.id);
+      } else {
+        spine.push({
+          id: `macro-spine:${sA}=>${sB}`,
+          sourceStageId: sA,
+          targetStageId: sB,
+          label: "",
+          diffStatus: "unchanged",
+          underlyingEdgeIds: []
+        });
+      }
+    }
+
+    let hiddenLinksCount = 0;
+    const extraEdges: MainFlowEdge[] = [];
+    for (const e of dedupMap.values()) {
+      if (usedIds.has(e.id)) continue;
+      if (filter.showAllLinks) {
+        extraEdges.push(e);
+      } else {
+        const cS = stageCellInfo.get(e.sourceStageId);
+        const cT = stageCellInfo.get(e.targetStageId);
+        const dstStage = stageById.get(e.targetStageId);
+        if (
+          cS &&
+          cT &&
+          cS.col === cT.col &&
+          Math.abs(cT.row - cS.row) === 1 &&
+          e.diffStatus !== "unchanged" &&
+          dstStage?.layer !== "external" &&
+          extraEdges.length === 0
+        ) {
+          extraEdges.push(e);
+        } else {
+          hiddenLinksCount += 1;
+        }
+      }
+    }
+
+    const activeEdges = [...spine, ...extraEdges];
+    const focusId = callbacks.focusId ?? null;
+    const connectedIds = new Set<string>();
+    const connectedEdgeIds = new Set<string>();
+    if (focusId && validStageIds.has(focusId)) {
+      connectedIds.add(focusId);
+      for (const e of activeEdges) {
+        if (e.sourceStageId === focusId || e.targetStageId === focusId) {
+          connectedIds.add(e.sourceStageId);
+          connectedIds.add(e.targetStageId);
+          connectedEdgeIds.add(e.id);
+        }
+      }
+    }
+
+    const rfNodes: Node<StageFlowNodeData>[] = measuredStages.map((ms) => {
+      const b = stageBounds.get(ms.stage.id)!;
+      const cardW = Math.min(820, ms.width - 36);
+      const cardH = Math.min(500, ms.height - 36);
+      const cardX = b.x + Math.round((b.width - cardW) / 2);
+      const cardY = b.y + Math.round((b.height - cardH) / 2);
+      const meta = getStageVisualMeta(
+        ms.stage,
+        snapshot.improvements ?? [],
+        snapshot.pinnedChanges ?? []
+      );
+      const isSelected =
+        callbacks.selectedElement?.kind === "stage" &&
+        callbacks.selectedElement.id === ms.stage.id;
+
+      return {
+        id: ms.stage.id,
+        type: "stageFlow",
+        position: { x: cardX, y: cardY },
+        data: {
+          stage: ms.stage,
+          meta,
+          macroWidth: cardW,
+          macroHeight: cardH,
+          isSelected,
+          isDimmed: Boolean(
+            connectedIds.size > 0 && !connectedIds.has(ms.stage.id)
+          ),
+          isHighlighted: Boolean(
+            connectedIds.size > 0 && connectedIds.has(ms.stage.id)
+          ),
+          highlightHotspots: Boolean(callbacks.highlightHotspots),
+          onSelectStage: callbacks.onSelectStage ?? (() => {}),
+          onDrillDownStage: callbacks.onZoomIntoStage ?? (() => {}),
+          onOpenImprovement: callbacks.onOpenImprovement ?? (() => {})
+        }
+      };
+    });
+
+    const rfEdges: Edge[] = activeEdges.map((edge, idx) => {
+      const cS = stageCellInfo.get(edge.sourceStageId);
+      const cT = stageCellInfo.get(edge.targetStageId);
+      let sourceHandle = "source-right";
+      let targetHandle = "target-left";
+      let offset = 36;
+
+      if (cS && cT) {
+        if (cS.row === cT.row) {
+          if (cT.col > cS.col) {
+            sourceHandle = "source-right";
+            targetHandle = "target-left";
+          } else {
+            sourceHandle = "source-left";
+            targetHandle = "target-right";
+          }
+        } else if (cT.row > cS.row) {
+          sourceHandle = "source-bottom";
+          targetHandle = "target-top";
+          offset = 42 + (idx % 3) * 28;
+        } else {
+          sourceHandle = "source-top";
+          targetHandle = "target-bottom";
+          offset = 42 + (idx % 3) * 28;
+        }
+      }
+
+      const stroke =
+        edge.diffStatus === "added"
+          ? "#10b981"
+          : edge.diffStatus === "modified"
+            ? "#f59e0b"
+            : edge.diffStatus === "removed"
+              ? "#f43f5e"
+              : "#6366f1";
+      const isDimmed = Boolean(
+        connectedIds.size > 0 && !connectedEdgeIds.has(edge.id)
+      );
+
+      return {
+        id: edge.id,
+        source: edge.sourceStageId,
+        target: edge.targetStageId,
+        sourceHandle,
+        targetHandle,
+        type: "smoothstep",
+        pathOptions: { borderRadius: 24, offset },
+        animated: !isDimmed,
+        label: isDimmed ? undefined : edge.label || undefined,
+        style: {
+          stroke,
+          strokeWidth: 4.2,
+          strokeDasharray: edge.diffStatus === "removed" ? "10 8" : undefined,
+          opacity: isDimmed ? 0.14 : 1
+        },
+        labelStyle: {
+          fill: "var(--fl-edge-label-text)",
+          fontSize: 20,
+          fontWeight: 600
+        },
+        labelBgStyle: {
+          fill: "var(--fl-edge-label-bg)",
+          stroke: "var(--fl-border-subtle)",
+          strokeWidth: 1.5
+        },
+        labelBgPadding: [14, 7] as [number, number],
+        labelBgBorderRadius: 999,
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          color: stroke,
+          width: 22,
+          height: 22
+        }
+      } as Edge;
+    });
+
+    return {
+      nodes: rfNodes,
+      edges: rfEdges,
+      stageBounds,
+      subFlowBounds,
+      visibleComponentCount: visibleNodes.length,
+      changedComponentCount: blastIds.size,
+      hiddenLinksCount
+    };
+  }
+
+  // LEVEL 2: SUB-FLOWS INSIDE ANCHORED STAGE CONTAINERS
+  if (zoomLevel === "subflow") {
+    const rfNodes: Node[] = [];
+    const sfBoxMap = new Map<string, PositionedBox>();
+    let colCounter = 0;
+
+    for (const ms of measuredStages) {
+      const sb = stageBounds.get(ms.stage.id)!;
+      rfNodes.push({
+        id: `container:${ms.stage.id}`,
+        type: "stageContainer",
+        position: { x: sb.x, y: sb.y },
+        selectable: false,
+        draggable: false,
+        zIndex: -1,
+        data: {
+          stage: ms.stage,
+          width: sb.width,
+          height: sb.height,
+          subFlowCount: ms.subFlows.length,
+          zoomLevel: "subflow",
+          onSelectStage: callbacks.onSelectStage ?? (() => {})
+        } satisfies StageContainerNodeData
+      });
+
+      for (const msf of ms.subFlows) {
+        const sfb = subFlowBounds.get(msf.subFlow.id)!;
+        const cardX =
+          sfb.x + Math.round((sfb.width - SUBFLOW_CARD_WIDTH) / 2);
+        const cardY =
+          sfb.y + Math.round((sfb.height - SUBFLOW_CARD_HEIGHT) / 2);
+
+        sfBoxMap.set(msf.subFlow.id, {
+          id: msf.subFlow.id,
+          col: colCounter++,
+          x: cardX,
+          y: cardY,
+          width: SUBFLOW_CARD_WIDTH,
+          height: SUBFLOW_CARD_HEIGHT,
+          centerX: cardX + SUBFLOW_CARD_WIDTH / 2,
+          centerY: cardY + SUBFLOW_CARD_HEIGHT / 2
+        });
+      }
+    }
+
+    const rawSfEdges = snapshot.mainFlow?.subFlowEdges ?? [];
+    const validSfEdges = rawSfEdges.filter(
+      (e) =>
+        sfBoxMap.has(e.sourceSubFlowId) &&
+        sfBoxMap.has(e.targetSubFlowId) &&
+        e.sourceSubFlowId !== e.targetSubFlowId
+    );
+
+    // Ensure sequential connectivity if mock lacks explicit subFlowEdges
+    const orderedSfIds = Array.from(sfBoxMap.keys());
+    const effectiveSfEdges: SubFlowEdge[] =
+      validSfEdges.length > 0
+        ? validSfEdges.slice(0, filter.showAllLinks ? 40 : 16)
+        : orderedSfIds.slice(0, -1).map((id, i) => ({
+            id: `auto-sf:${id}=>${orderedSfIds[i + 1]}`,
+            sourceSubFlowId: id,
+            targetSubFlowId: orderedSfIds[i + 1],
+            label: "flows to",
+            diffStatus: "unchanged"
+          }));
+
+    const focusId = callbacks.focusId ?? null;
+    const connectedSfIds = new Set<string>();
+    const connectedEdgeIds = new Set<string>();
+    if (focusId && sfBoxMap.has(focusId)) {
+      connectedSfIds.add(focusId);
+      for (const e of effectiveSfEdges) {
+        if (e.sourceSubFlowId === focusId || e.targetSubFlowId === focusId) {
+          connectedSfIds.add(e.sourceSubFlowId);
+          connectedSfIds.add(e.targetSubFlowId);
+          connectedEdgeIds.add(e.id);
+        }
+      }
+    }
+
+    for (const ms of measuredStages) {
+      for (const msf of ms.subFlows) {
+        const box = sfBoxMap.get(msf.subFlow.id)!;
+        const isSelected =
+          callbacks.selectedElement?.kind === "subflow" &&
+          callbacks.selectedElement.id === msf.subFlow.id;
+        rfNodes.push({
+          id: msf.subFlow.id,
+          type: "subFlow",
+          position: { x: box.x, y: box.y },
+          zIndex: 2,
+          data: {
+            subFlow: msf.subFlow,
+            layer: ms.stage.layer,
+            isSelected,
+            isDimmed: Boolean(
+              connectedSfIds.size > 0 && !connectedSfIds.has(msf.subFlow.id)
+            ),
+            isHighlighted: Boolean(
+              connectedSfIds.size > 0 && connectedSfIds.has(msf.subFlow.id)
+            ),
+            highlightHotspots: Boolean(callbacks.highlightHotspots),
+            onSelectSubFlow: callbacks.onSelectSubFlow ?? (() => {}),
+            onZoomIntoSubFlow: callbacks.onZoomIntoSubFlow ?? (() => {}),
+            onOpenImprovement: callbacks.onOpenImprovement ?? (() => {})
+          } satisfies SubFlowNodeData
+        });
+      }
+    }
+
+    const rfEdges: Edge[] = effectiveSfEdges.map((edge, idx) => {
+      const bS = sfBoxMap.get(edge.sourceSubFlowId)!;
+      const bT = sfBoxMap.get(edge.targetSubFlowId)!;
+      const dx = bT.centerX - bS.centerX;
+      const dy = bT.centerY - bS.centerY;
+
+      let sourceHandle = "source-right";
+      let targetHandle = "target-left";
+      if (Math.abs(dy) > Math.abs(dx) * 0.9) {
+        if (dy > 0) {
+          sourceHandle = "source-bottom";
+          targetHandle = "target-top";
+        } else {
+          sourceHandle = "source-top";
+          targetHandle = "target-bottom";
+        }
+      } else if (dx < 0) {
+        sourceHandle = "source-left";
+        targetHandle = "target-right";
+      }
+
+      const stroke =
+        edge.diffStatus === "added"
+          ? "#10b981"
+          : edge.diffStatus === "modified"
+            ? "#f59e0b"
+            : edge.diffStatus === "removed"
+              ? "#f43f5e"
+              : "#6366f1";
+      const isDimmed = Boolean(
+        connectedSfIds.size > 0 && !connectedEdgeIds.has(edge.id)
+      );
+
+      return {
+        id: edge.id,
+        source: edge.sourceSubFlowId,
+        target: edge.targetSubFlowId,
+        sourceHandle,
+        targetHandle,
+        type: "smoothstep",
+        pathOptions: { borderRadius: 16, offset: 26 + (idx % 4) * 14 },
+        animated: !isDimmed,
+        label: isDimmed ? undefined : edge.label || undefined,
+        style: {
+          stroke,
+          strokeWidth: 2.4,
+          strokeDasharray: edge.diffStatus === "removed" ? "6 5" : undefined,
+          opacity: isDimmed ? 0.14 : 0.92
+        },
+        labelStyle: {
+          fill: "var(--fl-edge-label-text)",
+          fontSize: 12.5,
+          fontWeight: 550
+        },
+        labelBgStyle: {
+          fill: "var(--fl-edge-label-bg)",
+          stroke: "var(--fl-border-subtle)",
+          strokeWidth: 1
+        },
+        labelBgPadding: [8, 4] as [number, number],
+        labelBgBorderRadius: 999,
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          color: stroke,
+          width: 18,
+          height: 18
+        }
+      } as Edge;
+    });
+
+    return {
+      nodes: rfNodes,
+      edges: rfEdges,
+      stageBounds,
+      subFlowBounds,
+      visibleComponentCount: visibleNodes.length,
+      changedComponentCount: blastIds.size,
+      hiddenLinksCount: Math.max(0, validSfEdges.length - effectiveSfEdges.length)
+    };
+  }
+
+  // LEVEL 3: DETAILED COMPONENTS IN-PLACE INSIDE ANCHORED STAGE CONTAINERS
+  const rfNodes: Node[] = [];
+  const compBoxMap = new Map<string, PositionedBox>();
+  let seqCol = 0;
+
+  for (const ms of measuredStages) {
+    const sb = stageBounds.get(ms.stage.id)!;
+    rfNodes.push({
+      id: `container:${ms.stage.id}`,
+      type: "stageContainer",
+      position: { x: sb.x, y: sb.y },
+      selectable: false,
+      draggable: false,
+      zIndex: -1,
+      data: {
+        stage: ms.stage,
+        width: sb.width,
+        height: sb.height,
+        subFlowCount: ms.subFlows.length,
+        zoomLevel: "component",
+        onSelectStage: callbacks.onSelectStage ?? (() => {})
+      } satisfies StageContainerNodeData
+    });
+
+    for (const msf of ms.subFlows) {
+      const sfb = subFlowBounds.get(msf.subFlow.id)!;
+      for (const cp of msf.compRelPositions) {
+        const cx = sfb.x + cp.relX;
+        const cy = sfb.y + cp.relY;
+        compBoxMap.set(cp.node.id, {
+          id: cp.node.id,
+          col: seqCol++,
+          x: cx,
+          y: cy,
+          width: ARCH_CARD_WIDTH,
+          height: cp.height,
+          centerX: cx + ARCH_CARD_WIDTH / 2,
+          centerY: cy + cp.height / 2
+        });
+      }
+    }
+  }
+
+  const visibleCompEdges = aggregateParallelEdges(
+    allEdges.filter((e) => compBoxMap.has(e.source) && compBoxMap.has(e.target))
+  );
+
+  const focusNodeId = callbacks.focusId ?? null;
+  const connectedCompIds = new Set<string>();
+  const connectedCompEdgeIds = new Set<string>();
+  if (focusNodeId && compBoxMap.has(focusNodeId)) {
+    connectedCompIds.add(focusNodeId);
+    for (const e of visibleCompEdges) {
+      if (e.source === focusNodeId || e.target === focusNodeId) {
+        connectedCompIds.add(e.source);
+        connectedCompIds.add(e.target);
+        connectedCompEdgeIds.add(e.id);
+      }
+    }
+  }
+
+  for (const ms of measuredStages) {
+    for (const msf of ms.subFlows) {
+      for (const cp of msf.compRelPositions) {
+        const box = compBoxMap.get(cp.node.id)!;
+        const meta = getNodeVisualMeta(
+          cp.node,
+          snapshot.improvements ?? [],
+          snapshot.pinnedChanges ?? []
+        );
+        const isSelected =
+          (callbacks.selectedElement?.kind === "node" &&
+            callbacks.selectedElement.id === cp.node.id) ||
+          (callbacks.selectedElement?.kind === "method" &&
+            callbacks.selectedElement.nodeId === cp.node.id);
+
+        rfNodes.push({
+          id: cp.node.id,
+          type: "archComponent",
+          position: { x: box.x, y: box.y },
+          zIndex: 2,
+          data: {
+            node: cp.node,
+            meta,
+            isSelected,
+            isDimmed: Boolean(
+              connectedCompIds.size > 0 && !connectedCompIds.has(cp.node.id)
+            ),
+            isHighlighted: Boolean(
+              connectedCompIds.size > 0 && connectedCompIds.has(cp.node.id)
+            ),
+            highlightHotspots: Boolean(callbacks.highlightHotspots),
+            direction: "LR",
+            onSelectNode: callbacks.onSelectNode ?? (() => {}),
+            onSelectMethod: callbacks.onSelectMethod ?? (() => {}),
+            onOpenImprovement: callbacks.onOpenImprovement ?? (() => {})
+          } satisfies ArchComponentNodeData
+        });
+      }
+    }
+  }
+
+  const rfEdges: Edge[] = visibleCompEdges.map((edge, idx) => {
+    const bS = compBoxMap.get(edge.source)!;
+    const bT = compBoxMap.get(edge.target)!;
+    const dx = bT.centerX - bS.centerX;
+    const dy = bT.centerY - bS.centerY;
+
+    let sourceHandle = "source-right";
+    let targetHandle = "target-left";
+    if (Math.abs(dy) > Math.abs(dx) * 0.9) {
+      if (dy > 0) {
+        sourceHandle = "source-bottom";
+        targetHandle = "target-top";
+      } else {
+        sourceHandle = "source-top";
+        targetHandle = "target-bottom";
+      }
+    } else if (dx < 0) {
+      sourceHandle = "source-left";
+      targetHandle = "target-right";
+    }
+
+    const pres = getEdgeVisualPresentation(edge);
+    const isDimmed = Boolean(
+      connectedCompIds.size > 0 && !connectedCompEdgeIds.has(edge.id)
+    );
+
+    return {
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      sourceHandle,
+      targetHandle,
+      type: "smoothstep",
+      pathOptions: { borderRadius: 16, offset: 24 + (idx % 4) * 12 },
+      animated: !isDimmed && pres.animated,
+      label: isDimmed ? undefined : pres.canvasLabel || undefined,
+      style: {
+        stroke: pres.stroke,
+        strokeWidth: pres.strokeWidth,
+        strokeDasharray: pres.strokeDasharray,
+        opacity: isDimmed ? 0.14 : 0.92
+      },
+      labelStyle: {
+        fill: "var(--fl-edge-label-text)",
+        fontSize: 10.5,
+        fontWeight: 500
+      },
+      labelBgStyle: {
+        fill: "var(--fl-edge-label-bg)",
+        stroke: pres.isLayerBypass
+          ? "rgba(168, 85, 247, 0.45)"
+          : "var(--fl-border-subtle)",
+        strokeWidth: 1
+      },
+      labelBgPadding: [7, 3.5] as [number, number],
+      labelBgBorderRadius: 999,
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        color: pres.stroke,
+        width: 17,
+        height: 17
+      }
+    } as Edge;
+  });
+
+  return {
+    nodes: rfNodes,
+    edges: rfEdges,
+    stageBounds,
+    subFlowBounds,
+    visibleComponentCount: visibleNodes.length,
+    changedComponentCount: blastIds.size,
+    hiddenLinksCount: 0
+  };
+}
+
+/* ============================================================================
+   4-Rung Continuous "Bird's-Eye -> Microscope" Scenario Builders & True Diff
+   ============================================================================ */
+
+export const SCENARIO_CARD_WIDTH = 520;
+export const SCENARIO_STEP_COMPACT_WIDTH = 412;
+export const SCENARIO_STEP_EXPANDED_WIDTH = 486;
+
+export const TRIGGER_KIND_LABELS: Record<TriggerKind, string> = {
+  http_route: "HTTP API",
+  cli_command: "CLI",
+  mcp_tool: "MCP Tool",
+  event_consumer: "Event Stream",
+  ui_action: "User Action",
+  orchestrator: "Workflow"
+};
+
+export const DECISION_KIND_META: Record<
+  DecisionKind,
+  { badge: string; icon: string }
+> = {
+  guard: { badge: "Guard", icon: "⚡" },
+  branch: { badge: "Branch", icon: "🔀" },
+  retry: { badge: "Retry", icon: "🔁" },
+  loop: { badge: "Loop", icon: "🔄" },
+  try_catch: { badge: "Try/Catch", icon: "🛡️" },
+  throw: { badge: "Throw", icon: "⚠️" }
+};
+
+export interface ParsedDiffLine {
+  kind: "hunk" | "add" | "del" | "context" | "meta";
+  content: string;
+  rawLine: string;
+  oldLine: number | null;
+  newLine: number | null;
+}
+
+/**
+ * Parses unified git diff hunks (`@@ -oldStart,oldCount +newStart,newCount @@`)
+ * into true source/target file line numbers rather than 1..N patch indices.
+ */
+export function parseTrueDiffLines(
+  diffHunk: string,
+  fallbackStartLine = 1
+): ParsedDiffLine[] {
+  if (!diffHunk) {
+    return [];
+  }
+  const rawLines = diffHunk.split(/\r?\n/);
+  const parsed: ParsedDiffLine[] = [];
+  let currentOld = Math.max(1, fallbackStartLine);
+  let currentNew = Math.max(1, fallbackStartLine);
+  let seenHunk = false;
+
+  for (const rawLine of rawLines) {
+    const hunkMatch = rawLine.match(
+      /^@@\s*-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s*@@/
+    );
+    if (hunkMatch) {
+      currentOld = Number.parseInt(hunkMatch[1], 10);
+      currentNew = Number.parseInt(hunkMatch[2], 10);
+      seenHunk = true;
+      parsed.push({
+        kind: "hunk",
+        content: rawLine,
+        rawLine,
+        oldLine: null,
+        newLine: null
+      });
+      continue;
+    }
+
+    const isFileMetaHeader =
+      !seenHunk &&
+      (rawLine.startsWith("diff --git") ||
+        rawLine.startsWith("index ") ||
+        rawLine.startsWith("--- ") ||
+        rawLine.startsWith("+++ "));
+    if (isFileMetaHeader || rawLine.startsWith("\\ No newline")) {
+      parsed.push({
+        kind: "meta",
+        content: rawLine,
+        rawLine,
+        oldLine: null,
+        newLine: null
+      });
+      continue;
+    }
+
+    if (rawLine.startsWith("+") && !rawLine.startsWith("+++ ")) {
+      const nLine = currentNew;
+      currentNew += 1;
+      parsed.push({
+        kind: "add",
+        content: rawLine.slice(1),
+        rawLine,
+        oldLine: null,
+        newLine: nLine
+      });
+      continue;
+    }
+
+    if (rawLine.startsWith("-") && !rawLine.startsWith("--- ")) {
+      const oLine = currentOld;
+      currentOld += 1;
+      parsed.push({
+        kind: "del",
+        content: rawLine.slice(1),
+        rawLine,
+        oldLine: oLine,
+        newLine: null
+      });
+      continue;
+    }
+
+    const oLine = currentOld;
+    const nLine = currentNew;
+    currentOld += 1;
+    currentNew += 1;
+    parsed.push({
+      kind: "context",
+      content: rawLine.startsWith(" ") ? rawLine.slice(1) : rawLine,
+      rawLine,
+      oldLine: oLine,
+      newLine: nLine
+    });
+  }
+
+  return parsed;
+}
+
+export function sanitizePlainTextLabel(raw: string): string {
+  return raw
+    .replace(/\([^)]*\)/g, "")
+    .replace(/\b[A-Za-z0-9_]+Async\b/g, (m) =>
+      m
+        .replace(/Async$/, "")
+        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    )
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function resolveSnapshotScenarios(
+  snapshot: FlowLensSnapshot
+): FlowScenario[] {
+  const existing = snapshot.scenarios ?? [];
+  const base =
+    existing.length > 0
+      ? existing
+      : synthesizeFallbackScenarios({
+          stages: snapshot.mainFlow?.stages ?? [],
+          nodes: snapshot.nodes ?? [],
+          edges: snapshot.edges ?? [],
+          improvements: snapshot.improvements ?? [],
+          narrative: snapshot.mainFlow?.narrative
+        });
+
+  return [...base].sort((a, b) => {
+    const aChanged =
+      a.diffStatus !== "unchanged" || a.changedStepsCount > 0 ? 0 : 1;
+    const bChanged =
+      b.diffStatus !== "unchanged" || b.changedStepsCount > 0 ? 0 : 1;
+    if (aChanged !== bChanged) {
+      return aChanged - bChanged;
+    }
+    return a.rank - b.rank;
+  });
+}
+
+export function resolveZoomRungFromViewport(
+  zoom: number,
+  current: ZoomRung
+): ZoomRung {
+  if (current === 4) {
+    return 4;
+  }
+  if (current === 1) {
+    if (zoom >= 0.92) return 3;
+    if (zoom >= 0.54) return 2;
+    return 1;
+  }
+  if (current === 2) {
+    if (zoom <= 0.44) return 1;
+    if (zoom >= 0.92) return 3;
+    return 2;
+  }
+  // current === 3
+  if (zoom <= 0.44) return 1;
+  if (zoom <= 0.82) return 2;
+  return 3;
+}
+
+export function zoomRungToSemanticLevel(rung: ZoomRung): SemanticZoomLevel {
+  if (rung === 1) return "macro";
+  if (rung === 2) return "subflow";
+  return "component";
+}
+
+export function estimateScenarioCardHeight(scenario: FlowScenario): number {
+  const base = 276;
+  const diffExtra =
+    scenario.diffStatus !== "unchanged" && scenario.behavioralDiffSummary
+      ? 88
+      : 0;
+  const extCount = Math.min(4, scenario.externalDependencies.length);
+  const extExtra = extCount > 2 ? 68 : extCount > 0 ? 40 : 0;
+  return base + diffExtra + extExtra;
+}
+
+export interface ScenarioCardNodeData extends Record<string, unknown> {
+  scenario: FlowScenario;
+  isSelected: boolean;
+  isActiveScenario: boolean;
+  highlightHotspots: boolean;
+  onSelectScenario: (scenarioId: string) => void;
+  onTraceSpine: (scenarioId: string) => void;
+  onOpenImprovement: (improvementId: string) => void;
+}
+
+export function buildScenarioOverviewGraph(
+  snapshot: FlowLensSnapshot,
+  filter: {
+    onlyChanged?: boolean;
+    searchQuery?: string;
+  } = {},
+  callbacks: {
+    selectedScenarioId?: string | null;
+    activeScenarioId?: string | null;
+    highlightHotspots?: boolean;
+    onSelectScenario?: (scenarioId: string) => void;
+    onTraceSpine?: (scenarioId: string) => void;
+    onOpenImprovement?: (improvementId: string) => void;
+  } = {}
+): {
+  nodes: Node<ScenarioCardNodeData>[];
+  edges: Edge[];
+  scenarios: FlowScenario[];
+} {
+  const allScenarios = resolveSnapshotScenarios(snapshot);
+  const query = (filter.searchQuery ?? "").trim().toLowerCase();
+
+  const filtered = allScenarios.filter((scen) => {
+    if (filter.onlyChanged) {
+      const hasChange =
+        scen.diffStatus !== "unchanged" || scen.changedStepsCount > 0;
+      if (!hasChange) {
+        return false;
+      }
+    }
+    if (query) {
+      const hay = [
+        scen.title,
+        scen.triggerLabel,
+        scen.story,
+        scen.outcome,
+        scen.behavioralDiffSummary ?? "",
+        ...scen.steps.flatMap((st) => [st.title, st.role, st.story, st.filePath])
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(query)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const isNarrowCanvas =
+    typeof window !== "undefined" && window.innerWidth < 1040;
+  const cols = isNarrowCanvas || filtered.length <= 1 ? 1 : 2;
+  const rows = Math.ceil(filtered.length / cols);
+  const colGap = 76;
+  const rowGap = 72;
+
+  const rowHeights = Array.from({ length: rows }, () => 0);
+  filtered.forEach((scen, idx) => {
+    const r = Math.floor(idx / cols);
+    rowHeights[r] = Math.max(rowHeights[r], estimateScenarioCardHeight(scen));
+  });
+
+  const rowStartY: number[] = [];
+  let curY = 60;
+  for (let r = 0; r < rows; r += 1) {
+    rowStartY.push(curY);
+    curY += rowHeights[r] + rowGap;
+  }
+
+  const rfNodes: Node<ScenarioCardNodeData>[] = filtered.map((scenario, idx) => {
+    const c = idx % cols;
+    const r = Math.floor(idx / cols);
+    const x = 60 + c * (SCENARIO_CARD_WIDTH + colGap);
+    const y = rowStartY[r];
+
+    return {
+      id: `scenario:${scenario.id}`,
+      type: "scenarioCard",
+      position: { x, y },
+      data: {
+        scenario,
+        isSelected: callbacks.selectedScenarioId === scenario.id,
+        isActiveScenario: callbacks.activeScenarioId === scenario.id,
+        highlightHotspots: Boolean(callbacks.highlightHotspots),
+        onSelectScenario: callbacks.onSelectScenario ?? (() => {}),
+        onTraceSpine: callbacks.onTraceSpine ?? (() => {}),
+        onOpenImprovement: callbacks.onOpenImprovement ?? (() => {})
+      }
+    };
+  });
+
+  return {
+    nodes: rfNodes,
+    edges: [],
+    scenarios: filtered
+  };
+}
+
+export interface StepCollaboratorItem {
+  nodeId: string;
+  title: string;
+  role: string;
+  diffStatus: DiffStatus;
+  diBadge?: string;
+}
+
+export function resolveStepCollaborators(
+  step: ScenarioStep,
+  snapshot: FlowLensSnapshot
+): StepCollaboratorItem[] {
+  const nodeById = new Map((snapshot.nodes ?? []).map((n) => [n.id, n]));
+  const ids = Array.from(
+    new Set([step.nodeId, ...(step.collaboratorNodeIds ?? [])].filter(Boolean))
+  );
+
+  return ids
+    .map((id): StepCollaboratorItem | null => {
+      const node = nodeById.get(id);
+      if (!node) {
+        return null;
+      }
+      const viaEdge = (snapshot.edges ?? []).find(
+        (e) => e.target === node.id && Boolean(e.viaInterface)
+      );
+      const iface = viaEdge?.viaInterface ?? node.implementsInterfaces?.[0];
+      const diBadge =
+        iface && node.kind !== "interface"
+          ? `${iface} → ${node.name}`
+          : undefined;
+
+      return {
+        nodeId: node.id,
+        title: humanizeArchTitle(node),
+        role: node.role || `${node.layer.toUpperCase()} ${node.kind}`,
+        diffStatus: node.diffStatus,
+        diBadge
+      };
+    })
+    .filter((item): item is StepCollaboratorItem => item !== null);
+}
+
+export function estimateScenarioStepHeight(
+  step: ScenarioStep,
+  expanded: boolean,
+  collaboratorsCount = 1
+): number {
+  const baseCompact =
+    264 +
+    (step.diffStatus !== "unchanged" && step.behavioralChange ? 54 : 0) +
+    (step.externalDependencies.length > 0 ? 34 : 0);
+
+  if (!expanded) {
+    return baseCompact;
+  }
+
+  const collabBlock = collaboratorsCount > 0 ? 44 + collaboratorsCount * 36 : 0;
+  const decisionsBlock =
+    step.decisions.length > 0 ? 44 + step.decisions.length * 68 : 42;
+  const contractsBlock =
+    step.contracts.length > 0
+      ? 42 +
+        step.contracts.reduce(
+          (acc, ct) => acc + 42 + ct.fields.length * 26,
+          0
+        )
+      : 0;
+
+  return baseCompact + collabBlock + decisionsBlock + contractsBlock + 48;
+}
+
+export interface ScenarioStepNodeData extends Record<string, unknown> {
+  scenarioId: string;
+  step: ScenarioStep;
+  expanded: boolean;
+  collaborators: StepCollaboratorItem[];
+  isPlayheadActive: boolean;
+  isSelected: boolean;
+  highlightHotspots: boolean;
+  onSelectStep: (stepId: string) => void;
+  onInspectRules: (stepId: string) => void;
+  onOpenCode: (stepId: string, line?: number) => void;
+  onSelectCollaborator: (nodeId: string) => void;
+  onOpenImprovement: (improvementId: string) => void;
+}
+
+export function buildScenarioSpineGraph(
+  snapshot: FlowLensSnapshot,
+  scenarioId: string | null | undefined,
+  options: {
+    expanded: boolean;
+    onlyChanged?: boolean;
+    searchQuery?: string;
+    playheadStepId?: string | null;
+    selectedStepId?: string | null;
+    highlightHotspots?: boolean;
+    onSelectStep?: (stepId: string) => void;
+    onInspectRules?: (stepId: string) => void;
+    onOpenCode?: (stepId: string, line?: number) => void;
+    onSelectCollaborator?: (nodeId: string) => void;
+    onOpenImprovement?: (improvementId: string) => void;
+  }
+): {
+  nodes: Node<ScenarioStepNodeData>[];
+  edges: Edge[];
+  stepBounds: Map<string, WorldBounds>;
+  activeScenario: FlowScenario | null;
+  visibleSteps: ScenarioStep[];
+} {
+  const scenarios = resolveSnapshotScenarios(snapshot);
+  const activeScenario =
+    scenarios.find((s) => s.id === scenarioId) ?? scenarios[0] ?? null;
+
+  if (!activeScenario) {
+    return {
+      nodes: [],
+      edges: [],
+      stepBounds: new Map(),
+      activeScenario: null,
+      visibleSteps: []
+    };
+  }
+
+  const query = (options.searchQuery ?? "").trim().toLowerCase();
+  const orderedSteps = [...activeScenario.steps].sort(
+    (a, b) => a.order - b.order
+  );
+
+  const visibleSteps = orderedSteps.filter((st) => {
+    if (options.onlyChanged && st.diffStatus === "unchanged") {
+      return false;
+    }
+    if (query) {
+      const hay = [
+        st.title,
+        st.role,
+        st.story,
+        st.behavioralChange ?? "",
+        st.filePath,
+        ...st.decisions.map((d) => d.plainLanguage),
+        ...st.contracts.map((c) => c.displayName)
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(query)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const cardWidth = options.expanded
+    ? SCENARIO_STEP_EXPANDED_WIDTH
+    : SCENARIO_STEP_COMPACT_WIDTH;
+  const colGap = options.expanded ? 124 : 112;
+  const rowGap = options.expanded ? 132 : 116;
+
+  const useTwoRows = visibleSteps.length >= 4;
+  const row1Count = useTwoRows
+    ? Math.ceil(visibleSteps.length / 2)
+    : visibleSteps.length;
+
+  const collabsByStepId = new Map<string, StepCollaboratorItem[]>();
+  const heightByStepId = new Map<string, number>();
+
+  for (const step of visibleSteps) {
+    const collabs = resolveStepCollaborators(step, snapshot);
+    collabsByStepId.set(step.id, collabs);
+    heightByStepId.set(
+      step.id,
+      estimateScenarioStepHeight(step, options.expanded, collabs.length)
+    );
+  }
+
+  let row0MaxH = 0;
+  visibleSteps.slice(0, row1Count).forEach((st) => {
+    row0MaxH = Math.max(row0MaxH, heightByStepId.get(st.id) ?? 280);
+  });
+
+  const stepBounds = new Map<string, WorldBounds>();
+  const cellCoords = new Map<string, { row: number; col: number }>();
+
+  const rfNodes: Node<ScenarioStepNodeData>[] = visibleSteps.map((step, idx) => {
+    const row = useTwoRows && idx >= row1Count ? 1 : 0;
+    const col =
+      row === 0
+        ? idx
+        : Math.max(0, row1Count - 1 - (idx - row1Count));
+
+    const x = 60 + col * (cardWidth + colGap);
+    const y = row === 0 ? 60 : 60 + row0MaxH + rowGap;
+    const h = heightByStepId.get(step.id) ?? 280;
+
+    stepBounds.set(step.id, { x, y, width: cardWidth, height: h });
+    cellCoords.set(step.id, { row, col });
+
+    return {
+      id: `step:${step.id}`,
+      type: "scenarioStep",
+      position: { x, y },
+      sourcePosition: row === 1 ? Position.Left : Position.Right,
+      targetPosition: row === 1 ? Position.Right : Position.Left,
+      data: {
+        scenarioId: activeScenario.id,
+        step,
+        expanded: options.expanded,
+        collaborators: collabsByStepId.get(step.id) ?? [],
+        isPlayheadActive: options.playheadStepId === step.id,
+        isSelected: options.selectedStepId === step.id,
+        highlightHotspots: Boolean(options.highlightHotspots),
+        onSelectStep: options.onSelectStep ?? (() => {}),
+        onInspectRules: options.onInspectRules ?? (() => {}),
+        onOpenCode: options.onOpenCode ?? (() => {}),
+        onSelectCollaborator: options.onSelectCollaborator ?? (() => {}),
+        onOpenImprovement: options.onOpenImprovement ?? (() => {})
+      }
+    };
+  });
+
+  const rfEdges: Edge[] = [];
+  for (let i = 0; i < visibleSteps.length - 1; i += 1) {
+    const srcStep = visibleSteps[i];
+    const dstStep = visibleSteps[i + 1];
+    const cS = cellCoords.get(srcStep.id)!;
+    const cT = cellCoords.get(dstStep.id)!;
+
+    let sourceHandle = "source-right";
+    let targetHandle = "target-left";
+    if (cS.row < cT.row) {
+      sourceHandle = "source-bottom";
+      targetHandle = "target-top";
+    } else if (cS.row === 1 && cT.row === 1) {
+      sourceHandle = "source-left";
+      targetHandle = "target-right";
+    }
+
+    const edgeDiff: DiffStatus =
+      dstStep.diffStatus === "added" || srcStep.diffStatus === "added"
+        ? "added"
+        : dstStep.diffStatus === "modified" || srcStep.diffStatus === "modified"
+          ? "modified"
+          : "unchanged";
+    const stroke =
+      edgeDiff === "added"
+        ? "#10b981"
+        : edgeDiff === "modified"
+          ? "#f59e0b"
+          : "#6366f1";
+
+    const cleanRoleLabel = sanitizePlainTextLabel(dstStep.role);
+    const conciseLabel =
+      cleanRoleLabel.length > 24
+        ? `${cleanRoleLabel.slice(0, 22)}…`
+        : cleanRoleLabel;
+
+    const isPlayheadEdge =
+      options.playheadStepId === srcStep.id ||
+      options.playheadStepId === dstStep.id;
+
+    rfEdges.push({
+      id: `step-edge:${srcStep.id}=>${dstStep.id}`,
+      source: `step:${srcStep.id}`,
+      target: `step:${dstStep.id}`,
+      sourceHandle,
+      targetHandle,
+      type: "smoothstep",
+      pathOptions: { borderRadius: 18, offset: 28 },
+      animated: true,
+      label: undefined,
+      data: {
+        label: `${sanitizePlainTextLabel(srcStep.title)} → ${sanitizePlainTextLabel(dstStep.title)}`,
+        summary: `Causal handoff from Step ${String(srcStep.order).padStart(2, "0")} (${srcStep.title}) into Step ${String(dstStep.order).padStart(2, "0")} (${dstStep.title}).`,
+        diffStatus: edgeDiff
+      },
+      style: {
+        stroke,
+        strokeWidth: isPlayheadEdge ? 3.2 : 2.3
+      },
+      labelStyle: {
+        fill: "var(--fl-edge-label-text)",
+        fontSize: 11.5,
+        fontWeight: 550
+      },
+      labelBgStyle: {
+        fill: "var(--fl-edge-label-bg)",
+        stroke: "var(--fl-border-subtle)",
+        strokeWidth: 1
+      },
+      labelBgPadding: [8, 4] as [number, number],
+      labelBgBorderRadius: 999,
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        color: stroke,
+        width: 18,
+        height: 18
+      }
+    } as Edge);
+  }
+
+  return {
+    nodes: rfNodes,
+    edges: rfEdges,
+    stepBounds,
+    activeScenario,
+    visibleSteps
+  };
+}
+

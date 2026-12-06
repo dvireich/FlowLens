@@ -1,5 +1,86 @@
 export type DiffStatus = "added" | "modified" | "removed" | "unchanged";
 
+export type DecisionKind =
+  | "guard"
+  | "branch"
+  | "retry"
+  | "loop"
+  | "try_catch"
+  | "throw";
+
+export interface DecisionFact {
+  id: string;
+  kind: DecisionKind;
+  predicateSource: string;
+  plainLanguage: string;
+  line: number;
+  diffStatus: DiffStatus;
+}
+
+export interface DataContractField {
+  name: string;
+  typeName: string;
+  diffStatus: DiffStatus;
+}
+
+export interface DataContractShape {
+  id: string;
+  name: string;
+  displayName: string;
+  fields: DataContractField[];
+  diffStatus: DiffStatus;
+}
+
+export type TriggerKind =
+  | "http_route"
+  | "cli_command"
+  | "mcp_tool"
+  | "event_consumer"
+  | "ui_action"
+  | "orchestrator";
+
+export interface ScenarioStep {
+  id: string;
+  order: number;
+  title: string;
+  role: string;
+  story: string;
+  diffStatus: DiffStatus;
+  behavioralChange?: string;
+  nodeId: string;
+  collaboratorNodeIds: string[];
+  methodId?: string;
+  filePath: string;
+  startLine: number;
+  endLine: number;
+  decisions: DecisionFact[];
+  contracts: DataContractShape[];
+  externalDependencies: ExternalDependencyBadgeInfo[];
+  improvementIds: string[];
+  codeSnippet?: string;
+  diffHunk?: string;
+}
+
+export interface FlowScenario {
+  id: string;
+  rank: number;
+  title: string;
+  triggerKind: TriggerKind;
+  triggerLabel: string;
+  story: string;
+  outcome: string;
+  diffStatus: DiffStatus;
+  behavioralDiffSummary?: string;
+  steps: ScenarioStep[];
+  externalDependencies: ExternalDependencyBadgeInfo[];
+  improvementIds: string[];
+  decisionsCount: number;
+  changedStepsCount: number;
+}
+
+export type ZoomRung = 1 | 2 | 3 | 4;
+export type WorkspaceLens = "scenarios" | "system-map";
+
 export type ArchitectureLayer =
   | "presentation"
   | "api"
@@ -110,6 +191,7 @@ export interface MemberMethod {
   diffHunk?: string;
   callsInternal: string[];
   callsExternal: string[];
+  decisions?: DecisionFact[];
 }
 
 export type ArchNodeKind =
@@ -131,11 +213,34 @@ export type SourceLanguage =
   | "other"
   | "external";
 
+export type ExternalServiceKind =
+  | "azure-eventhub"
+  | "service-bus"
+  | "blob-storage"
+  | "sql-database"
+  | "kusto"
+  | "cosmos-nosql"
+  | "redis-cache"
+  | "key-vault"
+  | "ai-provider"
+  | "github"
+  | "azure-devops"
+  | "git-vcs"
+  | "filesystem"
+  | "http-api";
+
+export interface ExternalDependencyBadgeInfo {
+  kind: ExternalServiceKind;
+  label: string;
+}
+
 export interface ArchNode {
   id: string;
   name: string;
+  displayName?: string;
   role?: string;
   kind: ArchNodeKind;
+  externalServiceKind?: ExternalServiceKind;
   language: SourceLanguage;
   layer: ArchitectureLayer;
   filePath: string;
@@ -152,6 +257,9 @@ export interface ArchNode {
   methods: MemberMethod[];
   stageId?: string;
   improvementIds: string[];
+  decisions?: DecisionFact[];
+  triggerKind?: TriggerKind;
+  triggerLabel?: string;
 }
 
 export type ArchEdgeKind =
@@ -191,6 +299,7 @@ export interface MainFlowStage {
     removed: number;
   };
   improvementIds: string[];
+  externalDependencies?: ExternalDependencyBadgeInfo[];
 }
 
 export interface MainFlowEdge {
@@ -201,6 +310,33 @@ export interface MainFlowEdge {
   diffStatus: DiffStatus;
   underlyingEdgeIds: string[];
 }
+
+export interface SubFlowCluster {
+  id: string;
+  stageId: string;
+  order: number;
+  title: string;
+  role: string;
+  description: string;
+  nodeIds: string[];
+  diffCounts: {
+    added: number;
+    modified: number;
+    removed: number;
+  };
+  improvementIds: string[];
+  externalDependencies?: ExternalDependencyBadgeInfo[];
+}
+
+export interface SubFlowEdge {
+  id: string;
+  sourceSubFlowId: string;
+  targetSubFlowId: string;
+  label: string;
+  diffStatus: DiffStatus;
+}
+
+export type SemanticZoomLevel = "macro" | "subflow" | "component";
 
 export type ImprovementCategory =
   | "layer_bypass"
@@ -270,9 +406,12 @@ export interface FlowLensSnapshot {
     source: "deterministic" | "ai_enriched";
     stages: MainFlowStage[];
     edges: MainFlowEdge[];
+    subFlows?: SubFlowCluster[];
+    subFlowEdges?: SubFlowEdge[];
   };
   nodes: ArchNode[];
   edges: ArchEdge[];
+  scenarios?: FlowScenario[];
   improvements: ImprovementRecommendation[];
   pinnedChanges: PinnedChangeItem[];
   activeAgentRun?: AgentRunState;
@@ -386,10 +525,13 @@ export interface IntegrationInstallResult {
 }
 
 export type SelectedElement =
+  | { kind: "scenario"; id: string }
+  | { kind: "step"; scenarioId: string; stepId: string }
   | { kind: "stage"; id: string }
+  | { kind: "subflow"; id: string }
   | { kind: "node"; id: string }
   | { kind: "method"; nodeId: string; methodId: string }
-  | { kind: "edge"; id: string; isMainFlow?: boolean }
+  | { kind: "edge"; id: string; isMainFlow?: boolean; label?: string; summary?: string; diffStatus?: DiffStatus }
   | { kind: "improvement"; id: string };
 
 export interface QuestionThreadItem {

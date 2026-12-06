@@ -165,7 +165,41 @@ function buildElementContext(
 
   let deterministicSummary = "";
 
-  if (req.elementType === "stage") {
+  if (req.elementId === "system") {
+    const scenarios = snapshot.scenarios ?? [];
+    for (const sc of scenarios.slice(0, 5)) {
+      for (const st of sc.steps.slice(0, 4)) {
+        if (st.filePath && st.filePath !== "external") {
+          referencedFiles.add(st.filePath);
+        }
+      }
+    }
+    sections.push(
+      `End-to-End Scenarios (${scenarios.length}):\n` +
+        scenarios
+          .slice(0, 6)
+          .map(
+            (sc) =>
+              `- ${sc.title} [${sc.triggerLabel}] (${sc.diffStatus}): ${sc.story}`
+          )
+          .join("\n"),
+      `Active Improvements (${snapshot.improvements.length}):\n` +
+        snapshot.improvements
+          .slice(0, 5)
+          .map((imp) => `- [${imp.severity}] ${imp.title}: ${imp.whatToChange}`)
+          .join("\n")
+    );
+    deterministicSummary =
+      `### ${snapshot.target.repoName} — System Overview\n\n` +
+      `${snapshot.mainFlow.narrative}\n\n` +
+      (scenarios.length > 0
+        ? `**Primary End-to-End Flows:**\n` +
+          scenarios
+            .slice(0, 4)
+            .map((sc) => `- **${sc.title}** — ${sc.story}`)
+            .join("\n")
+        : "");
+  } else if (req.elementType === "stage") {
     const stage = snapshot.mainFlow.stages.find((s) => s.id === req.elementId);
     if (stage) {
       stage.primaryFiles.forEach((f) => referencedFiles.add(f));

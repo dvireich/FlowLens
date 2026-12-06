@@ -7,6 +7,7 @@ import {
   clearAllPinnedChanges,
   fetchSettings,
   fetchSnapshot,
+  mergePullRequest,
   refreshSnapshot,
   removePinnedChange,
   saveSettings,
@@ -14,17 +15,13 @@ import {
   switchTarget
 } from "./api";
 import { AgentRunBanner } from "./components/AgentRunBanner";
-import { TopControlBar } from "./components/TopControlBar";
+import { CommandComposer } from "./components/CommandComposer";
+import { LeftSidebar } from "./components/LeftSidebar";
 import { createDemoSnapshot, DEFAULT_SETTINGS } from "./demoData";
 
-const MainFlowCanvas = lazy(() =>
-  import("./components/MainFlowCanvas").then((m) => ({
-    default: m.MainFlowCanvas
-  }))
-);
-const ArchitectureCanvas = lazy(() =>
-  import("./components/ArchitectureCanvas").then((m) => ({
-    default: m.ArchitectureCanvas
+const UnifiedFlowCanvas = lazy(() =>
+  import("./components/UnifiedFlowCanvas").then((m) => ({
+    default: m.UnifiedFlowCanvas
   }))
 );
 const InspectorDrawer = lazy(() =>
@@ -57,8 +54,10 @@ import type {
   QuestionThreadItem,
   SelectedElement,
   UiTheme,
-  ViewMode
+  WorkspaceLens,
+  ZoomRung
 } from "./types";
+import { resolveSnapshotScenarios } from "./layout";
 
 type RightPanelKind = "inspector" | "improvements" | "queue" | null;
 
@@ -87,9 +86,28 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toastError, setToastError] = useState<string | null>(null);
 
-  // Default on load: Main Flow!
-  const [viewMode, setViewMode] = useState<ViewMode>("main-flow");
-  const [focusedStageId, setFocusedStageId] = useState<string | null>(null);
+  // Continuous 4-Rung Comprehension State (`scenarios` default lens, Rung 1..4)
+  const [lens, setLens] = useState<WorkspaceLens>("scenarios");
+  const [activeRung, setActiveRung] = useState<ZoomRung>(1);
+  const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
+  const [activeStepId, setActiveStepId] = useState<string | null>(null);
+  const [activeLine, setActiveLine] = useState<number | null>(null);
+  const [zoomPercent, setZoomPercent] = useState<number>(85);
+  const [requestedRungCmd, setRequestedRungCmd] = useState<{
+    seq: number;
+    rung: ZoomRung;
+  } | null>(null);
+  const [inspectorAction, setInspectorAction] = useState<{
+    seq: number;
+    tab?: "overview" | "connections" | "ask";
+    focusChangeBox?: boolean;
+  } | null>(null);
+
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
+    typeof window !== "undefined" ? window.innerWidth < 740 : false
+  );
+  const [onlyChanged, setOnlyChanged] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>("");
   const [selected, setSelected] = useState<SelectedElement | null>(null);
   const [focusedImprovementId, setFocusedImprovementId] = useState<
     string | null
@@ -105,6 +123,10 @@ export function App() {
   const [applyingAgent, setApplyingAgent] = useState(false);
   const [agentRun, setAgentRun] = useState<AgentRunState | null>(null);
   const [questions, setQuestions] = useState<QuestionThreadItem[]>([]);
+  const [composerTrigger, setComposerTrigger] = useState<{
+    seq: number;
+    mode: "ask" | "build";
+  } | null>(null);
 
   const showTransientError = useCallback((msg: string) => {
     setToastError(msg);
@@ -173,6 +195,103 @@ export function App() {
     applyDocumentTheme(settings.preferences.theme);
   }, [settings.preferences.theme]);
 
+  // Keep activeScenarioId / activeStepId synchronized when snapshot loads or changes
+  useEffect(() => {
+    if (!snapshot) return;
+    const ranked = resolveSnapshotScenarios(snapshot);
+    if (ranked.length === 0) return;
+    setActiveScenarioId((curr) => {
+      if (curr && ranked.some((s) => s.id === curr)) {
+        return curr;
+      }
+      return ranked[0].id;
+    });
+  }, [snapshot]);
+
+  const handleSelectRung = useCallback((rung: ZoomRung) => {
+    setActiveRung(rung);
+    if (rung !== 4) {
+      setActiveLine(null);
+    } else if (typeof window !== "undefined" && window.innerWidth < 980) {
+      setSidebarCollapsed(true);
+    }
+    setRequestedRungCmd((prev) => ({
+      seq: (prev?.seq ?? 0) + 1,
+      rung
+    }));
+  }, []);
+
+  const handleChangeLens = useCallback((nextLens: WorkspaceLens) => {
+    setLens(nextLens);
+    setActiveLine(null);
+    setRequestedRungCmd((prev) => ({
+      seq: (prev?.seq ?? 0) + 1,
+      rung: 1
+    }));
+    setActiveRung(1);
+  }, []);
+
+  const handleViewportAutoRungChange = useCallback(
+    (rung: ZoomRung, pct: number) => {
+      setActiveRung(rung);
+      setZoomPercent(pct);
+    },
+    []
+  );
+
+  const handleViewportZoomPercent = useCallback((pct: number) => {
+    setZoomPercent(pct);
+  }, []);
+
+  const handleDrillScenario = useCallback(
+    (scenarioId: string, rung: ZoomRung) => {
+      setActiveScenarioId(scenarioId);
+      if (snapshot) {
+        const scen = resolveSnapshotScenarios(snapshot).find(
+          (s) => s.id === scenarioId
+        );
+        const firstStep =
+          scen?.steps.find((st) => st.diffStatus !== "unchanged") ??
+          scen?.steps[0];
+        if (firstStep) {
+          setActiveStepId(firstStep.id);
+        }
+      }
+      setActiveLine(null);
+      setActiveRung(rung);
+      setRequestedRungCmd((prev) => ({
+        seq: (prev?.seq ?? 0) + 1,
+        rung
+      }));
+    },
+    [snapshot]
+  );
+
+  const handleDrillStep = useCallback(
+    (stepId: string, rung: ZoomRung, line?: number | null) => {
+      setActiveStepId(stepId);
+      setActiveLine(line ?? null);
+      setActiveRung(rung);
+      setRequestedRungCmd((prev) => ({
+        seq: (prev?.seq ?? 0) + 1,
+        rung
+      }));
+    },
+    []
+  );
+
+  // Auto-collapse LeftSidebar into sleek 52px Icon Rail on narrow screens (<960px) when a right drawer opens
+  const openRightPanel = useCallback((panel: RightPanelKind) => {
+    setRightPanel(panel);
+    if (
+      panel !== null &&
+      typeof window !== "undefined" &&
+      window.innerWidth < 960
+    ) {
+      setSidebarCollapsed(true);
+    }
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -180,7 +299,7 @@ export function App() {
         target?.tagName === "INPUT" ||
         target?.tagName === "TEXTAREA" ||
         target?.tagName === "SELECT" ||
-        target?.isContentEditable;
+        Boolean(target?.isContentEditable);
 
       if (e.key === "Escape" && !settingsOpen) {
         setRightPanel(null);
@@ -193,43 +312,70 @@ export function App() {
       }
 
       if (e.key === "1") {
-        setViewMode("main-flow");
+        handleSelectRung(1);
       } else if (e.key === "2") {
-        setViewMode("architecture");
+        handleSelectRung(2);
       } else if (e.key === "3") {
-        setViewMode("blast-radius");
+        handleSelectRung(3);
+      } else if (e.key === "4") {
+        handleSelectRung(4);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [settingsOpen]);
+  }, [settingsOpen, handleSelectRung]);
 
-  const handleSelectElement = useCallback((el: SelectedElement | null) => {
-    setSelected(el);
-    if (el) {
-      setRightPanel("inspector");
-    } else {
-      setRightPanel((prev) => (prev === "inspector" ? null : prev));
-    }
-  }, []);
+  const handleSelectElement = useCallback(
+    (
+      el: SelectedElement | null,
+      options?: {
+        tab?: "overview" | "connections" | "ask";
+        focusChangeBox?: boolean;
+      }
+    ) => {
+      setSelected(el);
+      if (el) {
+        if (options?.tab || options?.focusChangeBox) {
+          setInspectorAction((prev) => ({
+            seq: (prev?.seq ?? 0) + 1,
+            tab: options.tab,
+            focusChangeBox: options.focusChangeBox
+          }));
+        }
+        openRightPanel("inspector");
+      } else {
+        setRightPanel((prev) => (prev === "inspector" ? null : prev));
+      }
+    },
+    [openRightPanel]
+  );
 
-  const handleDrillDownStage = useCallback((stageId: string) => {
-    setFocusedStageId(stageId);
-    setViewMode("architecture");
-  }, []);
+  const handleDrillDownStage = useCallback(
+    (_stageId: string) => {
+      setLens("system-map");
+      handleSelectRung(2);
+    },
+    [handleSelectRung]
+  );
 
-  const handleOpenImprovement = useCallback((improvementId: string) => {
-    setFocusedImprovementId(improvementId);
-    setHighlightHotspots(true);
-    setRightPanel("improvements");
-  }, []);
+  const handleOpenImprovement = useCallback(
+    (improvementId: string) => {
+      setFocusedImprovementId(improvementId);
+      setHighlightHotspots(true);
+      openRightPanel("improvements");
+    },
+    [openRightPanel]
+  );
 
-  const handleFocusNodeOnGraph = useCallback((nodeId: string) => {
-    setFocusedStageId(null);
-    setViewMode("architecture");
-    setSelected({ kind: "node", id: nodeId });
-    setRightPanel("inspector");
-  }, []);
+  const handleFocusNodeOnGraph = useCallback(
+    (nodeId: string) => {
+      setLens("system-map");
+      handleSelectRung(3);
+      setSelected({ kind: "node", id: nodeId });
+      openRightPanel("inspector");
+    },
+    [handleSelectRung, openRightPanel]
+  );
 
   const handleSwitchTarget = useCallback(
     async (payload: {
@@ -243,8 +389,11 @@ export function App() {
       try {
         const nextSnap = await switchTarget(payload);
         setSnapshot(nextSnap);
-        setFocusedStageId(null);
         setSelected(null);
+        setActiveScenarioId(null);
+        setActiveStepId(null);
+        setActiveLine(null);
+        handleSelectRung(1);
       } catch (err) {
         showTransientError(
           err instanceof Error ? err.message : "Failed to switch target."
@@ -253,7 +402,7 @@ export function App() {
         setSwitchingTarget(false);
       }
     },
-    [showTransientError]
+    [showTransientError, handleSelectRung]
   );
 
   const handleRefresh = useCallback(async () => {
@@ -439,6 +588,46 @@ export function App() {
     [snapshot]
   );
 
+  const handleMergePullRequest = useCallback(
+    async (mergeMethod: "squash" | "merge" | "rebase") => {
+      try {
+        const res = await mergePullRequest({
+          prNumber: snapshot?.target.prMetadata?.number,
+          mergeMethod
+        });
+        if (res.snapshot) {
+          setSnapshot(res.snapshot);
+        } else {
+          const nextSnap = await refreshSnapshot().catch(() => null);
+          if (nextSnap) {
+            setSnapshot(nextSnap);
+          }
+        }
+      } catch (err) {
+        showTransientError(
+          err instanceof Error ? err.message : "Failed to merge Pull Request."
+        );
+      }
+    },
+    [snapshot?.target.prMetadata?.number, showTransientError]
+  );
+
+  const handleFocusMatchedScenario = useCallback(
+    (scenarioId: string, stepId?: string) => {
+      setLens("scenarios");
+      setActiveScenarioId(scenarioId);
+      if (stepId) {
+        setActiveStepId(stepId);
+      }
+      setActiveRung(2);
+      setRequestedRungCmd((prev) => ({
+        seq: (prev?.seq ?? 0) + 1,
+        rung: 2
+      }));
+    },
+    []
+  );
+
   if (loading && !snapshot) {
     return (
       <div className="fl-fullscreen-state">
@@ -490,29 +679,6 @@ export function App() {
       className="fl-app-root"
       dir={language === "he" ? "rtl" : "ltr"}
     >
-      <TopControlBar
-        snapshot={snapshot}
-        viewMode={viewMode}
-        language={language}
-        sseConnected={sseConnected}
-        refreshing={refreshing}
-        switchingTarget={switchingTarget}
-        improvementsOpen={rightPanel === "improvements"}
-        queueOpen={rightPanel === "queue"}
-        onChangeViewMode={(mode) => setViewMode(mode)}
-        onSwitchTarget={handleSwitchTarget}
-        onRefresh={() => void handleRefresh()}
-        onToggleImprovements={() =>
-          setRightPanel((prev) =>
-            prev === "improvements" ? null : "improvements"
-          )
-        }
-        onToggleQueue={() =>
-          setRightPanel((prev) => (prev === "queue" ? null : "queue"))
-        }
-        onOpenSettings={() => setSettingsOpen(true)}
-      />
-
       {toastError && (
         <div className="fl-toast-error" role="alert">
           <AlertCircle size={14} />
@@ -536,31 +702,86 @@ export function App() {
       )}
 
       <main className="fl-workspace">
+        <LeftSidebar
+          snapshot={snapshot}
+          collapsed={sidebarCollapsed}
+          onToggleCollapsed={() => setSidebarCollapsed((v) => !v)}
+          lens={lens}
+          onChangeLens={handleChangeLens}
+          activeRung={activeRung}
+          zoomPercent={zoomPercent}
+          onSelectRung={handleSelectRung}
+          activeScenarioId={activeScenarioId}
+          onlyChanged={onlyChanged}
+          onToggleOnlyChanged={(v) => setOnlyChanged(v)}
+          searchQuery={searchQuery}
+          onChangeSearchQuery={setSearchQuery}
+          sseConnected={sseConnected}
+          refreshing={refreshing}
+          switchingTarget={switchingTarget}
+          improvementsOpen={rightPanel === "improvements"}
+          queueOpen={rightPanel === "queue"}
+          language={language}
+          onSwitchTarget={handleSwitchTarget}
+          onRefresh={() => void handleRefresh()}
+          onToggleImprovements={() =>
+            openRightPanel(
+              rightPanel === "improvements" ? null : "improvements"
+            )
+          }
+          onToggleQueue={() =>
+            openRightPanel(rightPanel === "queue" ? null : "queue")
+          }
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenBuildComposer={() =>
+            setComposerTrigger((prev) => ({
+              seq: (prev?.seq ?? 0) + 1,
+              mode: "build"
+            }))
+          }
+          onMergePullRequest={handleMergePullRequest}
+        />
+
         <div className="fl-canvas-area">
           <Suspense fallback={null}>
-            {viewMode === "main-flow" ? (
-              <MainFlowCanvas
-                snapshot={snapshot}
-                selected={selected}
-                highlightHotspots={highlightHotspots}
-                onSelectElement={handleSelectElement}
-                onDrillDownStage={handleDrillDownStage}
-                onOpenImprovement={handleOpenImprovement}
-              />
-            ) : (
-              <ArchitectureCanvas
-                snapshot={snapshot}
-                viewMode={viewMode}
-                focusedStageId={focusedStageId}
-                selected={selected}
-                highlightHotspots={highlightHotspots}
-                onClearStageFocus={() => setFocusedStageId(null)}
-                onBackToMainFlow={() => setViewMode("main-flow")}
-                onSelectElement={handleSelectElement}
-                onOpenImprovement={handleOpenImprovement}
-              />
-            )}
+            <UnifiedFlowCanvas
+              snapshot={snapshot}
+              lens={lens}
+              activeRung={activeRung}
+              activeScenarioId={activeScenarioId}
+              activeStepId={activeStepId}
+              activeLine={activeLine}
+              selected={selected}
+              requestedRungCommand={requestedRungCmd}
+              onlyChanged={onlyChanged}
+              searchQuery={searchQuery}
+              highlightHotspots={highlightHotspots}
+              onSelectRung={handleSelectRung}
+              onViewportAutoRungChange={handleViewportAutoRungChange}
+              onViewportZoomPercent={handleViewportZoomPercent}
+              onDrillScenario={handleDrillScenario}
+              onDrillStep={handleDrillStep}
+              onPlayheadStepChange={(stepId) => setActiveStepId(stepId)}
+              onChangeActiveLine={setActiveLine}
+              onResetFilters={() => {
+                setOnlyChanged(false);
+                setSearchQuery("");
+              }}
+              onSelectElement={handleSelectElement}
+              onOpenImprovement={handleOpenImprovement}
+            />
           </Suspense>
+
+          <CommandComposer
+            snapshot={snapshot}
+            activeRung={activeRung}
+            language={language}
+            applyingAgent={applyingAgent}
+            externalModeTrigger={composerTrigger}
+            onAskSystem={askDeepQuestion}
+            onFocusMatchedScenario={handleFocusMatchedScenario}
+            onBuildFeature={handleApplyAgent}
+          />
         </div>
 
         <Suspense fallback={null}>
@@ -572,13 +793,14 @@ export function App() {
               questions={questions}
               submittingPin={submittingPin}
               applyingAgent={applyingAgent}
+              requestedAction={inspectorAction}
               onClose={() => {
                 setRightPanel(null);
                 setSelected(null);
               }}
               onSelectElement={(el) => {
                 setSelected(el);
-                setRightPanel("inspector");
+                openRightPanel("inspector");
               }}
               onDrillDownStage={handleDrillDownStage}
               onOpenImprovement={handleOpenImprovement}
@@ -600,7 +822,7 @@ export function App() {
               onFocusNodeOnGraph={handleFocusNodeOnGraph}
               onAskAboutImprovement={(el) => {
                 setSelected(el);
-                setRightPanel("inspector");
+                openRightPanel("inspector");
               }}
               onPinImprovement={handlePinChange}
               onApplyImprovementPr={handleApplyAgent}
@@ -617,9 +839,10 @@ export function App() {
               onClearAll={handleClearQueue}
               onFocusPinnedItem={(item) => {
                 if (item.targetType === "stage") {
-                  setViewMode("main-flow");
+                  setLens("system-map");
+                  handleSelectRung(1);
                   setSelected({ kind: "stage", id: item.targetId });
-                  setRightPanel("inspector");
+                  openRightPanel("inspector");
                 } else if (item.targetType === "node") {
                   handleFocusNodeOnGraph(item.targetId);
                 } else if (item.targetType === "improvement") {

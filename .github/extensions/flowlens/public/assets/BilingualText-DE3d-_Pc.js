@@ -1,6 +1,0 @@
-import{c as d,b as p,j as o,r as k}from"./index-Cf85DgXs.js";/**
- * @license lucide-react v0.475.0 - ISC
- *
- * This source code is licensed under the ISC license.
- * See the LICENSE file in the root directory of this source tree.
- */const u=[["path",{d:"M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4",key:"1pf5j1"}],["path",{d:"M14 2v4a2 2 0 0 0 2 2h4",key:"tnqrlb"}],["path",{d:"m5 12-3 3 3 3",key:"oke12k"}],["path",{d:"m9 18 3-3-3-3",key:"112psh"}]],Z=d("FileCode2",u),f=/(`[^`]+`|[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\(\))+|[A-Z]+[a-z0-9]+(?:[A-Z]+[A-Za-z0-9]*)*|[A-Za-z]+-[A-Za-z0-9-]+)/g;function z({text:e,language:l="auto",className:c}){if(!e)return null;const r=p(e,l);if(r!=="rtl")return o.jsx("span",{className:c,dir:r,children:e});const i=[];let a=0;for(const s of e.matchAll(f)){const n=s.index??0;n>a&&i.push({token:e.slice(a,n),isTech:!1});const t=s[0],h=t.startsWith("`")&&t.endsWith("`")?t.slice(1,-1):t;i.push({token:h,isTech:!0}),a=n+t.length}return a<e.length&&i.push({token:e.slice(a),isTech:!1}),o.jsx("span",{className:c,dir:"rtl",children:i.map((s,n)=>s.isTech?o.jsx("bdi",{dir:"ltr",className:"fl-bdi-code",children:s.token},n):o.jsx(k.Fragment,{children:s.token},n))})}export{z as B,Z as F};
