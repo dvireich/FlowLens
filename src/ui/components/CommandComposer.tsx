@@ -19,10 +19,14 @@ import { BilingualText } from "./BilingualText";
 
 export interface CommandComposerProps {
   snapshot: FlowLensSnapshot;
-  activeRung: number;
+  codeSheetOpen?: boolean;
   language: UiLanguage;
   applyingAgent: boolean;
-  externalModeTrigger?: { seq: number; mode: "ask" | "build" } | null;
+  externalModeTrigger?: {
+    seq: number;
+    mode: "ask" | "build";
+    initialPrompt?: string;
+  } | null;
   onAskSystem: (req: DeepQuestionRequest) => Promise<{
     answer: string;
     provider: string;
@@ -34,7 +38,7 @@ export interface CommandComposerProps {
 
 export function CommandComposer({
   snapshot,
-  activeRung,
+  codeSheetOpen,
   language,
   applyingAgent,
   externalModeTrigger,
@@ -59,6 +63,9 @@ export function CommandComposer({
   useEffect(() => {
     if (!externalModeTrigger) return;
     setMode(externalModeTrigger.mode);
+    if (externalModeTrigger.initialPrompt) {
+      setPrompt(externalModeTrigger.initialPrompt);
+    }
     setExpanded(true);
     window.setTimeout(() => inputRef.current?.focus(), 30);
   }, [externalModeTrigger]);
@@ -183,7 +190,7 @@ export function CommandComposer({
   };
 
   if (!expanded && !latestAnswer) {
-    if (activeRung === 4) {
+    if (codeSheetOpen) {
       return null;
     }
     return (
@@ -285,15 +292,30 @@ export function CommandComposer({
         />
 
         {mode === "build" && (
-          <select
-            value={buildTarget}
-            onChange={(e) => setBuildTarget(e.target.value as "pr" | "local")}
-            className="fl-select-compact"
+          <div
+            className="fl-composer-mode-seg"
+            role="group"
             aria-label="Build output mode"
           >
-            <option value="pr">Open PR</option>
-            <option value="local">Local</option>
-          </select>
+            <button
+              type="button"
+              className={`fl-composer-seg-item ${
+                buildTarget === "pr" ? "is-active" : ""
+              }`}
+              onClick={() => setBuildTarget("pr")}
+            >
+              PR
+            </button>
+            <button
+              type="button"
+              className={`fl-composer-seg-item ${
+                buildTarget === "local" ? "is-active" : ""
+              }`}
+              onClick={() => setBuildTarget("local")}
+            >
+              Local
+            </button>
+          </div>
         )}
 
         <button

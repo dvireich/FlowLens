@@ -14,6 +14,9 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+function getSettingsRevision() {
+  return settingsRevision;
+}
 function createDefaultSettings() {
   return {
     ai: {
@@ -41,6 +44,10 @@ function createDefaultSettings() {
       }
     },
     forges: {
+      disconnectedProviders: {
+        github: false,
+        azdo: false
+      },
       createPrAsDraft: false,
       branchPrefix: "flowlens/",
       enableAzureDevOpsMcp: true
@@ -99,6 +106,19 @@ function normalizeProvider(value, fallback) {
   }
   return fallback;
 }
+function normalizeDisconnectedProviders(incoming, existing) {
+  if (incoming === null) {
+    return { github: false, azdo: false };
+  }
+  const baseGithub = Boolean(existing?.github);
+  const baseAzdo = Boolean(existing?.azdo);
+  if (!incoming || typeof incoming !== "object") {
+    return { github: baseGithub, azdo: baseAzdo };
+  }
+  const github = typeof incoming.github === "boolean" ? incoming.github : incoming.github === null ? false : baseGithub;
+  const azdo = typeof incoming.azdo === "boolean" ? incoming.azdo : incoming.azdo === null ? false : baseAzdo;
+  return { github, azdo };
+}
 function mergeSettings(current, partial) {
   if (!partial) {
     return structuredClone(current);
@@ -132,21 +152,28 @@ function mergeSettings(current, partial) {
     ai.claudeModel,
     current.ai.claudeModel
   );
+  const forgesRecord = forges;
   const githubToken = resolveSecretUpdate(
     forges.githubToken,
     current.forges.githubToken
   );
+  const githubEnterpriseHostInput = forges.githubEnterpriseHost !== void 0 ? forges.githubEnterpriseHost : forgesRecord.githubHost;
   const githubEnterpriseHost = resolveOptionalString(
-    forges.githubEnterpriseHost,
+    githubEnterpriseHostInput,
     current.forges.githubEnterpriseHost
   );
   const azureDevOpsPat = resolveSecretUpdate(
     forges.azureDevOpsPat,
     current.forges.azureDevOpsPat
   );
+  const azureDevOpsOrgInput = forges.azureDevOpsDefaultOrgUrl !== void 0 ? forges.azureDevOpsDefaultOrgUrl : forgesRecord.azureDevOpsOrgUrl;
   const azureDevOpsDefaultOrgUrl = resolveOptionalString(
-    forges.azureDevOpsDefaultOrgUrl,
+    azureDevOpsOrgInput,
     current.forges.azureDevOpsDefaultOrgUrl
+  );
+  const disconnectedProviders = normalizeDisconnectedProviders(
+    forges.disconnectedProviders,
+    current.forges.disconnectedProviders
   );
   return {
     ai: {
@@ -190,6 +217,7 @@ function mergeSettings(current, partial) {
       ...githubEnterpriseHost ? { githubEnterpriseHost } : {},
       ...azureDevOpsPat ? { azureDevOpsPat } : {},
       ...azureDevOpsDefaultOrgUrl ? { azureDevOpsDefaultOrgUrl } : {},
+      disconnectedProviders,
       createPrAsDraft: typeof forges.createPrAsDraft === "boolean" ? forges.createPrAsDraft : current.forges.createPrAsDraft,
       branchPrefix: typeof forges.branchPrefix === "string" && forges.branchPrefix.trim().length > 0 ? forges.branchPrefix.trim() : current.forges.branchPrefix,
       enableAzureDevOpsMcp: typeof forges.enableAzureDevOpsMcp === "boolean" ? forges.enableAzureDevOpsMcp : current.forges.enableAzureDevOpsMcp
@@ -268,6 +296,7 @@ function saveSettings(partial, options) {
     }
     throw error;
   }
+  settingsRevision += 1;
   return next;
 }
 function resolveExecutableInPath(binaryName, options) {
@@ -318,7 +347,7 @@ function resolveExecutableInPath(binaryName, options) {
   }
   return void 0;
 }
-var MASKED_SECRET, VALID_AI_PROVIDERS, VALID_LANGUAGES, VALID_THEMES;
+var MASKED_SECRET, VALID_AI_PROVIDERS, VALID_LANGUAGES, VALID_THEMES, settingsRevision;
 var init_settings_store = __esm({
   "src/providers/settings-store.ts"() {
     "use strict";
@@ -335,6 +364,7 @@ var init_settings_store = __esm({
     ]);
     VALID_LANGUAGES = /* @__PURE__ */ new Set(["auto", "he", "en"]);
     VALID_THEMES = /* @__PURE__ */ new Set(["system", "dark", "light"]);
+    settingsRevision = 0;
   }
 });
 
@@ -1462,10 +1492,396 @@ var init_ai_provider = __esm({
   }
 });
 
-// src/core/git-utils.ts
-import { execFile } from "node:child_process";
+// src/core/parse-cache.ts
+import crypto3 from "node:crypto";
 import fs3 from "node:fs";
+import os3 from "node:os";
 import path3 from "node:path";
+function normalizeRelPath(filePath) {
+  return filePath.replace(/\\/g, "/");
+}
+function normalizeAbsPath(absPath) {
+  const resolved = path3.resolve(absPath);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+function getParseCacheDir() {
+  const home = process.env.FLOWLENS_HOME?.trim() || os3.homedir();
+  return path3.join(home, ".flowlens", "cache", "parsed-blobs");
+}
+function buildParseCacheKeyHash(filePath, blobSha) {
+  const normPath = normalizeRelPath(filePath);
+  return crypto3.createHash("sha256").update(`${PARSE_CACHE_VERSION}|${normPath}|${blobSha}`).digest("hex");
+}
+function getDiskCacheFilePath(keyHash) {
+  const prefix = keyHash.slice(0, 2);
+  return path3.join(getParseCacheDir(), prefix, `${keyHash}.json`);
+}
+function insertIntoMemoryLru(keyHash, value) {
+  if (memoryCache.has(keyHash)) {
+    memoryCache.delete(keyHash);
+  }
+  memoryCache.set(keyHash, structuredClone(value));
+  while (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES) {
+    const oldestKey = memoryCache.keys().next().value;
+    if (oldestKey === void 0) {
+      break;
+    }
+    memoryCache.delete(oldestKey);
+  }
+}
+function computeGitBlobSha(buf) {
+  return crypto3.createHash("sha1").update(`blob ${buf.byteLength}\0`).update(buf).digest("hex");
+}
+function getCachedWorkingFileBlobSha(absPath, size, mtimeMs) {
+  const key = normalizeAbsPath(absPath);
+  const existing = workingStatCache.get(key);
+  if (!existing) {
+    return null;
+  }
+  if (existing.size === size && existing.mtimeMs === mtimeMs) {
+    return existing.blobSha;
+  }
+  workingStatCache.delete(key);
+  return null;
+}
+function setCachedWorkingFileBlobSha(absPath, size, mtimeMs, blobSha) {
+  const key = normalizeAbsPath(absPath);
+  if (workingStatCache.has(key)) {
+    workingStatCache.delete(key);
+  }
+  workingStatCache.set(key, { size, mtimeMs, blobSha });
+  while (workingStatCache.size > MAX_WORKING_STAT_ENTRIES) {
+    const oldestKey = workingStatCache.keys().next().value;
+    if (oldestKey === void 0) {
+      break;
+    }
+    workingStatCache.delete(oldestKey);
+  }
+}
+function hasCachedParsedFile(filePath, blobSha) {
+  const keyHash = buildParseCacheKeyHash(filePath, blobSha);
+  if (memoryCache.has(keyHash)) {
+    return true;
+  }
+  try {
+    return fs3.existsSync(getDiskCacheFilePath(keyHash));
+  } catch {
+    return false;
+  }
+}
+function getCachedParsedFile(filePath, blobSha) {
+  const keyHash = buildParseCacheKeyHash(filePath, blobSha);
+  const memEntry = memoryCache.get(keyHash);
+  if (memEntry) {
+    memoryCache.delete(keyHash);
+    memoryCache.set(keyHash, memEntry);
+    stats.memoryHits += 1;
+    return structuredClone(memEntry);
+  }
+  const diskFile = getDiskCacheFilePath(keyHash);
+  try {
+    if (fs3.existsSync(diskFile)) {
+      const raw = fs3.readFileSync(diskFile, "utf8");
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.filePath === "string" && Array.isArray(parsed.nodes)) {
+        insertIntoMemoryLru(keyHash, parsed);
+        stats.diskHits += 1;
+        return structuredClone(parsed);
+      }
+    }
+  } catch {
+  }
+  stats.misses += 1;
+  return null;
+}
+function setCachedParsedFile(filePath, blobSha, result) {
+  const keyHash = buildParseCacheKeyHash(filePath, blobSha);
+  insertIntoMemoryLru(keyHash, result);
+  const diskFile = getDiskCacheFilePath(keyHash);
+  const dir = path3.dirname(diskFile);
+  const tmpSuffix = `${process.pid}.${crypto3.randomBytes(6).toString("hex")}.tmp`;
+  const tmpFile = `${diskFile}.${tmpSuffix}`;
+  try {
+    fs3.mkdirSync(dir, { recursive: true });
+    fs3.writeFileSync(tmpFile, JSON.stringify(result), "utf8");
+    fs3.renameSync(tmpFile, diskFile);
+  } catch {
+    try {
+      if (fs3.existsSync(tmpFile)) {
+        fs3.unlinkSync(tmpFile);
+      }
+    } catch {
+    }
+  }
+}
+var PARSE_CACHE_VERSION, MAX_MEMORY_CACHE_ENTRIES, MAX_WORKING_STAT_ENTRIES, memoryCache, workingStatCache, stats;
+var init_parse_cache = __esm({
+  "src/core/parse-cache.ts"() {
+    "use strict";
+    PARSE_CACHE_VERSION = "v3-parse-ast";
+    MAX_MEMORY_CACHE_ENTRIES = 4e3;
+    MAX_WORKING_STAT_ENTRIES = 8e3;
+    memoryCache = /* @__PURE__ */ new Map();
+    workingStatCache = /* @__PURE__ */ new Map();
+    stats = {
+      memoryHits: 0,
+      diskHits: 0,
+      misses: 0
+    };
+  }
+});
+
+// src/core/subsystem-detector.ts
+import path4 from "node:path";
+function isSubsystemManifestPath(relPath) {
+  const norm = relPath.replace(/\\/g, "/");
+  const segments = norm.split("/");
+  for (let i = 0; i < segments.length - 1; i++) {
+    if (IGNORED_SEGMENTS.has(segments[i].toLowerCase())) {
+      return false;
+    }
+  }
+  const base = path4.posix.basename(norm);
+  const lowerBase = base.toLowerCase();
+  return lowerBase.endsWith(".csproj") || lowerBase.endsWith(".fsproj") || lowerBase === "package.json" || lowerBase === "pyproject.toml" || lowerBase === "go.mod" || lowerBase === "cargo.toml";
+}
+function classifyManifestKind(manifestRelPath, rootPath) {
+  const lower = path4.posix.basename(manifestRelPath).toLowerCase();
+  if (lower.endsWith(".csproj") || lower.endsWith(".fsproj")) {
+    return "dotnet";
+  }
+  if (lower === "pyproject.toml") {
+    return "python";
+  }
+  if (lower === "go.mod") {
+    return "go";
+  }
+  if (lower === "cargo.toml") {
+    return "rust";
+  }
+  if (rootPath.startsWith("packages/") || rootPath.startsWith("libs/")) {
+    return "package";
+  }
+  if (rootPath.startsWith("services/") || rootPath.startsWith("microservices/")) {
+    return "service";
+  }
+  return "node";
+}
+function humanizeSubsystemName(rootPath, manifestPath) {
+  let rawBase = path4.posix.basename(rootPath);
+  if (manifestPath) {
+    const ext = path4.posix.extname(manifestPath);
+    if (ext.toLowerCase() === ".csproj" || ext.toLowerCase() === ".fsproj") {
+      rawBase = path4.posix.basename(manifestPath, ext);
+    }
+  }
+  const words = rawBase.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean);
+  if (words.length === 0) {
+    return rootPath;
+  }
+  return words.map((w) => {
+    const low = w.toLowerCase();
+    if (low === "api" || low === "ui" || low === "cli" || low === "sdk" || low === "mcp") {
+      return low.toUpperCase();
+    }
+    if (ACRONYMS.has(low) && w === w.toUpperCase()) {
+      return w;
+    }
+    return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+  }).join(" ");
+}
+function buildSubsystemId(rootPath) {
+  return rootPath.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+function detectSubsystems(nodes, allFilePaths, manifestPaths = []) {
+  const candidatesByRoot = /* @__PURE__ */ new Map();
+  for (const rawManifest of manifestPaths) {
+    const norm = rawManifest.replace(/\\/g, "/");
+    if (!isSubsystemManifestPath(norm)) {
+      continue;
+    }
+    const dir = path4.posix.dirname(norm);
+    if (!dir || dir === ".") {
+      continue;
+    }
+    if (!candidatesByRoot.has(dir)) {
+      candidatesByRoot.set(dir, {
+        id: buildSubsystemId(dir),
+        name: humanizeSubsystemName(dir, norm),
+        rootPath: dir,
+        kind: classifyManifestKind(norm, dir)
+      });
+    }
+  }
+  const allPaths = new Set(allFilePaths.map((p) => p.replace(/\\/g, "/")));
+  for (const node of nodes) {
+    if (node.kind !== "external" && node.filePath) {
+      allPaths.add(node.filePath.replace(/\\/g, "/"));
+    }
+  }
+  for (const filePath of allPaths) {
+    const segments = filePath.split("/");
+    if (segments.length < 3) {
+      continue;
+    }
+    const container = segments[0].toLowerCase();
+    const containerKind = MONOREPO_CONTAINER_KINDS[container];
+    if (!containerKind) {
+      continue;
+    }
+    const subFolder = segments[1];
+    if (!subFolder || IGNORED_SEGMENTS.has(subFolder.toLowerCase())) {
+      continue;
+    }
+    const rootPath = `${segments[0]}/${subFolder}`;
+    if (!candidatesByRoot.has(rootPath)) {
+      candidatesByRoot.set(rootPath, {
+        id: buildSubsystemId(rootPath),
+        name: humanizeSubsystemName(rootPath),
+        rootPath,
+        kind: containerKind
+      });
+    }
+  }
+  if (candidatesByRoot.size < 2) {
+    for (const node of nodes) {
+      delete node.subsystemId;
+    }
+    return [];
+  }
+  const sortedCandidates = Array.from(candidatesByRoot.values()).sort((a, b) => {
+    if (b.rootPath.length !== a.rootPath.length) {
+      return b.rootPath.length - a.rootPath.length;
+    }
+    return a.rootPath < b.rootPath ? -1 : a.rootPath > b.rootPath ? 1 : 0;
+  });
+  const seenIds = /* @__PURE__ */ new Set();
+  for (const cand of sortedCandidates) {
+    let uniqueId = cand.id;
+    let suffix = 2;
+    while (seenIds.has(uniqueId)) {
+      uniqueId = `${cand.id}-${suffix}`;
+      suffix += 1;
+    }
+    cand.id = uniqueId;
+    seenIds.add(uniqueId);
+  }
+  const nodeAssignments = /* @__PURE__ */ new Map();
+  const countsByRoot = /* @__PURE__ */ new Map();
+  for (const node of nodes) {
+    if (node.kind === "external") {
+      continue;
+    }
+    const normPath = node.filePath.replace(/\\/g, "/");
+    let matched;
+    for (const cand of sortedCandidates) {
+      if (normPath.startsWith(`${cand.rootPath}/`)) {
+        matched = cand;
+        break;
+      }
+    }
+    if (!matched) {
+      continue;
+    }
+    nodeAssignments.set(node, matched);
+    const stat = countsByRoot.get(matched.rootPath) ?? {
+      nodeCount: 0,
+      changedCount: 0
+    };
+    stat.nodeCount += 1;
+    if (node.diffStatus !== "unchanged") {
+      stat.changedCount += 1;
+    }
+    countsByRoot.set(matched.rootPath, stat);
+  }
+  const activeRoots = Array.from(countsByRoot.entries()).filter(
+    ([, c]) => c.nodeCount > 0
+  );
+  if (activeRoots.length < 2) {
+    for (const node of nodes) {
+      delete node.subsystemId;
+    }
+    return [];
+  }
+  for (const node of nodes) {
+    const assigned = nodeAssignments.get(node);
+    if (assigned) {
+      node.subsystemId = assigned.id;
+    } else {
+      delete node.subsystemId;
+    }
+  }
+  const subsystems = activeRoots.map(([rootPath, stat]) => {
+    const cand = candidatesByRoot.get(rootPath);
+    return {
+      id: cand.id,
+      name: cand.name,
+      rootPath: cand.rootPath,
+      kind: cand.kind,
+      nodeCount: stat.nodeCount,
+      changedCount: stat.changedCount
+    };
+  }).sort((a, b) => a.rootPath < b.rootPath ? -1 : a.rootPath > b.rootPath ? 1 : 0);
+  return subsystems;
+}
+var IGNORED_SEGMENTS, MONOREPO_CONTAINER_KINDS, ACRONYMS;
+var init_subsystem_detector = __esm({
+  "src/core/subsystem-detector.ts"() {
+    "use strict";
+    IGNORED_SEGMENTS = /* @__PURE__ */ new Set([
+      ".git",
+      ".github",
+      "node_modules",
+      "dist",
+      "build",
+      "out",
+      "coverage",
+      ".next",
+      ".nuxt",
+      "bin",
+      "obj",
+      ".venv",
+      "venv",
+      "__pycache__",
+      ".flowlens",
+      "test-results",
+      "playwright-report",
+      "scripts",
+      "test",
+      "tests",
+      "__tests__",
+      "e2e"
+    ]);
+    MONOREPO_CONTAINER_KINDS = {
+      services: "service",
+      microservices: "service",
+      apps: "service",
+      packages: "package",
+      libs: "package"
+    };
+    ACRONYMS = /* @__PURE__ */ new Set([
+      "api",
+      "ui",
+      "cli",
+      "sdk",
+      "mcp",
+      "db",
+      "sql",
+      "http",
+      "auth",
+      "sso",
+      "jwt",
+      "ai",
+      "ml",
+      "io"
+    ]);
+  }
+});
+
+// src/core/git-utils.ts
+import { execFile, spawn as spawn2 } from "node:child_process";
+import fs4 from "node:fs";
+import path5 from "node:path";
 import { promisify } from "node:util";
 async function runCmd(cmd, args, cwd, timeoutMs = 3e4) {
   try {
@@ -1486,17 +1902,62 @@ async function runCmd(cmd, args, cwd, timeoutMs = 3e4) {
   }
 }
 async function resolveGitRoot(dirPath) {
-  const resolved = path3.resolve(dirPath);
-  if (!fs3.existsSync(resolved)) {
+  const resolved = path5.resolve(dirPath);
+  if (!fs4.existsSync(resolved)) {
     return null;
+  }
+  let cur = resolved;
+  try {
+    const startStat = fs4.statSync(cur);
+    if (!startStat.isDirectory()) {
+      cur = path5.dirname(cur);
+    }
+    while (true) {
+      const dotGit = path5.join(cur, ".git");
+      if (fs4.existsSync(dotGit)) {
+        const gitStat = fs4.statSync(dotGit);
+        if (gitStat.isDirectory() && fs4.existsSync(path5.join(dotGit, "HEAD"))) {
+          return path5.normalize(fs4.realpathSync.native(cur));
+        }
+        break;
+      }
+      const parent = path5.dirname(cur);
+      if (parent === cur) {
+        break;
+      }
+      cur = parent;
+    }
+  } catch {
   }
   const res = await runCmd("git", ["rev-parse", "--show-toplevel"], resolved);
   if (res.code !== 0 || !res.stdout.trim()) {
     return null;
   }
-  return path3.normalize(res.stdout.trim());
+  return path5.normalize(res.stdout.trim());
 }
 async function detectDefaultBranch(repoPath) {
+  try {
+    const dotGit = path5.join(repoPath, ".git");
+    if (fs4.existsSync(dotGit) && fs4.statSync(dotGit).isDirectory()) {
+      const originHeadFile = path5.join(dotGit, "refs", "remotes", "origin", "HEAD");
+      if (fs4.existsSync(originHeadFile)) {
+        const raw = fs4.readFileSync(originHeadFile, "utf8").trim();
+        const match = raw.match(/^ref:\s*refs\/remotes\/origin\/(.+)$/);
+        if (match && match[1]) {
+          return match[1].trim();
+        }
+      }
+      const hasPackedRefs = fs4.existsSync(path5.join(dotGit, "packed-refs"));
+      if (!hasPackedRefs) {
+        for (const candidate of ["main", "master", "develop"]) {
+          if (fs4.existsSync(path5.join(dotGit, "refs", "heads", candidate)) || fs4.existsSync(path5.join(dotGit, "refs", "remotes", "origin", candidate))) {
+            return candidate;
+          }
+        }
+      }
+    }
+  } catch {
+  }
   const sym = await runCmd("git", ["symbolic-ref", "refs/remotes/origin/HEAD"], repoPath);
   if (sym.code === 0 && sym.stdout.trim()) {
     const ref = sym.stdout.trim().replace(/^refs\/remotes\/origin\//, "");
@@ -1504,24 +1965,39 @@ async function detectDefaultBranch(repoPath) {
       return ref;
     }
   }
-  for (const candidate of ["main", "master", "develop"]) {
-    const check = await runCmd("git", ["rev-parse", "--verify", candidate], repoPath);
-    if (check.code === 0) {
-      return candidate;
-    }
-    const remoteCheck = await runCmd(
-      "git",
-      ["rev-parse", "--verify", `origin/${candidate}`],
-      repoPath
+  const refsRes = await runCmd(
+    "git",
+    ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"],
+    repoPath
+  );
+  if (refsRes.code === 0 && refsRes.stdout.trim()) {
+    const refSet = new Set(
+      refsRes.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
     );
-    if (remoteCheck.code === 0) {
-      return candidate;
+    for (const candidate of ["main", "master", "develop"]) {
+      if (refSet.has(`refs/heads/${candidate}`) || refSet.has(`refs/remotes/origin/${candidate}`)) {
+        return candidate;
+      }
     }
   }
   const cur = await getCurrentBranch(repoPath);
   return cur || "main";
 }
 async function getCurrentBranch(repoPath) {
+  try {
+    const dotGit = path5.join(repoPath, ".git");
+    const headFile = path5.join(dotGit, "HEAD");
+    if (fs4.existsSync(dotGit) && fs4.statSync(dotGit).isDirectory() && fs4.existsSync(headFile)) {
+      const raw = fs4.readFileSync(headFile, "utf8").trim();
+      if (raw.startsWith("ref: refs/heads/")) {
+        const branch = raw.slice("ref: refs/heads/".length).trim();
+        if (branch) {
+          return branch;
+        }
+      }
+    }
+  } catch {
+  }
   const res = await runCmd("git", ["branch", "--show-current"], repoPath);
   if (res.code === 0 && res.stdout.trim()) {
     return res.stdout.trim();
@@ -1530,6 +2006,22 @@ async function getCurrentBranch(repoPath) {
   return rev.code === 0 && rev.stdout.trim() ? rev.stdout.trim() : "main";
 }
 async function hasHeadCommit(repoPath) {
+  try {
+    const dotGit = path5.join(repoPath, ".git");
+    const headFile = path5.join(dotGit, "HEAD");
+    if (fs4.existsSync(dotGit) && fs4.statSync(dotGit).isDirectory() && fs4.existsSync(headFile)) {
+      const raw = fs4.readFileSync(headFile, "utf8").trim();
+      if (raw.startsWith("ref: ")) {
+        const refRel = raw.slice("ref: ".length).trim().split("/");
+        if (fs4.existsSync(path5.join(dotGit, ...refRel))) {
+          return true;
+        }
+      } else if (/^[0-9a-f]{40}$/i.test(raw)) {
+        return true;
+      }
+    }
+  } catch {
+  }
   const res = await runCmd("git", ["rev-parse", "--verify", "HEAD"], repoPath);
   return res.code === 0;
 }
@@ -1591,64 +2083,224 @@ function isSupportedSourceFile(relPath) {
   if (lower.endsWith(".min.js") || lower.endsWith(".bundle.js") || lower.endsWith(".d.ts") || /\.(?:test|spec|config)\.[a-z0-9]+$/i.test(lower) || lower.startsWith(".github/extensions/") && lower.endsWith("/extension.mjs")) {
     return false;
   }
-  const ext = path3.posix.extname(normalized).toLowerCase();
+  const ext = path5.posix.extname(normalized).toLowerCase();
   return SUPPORTED_SOURCE_EXTENSIONS.has(ext);
 }
-async function readSourceTree(repoPath, ref) {
-  const files = /* @__PURE__ */ new Map();
-  if (ref === "WORKING") {
-    const walk = (dir, relPrefix = "") => {
-      let entries;
-      try {
-        entries = fs3.readdirSync(dir, { withFileTypes: true });
-      } catch {
-        return;
-      }
-      for (const entry of entries) {
-        if (entry.isDirectory()) {
-          if (IGNORED_DIRS.has(entry.name)) {
-            continue;
-          }
-          walk(
-            path3.join(dir, entry.name),
-            relPrefix ? `${relPrefix}/${entry.name}` : entry.name
-          );
-        } else if (entry.isFile()) {
-          const relPath = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
-          if (!isSupportedSourceFile(relPath)) {
-            continue;
-          }
-          try {
-            const stat = fs3.statSync(path3.join(dir, entry.name));
-            if (stat.size <= 512 * 1024) {
-              files.set(relPath, fs3.readFileSync(path3.join(dir, entry.name), "utf8"));
-            }
-          } catch {
-          }
-        }
+async function runGitBuffer(args, cwd, timeoutMs = 6e4) {
+  try {
+    const { stdout } = await execFileAsync("git", args, {
+      cwd,
+      encoding: "buffer",
+      timeout: timeoutMs,
+      maxBuffer: 64 * 1024 * 1024,
+      windowsHide: true
+    });
+    return {
+      stdout: Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout),
+      code: 0
+    };
+  } catch (err) {
+    const e = err;
+    const outBuf = Buffer.isBuffer(e.stdout) ? e.stdout : typeof e.stdout === "string" ? Buffer.from(e.stdout, "utf8") : Buffer.alloc(0);
+    return {
+      stdout: outBuf,
+      code: typeof e.code === "number" ? e.code : 1
+    };
+  }
+}
+async function readGitBlobsBatch(cwd, blobShas) {
+  const uniqueShas = Array.from(new Set(blobShas.filter((s) => s.length > 0)));
+  const result = /* @__PURE__ */ new Map();
+  if (uniqueShas.length === 0) {
+    return result;
+  }
+  const rawOutput = await new Promise((resolve2) => {
+    const chunks = [];
+    let settled = false;
+    const finish = (buf) => {
+      if (!settled) {
+        settled = true;
+        resolve2(buf);
       }
     };
-    walk(repoPath);
-    return files;
+    let child;
+    try {
+      child = spawn2("git", ["cat-file", "--batch"], {
+        cwd,
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true
+      });
+    } catch {
+      finish(Buffer.alloc(0));
+      return;
+    }
+    child.stdout?.on("data", (chunk) => {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    });
+    child.stdin?.on("error", () => {
+    });
+    child.on("error", () => {
+      finish(Buffer.concat(chunks));
+    });
+    child.on("close", () => {
+      finish(Buffer.concat(chunks));
+    });
+    child.stdin?.end(`${uniqueShas.join("\n")}
+`, "utf8");
+  });
+  let offset = 0;
+  let recordIdx = 0;
+  while (offset < rawOutput.length) {
+    const nlIdx = rawOutput.indexOf(10, offset);
+    if (nlIdx === -1) {
+      break;
+    }
+    const header = rawOutput.subarray(offset, nlIdx).toString("utf8").replace(/\r$/, "");
+    offset = nlIdx + 1;
+    if (!header) {
+      continue;
+    }
+    const requestedSha = uniqueShas[recordIdx];
+    recordIdx += 1;
+    const parts = header.split(" ");
+    const sha = parts[0] ?? "";
+    const objType = parts[1] ?? "";
+    if (objType === "missing" || parts.length < 3) {
+      continue;
+    }
+    const byteSize = Number.parseInt(parts[2] ?? "0", 10);
+    if (!Number.isFinite(byteSize) || byteSize < 0) {
+      break;
+    }
+    const contentEnd = offset + byteSize;
+    if (contentEnd > rawOutput.length) {
+      break;
+    }
+    if (objType === "blob" && byteSize <= MAX_SOURCE_FILE_BYTES) {
+      const text = rawOutput.subarray(offset, contentEnd).toString("utf8");
+      result.set(sha, text);
+      if (requestedSha && requestedSha !== sha) {
+        result.set(requestedSha, text);
+      }
+    }
+    offset = contentEnd;
+    if (offset < rawOutput.length && rawOutput[offset] === 10) {
+      offset += 1;
+    }
   }
-  const ls = await runCmd("git", ["ls-tree", "-r", "--name-only", ref], repoPath);
-  if (ls.code !== 0) {
-    return files;
+  return result;
+}
+async function readIndexedSourceTree(repoPath, ref, options) {
+  let normalizedOnlyPaths;
+  if (options?.onlyPaths !== void 0) {
+    normalizedOnlyPaths = /* @__PURE__ */ new Set();
+    for (const p of options.onlyPaths) {
+      normalizedOnlyPaths.add(p.replace(/\\/g, "/"));
+    }
+    if (normalizedOnlyPaths.size === 0) {
+      return [];
+    }
   }
-  const candidatePaths = ls.stdout.split(/\r?\n/).map((p) => p.trim()).filter((p) => p.length > 0 && isSupportedSourceFile(p));
-  const chunkSize = 24;
-  for (let i = 0; i < candidatePaths.length; i += chunkSize) {
-    const batch = candidatePaths.slice(i, i + chunkSize);
-    await Promise.all(
-      batch.map(async (relPath) => {
-        const show = await runCmd("git", ["show", `${ref}:${relPath}`], repoPath);
-        if (show.code === 0 && show.stdout.length <= 512 * 1024) {
-          files.set(relPath, show.stdout);
+  const entries = [];
+  if (ref === "WORKING") {
+    const inspectWorkingFile = (relPath, absPath) => {
+      if (!isSupportedSourceFile(relPath)) {
+        return;
+      }
+      try {
+        const stat = fs4.statSync(absPath);
+        if (!stat.isFile() || stat.size > MAX_SOURCE_FILE_BYTES) {
+          return;
         }
-      })
-    );
+        const cachedSha = getCachedWorkingFileBlobSha(
+          absPath,
+          stat.size,
+          stat.mtimeMs
+        );
+        if (cachedSha && hasCachedParsedFile(relPath, cachedSha)) {
+          entries.push({ path: relPath, blobSha: cachedSha });
+          return;
+        }
+        const buf2 = fs4.readFileSync(absPath);
+        const blobSha = computeGitBlobSha(buf2);
+        setCachedWorkingFileBlobSha(absPath, stat.size, stat.mtimeMs, blobSha);
+        entries.push({
+          path: relPath,
+          blobSha,
+          content: buf2.toString("utf8")
+        });
+      } catch {
+      }
+    };
+    if (normalizedOnlyPaths) {
+      for (const relPath of normalizedOnlyPaths) {
+        const absPath = path5.join(repoPath, ...relPath.split("/"));
+        inspectWorkingFile(relPath, absPath);
+      }
+    } else {
+      const walk = (dir, relPrefix = "") => {
+        let dirEntries;
+        try {
+          dirEntries = fs4.readdirSync(dir, { withFileTypes: true });
+        } catch {
+          return;
+        }
+        for (const entry of dirEntries) {
+          if (entry.isDirectory()) {
+            if (IGNORED_DIRS.has(entry.name.toLowerCase()) || IGNORED_DIRS.has(entry.name)) {
+              continue;
+            }
+            walk(
+              path5.join(dir, entry.name),
+              relPrefix ? `${relPrefix}/${entry.name}` : entry.name
+            );
+          } else if (entry.isFile()) {
+            const relPath = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+            if (options?.manifestPathsOut && isSubsystemManifestPath(relPath)) {
+              options.manifestPathsOut.push(relPath);
+            }
+            inspectWorkingFile(relPath, path5.join(dir, entry.name));
+          }
+        }
+      };
+      walk(repoPath);
+    }
+    entries.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+    return entries;
   }
-  return files;
+  const ls = await runGitBuffer(["ls-tree", "-r", "-z", ref], repoPath);
+  if (ls.code !== 0 || ls.stdout.length === 0) {
+    return entries;
+  }
+  const buf = ls.stdout;
+  let recordStart = 0;
+  while (recordStart < buf.length) {
+    let nulIdx = buf.indexOf(0, recordStart);
+    if (nulIdx === -1) {
+      nulIdx = buf.length;
+    }
+    if (nulIdx > recordStart) {
+      const record = buf.subarray(recordStart, nulIdx).toString("utf8");
+      const tabIdx = record.indexOf("	");
+      if (tabIdx !== -1) {
+        const meta = record.slice(0, tabIdx).trim().split(/\s+/);
+        const objType = meta[1];
+        const blobSha = meta[2];
+        const relPath = record.slice(tabIdx + 1).replace(/\\/g, "/");
+        if (objType === "blob" && blobSha && relPath) {
+          if (options?.manifestPathsOut && !normalizedOnlyPaths && isSubsystemManifestPath(relPath)) {
+            options.manifestPathsOut.push(relPath);
+          }
+          if ((!normalizedOnlyPaths || normalizedOnlyPaths.has(relPath)) && isSupportedSourceFile(relPath)) {
+            entries.push({ path: relPath, blobSha });
+          }
+        }
+      }
+    }
+    recordStart = nulIdx + 1;
+  }
+  entries.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  return entries;
 }
 function parseUnifiedDiff(rawDiff) {
   const result = /* @__PURE__ */ new Map();
@@ -1670,6 +2322,8 @@ function parseUnifiedDiff(rawDiff) {
       status = "added";
     } else if (block.includes("\ndeleted file mode ") || block.includes("\r\ndeleted file mode ")) {
       status = "removed";
+    } else if (block.includes("\nrename from ") || block.includes("\r\nrename from ") || oldPath !== newPath) {
+      status = "renamed";
     }
     const addedLines = /* @__PURE__ */ new Set();
     const removedLines = /* @__PURE__ */ new Set();
@@ -1735,8 +2389,8 @@ async function computeGitDiffRecords(repoPath, baseRef, headRef) {
           continue;
         }
         try {
-          const full = path3.join(repoPath, rel);
-          const content = fs3.readFileSync(full, "utf8");
+          const full = path5.join(repoPath, rel);
+          const content = fs4.readFileSync(full, "utf8");
           const lineCount = content.split(/\r?\n/).length;
           const addedLines = /* @__PURE__ */ new Set();
           for (let i = 1; i <= lineCount; i++) {
@@ -1774,11 +2428,64 @@ ${preview}`
   }
   return parseUnifiedDiff(diffRes.stdout);
 }
-var execFileAsync, IGNORED_DIRS, SUPPORTED_SOURCE_EXTENSIONS;
+async function extractCommitNotesByFile(repoPath, baseRef, headRef) {
+  const result = /* @__PURE__ */ new Map();
+  const hasHead = await hasHeadCommit(repoPath);
+  if (!hasHead) {
+    return result;
+  }
+  const rangeArgs = baseRef && headRef !== "WORKING" && baseRef !== headRef ? [`${baseRef}..${headRef}`] : ["-n", "5", "HEAD"];
+  const logRes = await runCmd(
+    "git",
+    [
+      "--no-pager",
+      "log",
+      "--no-merges",
+      "-n",
+      "25",
+      "--name-only",
+      "--pretty=format:__FL_COMMIT__%h%x1f%s%x1f%b%x1e",
+      ...rangeArgs
+    ],
+    repoPath,
+    6e3
+  );
+  if (logRes.code !== 0 || !logRes.stdout.trim()) {
+    return result;
+  }
+  for (const chunk of logRes.stdout.split("__FL_COMMIT__")) {
+    if (!chunk.trim()) continue;
+    const recSepIdx = chunk.indexOf("");
+    if (recSepIdx === -1) continue;
+    const header = chunk.slice(0, recSepIdx);
+    const filesBlock = chunk.slice(recSepIdx + 1);
+    const [sha = "", subject = "", rawBody = ""] = header.split("");
+    const cleanBody = rawBody.split(/\r?\n/).filter(
+      (l) => !/^(?:Co-authored-by|Signed-off-by|Change-Id):/i.test(l.trim())
+    ).join(" ").replace(/\s+/g, " ").trim();
+    const note = {
+      sha: sha.trim(),
+      subject: subject.trim(),
+      body: cleanBody
+    };
+    for (const rawFile of filesBlock.split(/\r?\n/)) {
+      const norm = rawFile.trim().replace(/\\/g, "/");
+      if (!norm) continue;
+      const list = result.get(norm) ?? [];
+      list.push(note);
+      result.set(norm, list);
+    }
+  }
+  return result;
+}
+var execFileAsync, MAX_SOURCE_FILE_BYTES, IGNORED_DIRS, SUPPORTED_SOURCE_EXTENSIONS;
 var init_git_utils = __esm({
   "src/core/git-utils.ts"() {
     "use strict";
+    init_parse_cache();
+    init_subsystem_detector();
     execFileAsync = promisify(execFile);
+    MAX_SOURCE_FILE_BYTES = 512 * 1024;
     IGNORED_DIRS = /* @__PURE__ */ new Set([
       ".git",
       ".github",
@@ -1820,20 +2527,28 @@ var init_git_utils = __esm({
 });
 
 // src/core/forge.ts
-import { spawn as spawn2 } from "node:child_process";
-import fs4 from "node:fs";
-import os3 from "node:os";
-import path4 from "node:path";
+import { spawn as spawn3 } from "node:child_process";
+import crypto4 from "node:crypto";
+import fs5 from "node:fs";
+import path6 from "node:path";
 function getConfigFilePath() {
-  return path4.join(os3.homedir(), ".flowlens", "config.json");
+  const customSettingsPath = process.env.FLOWLENS_SETTINGS_PATH?.trim();
+  if (customSettingsPath) {
+    return path6.join(path6.dirname(customSettingsPath), ".flowlens-config.json");
+  }
+  return path6.join(resolveHomeDirectory(), ".flowlens", "config.json");
+}
+function isProviderDisconnected(provider, settings) {
+  const cfg = settings ?? loadSettings();
+  return cfg.forges.disconnectedProviders?.[provider] === true;
 }
 function readStoredTokens() {
   try {
     const providerCfg = loadSettings();
     const filePath = getConfigFilePath();
     let legacy = {};
-    if (fs4.existsSync(filePath)) {
-      legacy = JSON.parse(fs4.readFileSync(filePath, "utf8"));
+    if (fs5.existsSync(filePath)) {
+      legacy = JSON.parse(fs5.readFileSync(filePath, "utf8"));
     }
     return {
       githubToken: providerCfg.forges.githubToken ?? legacy.githubToken,
@@ -1845,10 +2560,10 @@ function readStoredTokens() {
 }
 function saveStoredTokens(partial) {
   const filePath = getConfigFilePath();
-  fs4.mkdirSync(path4.dirname(filePath), { recursive: true });
+  fs5.mkdirSync(path6.dirname(filePath), { recursive: true });
   const current = readStoredTokens();
   const merged = { ...current, ...partial };
-  fs4.writeFileSync(filePath, JSON.stringify(merged, null, 2), {
+  fs5.writeFileSync(filePath, JSON.stringify(merged, null, 2), {
     encoding: "utf8",
     mode: 384
   });
@@ -1864,7 +2579,7 @@ async function queryGitCredentialFill(host, urlPath = "") {
     };
     let child;
     try {
-      child = spawn2("git", ["credential", "fill"], {
+      child = spawn3("git", ["credential", "fill"], {
         env: {
           ...process.env,
           GIT_TERMINAL_PROMPT: "0",
@@ -1923,8 +2638,11 @@ async function queryGitCredentialFill(host, urlPath = "") {
   });
 }
 async function resolveGitHubAuth(host = "github.com", cwd = process.cwd()) {
+  if (isProviderDisconnected("github")) {
+    return { source: "unauthenticated" };
+  }
   const stored = readStoredTokens();
-  const envToken = process.env.FLOWLENS_GITHUB_TOKEN || process.env.GITHUB_TOKEN || process.env.GH_TOKEN || stored.githubToken;
+  const envToken = stored.githubToken || process.env.FLOWLENS_GITHUB_TOKEN || process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
   if (envToken?.trim()) {
     return { token: envToken.trim(), source: "env" };
   }
@@ -1939,8 +2657,11 @@ async function resolveGitHubAuth(host = "github.com", cwd = process.cwd()) {
   return { source: "unauthenticated" };
 }
 async function resolveAzdoAuth(host = "dev.azure.com", orgPath = "", cwd = process.cwd()) {
+  if (isProviderDisconnected("azdo")) {
+    return { source: "unauthenticated" };
+  }
   const stored = readStoredTokens();
-  const pat = process.env.FLOWLENS_AZDO_TOKEN || process.env.AZURE_DEVOPS_EXT_PAT || process.env.AZDO_PAT || stored.azdoToken;
+  const pat = stored.azdoToken || process.env.FLOWLENS_AZDO_TOKEN || process.env.AZURE_DEVOPS_EXT_PAT || process.env.AZDO_PAT;
   if (pat?.trim()) {
     const basic = Buffer.from(`:${pat.trim()}`).toString("base64");
     return { header: `Basic ${basic}`, source: "env" };
@@ -2204,7 +2925,7 @@ function parseForgeUrlOrRemote(rawUrl) {
   return null;
 }
 function buildLocalForgeRef(repoPath) {
-  const repoName = path4.basename(repoPath);
+  const repoName = path6.basename(repoPath);
   return {
     provider: "local",
     host: "localhost",
@@ -2227,28 +2948,28 @@ async function detectRepoForge(repoPath) {
 }
 async function findMatchingLocalCheckout(targetForge, cwd) {
   const candidateRoots = /* @__PURE__ */ new Set();
-  candidateRoots.add(path4.resolve(cwd));
-  const parentDir = path4.dirname(path4.resolve(cwd));
-  if (parentDir && parentDir !== path4.resolve(cwd)) {
+  candidateRoots.add(path6.resolve(cwd));
+  const parentDir = path6.dirname(path6.resolve(cwd));
+  if (parentDir && parentDir !== path6.resolve(cwd)) {
     try {
-      const entries = fs4.readdirSync(parentDir, { withFileTypes: true });
+      const entries = fs5.readdirSync(parentDir, { withFileTypes: true });
       for (const entry of entries.slice(0, 80)) {
         if (entry.isDirectory()) {
-          candidateRoots.add(path4.join(parentDir, entry.name));
+          candidateRoots.add(path6.join(parentDir, entry.name));
         }
       }
     } catch {
     }
   }
   if (process.env.FLOWLENS_SEARCH_DIRS) {
-    for (const root of process.env.FLOWLENS_SEARCH_DIRS.split(path4.delimiter)) {
+    for (const root of process.env.FLOWLENS_SEARCH_DIRS.split(path6.delimiter)) {
       if (!root.trim()) continue;
       try {
-        const resolved = path4.resolve(root.trim());
+        const resolved = path6.resolve(root.trim());
         candidateRoots.add(resolved);
-        for (const entry of fs4.readdirSync(resolved, { withFileTypes: true }).slice(0, 80)) {
+        for (const entry of fs5.readdirSync(resolved, { withFileTypes: true }).slice(0, 80)) {
           if (entry.isDirectory()) {
-            candidateRoots.add(path4.join(resolved, entry.name));
+            candidateRoots.add(path6.join(resolved, entry.name));
           }
         }
       } catch {
@@ -2257,7 +2978,7 @@ async function findMatchingLocalCheckout(targetForge, cwd) {
   }
   const targetKey = `${targetForge.provider}:${targetForge.fullName}`.toLowerCase();
   for (const dir of candidateRoots) {
-    if (!fs4.existsSync(path4.join(dir, ".git"))) {
+    if (!fs5.existsSync(path6.join(dir, ".git"))) {
       continue;
     }
     const forge = await detectRepoForge(dir);
@@ -2280,6 +3001,9 @@ function getAzdoApiBase(forge) {
 }
 async function listForgeOpenPullRequests(repoPath, forge) {
   if (forge.provider === "github") {
+    if (isProviderDisconnected("github")) {
+      return [];
+    }
     const auth = await resolveGitHubAuth(forge.host, repoPath);
     try {
       const apiUrl = `${getGitHubApiBase(forge.host)}/repos/${forge.ownerOrOrg}/${forge.repoName}/pulls?state=open&per_page=20`;
@@ -2344,6 +3068,9 @@ async function listForgeOpenPullRequests(repoPath, forge) {
     return [];
   }
   if (forge.provider === "azdo") {
+    if (isProviderDisconnected("azdo")) {
+      return [];
+    }
     const auth = await resolveAzdoAuth(forge.host, forge.ownerOrOrg, repoPath);
     if (auth.header) {
       try {
@@ -2416,6 +3143,9 @@ async function listForgeOpenPullRequests(repoPath, forge) {
 }
 async function fetchForgePullRequestMetadata(repoPath, forge, prNumber) {
   if (forge.provider === "github") {
+    if (isProviderDisconnected("github")) {
+      return void 0;
+    }
     const auth = await resolveGitHubAuth(forge.host, repoPath);
     try {
       const apiUrl = `${getGitHubApiBase(forge.host)}/repos/${forge.ownerOrOrg}/${forge.repoName}/pulls/${prNumber}`;
@@ -2478,6 +3208,9 @@ async function fetchForgePullRequestMetadata(repoPath, forge, prNumber) {
     }
   }
   if (forge.provider === "azdo") {
+    if (isProviderDisconnected("azdo")) {
+      return void 0;
+    }
     const auth = await resolveAzdoAuth(forge.host, forge.ownerOrOrg, repoPath);
     if (auth.header) {
       try {
@@ -2549,6 +3282,9 @@ async function fetchForgePullRequestMetadata(repoPath, forge, prNumber) {
 async function createForgePullRequest(input) {
   const { repoPath, forge, sourceBranch, targetBranch, title, body } = input;
   if (forge.provider === "github") {
+    if (isProviderDisconnected("github")) {
+      throw new Error("GitHub is disconnected. Reconnect in FlowLens before creating a PR.");
+    }
     const auth = await resolveGitHubAuth(forge.host, repoPath);
     if (auth.token) {
       try {
@@ -2606,6 +3342,11 @@ async function createForgePullRequest(input) {
     );
   }
   if (forge.provider === "azdo") {
+    if (isProviderDisconnected("azdo")) {
+      throw new Error(
+        "Azure DevOps is disconnected. Reconnect in FlowLens before creating a PR."
+      );
+    }
     const auth = await resolveAzdoAuth(forge.host, forge.ownerOrOrg, repoPath);
     if (auth.header) {
       const apiUrl = `${getAzdoApiBase(forge)}/pullrequests?api-version=7.1`;
@@ -2677,6 +3418,9 @@ async function createForgePullRequest(input) {
 async function mergeForgePullRequest(params) {
   const { repoPath, forge, prNumber, mergeMethod = "squash" } = params;
   if (forge.provider === "github") {
+    if (isProviderDisconnected("github")) {
+      throw new Error("GitHub is disconnected. Reconnect in FlowLens before merging a PR.");
+    }
     const auth = await resolveGitHubAuth(forge.host, repoPath);
     if (auth.token) {
       const apiUrl = `${getGitHubApiBase(forge.host)}/repos/${forge.ownerOrOrg}/${forge.repoName}/pulls/${prNumber}/merge`;
@@ -2718,6 +3462,11 @@ async function mergeForgePullRequest(params) {
     );
   }
   if (forge.provider === "azdo") {
+    if (isProviderDisconnected("azdo")) {
+      throw new Error(
+        "Azure DevOps is disconnected. Reconnect in FlowLens before merging a PR."
+      );
+    }
     const auth = await resolveAzdoAuth(forge.host, forge.ownerOrOrg, repoPath);
     if (auth.header) {
       const prApiUrl = `${getAzdoApiBase(forge)}/pullrequests/${prNumber}?api-version=7.1`;
@@ -2790,19 +3539,428 @@ async function mergeForgePullRequest(params) {
   }
   throw new Error("Repository has no connected GitHub or Azure DevOps remote.");
 }
+function invalidateConnectedAccountsCache() {
+  connectedAccountsCache = null;
+}
+function normalizeGitHubHost(raw) {
+  const trimmed = raw?.trim();
+  if (!trimmed) {
+    return "";
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      return new URL(trimmed).host;
+    } catch {
+    }
+  }
+  return trimmed.replace(/^https?:\/\//i, "").replace(/\/+.*$/, "").trim();
+}
+function normalizeAzdoOrgUrl(raw) {
+  const trimmed = raw?.trim().replace(/\/+$/, "");
+  if (!trimmed) {
+    return void 0;
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    const parsed = parseForgeUrlOrRemote(trimmed);
+    if (parsed?.forge.provider === "azdo" && parsed.forge.orgUrl) {
+      return parsed.forge.orgUrl.replace(/\/+$/, "");
+    }
+    return trimmed;
+  }
+  const slug = trimmed.replace(/^\/+|\/+$/g, "");
+  if (!slug) {
+    return void 0;
+  }
+  return `https://dev.azure.com/${encodeURIComponent(slug)}`;
+}
+function parseAzdoHostAndOrgPath(orgUrl, repoForge) {
+  if (orgUrl) {
+    try {
+      const parsed = new URL(orgUrl);
+      const firstSeg = parsed.pathname.replace(/^\/+|\/+$/g, "").split("/")[0];
+      return {
+        host: parsed.hostname,
+        orgPath: firstSeg ? decodeURIComponent(firstSeg) : ""
+      };
+    } catch {
+    }
+  }
+  if (repoForge?.provider === "azdo") {
+    return {
+      host: repoForge.host || "dev.azure.com",
+      orgPath: repoForge.ownerOrOrg || ""
+    };
+  }
+  return { host: "dev.azure.com", orgPath: "" };
+}
+function escapeSvgText(value) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function buildFallbackAvatarUrl(name, email) {
+  const cleanEmail = email?.trim().toLowerCase();
+  if (cleanEmail && cleanEmail.includes("@")) {
+    const md5 = crypto4.createHash("md5").update(cleanEmail).digest("hex");
+    return `https://www.gravatar.com/avatar/${md5}?s=80&d=identicon`;
+  }
+  const cleanName = name?.trim();
+  if (!cleanName) {
+    return void 0;
+  }
+  const parts = cleanName.split(/[\s._@-]+/).filter(Boolean);
+  const initials = parts.length >= 2 ? `${parts[0][0]}${parts[1][0]}`.toUpperCase() : cleanName.slice(0, 2).toUpperCase();
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80"><rect width="80" height="80" rx="40" fill="#2563eb"/><text x="50%" y="53%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-family="system-ui,sans-serif" font-size="30" font-weight="600">${escapeSvgText(initials)}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+async function readGitUserIdentity(cwd) {
+  const [nameRes, emailRes] = await Promise.all([
+    runCmd("git", ["config", "user.name"], cwd, 2e3),
+    runCmd("git", ["config", "user.email"], cwd, 2e3)
+  ]);
+  const name = nameRes.code === 0 ? nameRes.stdout.trim() : "";
+  const email = emailRes.code === 0 ? emailRes.stdout.trim() : "";
+  return {
+    ...name ? { name } : {},
+    ...email ? { email } : {}
+  };
+}
+async function resolveGitHubConnectedProfile(params) {
+  const {
+    cwd,
+    repoForge,
+    settings,
+    hasExplicitSettings,
+    fetchFn,
+    hasCustomFetch
+  } = params;
+  const forgesRec = settings.forges;
+  const configuredHost = normalizeGitHubHost(
+    (typeof forgesRec.githubHost === "string" ? forgesRec.githubHost : void 0) ?? settings.forges.githubEnterpriseHost
+  );
+  const repoHost = repoForge.provider === "github" ? normalizeGitHubHost(repoForge.host) : "";
+  const githubHost = configuredHost || repoHost || "github.com";
+  if (settings.forges.disconnectedProviders?.github === true) {
+    return {
+      provider: "github",
+      connected: false,
+      disconnectedByUser: true,
+      authSource: "signed-out",
+      hostOrOrg: githubHost
+    };
+  }
+  const storedToken = hasExplicitSettings ? settings.forges.githubToken?.trim() : readStoredTokens().githubToken?.trim();
+  const auth = hasExplicitSettings && storedToken ? { token: storedToken, source: "env" } : await resolveGitHubAuth(githubHost, cwd);
+  if (auth.source === "unauthenticated") {
+    return {
+      provider: "github",
+      connected: false,
+      disconnectedByUser: false,
+      hostOrOrg: githubHost,
+      authSource: "unauthenticated"
+    };
+  }
+  const authSource = auth.source === "env" ? storedToken ? "token" : "env" : auth.source;
+  let apiUnreachable = false;
+  if (auth.token) {
+    try {
+      const resp = await fetchFn(`${getGitHubApiBase(githubHost)}/user`, {
+        method: "GET",
+        headers: {
+          Accept: "application/vnd.github+json",
+          Authorization: `Bearer ${auth.token}`,
+          "User-Agent": "FlowLens/1.0",
+          "X-GitHub-Api-Version": "2022-11-28"
+        },
+        signal: AbortSignal.timeout(4500)
+      });
+      if (resp.ok) {
+        const user = await resp.json();
+        if (user.login) {
+          const avatarUrl = user.avatar_url || `https://github.com/${user.login}.png?size=80`;
+          const profileUrl = user.html_url || `https://${githubHost}/${user.login}`;
+          return {
+            provider: "github",
+            connected: true,
+            disconnectedByUser: false,
+            login: user.login,
+            ...user.name ? { name: user.name } : {},
+            ...user.email ? { email: user.email } : {},
+            avatarUrl,
+            profileUrl,
+            hostOrOrg: githubHost,
+            authSource
+          };
+        }
+      }
+    } catch {
+      apiUnreachable = true;
+    }
+  }
+  const shouldTryGhCli = !hasCustomFetch && (apiUnreachable || auth.source === "gh-cli" || !auth.token);
+  if (shouldTryGhCli) {
+    const ghArgs = githubHost.toLowerCase() === "github.com" ? [
+      "api",
+      "user",
+      "--jq",
+      "{login:.login,name:.name,email:.email,avatarUrl:.avatar_url,profileUrl:.html_url}"
+    ] : [
+      "api",
+      "--hostname",
+      githubHost,
+      "user",
+      "--jq",
+      "{login:.login,name:.name,email:.email,avatarUrl:.avatar_url,profileUrl:.html_url}"
+    ];
+    const ghUserRes = await runCmd("gh", ghArgs, cwd, 3500);
+    if (ghUserRes.code === 0 && ghUserRes.stdout.trim()) {
+      try {
+        const parsed = JSON.parse(ghUserRes.stdout);
+        if (parsed.login) {
+          const avatarUrl = parsed.avatarUrl || `https://github.com/${parsed.login}.png?size=80`;
+          const profileUrl = parsed.profileUrl || `https://${githubHost}/${parsed.login}`;
+          return {
+            provider: "github",
+            connected: true,
+            disconnectedByUser: false,
+            login: parsed.login,
+            ...parsed.name ? { name: parsed.name } : {},
+            ...parsed.email ? { email: parsed.email } : {},
+            avatarUrl,
+            profileUrl,
+            hostOrOrg: githubHost,
+            authSource
+          };
+        }
+      } catch {
+      }
+    }
+  }
+  const gitUser = await readGitUserIdentity(cwd);
+  const fallbackLogin = gitUser.name || (gitUser.email ? gitUser.email.split("@")[0] : void 0);
+  const fallbackAvatar = buildFallbackAvatarUrl(gitUser.name, gitUser.email);
+  return {
+    provider: "github",
+    connected: true,
+    disconnectedByUser: false,
+    ...fallbackLogin ? { login: fallbackLogin } : {},
+    ...gitUser.name ? { name: gitUser.name } : {},
+    ...gitUser.email ? { email: gitUser.email } : {},
+    ...fallbackAvatar ? { avatarUrl: fallbackAvatar } : {},
+    hostOrOrg: githubHost,
+    authSource
+  };
+}
+async function resolveAzdoConnectedProfile(params) {
+  const { cwd, repoForge, settings, hasExplicitSettings, fetchFn } = params;
+  const forgesRec = settings.forges;
+  const configuredOrgRaw = (typeof forgesRec.azureDevOpsOrgUrl === "string" ? forgesRec.azureDevOpsOrgUrl : void 0) ?? settings.forges.azureDevOpsDefaultOrgUrl;
+  const repoOrgUrl = repoForge.provider === "azdo" ? repoForge.orgUrl : void 0;
+  const azdoOrgUrl = normalizeAzdoOrgUrl(configuredOrgRaw) ?? normalizeAzdoOrgUrl(repoOrgUrl);
+  if (settings.forges.disconnectedProviders?.azdo === true) {
+    return {
+      provider: "azdo",
+      connected: false,
+      disconnectedByUser: true,
+      authSource: "signed-out",
+      ...azdoOrgUrl ? { hostOrOrg: azdoOrgUrl } : {}
+    };
+  }
+  const { host: azHost, orgPath: azOrgPath } = parseAzdoHostAndOrgPath(
+    azdoOrgUrl,
+    repoForge
+  );
+  const storedPat = hasExplicitSettings ? settings.forges.azureDevOpsPat?.trim() : readStoredTokens().azdoToken?.trim();
+  const auth = hasExplicitSettings && storedPat ? {
+    header: `Basic ${Buffer.from(`:${storedPat}`).toString("base64")}`,
+    source: "env"
+  } : await resolveAzdoAuth(azHost, azOrgPath, cwd);
+  if (auth.source === "unauthenticated") {
+    return {
+      provider: "azdo",
+      connected: false,
+      disconnectedByUser: false,
+      ...azdoOrgUrl ? { hostOrOrg: azdoOrgUrl } : {},
+      authSource: "unauthenticated"
+    };
+  }
+  const authSource = auth.source === "env" ? storedPat ? "token" : "env" : auth.source;
+  if (auth.header && azdoOrgUrl) {
+    const cleanOrgUrl = azdoOrgUrl.replace(/\/+$/, "");
+    try {
+      const resp = await fetchFn(
+        `${cleanOrgUrl}/_apis/connectionData?api-version=7.1-preview`,
+        {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+            Authorization: auth.header,
+            "User-Agent": "FlowLens/1.0"
+          },
+          signal: AbortSignal.timeout(4500)
+        }
+      );
+      if (resp.ok) {
+        const data = await resp.json();
+        const au = data.authenticatedUser;
+        const name = au?.providerDisplayName || au?.customDisplayName || void 0;
+        const accountValue = typeof au?.properties?.Account === "string" ? au.properties.Account : au?.properties?.Account?.$value;
+        const email = accountValue && accountValue.includes("@") ? accountValue : void 0;
+        const login = accountValue || name || void 0;
+        const directAvatar = au?.avatarUrl || au?._links?.avatar?.href;
+        const avatarUrl = directAvatar || buildFallbackAvatarUrl(name ?? login, email);
+        if (login || name) {
+          return {
+            provider: "azdo",
+            connected: true,
+            disconnectedByUser: false,
+            ...login ? { login } : {},
+            ...name ? { name } : {},
+            ...email ? { email } : {},
+            ...avatarUrl ? { avatarUrl } : {},
+            profileUrl: cleanOrgUrl,
+            hostOrOrg: cleanOrgUrl,
+            authSource
+          };
+        }
+      }
+    } catch {
+    }
+  }
+  const gitUser = await readGitUserIdentity(cwd);
+  const fallbackLogin = gitUser.email || gitUser.name;
+  const fallbackAvatar = buildFallbackAvatarUrl(gitUser.name, gitUser.email);
+  return {
+    provider: "azdo",
+    connected: true,
+    disconnectedByUser: false,
+    ...fallbackLogin ? { login: fallbackLogin } : {},
+    ...gitUser.name ? { name: gitUser.name } : {},
+    ...gitUser.email ? { email: gitUser.email } : {},
+    ...fallbackAvatar ? { avatarUrl: fallbackAvatar } : {},
+    ...azdoOrgUrl ? {
+      profileUrl: azdoOrgUrl.replace(/\/+$/, ""),
+      hostOrOrg: azdoOrgUrl.replace(/\/+$/, "")
+    } : {},
+    authSource
+  };
+}
+async function resolveConnectedAccounts(cwdOrOptions, maybeOptions) {
+  const opts = typeof cwdOrOptions === "string" ? { ...maybeOptions, cwd: cwdOrOptions } : cwdOrOptions ?? {};
+  const cwd = opts.cwd ?? process.cwd();
+  const hasExplicitSettings = opts.settings !== void 0;
+  const hasCustomFetch = opts.fetchImpl !== void 0;
+  const settings = opts.settings ?? loadSettings();
+  const fetchFn = opts.fetchImpl ?? fetch;
+  const repoForge = opts.forge ?? await detectRepoForge(cwd);
+  const cacheKey = [
+    getSettingsFilePath(),
+    String(getSettingsRevision()),
+    cwd,
+    repoForge.provider,
+    repoForge.host,
+    repoForge.orgUrl ?? "",
+    String(Boolean(settings.forges.disconnectedProviders?.github)),
+    String(Boolean(settings.forges.disconnectedProviders?.azdo))
+  ].join("|");
+  const canUseCache = !opts.forceRefresh && !hasExplicitSettings && !hasCustomFetch && connectedAccountsCache !== null && connectedAccountsCache.key === cacheKey && Date.now() < connectedAccountsCache.expiresAt;
+  if (canUseCache && connectedAccountsCache) {
+    return connectedAccountsCache.payload;
+  }
+  const [github, azdo] = await Promise.all([
+    resolveGitHubConnectedProfile({
+      cwd,
+      repoForge,
+      settings,
+      hasExplicitSettings,
+      fetchFn,
+      hasCustomFetch
+    }),
+    resolveAzdoConnectedProfile({
+      cwd,
+      repoForge,
+      settings,
+      hasExplicitSettings,
+      fetchFn
+    })
+  ]);
+  const payload = {
+    github,
+    azdo,
+    checkedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  if (!hasExplicitSettings && !hasCustomFetch) {
+    connectedAccountsCache = {
+      key: cacheKey,
+      expiresAt: Date.now() + CONNECTED_ACCOUNTS_CACHE_TTL_MS,
+      payload
+    };
+  }
+  return payload;
+}
+function startForgeWebLogin(params) {
+  const binary = params.provider === "github" ? "gh" : "az";
+  const resolved = resolveExecutableInPath(binary, {
+    ...params.env ? { env: params.env } : {}
+  });
+  if (!resolved) {
+    const cliLabel = params.provider === "github" ? "GitHub CLI (gh)" : "Azure CLI (az)";
+    return {
+      webFlowStarted: false,
+      message: `${cliLabel} is not installed. Install ${binary} or sign in with a Personal Access Token.`
+    };
+  }
+  const githubHost = normalizeGitHubHost(params.hostOrOrg) || "github.com";
+  const args = params.provider === "github" ? ["auth", "login", "--web", "-h", githubHost] : ["login"];
+  let spawnFile = resolved;
+  let spawnArgs = args;
+  let windowsVerbatimArguments = false;
+  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(resolved)) {
+    const comSpec = process.env.ComSpec ?? process.env.COMSPEC ?? "cmd.exe";
+    const escaped = [resolved, ...args].map(
+      (arg) => `"${arg.replace(/"/g, '\\"')}"`.replace(/[()%!^"<>&|]/g, "^$&")
+    );
+    spawnFile = comSpec;
+    spawnArgs = ["/d", "/s", "/c", `"${escaped.join(" ")}"`];
+    windowsVerbatimArguments = true;
+  }
+  try {
+    const child = spawn3(spawnFile, spawnArgs, {
+      cwd: params.cwd ?? process.cwd(),
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+      windowsVerbatimArguments
+    });
+    child.on("error", () => {
+    });
+    child.unref();
+    const targetDesc = params.provider === "github" ? githubHost : "Azure DevOps";
+    return {
+      webFlowStarted: true,
+      message: `Opened browser sign-in flow for ${targetDesc}. Complete sign-in in your browser.`
+    };
+  } catch (err) {
+    return {
+      webFlowStarted: false,
+      message: err instanceof Error ? err.message : `Failed to start ${binary} browser login.`
+    };
+  }
+}
+var CONNECTED_ACCOUNTS_CACHE_TTL_MS, connectedAccountsCache;
 var init_forge = __esm({
   "src/core/forge.ts"() {
     "use strict";
     init_settings_store();
     init_git_utils();
+    CONNECTED_ACCOUNTS_CACHE_TTL_MS = 3e4;
+    connectedAccountsCache = null;
   }
 });
 
 // src/core/agent-bridge.ts
 import { randomUUID as randomUUID3 } from "node:crypto";
-import fs5 from "node:fs";
+import fs6 from "node:fs";
 import os4 from "node:os";
-import path5 from "node:path";
+import path7 from "node:path";
 function invalidateCapabilitiesCache() {
   authProbeCache = null;
 }
@@ -3197,8 +4355,8 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier) {
   const branchName = `flowlens/${slugifyBranchSegment(
     req.title ?? items[0].targetLabel
   )}-${runId}`;
-  const worktreeDir = path5.join(os4.tmpdir(), "flowlens-worktrees", `wt-${runId}`);
-  fs5.mkdirSync(path5.dirname(worktreeDir), { recursive: true });
+  const worktreeDir = path7.join(os4.tmpdir(), "flowlens-worktrees", `wt-${runId}`);
+  fs6.mkdirSync(path7.dirname(worktreeDir), { recursive: true });
   try {
     emit(
       `Creating isolated Git worktree (${branchName})...`,
@@ -3299,7 +4457,7 @@ Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
   } finally {
     await runCmd("git", ["worktree", "remove", "--force", worktreeDir], repoPath, 15e3);
     try {
-      fs5.rmSync(worktreeDir, { recursive: true, force: true });
+      fs6.rmSync(worktreeDir, { recursive: true, force: true });
     } catch {
     }
   }
@@ -3317,19 +4475,287 @@ var init_agent_bridge = __esm({
   }
 });
 
+// src/core/comprehension-operation.ts
+import fs7 from "node:fs";
+import path8 from "node:path";
+import { fileURLToPath } from "node:url";
+function loadComprehensionSkillMarkdown() {
+  if (cachedSkillMarkdown !== null) {
+    return cachedSkillMarkdown;
+  }
+  const here = path8.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path8.resolve(here, "skills", "flowlens-comprehension", "SKILL.md"),
+    path8.resolve(here, "..", "skills", "flowlens-comprehension", "SKILL.md"),
+    path8.resolve(here, "..", "..", "skills", "flowlens-comprehension", "SKILL.md"),
+    path8.resolve(process.cwd(), "skills", "flowlens-comprehension", "SKILL.md")
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs7.existsSync(candidate)) {
+        cachedSkillMarkdown = fs7.readFileSync(candidate, "utf8").trim();
+        return cachedSkillMarkdown;
+      }
+    } catch {
+    }
+  }
+  cachedSkillMarkdown = "Explain behavior and real-world effect using concrete everyday verbs, pair every change with both What Changed and Why It Changed, and surface helpful concept definitions.";
+  return cachedSkillMarkdown;
+}
+function isWithinBounds(value, minLen, maxLen) {
+  if (typeof value !== "string") return false;
+  const len = value.trim().length;
+  return len >= minLen && len <= maxLen;
+}
+function validateComprehensionSubmission(input, raw) {
+  if (!raw) {
+    return {
+      approved: false,
+      issues: ["Response did not contain a valid JSON object."],
+      normalized: null
+    };
+  }
+  const issues = [];
+  const validStageIds = new Set(input.stages.map((s) => s.id));
+  const validSubFlowIds = new Set((input.subFlows ?? []).map((sf) => sf.id));
+  const validNodeIds = new Set((input.nodes ?? []).map((n) => n.id));
+  const narrative = typeof raw.narrative === "string" ? raw.narrative.trim() : "";
+  if (narrative.length > 0 && !isWithinBounds(narrative, 10, 560)) {
+    issues.push("Field 'narrative' must be between 10 and 560 characters.");
+  }
+  const stagesOut = {};
+  if (raw.stages && typeof raw.stages === "object" && !Array.isArray(raw.stages)) {
+    for (const [id, val] of Object.entries(raw.stages)) {
+      if (!validStageIds.has(id)) {
+        issues.push(`Unknown stageId '${id}' not present in input.`);
+        continue;
+      }
+      if (val && typeof val === "object" && !Array.isArray(val)) {
+        const s = val;
+        stagesOut[id] = {
+          title: typeof s.title === "string" ? s.title.trim() : "",
+          subtitle: typeof s.subtitle === "string" ? s.subtitle.trim() : "",
+          description: typeof s.description === "string" ? s.description.trim() : ""
+        };
+      }
+    }
+  }
+  const subFlowsOut = {};
+  if (raw.subFlows && typeof raw.subFlows === "object" && !Array.isArray(raw.subFlows)) {
+    for (const [id, val] of Object.entries(raw.subFlows)) {
+      if (!validSubFlowIds.has(id)) {
+        issues.push(`Unknown subFlowId '${id}' not present in input.`);
+        continue;
+      }
+      if (val && typeof val === "object" && !Array.isArray(val)) {
+        const u = val;
+        subFlowsOut[id] = {
+          title: typeof u.title === "string" ? u.title.trim() : "",
+          role: typeof u.role === "string" ? u.role.trim() : "",
+          description: typeof u.description === "string" ? u.description.trim() : ""
+        };
+      }
+    }
+  }
+  const nodesOut = {};
+  if (raw.nodes && typeof raw.nodes === "object" && !Array.isArray(raw.nodes)) {
+    for (const [id, val] of Object.entries(raw.nodes)) {
+      if (!validNodeIds.has(id)) {
+        issues.push(`Unknown nodeId '${id}' not present in input.`);
+        continue;
+      }
+      if (val && typeof val === "object" && !Array.isArray(val)) {
+        const n = val;
+        const summary = typeof n.summary === "string" ? n.summary.trim() : "";
+        if (summary && !isWithinBounds(summary, 8, 520)) {
+          issues.push(`Node '${id}' summary length must be 8..520 chars.`);
+        }
+        nodesOut[id] = {
+          role: typeof n.role === "string" ? n.role.trim() : void 0,
+          summary,
+          diffSummary: typeof n.diffSummary === "string" ? n.diffSummary.trim() : void 0,
+          changeRationale: typeof n.changeRationale === "string" ? n.changeRationale.trim() : void 0
+        };
+      }
+    }
+  }
+  const conceptsOut = [];
+  if (Array.isArray(raw.concepts)) {
+    for (const item of raw.concepts.slice(0, 12)) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const c = item;
+      const term = typeof c.term === "string" ? c.term.trim() : "";
+      const fullName = typeof c.fullName === "string" ? c.fullName.trim() : term;
+      const shortTip = typeof c.shortTip === "string" ? c.shortTip.trim() : "";
+      const detailedExplanation = typeof c.detailedExplanation === "string" ? c.detailedExplanation.trim() : shortTip;
+      const concreteExample = typeof c.concreteExample === "string" ? c.concreteExample.trim() : "";
+      if (term.length >= 2 && shortTip.length >= 10) {
+        conceptsOut.push({
+          term,
+          fullName,
+          category: typeof c.category === "string" ? c.category.trim() : "Architecture",
+          shortTip,
+          detailedExplanation,
+          concreteExample: concreteExample || `Used in ${input.repoName} workflows.`
+        });
+      }
+    }
+  }
+  return {
+    approved: issues.length === 0,
+    issues,
+    normalized: {
+      narrative,
+      stages: stagesOut,
+      subFlows: subFlowsOut,
+      nodes: nodesOut,
+      concepts: conceptsOut
+    }
+  };
+}
+function parseJsonObjectFromText(rawText) {
+  const trimmed = rawText.trim();
+  const start = trimmed.indexOf("{");
+  const end = trimmed.lastIndexOf("}");
+  if (start === -1 || end <= start) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(trimmed.slice(start, end + 1));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+function renderOperationPrompt(input, skillMarkdown, attempt, priorIssues) {
+  const headerLines = [
+    "# Mission",
+    input.phase === "reduce" ? "Synthesize shard summaries into one clear end-to-end system narrative and unified stage descriptions." : "Produce clear plain-English explanations of what each part does, what changed, why it changed, and helpful concept definitions.",
+    "",
+    "# Skill: flowlens-comprehension",
+    skillMarkdown,
+    "",
+    "# Instructions",
+    `1. Read the structured JSON input on the final line below (Attempt ${attempt} of ${MAX_ATTEMPTS}).`,
+    "2. Apply the flowlens-comprehension principles to write concrete, everyday whiteboard English.",
+    input.phase === "reduce" ? '3. Submit ONLY valid JSON matching exact stage IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } } }.' : '3. For changed nodes (diffStatus !== "unchanged"), include both "diffSummary" (what changed behaviorally) and "changeRationale" (why it changed, grounded in commitNotes, prContext, and diffExcerpt). Also include up to 4 domain/technical "concepts" worth hover-defining.',
+    input.phase === "reduce" ? "4. Do not wrap JSON in commentary." : '4. Submit ONLY valid JSON matching exact input IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }, "subFlows": { [subFlowId]: { "title": string, "role": string, "description": string } }, "nodes": { [nodeId]: { "role": string, "summary": string, "diffSummary"?: string, "changeRationale"?: string } }, "concepts"?: [{ "term": string, "fullName": string, "category": string, "shortTip": string, "detailedExplanation": string, "concreteExample": string }] }.'
+  ];
+  if (priorIssues.length > 0) {
+    headerLines.push(
+      "",
+      `# Prior Submission Rejected (${MAX_ATTEMPTS - attempt + 1} attempt remaining)`,
+      ...priorIssues.map((iss) => `- ${iss}`)
+    );
+  }
+  headerLines.push("", JSON.stringify(input));
+  return headerLines.join("\n");
+}
+async function runSemanticComprehensionOperation(input, runner, options) {
+  const skillMarkdown = loadComprehensionSkillMarkdown();
+  let lastSubmission = null;
+  let lastIssues = [];
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    try {
+      const prompt = renderOperationPrompt(
+        input,
+        skillMarkdown,
+        attempt,
+        lastIssues
+      );
+      const completion = await runner(prompt, {
+        timeoutMs: options?.timeoutMs ?? 25e3
+      });
+      const parsed = parseJsonObjectFromText(completion.text);
+      const verdict = validateComprehensionSubmission(input, parsed);
+      if (verdict.normalized) {
+        lastSubmission = verdict.normalized;
+      }
+      if (verdict.approved && verdict.normalized) {
+        return {
+          approved: true,
+          attempts: attempt,
+          output: verdict.normalized,
+          issues: []
+        };
+      }
+      lastIssues = verdict.issues;
+    } catch (err) {
+      lastIssues = [
+        err instanceof Error ? err.message : "Model completion failed."
+      ];
+    }
+  }
+  return {
+    approved: false,
+    attempts: MAX_ATTEMPTS,
+    output: lastSubmission,
+    issues: lastIssues
+  };
+}
+var MAX_ATTEMPTS, cachedSkillMarkdown;
+var init_comprehension_operation = __esm({
+  "src/core/comprehension-operation.ts"() {
+    "use strict";
+    MAX_ATTEMPTS = 2;
+    cachedSkillMarkdown = null;
+  }
+});
+
 // src/core/ai-enricher.ts
-import crypto3 from "node:crypto";
-import fs6 from "node:fs";
+import crypto5 from "node:crypto";
+import fs8 from "node:fs";
 import os5 from "node:os";
-import path6 from "node:path";
+import path9 from "node:path";
 function getCacheDir() {
   const home = process.env.FLOWLENS_HOME?.trim() || os5.homedir();
-  return path6.join(home, ".flowlens", "cache");
+  return path9.join(home, ".flowlens", "cache");
+}
+function writeJsonCacheAtomic(filePath, payload) {
+  const dir = path9.dirname(filePath);
+  const tmpFile = `${filePath}.${process.pid}.${crypto5.randomBytes(5).toString("hex")}.tmp`;
+  try {
+    fs8.mkdirSync(dir, { recursive: true });
+    fs8.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), "utf8");
+    fs8.renameSync(tmpFile, filePath);
+  } catch {
+    try {
+      if (fs8.existsSync(tmpFile)) {
+        fs8.unlinkSync(tmpFile);
+      }
+    } catch {
+    }
+  }
+}
+async function mapWithConcurrency(items, concurrency, worker) {
+  if (items.length === 0) {
+    return [];
+  }
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  const results = new Array(items.length);
+  let nextIdx = 0;
+  const runner = async () => {
+    while (true) {
+      const currentIdx = nextIdx;
+      nextIdx += 1;
+      if (currentIdx >= items.length) {
+        return;
+      }
+      results[currentIdx] = await worker(items[currentIdx], currentIdx);
+    }
+  };
+  await Promise.all(Array.from({ length: limit }, () => runner()));
+  return results;
 }
 function computeSemanticSignature(snapshot) {
-  const hash = crypto3.createHash("sha256");
-  hash.update("v2-plain-english:");
+  const hash = crypto5.createHash("sha256");
+  hash.update("v3-sharded-plain-english:");
   hash.update(snapshot.target.repoName);
+  hash.update("|");
+  hash.update(snapshot.target.baseRef ?? "");
   hash.update("|");
   hash.update(snapshot.target.headRef);
   hash.update("|");
@@ -3337,40 +4763,180 @@ function computeSemanticSignature(snapshot) {
     hash.update(`${stage.id}:${stage.nodeIds.join(",")};`);
   }
   for (const node of snapshot.nodes) {
+    const hunkDigest = node.diffStatus !== "unchanged" && node.diffHunk ? crypto5.createHash("sha1").update(node.diffHunk).digest("hex").slice(0, 10) : "";
     hash.update(
-      `${node.id}:${node.diffStatus}:${node.methods.map((m) => m.name).join(",")};`
+      `${node.id}:${node.diffStatus}:${hunkDigest}:${node.methods.map((m) => `${m.name}:${m.diffStatus}`).join(",")};`
     );
   }
   return hash.digest("hex").slice(0, 24);
 }
+function computeShardSignature(snapshot, shardNodes) {
+  const hash = crypto5.createHash("sha256");
+  hash.update("v3-semantic-shard:");
+  hash.update(snapshot.target.repoName);
+  hash.update("|");
+  const sorted = [...shardNodes].sort(
+    (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  );
+  for (const node of sorted) {
+    const hunkDigest = node.diffStatus !== "unchanged" && node.diffHunk ? crypto5.createHash("sha1").update(node.diffHunk).digest("hex").slice(0, 12) : "";
+    hash.update(
+      `${node.id}|${node.layer}|${node.subsystemId ?? ""}|${node.diffStatus}|${hunkDigest}|${node.methods.map((m) => `${m.name}:${m.diffStatus}`).join(",")};`
+    );
+  }
+  return hash.digest("hex").slice(0, 24);
+}
+function partitionSnapshotIntoShards(snapshot, maxNodesPerShard = DEFAULT_SHARD_SIZE) {
+  const shardCap = Math.max(1, maxNodesPerShard);
+  const codeNodes = snapshot.nodes.filter((n) => n.kind !== "external");
+  if (codeNodes.length === 0) {
+    return [];
+  }
+  const stageOrderById = /* @__PURE__ */ new Map();
+  snapshot.mainFlow.stages.forEach((s, idx) => {
+    stageOrderById.set(s.id, idx);
+  });
+  const buckets = /* @__PURE__ */ new Map();
+  const sortedNodes = [...codeNodes].sort((a, b) => {
+    const groupA = a.subsystemId ?? a.stageId ?? a.layer;
+    const groupB = b.subsystemId ?? b.stageId ?? b.layer;
+    if (groupA !== groupB) {
+      const ordA = a.stageId !== void 0 ? stageOrderById.get(a.stageId) ?? 999 : 999;
+      const ordB = b.stageId !== void 0 ? stageOrderById.get(b.stageId) ?? 999 : 999;
+      if (!a.subsystemId && !b.subsystemId && ordA !== ordB) {
+        return ordA - ordB;
+      }
+      return groupA < groupB ? -1 : 1;
+    }
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  for (const node of sortedNodes) {
+    const key = node.subsystemId ?? node.stageId ?? node.layer;
+    const list = buckets.get(key) ?? [];
+    list.push(node);
+    buckets.set(key, list);
+  }
+  const packedGroups = [];
+  let pendingNodes = [];
+  let pendingKeys = [];
+  const flushPending = () => {
+    if (pendingNodes.length > 0) {
+      packedGroups.push({
+        groupKey: pendingKeys.join("+"),
+        nodes: pendingNodes
+      });
+      pendingNodes = [];
+      pendingKeys = [];
+    }
+  };
+  for (const [key, bucketNodes] of buckets.entries()) {
+    if (bucketNodes.length > shardCap) {
+      flushPending();
+      for (let i = 0; i < bucketNodes.length; i += shardCap) {
+        const chunk = bucketNodes.slice(i, i + shardCap);
+        packedGroups.push({
+          groupKey: `${key}#${Math.floor(i / shardCap) + 1}`,
+          nodes: chunk
+        });
+      }
+      continue;
+    }
+    if (pendingNodes.length + bucketNodes.length > shardCap) {
+      flushPending();
+    }
+    pendingNodes.push(...bucketNodes);
+    pendingKeys.push(key);
+  }
+  flushPending();
+  const subFlows = snapshot.mainFlow.subFlows ?? [];
+  return packedGroups.map((grp, idx) => {
+    const nodeIdSet = new Set(grp.nodes.map((n) => n.id));
+    const stageIds = snapshot.mainFlow.stages.filter((s) => s.nodeIds.some((nid) => nodeIdSet.has(nid))).map((s) => s.id);
+    const subFlowIds = subFlows.filter((sf) => sf.nodeIds.some((nid) => nodeIdSet.has(nid))).map((sf) => sf.id);
+    return {
+      shardIndex: idx,
+      shardHash: computeShardSignature(snapshot, grp.nodes),
+      groupKey: grp.groupKey,
+      nodes: grp.nodes,
+      stageIds,
+      subFlowIds
+    };
+  });
+}
 function loadCachedSemanticEnrichment(signature) {
   try {
-    const file = path6.join(getCacheDir(), `semantic-${signature}.json`);
-    if (!fs6.existsSync(file)) return null;
-    return JSON.parse(fs6.readFileSync(file, "utf8"));
+    const file = path9.join(getCacheDir(), `semantic-${signature}.json`);
+    if (!fs8.existsSync(file)) return null;
+    return JSON.parse(fs8.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+function loadCachedSemanticShard(shardHash) {
+  try {
+    const file = path9.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
+    if (!fs8.existsSync(file)) return null;
+    return JSON.parse(fs8.readFileSync(file, "utf8"));
   } catch {
     return null;
   }
 }
 function saveCachedSemanticEnrichment(signature, data) {
-  try {
-    const dir = getCacheDir();
-    fs6.mkdirSync(dir, { recursive: true });
-    const file = path6.join(dir, `semantic-${signature}.json`);
-    fs6.writeFileSync(file, JSON.stringify(data, null, 2), "utf8");
-  } catch {
-  }
+  const file = path9.join(getCacheDir(), `semantic-${signature}.json`);
+  writeJsonCacheAtomic(file, data);
 }
-function isCleanEnglishProse(text) {
+function saveCachedSemanticShard(shardHash, data) {
+  const file = path9.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
+  writeJsonCacheAtomic(file, data);
+}
+function isValidTextBounds(text, minLen = 10, maxLen = 480) {
   if (typeof text !== "string") return false;
-  const t = text.trim();
-  if (t.length < 12 || t.length > 420) return false;
-  if (t.includes("Key methods:") || t.includes("Key operations:")) return false;
-  return true;
+  const len = text.trim().length;
+  return len >= minLen && len <= maxLen;
+}
+function compactDiffExcerpt(diffHunk, maxChars = 700) {
+  if (!diffHunk) {
+    return "";
+  }
+  const changedLines = diffHunk.split(/\r?\n/).filter(
+    (line) => line.startsWith("+") && !line.startsWith("+++") || line.startsWith("-") && !line.startsWith("---") || line.startsWith("@@")
+  ).slice(0, 24).join("\n");
+  return changedLines.slice(0, maxChars);
+}
+function mergeEnrichmentInto(target, fragment) {
+  if (fragment.narrative && !target.narrative) {
+    target.narrative = fragment.narrative;
+  }
+  for (const [k, v] of Object.entries(fragment.stages ?? {})) {
+    if (v && typeof v === "object") {
+      target.stages[k] = v;
+    }
+  }
+  for (const [k, v] of Object.entries(fragment.subFlows ?? {})) {
+    if (v && typeof v === "object") {
+      target.subFlows[k] = v;
+    }
+  }
+  for (const [k, v] of Object.entries(fragment.nodes ?? {})) {
+    if (v && typeof v === "object") {
+      target.nodes[k] = v;
+    }
+  }
+  if (Array.isArray(fragment.concepts) && fragment.concepts.length > 0) {
+    const existing = target.concepts ?? [];
+    const seen = new Set(existing.map((c) => c.term.toLowerCase()));
+    for (const c of fragment.concepts) {
+      if (!seen.has(c.term.toLowerCase())) {
+        seen.add(c.term.toLowerCase());
+        existing.push(c);
+      }
+    }
+    target.concepts = existing;
+  }
 }
 function applySemanticEnrichmentToSnapshot(snapshot, enrichment) {
   const next = structuredClone(snapshot);
-  if (isCleanEnglishProse(enrichment.narrative)) {
+  if (isValidTextBounds(enrichment.narrative)) {
     next.mainFlow.narrative = enrichment.narrative.trim();
   }
   next.mainFlow.source = "ai_enriched";
@@ -3383,7 +4949,7 @@ function applySemanticEnrichmentToSnapshot(snapshot, enrichment) {
       if (typeof s.subtitle === "string" && s.subtitle.trim().length >= 4) {
         stage.subtitle = s.subtitle.trim();
       }
-      if (isCleanEnglishProse(s.description)) {
+      if (isValidTextBounds(s.description)) {
         stage.description = s.description.trim();
       }
     }
@@ -3397,7 +4963,7 @@ function applySemanticEnrichmentToSnapshot(snapshot, enrichment) {
       if (typeof u.role === "string" && u.role.trim().length >= 4) {
         sf.role = u.role.trim();
       }
-      if (isCleanEnglishProse(u.description)) {
+      if (isValidTextBounds(u.description)) {
         sf.description = u.description.trim();
       }
     }
@@ -3408,83 +4974,267 @@ function applySemanticEnrichmentToSnapshot(snapshot, enrichment) {
       if (typeof n.role === "string" && n.role.trim().length >= 3) {
         node.role = n.role.trim();
       }
-      if (isCleanEnglishProse(n.summary)) {
+      if (isValidTextBounds(n.summary)) {
         node.summary = n.summary.trim();
+      }
+      if (node.diffStatus !== "unchanged") {
+        if (isValidTextBounds(n.diffSummary)) {
+          node.diffSummary = n.diffSummary.trim();
+        }
+        if (isValidTextBounds(n.changeRationale)) {
+          node.changeRationale = n.changeRationale.trim();
+        }
       }
     }
   }
+  for (const scenario of next.scenarios ?? []) {
+    for (const step of scenario.steps) {
+      if (step.diffStatus === "unchanged") {
+        continue;
+      }
+      const n = enrichment.nodes?.[step.nodeId];
+      if (n) {
+        if (isValidTextBounds(n.diffSummary)) {
+          step.behavioralChange = n.diffSummary.trim().replace(/\.$/, "");
+        }
+        if (isValidTextBounds(n.changeRationale)) {
+          step.changeRationale = n.changeRationale.trim();
+        }
+      }
+    }
+    const leadRationale = scenario.steps.find((s) => Boolean(s.changeRationale))?.changeRationale;
+    if (leadRationale) {
+      scenario.changeRationale = leadRationale;
+    }
+  }
+  if (enrichment.concepts && enrichment.concepts.length > 0) {
+    next.concepts = enrichment.concepts;
+  }
   return next;
 }
-async function runBackgroundSemanticEnrichment(snapshot, signature) {
-  if (process.env.FLOWLENS_DISABLE_BG_AI === "1") {
-    return null;
-  }
-  const promptPayload = {
+function buildShardOperationInput(snapshot, shard, totalShards) {
+  const stageSet = new Set(shard.stageIds);
+  const subFlowSet = new Set(shard.subFlowIds);
+  return {
+    phase: "shard",
+    shardIndex: shard.shardIndex,
+    totalShards,
+    groupKey: shard.groupKey,
     repoName: snapshot.target.repoName,
-    stages: snapshot.mainFlow.stages.map((s) => ({
+    prContext: snapshot.target.prMetadata ? {
+      number: snapshot.target.prMetadata.number,
+      title: snapshot.target.prMetadata.title,
+      bodyExcerpt: snapshot.target.prMetadata.body?.slice(0, 360)
+    } : void 0,
+    stages: snapshot.mainFlow.stages.filter((s) => stageSet.has(s.id)).map((s) => ({
       id: s.id,
       layer: s.layer,
       currentTitle: s.title,
       files: s.primaryFiles
     })),
-    subFlows: (snapshot.mainFlow.subFlows ?? []).map((sf) => ({
+    subFlows: (snapshot.mainFlow.subFlows ?? []).filter((sf) => subFlowSet.has(sf.id)).map((sf) => ({
       id: sf.id,
       stageId: sf.stageId,
       currentTitle: sf.title,
       nodes: sf.nodeIds
     })),
-    nodes: snapshot.nodes.filter((n) => n.kind !== "external").slice(0, 32).map((n) => ({
+    nodes: shard.nodes.map((n) => ({
       id: n.id,
       name: n.name,
       layer: n.layer,
+      subsystemId: n.subsystemId,
       file: n.filePath,
-      methods: n.methods.slice(0, 5).map((m) => m.name)
+      diffStatus: n.diffStatus,
+      methods: n.methods.slice(0, 6).map((m) => ({
+        name: m.name,
+        diffStatus: m.diffStatus
+      })),
+      ...n.diffStatus !== "unchanged" ? {
+        currentDiffSummary: n.diffSummary,
+        commitNotes: n.changeRationale ? [n.changeRationale] : void 0,
+        diffExcerpt: compactDiffExcerpt(n.diffHunk)
+      } : {}
     }))
   };
-  const prompt = [
-    "You are a Principal Software Architect writing clear, plain-English explanations for an interactive architecture map.",
-    "STRICT RULES:",
-    "1. Write 100% natural, crystal-clear English prose explaining WHAT each flow, sub-flow, and component actually does in practice (inputs/triggers, core responsibility, and outcome).",
-    "2. NEVER list raw filenames, camelCase function names, or 'Key methods: ...' in descriptions.",
-    '3. Return ONLY valid JSON matching exact IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }, "subFlows": { [subFlowId]: { "title": string, "role": string, "description": string } }, "nodes": { [nodeId]: { "role": string, "summary": string } } }.',
-    "",
-    JSON.stringify(promptPayload)
-  ].join("\n");
-  try {
-    const res = await completePrompt(prompt, {
-      cwd: snapshot.target.repoPath,
-      jsonMode: true,
-      timeoutMs: 4e4
-    });
-    const rawText = res.text.trim();
-    const jsonStart = rawText.indexOf("{");
-    const jsonEnd = rawText.lastIndexOf("}");
-    if (jsonStart === -1 || jsonEnd <= jsonStart) {
-      return null;
-    }
-    const parsed = JSON.parse(
-      rawText.slice(jsonStart, jsonEnd + 1)
-    );
-    if (!parsed || typeof parsed !== "object") {
-      return null;
-    }
-    saveCachedSemanticEnrichment(signature, parsed);
-    return parsed;
-  } catch {
+}
+function buildReduceOperationInput(snapshot, shardNarratives, mergedStages) {
+  return {
+    phase: "reduce",
+    repoName: snapshot.target.repoName,
+    subsystems: (snapshot.subsystems ?? []).map((sub) => ({
+      id: sub.id,
+      name: sub.name,
+      kind: sub.kind,
+      nodeCount: sub.nodeCount,
+      changedCount: sub.changedCount
+    })),
+    stages: snapshot.mainFlow.stages.map((s) => ({
+      id: s.id,
+      layer: s.layer,
+      currentTitle: mergedStages[s.id]?.title ?? s.title,
+      currentDescription: mergedStages[s.id]?.description ?? s.description
+    })),
+    shardHighlights: shardNarratives
+  };
+}
+async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
+  if (process.env.FLOWLENS_DISABLE_BG_AI === "1" && !options?.completeFn && !options?.ignoreDisableEnv) {
     return null;
   }
+  const effectiveSig = signature || computeSemanticSignature(snapshot);
+  const shards = partitionSnapshotIntoShards(snapshot, DEFAULT_SHARD_SIZE);
+  if (shards.length === 0) {
+    return null;
+  }
+  const runner = options?.completeFn ?? completePrompt;
+  const concurrency = Math.max(
+    1,
+    Math.min(options?.concurrency ?? DEFAULT_SHARD_CONCURRENCY, DEFAULT_SHARD_CONCURRENCY)
+  );
+  const shardResults = new Array(shards.length).fill(
+    null
+  );
+  const uncachedIndices = [];
+  for (let i = 0; i < shards.length; i++) {
+    const cachedShard = loadCachedSemanticShard(shards[i].shardHash);
+    if (cachedShard) {
+      shardResults[i] = cachedShard;
+    } else {
+      uncachedIndices.push(i);
+    }
+  }
+  if (uncachedIndices.length === 0) {
+    const cachedTop = loadCachedSemanticEnrichment(effectiveSig);
+    if (cachedTop) {
+      options?.onPartialSnapshot?.(
+        applySemanticEnrichmentToSnapshot(snapshot, cachedTop)
+      );
+      return cachedTop;
+    }
+  }
+  const merged = {
+    narrative: "",
+    stages: {},
+    subFlows: {},
+    nodes: {}
+  };
+  let cachedCount = 0;
+  for (const res of shardResults) {
+    if (res) {
+      mergeEnrichmentInto(merged, res);
+      cachedCount += 1;
+    }
+  }
+  if (cachedCount > 0 && uncachedIndices.length > 0 && options?.onPartialSnapshot) {
+    options.onPartialSnapshot(applySemanticEnrichmentToSnapshot(snapshot, merged));
+  }
+  if (uncachedIndices.length > 0) {
+    await mapWithConcurrency(uncachedIndices, concurrency, async (shardIdx) => {
+      const shard = shards[shardIdx];
+      const opInput = buildShardOperationInput(snapshot, shard, shards.length);
+      const opResult = await runSemanticComprehensionOperation(
+        opInput,
+        (prompt, opts) => runner(prompt, {
+          cwd: snapshot.target.repoPath,
+          jsonMode: true,
+          timeoutMs: opts?.timeoutMs ?? 4e4
+        }),
+        { timeoutMs: 4e4 }
+      );
+      if (!opResult.output) {
+        return;
+      }
+      const fragment = {
+        narrative: opResult.output.narrative,
+        stages: opResult.output.stages,
+        subFlows: opResult.output.subFlows,
+        nodes: opResult.output.nodes,
+        concepts: opResult.output.concepts
+      };
+      shardResults[shardIdx] = fragment;
+      saveCachedSemanticShard(shard.shardHash, fragment);
+      mergeEnrichmentInto(merged, fragment);
+      options?.onPartialSnapshot?.(
+        applySemanticEnrichmentToSnapshot(snapshot, merged)
+      );
+    });
+  }
+  const anyShardSucceeded = shardResults.some((r) => r !== null);
+  if (!anyShardSucceeded) {
+    return null;
+  }
+  const orderedMerged = {
+    narrative: "",
+    stages: {},
+    subFlows: {},
+    nodes: {}
+  };
+  const shardNarratives = [];
+  for (let i = 0; i < shards.length; i++) {
+    const frag = shardResults[i];
+    if (!frag) {
+      continue;
+    }
+    mergeEnrichmentInto(orderedMerged, frag);
+    if (frag.narrative) {
+      shardNarratives.push({
+        groupKey: shards[i].groupKey,
+        narrative: frag.narrative
+      });
+    }
+  }
+  if (shards.length > 1) {
+    const reduceInput = buildReduceOperationInput(
+      snapshot,
+      shardNarratives,
+      orderedMerged.stages
+    );
+    const reduceResult = await runSemanticComprehensionOperation(
+      reduceInput,
+      (prompt, opts) => runner(prompt, {
+        cwd: snapshot.target.repoPath,
+        jsonMode: true,
+        timeoutMs: opts?.timeoutMs ?? 3e4
+      }),
+      { timeoutMs: 3e4 }
+    );
+    if (reduceResult.output) {
+      if (isValidTextBounds(reduceResult.output.narrative)) {
+        orderedMerged.narrative = reduceResult.output.narrative.trim();
+      }
+      for (const [stageId, stageVal] of Object.entries(reduceResult.output.stages)) {
+        if (stageVal && typeof stageVal === "object") {
+          orderedMerged.stages[stageId] = {
+            ...orderedMerged.stages[stageId],
+            ...stageVal
+          };
+        }
+      }
+    }
+  }
+  saveCachedSemanticEnrichment(effectiveSig, orderedMerged);
+  if (shards.length > 1) {
+    options?.onPartialSnapshot?.(
+      applySemanticEnrichmentToSnapshot(snapshot, orderedMerged)
+    );
+  }
+  return orderedMerged;
 }
+var DEFAULT_SHARD_SIZE, DEFAULT_SHARD_CONCURRENCY;
 var init_ai_enricher = __esm({
   "src/core/ai-enricher.ts"() {
     "use strict";
     init_ai_provider();
+    init_comprehension_operation();
+    DEFAULT_SHARD_SIZE = 24;
+    DEFAULT_SHARD_CONCURRENCY = 4;
   }
 });
 
 // src/core/analyzer/polyglot-parser.ts
-import path7 from "node:path";
+import path10 from "node:path";
 function detectLanguage(filePath) {
-  const ext = path7.posix.extname(filePath.replace(/\\/g, "/")).toLowerCase();
+  const ext = path10.posix.extname(filePath.replace(/\\/g, "/")).toLowerCase();
   if (ext === ".cs") return "csharp";
   if (ext === ".ts" || ext === ".tsx") return "typescript";
   if (ext === ".js" || ext === ".jsx" || ext === ".mjs" || ext === ".cjs") {
@@ -3795,16 +5545,16 @@ function synthesizeFunctionalSummary(params) {
     )
   ).slice(0, 2);
   if (kind === "interface") {
-    return actionPhrases.length > 0 ? `Defines the service boundary for ${actionPhrases.join(" and ")}, decoupling callers from concrete implementations.` : `Defines the clean abstraction contract for ${domainSubject} operations across architectural layers.`;
+    return actionPhrases.length > 0 ? `Sets a clear interface contract for ${actionPhrases.join(" and ")} via Dependency Injection so callers stay decoupled.` : `Defines the shared interface contract for ${domainSubject} so implementations can be swapped cleanly.`;
   }
   const leadByLayer = {
-    presentation: `Presents the ${domainSubject} visual experience`,
-    api: `Handles ${domainSubject} requests and host commands`,
-    application: `Coordinates ${domainSubject} workflows`,
-    domain: `Models core ${domainSubject} rules and state`,
-    infrastructure: `Manages ${domainSubject} persistence and system integration`,
-    shared: `Provides shared ${domainSubject} schemas and contracts`,
-    external: `Connects to external ${domainSubject} services`
+    presentation: `Renders the ${domainSubject} screen and handles user interactions`,
+    api: `Receives ${domainSubject} API requests and routes them into the app`,
+    application: `Coordinates the ${domainSubject} workflow step by step`,
+    domain: `Checks core ${domainSubject} business rules and calculations`,
+    infrastructure: `Reads and writes ${domainSubject} data to storage or external services`,
+    shared: `Defines shared ${domainSubject} data shapes used across modules`,
+    external: `Connects the app to external ${domainSubject} services`
   };
   let sentence = leadByLayer[layer] ?? `Handles ${domainSubject} operations`;
   if (actionPhrases.length > 0) {
@@ -4974,8 +6724,8 @@ function parseTsJsFile(filePath, content, language) {
       improvementIds: []
     });
   }
-  const baseFileName = path7.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
-  const moduleDisplayName = baseFileName === "index" ? `${path7.posix.basename(path7.posix.dirname(filePath.replace(/\\/g, "/")))}/index` : baseFileName;
+  const baseFileName = path10.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
+  const moduleDisplayName = baseFileName === "index" ? `${path10.posix.basename(path10.posix.dirname(filePath.replace(/\\/g, "/")))}/index` : baseFileName;
   const moduleMethods = [];
   const moduleFields = [];
   const moduleNodeId = `${filePath}::${moduleDisplayName}`;
@@ -5203,7 +6953,7 @@ function parsePythonFile(filePath, content) {
     }
     return lines.length;
   };
-  const moduleName = path7.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.py$/, "");
+  const moduleName = path10.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.py$/, "");
   const moduleNodeId = `${filePath}::${moduleName}`;
   const moduleMethods = [];
   for (let i = 0; i < lines.length; i++) {
@@ -5383,7 +7133,7 @@ function parsePythonFile(filePath, content) {
 }
 function parseGenericFile(filePath, content) {
   const lines = content.split(/\r?\n/);
-  const baseName = path7.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
+  const baseName = path10.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
   const nodeId = `${filePath}::${baseName}`;
   const layer = classifyLayer(filePath, baseName, "module", content);
   const calls = [];
@@ -5786,8 +7536,233 @@ var init_polyglot_parser = __esm({
   }
 });
 
+// src/core/parallel-analyzer.ts
+import fs9 from "node:fs";
+import os6 from "node:os";
+import path11 from "node:path";
+import { fileURLToPath as fileURLToPath2, pathToFileURL } from "node:url";
+import { Worker } from "node:worker_threads";
+function resolveWorkerScriptPath() {
+  try {
+    const adjacentUrl = new URL("./parse-worker.mjs", import.meta.url);
+    const adjacentPath = fileURLToPath2(adjacentUrl);
+    if (fs9.existsSync(adjacentPath)) {
+      return adjacentPath;
+    }
+  } catch {
+  }
+  try {
+    const hereDir = path11.dirname(fileURLToPath2(import.meta.url));
+    const distFromSrc = path11.resolve(hereDir, "../../dist/parse-worker.mjs");
+    if (fs9.existsSync(distFromSrc)) {
+      return distFromSrc;
+    }
+    const extFromSrc = path11.resolve(
+      hereDir,
+      "../../.github/extensions/flowlens/parse-worker.mjs"
+    );
+    if (fs9.existsSync(extFromSrc)) {
+      return extFromSrc;
+    }
+  } catch {
+  }
+  const cwdDist = path11.resolve(process.cwd(), "dist/parse-worker.mjs");
+  if (fs9.existsSync(cwdDist)) {
+    return cwdDist;
+  }
+  return null;
+}
+function runWorkerBatch(workerScriptPath, batch) {
+  return new Promise((resolve2, reject) => {
+    let settled = false;
+    const worker = new Worker(pathToFileURL(workerScriptPath), {
+      workerData: { batch }
+    });
+    worker.once("message", (msg) => {
+      if (!settled) {
+        settled = true;
+        resolve2(Array.isArray(msg) ? msg : []);
+      }
+    });
+    worker.once("error", (err) => {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
+    worker.once("exit", (code) => {
+      if (!settled) {
+        settled = true;
+        if (code === 0) {
+          resolve2([]);
+        } else {
+          reject(new Error(`Parse worker exited with code ${code}`));
+        }
+      }
+    });
+  });
+}
+async function parseInlineChunked(items) {
+  const results = [];
+  const chunkSize = 16;
+  for (let i = 0; i < items.length; i += chunkSize) {
+    const slice = items.slice(i, i + chunkSize);
+    for (const item of slice) {
+      const parsed = parseSourceFile(item.filePath, item.content);
+      setCachedParsedFile(item.filePath, item.blobSha, parsed);
+      results.push(parsed);
+    }
+    if (i + chunkSize < items.length) {
+      await new Promise((resolve2) => setImmediate(resolve2));
+    }
+  }
+  return results;
+}
+async function parseUncachedFiles(uncached, options) {
+  if (uncached.length === 0) {
+    return { results: [], usedWorkers: false, workerCount: 0 };
+  }
+  const shouldTryWorkers = options?.forceWorkers === true || uncached.length >= WORKER_FILE_THRESHOLD;
+  const workerScriptPath = shouldTryWorkers ? resolveWorkerScriptPath() : null;
+  if (!shouldTryWorkers || !workerScriptPath) {
+    const results = await parseInlineChunked(uncached);
+    results.sort(
+      (a, b) => a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0
+    );
+    return { results, usedWorkers: false, workerCount: 0 };
+  }
+  const cpuCount = Math.max(1, os6.cpus().length || 1);
+  const maxAllowed = options?.maxWorkers ? Math.max(1, Math.min(options.maxWorkers, 8)) : 8;
+  const workerCount = Math.max(
+    1,
+    Math.min(cpuCount, maxAllowed, Math.ceil(uncached.length / 8))
+  );
+  const partitions = Array.from(
+    { length: workerCount },
+    () => []
+  );
+  for (let i = 0; i < uncached.length; i++) {
+    partitions[i % workerCount].push(uncached[i]);
+  }
+  const nonEmptyPartitions = partitions.filter((p) => p.length > 0);
+  try {
+    const shaByPath = /* @__PURE__ */ new Map();
+    for (const item of uncached) {
+      shaByPath.set(item.filePath, item.blobSha);
+    }
+    const batchOutputs = await Promise.all(
+      nonEmptyPartitions.map(
+        (part) => runWorkerBatch(
+          workerScriptPath,
+          part.map((item) => ({
+            filePath: item.filePath,
+            content: item.content
+          }))
+        )
+      )
+    );
+    const combined = [];
+    for (const batchResult of batchOutputs) {
+      for (const parsed of batchResult) {
+        const blobSha = shaByPath.get(parsed.filePath);
+        if (blobSha) {
+          setCachedParsedFile(parsed.filePath, blobSha, parsed);
+        }
+        combined.push(parsed);
+      }
+    }
+    combined.sort(
+      (a, b) => a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0
+    );
+    return {
+      results: combined,
+      usedWorkers: true,
+      workerCount: nonEmptyPartitions.length
+    };
+  } catch {
+    const results = await parseInlineChunked(uncached);
+    results.sort(
+      (a, b) => a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0
+    );
+    return { results, usedWorkers: false, workerCount: 0 };
+  }
+}
+async function analyzeIndexedFiles(repoPath, ref, entries, options) {
+  if (entries.length === 0) {
+    return { results: [], usedWorkers: false, workerCount: 0 };
+  }
+  const cachedResults = [];
+  const missingEntries = [];
+  for (const entry of entries) {
+    const cached = getCachedParsedFile(entry.path, entry.blobSha);
+    if (cached) {
+      cachedResults.push(cached);
+    } else {
+      missingEntries.push(entry);
+    }
+  }
+  if (missingEntries.length === 0) {
+    cachedResults.sort(
+      (a, b) => a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0
+    );
+    return { results: cachedResults, usedWorkers: false, workerCount: 0 };
+  }
+  const uncachedInputs = [];
+  if (ref === "WORKING") {
+    for (const entry of missingEntries) {
+      let content = entry.content;
+      if (content === void 0) {
+        try {
+          const absPath = path11.join(repoPath, ...entry.path.split("/"));
+          content = fs9.readFileSync(absPath, "utf8");
+        } catch {
+          continue;
+        }
+      }
+      uncachedInputs.push({
+        filePath: entry.path,
+        blobSha: entry.blobSha,
+        content
+      });
+    }
+  } else {
+    const shasToFetch = missingEntries.filter((e) => e.content === void 0).map((e) => e.blobSha);
+    const blobMap = await readGitBlobsBatch(repoPath, shasToFetch);
+    for (const entry of missingEntries) {
+      const content = entry.content ?? blobMap.get(entry.blobSha);
+      if (content !== void 0) {
+        uncachedInputs.push({
+          filePath: entry.path,
+          blobSha: entry.blobSha,
+          content
+        });
+      }
+    }
+  }
+  const parsedOutcome = await parseUncachedFiles(uncachedInputs, options);
+  const allResults = [...cachedResults, ...parsedOutcome.results];
+  allResults.sort(
+    (a, b) => a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0
+  );
+  return {
+    results: allResults,
+    usedWorkers: parsedOutcome.usedWorkers,
+    workerCount: parsedOutcome.workerCount
+  };
+}
+var WORKER_FILE_THRESHOLD;
+var init_parallel_analyzer = __esm({
+  "src/core/parallel-analyzer.ts"() {
+    "use strict";
+    init_polyglot_parser();
+    init_git_utils();
+    init_parse_cache();
+    WORKER_FILE_THRESHOLD = 24;
+  }
+});
+
 // src/core/analyzer/diff-engine.ts
-import path8 from "node:path";
+import path12 from "node:path";
 function hasAnyLineInRange(linesSet, startLine, endLine) {
   for (let ln = startLine; ln <= endLine; ln++) {
     if (linesSet.has(ln)) {
@@ -5850,8 +7825,8 @@ function buildIntentEdgeLabel(srcNode, targetNode, kind) {
 }
 function resolveImportToFilePath(fromFile, importSpec, knownFiles, language) {
   if (importSpec.startsWith(".")) {
-    const fromDir = path8.posix.dirname(fromFile);
-    const rawTarget = path8.posix.normalize(path8.posix.join(fromDir, importSpec)).replace(/\.(?:js|mjs|cjs)$/, "");
+    const fromDir = path12.posix.dirname(fromFile);
+    const rawTarget = path12.posix.normalize(path12.posix.join(fromDir, importSpec)).replace(/\.(?:js|mjs|cjs)$/, "");
     const candidates = [
       rawTarget,
       `${rawTarget}.ts`,
@@ -6234,28 +8209,406 @@ function buildGraphFromParsedFiles(parsedFiles) {
   }
   return { nodes, edges: collapsedEdges };
 }
-async function analyzeRepositoryGraph(target) {
-  const headFiles = await readSourceTree(target.repoPath, target.headRef);
-  const diffRecords = await computeGitDiffRecords(
-    target.repoPath,
-    target.baseRef,
-    target.headRef
-  );
-  const parsedHeadFiles = [];
-  for (const [filePath, content] of headFiles.entries()) {
-    parsedHeadFiles.push(parseSourceFile(filePath, content));
+function humanizePhrase(rawName) {
+  const stripped = rawName.replace(/^_+/, "").replace(/_+$/, "").replace(/\(\)$/, "").replace(/^I([A-Z][a-z0-9])/, "$1");
+  const words = stripped.replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Za-z])(\d+)/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean);
+  if (words.length === 0) {
+    return "operation";
   }
+  return words.map((w) => {
+    const low = w.toLowerCase();
+    if (DIFF_ACRONYMS.has(low)) {
+      return low.toUpperCase();
+    }
+    return low;
+  }).join(" ");
+}
+function humanizeNodeLabel(node) {
+  if (node.displayName && node.displayName.trim().length > 0 && !node.displayName.includes("(") && !/\.[a-z0-9]{1,4}$/i.test(node.displayName)) {
+    return node.displayName.trim().replace(/([A-Za-z])(\d+)/g, "$1 $2");
+  }
+  const phrase = humanizePhrase(node.name);
+  return phrase.split(" ").map((w) => DIFF_ACRONYMS.has(w.toLowerCase()) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+}
+function joinNaturalList(items, maxItems = 3) {
+  const unique = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of items) {
+    const clean = item.trim();
+    if (!clean) {
+      continue;
+    }
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(clean);
+    }
+    if (unique.length >= maxItems) {
+      break;
+    }
+  }
+  if (unique.length === 0) {
+    return "";
+  }
+  if (unique.length === 1) {
+    return unique[0];
+  }
+  if (unique.length === 2) {
+    return `${unique[0]} and ${unique[1]}`;
+  }
+  return `${unique.slice(0, -1).join(", ")}, and ${unique[unique.length - 1]}`;
+}
+function extractConcreteHunkSignals(hunks) {
+  const routes = [];
+  const errorMessages = [];
+  const uiLabels = [];
+  const statusCodes = [];
+  const configKeys = [];
+  if (!hunks) {
+    return { routes, errorMessages, uiLabels, statusCodes, configKeys };
+  }
+  for (const rawLine of hunks.split(/\r?\n/)) {
+    if (!rawLine.startsWith("+") || rawLine.startsWith("+++")) {
+      continue;
+    }
+    const line = rawLine.slice(1).trim();
+    if (!line || line.startsWith("//") || line.startsWith("*") || line.startsWith("#")) {
+      continue;
+    }
+    const routeMatch = line.match(/["'`](\/api\/[a-zA-Z0-9/_-]+)["'`]/);
+    if (routeMatch && routeMatch[1]) {
+      routes.push(routeMatch[1]);
+    }
+    const errMatch = line.match(
+      /(?:throw\s+new\s+\w+\s*\(|error\s*:\s*|message\s*:\s*)["'`]([A-Za-z0-9 ,.'-]{4,56})["'`]/
+    );
+    if (errMatch && errMatch[1] && !errMatch[1].includes("(")) {
+      errorMessages.push(errMatch[1].trim().replace(/\.$/, ""));
+    }
+    const jsxMatch = line.match(
+      /<(?:h[1-4]|button|label)[^>]*>([A-Za-z0-9][A-Za-z0-9 /:&'-]{2,36})<\//
+    );
+    if (jsxMatch && jsxMatch[1]) {
+      uiLabels.push(jsxMatch[1].trim());
+    } else {
+      const attrMatch = line.match(
+        /(?:aria-label|placeholder|title)=["']([A-Za-z0-9][A-Za-z0-9 /:&'-]{2,36})["']/
+      );
+      if (attrMatch && attrMatch[1]) {
+        uiLabels.push(attrMatch[1].trim());
+      }
+    }
+    const statusMatch = line.match(
+      /\b(?:status\s*===?\s*|sendJson\([^,]+,\s*|\.status\()(201|204|400|401|403|404|409|422|429|500|502|503)\b/
+    );
+    if (statusMatch && statusMatch[1]) {
+      statusCodes.push(statusMatch[1]);
+    }
+    const envMatch = line.match(/process\.env\.([A-Z][A-Z0-9_]{2,36})/);
+    if (envMatch && envMatch[1]) {
+      configKeys.push(humanizePhrase(envMatch[1]));
+    }
+  }
+  return { routes, errorMessages, uiLabels, statusCodes, configKeys };
+}
+function summarizeChangedDecisions(node) {
+  const changed = (node.decisions ?? []).filter((d) => d.diffStatus !== "unchanged");
+  const phrases = [];
+  if (changed.some((d) => d.kind === "guard")) {
+    phrases.push("input validation guards");
+  }
+  if (changed.some((d) => d.kind === "retry")) {
+    phrases.push("automatic retry checks");
+  }
+  if (changed.some((d) => d.kind === "try_catch" || d.kind === "throw")) {
+    phrases.push("error handling checks");
+  }
+  if (changed.some((d) => d.kind === "branch")) {
+    phrases.push("conditional routing rules");
+  }
+  if (changed.some((d) => d.kind === "loop")) {
+    phrases.push("batch loop processing");
+  }
+  return phrases;
+}
+function synthesizeConcreteNodeDiffSummary(node, allEdges, nodeById) {
+  if (node.kind === "external" || node.diffStatus === "unchanged") {
+    return void 0;
+  }
+  const title = humanizeNodeLabel(node);
+  const outboundEdges = allEdges.filter(
+    (e) => e.source === node.id && e.kind !== "implements"
+  );
+  const inboundEdges = allEdges.filter(
+    (e) => e.target === node.id && e.kind !== "implements"
+  );
+  const hunkSignals = extractConcreteHunkSignals(node.diffHunk);
+  if (node.diffStatus === "added") {
+    const methodPhrases = node.methods.map((m) => humanizePhrase(m.name));
+    const activeTargetLabels = outboundEdges.filter((e) => e.diffStatus !== "removed").map((e) => nodeById.get(e.target)).filter((t) => t !== void 0 && t.kind !== "interface").map((t) => humanizeNodeLabel(t));
+    const decisionPhrases2 = summarizeChangedDecisions(node);
+    if (node.layer === "presentation" || node.kind === "component") {
+      const uiTarget = hunkSignals.uiLabels.length > 0 ? ` for ${joinNaturalList(hunkSignals.uiLabels, 2)}` : "";
+      const actionClause = methodPhrases.length > 0 ? ` to ${joinNaturalList(methodPhrases, 2)}` : "";
+      const collabClause = activeTargetLabels.length > 0 ? ` and send actions to ${joinNaturalList(activeTargetLabels, 2)}` : "";
+      return `Adds the ${title} interface view${uiTarget}${actionClause}${collabClause}.`;
+    }
+    if (node.triggerKind === "http_route" || hunkSignals.routes.length > 0) {
+      const routeLabel = hunkSignals.routes[0] ?? "incoming HTTP";
+      const actionClause = methodPhrases.length > 0 ? ` to ${joinNaturalList(methodPhrases, 2)}` : "";
+      const collabClause = activeTargetLabels.length > 0 ? ` through ${joinNaturalList(activeTargetLabels, 2)}` : "";
+      return `Adds ${title} handling ${routeLabel} requests${actionClause}${collabClause}.`;
+    }
+    if (methodPhrases.length > 0) {
+      const collabClause = activeTargetLabels.length > 0 ? ` using ${joinNaturalList(activeTargetLabels, 2)}` : "";
+      const decisionClause = decisionPhrases2.length > 0 ? ` while enforcing ${joinNaturalList(decisionPhrases2, 2)}` : "";
+      return `Introduces ${title} to ${joinNaturalList(methodPhrases, 2)}${collabClause}${decisionClause}.`;
+    }
+    if (node.fields.length > 0) {
+      const fieldList = joinNaturalList(
+        node.fields.map((f) => humanizePhrase(f.name)),
+        3
+      );
+      return `Introduces ${title} data contract tracking ${fieldList}.`;
+    }
+    if (activeTargetLabels.length > 0) {
+      return `Introduces ${title} connecting workflow steps with ${joinNaturalList(activeTargetLabels, 2)}.`;
+    }
+    return `Introduces ${title} to handle ${humanizePhrase(node.name)} operations in the workflow.`;
+  }
+  if (node.diffStatus === "removed") {
+    const retiredActions = node.methods.map((m) => humanizePhrase(m.name));
+    const formerCallers = inboundEdges.filter((e) => e.diffStatus === "removed").map((e) => nodeById.get(e.source)).filter((s) => s !== void 0).map((s) => humanizeNodeLabel(s));
+    if (formerCallers.length > 0 && retiredActions.length > 0) {
+      return `Removes ${title} so ${joinNaturalList(formerCallers, 2)} no longer runs ${joinNaturalList(retiredActions, 2)}.`;
+    }
+    if (formerCallers.length > 0) {
+      return `Removes ${title} and disconnects it from ${joinNaturalList(formerCallers, 2)}.`;
+    }
+    if (retiredActions.length > 0) {
+      return `Removes ${title} and retires its ${joinNaturalList(retiredActions, 2)} logic.`;
+    }
+    return `Removes ${title} from the active system workflow.`;
+  }
+  const clauses = [];
+  const addedBypassTargets = outboundEdges.filter((e) => e.diffStatus === "added" && e.kind === "layer_bypass").map((e) => nodeById.get(e.target)).filter((t) => t !== void 0).map((t) => humanizeNodeLabel(t));
+  const addedRegularTargets = outboundEdges.filter((e) => e.diffStatus === "added" && e.kind !== "layer_bypass").map((e) => nodeById.get(e.target)).filter((t) => t !== void 0 && t.kind !== "interface").map((t) => humanizeNodeLabel(t));
+  const removedTargets = outboundEdges.filter((e) => e.diffStatus === "removed").map((e) => nodeById.get(e.target)).filter((t) => t !== void 0 && t.kind !== "interface").map((t) => humanizeNodeLabel(t));
+  if (addedBypassTargets.length > 0) {
+    clauses.push(
+      `now calls ${joinNaturalList(addedBypassTargets, 2)} directly across layers`
+    );
+  }
+  if (addedRegularTargets.length > 0) {
+    clauses.push(`now connects to ${joinNaturalList(addedRegularTargets, 2)}`);
+  }
+  const addedMethods = node.methods.filter((m) => m.diffStatus === "added").map((m) => humanizePhrase(m.name));
+  const removedMethods = node.methods.filter((m) => m.diffStatus === "removed").map((m) => humanizePhrase(m.name));
+  const modifiedMethods = node.methods.filter((m) => m.diffStatus === "modified").map((m) => humanizePhrase(m.name));
+  if (addedMethods.length > 0) {
+    clauses.push(`adds support to ${joinNaturalList(addedMethods, 2)}`);
+  }
+  if (removedMethods.length > 0) {
+    clauses.push(`removes ${joinNaturalList(removedMethods, 2)}`);
+  }
+  const decisionPhrases = summarizeChangedDecisions(node);
+  if (decisionPhrases.length > 0) {
+    clauses.push(`adds ${joinNaturalList(decisionPhrases, 2)}`);
+  }
+  if (hunkSignals.routes.length > 0) {
+    clauses.push(
+      `adds handling for ${joinNaturalList(hunkSignals.routes, 2)}`
+    );
+  }
+  if (hunkSignals.errorMessages.length > 0 && clauses.length < 3) {
+    clauses.push(
+      `reports "${hunkSignals.errorMessages[0]}" when validation fails`
+    );
+  }
+  if (hunkSignals.uiLabels.length > 0 && clauses.length < 3) {
+    clauses.push(
+      `updates "${hunkSignals.uiLabels[0]}" interface controls`
+    );
+  }
+  if (hunkSignals.statusCodes.length > 0 && clauses.length < 3) {
+    clauses.push(
+      `updates HTTP ${joinNaturalList(hunkSignals.statusCodes, 2)} response handling`
+    );
+  }
+  if (hunkSignals.configKeys.length > 0 && clauses.length < 3) {
+    clauses.push(
+      `reads ${joinNaturalList(hunkSignals.configKeys, 2)} settings`
+    );
+  }
+  const coveredTargetWords = new Set(
+    [...addedBypassTargets, ...addedRegularTargets].map((t) => t.toLowerCase())
+  );
+  const addedFields = node.fields.filter((f) => f.diffStatus === "added").map((f) => ({
+    namePhrase: humanizePhrase(f.name),
+    typePhrase: humanizePhrase(f.typeName)
+  })).filter((f) => !coveredTargetWords.has(f.typePhrase.toLowerCase())).map((f) => f.namePhrase);
+  if (addedFields.length > 0 && clauses.length < 2) {
+    clauses.push(`tracks ${joinNaturalList(addedFields, 2)}`);
+  }
+  if (modifiedMethods.length > 0 && clauses.length < 2) {
+    clauses.push(`updates ${joinNaturalList(modifiedMethods, 2)}`);
+  }
+  if (removedTargets.length > 0) {
+    clauses.push(`retires calls to ${joinNaturalList(removedTargets, 2)}`);
+  }
+  if (clauses.length === 0) {
+    const primaryAction = node.methods.length > 0 ? humanizePhrase(node.methods[0].name) : humanizePhrase(node.name);
+    return `Updates ${title} logic for ${primaryAction}.`;
+  }
+  const topClauses = clauses.slice(0, 3);
+  const body = topClauses.length === 1 ? topClauses[0] : topClauses.length === 2 ? `${topClauses[0]} and ${topClauses[1]}` : `${topClauses[0]}, ${topClauses[1]}, and ${topClauses[2]}`;
+  return `${body.charAt(0).toUpperCase()}${body.slice(1)}.`;
+}
+function cleanCommitOrPrSentence(raw) {
+  const stripped = raw.replace(/^(?:feat|fix|refactor|perf|chore|docs|test|style|build|ci)(?:\([^)]*\))?!?:\s*/i, "").replace(/^#+\s*/gm, "").replace(/<!--[\s\S]*?-->/g, "").replace(/\s+/g, " ").trim();
+  if (!stripped) return "";
+  const firstSentence = stripped.split(/(?<=[.!?])\s+/)[0] ?? stripped;
+  const capped = firstSentence.length > 180 ? `${firstSentence.slice(0, 177).trim()}...` : firstSentence;
+  const formatted = capped.charAt(0).toUpperCase() + capped.slice(1);
+  return /[.!?]$/.test(formatted) ? formatted : `${formatted}.`;
+}
+function extractAddedCommentRationale(hunks) {
+  if (!hunks) return null;
+  for (const rawLine of hunks.split(/\r?\n/)) {
+    if (!rawLine.startsWith("+") || rawLine.startsWith("+++")) continue;
+    const line = rawLine.slice(1).trim();
+    const commentMatch = line.match(/^(?:\/\/\/?|#)\s*([A-Za-z][A-Za-z0-9 ,.'():;-]{16,140})$/);
+    if (commentMatch && commentMatch[1]) {
+      const cleaned = commentMatch[1].trim();
+      if (!cleaned.toLowerCase().startsWith("todo") && !cleaned.toLowerCase().startsWith("eslint")) {
+        return cleanCommitOrPrSentence(cleaned);
+      }
+    }
+  }
+  return null;
+}
+function synthesizeNodeChangeRationale(params) {
+  const { node, target, commitNotes, allEdges } = params;
+  if (target.kind === "pr" && target.prMetadata) {
+    const bodyLines = (target.prMetadata.body ?? "").replace(/<!--[\s\S]*?-->/g, "").split(/\r?\n/).map((l) => l.trim()).filter(
+      (l) => l.length >= 20 && !l.startsWith("#") && !l.startsWith("|") && !l.startsWith("- [")
+    );
+    const prText = bodyLines[0] || target.prMetadata.title;
+    const cleanedPr = cleanCommitOrPrSentence(prText);
+    if (cleanedPr.length >= 12) {
+      return { rationale: cleanedPr, source: "pr" };
+    }
+  }
+  if (commitNotes.length > 0 && target.kind !== "working") {
+    const latest = commitNotes[0];
+    const rawReason = latest.body && latest.body.length >= 16 ? latest.body : latest.subject;
+    const cleanedCommit = cleanCommitOrPrSentence(rawReason);
+    if (cleanedCommit.length >= 12) {
+      return { rationale: cleanedCommit, source: "commit" };
+    }
+  }
+  const commentReason = extractAddedCommentRationale(node.diffHunk);
+  if (commentReason) {
+    return { rationale: commentReason, source: "inferred" };
+  }
+  if (node.diffStatus === "removed") {
+    return {
+      rationale: "Retires unused legacy code so callers follow one clear active path.",
+      source: "inferred"
+    };
+  }
+  const changedDecisions = (node.decisions ?? []).filter(
+    (d) => d.diffStatus !== "unchanged"
+  );
+  if (changedDecisions.some((d) => d.kind === "retry" || d.kind === "try_catch")) {
+    return {
+      rationale: "Keeps temporary network or service failures from crashing the request.",
+      source: "inferred"
+    };
+  }
+  if (changedDecisions.some((d) => d.kind === "guard" || d.kind === "throw")) {
+    return {
+      rationale: "Catches invalid or risky inputs early before downstream state changes.",
+      source: "inferred"
+    };
+  }
+  const hasAddedExt = allEdges.some(
+    (e) => e.source === node.id && e.kind === "external_io" && e.diffStatus === "added"
+  );
+  if (hasAddedExt) {
+    return {
+      rationale: "Connects this step to live external storage or APIs needed by the feature.",
+      source: "inferred"
+    };
+  }
+  if (node.layer === "presentation" || node.kind === "component") {
+    return {
+      rationale: "Gives the user clearer visibility and direct controls right from the screen.",
+      source: "inferred"
+    };
+  }
+  return {
+    rationale: "Supports the updated end-to-end behavior on this branch.",
+    source: "inferred"
+  };
+}
+async function analyzeRepositoryGraph(target, options) {
+  const manifestPaths = [];
+  const [headEntries, diffRecords, commitNotesByFile] = await Promise.all([
+    readIndexedSourceTree(target.repoPath, target.headRef, {
+      manifestPathsOut: manifestPaths
+    }),
+    computeGitDiffRecords(target.repoPath, target.baseRef, target.headRef),
+    extractCommitNotesByFile(target.repoPath, target.baseRef, target.headRef)
+  ]);
+  const headParsedOutcome = await analyzeIndexedFiles(
+    target.repoPath,
+    target.headRef,
+    headEntries,
+    options
+  );
+  const parsedHeadFiles = headParsedOutcome.results;
   const headGraph = buildGraphFromParsedFiles(parsedHeadFiles);
-  const baseChangedPaths = Array.from(diffRecords.values()).filter((d) => d.status === "modified" || d.status === "removed").map((d) => d.oldPath ?? d.filePath);
+  const baseChangedPaths = /* @__PURE__ */ new Set();
+  const diffByBasePath = /* @__PURE__ */ new Map();
+  for (const d of diffRecords.values()) {
+    if (d.status === "modified" || d.status === "removed" || d.status === "renamed") {
+      baseChangedPaths.add(d.filePath);
+      diffByBasePath.set(d.filePath, d);
+      if (d.oldPath) {
+        baseChangedPaths.add(d.oldPath);
+        diffByBasePath.set(d.oldPath, d);
+      }
+    }
+  }
   const baseNodesById = /* @__PURE__ */ new Map();
   const baseEdgesById = /* @__PURE__ */ new Map();
-  if (target.baseRef && baseChangedPaths.length > 0) {
-    const baseTree = await readSourceTree(target.repoPath, target.baseRef);
-    const parsedBaseSubset = [];
-    for (const [fp, content] of baseTree.entries()) {
-      parsedBaseSubset.push(parseSourceFile(fp, content));
+  if (target.baseRef && baseChangedPaths.size > 0) {
+    const baseChangedEntries = await readIndexedSourceTree(
+      target.repoPath,
+      target.baseRef,
+      { onlyPaths: baseChangedPaths }
+    );
+    const baseChangedParsedOutcome = await analyzeIndexedFiles(
+      target.repoPath,
+      target.baseRef,
+      baseChangedEntries,
+      options
+    );
+    const baseParsedChangedFiles = baseChangedParsedOutcome.results;
+    const unchangedBaseClones = [];
+    for (const pf of parsedHeadFiles) {
+      if (!diffRecords.has(pf.filePath) && !baseChangedPaths.has(pf.filePath)) {
+        unchangedBaseClones.push(structuredClone(pf));
+      }
     }
-    const baseGraph = buildGraphFromParsedFiles(parsedBaseSubset);
+    const reconstructedBaseFiles = [
+      ...unchangedBaseClones,
+      ...baseParsedChangedFiles
+    ].sort(
+      (a, b) => a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0
+    );
+    const baseGraph = buildGraphFromParsedFiles(reconstructedBaseFiles);
     for (const bn of baseGraph.nodes) {
       baseNodesById.set(bn.id, bn);
     }
@@ -6264,6 +8617,7 @@ async function analyzeRepositoryGraph(target) {
     }
   }
   const headNodeIds = /* @__PURE__ */ new Set();
+  const matchedBaseNodeIds = /* @__PURE__ */ new Set();
   for (const node of headGraph.nodes) {
     headNodeIds.add(node.id);
     if (node.kind === "external") {
@@ -6275,8 +8629,12 @@ async function analyzeRepositoryGraph(target) {
       continue;
     }
     node.diffHunk = fileDiff.hunks;
-    const existedInBase = baseNodesById.has(node.id);
-    if (fileDiff.status === "added" || !existedInBase) {
+    const renamedBaseId = fileDiff.oldPath ? `${fileDiff.oldPath}::${node.name}` : void 0;
+    const baseNode = baseNodesById.get(node.id) ?? (renamedBaseId ? baseNodesById.get(renamedBaseId) : void 0);
+    if (baseNode) {
+      matchedBaseNodeIds.add(baseNode.id);
+    }
+    if (fileDiff.status === "added" || !baseNode) {
       node.diffStatus = "added";
       for (const f of node.fields) f.diffStatus = "added";
       for (const m of node.methods) {
@@ -6289,10 +8647,8 @@ async function analyzeRepositoryGraph(target) {
       for (const dec of node.decisions ?? []) {
         dec.diffStatus = "added";
       }
-      node.diffSummary = `New architectural capability added in the ${node.layer} layer.`;
       continue;
     }
-    const baseNode = baseNodesById.get(node.id);
     const baseMethodMap = new Map(baseNode.methods.map((m) => [m.name, m]));
     const baseFieldNames = new Set(baseNode.fields.map((f) => f.name));
     const baseNodeDecisionSignatures = new Set(
@@ -6366,33 +8722,16 @@ async function analyzeRepositoryGraph(target) {
         removedMembers += 1;
       }
     }
-    const nodeTouched = addedMembers > 0 || modifiedMembers > 0 || removedMembers > 0 || hasAnyLineInRange(fileDiff.addedLines, node.startLine, node.endLine) || node.codeSnippet !== baseNode.codeSnippet;
+    const nodeTouched = addedMembers > 0 || modifiedMembers > 0 || removedMembers > 0 || fileDiff.status === "renamed" || hasAnyLineInRange(fileDiff.addedLines, node.startLine, node.endLine) || node.codeSnippet !== baseNode.codeSnippet;
     if (nodeTouched) {
       node.diffStatus = "modified";
-      const impactParts = [];
-      if (addedMembers > 0) {
-        impactParts.push(
-          addedMembers === 1 ? "expanded with a new capability or dependency" : `expanded with ${addedMembers} new capabilities or dependencies`
-        );
-      }
-      if (modifiedMembers > 0) {
-        impactParts.push(
-          modifiedMembers === 1 ? "updated core behavior" : `updated ${modifiedMembers} behavioral paths`
-        );
-      }
-      if (removedMembers > 0) {
-        impactParts.push(
-          removedMembers === 1 ? "retired a legacy operation" : `retired ${removedMembers} legacy operations`
-        );
-      }
-      node.diffSummary = impactParts.length > 0 ? `Behavior updated: ${impactParts.join(", ")}.` : "Refined internal logic and execution flow.";
     }
   }
   for (const [baseId, baseNode] of baseNodesById.entries()) {
-    if (baseNode.kind === "external" || headNodeIds.has(baseId)) {
+    if (baseNode.kind === "external" || headNodeIds.has(baseId) || matchedBaseNodeIds.has(baseId)) {
       continue;
     }
-    const baseDiff = diffRecords.get(baseNode.filePath);
+    const baseDiff = diffRecords.get(baseNode.filePath) ?? diffByBasePath.get(baseNode.filePath);
     if (!baseDiff) {
       continue;
     }
@@ -6401,7 +8740,6 @@ async function analyzeRepositoryGraph(target) {
       diffStatus: "removed",
       inBlastRadius: true,
       diffHunk: baseDiff.hunks,
-      diffSummary: "Capability retired and removed from the active architecture.",
       fields: baseNode.fields.map((f) => ({ ...f, diffStatus: "removed" })),
       methods: baseNode.methods.map((m) => ({
         ...m,
@@ -6441,14 +8779,32 @@ async function analyzeRepositoryGraph(target) {
     if (!finalNodeMap.has(baseEdge.source) || !finalNodeMap.has(baseEdge.target)) {
       continue;
     }
-    const srcDiff = diffRecords.has(finalNodeMap.get(baseEdge.source).filePath);
+    const srcFilePath = finalNodeMap.get(baseEdge.source).filePath;
+    const srcDiff = diffRecords.has(srcFilePath) || diffByBasePath.has(srcFilePath);
     const dstNode = finalNodeMap.get(baseEdge.target);
-    const dstDiff = dstNode.kind === "external" || diffRecords.has(dstNode.filePath);
+    const dstDiff = dstNode.kind === "external" || diffRecords.has(dstNode.filePath) || diffByBasePath.has(dstNode.filePath);
     if (srcDiff || dstDiff) {
       headGraph.edges.push({
         ...baseEdge,
         diffStatus: "removed"
       });
+    }
+  }
+  for (const node of headGraph.nodes) {
+    if (node.kind !== "external" && node.diffStatus !== "unchanged") {
+      node.diffSummary = synthesizeConcreteNodeDiffSummary(
+        node,
+        headGraph.edges,
+        finalNodeMap
+      );
+      const why = synthesizeNodeChangeRationale({
+        node,
+        target,
+        commitNotes: commitNotesByFile.get(node.filePath) ?? [],
+        allEdges: headGraph.edges
+      });
+      node.changeRationale = why.rationale;
+      node.changeRationaleSource = why.source;
     }
   }
   const directChangedIds = new Set(
@@ -6467,22 +8823,50 @@ async function analyzeRepositoryGraph(target) {
       if (dst) dst.inBlastRadius = true;
     }
   }
+  const allFilePaths = headEntries.map((e) => e.path);
+  const subsystems = detectSubsystems(
+    headGraph.nodes,
+    allFilePaths,
+    manifestPaths
+  );
   return {
     graph: {
-      totalFiles: headFiles.size,
+      totalFiles: headEntries.length,
       nodes: headGraph.nodes,
       edges: headGraph.edges,
-      allFilePaths: Array.from(headFiles.keys())
+      allFilePaths,
+      subsystems
     },
     parsedHeadFiles,
     diffRecords
   };
 }
+var DIFF_ACRONYMS;
 var init_diff_engine = __esm({
   "src/core/analyzer/diff-engine.ts"() {
     "use strict";
     init_git_utils();
-    init_polyglot_parser();
+    init_parallel_analyzer();
+    init_subsystem_detector();
+    DIFF_ACRONYMS = /* @__PURE__ */ new Set([
+      "sql",
+      "http",
+      "https",
+      "api",
+      "ui",
+      "cli",
+      "mcp",
+      "json",
+      "sse",
+      "url",
+      "id",
+      "ai",
+      "db",
+      "pr",
+      "jwt",
+      "sso",
+      "io"
+    ]);
   }
 });
 
@@ -6981,8 +9365,8 @@ function synthesizeMainSystemFlow(repoName, nodes, edges) {
   );
   const firstTitle = stages[0]?.title.toLowerCase() ?? "entrypoints";
   const lastTitle = stages[stages.length - 1]?.title.toLowerCase() ?? "downstream systems";
-  const diffSentence = changedStages.length > 0 ? ` Active changes affect ${changedStages.length} flow stage${changedStages.length === 1 ? "" : "s"}, spanning ${changedStages.slice(0, 3).map((s) => s.title.toLowerCase()).join(", ")}.` : " All stages currently match the baseline reference with zero uncommitted drift.";
-  const narrative = `${repoName} processes end-to-end execution from ${firstTitle} through core orchestration and domain logic to ${lastTitle}.${diffSentence}`;
+  const diffSentence = changedStages.length > 0 ? ` Right now, ${changedStages.length} area${changedStages.length === 1 ? " has" : "s have"} active changes (${changedStages.slice(0, 3).map((s) => s.title.toLowerCase()).join(", ")}).` : " Everything currently matches the clean baseline branch.";
+  const narrative = `${repoName} connects ${firstTitle} to ${lastTitle} through clean step-by-step workflows.${diffSentence}`;
   const collectExtBadgesForNodeIds = (memberIds) => {
     const memberSet = new Set(memberIds);
     const seenKinds = /* @__PURE__ */ new Set();
@@ -7294,7 +9678,7 @@ function sanitizeHumanText(raw) {
 function toTitleCaseWords(raw) {
   return sanitizeHumanText(raw).split(/\s+/).filter(Boolean).map((word) => {
     const lower = word.toLowerCase();
-    if (ACRONYMS.has(lower)) {
+    if (ACRONYMS2.has(lower)) {
       return lower.toUpperCase();
     }
     if (lower === "azdo") {
@@ -7489,45 +9873,48 @@ function buildStepStory(params) {
   const parts = [];
   if (stepIndex === 0) {
     parts.push(
-      nextTitle ? `Receives the incoming trigger at ${title} and coordinates execution into ${nextTitle}.` : `Receives the incoming trigger at ${title} and executes the request.`
+      nextTitle ? `Entry point: receives the request in ${title} and passes it to ${nextTitle}.` : `Entry point: receives and handles the request directly inside ${title}.`
     );
   } else if (stepIndex === totalSteps - 1) {
     if (externalDeps.length > 0) {
       const extNames = joinHumanList(externalDeps.map((e) => e.label));
       parts.push(
-        `Completes the workflow inside ${title} by interacting with ${extNames}.`
+        `Final step: ${title} talks to ${extNames} and returns the result.`
       );
     } else {
       parts.push(
-        prevTitle ? `Finalizes domain work delegated from ${prevTitle} inside ${title}.` : `Finalizes the workflow inside ${title}.`
+        prevTitle ? `Final step: finishes the work passed from ${prevTitle} inside ${title}.` : `Finishes the flow inside ${title}.`
       );
     }
   } else {
     parts.push(
-      nextTitle ? `Processes domain logic in ${title} and forwards validated work to ${nextTitle}.` : `Coordinates intermediate workflow logic inside ${title}.`
+      nextTitle ? `Runs the ${title} logic and hands the result to ${nextTitle}.` : `Processes the intermediate step inside ${title}.`
     );
   }
   if (hasBypassOut) {
     parts.push(
-      "Includes a direct cross-layer call into infrastructure persistence, bypassing intermediate application boundaries."
+      "Uses a direct Layer Bypass shortcut straight into storage instead of going through the Orchestrator."
     );
   } else if (guardCount > 0 && recoveryCount > 0) {
     parts.push(
-      "Enforces early input guards and wraps downstream operations in error recovery."
+      "Checks inputs up front and wraps external calls with Retry / error recovery."
     );
   } else if (guardCount > 0) {
-    parts.push("Validates preconditions with early guard checks before proceeding.");
+    parts.push("Checks input rules first and stops early if something is invalid.");
   } else if (recoveryCount > 0) {
-    parts.push("Protects execution with structured error recovery and retry handling.");
+    parts.push("Catches errors cleanly so a failure here does not crash the whole flow.");
   } else if (externalDeps.length > 0 && stepIndex < totalSteps - 1) {
     parts.push(
-      `Integrates directly with ${joinHumanList(externalDeps.map((e) => e.label))}.`
+      `Talks directly to ${joinHumanList(externalDeps.map((e) => e.label))}.`
     );
   }
   return parts.join(" ");
 }
+function humanizeCamelWords(name) {
+  return name.replace(/^_+/, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase().trim();
+}
 function buildStepBehavioralChange(params) {
-  const { node, bypassTargetTitles, addedCalleeTitles, changedDecisionsCount } = params;
+  const { node, bypassTargetTitles, addedCalleeTitles } = params;
   if (node.diffStatus === "unchanged" && bypassTargetTitles.length === 0) {
     return void 0;
   }
@@ -7535,92 +9922,124 @@ function buildStepBehavioralChange(params) {
     return "Retired legacy step removed in this change";
   }
   if (node.diffStatus === "added") {
-    return `Newly introduced ${getCleanNodeTitle(node)} step added to this workflow`;
+    const purpose = (node.diffSummary || node.summary || "").replace(/\.$/, "").trim();
+    if (purpose) {
+      return `New step (${getCleanNodeTitle(node)}): ${purpose.charAt(0).toLowerCase()}${purpose.slice(1)}`;
+    }
+    return `Adds ${getCleanNodeTitle(node)} to handle ${humanizeCamelWords(node.name)}`;
   }
   const details = [];
   if (bypassTargetTitles.length > 0) {
     details.push(
-      `Adds direct bypass call to ${joinHumanList(bypassTargetTitles)}`
+      `adds a direct Layer Bypass call straight to ${joinHumanList(bypassTargetTitles)}`
     );
   }
   if (addedCalleeTitles.length > 0) {
-    details.push(`integrates with ${joinHumanList(addedCalleeTitles)}`);
-  }
-  if (changedDecisionsCount > 0) {
     details.push(
-      changedDecisionsCount === 1 ? "updates 1 control-flow decision check" : `updates ${changedDecisionsCount} control-flow decision checks`
+      `connects to ${joinHumanList(addedCalleeTitles)}`
     );
   }
+  const addedMethods = node.methods.filter((m) => m.diffStatus === "added" && m.name !== "entrypoint").slice(0, 2).map((m) => humanizeCamelWords(m.name));
+  if (addedMethods.length > 0) {
+    details.push(`adds ${joinHumanList(addedMethods)}`);
+  }
+  const removedMethods = node.methods.filter((m) => m.diffStatus === "removed").slice(0, 2).map((m) => humanizeCamelWords(m.name));
+  if (removedMethods.length > 0) {
+    details.push(`removes ${joinHumanList(removedMethods)}`);
+  }
+  const addedOrChangedRule = (node.decisions ?? []).find(
+    (d) => d.diffStatus === "added" || d.diffStatus === "modified"
+  );
+  if (addedOrChangedRule) {
+    const plainRule = addedOrChangedRule.plainLanguage.replace(/\.$/, "").trim();
+    if (plainRule) {
+      details.push(
+        `adds a safety check (${plainRule.charAt(0).toLowerCase()}${plainRule.slice(1)})`
+      );
+    }
+  }
   if (details.length > 0) {
-    const joined = details.join(" and ");
+    const joined = details.slice(0, 3).join(", and ");
     return joined.charAt(0).toUpperCase() + joined.slice(1);
   }
-  return node.diffSummary ? node.diffSummary.replace(/\.$/, "") : "Updates behavioral execution logic in this step";
+  if (node.diffSummary) {
+    return node.diffSummary.replace(/\.$/, "");
+  }
+  const modifiedMethods = node.methods.filter((m) => m.diffStatus === "modified" && m.name !== "entrypoint").slice(0, 2).map((m) => humanizeCamelWords(m.name));
+  if (modifiedMethods.length > 0) {
+    return `Updates how ${getCleanNodeTitle(node)} handles ${joinHumanList(modifiedMethods)}`;
+  }
+  return `Refines the request and data handling inside ${getCleanNodeTitle(node)}`;
 }
 function buildScenarioStoryAndOutcome(params) {
   const {
     triggerKind,
     triggerLabel,
     steps,
+    orderedNodes,
     externalDeps,
     decisionsCount
   } = params;
   const activeSteps = steps.filter((s) => s.diffStatus !== "removed");
-  const entryStep = activeSteps[0] ?? steps[0];
-  const lastStep = activeSteps[activeSteps.length - 1] ?? entryStep;
-  const middleSteps = activeSteps.slice(1, -1);
-  const pathTargets = middleSteps.length > 0 ? joinHumanList(middleSteps.slice(0, 3).map((s) => s.title)) : lastStep.title;
+  const lastStep = activeSteps[activeSteps.length - 1] ?? steps[0];
+  const actionPhrases = [];
+  for (const node of orderedNodes) {
+    for (const m of node.methods) {
+      if (m.name === "entrypoint" || m.name.length < 4) continue;
+      const phrase = humanizeCamelWords(m.name);
+      if (phrase && !actionPhrases.some((existing) => existing === phrase)) {
+        actionPhrases.push(phrase);
+      }
+      if (actionPhrases.length >= 3) break;
+    }
+    if (actionPhrases.length >= 3) break;
+  }
+  const actionsText = actionPhrases.length > 0 ? joinHumanList(actionPhrases.slice(0, 3)) : "validate inputs and process the request";
   const routeDetail = triggerLabel.includes("\xB7") ? triggerLabel.split("\xB7").slice(1).join("\xB7").trim() : "";
   const sentences = [];
-  if (activeSteps.length <= 1) {
-    sentences.push(
-      `Handles requests directly inside ${entryStep.title} and returns the processed outcome.`
-    );
-  } else {
-    switch (triggerKind) {
-      case "ui_action":
-        sentences.push(
-          `User interactions in ${entryStep.title} flow through ${pathTargets} to ${lastStep.title} so visual state stays synchronized.`
-        );
-        break;
-      case "http_route":
-        sentences.push(
-          `Incoming ${routeDetail || "HTTP API"} requests enter ${entryStep.title}, run through ${pathTargets}, and complete in ${lastStep.title}.`
-        );
-        break;
-      case "cli_command":
-        sentences.push(
-          `Command-line runs start in ${entryStep.title} and drive ${pathTargets} through ${lastStep.title}.`
-        );
-        break;
-      case "mcp_tool":
-        sentences.push(
-          `AI agent tool calls enter ${entryStep.title} and query ${pathTargets} through ${lastStep.title}.`
-        );
-        break;
-      case "event_consumer":
-        sentences.push(
-          `Incoming events arrive at ${entryStep.title} and stream through ${pathTargets} into ${lastStep.title}.`
-        );
-        break;
-      default:
-        sentences.push(
-          `${entryStep.title} coordinates ${pathTargets} through ${lastStep.title} across the core workflow.`
-        );
-        break;
-    }
+  switch (triggerKind) {
+    case "ui_action":
+      sentences.push(
+        `When a user interacts on screen, this flow runs to ${actionsText} and refreshes the view.`
+      );
+      break;
+    case "http_route":
+      sentences.push(
+        `Accepts ${routeDetail || "incoming HTTP API"} requests to ${actionsText}.`
+      );
+      break;
+    case "cli_command":
+      sentences.push(
+        `Runs from the command line to ${actionsText} and report status.`
+      );
+      break;
+    case "mcp_tool":
+      sentences.push(
+        `Handles AI agent tool calls over MCP to ${actionsText} and return structured context.`
+      );
+      break;
+    case "event_consumer":
+      sentences.push(
+        `Listens for incoming stream events to ${actionsText} asynchronously.`
+      );
+      break;
+    default:
+      sentences.push(
+        `Runs end to end to ${actionsText} and return the updated state.`
+      );
+      break;
   }
   const extLabels = externalDeps.slice(0, 3).map((d) => d.label);
   if (extLabels.length > 0) {
     sentences.push(
-      `Integrates with ${joinHumanList(extLabels)} while enforcing validation and error recovery.`
+      `Reads and writes external state across ${joinHumanList(extLabels)}.`
     );
   } else if (decisionsCount > 0) {
     sentences.push(
-      `Validates inputs and handles edge-case branches before returning.`
+      `Checks validation rules and handles error cases before returning.`
     );
   }
-  const outcome = extLabels.length > 0 ? `Completes external work across ${joinHumanList(extLabels)} and returns the updated state.` : `Returns the structured result from ${lastStep.title} to the caller.`;
+  const outcome = extLabels.length > 0 ? `Completes external work across ${joinHumanList(extLabels)} and returns the updated state.` : `Returns the processed result from ${lastStep?.title ?? "the workflow"} to the caller.`;
   return {
     story: sentences.join(" "),
     outcome
@@ -7638,8 +10057,12 @@ function buildScenarioBehavioralDiffSummary(steps, scenarioEdges, nodeById) {
   }
   const activeClauses = [];
   if (addedSteps.length > 0) {
+    const firstAdded = addedSteps[0];
+    const addedNode = nodeById.get(firstAdded.nodeId);
+    const firstAddedMethods = (addedNode?.methods ?? []).slice(0, 2).map((m) => humanizeCamelWords(m.name)).filter((w) => w && w !== "entrypoint");
+    const purposeClause = firstAddedMethods.length > 0 ? ` to ${firstAddedMethods.join(" and ")}` : "";
     activeClauses.push(
-      `Introduces ${joinHumanList(addedSteps.map((s) => s.title))}`
+      `Introduces ${joinHumanList(addedSteps.map((s) => s.title))}${addedSteps.length === 1 ? purposeClause : ""}`
     );
   }
   const bypassCoveredNodeIds = /* @__PURE__ */ new Set();
@@ -7651,7 +10074,7 @@ function buildScenarioBehavioralDiffSummary(steps, scenarioEdges, nodeById) {
       bypassCoveredNodeIds.add(srcNode.id);
       const verb = activeClauses.length === 0 ? "Adds" : "adds";
       activeClauses.push(
-        `${verb} direct bypass call from ${getCleanNodeTitle(srcNode)} to ${getCleanNodeTitle(dstNode)}`
+        `${verb} a direct bypass call from ${getCleanNodeTitle(srcNode)} straight to ${getCleanNodeTitle(dstNode)}`
       );
     }
   }
@@ -7659,10 +10082,14 @@ function buildScenarioBehavioralDiffSummary(steps, scenarioEdges, nodeById) {
     (s) => !bypassCoveredNodeIds.has(s.nodeId)
   );
   if (remainingModified.length > 0) {
-    const verb = activeClauses.length === 0 ? "Updates" : "updates";
-    activeClauses.push(
-      `${verb} ${joinHumanList(remainingModified.map((s) => s.title))}`
-    );
+    const concreteChange = remainingModified.map((s) => s.behavioralChange).find((b) => Boolean(b && b.trim().length > 0));
+    if (concreteChange && activeClauses.length === 0) {
+      activeClauses.push(concreteChange);
+    } else if (concreteChange) {
+      activeClauses.push(
+        `${concreteChange.charAt(0).toLowerCase()}${concreteChange.slice(1)}`
+      );
+    }
   }
   let summary = activeClauses.join(" and ");
   if (removedSteps.length > 0) {
@@ -8153,6 +10580,8 @@ function synthesizeScenarios(_repoName, nodes, edges) {
           addedCalleeTitles,
           changedDecisionsCount
         }),
+        changeRationale: stepNode.changeRationale,
+        changeRationaleSource: stepNode.changeRationaleSource,
         nodeId: stepNode.id,
         collaboratorNodeIds: collaboratorIds,
         methodId: anchorMethod?.id,
@@ -8193,16 +10622,24 @@ function synthesizeScenarios(_repoName, nodes, edges) {
       triggerKind,
       triggerLabel,
       steps,
+      orderedNodes: orderedActiveNodes,
       externalDeps: scenarioExternals,
-      decisionsCount,
-      changedStepsCount,
-      improvementIds: scenarioImprovementIds
+      decisionsCount
     });
     const behavioralDiffSummary = buildScenarioBehavioralDiffSummary(
       steps,
       scenarioEdges,
       nodeById
     );
+    const rationaleSourcePriority = {
+      pr: 0,
+      commit: 1,
+      agent: 2,
+      inferred: 3
+    };
+    const bestRationaleStep = [...steps].filter((s) => Boolean(s.changeRationale)).sort(
+      (a, b) => (rationaleSourcePriority[a.changeRationaleSource ?? "inferred"] ?? 3) - (rationaleSourcePriority[b.changeRationaleSource ?? "inferred"] ?? 3)
+    )[0];
     accepted.push({
       activeNodeIds: candActiveIds,
       priority: seed.priority,
@@ -8216,6 +10653,8 @@ function synthesizeScenarios(_repoName, nodes, edges) {
         outcome,
         diffStatus: scenarioDiffStatus,
         behavioralDiffSummary,
+        changeRationale: bestRationaleStep?.changeRationale,
+        changeRationaleSource: bestRationaleStep?.changeRationaleSource,
         steps,
         externalDependencies: scenarioExternals,
         improvementIds: scenarioImprovementIds,
@@ -8245,7 +10684,7 @@ function synthesizeScenarios(_repoName, nodes, edges) {
     rank: idx + 1
   }));
 }
-var TRIGGER_PRIORITY, LAYER_CHRONOLOGY, EDGE_KIND_WEIGHT, ACRONYMS;
+var TRIGGER_PRIORITY, LAYER_CHRONOLOGY, EDGE_KIND_WEIGHT, ACRONYMS2;
 var init_scenario_synthesizer = __esm({
   "src/core/scenario-synthesizer.ts"() {
     "use strict";
@@ -8275,7 +10714,7 @@ var init_scenario_synthesizer = __esm({
       external_io: 4,
       implements: 5
     };
-    ACRONYMS = /* @__PURE__ */ new Set([
+    ACRONYMS2 = /* @__PURE__ */ new Set([
       "sql",
       "http",
       "sse",
@@ -8296,9 +10735,9 @@ var init_scenario_synthesizer = __esm({
 });
 
 // src/core/target-resolver.ts
-import fs7 from "node:fs";
-import os6 from "node:os";
-import path9 from "node:path";
+import fs10 from "node:fs";
+import os7 from "node:os";
+import path13 from "node:path";
 function parseTargetInput(rawInput) {
   const trimmed = rawInput.trim();
   if (!trimmed || trimmed === ".") {
@@ -8354,7 +10793,7 @@ function parseTargetInput(rawInput) {
       prNumber: Number.parseInt(localPrMatch[1], 10)
     };
   }
-  if (!fs7.existsSync(trimmed) && /^[^\s\\]+?\.\.\.[^\s\\]+$/.test(trimmed)) {
+  if (!fs10.existsSync(trimmed) && /^[^\s\\]+?\.\.\.[^\s\\]+$/.test(trimmed)) {
     const [baseRef, headRef] = trimmed.split("...");
     return {
       kind: "compare",
@@ -8378,9 +10817,9 @@ async function ensureCachedRemoteRepo(forge, cacheRoot) {
     /[^A-Za-z0-9_.-]/g,
     "__"
   );
-  const targetDir = path9.join(cacheRoot, safeSlug);
-  fs7.mkdirSync(cacheRoot, { recursive: true });
-  if (!fs7.existsSync(path9.join(targetDir, ".git"))) {
+  const targetDir = path13.join(cacheRoot, safeSlug);
+  fs10.mkdirSync(cacheRoot, { recursive: true });
+  if (!fs10.existsSync(path13.join(targetDir, ".git"))) {
     const gitClone = await runCmd(
       "git",
       ["clone", "--filter=blob:none", forge.cloneUrl, targetDir],
@@ -8510,8 +10949,8 @@ async function resolveGitRef(repoPath, refName) {
   throw new Error(`Git ref '${refName}' not found in ${repoPath}`);
 }
 async function resolveTarget(options) {
-  const cwd = path9.resolve(options.cwd ?? process.cwd());
-  const cacheDir = options.cacheDir ?? path9.join(os6.homedir(), ".flowlens", "repos");
+  const cwd = path13.resolve(options.cwd ?? process.cwd());
+  const cacheDir = options.cacheDir ?? path13.join(os7.homedir(), ".flowlens", "repos");
   let rawInput = options.input?.trim() ?? "";
   if (!rawInput && options.pr !== void 0) {
     rawInput = `#${String(options.pr).replace(/^#/, "")}`;
@@ -8522,8 +10961,8 @@ async function resolveTarget(options) {
   if (parsed.localPath) {
     repoPath = await resolveGitRoot(parsed.localPath);
     if (!repoPath) {
-      const candidate = path9.resolve(cwd, parsed.localPath);
-      if (fs7.existsSync(candidate) && fs7.statSync(candidate).isDirectory()) {
+      const candidate = path13.resolve(cwd, parsed.localPath);
+      if (fs10.existsSync(candidate) && fs10.statSync(candidate).isDirectory()) {
         repoPath = await resolveGitRoot(candidate) ?? candidate;
       } else if (cwdGitRoot) {
         const checkBranch = await runCmd(
@@ -8559,7 +10998,7 @@ async function resolveTarget(options) {
   const forge = parsed.forge ?? (detectedForge.provider !== "local" ? detectedForge : buildLocalForgeRef(repoPath));
   const githubHost = forge.provider === "github" ? forge.host : "github.com";
   const repoFullName = forge.provider !== "local" ? forge.fullName : void 0;
-  const repoName = forge.repoName || path9.basename(repoPath);
+  const repoName = forge.repoName || path13.basename(repoPath);
   const defaultBranch = await detectDefaultBranch(repoPath);
   const currentBranch = await getCurrentBranch(repoPath);
   const availableBranches = await listBranches(repoPath, defaultBranch, currentBranch);
@@ -8675,7 +11114,7 @@ __export(engine_exports, {
 });
 import { randomUUID as randomUUID4 } from "node:crypto";
 import { EventEmitter } from "node:events";
-import fs8 from "node:fs";
+import fs11 from "node:fs";
 var FlowLensEngine;
 var init_engine = __esm({
   "src/core/engine.ts"() {
@@ -8695,14 +11134,18 @@ var init_engine = __esm({
       watcher = null;
       debounceTimer = null;
       watchEnabled;
+      forceWorkers;
       questionRunner;
       changeApplier;
+      aiCompleteFn;
       constructor(options = {}) {
         super();
         this.currentTargetOpts = options.initialTarget ?? { cwd: process.cwd() };
         this.watchEnabled = options.watch ?? true;
+        this.forceWorkers = options.forceWorkers;
         this.questionRunner = options.questionRunner;
         this.changeApplier = options.changeApplier;
+        this.aiCompleteFn = options.aiCompleteFn;
       }
       async initialize() {
         const snap = await this.refresh();
@@ -8731,7 +11174,9 @@ var init_engine = __esm({
       async refresh() {
         const resolvedTarget = await resolveTarget(this.currentTargetOpts);
         const [analysis, capabilities] = await Promise.all([
-          analyzeRepositoryGraph(resolvedTarget),
+          analyzeRepositoryGraph(resolvedTarget, {
+            forceWorkers: this.forceWorkers
+          }),
           detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge)
         ]);
         const { graph, parsedHeadFiles } = analysis;
@@ -8783,6 +11228,7 @@ var init_engine = __esm({
           mainFlow,
           nodes: graph.nodes,
           edges: graph.edges,
+          subsystems: graph.subsystems,
           scenarios,
           improvements,
           pinnedChanges: [...this.pinnedChanges],
@@ -8792,15 +11238,28 @@ var init_engine = __esm({
         const cachedAi = loadCachedSemanticEnrichment(sig);
         if (cachedAi) {
           nextSnapshot = applySemanticEnrichmentToSnapshot(nextSnapshot, cachedAi);
-        } else if (this.watchEnabled && capabilities.agents.preferredProvider !== "deterministic-structural") {
-          void runBackgroundSemanticEnrichment(nextSnapshot, sig).then((enriched) => {
+        } else if (this.aiCompleteFn || this.watchEnabled && capabilities.agents.preferredProvider !== "deterministic-structural") {
+          void runBackgroundSemanticEnrichment(nextSnapshot, sig, {
+            completeFn: this.aiCompleteFn,
+            onPartialSnapshot: (partialSnap) => {
+              if (this.snapshot && computeSemanticSignature(this.snapshot) === sig) {
+                this.snapshot = {
+                  ...partialSnap,
+                  pinnedChanges: [...this.pinnedChanges],
+                  activeAgentRun: this.activeAgentRun
+                };
+                this.emit("snapshot", this.snapshot);
+              }
+            }
+          }).then((enriched) => {
             if (enriched && this.snapshot) {
               const curSig = computeSemanticSignature(this.snapshot);
               if (curSig === sig) {
-                this.snapshot = applySemanticEnrichmentToSnapshot(
-                  this.snapshot,
-                  enriched
-                );
+                this.snapshot = {
+                  ...applySemanticEnrichmentToSnapshot(this.snapshot, enriched),
+                  pinnedChanges: [...this.pinnedChanges],
+                  activeAgentRun: this.activeAgentRun
+                };
                 this.emit("snapshot", this.snapshot);
               }
             }
@@ -8900,11 +11359,11 @@ var init_engine = __esm({
       }
       setupWatcher(repoPath) {
         this.stopWatcher();
-        if (!fs8.existsSync(repoPath)) {
+        if (!fs11.existsSync(repoPath)) {
           return;
         }
         try {
-          this.watcher = fs8.watch(
+          this.watcher = fs11.watch(
             repoPath,
             { recursive: true },
             (_eventType, filename) => {
@@ -8952,22 +11411,23 @@ var init_engine = __esm({
 import { execFile as execFile2 } from "node:child_process";
 
 // src/server/http-server.ts
+init_agent_bridge();
 init_engine();
 init_forge();
-import fs11 from "node:fs";
+import fs14 from "node:fs";
 import http from "node:http";
-import path12 from "node:path";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
+import path16 from "node:path";
+import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/core/settings.ts
 init_ai_provider();
-import fs9 from "node:fs";
-import os7 from "node:os";
-import path10 from "node:path";
+import fs12 from "node:fs";
+import os8 from "node:os";
+import path14 from "node:path";
 
 // src/providers/forge-provider.ts
 init_settings_store();
-import { spawn as spawn3 } from "node:child_process";
+import { spawn as spawn4 } from "node:child_process";
 var AZURE_DEVOPS_ENTRA_RESOURCE = "499b84ac-1321-427f-aa17-267ca6975798";
 var CREDENTIAL_TIMEOUT_MS = 5e3;
 function stripDotGit(repoName) {
@@ -9261,7 +11721,7 @@ async function runQuickCommand(executable, args, options) {
   }
   const timeoutMs = options?.timeoutMs ?? CREDENTIAL_TIMEOUT_MS;
   return new Promise((resolve2) => {
-    const child = spawn3(spawnFile, spawnArgs, {
+    const child = spawn4(spawnFile, spawnArgs, {
       env,
       shell: false,
       windowsHide: true,
@@ -9363,6 +11823,9 @@ async function resolveForgeCredential(target, options) {
   const settings = options?.settings ?? loadSettings();
   const env = options?.env ?? process.env;
   if (target.kind === "github") {
+    if (settings.forges.disconnectedProviders?.github === true) {
+      return null;
+    }
     if (settings.forges.githubToken?.trim()) {
       return {
         authorizationHeader: `Bearer ${settings.forges.githubToken.trim()}`,
@@ -9413,6 +11876,9 @@ async function resolveForgeCredential(target, options) {
         };
       }
     }
+    return null;
+  }
+  if (settings.forges.disconnectedProviders?.azdo === true) {
     return null;
   }
   if (settings.forges.azureDevOpsPat?.trim()) {
@@ -9791,15 +12257,15 @@ function toProviderPartial(input) {
   return partial;
 }
 function isCopilotExtensionInstalled() {
-  const copilotHome = process.env.COPILOT_HOME || path10.join(os7.homedir(), ".copilot");
-  const extEntry = path10.join(copilotHome, "extensions", "flowlens", "extension.mjs");
-  return fs9.existsSync(extEntry);
+  const copilotHome = process.env.COPILOT_HOME || path14.join(os8.homedir(), ".copilot");
+  const extEntry = path14.join(copilotHome, "extensions", "flowlens", "extension.mjs");
+  return fs12.existsSync(extEntry);
 }
 function isClaudeMcpInstalled() {
-  const claudeJson = path10.join(os7.homedir(), ".claude.json");
-  if (fs9.existsSync(claudeJson)) {
+  const claudeJson = path14.join(os8.homedir(), ".claude.json");
+  if (fs12.existsSync(claudeJson)) {
     try {
-      const parsed = JSON.parse(fs9.readFileSync(claudeJson, "utf8"));
+      const parsed = JSON.parse(fs12.readFileSync(claudeJson, "utf8"));
       if (parsed.mcpServers && "flowlens" in parsed.mcpServers) {
         return true;
       }
@@ -9919,18 +12385,21 @@ async function testForgeProviderConnection(_cwd, targetProvider = "github", over
   };
 }
 
+// src/server/http-server.ts
+init_settings_store();
+
 // src/server/integrations.ts
-import fs10 from "node:fs";
-import os8 from "node:os";
-import path11 from "node:path";
-import { fileURLToPath } from "node:url";
+import fs13 from "node:fs";
+import os9 from "node:os";
+import path15 from "node:path";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
 function findPackageRoot() {
-  let dir = path11.dirname(fileURLToPath(import.meta.url));
+  let dir = path15.dirname(fileURLToPath3(import.meta.url));
   for (let i = 0; i < 5; i++) {
-    if (fs10.existsSync(path11.join(dir, "package.json"))) {
+    if (fs13.existsSync(path15.join(dir, "package.json"))) {
       return dir;
     }
-    const parent = path11.dirname(dir);
+    const parent = path15.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -9938,25 +12407,25 @@ function findPackageRoot() {
 }
 function installCopilotExtension(customDestRoot) {
   const pkgRoot = findPackageRoot();
-  const srcExtDir = path11.join(pkgRoot, ".github", "extensions", "flowlens");
-  const srcExtFile = path11.join(srcExtDir, "extension.mjs");
-  if (!fs10.existsSync(srcExtFile)) {
+  const srcExtDir = path15.join(pkgRoot, ".github", "extensions", "flowlens");
+  const srcExtFile = path15.join(srcExtDir, "extension.mjs");
+  if (!fs13.existsSync(srcExtFile)) {
     throw new Error(
       `Built Copilot extension not found at ${srcExtFile}. Run 'npm run build' first.`
     );
   }
-  const copilotHome = customDestRoot || process.env.COPILOT_HOME || path11.join(os8.homedir(), ".copilot");
-  const destExtDir = path11.join(copilotHome, "extensions", "flowlens");
-  if (path11.resolve(srcExtDir) !== path11.resolve(destExtDir)) {
-    fs10.mkdirSync(path11.dirname(destExtDir), { recursive: true });
-    fs10.rmSync(destExtDir, { recursive: true, force: true });
-    fs10.cpSync(srcExtDir, destExtDir, { recursive: true });
+  const copilotHome = customDestRoot || process.env.COPILOT_HOME || path15.join(os9.homedir(), ".copilot");
+  const destExtDir = path15.join(copilotHome, "extensions", "flowlens");
+  if (path15.resolve(srcExtDir) !== path15.resolve(destExtDir)) {
+    fs13.mkdirSync(path15.dirname(destExtDir), { recursive: true });
+    fs13.rmSync(destExtDir, { recursive: true, force: true });
+    fs13.cpSync(srcExtDir, destExtDir, { recursive: true });
   }
   const countFiles = (d) => {
     let count = 0;
-    for (const ent of fs10.readdirSync(d, { withFileTypes: true })) {
+    for (const ent of fs13.readdirSync(d, { withFileTypes: true })) {
       if (ent.isDirectory()) {
-        count += countFiles(path11.join(d, ent.name));
+        count += countFiles(path15.join(d, ent.name));
       } else {
         count += 1;
       }
@@ -9970,18 +12439,18 @@ function installCopilotExtension(customDestRoot) {
 }
 function installClaudeMcpConfig(customClaudeJsonPath) {
   const pkgRoot = findPackageRoot();
-  const cliPath = path11.join(pkgRoot, "dist", "cli.mjs");
-  const configPath = customClaudeJsonPath || path11.join(os8.homedir(), ".claude.json");
+  const cliPath = path15.join(pkgRoot, "dist", "cli.mjs");
+  const configPath = customClaudeJsonPath || path15.join(os9.homedir(), ".claude.json");
   let existing = {};
-  if (fs10.existsSync(configPath)) {
+  if (fs13.existsSync(configPath)) {
     try {
-      existing = JSON.parse(fs10.readFileSync(configPath, "utf8"));
+      existing = JSON.parse(fs13.readFileSync(configPath, "utf8"));
     } catch {
       existing = {};
     }
   }
   const mcpServers = existing.mcpServers ?? {};
-  mcpServers.flowlens = fs10.existsSync(cliPath) ? {
+  mcpServers.flowlens = fs13.existsSync(cliPath) ? {
     command: process.execPath,
     args: [cliPath, "mcp"]
   } : {
@@ -9989,8 +12458,8 @@ function installClaudeMcpConfig(customClaudeJsonPath) {
     args: ["-y", "github:dvireich/FlowLens", "mcp"]
   };
   existing.mcpServers = mcpServers;
-  fs10.mkdirSync(path11.dirname(configPath), { recursive: true });
-  fs10.writeFileSync(configPath, JSON.stringify(existing, null, 2), "utf8");
+  fs13.mkdirSync(path15.dirname(configPath), { recursive: true });
+  fs13.writeFileSync(configPath, JSON.stringify(existing, null, 2), "utf8");
   return { configPath };
 }
 function installIntegrations(target) {
@@ -10028,15 +12497,15 @@ var MIME_TYPES = {
   ".woff2": "font/woff2"
 };
 function resolveDefaultStaticDir() {
-  const here = path12.dirname(fileURLToPath2(import.meta.url));
+  const here = path16.dirname(fileURLToPath4(import.meta.url));
   const candidates = [
-    path12.join(here, "public"),
-    path12.join(here, "..", "dist", "public"),
-    path12.join(here, "..", "..", "dist", "public"),
-    path12.join(process.cwd(), "dist", "public")
+    path16.join(here, "public"),
+    path16.join(here, "..", "dist", "public"),
+    path16.join(here, "..", "..", "dist", "public"),
+    path16.join(process.cwd(), "dist", "public")
   ];
   for (const dir of candidates) {
-    if (fs11.existsSync(path12.join(dir, "index.html"))) {
+    if (fs14.existsSync(path16.join(dir, "index.html"))) {
       return dir;
     }
   }
@@ -10257,6 +12726,120 @@ data: ${JSON.stringify(currentSnap)}
         });
         return;
       }
+      if (req.method === "GET" && pathname === "/api/auth/status") {
+        const snap = await engine.getSnapshot();
+        const refreshParam = reqUrl.searchParams.get("refresh");
+        const forceRefresh = refreshParam === "1" || refreshParam === "true";
+        const status = await resolveConnectedAccounts({
+          cwd: snap.target.repoPath,
+          forge: snap.target.forge,
+          forceRefresh
+        });
+        sendJson(res, 200, status);
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/auth/disconnect") {
+        const body = await readJsonBody(req);
+        if (body.provider !== "github" && body.provider !== "azdo") {
+          sendJson(res, 400, { error: 'provider must be "github" or "azdo".' });
+          return;
+        }
+        if (body.provider === "github") {
+          saveSettings({
+            forges: {
+              githubToken: null,
+              disconnectedProviders: { github: true }
+            }
+          });
+          saveStoredTokens({ githubToken: void 0 });
+        } else {
+          saveSettings({
+            forges: {
+              azureDevOpsPat: null,
+              disconnectedProviders: { azdo: true }
+            }
+          });
+          saveStoredTokens({ azdoToken: void 0 });
+        }
+        invalidateConnectedAccountsCache();
+        invalidateCapabilitiesCache();
+        const snap = await engine.getSnapshot();
+        const status = await resolveConnectedAccounts({
+          cwd: snap.target.repoPath,
+          forge: snap.target.forge,
+          forceRefresh: true
+        });
+        broadcastSse("auth_status", status);
+        sendJson(res, 200, status);
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/auth/connect") {
+        const body = await readJsonBody(req);
+        if (body.provider !== "github" && body.provider !== "azdo") {
+          sendJson(res, 400, { error: 'provider must be "github" or "azdo".' });
+          return;
+        }
+        const mode = body.mode ?? "ambient";
+        const trimmedToken = body.token?.trim();
+        const trimmedHostOrOrg = body.hostOrOrg?.trim();
+        const shouldSaveToken = mode === "token" && Boolean(trimmedToken);
+        if (body.provider === "github") {
+          const normalizedHost = trimmedHostOrOrg ? normalizeGitHubHost(trimmedHostOrOrg) : void 0;
+          saveSettings({
+            forges: {
+              disconnectedProviders: { github: false },
+              ...shouldSaveToken ? { githubToken: trimmedToken } : {},
+              ...normalizedHost ? { githubEnterpriseHost: normalizedHost } : {}
+            }
+          });
+          if (shouldSaveToken && trimmedToken) {
+            saveStoredTokens({ githubToken: trimmedToken });
+          }
+        } else {
+          const normalizedOrg = trimmedHostOrOrg ? normalizeAzdoOrgUrl(trimmedHostOrOrg) : void 0;
+          saveSettings({
+            forges: {
+              disconnectedProviders: { azdo: false },
+              ...shouldSaveToken ? { azureDevOpsPat: trimmedToken } : {},
+              ...normalizedOrg ? { azureDevOpsDefaultOrgUrl: normalizedOrg } : {}
+            }
+          });
+          if (shouldSaveToken && trimmedToken) {
+            saveStoredTokens({ azdoToken: trimmedToken });
+          }
+        }
+        invalidateConnectedAccountsCache();
+        invalidateCapabilitiesCache();
+        const snap = await engine.getSnapshot();
+        if (mode === "web") {
+          const currentSettings = loadSettings();
+          const effectiveHostOrOrg = body.provider === "github" ? trimmedHostOrOrg || currentSettings.forges.githubEnterpriseHost || (snap.target.forge.provider === "github" ? snap.target.forge.host : "github.com") : trimmedHostOrOrg || currentSettings.forges.azureDevOpsDefaultOrgUrl || (snap.target.forge.provider === "azdo" ? snap.target.forge.orgUrl : void 0);
+          const webResult = startForgeWebLogin({
+            provider: body.provider,
+            hostOrOrg: effectiveHostOrOrg,
+            cwd: snap.target.repoPath
+          });
+          const status2 = await resolveConnectedAccounts({
+            cwd: snap.target.repoPath,
+            forge: snap.target.forge,
+            forceRefresh: true
+          });
+          sendJson(res, 200, {
+            ...status2,
+            webFlowStarted: webResult.webFlowStarted,
+            message: webResult.message
+          });
+          return;
+        }
+        const status = await resolveConnectedAccounts({
+          cwd: snap.target.repoPath,
+          forge: snap.target.forge,
+          forceRefresh: true
+        });
+        broadcastSse("auth_status", status);
+        sendJson(res, 200, status);
+        return;
+      }
       if (req.method === "GET" && pathname === "/api/settings") {
         const snap = await engine.getSnapshot();
         const resp = await buildSettingsResponse(snap.target.repoPath);
@@ -10266,6 +12849,7 @@ data: ${JSON.stringify(currentSnap)}
       if (req.method === "PUT" && pathname === "/api/settings") {
         const patch = await readJsonBody(req);
         updateSettings(patch);
+        invalidateConnectedAccountsCache();
         const snap = await engine.refresh();
         const resp = await buildSettingsResponse(snap.target.repoPath);
         sendJson(res, 200, resp);
@@ -10309,24 +12893,24 @@ data: ${JSON.stringify(currentSnap)}
       const staticDir = options.staticDir ?? resolveDefaultStaticDir();
       if (staticDir) {
         const relReq = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-        const resolvedAsset = path12.resolve(staticDir, relReq);
-        if (resolvedAsset.startsWith(path12.resolve(staticDir)) && fs11.existsSync(resolvedAsset) && fs11.statSync(resolvedAsset).isFile()) {
-          const ext = path12.extname(resolvedAsset).toLowerCase();
+        const resolvedAsset = path16.resolve(staticDir, relReq);
+        if (resolvedAsset.startsWith(path16.resolve(staticDir)) && fs14.existsSync(resolvedAsset) && fs14.statSync(resolvedAsset).isFile()) {
+          const ext = path16.extname(resolvedAsset).toLowerCase();
           res.writeHead(200, {
             "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
             "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600"
           });
-          fs11.createReadStream(resolvedAsset).pipe(res);
+          fs14.createReadStream(resolvedAsset).pipe(res);
           return;
         }
         if (!pathname.startsWith("/api/")) {
-          const indexFile = path12.join(staticDir, "index.html");
-          if (fs11.existsSync(indexFile)) {
+          const indexFile = path16.join(staticDir, "index.html");
+          if (fs14.existsSync(indexFile)) {
             res.writeHead(200, {
               "Content-Type": "text/html; charset=utf-8",
               "Cache-Control": "no-cache"
             });
-            fs11.createReadStream(indexFile).pipe(res);
+            fs14.createReadStream(indexFile).pipe(res);
             return;
           }
         }

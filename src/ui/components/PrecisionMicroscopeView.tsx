@@ -34,6 +34,14 @@ import type {
   WorkspaceLens
 } from "../types";
 import { ExternalServiceBadge } from "./ExternalServiceIcon";
+import {
+  HighlightedInlineCode,
+  SyntaxTokenSpanList
+} from "./HighlightedCode";
+import {
+  tokenizeCodeLines,
+  tokenizeUnifiedDiffRows
+} from "../syntaxHighlight";
 
 export { parseTrueDiffLines, type ParsedDiffLine };
 
@@ -223,16 +231,24 @@ export function PrecisionMicroscopeView({
     [targetData?.diffHunk, targetData?.startLine]
   );
 
+  const tokenizedDiffRows = useMemo(
+    () => tokenizeUnifiedDiffRows(parsedDiff, targetData?.filePath),
+    [parsedDiff, targetData?.filePath]
+  );
+
   const sourceLines = useMemo(() => {
     if (!targetData?.codeSnippet) {
       return [];
     }
     const start = Math.max(1, targetData.startLine || 1);
-    return targetData.codeSnippet.split(/\r?\n/).map((line, idx) => ({
+    const rawLines = targetData.codeSnippet.split(/\r?\n/);
+    const tokenized = tokenizeCodeLines(rawLines, targetData.filePath);
+    return rawLines.map((line, idx) => ({
       lineNumber: start + idx,
-      content: line
+      content: line,
+      tokens: tokenized[idx] ?? [{ kind: "plain" as const, text: line }]
     }));
-  }, [targetData?.codeSnippet, targetData?.startLine]);
+  }, [targetData?.codeSnippet, targetData?.startLine, targetData?.filePath]);
 
   const activeRowRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -511,9 +527,11 @@ export function PrecisionMicroscopeView({
                         </p>
 
                         {dec.predicateSource && (
-                          <code className="fl-microscope-predicate" dir="ltr">
-                            {dec.predicateSource}
-                          </code>
+                          <HighlightedInlineCode
+                            code={dec.predicateSource}
+                            filePathOrHint={targetData.filePath}
+                            className="fl-microscope-predicate"
+                          />
                         )}
                       </button>
                     );
@@ -549,9 +567,11 @@ export function PrecisionMicroscopeView({
                             <code className="fl-contract-field-name">
                               {f.name}
                             </code>
-                            <span className="fl-contract-field-type">
-                              {f.typeName}
-                            </span>
+                            <HighlightedInlineCode
+                              code={f.typeName}
+                              filePathOrHint={targetData.filePath}
+                              className="fl-contract-field-type"
+                            />
                           </div>
                         ))}
                       </div>
@@ -667,7 +687,15 @@ export function PrecisionMicroscopeView({
                         {row.newLine ?? ""}
                       </span>
                       <span className="fl-true-sign">{prefixChar}</span>
-                      <code className="fl-true-code">{row.content || " "}</code>
+                      <code className="fl-true-code">
+                        {row.kind === "hunk" || row.kind === "meta" ? (
+                          row.content || " "
+                        ) : (
+                          <SyntaxTokenSpanList
+                            tokens={tokenizedDiffRows[idx] ?? []}
+                          />
+                        )}
+                      </code>
                     </div>
                   );
                 })}
@@ -702,7 +730,9 @@ export function PrecisionMicroscopeView({
                       <span className="fl-true-sign">
                         {matchedDec ? "⚡" : " "}
                       </span>
-                      <code className="fl-true-code">{row.content || " "}</code>
+                      <code className="fl-true-code">
+                        <SyntaxTokenSpanList tokens={row.tokens} />
+                      </code>
                     </div>
                   );
                 })}

@@ -611,6 +611,9 @@ export async function resolveForgeCredential(
   const env = options?.env ?? process.env;
 
   if (target.kind === "github") {
+    if (settings.forges.disconnectedProviders?.github === true) {
+      return null;
+    }
     if (settings.forges.githubToken?.trim()) {
       return {
         authorizationHeader: `Bearer ${settings.forges.githubToken.trim()}`,
@@ -664,6 +667,10 @@ export async function resolveForgeCredential(
       }
     }
 
+    return null;
+  }
+
+  if (settings.forges.disconnectedProviders?.azdo === true) {
     return null;
   }
 

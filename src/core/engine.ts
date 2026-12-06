@@ -13,6 +13,7 @@ import {
   applySemanticEnrichmentToSnapshot,
   computeSemanticSignature,
   loadCachedSemanticEnrichment,
+  type PromptCompletionFn,
   runBackgroundSemanticEnrichment
 } from "./ai-enricher.js";
 import { analyzeRepositoryGraph } from "./analyzer/diff-engine.js";
@@ -32,8 +33,10 @@ import type {
 export interface FlowLensEngineOptions {
   initialTarget?: ResolveTargetOptions;
   watch?: boolean;
+  forceWorkers?: boolean;
   questionRunner?: CustomQuestionRunner;
   changeApplier?: CustomChangeApplier;
+  aiCompleteFn?: PromptCompletionFn;
 }
 
 export class FlowLensEngine extends EventEmitter {
@@ -44,15 +47,19 @@ export class FlowLensEngine extends EventEmitter {
   private watcher: fs.FSWatcher | null = null;
   private debounceTimer: NodeJS.Timeout | null = null;
   private readonly watchEnabled: boolean;
+  private readonly forceWorkers?: boolean;
   private readonly questionRunner?: CustomQuestionRunner;
   private readonly changeApplier?: CustomChangeApplier;
+  private readonly aiCompleteFn?: PromptCompletionFn;
 
   constructor(options: FlowLensEngineOptions = {}) {
     super();
     this.currentTargetOpts = options.initialTarget ?? { cwd: process.cwd() };
     this.watchEnabled = options.watch ?? true;
+    this.forceWorkers = options.forceWorkers;
     this.questionRunner = options.questionRunner;
     this.changeApplier = options.changeApplier;
+    this.aiCompleteFn = options.aiCompleteFn;
   }
 
   async initialize(): Promise<FlowLensSnapshot> {
@@ -85,7 +92,9 @@ export class FlowLensEngine extends EventEmitter {
   async refresh(): Promise<FlowLensSnapshot> {
     const resolvedTarget = await resolveTarget(this.currentTargetOpts);
     const [analysis, capabilities] = await Promise.all([
-      analyzeRepositoryGraph(resolvedTarget),
+      analyzeRepositoryGraph(resolvedTarget, {
+        forceWorkers: this.forceWorkers
+      }),
       detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge)
     ]);
 
@@ -143,6 +152,7 @@ export class FlowLensEngine extends EventEmitter {
       mainFlow,
       nodes: graph.nodes,
       edges: graph.edges,
+      subsystems: graph.subsystems,
       scenarios,
       improvements,
       pinnedChanges: [...this.pinnedChanges],
@@ -154,17 +164,31 @@ export class FlowLensEngine extends EventEmitter {
     if (cachedAi) {
       nextSnapshot = applySemanticEnrichmentToSnapshot(nextSnapshot, cachedAi);
     } else if (
-      this.watchEnabled &&
-      capabilities.agents.preferredProvider !== "deterministic-structural"
+      this.aiCompleteFn ||
+      (this.watchEnabled &&
+        capabilities.agents.preferredProvider !== "deterministic-structural")
     ) {
-      void runBackgroundSemanticEnrichment(nextSnapshot, sig).then((enriched) => {
+      void runBackgroundSemanticEnrichment(nextSnapshot, sig, {
+        completeFn: this.aiCompleteFn,
+        onPartialSnapshot: (partialSnap) => {
+          if (this.snapshot && computeSemanticSignature(this.snapshot) === sig) {
+            this.snapshot = {
+              ...partialSnap,
+              pinnedChanges: [...this.pinnedChanges],
+              activeAgentRun: this.activeAgentRun
+            };
+            this.emit("snapshot", this.snapshot);
+          }
+        }
+      }).then((enriched) => {
         if (enriched && this.snapshot) {
           const curSig = computeSemanticSignature(this.snapshot);
           if (curSig === sig) {
-            this.snapshot = applySemanticEnrichmentToSnapshot(
-              this.snapshot,
-              enriched
-            );
+            this.snapshot = {
+              ...applySemanticEnrichmentToSnapshot(this.snapshot, enriched),
+              pinnedChanges: [...this.pinnedChanges],
+              activeAgentRun: this.activeAgentRun
+            };
             this.emit("snapshot", this.snapshot);
           }
         }

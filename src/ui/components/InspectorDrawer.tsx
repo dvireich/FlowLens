@@ -22,6 +22,12 @@ import {
 } from "../i18n";
 import { BilingualText } from "./BilingualText";
 import {
+  HighlightedCodeBlock,
+  HighlightedInlineCode,
+  SyntaxTokenSpanList
+} from "./HighlightedCode";
+import { tokenizeUnifiedDiffRows } from "../syntaxHighlight";
+import {
   getNodeConnections,
   humanizeArchTitle,
   parseTrueDiffLines,
@@ -60,6 +66,7 @@ interface InspectorDrawerProps {
     item: Omit<PinnedChangeItem, "id" | "createdAt">
   ) => Promise<void>;
   onApplyNow: (req: ApplyChangesRequest) => Promise<void>;
+  onOpenCodeSheet?: (el: SelectedElement) => void;
 }
 
 type InspectorTab = "overview" | "connections" | "ask";
@@ -71,15 +78,19 @@ const SUGGESTED_QUESTIONS = [
   "איך כדאי לשפר את ההפרדה בין שכבות כאן?"
 ];
 
-const QUICK_CHANGE_CHIPS = [
-  "Add focused scenario tests",
-  "Decouple behind domain interface",
-  "Add timeout & error handling",
-  "הוסף טיפול בשגיאות ובדיקות יחידה"
+const STARTER_CHANGE_PILLS = [
+  "Add error handling",
+  "Extract interface",
+  "Add tests"
 ];
 
-function renderUnifiedDiff(diffHunk: string, fallbackStartLine = 1) {
+function renderUnifiedDiff(
+  diffHunk: string,
+  fallbackStartLine = 1,
+  filePath?: string
+) {
   const parsed = parseTrueDiffLines(diffHunk, fallbackStartLine);
+  const tokenizedRows = tokenizeUnifiedDiffRows(parsed, filePath);
   return (
     <div className="fl-diff-viewer" dir="ltr">
       {parsed.map((row, index) => {
@@ -92,10 +103,25 @@ function renderUnifiedDiff(diffHunk: string, fallbackStartLine = 1) {
                 ? "is-del"
                 : "is-ctx";
         const lineNo = row.newLine ?? row.oldLine ?? "";
+        const signChar =
+          row.kind === "add"
+            ? "+"
+            : row.kind === "del"
+              ? "-"
+              : row.kind === "hunk" || row.kind === "meta"
+                ? ""
+                : " ";
         return (
           <div key={index} className={`fl-diff-line ${lineClass}`}>
             <span className="fl-diff-gutter">{lineNo}</span>
-            <code>{row.rawLine || " "}</code>
+            <span className="fl-diff-sign">{signChar}</span>
+            <code className="fl-diff-code">
+              {row.kind === "hunk" || row.kind === "meta" ? (
+                row.content || row.rawLine || " "
+              ) : (
+                <SyntaxTokenSpanList tokens={tokenizedRows[index] ?? []} />
+              )}
+            </code>
           </div>
         );
       })}
@@ -117,10 +143,15 @@ export function InspectorDrawer({
   onOpenImprovement,
   onAskQuestion,
   onPinChange,
-  onApplyNow
+  onApplyNow,
+  onOpenCodeSheet
 }: InspectorDrawerProps) {
   const [activeTab, setActiveTab] = useState<InspectorTab>("overview");
   const [showCode, setShowCode] = useState(false);
+  const [showAllCapabilities, setShowAllCapabilities] = useState(false);
+  const [composerTargetMode, setComposerTargetMode] = useState<"pr" | "local">(
+    "pr"
+  );
   const [questionText, setQuestionText] = useState("");
   const [changeInstruction, setChangeInstruction] = useState("");
   const [pinFeedback, setPinFeedback] = useState<string | null>(null);
@@ -160,6 +191,8 @@ export function InspectorDrawer({
         line: scenario.steps[0]?.startLine,
         summary: `${scenario.story} ${scenario.outcome}`.trim(),
         diffSummary: scenario.behavioralDiffSummary,
+        changeRationale: scenario.changeRationale,
+        changeRationaleSource: scenario.changeRationaleSource,
         diffHunk: scenario.steps.find((s) => Boolean(s.diffHunk))?.diffHunk,
         codeSnippet: scenario.steps[0]?.codeSnippet,
         stage: undefined,
@@ -205,6 +238,9 @@ export function InspectorDrawer({
         line: step.startLine,
         summary: step.story,
         diffSummary: step.behavioralChange,
+        changeRationale: step.changeRationale ?? primaryNode?.changeRationale,
+        changeRationaleSource:
+          step.changeRationaleSource ?? primaryNode?.changeRationaleSource,
         diffHunk: step.diffHunk ?? primaryNode?.diffHunk,
         codeSnippet: step.codeSnippet ?? primaryNode?.codeSnippet,
         stage: undefined,
@@ -327,6 +363,8 @@ export function InspectorDrawer({
         line: node.startLine,
         summary: node.summary,
         diffSummary: node.diffSummary,
+        changeRationale: node.changeRationale,
+        changeRationaleSource: node.changeRationaleSource,
         diffHunk: node.diffHunk,
         codeSnippet: node.codeSnippet,
         stage: undefined,
@@ -362,6 +400,8 @@ export function InspectorDrawer({
           method.summary ||
           `Method inside ${node.name} (lines ${method.startLine}–${method.endLine}).`,
         diffSummary: node.diffSummary,
+        changeRationale: node.changeRationale,
+        changeRationaleSource: node.changeRationaleSource,
         diffHunk: method.diffHunk || node.diffHunk,
         codeSnippet: method.codeSnippet || node.codeSnippet,
         stage: undefined,
@@ -588,6 +628,12 @@ export function InspectorDrawer({
   };
 
   const diffBadge = DIFF_BADGES[resolvedContext.diffStatus];
+  const canOpenCode = Boolean(
+    resolvedContext.filePath && resolvedContext.filePath !== "external"
+  );
+  const visibleStageNodes = showAllCapabilities
+    ? resolvedContext.stageNodes
+    : resolvedContext.stageNodes.slice(0, 5);
 
   return (
     <aside className="fl-inspector-drawer" aria-label="Component Inspector">
@@ -614,14 +660,27 @@ export function InspectorDrawer({
           <p className="fl-drawer-subtitle">{resolvedContext.subtitle}</p>
         </div>
 
-        <button
-          type="button"
-          className="fl-icon-btn"
-          onClick={onClose}
-          aria-label="Close inspector"
-        >
-          <X size={15} />
-        </button>
+        <div className="fl-drawer-header-actions">
+          {canOpenCode && onOpenCodeSheet && (
+            <button
+              type="button"
+              className="fl-drawer-code-btn"
+              onClick={() => onOpenCodeSheet(selected)}
+              title="Open syntax-highlighted code and unified diff"
+            >
+              <Code2 size={13} />
+              <span>Code &amp; Diff</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="fl-icon-ghost-btn"
+            onClick={onClose}
+            aria-label="Close inspector"
+          >
+            <X size={15} />
+          </button>
+        </div>
       </div>
 
       {resolvedContext.improvements.length > 0 && (
@@ -631,7 +690,7 @@ export function InspectorDrawer({
             <div>
               <strong>
                 {resolvedContext.improvements.length === 1
-                  ? "Proactive Architectural Opportunity"
+                  ? "Architectural Opportunity"
                   : `${resolvedContext.improvements.length} Architectural Opportunities`}
               </strong>
               <p dir={resolveTextDir(resolvedContext.improvements[0].title)}>
@@ -646,7 +705,7 @@ export function InspectorDrawer({
               onOpenImprovement(resolvedContext.improvements[0].id)
             }
           >
-            <span>Open Card</span>
+            <span>Inspect</span>
             <ArrowRight size={11} />
           </button>
         </div>
@@ -661,7 +720,7 @@ export function InspectorDrawer({
           onClick={() => setActiveTab("overview")}
         >
           <Network size={13} />
-          <span>Design &amp; Impact</span>
+          <span>Overview</span>
         </button>
         <button
           type="button"
@@ -674,37 +733,90 @@ export function InspectorDrawer({
             <span className="fl-tab-badge">{scopedQuestions.length}</span>
           )}
         </button>
-        <button
-          type="button"
-          className={`fl-drawer-tab ${
-            activeTab === "connections" ? "is-active" : ""
-          }`}
-          onClick={() => setActiveTab("connections")}
-        >
-          <Code2 size={13} />
-          <span>Source Details</span>
-        </button>
+        {canOpenCode && (
+          <button
+            type="button"
+            className={`fl-drawer-tab ${
+              activeTab === "connections" ? "is-active" : ""
+            }`}
+            onClick={() => {
+              if (onOpenCodeSheet) {
+                onOpenCodeSheet(selected);
+              } else {
+                setActiveTab("connections");
+              }
+            }}
+          >
+            <Code2 size={13} />
+            <span>Source</span>
+          </button>
+        )}
       </div>
 
-      <div className="fl-drawer-content">
+      <div className="fl-drawer-content fl-inspector-body">
         {activeTab === "overview" && (
           <div className="fl-inspector-section-stack">
             <section className="fl-inspector-block">
-              <h4>Architectural Responsibility</h4>
+              <h4>What This Part Does</h4>
               <p
                 className="fl-prose"
                 dir={resolveTextDir(resolvedContext.summary, language)}
               >
-                {resolvedContext.summary || "No summary available."}
+                <BilingualText
+                  text={resolvedContext.summary || "No summary available."}
+                  language={language}
+                />
               </p>
               {resolvedContext.diffSummary && (
                 <div className="fl-diff-summary-box">
-                  <span className="fl-mini-label">Behavioral Change Impact</span>
+                  <span className="fl-mini-label">What Changed</span>
                   <p
                     dir={resolveTextDir(resolvedContext.diffSummary, language)}
                   >
-                    {resolvedContext.diffSummary}
+                    <BilingualText
+                      text={resolvedContext.diffSummary}
+                      language={language}
+                    />
                   </p>
+                  {(
+                    resolvedContext as { changeRationale?: string }
+                  ).changeRationale && (
+                    <div className="fl-inspector-why-row">
+                      <span className="fl-mini-label">
+                        Why It Changed
+                        {(
+                          resolvedContext as {
+                            changeRationaleSource?: string;
+                          }
+                        ).changeRationaleSource === "pr"
+                          ? " · PR"
+                          : (
+                              resolvedContext as {
+                                changeRationaleSource?: string;
+                              }
+                            ).changeRationaleSource === "commit"
+                            ? " · Commit"
+                            : ""}
+                      </span>
+                      <p
+                        dir={resolveTextDir(
+                          (
+                            resolvedContext as { changeRationale?: string }
+                          ).changeRationale,
+                          language
+                        )}
+                      >
+                        <BilingualText
+                          text={
+                            (
+                              resolvedContext as { changeRationale?: string }
+                            ).changeRationale
+                          }
+                          language={language}
+                        />
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
             </section>
@@ -713,7 +825,7 @@ export function InspectorDrawer({
               <section className="fl-inspector-block">
                 <div className="fl-section-row-between">
                   <h4>
-                    Capabilities in Stage ({resolvedContext.stageNodes.length})
+                    Related Modules ({resolvedContext.stageNodes.length})
                   </h4>
                   {resolvedContext.stage && (
                     <button
@@ -721,26 +833,49 @@ export function InspectorDrawer({
                       className="fl-link-btn"
                       onClick={() => onDrillDownStage(resolvedContext.stage!.id)}
                     >
-                      <span>Zoom into Sub-Flows</span>
+                      <span>View on Map</span>
                       <ArrowRight size={12} />
                     </button>
                   )}
                 </div>
-                <div className="fl-chip-grid">
-                  {resolvedContext.stageNodes.map((n) => (
+
+                {/* Clean Linear-style Interactive Rows (zero monospace pill dump!) */}
+                <div className="fl-lux-entity-list">
+                  {visibleStageNodes.map((n) => (
                     <button
                       key={n.id}
                       type="button"
-                      className={`fl-jump-chip diff-${n.diffStatus}`}
+                      className={`fl-lux-entity-row diff-${n.diffStatus}`}
                       onClick={() => onSelectElement({ kind: "node", id: n.id })}
                     >
-                      <span>{humanizeArchTitle(n)}</span>
-                      {n.diffStatus !== "unchanged" && (
-                        <span className={`fl-dot is-${n.diffStatus}`} />
-                      )}
+                      <span
+                        className={`fl-lux-entity-dot is-${n.diffStatus}`}
+                        aria-hidden="true"
+                      />
+                      <div className="fl-lux-entity-copy">
+                        <span className="fl-lux-entity-title">
+                          {humanizeArchTitle(n)}
+                        </span>
+                        <span className="fl-lux-entity-sub">
+                          {n.role || `${KIND_LABELS[n.kind] ?? n.kind} · ${LAYER_LABELS[n.layer]?.en ?? n.layer}`}
+                        </span>
+                      </div>
+                      <ArrowRight size={13} className="fl-lux-entity-arrow" />
                     </button>
                   ))}
                 </div>
+
+                {resolvedContext.stageNodes.length > 5 && (
+                  <button
+                    type="button"
+                    className="fl-link-btn"
+                    onClick={() => setShowAllCapabilities((v) => !v)}
+                  >
+                    {showAllCapabilities
+                      ? "Show fewer"
+                      : `Show all (${resolvedContext.stageNodes.length})`}
+                  </button>
+                )}
               </section>
             )}
 
@@ -748,69 +883,78 @@ export function InspectorDrawer({
               <>
                 <section className="fl-inspector-block">
                   <h4>
-                    Upstream Triggers ({nodeConnections.inboundCallers.length})
+                    Called By ({nodeConnections.inboundCallers.length})
                   </h4>
                   {nodeConnections.inboundCallers.length === 0 ? (
                     <p className="fl-muted-note">
-                      Entrypoint boundary — receives external or user triggers directly.
+                      Entrypoint boundary — triggered directly by incoming requests or user actions.
                     </p>
                   ) : (
-                    <div className="fl-conn-list">
-                      {nodeConnections.inboundCallers.map(
-                        ({ edge, peerNode, peerName }) => (
+                    <div className="fl-lux-entity-list">
+                      {nodeConnections.inboundCallers
+                        .slice(0, 6)
+                        .map(({ edge, peerNode, peerName }) => (
                           <button
                             key={edge.id}
                             type="button"
-                            className="fl-conn-row"
+                            className="fl-lux-entity-row"
                             onClick={() =>
                               onSelectElement({ kind: "node", id: edge.source })
                             }
                           >
-                            <span className="fl-conn-name">
-                              {peerNode ? humanizeArchTitle(peerNode) : peerName}
-                            </span>
-                            <span className="fl-conn-detail">
-                              {edge.label || "Flows into"}
-                            </span>
-                            <ArrowRight size={12} />
+                            <span className="fl-lux-entity-dot is-unchanged" />
+                            <div className="fl-lux-entity-copy">
+                              <span className="fl-lux-entity-title">
+                                {peerNode ? humanizeArchTitle(peerNode) : peerName}
+                              </span>
+                              <span className="fl-lux-entity-sub">
+                                {edge.label || "Calls into this module"}
+                              </span>
+                            </div>
+                            <ArrowRight size={13} className="fl-lux-entity-arrow" />
                           </button>
-                        )
-                      )}
+                        ))}
                     </div>
                   )}
                 </section>
 
                 <section className="fl-inspector-block">
                   <h4>
-                    Downstream Dependencies ({nodeConnections.outboundCalls.length})
+                    Calls Into ({nodeConnections.outboundCalls.length})
                   </h4>
                   {nodeConnections.outboundCalls.length === 0 ? (
                     <p className="fl-muted-note">
-                      Terminal boundary — does not delegate further downstream.
+                      Terminal boundary — completes work without calling downstream modules.
                     </p>
                   ) : (
-                    <div className="fl-conn-list">
-                      {nodeConnections.outboundCalls.map(
-                        ({ edge, peerNode, peerName }) => (
+                    <div className="fl-lux-entity-list">
+                      {nodeConnections.outboundCalls
+                        .slice(0, 6)
+                        .map(({ edge, peerNode, peerName }) => (
                           <button
                             key={edge.id}
                             type="button"
-                            className="fl-conn-row"
+                            className="fl-lux-entity-row"
                             onClick={() =>
                               onSelectElement({ kind: "node", id: edge.target })
                             }
                           >
-                            <div className="fl-conn-main">
-                              <span className="fl-conn-name">
+                            <span
+                              className={`fl-lux-entity-dot is-${edge.diffStatus}`}
+                            />
+                            <div className="fl-lux-entity-copy">
+                              <span className="fl-lux-entity-title">
                                 {peerNode ? humanizeArchTitle(peerNode) : peerName}
                               </span>
+                              <span className="fl-lux-entity-sub">
+                                {edge.viaInterface
+                                  ? `${edge.label || "Calls"} · via ${edge.viaInterface}`
+                                  : edge.label || "Downstream dependency"}
+                              </span>
                             </div>
-                            <span className="fl-conn-detail">
-                              {edge.label || "Delegates to"}
-                            </span>
+                            <ArrowRight size={13} className="fl-lux-entity-arrow" />
                           </button>
-                        )
-                      )}
+                        ))}
                     </div>
                   )}
                 </section>
@@ -823,7 +967,7 @@ export function InspectorDrawer({
           <div className="fl-inspector-section-stack">
             {resolvedContext.filePath && (
               <section className="fl-inspector-block">
-                <h4>Underlying Source Location</h4>
+                <h4>Source Location</h4>
                 <div className="fl-file-path-bar" dir="ltr">
                   <FileCode2 size={12} />
                   <code>
@@ -839,7 +983,8 @@ export function InspectorDrawer({
                 <h4>Unified Git Diff</h4>
                 {renderUnifiedDiff(
                   resolvedContext.diffHunk,
-                  resolvedContext.line ?? 1
+                  resolvedContext.line ?? 1,
+                  resolvedContext.filePath
                 )}
               </section>
             )}
@@ -857,191 +1002,14 @@ export function InspectorDrawer({
                   </button>
                 </div>
                 {showCode && (
-                  <pre className="fl-code-viewer" dir="ltr">
-                    <code>{resolvedContext.codeSnippet}</code>
-                  </pre>
+                  <HighlightedCodeBlock
+                    code={resolvedContext.codeSnippet}
+                    filePathOrHint={resolvedContext.filePath}
+                    startLine={resolvedContext.line ?? 1}
+                    className="fl-code-viewer"
+                  />
                 )}
               </section>
-            )}
-            {resolvedContext.stage && (
-              <section className="fl-inspector-block">
-                <h4>Entry Symbols &amp; Files</h4>
-                <div className="fl-chip-grid">
-                  {resolvedContext.stage.entrySymbols.map((sym) => (
-                    <code key={sym} className="fl-mono-pill">
-                      {sym}()
-                    </code>
-                  ))}
-                </div>
-                <div className="fl-file-list">
-                  {resolvedContext.stage.primaryFiles.map((file) => (
-                    <div key={file} className="fl-file-item" dir="ltr">
-                      <FileCode2 size={12} />
-                      <code>{file}</code>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {nodeConnections && (
-              <>
-                <section className="fl-inspector-block">
-                  <h4>
-                    Inbound Callers ({nodeConnections.inboundCallers.length})
-                  </h4>
-                  {nodeConnections.inboundCallers.length === 0 ? (
-                    <p className="fl-muted-note">
-                      No inbound callers in current snapshot (entry boundary).
-                    </p>
-                  ) : (
-                    <div className="fl-conn-list">
-                      {nodeConnections.inboundCallers.map(({ edge, peerName }) => (
-                        <button
-                          key={edge.id}
-                          type="button"
-                          className="fl-conn-row"
-                          onClick={() =>
-                            onSelectElement({ kind: "node", id: edge.source })
-                          }
-                        >
-                          <span className="fl-conn-name">{peerName}</span>
-                          <span className="fl-conn-detail">
-                            {edge.sourceMethod
-                              ? `.${edge.sourceMethod}()`
-                              : edge.label || edge.kind}
-                          </span>
-                          <ArrowRight size={12} />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </section>
-
-                <section className="fl-inspector-block">
-                  <h4>
-                    Outbound Dependencies ({nodeConnections.outboundCalls.length})
-                  </h4>
-                  {nodeConnections.outboundCalls.length === 0 ? (
-                    <p className="fl-muted-note">
-                      No outbound component edges.
-                    </p>
-                  ) : (
-                    <div className="fl-conn-list">
-                      {nodeConnections.outboundCalls.map(({ edge, peerName }) => (
-                        <button
-                          key={edge.id}
-                          type="button"
-                          className="fl-conn-row"
-                          onClick={() =>
-                            onSelectElement({ kind: "node", id: edge.target })
-                          }
-                        >
-                          <div className="fl-conn-main">
-                            <span className="fl-conn-name">{peerName}</span>
-                            {edge.viaInterface && (
-                              <span className="fl-di-inline-badge">
-                                <GitFork size={10} />
-                                via {edge.viaInterface}
-                              </span>
-                            )}
-                          </div>
-                          <span className="fl-conn-detail">
-                            {edge.label || edge.kind}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </section>
-              </>
-            )}
-
-            {resolvedContext.method && (
-              <section className="fl-inspector-block">
-                <h4>Method Call Chain</h4>
-                {resolvedContext.method.callsInternal.length > 0 && (
-                  <div className="fl-sub-group">
-                    <span className="fl-mini-label">Internal Calls</span>
-                    <div className="fl-chip-grid">
-                      {resolvedContext.method.callsInternal.map((c) => (
-                        <code key={c} className="fl-mono-pill">
-                          this.{c}()
-                        </code>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {resolvedContext.method.callsExternal.length > 0 && (
-                  <div className="fl-sub-group">
-                    <span className="fl-mini-label">External Calls</span>
-                    <div className="fl-chip-grid">
-                      {resolvedContext.method.callsExternal.map((c) => (
-                        <code key={c} className="fl-mono-pill">
-                          {c}
-                        </code>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </section>
-            )}
-
-            {resolvedContext.node && (
-              <>
-                {resolvedContext.node.fields.length > 0 && (
-                  <section className="fl-inspector-block">
-                    <h4>Fields ({resolvedContext.node.fields.length})</h4>
-                    <div className="fl-struct-list" dir="ltr">
-                      {resolvedContext.node.fields.map((field) => (
-                        <div
-                          key={field.name}
-                          className={`fl-struct-row diff-${field.diffStatus}`}
-                        >
-                          <code>{field.name}</code>
-                          <span className="fl-struct-type">
-                            {field.typeName} · L{field.line}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {resolvedContext.node.methods.length > 0 && (
-                  <section className="fl-inspector-block">
-                    <h4>Methods ({resolvedContext.node.methods.length})</h4>
-                    <div className="fl-struct-list" dir="ltr">
-                      {resolvedContext.node.methods.map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          className={`fl-struct-row is-clickable diff-${m.diffStatus}`}
-                          onClick={() =>
-                            onSelectElement({
-                              kind: "method",
-                              nodeId: resolvedContext.node!.id,
-                              methodId: m.id
-                            })
-                          }
-                        >
-                          <div className="fl-method-sig-col">
-                            <code>{m.signature}</code>
-                            {m.callsExternal.length > 0 && (
-                              <span className="fl-method-calls-hint">
-                                Calls: {m.callsExternal.slice(0, 2).join(", ")}
-                              </span>
-                            )}
-                          </div>
-                          <span className="fl-struct-type">
-                            L{m.startLine}–{m.endLine}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                )}
-              </>
             )}
           </div>
         )}
@@ -1049,7 +1017,7 @@ export function InspectorDrawer({
         {activeTab === "ask" && (
           <div className="fl-inspector-section-stack">
             <section className="fl-inspector-block">
-              <h4>Suggested Deep Questions</h4>
+              <h4>Suggested Questions</h4>
               <div className="fl-suggestion-chips">
                 {SUGGESTED_QUESTIONS.map((q) => (
                   <button
@@ -1076,8 +1044,8 @@ export function InspectorDrawer({
                   dir="auto"
                   value={questionText}
                   onChange={(e) => setQuestionText(e.target.value)}
-                  placeholder="Ask anything about this component or flow... / שאל שאלה..."
-                  className="fl-ask-input"
+                  placeholder="Ask a deep question about this flow or module..."
+                  className="fl-lux-input"
                 />
                 <button
                   type="submit"
@@ -1093,8 +1061,8 @@ export function InspectorDrawer({
             <div className="fl-qa-thread">
               {scopedQuestions.length === 0 ? (
                 <p className="fl-muted-note">
-                  Select a prompt above or type a question in English or Hebrew
-                  to get an architecture-grounded answer with file references.
+                  Pick a suggested question above or type in English or Hebrew for
+                  a grounded explanation.
                 </p>
               ) : (
                 scopedQuestions.map((item) => (
@@ -1144,76 +1112,114 @@ export function InspectorDrawer({
         )}
       </div>
 
-      {/* Persistent Change Request / Pin Note Box */}
-      <div className="fl-drawer-action-box">
-        <div className="fl-action-box-header">
-          <span className="fl-action-box-title">
-            <Wrench size={12} />
-            <span>Request Change or Pin Review Note</span>
-          </span>
-          {pinFeedback && (
-            <span className="fl-pin-toast">{pinFeedback}</span>
+      {/* Unified Cursor / Copilot-Caliber AI Composer Card */}
+      <div className="fl-inspector-composer-dock">
+        <div className="fl-composer-card">
+          <div className="fl-composer-card-top">
+            <span className="fl-composer-card-eyebrow">
+              <Sparkles size={12} className="is-violet-icon" />
+              <span>Change with Agent</span>
+            </span>
+            <span className="fl-composer-target-chip" title={resolvedContext.title}>
+              @{resolvedContext.title}
+            </span>
+            {pinFeedback && (
+              <span className="fl-pin-toast">{pinFeedback}</span>
+            )}
+          </div>
+
+          {!changeInstruction.trim() && (
+            <div className="fl-composer-starter-row">
+              {STARTER_CHANGE_PILLS.map((pill) => (
+                <button
+                  key={pill}
+                  type="button"
+                  className="fl-composer-starter-pill"
+                  onClick={() => {
+                    setChangeInstruction(pill);
+                    changeTextareaRef.current?.focus();
+                  }}
+                >
+                  + {pill}
+                </button>
+              ))}
+            </div>
           )}
-        </div>
 
-        <div className="fl-quick-chips-scroll">
-          {QUICK_CHANGE_CHIPS.map((chip) => (
-            <button
-              key={chip}
-              type="button"
-              className="fl-micro-chip"
-              dir={resolveTextDir(chip)}
-              onClick={() =>
-                setChangeInstruction((prev) =>
-                  prev ? `${prev.trim()} — ${chip}` : chip
-                )
+          <textarea
+            ref={changeTextareaRef}
+            dir="auto"
+            rows={2}
+            value={changeInstruction}
+            onChange={(e) => setChangeInstruction(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                e.preventDefault();
+                if (changeInstruction.trim() && !applyingAgent) {
+                  void handleRunNow(composerTargetMode);
+                }
               }
+            }}
+            placeholder="Ask the agent to change or improve this..."
+            className="fl-composer-card-textarea"
+          />
+
+          <div className="fl-composer-card-toolbar">
+            <div className="fl-composer-toolbar-left">
+              <div
+                className="fl-composer-mode-seg"
+                role="group"
+                aria-label="Execution mode"
+              >
+                <button
+                  type="button"
+                  className={`fl-composer-seg-item ${
+                    composerTargetMode === "pr" ? "is-active" : ""
+                  }`}
+                  onClick={() => setComposerTargetMode("pr")}
+                >
+                  Pull Request
+                </button>
+                <button
+                  type="button"
+                  className={`fl-composer-seg-item ${
+                    composerTargetMode === "local" ? "is-active" : ""
+                  }`}
+                  onClick={() => setComposerTargetMode("local")}
+                >
+                  Local
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className="fl-composer-queue-btn"
+                disabled={!changeInstruction.trim() || submittingPin}
+                onClick={() => void handlePinSubmit()}
+                title="Add to batch change queue"
+              >
+                <Pin size={11} />
+                <span>+ Queue</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="fl-composer-submit-btn"
+              disabled={!changeInstruction.trim() || applyingAgent}
+              onClick={() => void handleRunNow(composerTargetMode)}
+              title="Run autonomous coding agent (Ctrl+Enter)"
             >
-              + {chip}
+              <Rocket size={12} />
+              <span>
+                {applyingAgent
+                  ? "Running..."
+                  : composerTargetMode === "pr"
+                    ? "Create PR ↵"
+                    : "Apply ↵"}
+              </span>
             </button>
-          ))}
-        </div>
-
-        <textarea
-          ref={changeTextareaRef}
-          dir="auto"
-          rows={2}
-          value={changeInstruction}
-          onChange={(e) => setChangeInstruction(e.target.value)}
-          placeholder="Describe what to refactor, test, or fix here... / כתוב הנחיית שינוי בעברית או באנגלית"
-          className="fl-change-textarea"
-        />
-
-        <div className="fl-action-box-buttons">
-          <button
-            type="button"
-            className="fl-btn fl-btn-secondary"
-            disabled={!changeInstruction.trim() || submittingPin}
-            onClick={() => void handlePinSubmit()}
-          >
-            <Pin size={13} />
-            <span>Pin to Queue</span>
-          </button>
-
-          <button
-            type="button"
-            className="fl-btn fl-btn-ghost"
-            disabled={!changeInstruction.trim() || applyingAgent}
-            onClick={() => void handleRunNow("local")}
-            title="Apply directly to local working tree"
-          >
-            <span>Local</span>
-          </button>
-
-          <button
-            type="button"
-            className="fl-btn fl-btn-primary"
-            disabled={!changeInstruction.trim() || applyingAgent}
-            onClick={() => void handleRunNow("pr")}
-          >
-            <Rocket size={13} />
-            <span>Create PR Now</span>
-          </button>
+          </div>
         </div>
       </div>
     </aside>

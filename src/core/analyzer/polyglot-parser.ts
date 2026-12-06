@@ -532,18 +532,18 @@ function synthesizeFunctionalSummary(params: {
 
   if (kind === "interface") {
     return actionPhrases.length > 0
-      ? `Defines the service boundary for ${actionPhrases.join(" and ")}, decoupling callers from concrete implementations.`
-      : `Defines the clean abstraction contract for ${domainSubject} operations across architectural layers.`;
+      ? `Sets a clear interface contract for ${actionPhrases.join(" and ")} via Dependency Injection so callers stay decoupled.`
+      : `Defines the shared interface contract for ${domainSubject} so implementations can be swapped cleanly.`;
   }
 
   const leadByLayer: Record<ArchitectureLayer, string> = {
-    presentation: `Presents the ${domainSubject} visual experience`,
-    api: `Handles ${domainSubject} requests and host commands`,
-    application: `Coordinates ${domainSubject} workflows`,
-    domain: `Models core ${domainSubject} rules and state`,
-    infrastructure: `Manages ${domainSubject} persistence and system integration`,
-    shared: `Provides shared ${domainSubject} schemas and contracts`,
-    external: `Connects to external ${domainSubject} services`
+    presentation: `Renders the ${domainSubject} screen and handles user interactions`,
+    api: `Receives ${domainSubject} API requests and routes them into the app`,
+    application: `Coordinates the ${domainSubject} workflow step by step`,
+    domain: `Checks core ${domainSubject} business rules and calculations`,
+    infrastructure: `Reads and writes ${domainSubject} data to storage or external services`,
+    shared: `Defines shared ${domainSubject} data shapes used across modules`,
+    external: `Connects the app to external ${domainSubject} services`
   };
 
   let sentence = leadByLayer[layer] ?? `Handles ${domainSubject} operations`;

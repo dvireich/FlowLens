@@ -11,10 +11,13 @@ import {
   type Viewport
 } from "@xyflow/react";
 import {
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  Code2,
   Compass,
   RotateCcw,
+  Search,
   Sparkles,
   Zap
 } from "lucide-react";
@@ -22,27 +25,29 @@ import {
   buildScenarioOverviewGraph,
   buildScenarioSpineGraph,
   buildSemanticZoomGraph,
-  humanizeArchTitle,
+  estimateScenarioCardHeight,
   resolveSnapshotScenarios,
-  resolveZoomRungFromViewport,
   sanitizePlainTextLabel,
-  zoomRungToSemanticLevel,
+  SCENARIO_CARD_WIDTH,
   type WorldBounds
 } from "../layout";
 import type {
   DiffStatus,
+  ExplorerView,
   FlowLensSnapshot,
-  SelectedElement,
-  WorkspaceLens,
-  ZoomRung
+  SelectedElement
 } from "../types";
+import {
+  resolveLodTierFromZoom,
+  SemanticZoomContext,
+  type LodTier
+} from "../zoomContext";
 import { ArchComponentNode } from "./nodes/ArchComponentNode";
 import { ScenarioCardNode } from "./nodes/ScenarioCardNode";
 import { ScenarioStepNode } from "./nodes/ScenarioStepNode";
 import { StageContainerNode } from "./nodes/StageContainerNode";
 import { StageFlowNode } from "./nodes/StageFlowNode";
 import { SubFlowNode } from "./nodes/SubFlowNode";
-import { PrecisionMicroscopeView } from "./PrecisionMicroscopeView";
 
 const NODE_TYPES = {
   stageFlow: StageFlowNode,
@@ -53,28 +58,29 @@ const NODE_TYPES = {
   scenarioStep: ScenarioStepNode
 };
 
+const PRO_OPTIONS = { hideAttribution: true };
+
 export interface UnifiedFlowCanvasProps {
   snapshot: FlowLensSnapshot;
-  lens: WorkspaceLens;
-  activeRung: ZoomRung;
+  view: ExplorerView;
   activeScenarioId: string | null;
   activeStepId: string | null;
-  activeLine: number | null;
+  selectedSubsystemId: string | null;
   selected: SelectedElement | null;
-  requestedRungCommand: {
-    seq: number;
-    rung: ZoomRung;
-  } | null;
+  navigationSeq: number;
+  walkthroughTriggerSeq: number;
   onlyChanged: boolean;
   searchQuery: string;
   highlightHotspots: boolean;
-  onSelectRung: (rung: ZoomRung) => void;
-  onViewportAutoRungChange: (rung: ZoomRung, zoomPercent: number) => void;
-  onViewportZoomPercent: (zoomPercent: number) => void;
-  onDrillScenario: (scenarioId: string, rung: ZoomRung) => void;
-  onDrillStep: (stepId: string, rung: ZoomRung, line?: number | null) => void;
+  onChangeView: (view: ExplorerView) => void;
+  onSelectScenario: (scenarioId: string) => void;
   onPlayheadStepChange: (stepId: string) => void;
-  onChangeActiveLine: (line: number | null) => void;
+  onOpenStepCode: (
+    scenarioId: string,
+    stepId: string,
+    line?: number | null
+  ) => void;
+  onOpenNodeCode: (nodeId: string) => void;
   onResetFilters: () => void;
   onSelectElement: (
     el: SelectedElement | null,
@@ -88,34 +94,38 @@ export interface UnifiedFlowCanvasProps {
 
 function UnifiedFlowCanvasInner({
   snapshot,
-  lens,
-  activeRung,
+  view,
   activeScenarioId,
   activeStepId,
-  activeLine,
+  selectedSubsystemId,
   selected,
-  requestedRungCommand,
+  navigationSeq,
+  walkthroughTriggerSeq,
   onlyChanged,
   searchQuery,
   highlightHotspots,
-  onSelectRung,
-  onViewportAutoRungChange,
-  onViewportZoomPercent,
-  onDrillScenario,
-  onDrillStep,
+  onChangeView,
+  onSelectScenario,
   onPlayheadStepChange,
-  onChangeActiveLine,
+  onOpenStepCode,
+  onOpenNodeCode,
   onResetFilters,
   onSelectElement,
   onOpenImprovement
 }: UnifiedFlowCanvasProps) {
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [showAllLinks, setShowAllLinks] = useState(false);
+  const [expandedStepIds, setExpandedStepIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [lodTier, setLodTier] = useState<LodTier>("standard");
+  const [zoomPct, setZoomPct] = useState<number>(85);
 
-  const rungRef = useRef<ZoomRung>(activeRung);
-  rungRef.current = activeRung;
+  const lodRef = useRef<LodTier>(lodTier);
+  lodRef.current = lodTier;
+  const viewRef = useRef<ExplorerView>(view);
+  viewRef.current = view;
 
-  // Lock timestamp prevents programmatic fitView/fitBounds/zoomTo from clobbering explicit Rung clicks
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const programmaticZoomUntilRef = useRef<number>(Date.now() + 700);
   const manualZoomUntilRef = useRef<number>(0);
 
@@ -123,71 +133,117 @@ function UnifiedFlowCanvasInner({
     programmaticZoomUntilRef.current = Date.now() + ms;
   }, []);
 
-  const { fitView, fitBounds, zoomTo, setCenter, getZoom } = useReactFlow();
+  const {
+    fitView,
+    zoomTo,
+    setCenter,
+    getZoom,
+    screenToFlowPosition
+  } = useReactFlow();
 
-  useOnViewportChange({
-    onChange: useCallback(
-      (vp: Viewport) => {
-        const pct = Math.round(vp.zoom * 100);
-        const now = Date.now();
-        if (
-          rungRef.current === 4 ||
-          now < programmaticZoomUntilRef.current ||
-          now > manualZoomUntilRef.current
-        ) {
-          onViewportZoomPercent(pct);
-          return;
-        }
-        const nextRung = resolveZoomRungFromViewport(vp.zoom, rungRef.current);
-        onViewportAutoRungChange(nextRung, pct);
-      },
-      [onViewportAutoRungChange, onViewportZoomPercent]
-    )
-  });
-
-  const stageBoundsRef = useRef<Map<string, WorldBounds>>(new Map());
-  const subFlowBoundsRef = useRef<Map<string, WorldBounds>>(new Map());
-  const stepBoundsRef = useRef<Map<string, WorldBounds>>(new Map());
+  const filteredSnapshot = useMemo(() => {
+    if (!selectedSubsystemId) {
+      return snapshot;
+    }
+    const allowedNodeIds = new Set(
+      snapshot.nodes
+        .filter(
+          (n) =>
+            n.subsystemId === selectedSubsystemId || n.kind === "external"
+        )
+        .map((n) => n.id)
+    );
+    return {
+      ...snapshot,
+      nodes: snapshot.nodes.filter((n) => allowedNodeIds.has(n.id)),
+      edges: snapshot.edges.filter(
+        (e) => allowedNodeIds.has(e.source) && allowedNodeIds.has(e.target)
+      ),
+      scenarios: (snapshot.scenarios ?? []).filter((sc) =>
+        sc.steps.some((st) => allowedNodeIds.has(st.nodeId))
+      )
+    };
+  }, [snapshot, selectedSubsystemId]);
 
   const scenarios = useMemo(
-    () => resolveSnapshotScenarios(snapshot),
-    [snapshot]
+    () => resolveSnapshotScenarios(filteredSnapshot),
+    [filteredSnapshot]
   );
+
   const activeScenario = useMemo(
     () =>
       scenarios.find((s) => s.id === activeScenarioId) ?? scenarios[0] ?? null,
     [scenarios, activeScenarioId]
   );
 
-  const handleZoomIntoStage = useCallback(
-    (stageId: string) => {
-      lockProgrammaticZoom(650);
-      onSelectRung(2);
-      const b = stageBoundsRef.current.get(stageId);
-      if (b) {
-        window.setTimeout(() => {
-          lockProgrammaticZoom(600);
-          void fitBounds(b, { padding: 0.14, duration: 340 });
-        }, 30);
-      }
-    },
-    [fitBounds, lockProgrammaticZoom, onSelectRung]
-  );
+  const overviewNodesRef = useRef<
+    Array<{ scenarioId: string; centerX: number; centerY: number }>
+  >([]);
 
-  const handleZoomIntoSubFlow = useCallback(
-    (subFlowId: string) => {
-      lockProgrammaticZoom(650);
-      onSelectRung(3);
-      const b = subFlowBoundsRef.current.get(subFlowId);
-      if (b) {
-        window.setTimeout(() => {
-          lockProgrammaticZoom(600);
-          void fitBounds(b, { padding: 0.18, duration: 340 });
-        }, 30);
-      }
-    },
-    [fitBounds, lockProgrammaticZoom, onSelectRung]
-  );
+  useOnViewportChange({
+    onChange: useCallback(
+      (vp: Viewport) => {
+        const pct = Math.round(vp.zoom * 100);
+        setZoomPct(pct);
+
+        const nextTier = resolveLodTierFromZoom(vp.zoom, lodRef.current);
+        if (nextTier !== lodRef.current) {
+          lodRef.current = nextTier;
+          setLodTier(nextTier);
+        }
+
+        const now = Date.now();
+        if (
+          now < programmaticZoomUntilRef.current ||
+          now > manualZoomUntilRef.current
+        ) {
+          return;
+        }
+
+        // Spatial Google-Maps Zoom Transitions during active wheel/pinch zoom:
+        // 1. On All Flows Overview: zooming deep (>= 1.24) enters the Flow closest to viewport center!
+        if (
+          viewRef.current === "overview" &&
+          vp.zoom >= 1.24 &&
+          overviewNodesRef.current.length > 0 &&
+          shellRef.current
+        ) {
+          const rect = shellRef.current.getBoundingClientRect();
+          const flowPt = screenToFlowPosition({
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2
+          });
+          let best = overviewNodesRef.current[0];
+          let bestDist = Infinity;
+          for (const item of overviewNodesRef.current) {
+            const d =
+              Math.hypot(item.centerX - flowPt.x, item.centerY - flowPt.y);
+            if (d < bestDist) {
+              bestDist = d;
+              best = item;
+            }
+          }
+          lockProgrammaticZoom(760);
+          onSelectScenario(best.scenarioId);
+          return;
+        }
+
+        // 2. Inside a specific Flow: zooming way out (<= 0.34) returns to All Flows Overview!
+        if (viewRef.current === "flow" && vp.zoom <= 0.34) {
+          lockProgrammaticZoom(760);
+          onChangeView("overview");
+        }
+      },
+      [
+        lockProgrammaticZoom,
+        onChangeView,
+        onSelectScenario,
+        screenToFlowPosition
+      ]
+    )
+  });
+
+  const stepBoundsRef = useRef<Map<string, WorldBounds>>(new Map());
 
   const selectedFocusId =
     selected?.kind === "stage"
@@ -200,44 +256,63 @@ function UnifiedFlowCanvasInner({
             ? selected.nodeId
             : null;
 
-  // Build Scenario Overview (Rung 1 in scenarios lens)
+  const toggleExpandStep = useCallback((stepId: string) => {
+    setExpandedStepIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(stepId)) {
+        next.delete(stepId);
+      } else {
+        next.add(stepId);
+      }
+      return next;
+    });
+  }, []);
+
+  // Build All Flows Overview (`view === "overview"`)
   const scenarioOverview = useMemo(() => {
-    if (lens !== "scenarios" || activeRung !== 1) {
+    if (view !== "overview") {
       return null;
     }
-    return buildScenarioOverviewGraph(
-      snapshot,
+    const built = buildScenarioOverviewGraph(
+      filteredSnapshot,
       { onlyChanged, searchQuery },
       {
         selectedScenarioId:
           selected?.kind === "scenario" ? selected.id : null,
         activeScenarioId: activeScenario?.id ?? null,
         highlightHotspots,
-        onSelectScenario: (scenarioId) =>
-          onSelectElement({ kind: "scenario", id: scenarioId }),
+        onSelectScenario: (scenarioId) => {
+          lockProgrammaticZoom(650);
+          onSelectScenario(scenarioId);
+        },
         onTraceSpine: (scenarioId) => {
           lockProgrammaticZoom(650);
-          onDrillScenario(scenarioId, 2);
+          onSelectScenario(scenarioId);
         },
         onOpenImprovement
       }
     );
+    overviewNodesRef.current = built.nodes.map((n) => ({
+      scenarioId: n.data.scenario.id,
+      centerX: n.position.x + SCENARIO_CARD_WIDTH / 2,
+      centerY:
+        n.position.y + estimateScenarioCardHeight(n.data.scenario) / 2
+    }));
+    return built;
   }, [
-    lens,
-    activeRung,
-    snapshot,
+    view,
+    filteredSnapshot,
     onlyChanged,
     searchQuery,
     selected,
     activeScenario?.id,
     highlightHotspots,
-    onSelectElement,
     lockProgrammaticZoom,
-    onDrillScenario,
+    onSelectScenario,
     onOpenImprovement
   ]);
 
-  // Build Scenario Spine (Rung 2 compact & Rung 3 expanded in scenarios lens)
+  // Effective step inside active flow
   const effectiveStepId = useMemo(() => {
     if (!activeScenario || activeScenario.steps.length === 0) {
       return null;
@@ -252,12 +327,15 @@ function UnifiedFlowCanvasInner({
     return (firstChanged ?? activeScenario.steps[0]).id;
   }, [activeScenario, activeStepId]);
 
+  // Build Unified Step-by-Step Flow (`view === "flow"`)
   const scenarioSpine = useMemo(() => {
-    if (lens !== "scenarios" || (activeRung !== 2 && activeRung !== 3)) {
+    if (view !== "flow") {
       return null;
     }
-    return buildScenarioSpineGraph(snapshot, activeScenario?.id, {
-      expanded: activeRung === 3,
+    return buildScenarioSpineGraph(filteredSnapshot, activeScenario?.id, {
+      expanded: false,
+      expandedStepIds,
+      deepInlineCode: lodTier === "deep",
       onlyChanged,
       searchQuery,
       playheadStepId: effectiveStepId,
@@ -274,22 +352,23 @@ function UnifiedFlowCanvasInner({
         }
       },
       onInspectRules: (stepId) => {
-        lockProgrammaticZoom(650);
-        onDrillStep(stepId, 3);
+        toggleExpandStep(stepId);
       },
       onOpenCode: (stepId, line) => {
-        lockProgrammaticZoom(650);
-        onDrillStep(stepId, 4, line ?? null);
+        if (activeScenario) {
+          onOpenStepCode(activeScenario.id, stepId, line ?? null);
+        }
       },
       onSelectCollaborator: (nodeId) =>
         onSelectElement({ kind: "node", id: nodeId }),
       onOpenImprovement
     });
   }, [
-    lens,
-    activeRung,
-    snapshot,
+    view,
+    filteredSnapshot,
     activeScenario,
+    expandedStepIds,
+    lodTier,
     onlyChanged,
     searchQuery,
     effectiveStepId,
@@ -297,8 +376,8 @@ function UnifiedFlowCanvasInner({
     highlightHotspots,
     onPlayheadStepChange,
     onSelectElement,
-    lockProgrammaticZoom,
-    onDrillStep,
+    toggleExpandStep,
+    onOpenStepCode,
     onOpenImprovement
   ]);
 
@@ -306,14 +385,17 @@ function UnifiedFlowCanvasInner({
     stepBoundsRef.current = scenarioSpine.stepBounds;
   }
 
-  // Build System Map Graph (Rung 1/2/3 in system-map lens)
-  const systemMapBuilt = useMemo(() => {
-    if (lens !== "system-map" || activeRung === 4) {
+  // Build All System Components (`view === "components"`)
+  const componentsBuilt = useMemo(() => {
+    if (view !== "components") {
       return null;
     }
-    const semanticLevel = zoomRungToSemanticLevel(activeRung);
+    const semanticLevel =
+      lodTier === "birdseye"
+        ? "macro"
+        : "component";
     return buildSemanticZoomGraph(
-      snapshot,
+      filteredSnapshot,
       semanticLevel,
       {
         onlyChanged,
@@ -322,80 +404,77 @@ function UnifiedFlowCanvasInner({
       },
       {
         selectedElement: selected,
-        focusId: hoveredId ?? selectedFocusId,
+        focusId: selectedFocusId,
         highlightHotspots,
         onSelectStage: (stageId) =>
           onSelectElement({ kind: "stage", id: stageId }),
-        onZoomIntoStage: handleZoomIntoStage,
+        onZoomIntoStage: () => {
+          lockProgrammaticZoom(500);
+          void zoomTo(0.95, { duration: 280 });
+        },
         onSelectSubFlow: (subFlowId) =>
           onSelectElement({ kind: "subflow", id: subFlowId }),
-        onZoomIntoSubFlow: handleZoomIntoSubFlow,
+        onZoomIntoSubFlow: () => {
+          lockProgrammaticZoom(500);
+          void zoomTo(1.05, { duration: 280 });
+        },
         onSelectNode: (nodeId) =>
           onSelectElement({ kind: "node", id: nodeId }),
         onSelectMethod: (nodeId, methodId) =>
           onSelectElement({ kind: "method", nodeId, methodId }),
-        onOpenImprovement
+        onOpenImprovement,
+        onOpenCode: onOpenNodeCode
       }
     );
   }, [
-    lens,
-    activeRung,
-    snapshot,
+    view,
+    lodTier,
+    filteredSnapshot,
     onlyChanged,
     searchQuery,
     showAllLinks,
     selected,
-    hoveredId,
     selectedFocusId,
     highlightHotspots,
     onSelectElement,
-    handleZoomIntoStage,
-    handleZoomIntoSubFlow,
-    onOpenImprovement
+    lockProgrammaticZoom,
+    zoomTo,
+    onOpenImprovement,
+    onOpenNodeCode
   ]);
 
-  if (systemMapBuilt) {
-    stageBoundsRef.current = systemMapBuilt.stageBounds;
-    subFlowBoundsRef.current = systemMapBuilt.subFlowBounds;
-  }
-
   const activeNodes =
-    lens === "scenarios"
-      ? activeRung === 1
-        ? (scenarioOverview?.nodes ?? [])
-        : (scenarioSpine?.nodes ?? [])
-      : (systemMapBuilt?.nodes ?? []);
+    view === "overview"
+      ? (scenarioOverview?.nodes ?? [])
+      : view === "flow"
+        ? (scenarioSpine?.nodes ?? [])
+        : (componentsBuilt?.nodes ?? []);
 
   const activeEdges =
-    lens === "scenarios"
-      ? activeRung === 1
-        ? (scenarioOverview?.edges ?? [])
-        : (scenarioSpine?.edges ?? [])
-      : (systemMapBuilt?.edges ?? []);
+    view === "overview"
+      ? (scenarioOverview?.edges ?? [])
+      : view === "flow"
+        ? (scenarioSpine?.edges ?? [])
+        : (componentsBuilt?.edges ?? []);
 
-  const hiddenLinksCount = systemMapBuilt?.hiddenLinksCount ?? 0;
+  const hiddenLinksCount = componentsBuilt?.hiddenLinksCount ?? 0;
 
-  // Pan smoothly to a step when Playhead advances at Rung 2 or Rung 3
   const panToStep = useCallback(
     (stepId: string) => {
-      if (activeRung === 4) {
-        return;
-      }
       const b = stepBoundsRef.current.get(stepId);
       if (!b) {
         return;
       }
-      lockProgrammaticZoom(600);
-      const curZoom = Math.max(0.62, Math.min(getZoom() || 0.85, 1.05));
+      lockProgrammaticZoom(560);
+      const curZoom = Math.max(0.76, Math.min(getZoom() || 0.88, 1.32));
       void setCenter(b.x + b.width / 2, b.y + b.height / 2, {
         zoom: curZoom,
         duration: 280
       });
     },
-    [activeRung, getZoom, lockProgrammaticZoom, setCenter]
+    [getZoom, lockProgrammaticZoom, setCenter]
   );
 
-  // Playhead ordered step list
   const playheadSteps = useMemo(() => {
     if (scenarioSpine && scenarioSpine.visibleSteps.length > 0) {
       return scenarioSpine.visibleSteps;
@@ -410,10 +489,6 @@ function UnifiedFlowCanvasInner({
   }, [playheadSteps, effectiveStepId]);
 
   const activeStepObj = playheadSteps[currentStepIndex] ?? null;
-  const changedPlayheadSteps = useMemo(
-    () => playheadSteps.filter((s) => s.diffStatus !== "unchanged"),
-    [playheadSteps]
-  );
 
   // Global Guided Change Walkthrough across all scenarios & steps
   const allChangedWalkthroughSteps = useMemo(() => {
@@ -438,19 +513,18 @@ function UnifiedFlowCanvasInner({
 
   const currentWalkthroughIndex = useMemo(() => {
     if (allChangedWalkthroughSteps.length === 0) return -1;
-    const idx = allChangedWalkthroughSteps.findIndex(
+    return allChangedWalkthroughSteps.findIndex(
       (item) =>
         item.scenarioId === activeScenario?.id &&
         item.stepId === effectiveStepId
     );
-    return idx;
   }, [allChangedWalkthroughSteps, activeScenario?.id, effectiveStepId]);
 
   const stepWalkthroughBy = useCallback(
     (delta: number) => {
       if (allChangedWalkthroughSteps.length === 0) return;
       const nextIdx =
-        activeRung === 1
+        view === "overview"
           ? 0
           : ((currentWalkthroughIndex >= 0
               ? currentWalkthroughIndex
@@ -462,23 +536,31 @@ function UnifiedFlowCanvasInner({
             allChangedWalkthroughSteps.length;
       const target = allChangedWalkthroughSteps[nextIdx];
       lockProgrammaticZoom(680);
-      if (activeScenario?.id !== target.scenarioId || activeRung === 1) {
-        onDrillScenario(target.scenarioId, activeRung >= 2 ? activeRung : 2);
+      if (activeScenario?.id !== target.scenarioId || view !== "flow") {
+        onSelectScenario(target.scenarioId);
       }
       onPlayheadStepChange(target.stepId);
       window.setTimeout(() => panToStep(target.stepId), 60);
     },
     [
       allChangedWalkthroughSteps,
+      view,
       currentWalkthroughIndex,
       activeScenario?.id,
-      activeRung,
       lockProgrammaticZoom,
-      onDrillScenario,
+      onSelectScenario,
       onPlayheadStepChange,
       panToStep
     ]
   );
+
+  // Respond to external Hero "Review N Changed Steps" click from Sidebar
+  const lastWalkthroughSeqRef = useRef<number>(walkthroughTriggerSeq);
+  useEffect(() => {
+    if (walkthroughTriggerSeq === lastWalkthroughSeqRef.current) return;
+    lastWalkthroughSeqRef.current = walkthroughTriggerSeq;
+    stepWalkthroughBy(1);
+  }, [walkthroughTriggerSeq, stepWalkthroughBy]);
 
   const stepPlayheadBy = useCallback(
     (delta: number) => {
@@ -493,42 +575,16 @@ function UnifiedFlowCanvasInner({
     [playheadSteps, currentStepIndex, onPlayheadStepChange, panToStep]
   );
 
-  const stepToNextChanged = useCallback(() => {
-    if (changedPlayheadSteps.length === 0 || playheadSteps.length === 0) {
-      return;
-    }
-    for (let offset = 1; offset <= playheadSteps.length; offset += 1) {
-      const candidate =
-        playheadSteps[(currentStepIndex + offset) % playheadSteps.length];
-      if (candidate.diffStatus !== "unchanged") {
-        onPlayheadStepChange(candidate.id);
-        panToStep(candidate.id);
-        return;
-      }
-    }
-  }, [
-    changedPlayheadSteps.length,
-    playheadSteps,
-    currentStepIndex,
-    onPlayheadStepChange,
-    panToStep
-  ]);
-
-  // Wire ArrowLeft / ArrowRight playhead stepping when not typing in an input
+  // Wire ArrowLeft / ArrowRight playhead stepping when inside a flow
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (lens !== "scenarios" || activeRung < 2) {
-        return;
-      }
+      if (view !== "flow") return;
       const target = e.target as HTMLElement | null;
       const isEditing =
         target?.tagName === "INPUT" ||
         target?.tagName === "TEXTAREA" ||
-        target?.tagName === "SELECT" ||
         Boolean(target?.isContentEditable);
-      if (isEditing || e.metaKey || e.ctrlKey || e.altKey) {
-        return;
-      }
+      if (isEditing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "ArrowLeft") {
         e.preventDefault();
         stepPlayheadBy(-1);
@@ -539,324 +595,200 @@ function UnifiedFlowCanvasInner({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [lens, activeRung, stepPlayheadBy]);
+  }, [view, stepPlayheadBy]);
 
-  // Fit viewport deterministically on lens/target/filter/rung transitions
+  // Fit viewport smoothly ONLY on explicit view / scenario / filter navigation (never on hover or CodeSheet!)
   useEffect(() => {
-    if (activeRung === 4) {
-      return;
-    }
     lockProgrammaticZoom(680);
     const timer = window.setTimeout(() => {
       lockProgrammaticZoom(580);
-      if (lens === "scenarios") {
-        if (activeRung === 1) {
-          void fitView({ padding: 0.14, maxZoom: 0.96, duration: 280 });
-        } else if (activeRung === 2) {
-          void fitView({ padding: 0.14, maxZoom: 0.94, duration: 300 });
-        } else {
-          void fitView({ padding: 0.14, maxZoom: 0.88, duration: 320 });
-        }
+      if (
+        view === "flow" &&
+        typeof window !== "undefined" &&
+        window.innerWidth < 1040 &&
+        stepBoundsRef.current.size >= 4
+      ) {
+        // On narrow Copilot Canvas, frame the top 4 steps at crisp readable zoom (~78-88%)
+        const firstFour = Array.from(stepBoundsRef.current.values()).slice(0, 4);
+        const minX = Math.min(...firstFour.map((b) => b.x));
+        const minY = Math.min(...firstFour.map((b) => b.y));
+        const maxX = Math.max(...firstFour.map((b) => b.x + b.width));
+        const maxY = Math.max(...firstFour.map((b) => b.y + b.height));
+        void setCenter((minX + maxX) / 2, (minY + maxY) / 2 + 44, {
+          zoom: 0.74,
+          duration: 280
+        });
         return;
       }
-
-      // lens === "system-map"
-      if (activeRung === 1) {
-        void fitView({ padding: 0.14, maxZoom: 0.4, duration: 280 });
-        return;
-      }
-      if (activeRung === 2) {
-        const preferredStageId =
-          selected?.kind === "stage"
-            ? selected.id
-            : snapshot.mainFlow.stages.find(
-                (s) =>
-                  s.diffCounts.added +
-                    s.diffCounts.modified +
-                    s.diffCounts.removed >
-                  0
-              )?.id ?? snapshot.mainFlow.stages[0]?.id;
-        const sb = preferredStageId
-          ? stageBoundsRef.current.get(preferredStageId)
-          : undefined;
-        if (sb) {
-          void fitBounds(
-            {
-              x: sb.x - 40,
-              y: sb.y - 20,
-              width: sb.width + 80,
-              height: sb.height + 40
-            },
-            { padding: 0.08, duration: 320 }
-          );
-        } else {
-          void zoomTo(0.62, { duration: 300 });
-        }
-        return;
-      }
-
-      // system-map Rung 3: component level
-      const allSubFlows = snapshot.mainFlow.subFlows ?? [];
-      const preferredSfId =
-        selected?.kind === "subflow"
-          ? selected.id
-          : allSubFlows.find(
-              (sf) =>
-                sf.diffCounts.added +
-                  sf.diffCounts.modified +
-                  sf.diffCounts.removed >
-                0
-            )?.id ?? Array.from(subFlowBoundsRef.current.keys())[0];
-      const sfb = preferredSfId
-        ? subFlowBoundsRef.current.get(preferredSfId)
-        : undefined;
-      if (sfb) {
-        const winW = Math.min(sfb.width, 860);
-        const winH = Math.min(sfb.height, 560);
-        void fitBounds(
-          {
-            x: sfb.x + (sfb.width - winW) / 2,
-            y: sfb.y + (sfb.height - winH) / 2,
-            width: winW,
-            height: winH
-          },
-          { padding: 0.12, duration: 320 }
-        );
-      } else {
-        void zoomTo(1.02, { duration: 300 });
-      }
+      void fitView({
+        padding: 0.12,
+        maxZoom: view === "components" ? 0.85 : 0.96,
+        duration: 280
+      });
     }, 45);
-
     return () => window.clearTimeout(timer);
   }, [
-    lens,
-    activeRung,
+    view,
     activeScenario?.id,
-    requestedRungCommand?.seq,
+    navigationSeq,
     snapshot.target.rawInput,
     onlyChanged,
+    selectedSubsystemId,
     fitView,
-    fitBounds,
-    zoomTo,
+    setCenter,
     lockProgrammaticZoom
   ]);
 
-  // Resolve selected node/method for system-map Rung 4
-  const selectedArchNode = useMemo(() => {
-    if (selected?.kind === "node") {
-      return snapshot.nodes.find((n) => n.id === selected.id) ?? null;
-    }
-    if (selected?.kind === "method") {
-      return snapshot.nodes.find((n) => n.id === selected.nodeId) ?? null;
-    }
-    return null;
-  }, [selected, snapshot.nodes]);
+  const jumpToZoomTier = useCallback(
+    (tier: LodTier) => {
+      lockProgrammaticZoom(540);
+      setLodTier(tier);
+      lodRef.current = tier;
+      const targetScale =
+        tier === "birdseye" ? 0.56 : tier === "standard" ? 0.92 : 1.32;
+      if (tier === "deep" && view === "flow" && effectiveStepId) {
+        const b = stepBoundsRef.current.get(effectiveStepId);
+        if (b) {
+          void setCenter(
+            b.x + b.width / 2,
+            b.y + Math.min(b.height / 2, 260),
+            {
+              zoom: 1.24,
+              duration: 280
+            }
+          );
+          return;
+        }
+      }
+      void zoomTo(targetScale, { duration: 280 });
+    },
+    [effectiveStepId, lockProgrammaticZoom, setCenter, view, zoomTo]
+  );
 
-  const selectedArchMethod = useMemo(() => {
-    if (selected?.kind === "method" && selectedArchNode) {
-      return (
-        selectedArchNode.methods.find((m) => m.id === selected.methodId) ?? null
-      );
-    }
-    return null;
-  }, [selected, selectedArchNode]);
-
-  const rungBadgeLabel =
-    activeRung === 1
-      ? "Overview"
-      : activeRung === 2
-        ? "Flow"
-        : activeRung === 3
-          ? "Design"
-          : "Code";
+  const zoomHintLabel =
+    lodTier === "birdseye"
+      ? "Compact view · Scroll in for details"
+      : lodTier === "deep"
+        ? "Deep detail · Inline rules & code"
+        : "Scroll in anywhere for rules & code";
 
   return (
-    <div
-      className="fl-unified-canvas-shell"
-      onWheel={() => {
-        manualZoomUntilRef.current = Date.now() + 360;
-      }}
-      onTouchMove={() => {
-        manualZoomUntilRef.current = Date.now() + 360;
-      }}
-    >
-      {/* Persistent Top-Left Breadcrumb & Playhead Bar */}
-      <header
-        className="fl-canvas-breadcrumb-bar"
-        aria-label="Flow Navigation and Walkthrough"
+    <SemanticZoomContext.Provider value={lodTier}>
+      <div
+        ref={shellRef}
+        className="fl-unified-canvas-shell"
+        onWheel={() => {
+          manualZoomUntilRef.current = Date.now() + 420;
+        }}
+        onTouchMove={() => {
+          manualZoomUntilRef.current = Date.now() + 420;
+        }}
       >
-        <nav className="fl-breadcrumb-trail" aria-label="Breadcrumb">
-          <button
-            type="button"
-            className={`fl-crumb-btn ${activeRung === 1 ? "is-current" : ""}`}
-            onClick={() => {
-              lockProgrammaticZoom(650);
-              onSelectRung(1);
-            }}
-          >
-            <Compass size={13} />
-            <span>Overview</span>
-          </button>
-
-          {lens === "scenarios" && activeRung >= 2 && activeScenario && (
-            <>
-              <span className="fl-crumb-sep" aria-hidden="true">
-                ›
+        {/* Clean Contextual Top Bar */}
+        <header
+          className="fl-canvas-breadcrumb-bar"
+          aria-label="Flow Navigation and Walkthrough"
+        >
+          <nav className="fl-breadcrumb-trail" aria-label="Breadcrumb">
+            {view === "overview" ? (
+              <span className="fl-crumb-btn is-current">
+                <Compass size={13} />
+                <span>All Flows Overview</span>
               </span>
-              <button
-                type="button"
-                className={`fl-crumb-btn ${
-                  activeRung === 2 ? "is-current" : ""
-                }`}
-                onClick={() => {
-                  lockProgrammaticZoom(650);
-                  onSelectRung(2);
-                }}
-              >
-                <span>{sanitizePlainTextLabel(activeScenario.title)}</span>
-              </button>
-            </>
-          )}
-
-          {lens === "scenarios" && activeRung >= 3 && activeStepObj && (
-            <>
-              <span className="fl-crumb-sep" aria-hidden="true">
-                ›
-              </span>
-              <button
-                type="button"
-                className={`fl-crumb-btn ${
-                  activeRung === 3 ? "is-current" : ""
-                }`}
-                onClick={() => {
-                  lockProgrammaticZoom(650);
-                  onSelectRung(3);
-                }}
-              >
-                <span>
-                  Step {String(activeStepObj.order).padStart(2, "0")}:{" "}
-                  {sanitizePlainTextLabel(activeStepObj.title)}
-                </span>
-              </button>
-            </>
-          )}
-
-          {lens === "system-map" && activeRung >= 2 && (
-            <>
-              <span className="fl-crumb-sep" aria-hidden="true">
-                ›
-              </span>
-              <button
-                type="button"
-                className={`fl-crumb-btn ${
-                  activeRung === 2 ? "is-current" : ""
-                }`}
-                onClick={() => {
-                  lockProgrammaticZoom(650);
-                  onSelectRung(2);
-                }}
-              >
-                <span>Stage Sub-Flows</span>
-              </button>
-            </>
-          )}
-
-          {lens === "system-map" && activeRung >= 3 && (
-            <>
-              <span className="fl-crumb-sep" aria-hidden="true">
-                ›
-              </span>
-              <button
-                type="button"
-                className={`fl-crumb-btn ${
-                  activeRung === 3 ? "is-current" : ""
-                }`}
-                onClick={() => {
-                  lockProgrammaticZoom(650);
-                  onSelectRung(3);
-                }}
-              >
-                <span>
-                  {selectedArchNode
-                    ? humanizeArchTitle(selectedArchNode)
-                    : "Detailed Components"}
-                </span>
-              </button>
-            </>
-          )}
-
-          {activeRung === 4 && (
-            <>
-              <span className="fl-crumb-sep" aria-hidden="true">
-                ›
-              </span>
-              <span className="fl-crumb-btn is-current">Code</span>
-            </>
-          )}
-        </nav>
-
-        <div className="fl-breadcrumb-right">
-          {/* Guided 1-Click Change Walkthrough Stepper when diffs exist */}
-          {lens === "scenarios" && allChangedWalkthroughSteps.length > 0 && (
-            activeRung === 1 ? (
-              <button
-                type="button"
-                className="fl-walkthrough-pill"
-                onClick={() => stepWalkthroughBy(1)}
-                title="Walk through every behavioral change step-by-step"
-              >
-                <Zap size={12} />
-                <span>
-                  Review Changes ({allChangedWalkthroughSteps.length}) →
-                </span>
-              </button>
             ) : (
-              <div
-                className="fl-walkthrough-group"
-                role="group"
-                aria-label="Guided Change Walkthrough"
+              <button
+                type="button"
+                className="fl-crumb-back-btn"
+                onClick={() => {
+                  lockProgrammaticZoom(650);
+                  onChangeView("overview");
+                }}
               >
+                <ArrowLeft size={13} />
+                <span>All Flows</span>
+              </button>
+            )}
+
+            {view === "flow" && activeScenario && (
+              <>
+                <span className="fl-crumb-sep" aria-hidden="true">
+                  ›
+                </span>
+                <span className="fl-crumb-btn is-current">
+                  <span>{sanitizePlainTextLabel(activeScenario.title)}</span>
+                </span>
+              </>
+            )}
+
+            {view === "components" && (
+              <>
+                <span className="fl-crumb-sep" aria-hidden="true">
+                  ›
+                </span>
+                <span className="fl-crumb-btn is-current">
+                  <span>All System Components</span>
+                </span>
+              </>
+            )}
+          </nav>
+
+          <div className="fl-breadcrumb-right">
+            {allChangedWalkthroughSteps.length > 0 &&
+              (view === "overview" ? (
                 <button
                   type="button"
-                  className="fl-walkthrough-step-btn"
-                  onClick={() => stepWalkthroughBy(-1)}
-                  title="Previous changed step"
-                  aria-label="Previous changed step"
-                >
-                  <ChevronLeft size={13} />
-                </button>
-                <button
-                  type="button"
-                  className="fl-walkthrough-label-btn"
+                  className="fl-walkthrough-pill"
                   onClick={() => stepWalkthroughBy(1)}
-                  title="Jump to next changed step"
+                  title="Walk through every behavioral change step-by-step"
                 >
-                  <Zap size={11} />
+                  <Zap size={12} />
                   <span>
-                    Change{" "}
-                    {currentWalkthroughIndex >= 0
-                      ? currentWalkthroughIndex + 1
-                      : 1}{" "}
-                    / {allChangedWalkthroughSteps.length}
+                    Review Changes ({allChangedWalkthroughSteps.length}) →
                   </span>
                 </button>
-                <button
-                  type="button"
-                  className="fl-walkthrough-step-btn"
-                  onClick={() => stepWalkthroughBy(1)}
-                  title="Next changed step"
-                  aria-label="Next changed step"
+              ) : (
+                <div
+                  className="fl-walkthrough-group"
+                  role="group"
+                  aria-label="Guided Change Walkthrough"
                 >
-                  <ChevronRight size={13} />
-                </button>
-              </div>
-            )
-          )}
+                  <button
+                    type="button"
+                    className="fl-walkthrough-step-btn"
+                    onClick={() => stepWalkthroughBy(-1)}
+                    title="Previous changed step"
+                    aria-label="Previous changed step"
+                  >
+                    <ChevronLeft size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="fl-walkthrough-label-btn"
+                    onClick={() => stepWalkthroughBy(1)}
+                    title="Jump to next changed step"
+                  >
+                    <Zap size={11} />
+                    <span>
+                      Change{" "}
+                      {currentWalkthroughIndex >= 0
+                        ? currentWalkthroughIndex + 1
+                        : 1}{" "}
+                      / {allChangedWalkthroughSteps.length}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="fl-walkthrough-step-btn"
+                    onClick={() => stepWalkthroughBy(1)}
+                    title="Next changed step"
+                    aria-label="Next changed step"
+                  >
+                    <ChevronRight size={13} />
+                  </button>
+                </div>
+              ))}
 
-          {/* Sleek Playhead Controls at Flow & Design */}
-          {lens === "scenarios" &&
-            (activeRung === 2 || activeRung === 3) &&
-            playheadSteps.length > 0 && (
+            {view === "flow" && playheadSteps.length > 0 && (
               <div
                 className="fl-playhead-controls"
                 role="group"
@@ -888,9 +820,20 @@ function UnifiedFlowCanvasInner({
               </div>
             )}
 
-          {lens === "system-map" &&
-            activeRung !== 4 &&
-            (hiddenLinksCount > 0 || showAllLinks) && (
+            {view === "flow" && activeScenario && activeStepObj && (
+              <button
+                type="button"
+                className="fl-top-code-btn"
+                onClick={() =>
+                  onOpenStepCode(activeScenario.id, activeStepObj.id)
+                }
+              >
+                <Code2 size={13} />
+                <span>View Code &amp; Diff</span>
+              </button>
+            )}
+
+            {view === "components" && (hiddenLinksCount > 0 || showAllLinks) && (
               <button
                 type="button"
                 className={`fl-filter-chip ${showAllLinks ? "is-active" : ""}`}
@@ -903,134 +846,113 @@ function UnifiedFlowCanvasInner({
                 </span>
               </button>
             )}
+          </div>
+        </header>
 
-          <span className="fl-hud-level-pill">{rungBadgeLabel}</span>
-        </div>
-      </header>
+        <div className="fl-canvas-stage-viewport">
+          {activeNodes.length === 0 ? (
+            <div className="fl-empty-canvas-card">
+              <Sparkles size={24} />
+              <h3>
+                {onlyChanged && !searchQuery
+                  ? "Clean Baseline — Zero Active Changes"
+                  : "No Elements Match Filter"}
+              </h3>
+              <p>
+                {onlyChanged && !searchQuery
+                  ? "Switch to All in the sidebar or load a Pull Request / Branch comparison."
+                  : "Clear the active search or service filter in the left panel."}
+              </p>
+              <button
+                type="button"
+                className="fl-btn fl-btn-secondary"
+                onClick={onResetFilters}
+              >
+                <RotateCcw size={13} />
+                <span>Show All</span>
+              </button>
+            </div>
+          ) : (
+            <ReactFlow
+              nodes={activeNodes}
+              edges={activeEdges}
+              nodeTypes={NODE_TYPES}
+              fitView
+              fitViewOptions={{
+                padding: 0.14,
+                maxZoom: view === "components" ? 0.85 : 0.96
+              }}
+              minZoom={0.14}
+              maxZoom={2.4}
+              proOptions={PRO_OPTIONS}
+              onPaneClick={() => onSelectElement(null)}
+              onEdgeClick={(_evt, edge: Edge) => {
+                const edgeData = (edge.data ?? {}) as {
+                  label?: string;
+                  summary?: string;
+                  diffStatus?: DiffStatus;
+                };
+                const fallbackLabel =
+                  typeof edge.label === "string" ? edge.label : "";
+                onSelectElement({
+                  kind: "edge",
+                  id: edge.id,
+                  isMainFlow: false,
+                  label: edgeData.label || fallbackLabel || "Flow Transition",
+                  summary:
+                    edgeData.summary ||
+                    fallbackLabel ||
+                    `Flow connection between ${edge.source} and ${edge.target}.`,
+                  diffStatus: edgeData.diffStatus
+                });
+              }}
+            >
+              <Background
+                variant={BackgroundVariant.Dots}
+                gap={24}
+                size={1.25}
+                color="var(--fl-canvas-dot)"
+              />
+              <Controls showInteractive={false} className="fl-rf-controls" />
+            </ReactFlow>
+          )}
 
-      <div className="fl-canvas-stage-viewport">
-        {activeRung === 4 ? (
-          <PrecisionMicroscopeView
-            snapshot={snapshot}
-            lens={lens}
-            activeScenario={activeScenario}
-            activeStep={activeStepObj}
-            selectedNode={selectedArchNode}
-            selectedMethod={selectedArchMethod}
-            activeLine={activeLine}
-            onSelectStep={(stepId) => {
-              onPlayheadStepChange(stepId);
-              onChangeActiveLine(null);
-            }}
-            onSelectNodeMethod={(nodeId, methodId) => {
-              onChangeActiveLine(null);
-              if (methodId) {
-                onSelectElement({ kind: "method", nodeId, methodId });
-              } else {
-                onSelectElement({ kind: "node", id: nodeId });
-              }
-            }}
-            onChangeActiveLine={onChangeActiveLine}
-            onOpenInspectorAsk={(el) => onSelectElement(el, { tab: "ask" })}
-            onOpenInspectorSteer={(el) =>
-              onSelectElement(el, { tab: "overview", focusChangeBox: true })
-            }
-            onSelectCollaborator={(nodeId) =>
-              onSelectElement({ kind: "node", id: nodeId })
-            }
-            onOpenImprovement={onOpenImprovement}
-          />
-        ) : activeNodes.length === 0 ? (
-          <div className="fl-empty-canvas-card">
-            <Sparkles size={24} />
-            <h3>
-              {onlyChanged && !searchQuery
-                ? "Clean Baseline — Zero Active Changes"
-                : "No Elements Match Filter"}
-            </h3>
-            <p>
-              {onlyChanged && !searchQuery
-                ? "Switch to All Elements in the left panel or load a Pull Request / Branch comparison."
-                : "Clear the active search or scope filter in the left panel."}
-            </p>
+          {/* Subtle Google-Maps Zoom Lens Hint (Zero confusing mode buttons!) */}
+          <div
+            className="fl-semantic-zoom-lens-pill"
+            role="group"
+            aria-label="Semantic Zoom Controls"
+          >
+            <Search size={11} className="fl-zoom-lens-icon" />
+            <span className="fl-zoom-pct-readout">{zoomPct}%</span>
+            <span className="fl-zoom-tier-sep">·</span>
+            <span className="fl-zoom-hint-text">{zoomHintLabel}</span>
             <button
               type="button"
-              className="fl-btn fl-btn-secondary"
-              onClick={onResetFilters}
+              className="fl-zoom-step-nudge"
+              onClick={() =>
+                jumpToZoomTier(lodTier === "deep" ? "standard" : "birdseye")
+              }
+              title="Zoom out to compact overview"
+              aria-label="Zoom out detail"
             >
-              <RotateCcw size={13} />
-              <span>Show All Elements</span>
+              −
+            </button>
+            <button
+              type="button"
+              className="fl-zoom-step-nudge"
+              onClick={() =>
+                jumpToZoomTier(lodTier === "birdseye" ? "standard" : "deep")
+              }
+              title="Zoom in to inline rules and code preview"
+              aria-label="Zoom in detail"
+            >
+              +
             </button>
           </div>
-        ) : (
-          <ReactFlow
-            nodes={activeNodes}
-            edges={activeEdges}
-            nodeTypes={NODE_TYPES}
-            fitView
-            fitViewOptions={{
-              padding: 0.14,
-              maxZoom: lens === "system-map" && activeRung === 1 ? 0.42 : 0.96
-            }}
-            minZoom={0.12}
-            maxZoom={2.2}
-            proOptions={{ hideAttribution: true }}
-            onPaneClick={() => onSelectElement(null)}
-            onNodeMouseEnter={(_evt, node) => {
-              if (!node.id.startsWith("container:")) {
-                setHoveredId(node.id);
-              }
-            }}
-            onNodeMouseLeave={() => setHoveredId(null)}
-            onEdgeClick={(_evt, edge: Edge) => {
-              const edgeData = (edge.data ?? {}) as {
-                label?: string;
-                summary?: string;
-                diffStatus?: DiffStatus;
-              };
-              const fallbackLabel =
-                typeof edge.label === "string" ? edge.label : "";
-              onSelectElement({
-                kind: "edge",
-                id: edge.id,
-                isMainFlow: lens === "system-map" && activeRung === 1,
-                label: edgeData.label || fallbackLabel || "Flow Transition",
-                summary:
-                  edgeData.summary ||
-                  fallbackLabel ||
-                  `Flow connection between ${edge.source} and ${edge.target}.`,
-                diffStatus: edgeData.diffStatus
-              });
-            }}
-          >
-            <Background
-              variant={BackgroundVariant.Dots}
-              gap={24}
-              size={1.3}
-              color="var(--fl-canvas-dot)"
-            />
-            <Controls showInteractive={false} className="fl-rf-controls" />
-          </ReactFlow>
-        )}
-
-        {activeRung !== 4 && (
-          <div className="fl-floating-legend">
-            <span className="fl-legend-item">
-              <span className="fl-legend-swatch is-added" /> Added
-            </span>
-            <span className="fl-legend-item">
-              <span className="fl-legend-swatch is-modified" /> Modified
-            </span>
-            <span className="fl-legend-item">
-              <span className="fl-legend-swatch is-removed" /> Removed
-            </span>
-            <span className="fl-legend-item">
-              <span className="fl-legend-swatch is-violet" /> Risk Hotspot
-            </span>
-          </div>
-        )}
+        </div>
       </div>
-    </div>
+    </SemanticZoomContext.Provider>
   );
 }
 

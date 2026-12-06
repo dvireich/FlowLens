@@ -25,6 +25,12 @@ const VALID_AI_PROVIDERS = new Set<AiProviderKind>([
 const VALID_LANGUAGES = new Set(["auto", "he", "en"] as const);
 const VALID_THEMES = new Set(["system", "dark", "light"] as const);
 
+let settingsRevision = 0;
+
+export function getSettingsRevision(): number {
+  return settingsRevision;
+}
+
 export interface SettingsStoreOptions {
   settingsPath?: string;
   homeDir?: string;
@@ -59,6 +65,10 @@ export function createDefaultSettings(): FlowLensSettings {
       },
     },
     forges: {
+      disconnectedProviders: {
+        github: false,
+        azdo: false,
+      },
       createPrAsDraft: false,
       branchPrefix: "flowlens/",
       enableAzureDevOpsMcp: true,
@@ -132,6 +142,33 @@ function normalizeProvider(
   return fallback;
 }
 
+function normalizeDisconnectedProviders(
+  incoming: DeepPartial<{ github?: boolean; azdo?: boolean }> | null | undefined,
+  existing: { github?: boolean; azdo?: boolean } | undefined
+): { github: boolean; azdo: boolean } {
+  if (incoming === null) {
+    return { github: false, azdo: false };
+  }
+  const baseGithub = Boolean(existing?.github);
+  const baseAzdo = Boolean(existing?.azdo);
+  if (!incoming || typeof incoming !== "object") {
+    return { github: baseGithub, azdo: baseAzdo };
+  }
+  const github =
+    typeof incoming.github === "boolean"
+      ? incoming.github
+      : incoming.github === null
+        ? false
+        : baseGithub;
+  const azdo =
+    typeof incoming.azdo === "boolean"
+      ? incoming.azdo
+      : incoming.azdo === null
+        ? false
+        : baseAzdo;
+  return { github, azdo };
+}
+
 export function mergeSettings(
   current: FlowLensSettings,
   partial?: DeepPartial<FlowLensSettings>
@@ -181,21 +218,34 @@ export function mergeSettings(
     current.ai.claudeModel
   );
 
+  const forgesRecord = forges as Record<string, unknown>;
   const githubToken = resolveSecretUpdate(
     forges.githubToken,
     current.forges.githubToken
   );
+  const githubEnterpriseHostInput =
+    forges.githubEnterpriseHost !== undefined
+      ? forges.githubEnterpriseHost
+      : (forgesRecord.githubHost as string | null | undefined);
   const githubEnterpriseHost = resolveOptionalString(
-    forges.githubEnterpriseHost,
+    githubEnterpriseHostInput,
     current.forges.githubEnterpriseHost
   );
   const azureDevOpsPat = resolveSecretUpdate(
     forges.azureDevOpsPat,
     current.forges.azureDevOpsPat
   );
+  const azureDevOpsOrgInput =
+    forges.azureDevOpsDefaultOrgUrl !== undefined
+      ? forges.azureDevOpsDefaultOrgUrl
+      : (forgesRecord.azureDevOpsOrgUrl as string | null | undefined);
   const azureDevOpsDefaultOrgUrl = resolveOptionalString(
-    forges.azureDevOpsDefaultOrgUrl,
+    azureDevOpsOrgInput,
     current.forges.azureDevOpsDefaultOrgUrl
+  );
+  const disconnectedProviders = normalizeDisconnectedProviders(
+    forges.disconnectedProviders,
+    current.forges.disconnectedProviders
   );
 
   return {
@@ -270,6 +320,7 @@ export function mergeSettings(
       ...(githubEnterpriseHost ? { githubEnterpriseHost } : {}),
       ...(azureDevOpsPat ? { azureDevOpsPat } : {}),
       ...(azureDevOpsDefaultOrgUrl ? { azureDevOpsDefaultOrgUrl } : {}),
+      disconnectedProviders,
       createPrAsDraft:
         typeof forges.createPrAsDraft === "boolean"
           ? forges.createPrAsDraft
@@ -377,6 +428,7 @@ export function saveSettings(
     throw error;
   }
 
+  settingsRevision += 1;
   return next;
 }
 

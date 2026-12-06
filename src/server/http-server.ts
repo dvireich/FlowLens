@@ -2,8 +2,17 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { invalidateCapabilitiesCache } from "../core/agent-bridge.js";
 import { FlowLensEngine, type FlowLensEngineOptions } from "../core/engine.js";
-import { mergeForgePullRequest } from "../core/forge.js";
+import {
+  invalidateConnectedAccountsCache,
+  mergeForgePullRequest,
+  normalizeAzdoOrgUrl,
+  normalizeGitHubHost,
+  resolveConnectedAccounts,
+  saveStoredTokens,
+  startForgeWebLogin
+} from "../core/forge.js";
 import {
   buildSettingsResponse,
   type FlowLensSettings,
@@ -17,6 +26,10 @@ import type {
   PinnedChangeItem,
   TargetKind
 } from "../core/types.js";
+import {
+  loadSettings as loadStoreSettings,
+  saveSettings as saveStoreSettings
+} from "../providers/settings-store.js";
 import { installIntegrations } from "./integrations.js";
 
 export interface FlowLensServerOptions extends FlowLensEngineOptions {
@@ -315,7 +328,154 @@ export async function startFlowLensServer(
         return;
       }
 
-      // 7. Settings, BYO-AI & Forge Connection Testing, and 1-Click Host Installation
+      // 7. Connected User Profile Identity & Sign-In / Sign-Out API
+      if (req.method === "GET" && pathname === "/api/auth/status") {
+        const snap = await engine.getSnapshot();
+        const refreshParam = reqUrl.searchParams.get("refresh");
+        const forceRefresh = refreshParam === "1" || refreshParam === "true";
+        const status = await resolveConnectedAccounts({
+          cwd: snap.target.repoPath,
+          forge: snap.target.forge,
+          forceRefresh
+        });
+        sendJson(res, 200, status);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/auth/disconnect") {
+        const body = await readJsonBody<{ provider?: string }>(req);
+        if (body.provider !== "github" && body.provider !== "azdo") {
+          sendJson(res, 400, { error: 'provider must be "github" or "azdo".' });
+          return;
+        }
+
+        if (body.provider === "github") {
+          saveStoreSettings({
+            forges: {
+              githubToken: null,
+              disconnectedProviders: { github: true }
+            }
+          });
+          saveStoredTokens({ githubToken: undefined });
+        } else {
+          saveStoreSettings({
+            forges: {
+              azureDevOpsPat: null,
+              disconnectedProviders: { azdo: true }
+            }
+          });
+          saveStoredTokens({ azdoToken: undefined });
+        }
+
+        invalidateConnectedAccountsCache();
+        invalidateCapabilitiesCache();
+
+        const snap = await engine.getSnapshot();
+        const status = await resolveConnectedAccounts({
+          cwd: snap.target.repoPath,
+          forge: snap.target.forge,
+          forceRefresh: true
+        });
+        broadcastSse("auth_status", status);
+        sendJson(res, 200, status);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/auth/connect") {
+        const body = await readJsonBody<{
+          provider?: string;
+          mode?: "ambient" | "token" | "web";
+          token?: string;
+          hostOrOrg?: string;
+        }>(req);
+        if (body.provider !== "github" && body.provider !== "azdo") {
+          sendJson(res, 400, { error: 'provider must be "github" or "azdo".' });
+          return;
+        }
+
+        const mode = body.mode ?? "ambient";
+        const trimmedToken = body.token?.trim();
+        const trimmedHostOrOrg = body.hostOrOrg?.trim();
+        const shouldSaveToken = mode === "token" && Boolean(trimmedToken);
+
+        if (body.provider === "github") {
+          const normalizedHost = trimmedHostOrOrg
+            ? normalizeGitHubHost(trimmedHostOrOrg)
+            : undefined;
+          saveStoreSettings({
+            forges: {
+              disconnectedProviders: { github: false },
+              ...(shouldSaveToken ? { githubToken: trimmedToken } : {}),
+              ...(normalizedHost ? { githubEnterpriseHost: normalizedHost } : {})
+            }
+          });
+          if (shouldSaveToken && trimmedToken) {
+            saveStoredTokens({ githubToken: trimmedToken });
+          }
+        } else {
+          const normalizedOrg = trimmedHostOrOrg
+            ? normalizeAzdoOrgUrl(trimmedHostOrOrg)
+            : undefined;
+          saveStoreSettings({
+            forges: {
+              disconnectedProviders: { azdo: false },
+              ...(shouldSaveToken ? { azureDevOpsPat: trimmedToken } : {}),
+              ...(normalizedOrg ? { azureDevOpsDefaultOrgUrl: normalizedOrg } : {})
+            }
+          });
+          if (shouldSaveToken && trimmedToken) {
+            saveStoredTokens({ azdoToken: trimmedToken });
+          }
+        }
+
+        invalidateConnectedAccountsCache();
+        invalidateCapabilitiesCache();
+
+        const snap = await engine.getSnapshot();
+
+        if (mode === "web") {
+          const currentSettings = loadStoreSettings();
+          const effectiveHostOrOrg =
+            body.provider === "github"
+              ? trimmedHostOrOrg ||
+                currentSettings.forges.githubEnterpriseHost ||
+                (snap.target.forge.provider === "github"
+                  ? snap.target.forge.host
+                  : "github.com")
+              : trimmedHostOrOrg ||
+                currentSettings.forges.azureDevOpsDefaultOrgUrl ||
+                (snap.target.forge.provider === "azdo"
+                  ? snap.target.forge.orgUrl
+                  : undefined);
+          const webResult = startForgeWebLogin({
+            provider: body.provider,
+            hostOrOrg: effectiveHostOrOrg,
+            cwd: snap.target.repoPath
+          });
+          const status = await resolveConnectedAccounts({
+            cwd: snap.target.repoPath,
+            forge: snap.target.forge,
+            forceRefresh: true
+          });
+          sendJson(res, 200, {
+            ...status,
+            webFlowStarted: webResult.webFlowStarted,
+            message: webResult.message
+          });
+          return;
+        }
+
+        const status = await resolveConnectedAccounts({
+          cwd: snap.target.repoPath,
+          forge: snap.target.forge,
+          forceRefresh: true
+        });
+        broadcastSse("auth_status", status);
+        sendJson(res, 200, status);
+        return;
+      }
+
+      // 8. Settings, BYO-AI & Forge Connection Testing, and 1-Click Host Installation
       if (req.method === "GET" && pathname === "/api/settings") {
         const snap = await engine.getSnapshot();
         const resp = await buildSettingsResponse(snap.target.repoPath);
@@ -326,6 +486,7 @@ export async function startFlowLensServer(
       if (req.method === "PUT" && pathname === "/api/settings") {
         const patch = await readJsonBody<Record<string, unknown>>(req);
         updateSettings(patch);
+        invalidateConnectedAccountsCache();
         const snap = await engine.refresh();
         const resp = await buildSettingsResponse(snap.target.repoPath);
         sendJson(res, 200, resp);

@@ -3,6 +3,7 @@ import { Handle, Position, type NodeProps } from "@xyflow/react";
 import {
   Blocks,
   Box,
+  Code2,
   Cpu,
   Database,
   GitFork,
@@ -16,6 +17,8 @@ import { ExternalServiceEmblem } from "../ExternalServiceIcon";
 import { KIND_LABELS, LAYER_LABELS, resolveTextDir } from "../../i18n";
 import { humanizeArchTitle, type ArchComponentNodeData } from "../../layout";
 import type { ArchNodeKind } from "../../types";
+import { useLodTier } from "../../zoomContext";
+import { ConceptText } from "../ConceptText";
 
 function renderKindIcon(kind: ArchNodeKind) {
   switch (kind) {
@@ -66,6 +69,8 @@ function ArchComponentNodeInner({ data }: NodeProps) {
     .filter(Boolean)
     .join(" ");
 
+  const lodTier = useLodTier();
+  const isBirdsEye = lodTier === "birdseye";
   const roleText =
     node.role || `${KIND_LABELS[node.kind] ?? node.kind} · ${layerInfo.en}`;
   const architecturalTitle = humanizeArchTitle(node);
@@ -136,21 +141,28 @@ function ArchComponentNodeInner({ data }: NodeProps) {
 
       {node.summary && (
         <p
-          className="fl-arch-summary-text"
+          className={`fl-arch-summary-text ${isBirdsEye ? "is-clamp-2" : ""}`}
           dir={resolveTextDir(node.summary)}
-          title={node.summary}
         >
-          {node.summary}
+          <ConceptText text={node.summary} />
         </p>
       )}
 
-      {node.diffStatus !== "unchanged" && node.diffSummary && (
+      {!isBirdsEye && node.diffStatus !== "unchanged" && node.diffSummary && (
         <div
           className={`fl-arch-diff-callout is-${node.diffStatus}`}
           dir={resolveTextDir(node.diffSummary)}
-          title={node.diffSummary}
         >
-          {node.diffSummary}
+          <div className="fl-diff-what-line">
+            <strong>What changed:</strong>{" "}
+            <ConceptText text={node.diffSummary} />
+          </div>
+          {node.changeRationale && (
+            <div className="fl-diff-why-line">
+              <strong>Why:</strong>{" "}
+              <ConceptText text={node.changeRationale} />
+            </div>
+          )}
         </div>
       )}
 
@@ -173,6 +185,22 @@ function ArchComponentNodeInner({ data }: NodeProps) {
                 ? "Architectural Opportunity"
                 : `${meta.improvements.length} Architectural Opportunities`}
             </span>
+          </button>
+        </div>
+      )}
+
+      {!isExternalNode && typed.onOpenCode && (
+        <div className="fl-arch-footer-actions">
+          <button
+            type="button"
+            className="fl-step-btn is-code is-full"
+            onClick={(e) => {
+              e.stopPropagation();
+              typed.onOpenCode?.(node.id);
+            }}
+          >
+            <Code2 size={12} />
+            <span>View Code &amp; Diff</span>
           </button>
         </div>
       )}

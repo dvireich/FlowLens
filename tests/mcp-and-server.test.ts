@@ -3,7 +3,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  type AuthStatusPayload,
+  resolveAzdoAuth,
+  resolveConnectedAccounts,
+  resolveGitHubAuth,
+  startForgeWebLogin
+} from "../src/core/forge.js";
 import { runCmd } from "../src/core/git-utils.js";
+import { loadSettings, resolveForgeCredential } from "../src/providers/index.js";
 import { startFlowLensServer, type RunningFlowLensServer } from "../src/server/http-server.js";
 
 const tempDirs: string[] = [];
@@ -231,6 +239,208 @@ describe("FlowLens Loopback HTTP/SSE Server, Deep Q&A & Worktree Agent Loop", ()
     sseAbort.abort();
     await ssePromise;
     expect(sseEvents.join("")).toContain("event: snapshot");
+  });
+
+  it("manages connected user profiles, sign-out suppression of ambient credentials, and sign-in recovery", async () => {
+    const repoDir = createTempDir("auth-status");
+    const settingsFile = path.join(repoDir, ".auth-settings.json");
+    const prevSettingsPath = process.env.FLOWLENS_SETTINGS_PATH;
+    const prevGithubToken = process.env.GITHUB_TOKEN;
+    const prevAzdoPat = process.env.AZURE_DEVOPS_EXT_PAT;
+
+    process.env.FLOWLENS_SETTINGS_PATH = settingsFile;
+    process.env.GITHUB_TOKEN = "ghp_ambient_machine_token_test";
+    process.env.AZURE_DEVOPS_EXT_PAT = "azdo_ambient_machine_pat_test";
+
+    try {
+      await runCmd("git", ["init", "-b", "main"], repoDir);
+      await runCmd("git", ["config", "user.name", "Ada Lovelace"], repoDir);
+      await runCmd("git", ["config", "user.email", "ada@flowlens.dev"], repoDir);
+
+      fs.mkdirSync(path.join(repoDir, "src"), { recursive: true });
+      fs.writeFileSync(
+        path.join(repoDir, "src", "index.ts"),
+        "export const ready = true;\n"
+      );
+      await runCmd("git", ["add", "-A"], repoDir);
+      await runCmd("git", ["commit", "-m", "Initial commit"], repoDir);
+
+      const srv = await startFlowLensServer({
+        port: 0,
+        watch: false,
+        initialTarget: { cwd: repoDir }
+      });
+      activeServers.push(srv);
+
+      // 1. GET /api/auth/status returns valid AuthStatusPayload structure
+      const statusRes = await fetch(`${srv.url}api/auth/status`);
+      expect(statusRes.status).toBe(200);
+      const initialStatus = (await statusRes.json()) as AuthStatusPayload;
+      expect(initialStatus.github.provider).toBe("github");
+      expect(initialStatus.azdo.provider).toBe("azdo");
+      expect(typeof initialStatus.checkedAt).toBe("string");
+      expect(Number.isNaN(Date.parse(initialStatus.checkedAt))).toBe(false);
+      expect(initialStatus.github.connected).toBe(true);
+      expect(initialStatus.github.disconnectedByUser).toBe(false);
+
+      // Save an explicit token via POST /api/auth/connect (mode: "token") first so disconnect also verifies token wipe
+      const tokenConnectRes = await fetch(`${srv.url}api/auth/connect`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: "github",
+          mode: "token",
+          token: "ghp_stored_explicit_token",
+          hostOrOrg: "github.com"
+        })
+      });
+      expect(tokenConnectRes.status).toBe(200);
+      expect(loadSettings().forges.githubToken).toBe("ghp_stored_explicit_token");
+
+      // 2. POST /api/auth/disconnect suppresses ambient gh / GITHUB_TOKEN / git-credential & clears stored token
+      const disconnectRes = await fetch(`${srv.url}api/auth/disconnect`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "github" })
+      });
+      expect(disconnectRes.status).toBe(200);
+      const disconnectedStatus = (await disconnectRes.json()) as AuthStatusPayload;
+      expect(disconnectedStatus.github.connected).toBe(false);
+      expect(disconnectedStatus.github.disconnectedByUser).toBe(true);
+      expect(disconnectedStatus.github.authSource).toBe("signed-out");
+
+      const savedAfterDisconnect = loadSettings();
+      expect(savedAfterDisconnect.forges.disconnectedProviders?.github).toBe(true);
+      expect(savedAfterDisconnect.forges.githubToken).toBeUndefined();
+
+      const ghAuthWhileDisconnected = await resolveGitHubAuth("github.com", repoDir);
+      expect(ghAuthWhileDisconnected).toEqual({ source: "unauthenticated" });
+
+      const ghCredWhileDisconnected = await resolveForgeCredential({
+        kind: "github",
+        protocol: "https",
+        host: "github.com"
+      });
+      expect(ghCredWhileDisconnected).toBeNull();
+
+      // Disconnect Azure DevOps as well and verify suppression
+      const azDisconnectRes = await fetch(`${srv.url}api/auth/disconnect`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "azdo" })
+      });
+      expect(azDisconnectRes.status).toBe(200);
+      const azDisconnected = (await azDisconnectRes.json()) as AuthStatusPayload;
+      expect(azDisconnected.azdo.connected).toBe(false);
+      expect(azDisconnected.azdo.disconnectedByUser).toBe(true);
+      expect(azDisconnected.azdo.authSource).toBe("signed-out");
+      expect(await resolveAzdoAuth("dev.azure.com", "contoso", repoDir)).toEqual({
+        source: "unauthenticated"
+      });
+      expect(
+        await resolveForgeCredential({
+          kind: "azdo",
+          protocol: "https",
+          host: "dev.azure.com",
+          orgOrOwner: "contoso"
+        })
+      ).toBeNull();
+
+      // 3. POST /api/auth/connect (mode: "ambient") clears disconnectedByUser and restores ambient detection
+      const reconnectRes = await fetch(`${srv.url}api/auth/connect`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "github", mode: "ambient" })
+      });
+      expect(reconnectRes.status).toBe(200);
+      const reconnectedStatus = (await reconnectRes.json()) as AuthStatusPayload;
+      expect(reconnectedStatus.github.disconnectedByUser).toBe(false);
+      expect(reconnectedStatus.github.connected).toBe(true);
+      expect(reconnectedStatus.github.authSource).toBe("env");
+
+      // Reconnect Azure DevOps with orgUrl + mock fetchImpl profile verification
+      await fetch(`${srv.url}api/auth/connect`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: "azdo",
+          mode: "token",
+          token: "azdo_pat_token_123",
+          hostOrOrg: "https://dev.azure.com/contoso"
+        })
+      });
+
+      const mockedProfiles = await resolveConnectedAccounts({
+        cwd: repoDir,
+        forceRefresh: true,
+        fetchImpl: async (input) => {
+          const url = String(input);
+          if (url.endsWith("/user")) {
+            return new Response(
+              JSON.stringify({
+                login: "adalovelace",
+                name: "Ada Lovelace",
+                email: "ada@ analytical.engine",
+                avatar_url: "",
+                html_url: "https://github.com/adalovelace"
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } }
+            );
+          }
+          if (url.includes("/_apis/connectionData")) {
+            return new Response(
+              JSON.stringify({
+                authenticatedUser: {
+                  providerDisplayName: "Ada Azure",
+                  properties: {
+                    Account: { $value: "ada.azure@contoso.com" }
+                  }
+                }
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } }
+            );
+          }
+          return new Response("Not found", { status: 404 });
+        }
+      });
+
+      expect(mockedProfiles.github.connected).toBe(true);
+      expect(mockedProfiles.github.login).toBe("adalovelace");
+      expect(mockedProfiles.github.avatarUrl).toBe(
+        "https://github.com/adalovelace.png?size=80"
+      );
+      expect(mockedProfiles.azdo.connected).toBe(true);
+      expect(mockedProfiles.azdo.name).toBe("Ada Azure");
+      expect(mockedProfiles.azdo.email).toBe("ada.azure@contoso.com");
+      expect(mockedProfiles.azdo.login).toBe("ada.azure@contoso.com");
+      expect(mockedProfiles.azdo.avatarUrl).toContain("gravatar.com/avatar/");
+
+      // Verify safe fallback when CLI binary is absent during web sign-in
+      const missingCliWeb = startForgeWebLogin({
+        provider: "github",
+        hostOrOrg: "github.com",
+        cwd: repoDir,
+        env: { PATH: "" }
+      });
+      expect(missingCliWeb.webFlowStarted).toBe(false);
+      expect(missingCliWeb.message).toContain("gh");
+    } finally {
+      if (prevSettingsPath === undefined) {
+        delete process.env.FLOWLENS_SETTINGS_PATH;
+      } else {
+        process.env.FLOWLENS_SETTINGS_PATH = prevSettingsPath;
+      }
+      if (prevGithubToken === undefined) {
+        delete process.env.GITHUB_TOKEN;
+      } else {
+        process.env.GITHUB_TOKEN = prevGithubToken;
+      }
+      if (prevAzdoPat === undefined) {
+        delete process.env.AZURE_DEVOPS_EXT_PAT;
+      } else {
+        process.env.AZURE_DEVOPS_EXT_PAT = prevAzdoPat;
+      }
+    }
   });
 });
 

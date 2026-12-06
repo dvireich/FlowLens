@@ -8,6 +8,7 @@ import {
   X
 } from "lucide-react";
 import { CATEGORY_LABELS, getUiCopy, resolveTextDir } from "../i18n";
+import { humanizeArchTitle } from "../layout";
 import { BilingualText } from "./BilingualText";
 import type {
   ApplyChangesRequest,
@@ -76,7 +77,7 @@ export function ImprovementsDrawer({
   }, [snapshot.improvements, focusedImprovementId, severityFilter]);
 
   const nodeNameById = useMemo(
-    () => new Map(snapshot.nodes.map((n) => [n.id, n.name])),
+    () => new Map(snapshot.nodes.map((n) => [n.id, humanizeArchTitle(n)])),
     [snapshot.nodes]
   );
 
@@ -140,14 +141,18 @@ export function ImprovementsDrawer({
           ))}
         </div>
 
-        <label className="fl-hotspot-switch">
-          <input
-            type="checkbox"
-            checked={highlightHotspots}
-            onChange={onToggleHighlightHotspots}
-          />
-          <span>Pulse on Graph</span>
-        </label>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={highlightHotspots}
+          className={`fl-hotspot-pill-switch ${
+            highlightHotspots ? "is-on" : ""
+          }`}
+          onClick={onToggleHighlightHotspots}
+        >
+          <span className="fl-hotspot-switch-dot" />
+          <span>Glow on Map</span>
+        </button>
       </div>
 
       <div className="fl-drawer-content">

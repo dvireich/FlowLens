@@ -195,7 +195,7 @@ public class CheckoutController
       branch: "feature/fraud-shield"
     },
     questionRunner: async (_prompt, _snap, req) =>
-      `ניתוח מעמיק עבור \`${req.elementId}\`: הרכיב מבצע אימות סיכונים בזמן אמת מול \`FraudRiskEngine\` לפני עדכון הרשומות ב-\`SqlLedgerRepository\`.`
+      `ניתוח מעמיק עבור \`${req.elementId}\`: הרכיב מבצע אימות סיכונים בזמן אמת מול \`FraudRiskEngine\` לפני עדכון הרשומות ב-\`SqlLedgerRepository\`.\n\`\`\`csharp\nawait _fraudEngine.EvaluateRisk(sku);\nawait _orchestrator.ProcessOrder(sku);\n\`\`\``
   });
 });
 
@@ -212,7 +212,7 @@ test.afterAll(async () => {
   }
 });
 
-test("FlowLens Desktop (1520x920) & Copilot Canvas (820x900) Overview -> Flow -> Design -> Code visual audit", async ({
+test("FlowLens Luxury UX: Welcoming Sidebar, Google-Maps Semantic Zoom, Concept Popover, CodeSheet 0ms Back, Inspector Composer, Account Menu & 2-Column Settings", async ({
   page
 }) => {
   const consoleErrors: string[] = [];
@@ -232,120 +232,207 @@ test("FlowLens Desktop (1520x920) & Copilot Canvas (820x900) Overview -> Flow ->
   await page.goto(server!.url, { waitUntil: "networkidle" });
 
   await expect(page.locator(".fl-brand-name")).toHaveText("FlowLens");
-  // Verify zero-jargon everyday Zoom Depth labels: Overview -> Flow -> Design -> Code
-  await expect(page.locator(".fl-zoom-step-title").nth(0)).toHaveText("Overview");
-  await expect(page.locator(".fl-zoom-step-title").nth(1)).toHaveText("Flow");
-  await expect(page.locator(".fl-zoom-step-title").nth(2)).toHaveText("Design");
-  await expect(page.locator(".fl-zoom-step-title").nth(3)).toHaveText("Code");
-  await expect(page.locator(".fl-zoom-step").nth(0)).toHaveClass(/is-active/);
+  // Verify zero confusing mode matrix buttons; Welcoming Sidebar opens on All Flows Overview
+  await expect(page.locator(".fl-zoom-step")).toHaveCount(0);
+  await expect(page.locator(".fl-lens-pill")).toHaveCount(0);
+  await expect(page.locator("select")).toHaveCount(0);
+  await expect(page.locator(".fl-toc-overview-row").first()).toHaveClass(
+    /is-active/
+  );
   await expect(page.locator(".fl-scenario-card").first()).toBeVisible();
-  await expect(page.locator(".fl-walkthrough-pill")).toBeVisible();
+  // Verify both "What changed:" and "Why:" render on changed Flow cards
+  await expect(page.locator(".fl-diff-what-line").first()).toBeVisible();
+  await expect(page.locator(".fl-diff-why-line").first()).toBeVisible();
   await page.waitForTimeout(650);
 
-  // 1. Desktop Level 1: Overview (Bird's-Eye End-to-End Scenarios + Service Emblems + Walkthrough Pill)
+  // 1. Strict 0px Hover-Stability Verification across Flow Cards & Sidebar TOC Rows
+  const overviewCardCount = await page.locator(".fl-scenario-card").count();
+  const initialOverviewBoxes = [];
+  for (let i = 0; i < overviewCardCount; i += 1) {
+    initialOverviewBoxes.push(
+      await page.locator(".fl-scenario-card").nth(i).boundingBox()
+    );
+  }
+  const initialViewportTransform = await page
+    .locator(".react-flow__viewport")
+    .getAttribute("style");
+
+  const firstCardBox = initialOverviewBoxes[0]!;
+  await page.mouse.move(firstCardBox.x + 40, firstCardBox.y + 30);
+  await page.mouse.move(
+    firstCardBox.x + firstCardBox.width / 2,
+    firstCardBox.y + firstCardBox.height - 1
+  );
+  await page.locator(".fl-toc-flow-row").first().hover();
+  await page.locator(".fl-scenario-card").first().hover();
+
+  for (let i = 0; i < overviewCardCount; i += 1) {
+    const afterBox = await page.locator(".fl-scenario-card").nth(i).boundingBox();
+    expect(afterBox).toEqual(initialOverviewBoxes[i]);
+  }
+  expect(
+    await page.locator(".react-flow__viewport").getAttribute("style")
+  ).toBe(initialViewportTransform);
+
   await page.screenshot({
     path: path.join(ARTIFACT_DIR, "01-desktop-overview.png")
   });
 
-  // 2. Desktop Level 2: Flow (Step-by-Step Causal Spine + Playhead + Change Walkthrough)
-  await page.locator(".fl-walkthrough-pill").click();
-  await page.waitForTimeout(650);
-  await expect(page.locator(".fl-zoom-step").nth(1)).toHaveClass(/is-active/);
-  await expect(page.locator(".fl-step-card").first()).toBeVisible();
-  await expect(page.locator(".fl-playhead-controls")).toBeVisible();
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "02-desktop-flow.png")
-  });
+  // 2. Interactive Inline Concept Glossary: Hover Tooltip + Click Mini-Window + Escape
+  const conceptTerm = page.locator(".fl-concept-term").first();
+  await expect(conceptTerm).toBeVisible();
+  const cardBeforeConceptHover = await page
+    .locator(".fl-scenario-card")
+    .first()
+    .boundingBox();
+  await conceptTerm.hover();
+  await expect(page.locator(".fl-concept-tooltip")).toBeVisible();
+  expect(
+    await page.locator(".fl-scenario-card").first().boundingBox()
+  ).toEqual(cardBeforeConceptHover);
 
-  // 3. Desktop Level 3: Design (Expanded Collaborators, DI Badges, Decisions & Data Contracts)
-  await page.locator(".fl-zoom-step").nth(2).click();
-  await page.waitForTimeout(650);
-  await expect(page.locator(".fl-zoom-step").nth(2)).toHaveClass(/is-active/);
-  await expect(page.locator(".fl-step-card.is-expanded").first()).toBeVisible();
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "03-desktop-design.png")
-  });
-
-  // 4. Desktop Level 4: Code (Synchronized Execution Decisions + True Source/Diff Line Numbers)
-  await page.locator(".fl-zoom-step").nth(3).click();
-  await page.waitForTimeout(550);
-  await expect(page.locator(".fl-zoom-step").nth(3)).toHaveClass(/is-active/);
-  await expect(page.locator(".fl-microscope-shell")).toBeVisible();
-  await expect(page.locator(".fl-true-diff-table")).toBeVisible();
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "04-desktop-code.png")
-  });
-
-  // 5. Return to Overview & Use Floating "Ask or Build Anything" Omni-Bar (CommandComposer) in Hebrew
-  await page.locator(".fl-zoom-step").nth(0).click();
-  await page.waitForTimeout(550);
-  await page.locator(".fl-composer-pill-trigger").click();
-  await expect(page.locator(".fl-composer-input")).toBeVisible();
-  await page
-    .locator(".fl-composer-input")
-    .fill("איך עובד אימות הסיכונים בתהליך התשלום?");
-  await page.locator(".fl-composer-bar button[type='submit']").click();
-  await expect(page.locator(".fl-composer-answer-card")).toContainText(
-    /ניתוח מעמיק עבור/
+  await conceptTerm.click();
+  await expect(page.locator(".fl-concept-modal-card")).toBeVisible();
+  await expect(page.locator(".fl-concept-example-box")).toBeVisible();
+  // Underlying view stayed on All Flows Overview (card click was NOT triggered!)
+  await expect(page.locator(".fl-toc-overview-row").first()).toHaveClass(
+    /is-active/
   );
-  await page.waitForTimeout(500);
   await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "05-desktop-composer-ask.png")
-  });
-  await page.locator(".fl-composer-answer-card .fl-icon-ghost-btn").click();
-  await page.locator(".fl-composer-bar .fl-icon-ghost-btn").click();
-
-  // 6. Violet Architectural Improvements Drawer
-  await page.locator(".fl-sidebar-action-btn.is-violet").click();
-  await page.waitForTimeout(450);
-  await expect(page.locator("body")).toContainText(/Checkout/i);
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "06-desktop-improvements.png")
+    path: path.join(ARTIFACT_DIR, "02-desktop-concept-popover.png")
   });
   await page.keyboard.press("Escape");
+  await expect(page.locator(".fl-concept-modal-card")).toHaveCount(0);
+
+  // 3. Click Flow Card Body -> Enters Step-by-Step Flow + Expands Chronological Step Trail in Sidebar
+  await page.locator(".fl-scenario-card").first().click();
+  await page.waitForTimeout(650);
+  await expect(page.locator(".fl-step-card").first()).toBeVisible();
+  await expect(page.locator(".fl-toc-step-trail")).toBeVisible();
+  await page.screenshot({
+    path: path.join(ARTIFACT_DIR, "03-desktop-flow-standard.png")
+  });
+
+  // 4. True Google-Maps Semantic Zoom: Bird's-Eye -> Standard -> Deep + Inline Syntax Code Preview
+  await page.getByLabel("Zoom out detail").click();
+  await page.waitForTimeout(450);
+  await expect(
+    page.locator(".fl-step-card.is-lod-birdseye").first()
+  ).toBeVisible();
+
+  await page.getByLabel("Zoom in detail").click();
   await page.waitForTimeout(250);
+  await page.getByLabel("Zoom in detail").click();
+  await page.waitForTimeout(550);
+  await expect(page.locator(".fl-step-card.is-lod-deep").first()).toBeVisible();
+  await expect(
+    page.locator(".fl-step-inline-code-preview").first()
+  ).toBeVisible();
+  await page.screenshot({
+    path: path.join(ARTIFACT_DIR, "04-desktop-deep-semantic-zoom.png")
+  });
+
+  // 5. Non-Destructive Slide-Over CodeSheet: Syntax Highlighting + 0ms Exact Viewport Restoration on Esc / Back
+  const viewportBeforeCodeSheet = await page
+    .locator(".react-flow__viewport")
+    .getAttribute("style");
+  await page.locator(".fl-top-code-btn").click();
+  await page.waitForTimeout(300);
+  await expect(page.locator(".fl-code-sheet-panel")).toBeVisible();
+  // Verify <ReactFlow> stayed mounted underneath!
+  await expect(page.locator(".react-flow__viewport")).toBeAttached();
+  await expect(
+    page.locator(".fl-true-diff-row.is-add [class^='fl-tok-']").first()
+  ).toBeVisible();
+  await page.screenshot({
+    path: path.join(ARTIFACT_DIR, "05-desktop-codesheet-dark.png")
+  });
+
+  // Press Escape -> CodeSheet closes in 0ms with 0px viewport shift!
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".fl-code-sheet-panel")).toHaveCount(0);
+  expect(
+    await page.locator(".react-flow__viewport").getAttribute("style")
+  ).toBe(viewportBeforeCodeSheet);
+
+  // 6. Redesigned InspectorDrawer + Unified Cursor-Style AI Composer Card (zero <select>, zero scrollbars)
+  await page.getByLabel("Zoom out detail").click();
+  await page.waitForTimeout(400);
+  await page.locator(".fl-step-card .fl-step-title").first().click();
+  await page.waitForTimeout(350);
+  await expect(page.locator(".fl-inspector-drawer")).toBeVisible();
+  await expect(page.locator(".fl-composer-card")).toBeVisible();
+  await expect(page.locator(".fl-inspector-drawer select")).toHaveCount(0);
+  await page.screenshot({
+    path: path.join(ARTIFACT_DIR, "06-desktop-inspector-composer.png")
+  });
+  await page.keyboard.press("Escape");
+
+  // 7. Connected User Profile Avatar & Account Popover + Luxury 2-Column Settings Suite
+  await page.locator(".fl-sidebar-account-pill").click();
+  await expect(page.locator(".fl-acct-popover")).toBeVisible();
+  const acctBox = await page.locator(".fl-acct-popover").boundingBox();
+  expect(acctBox!.x).toBeGreaterThanOrEqual(20);
+  expect(acctBox!.x + acctBox!.width).toBeLessThanOrEqual(1500);
+  expect(acctBox!.y).toBeGreaterThanOrEqual(20);
+  expect(acctBox!.y + acctBox!.height).toBeLessThanOrEqual(900);
+  await page.screenshot({
+    path: path.join(ARTIFACT_DIR, "07-desktop-account-popover.png")
+  });
+  await page.keyboard.press("Escape");
+
+  await page.getByLabel("Open Settings").click();
+  await expect(page.locator(".fl-lux-settings")).toBeVisible();
+  await expect(page.locator(".fl-prov-card").first()).toBeVisible();
+  await expect(page.locator(".fl-lux-settings select")).toHaveCount(0);
+  await page.screenshot({
+    path: path.join(ARTIFACT_DIR, "08-desktop-settings-luxury.png")
+  });
+  await page.keyboard.press("Escape");
 
   // PART B: GitHub Copilot Side-Panel Canvas Viewport (820 x 900)
   await page.setViewportSize({ width: 820, height: 900 });
   await page.goto(server!.url, { waitUntil: "networkidle" });
   await page.waitForTimeout(650);
 
-  // 7. Copilot Canvas (820x900) Level 1: Overview
+  // 9. Copilot Canvas (820x900): Welcoming Sidebar + All Flows Overview
   await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "07-copilot-820-overview.png")
+    path: path.join(ARTIFACT_DIR, "09-copilot-820-overview.png")
   });
 
-  // 8. Copilot Canvas (820x900) Level 2: Flow
-  await page.locator(".fl-zoom-step").nth(1).click();
-  await page.waitForTimeout(650);
+  // 10. Copilot Canvas (820x900): Step-by-Step Flow + CodeSheet Slide-Over + Settings
+  await page.locator(".fl-toc-flow-row").first().click();
+  await page.waitForTimeout(600);
   await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "08-copilot-820-flow.png")
+    path: path.join(ARTIFACT_DIR, "10-copilot-820-flow.png")
   });
 
-  // 9. Copilot Canvas (820x900) Level 3: Design
-  await page.locator(".fl-zoom-step").nth(2).click();
-  await page.waitForTimeout(650);
+  await page.locator(".fl-top-code-btn").click();
+  await page.waitForTimeout(300);
+  await expect(page.locator(".fl-code-sheet-back-btn")).toBeVisible();
   await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "09-copilot-820-design.png")
+    path: path.join(ARTIFACT_DIR, "11-copilot-820-codesheet.png")
   });
+  await page.locator(".fl-code-sheet-back-btn").click();
+  await expect(page.locator(".fl-code-sheet-panel")).toHaveCount(0);
 
-  // 10. Copilot Canvas (820x900) Level 4: Code Auto-Collapses Sidebar to 52px Rail + Opens Improvements
-  await page.locator(".fl-zoom-step").nth(3).click();
-  await page.waitForTimeout(550);
-  await expect(page.locator(".fl-left-sidebar.is-collapsed")).toBeVisible();
+  await page.getByLabel("Open Settings").click();
+  await expect(page.locator(".fl-lux-settings")).toBeVisible();
+  await expect(page.locator(".fl-prov-card")).toHaveCount(8);
+  await page.waitForTimeout(300);
+  const lastCardBox = await page.locator(".fl-prov-card").last().boundingBox();
+  const footerBox = await page.locator(".fl-lux-settings-footer").boundingBox();
+  expect(lastCardBox!.y + lastCardBox!.height).toBeLessThanOrEqual(footerBox!.y);
   await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "10-copilot-820-code.png")
+    path: path.join(ARTIFACT_DIR, "12-copilot-820-settings.png")
   });
-
-  await page.locator(".fl-rail-btn.is-violet").click();
-  await page.waitForTimeout(450);
-  await expect(page.locator(".fl-left-sidebar.is-collapsed")).toBeVisible();
+  await page.keyboard.press("Escape");
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
 
-test("FlowLens visualizes its own multi-module codebase across Overview, Flow, Design, and Code", async ({
+test("FlowLens visualizes its own multi-module codebase cleanly across Overview, Flow, Deep Semantic Zoom, and CodeSheet", async ({
   page
 }) => {
   await page.setViewportSize({ width: 1520, height: 920 });
@@ -382,25 +469,13 @@ test("FlowLens visualizes its own multi-module codebase across Overview, Flow, D
       }
     }
     await page.screenshot({
-      path: path.join(ARTIFACT_DIR, "11-self-overview.png")
+      path: path.join(ARTIFACT_DIR, "13-self-overview.png")
     });
 
-    await page.locator(".fl-zoom-step").nth(1).click();
+    await page.locator(".fl-toc-flow-row").first().click();
     await page.waitForTimeout(650);
     await page.screenshot({
-      path: path.join(ARTIFACT_DIR, "12-self-flow.png")
-    });
-
-    await page.locator(".fl-zoom-step").nth(2).click();
-    await page.waitForTimeout(650);
-    await page.screenshot({
-      path: path.join(ARTIFACT_DIR, "13-self-design.png")
-    });
-
-    await page.locator(".fl-zoom-step").nth(3).click();
-    await page.waitForTimeout(550);
-    await page.screenshot({
-      path: path.join(ARTIFACT_DIR, "14-self-code.png")
+      path: path.join(ARTIFACT_DIR, "14-self-flow.png")
     });
 
     expect(errors).toEqual([]);

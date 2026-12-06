@@ -1,10 +1,12 @@
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import {
   Boxes,
+  ChevronDown,
+  ChevronUp,
   Code2,
+  FileCode2,
   GitFork,
-  Microscope,
   Package,
   ShieldCheck,
   Sparkles,
@@ -12,13 +14,24 @@ import {
 } from "lucide-react";
 import {
   DECISION_KIND_META,
+  parseTrueDiffLines,
   SCENARIO_STEP_COMPACT_WIDTH,
   SCENARIO_STEP_EXPANDED_WIDTH,
   sanitizePlainTextLabel,
   type ScenarioStepNodeData
 } from "../../layout";
+import {
+  tokenizeCodeLines,
+  tokenizeUnifiedDiffRows
+} from "../../syntaxHighlight";
 import type { DiffStatus } from "../../types";
+import { useLodTier } from "../../zoomContext";
+import { ConceptText } from "../ConceptText";
 import { ExternalServiceBadge } from "../ExternalServiceIcon";
+import {
+  HighlightedInlineCode,
+  SyntaxTokenSpanList
+} from "../HighlightedCode";
 
 function getStepDiffBadge(status: DiffStatus): string | null {
   if (status === "added") return "+ NEW";
@@ -49,18 +62,62 @@ function ScenarioStepNodeInner({ data }: NodeProps) {
     onOpenImprovement
   } = data as ScenarioStepNodeData;
 
-  const width = expanded
+  const lodTier = useLodTier();
+  const isBirdsEye = lodTier === "birdseye" && !expanded;
+  const isDeepZoom = lodTier === "deep";
+  const showDetails = expanded || isDeepZoom;
+
+  const width = showDetails
     ? SCENARIO_STEP_EXPANDED_WIDTH
     : SCENARIO_STEP_COMPACT_WIDTH;
   const diffLabel = getStepDiffBadge(step.diffStatus);
   const hasImprovements = step.improvementIds.length > 0;
   const cleanTitle = sanitizePlainTextLabel(step.title);
 
+  // Build compact 10-line syntax-highlighted code/diff preview when zoomed in close (`deep`)
+  const inlineCodePreview = useMemo(() => {
+    if (!isDeepZoom) return null;
+    if (step.diffHunk?.trim()) {
+      const allDiffRows = parseTrueDiffLines(step.diffHunk, step.startLine);
+      const meaningful = allDiffRows
+        .filter((r) => r.kind === "add" || r.kind === "del" || r.kind === "context")
+        .slice(0, 10);
+      if (meaningful.length > 0) {
+        const tokenized = tokenizeUnifiedDiffRows(meaningful, step.filePath);
+        return {
+          mode: "diff" as const,
+          rows: meaningful.map((r, i) => ({
+            kind: r.kind,
+            lineNo: r.newLine ?? r.oldLine ?? "",
+            sign: r.kind === "add" ? "+" : r.kind === "del" ? "-" : " ",
+            tokens: tokenized[i] ?? []
+          }))
+        };
+      }
+    }
+    if (step.codeSnippet?.trim()) {
+      const rawLines = step.codeSnippet.split(/\r?\n/).slice(0, 10);
+      const tokenized = tokenizeCodeLines(rawLines, step.filePath);
+      const baseLn = Math.max(1, step.startLine || 1);
+      return {
+        mode: "source" as const,
+        rows: rawLines.map((_l, i) => ({
+          kind: "context" as const,
+          lineNo: baseLn + i,
+          sign: " ",
+          tokens: tokenized[i] ?? []
+        }))
+      };
+    }
+    return null;
+  }, [isDeepZoom, step.diffHunk, step.codeSnippet, step.startLine, step.filePath]);
+
   return (
     <div
       className={[
         "fl-step-card",
-        expanded ? "is-expanded" : "is-compact",
+        showDetails ? "is-expanded" : "is-compact",
+        `is-lod-${lodTier}`,
         `diff-${step.diffStatus}`,
         hasImprovements ? "has-improvement" : "",
         hasImprovements && highlightHotspots ? "is-hotspot-pulsing" : "",
@@ -157,18 +214,32 @@ function ScenarioStepNodeInner({ data }: NodeProps) {
         {cleanTitle}
       </h4>
 
-      <p className="fl-step-story" dir="auto">
-        {step.story}
+      <p
+        className={`fl-step-story ${isBirdsEye ? "is-clamp-2" : ""}`}
+        dir="auto"
+      >
+        <ConceptText text={step.story} />
       </p>
 
-      {step.diffStatus !== "unchanged" && Boolean(step.behavioralChange) && (
-        <div
-          className={`fl-step-diff-callout is-${step.diffStatus}`}
-          dir="auto"
-        >
-          {step.behavioralChange}
-        </div>
-      )}
+      {!isBirdsEye &&
+        step.diffStatus !== "unchanged" &&
+        Boolean(step.behavioralChange) && (
+          <div
+            className={`fl-step-diff-callout is-${step.diffStatus}`}
+            dir="auto"
+          >
+            <div className="fl-diff-what-line">
+              <span className="fl-scenario-diff-label">What changed:</span>{" "}
+              <ConceptText text={step.behavioralChange} />
+            </div>
+            {step.changeRationale && (
+              <div className="fl-diff-why-line">
+                <span className="fl-scenario-why-label">Why:</span>{" "}
+                <ConceptText text={step.changeRationale} />
+              </div>
+            )}
+          </div>
+        )}
 
       {step.externalDependencies.length > 0 && (
         <div className="fl-step-ext-row">
@@ -182,14 +253,14 @@ function ScenarioStepNodeInner({ data }: NodeProps) {
         </div>
       )}
 
-      {!expanded ? (
+      {!isBirdsEye && (
         <div className="fl-step-compact-footer">
           <div className="fl-tufte-markers">
             <span className="fl-tufte-pill is-rules">
               <Zap size={11} />
               <span>
                 {step.decisions.length}{" "}
-                {step.decisions.length === 1 ? "decision" : "decisions"}
+                {step.decisions.length === 1 ? "rule" : "rules"}
               </span>
             </span>
             <span className="fl-tufte-dot">·</span>
@@ -205,14 +276,15 @@ function ScenarioStepNodeInner({ data }: NodeProps) {
           <div className="fl-step-action-row">
             <button
               type="button"
-              className="fl-step-btn is-rules"
+              className={`fl-step-btn is-rules ${showDetails ? "is-open" : ""}`}
               onClick={(e) => {
                 e.stopPropagation();
                 onInspectRules(step.id);
               }}
             >
               <ShieldCheck size={12} />
-              <span>Inspect Rules &amp; Contracts</span>
+              <span>{showDetails ? "Hide Rules" : "Rules & Design"}</span>
+              {showDetails ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
             </button>
 
             <button
@@ -224,11 +296,13 @@ function ScenarioStepNodeInner({ data }: NodeProps) {
               }}
             >
               <Code2 size={12} />
-              <span>Exact Code</span>
+              <span>View Code &amp; Diff</span>
             </button>
           </div>
         </div>
-      ) : (
+      )}
+
+      {showDetails && (
         <div className="fl-step-expanded-sections">
           {/* 1. Collaborating Modules + DI Contract -> Concrete */}
           {collaborators.length > 0 && (
@@ -368,7 +442,51 @@ function ScenarioStepNodeInner({ data }: NodeProps) {
             </div>
           )}
 
-          {/* 4. Open Exact Code & Diff */}
+          {/* 4. Inline Syntax-Highlighted Code / Diff Preview at Deep Zoom */}
+          {inlineCodePreview && (
+            <div
+              className="fl-step-inline-code-preview"
+              dir="ltr"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenCode(step.id);
+              }}
+            >
+              <div className="fl-step-inline-code-bar">
+                <span className="fl-step-inline-file">
+                  <FileCode2 size={11} />
+                  <span>{step.filePath}</span>
+                </span>
+                <span className="fl-step-inline-tag">
+                  {inlineCodePreview.mode === "diff"
+                    ? "Inline Diff Preview"
+                    : "Inline Source Preview"}
+                </span>
+              </div>
+              <div className="fl-step-inline-code-rows">
+                {inlineCodePreview.rows.map((r, rIdx) => (
+                  <div
+                    key={rIdx}
+                    className={`fl-diff-line ${
+                      r.kind === "add"
+                        ? "is-add"
+                        : r.kind === "del"
+                          ? "is-del"
+                          : "is-ctx"
+                    }`}
+                  >
+                    <span className="fl-diff-gutter">{r.lineNo}</span>
+                    <span className="fl-diff-sign">{r.sign}</span>
+                    <code className="fl-diff-code">
+                      <SyntaxTokenSpanList tokens={r.tokens} />
+                    </code>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 5. Expand Full Code & Diff */}
           <button
             type="button"
             className="fl-step-open-microscope-btn"
@@ -377,8 +495,12 @@ function ScenarioStepNodeInner({ data }: NodeProps) {
               onOpenCode(step.id);
             }}
           >
-            <Microscope size={14} />
-            <span>Open Exact Code &amp; Diff</span>
+            <Code2 size={14} />
+            <span>
+              {inlineCodePreview
+                ? "Expand Full Code & Diff"
+                : "View Code & Diff"}
+            </span>
           </button>
         </div>
       )}

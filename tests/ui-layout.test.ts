@@ -31,7 +31,15 @@ import {
   STAGE_CARD_WIDTH
 } from "../src/ui/layout";
 import { parseTrueDiffLines } from "../src/ui/components/PrecisionMicroscopeView";
+import { segmentTextWithConcepts } from "../src/ui/concepts";
+import {
+  detectSyntaxLanguage,
+  splitMarkdownCodeBlocks,
+  tokenizeCodeLines,
+  tokenizeUnifiedDiffRows
+} from "../src/ui/syntaxHighlight";
 import type { ArchNode, FlowLensSnapshot } from "../src/ui/types";
+import { resolveLodTierFromZoom } from "../src/ui/zoomContext";
 
 describe("FlowLens UI Layout, Filtering & Badge Contracts", () => {
   it("lays out Main Flow stages in non-overlapping left-to-right order with improvement and pin metadata", () => {
@@ -704,5 +712,146 @@ describe("FlowLens UI Layout, Filtering & Badge Contracts", () => {
       oldLine: 13,
       newLine: 19
     });
+  });
+
+  it("tokenizes TS/TSX, C#, Python, SQL, and unified diffs with multi-line comment state and safe XSS-free text preservation", () => {
+    expect(detectSyntaxLanguage("src/ui/App.tsx")).toBe("typescript");
+    expect(detectSyntaxLanguage("Controllers/CheckoutController.cs")).toBe(
+      "csharp"
+    );
+    expect(detectSyntaxLanguage("workers/fraud_job.py")).toBe("python");
+    expect(detectSyntaxLanguage("queries/ledger.sql")).toBe("sql");
+    expect(detectSyntaxLanguage("powershell")).toBe("shell");
+
+    // 1. TSX with multi-line block comment, JSX tags, generics & angle brackets
+    const tsxLines = [
+      "/* Multi-line header",
+      "   still inside comment */",
+      'export async function View<T>(amt: number) {',
+      '  if (amt <= 0) return <Alert msg="<script>&" />;',
+      "}"
+    ];
+    const tsxTokens = tokenizeCodeLines(tsxLines, "src/View.tsx");
+    expect(tsxTokens[0].every((t) => t.kind === "comment")).toBe(true);
+    expect(tsxTokens[1].every((t) => t.kind === "comment")).toBe(true);
+    expect(
+      tsxTokens[2].some((t) => t.kind === "keyword" && t.text === "export")
+    ).toBe(true);
+    expect(
+      tsxTokens[2].some((t) => t.kind === "control" && t.text === "async")
+    ).toBe(true);
+    expect(
+      tsxTokens[2].some((t) => t.kind === "function" && t.text === "View")
+    ).toBe(true);
+    expect(
+      tsxTokens[3].some((t) => t.kind === "jsx-tag" && t.text === "Alert")
+    ).toBe(true);
+    // Exact round-trip text preservation (no HTML escaping mutations or lost chars)
+    expect(tsxTokens.map((row) => row.map((t) => t.text).join("")).join("\n")).toBe(
+      tsxLines.join("\n")
+    );
+
+    // 2. C# attributes, Task<T>, decimal suffixes & control flow
+    const csLines = [
+      '[HttpPost("/api/checkout")]',
+      "public async Task<OrderInvoice> SubmitCheckout(decimal amount = 5000m)",
+      "{",
+      '    if (amount <= 0) throw new ArgumentException("Invalid");',
+      "}"
+    ];
+    const csTokens = tokenizeCodeLines(csLines, "CheckoutController.cs");
+    expect(
+      csTokens[0].some((t) => t.kind === "decorator" && t.text === "[HttpPost")
+    ).toBe(true);
+    expect(
+      csTokens[1].some((t) => t.kind === "type" && t.text === "OrderInvoice")
+    ).toBe(true);
+    expect(
+      csTokens[1].some((t) => t.kind === "number" && t.text === "5000m")
+    ).toBe(true);
+
+    // 3. Python triple-quoted docstring across lines + def/elif
+    const pyLines = [
+      "def score_risk(amount: float):",
+      '    """',
+      "    Multi-line docstring",
+      '    """',
+      "    if amount > 100:",
+      "        return True"
+    ];
+    const pyTokens = tokenizeCodeLines(pyLines, "risk.py");
+    expect(
+      pyTokens[0].some((t) => t.kind === "keyword" && t.text === "def")
+    ).toBe(true);
+    expect(pyTokens[2].every((t) => t.kind === "string")).toBe(true);
+    expect(
+      pyTokens[5].some((t) => t.kind === "constant" && t.text === "True")
+    ).toBe(true);
+
+    // 4. Unified diff rows retain full syntax tokens across context, del, and add rows
+    const diffRows = parseTrueDiffLines(
+      [
+        "@@ -4,3 +4,4 @@",
+        " public class CheckoutController {",
+        "-    public void OldCall() {}",
+        '+    public async Task Submit(string sku = "pro") {}'
+      ].join("\n")
+    );
+    const diffTokens = tokenizeUnifiedDiffRows(
+      diffRows,
+      "CheckoutController.cs"
+    );
+    expect(
+      diffTokens[2].some((t) => t.kind === "function" && t.text === "OldCall")
+    ).toBe(true);
+    expect(
+      diffTokens[3].some((t) => t.kind === "control" && t.text === "async")
+    ).toBe(true);
+    expect(
+      diffTokens[3].some((t) => t.kind === "string" && t.text === '"pro"')
+    ).toBe(true);
+
+    // 5. Markdown fenced code block splitter for AI Q&A answers
+    const segments = splitMarkdownCodeBlocks(
+      "הסבר קצר:\n```csharp\nawait _fraudEngine.EvaluateRisk(sku);\n```\nסיום."
+    );
+    expect(segments).toHaveLength(3);
+    expect(segments[1]).toEqual({
+      kind: "code",
+      languageHint: "csharp",
+      content: "await _fraudEngine.EvaluateRisk(sku);"
+    });
+  });
+
+  it("matches inline Concept terms (API, SSE, MCP, Layer Bypass) on strict word boundaries and resolves Google-Maps LOD hysteresis", () => {
+    const segs = segmentTextWithConcepts("HTTP Server · Local API & SSE");
+    const matchedTerms = segs
+      .filter((s) => s.kind === "concept")
+      .map((s) => s.text);
+    expect(matchedTerms).toEqual(["API", "SSE"]);
+
+    // Never match substrings inside ordinary words ("rapid", "passed", "prism")
+    const cleanWords = segmentTextWithConcepts(
+      "A rapid check passed through the prism cleanly."
+    );
+    expect(cleanWords.some((s) => s.kind === "concept")).toBe(false);
+
+    // Multi-word concepts
+    const multiSegs = segmentTextWithConcepts(
+      "Uses Dependency Injection to avoid a Layer Bypass on Pull Requests."
+    );
+    const multiTerms = multiSegs
+      .filter((s) => s.kind === "concept")
+      .map((s) => (s.kind === "concept" ? s.concept.id : ""));
+    expect(multiTerms).toEqual(["di", "layer-bypass", "pull-request"]);
+
+    // Google-Maps Semantic Zoom hysteresis
+    expect(resolveLodTierFromZoom(0.55, "standard")).toBe("birdseye");
+    expect(resolveLodTierFromZoom(0.7, "birdseye")).toBe("birdseye");
+    expect(resolveLodTierFromZoom(0.76, "birdseye")).toBe("standard");
+    expect(resolveLodTierFromZoom(1.16, "standard")).toBe("standard");
+    expect(resolveLodTierFromZoom(1.24, "standard")).toBe("deep");
+    expect(resolveLodTierFromZoom(1.15, "deep")).toBe("deep");
+    expect(resolveLodTierFromZoom(1.08, "deep")).toBe("standard");
   });
 });

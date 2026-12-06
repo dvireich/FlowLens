@@ -343,49 +343,58 @@ function buildStepStory(params: {
   if (stepIndex === 0) {
     parts.push(
       nextTitle
-        ? `Receives the incoming trigger at ${title} and coordinates execution into ${nextTitle}.`
-        : `Receives the incoming trigger at ${title} and executes the request.`
+        ? `Entry point: receives the request in ${title} and passes it to ${nextTitle}.`
+        : `Entry point: receives and handles the request directly inside ${title}.`
     );
   } else if (stepIndex === totalSteps - 1) {
     if (externalDeps.length > 0) {
       const extNames = joinHumanList(externalDeps.map((e) => e.label));
       parts.push(
-        `Completes the workflow inside ${title} by interacting with ${extNames}.`
+        `Final step: ${title} talks to ${extNames} and returns the result.`
       );
     } else {
       parts.push(
         prevTitle
-          ? `Finalizes domain work delegated from ${prevTitle} inside ${title}.`
-          : `Finalizes the workflow inside ${title}.`
+          ? `Final step: finishes the work passed from ${prevTitle} inside ${title}.`
+          : `Finishes the flow inside ${title}.`
       );
     }
   } else {
     parts.push(
       nextTitle
-        ? `Processes domain logic in ${title} and forwards validated work to ${nextTitle}.`
-        : `Coordinates intermediate workflow logic inside ${title}.`
+        ? `Runs the ${title} logic and hands the result to ${nextTitle}.`
+        : `Processes the intermediate step inside ${title}.`
     );
   }
 
   if (hasBypassOut) {
     parts.push(
-      "Includes a direct cross-layer call into infrastructure persistence, bypassing intermediate application boundaries."
+      "Uses a direct Layer Bypass shortcut straight into storage instead of going through the Orchestrator."
     );
   } else if (guardCount > 0 && recoveryCount > 0) {
     parts.push(
-      "Enforces early input guards and wraps downstream operations in error recovery."
+      "Checks inputs up front and wraps external calls with Retry / error recovery."
     );
   } else if (guardCount > 0) {
-    parts.push("Validates preconditions with early guard checks before proceeding.");
+    parts.push("Checks input rules first and stops early if something is invalid.");
   } else if (recoveryCount > 0) {
-    parts.push("Protects execution with structured error recovery and retry handling.");
+    parts.push("Catches errors cleanly so a failure here does not crash the whole flow.");
   } else if (externalDeps.length > 0 && stepIndex < totalSteps - 1) {
     parts.push(
-      `Integrates directly with ${joinHumanList(externalDeps.map((e) => e.label))}.`
+      `Talks directly to ${joinHumanList(externalDeps.map((e) => e.label))}.`
     );
   }
 
   return parts.join(" ");
+}
+
+function humanizeCamelWords(name: string): string {
+  return name
+    .replace(/^_+/, "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .toLowerCase()
+    .trim();
 }
 
 function buildStepBehavioralChange(params: {
@@ -394,7 +403,7 @@ function buildStepBehavioralChange(params: {
   addedCalleeTitles: string[];
   changedDecisionsCount: number;
 }): string | undefined {
-  const { node, bypassTargetTitles, addedCalleeTitles, changedDecisionsCount } = params;
+  const { node, bypassTargetTitles, addedCalleeTitles } = params;
   if (node.diffStatus === "unchanged" && bypassTargetTitles.length === 0) {
     return undefined;
   }
@@ -402,119 +411,172 @@ function buildStepBehavioralChange(params: {
     return "Retired legacy step removed in this change";
   }
   if (node.diffStatus === "added") {
-    return `Newly introduced ${getCleanNodeTitle(node)} step added to this workflow`;
+    const purpose = (node.diffSummary || node.summary || "")
+      .replace(/\.$/, "")
+      .trim();
+    if (purpose) {
+      return `New step (${getCleanNodeTitle(node)}): ${purpose.charAt(0).toLowerCase()}${purpose.slice(1)}`;
+    }
+    return `Adds ${getCleanNodeTitle(node)} to handle ${humanizeCamelWords(node.name)}`;
   }
 
   const details: string[] = [];
   if (bypassTargetTitles.length > 0) {
     details.push(
-      `Adds direct bypass call to ${joinHumanList(bypassTargetTitles)}`
+      `adds a direct Layer Bypass call straight to ${joinHumanList(bypassTargetTitles)}`
     );
   }
   if (addedCalleeTitles.length > 0) {
-    details.push(`integrates with ${joinHumanList(addedCalleeTitles)}`);
-  }
-  if (changedDecisionsCount > 0) {
     details.push(
-      changedDecisionsCount === 1
-        ? "updates 1 control-flow decision check"
-        : `updates ${changedDecisionsCount} control-flow decision checks`
+      `connects to ${joinHumanList(addedCalleeTitles)}`
     );
   }
+
+  const addedMethods = node.methods
+    .filter((m) => m.diffStatus === "added" && m.name !== "entrypoint")
+    .slice(0, 2)
+    .map((m) => humanizeCamelWords(m.name));
+  if (addedMethods.length > 0) {
+    details.push(`adds ${joinHumanList(addedMethods)}`);
+  }
+
+  const removedMethods = node.methods
+    .filter((m) => m.diffStatus === "removed")
+    .slice(0, 2)
+    .map((m) => humanizeCamelWords(m.name));
+  if (removedMethods.length > 0) {
+    details.push(`removes ${joinHumanList(removedMethods)}`);
+  }
+
+  const addedOrChangedRule = (node.decisions ?? []).find(
+    (d) => d.diffStatus === "added" || d.diffStatus === "modified"
+  );
+  if (addedOrChangedRule) {
+    const plainRule = addedOrChangedRule.plainLanguage
+      .replace(/\.$/, "")
+      .trim();
+    if (plainRule) {
+      details.push(
+        `adds a safety check (${plainRule.charAt(0).toLowerCase()}${plainRule.slice(1)})`
+      );
+    }
+  }
+
   if (details.length > 0) {
-    const joined = details.join(" and ");
+    const joined = details.slice(0, 3).join(", and ");
     return joined.charAt(0).toUpperCase() + joined.slice(1);
   }
-  return node.diffSummary
-    ? node.diffSummary.replace(/\.$/, "")
-    : "Updates behavioral execution logic in this step";
+
+  if (node.diffSummary) {
+    return node.diffSummary.replace(/\.$/, "");
+  }
+
+  const modifiedMethods = node.methods
+    .filter((m) => m.diffStatus === "modified" && m.name !== "entrypoint")
+    .slice(0, 2)
+    .map((m) => humanizeCamelWords(m.name));
+  if (modifiedMethods.length > 0) {
+    return `Updates how ${getCleanNodeTitle(node)} handles ${joinHumanList(modifiedMethods)}`;
+  }
+
+  return `Refines the request and data handling inside ${getCleanNodeTitle(node)}`;
 }
 
 function buildScenarioStoryAndOutcome(params: {
   triggerKind: TriggerKind;
   triggerLabel: string;
   steps: ScenarioStep[];
+  orderedNodes: ArchNode[];
   externalDeps: ExternalDependencyBadgeInfo[];
   decisionsCount: number;
-  changedStepsCount: number;
-  improvementIds: string[];
 }): { story: string; outcome: string } {
   const {
     triggerKind,
     triggerLabel,
     steps,
+    orderedNodes,
     externalDeps,
     decisionsCount
   } = params;
 
   const activeSteps = steps.filter((s) => s.diffStatus !== "removed");
-  const entryStep = activeSteps[0] ?? steps[0];
-  const lastStep = activeSteps[activeSteps.length - 1] ?? entryStep;
-  const middleSteps = activeSteps.slice(1, -1);
-  const pathTargets =
-    middleSteps.length > 0
-      ? joinHumanList(middleSteps.slice(0, 3).map((s) => s.title))
-      : lastStep.title;
+  const lastStep = activeSteps[activeSteps.length - 1] ?? steps[0];
+
+  // Extract concrete action phrases from real methods along the path instead of listing static box names
+  const actionPhrases: string[] = [];
+  for (const node of orderedNodes) {
+    for (const m of node.methods) {
+      if (m.name === "entrypoint" || m.name.length < 4) continue;
+      const phrase = humanizeCamelWords(m.name);
+      if (
+        phrase &&
+        !actionPhrases.some((existing) => existing === phrase)
+      ) {
+        actionPhrases.push(phrase);
+      }
+      if (actionPhrases.length >= 3) break;
+    }
+    if (actionPhrases.length >= 3) break;
+  }
+
+  const actionsText =
+    actionPhrases.length > 0
+      ? joinHumanList(actionPhrases.slice(0, 3))
+      : "validate inputs and process the request";
 
   const routeDetail = triggerLabel.includes("·")
     ? triggerLabel.split("·").slice(1).join("·").trim()
     : "";
   const sentences: string[] = [];
 
-  if (activeSteps.length <= 1) {
-    sentences.push(
-      `Handles requests directly inside ${entryStep.title} and returns the processed outcome.`
-    );
-  } else {
-    switch (triggerKind) {
-      case "ui_action":
-        sentences.push(
-          `User interactions in ${entryStep.title} flow through ${pathTargets} to ${lastStep.title} so visual state stays synchronized.`
-        );
-        break;
-      case "http_route":
-        sentences.push(
-          `Incoming ${routeDetail || "HTTP API"} requests enter ${entryStep.title}, run through ${pathTargets}, and complete in ${lastStep.title}.`
-        );
-        break;
-      case "cli_command":
-        sentences.push(
-          `Command-line runs start in ${entryStep.title} and drive ${pathTargets} through ${lastStep.title}.`
-        );
-        break;
-      case "mcp_tool":
-        sentences.push(
-          `AI agent tool calls enter ${entryStep.title} and query ${pathTargets} through ${lastStep.title}.`
-        );
-        break;
-      case "event_consumer":
-        sentences.push(
-          `Incoming events arrive at ${entryStep.title} and stream through ${pathTargets} into ${lastStep.title}.`
-        );
-        break;
-      default:
-        sentences.push(
-          `${entryStep.title} coordinates ${pathTargets} through ${lastStep.title} across the core workflow.`
-        );
-        break;
-    }
+  switch (triggerKind) {
+    case "ui_action":
+      sentences.push(
+        `When a user interacts on screen, this flow runs to ${actionsText} and refreshes the view.`
+      );
+      break;
+    case "http_route":
+      sentences.push(
+        `Accepts ${routeDetail || "incoming HTTP API"} requests to ${actionsText}.`
+      );
+      break;
+    case "cli_command":
+      sentences.push(
+        `Runs from the command line to ${actionsText} and report status.`
+      );
+      break;
+    case "mcp_tool":
+      sentences.push(
+        `Handles AI agent tool calls over MCP to ${actionsText} and return structured context.`
+      );
+      break;
+    case "event_consumer":
+      sentences.push(
+        `Listens for incoming stream events to ${actionsText} asynchronously.`
+      );
+      break;
+    default:
+      sentences.push(
+        `Runs end to end to ${actionsText} and return the updated state.`
+      );
+      break;
   }
 
   const extLabels = externalDeps.slice(0, 3).map((d) => d.label);
   if (extLabels.length > 0) {
     sentences.push(
-      `Integrates with ${joinHumanList(extLabels)} while enforcing validation and error recovery.`
+      `Reads and writes external state across ${joinHumanList(extLabels)}.`
     );
   } else if (decisionsCount > 0) {
     sentences.push(
-      `Validates inputs and handles edge-case branches before returning.`
+      `Checks validation rules and handles error cases before returning.`
     );
   }
 
   const outcome =
     extLabels.length > 0
       ? `Completes external work across ${joinHumanList(extLabels)} and returns the updated state.`
-      : `Returns the structured result from ${lastStep.title} to the caller.`;
+      : `Returns the processed result from ${lastStep?.title ?? "the workflow"} to the caller.`;
 
   return {
     story: sentences.join(" "),
@@ -545,8 +607,20 @@ function buildScenarioBehavioralDiffSummary(
 
   const activeClauses: string[] = [];
   if (addedSteps.length > 0) {
+    const firstAdded = addedSteps[0];
+    const addedNode = nodeById.get(firstAdded.nodeId);
+    const firstAddedMethods = (addedNode?.methods ?? [])
+      .slice(0, 2)
+      .map((m) => humanizeCamelWords(m.name))
+      .filter((w) => w && w !== "entrypoint");
+    const purposeClause =
+      firstAddedMethods.length > 0
+        ? ` to ${firstAddedMethods.join(" and ")}`
+        : "";
     activeClauses.push(
-      `Introduces ${joinHumanList(addedSteps.map((s) => s.title))}`
+      `Introduces ${joinHumanList(addedSteps.map((s) => s.title))}${
+        addedSteps.length === 1 ? purposeClause : ""
+      }`
     );
   }
 
@@ -559,7 +633,7 @@ function buildScenarioBehavioralDiffSummary(
       bypassCoveredNodeIds.add(srcNode.id);
       const verb = activeClauses.length === 0 ? "Adds" : "adds";
       activeClauses.push(
-        `${verb} direct bypass call from ${getCleanNodeTitle(srcNode)} to ${getCleanNodeTitle(dstNode)}`
+        `${verb} a direct bypass call from ${getCleanNodeTitle(srcNode)} straight to ${getCleanNodeTitle(dstNode)}`
       );
     }
   }
@@ -568,10 +642,16 @@ function buildScenarioBehavioralDiffSummary(
     (s) => !bypassCoveredNodeIds.has(s.nodeId)
   );
   if (remainingModified.length > 0) {
-    const verb = activeClauses.length === 0 ? "Updates" : "updates";
-    activeClauses.push(
-      `${verb} ${joinHumanList(remainingModified.map((s) => s.title))}`
-    );
+    const concreteChange = remainingModified
+      .map((s) => s.behavioralChange)
+      .find((b): b is string => Boolean(b && b.trim().length > 0));
+    if (concreteChange && activeClauses.length === 0) {
+      activeClauses.push(concreteChange);
+    } else if (concreteChange) {
+      activeClauses.push(
+        `${concreteChange.charAt(0).toLowerCase()}${concreteChange.slice(1)}`
+      );
+    }
   }
 
   let summary = activeClauses.join(" and ");
@@ -1249,6 +1329,8 @@ export function synthesizeScenarios(
           addedCalleeTitles,
           changedDecisionsCount
         }),
+        changeRationale: stepNode.changeRationale,
+        changeRationaleSource: stepNode.changeRationaleSource,
         nodeId: stepNode.id,
         collaboratorNodeIds: collaboratorIds,
         methodId: anchorMethod?.id,
@@ -1299,10 +1381,9 @@ export function synthesizeScenarios(
       triggerKind,
       triggerLabel,
       steps,
+      orderedNodes: orderedActiveNodes,
       externalDeps: scenarioExternals,
-      decisionsCount,
-      changedStepsCount,
-      improvementIds: scenarioImprovementIds
+      decisionsCount
     });
 
     const behavioralDiffSummary = buildScenarioBehavioralDiffSummary(
@@ -1310,6 +1391,20 @@ export function synthesizeScenarios(
       scenarioEdges,
       nodeById
     );
+
+    const rationaleSourcePriority = {
+      pr: 0,
+      commit: 1,
+      agent: 2,
+      inferred: 3
+    } as const;
+    const bestRationaleStep = [...steps]
+      .filter((s) => Boolean(s.changeRationale))
+      .sort(
+        (a, b) =>
+          (rationaleSourcePriority[a.changeRationaleSource ?? "inferred"] ?? 3) -
+          (rationaleSourcePriority[b.changeRationaleSource ?? "inferred"] ?? 3)
+      )[0];
 
     accepted.push({
       activeNodeIds: candActiveIds,
@@ -1324,6 +1419,8 @@ export function synthesizeScenarios(
         outcome,
         diffStatus: scenarioDiffStatus,
         behavioralDiffSummary,
+        changeRationale: bestRationaleStep?.changeRationale,
+        changeRationaleSource: bestRationaleStep?.changeRationaleSource,
         steps,
         externalDependencies: scenarioExternals,
         improvementIds: scenarioImprovementIds,

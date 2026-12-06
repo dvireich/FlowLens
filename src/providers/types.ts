@@ -29,6 +29,7 @@ export interface FlowLensSettings {
     githubEnterpriseHost?: string;
     azureDevOpsPat?: string;
     azureDevOpsDefaultOrgUrl?: string;
+    disconnectedProviders?: { github?: boolean; azdo?: boolean };
     createPrAsDraft: boolean;
     branchPrefix: string; // default "flowlens/"
     enableAzureDevOpsMcp: boolean; // default true
@@ -41,8 +42,8 @@ export interface FlowLensSettings {
 }
 
 export type DeepPartial<T> = {
-  [K in keyof T]?: T[K] extends Record<string, unknown>
-    ? DeepPartial<T[K]>
+  [K in keyof T]?: NonNullable<T[K]> extends Record<string, unknown>
+    ? DeepPartial<NonNullable<T[K]>> | null
     : T[K] | null;
 };
 

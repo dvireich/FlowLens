@@ -3,6 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FlowLensEngine } from "../src/core/engine.js";
+import {
+  loadComprehensionSkillMarkdown,
+  runSemanticComprehensionOperation
+} from "../src/core/comprehension-operation.js";
 import { findMatchingLocalCheckout, parseForgeUrlOrRemote } from "../src/core/forge.js";
 import { parseUnifiedDiff, runCmd } from "../src/core/git-utils.js";
 import { parseSourceFile } from "../src/core/analyzer/polyglot-parser.js";
@@ -632,7 +636,97 @@ public class OrdersController
     expect(primary.behavioralDiffSummary).toContain("bypass");
     expect(primary.behavioralDiffSummary).toContain("retires Legacy Audit");
 
+    // Verify "Why" (changeRationale) is extracted cleanly from the branch commit message
+    expect(primary.changeRationale).toBeDefined();
+    expect(primary.changeRationale).toContain("fraud validator");
+    expect(primary.changeRationaleSource).toBe("commit");
+    expect(fraudStep.changeRationale).toContain("fraud validator");
+
     engine.dispose();
+  });
+
+  it("loads flowlens-comprehension SKILL.md and retries rejected unknown IDs inside SemanticComprehensionOperation", async () => {
+    const skillMd = loadComprehensionSkillMarkdown();
+    expect(skillMd).toContain("flowlens-comprehension");
+    expect(skillMd).toContain("Pair every change with both What Changed and Why It Changed");
+
+    let callIdx = 0;
+    const result = await runSemanticComprehensionOperation(
+      {
+        phase: "shard",
+        repoName: "checkout-service",
+        stages: [{ id: "stage-api", layer: "api", currentTitle: "API" }],
+        nodes: [
+          {
+            id: "node-checkout",
+            name: "CheckoutController",
+            layer: "api",
+            file: "CheckoutController.cs",
+            diffStatus: "modified",
+            methods: [{ name: "SubmitCheckout", diffStatus: "modified" }],
+            diffExcerpt: '+ if (!sku) throw new Error("Missing SKU");'
+          }
+        ]
+      },
+      async (prompt) => {
+        callIdx += 1;
+        if (callIdx === 1) {
+          // 1st attempt submits an unknown hallucinated nodeId -> rejected by structural validator!
+          return {
+            text: JSON.stringify({
+              narrative: "Checks checkout requests before saving.",
+              stages: {},
+              subFlows: {},
+              nodes: {
+                "hallucinated-id": {
+                  summary: "Invalid node id should be rejected."
+                }
+              }
+            })
+          };
+        }
+        // 2nd attempt receives rejection reason in prompt and fixes ID + returns concept
+        expect(prompt).toContain("Unknown nodeId 'hallucinated-id'");
+        return {
+          text: JSON.stringify({
+            narrative: "Checks checkout requests and saves valid orders.",
+            stages: {
+              "stage-api": {
+                title: "Checkout Entry",
+                subtitle: "HTTP Intake",
+                description: "Accepts checkout requests and checks inputs early."
+              }
+            },
+            subFlows: {},
+            nodes: {
+              "node-checkout": {
+                role: "HTTP Request Intake",
+                summary: "Accepts checkout requests and rejects missing SKUs early.",
+                diffSummary: "Blocks empty SKU requests before calling downstream services.",
+                changeRationale: "Prevents invalid orders from reaching payment processing."
+              }
+            },
+            concepts: [
+              {
+                term: "Idempotency Key",
+                fullName: "Request Idempotency Key",
+                category: "Reliability",
+                shortTip: "Prevents duplicate charges if the client retries.",
+                detailedExplanation: "Stores a unique request key so retries return the original result.",
+                concreteExample: "Sending Idempotency-Key: ord_123 twice charges once."
+              }
+            ]
+          })
+        };
+      }
+    );
+
+    expect(result.approved).toBe(true);
+    expect(result.attempts).toBe(2);
+    expect(result.output?.nodes["node-checkout"]?.changeRationale).toBe(
+      "Prevents invalid orders from reaching payment processing."
+    );
+    expect(result.output?.concepts).toHaveLength(1);
   });
 
   it("analyzes FlowLens itself with zero SQL/EventHub/Kusto false positives and true App -> api -> http-server -> engine edges", async () => {

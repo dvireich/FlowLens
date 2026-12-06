@@ -1,6 +1,9 @@
-import { Fragment } from "react";
+import { Fragment, useMemo } from "react";
 import { resolveTextDir } from "../i18n";
+import { splitMarkdownCodeBlocks } from "../syntaxHighlight";
 import type { UiLanguage } from "../types";
+import { ConceptText } from "./ConceptText";
+import { HighlightedCodeBlock, HighlightedInlineCode } from "./HighlightedCode";
 
 // Matches `backticked code`, file paths (foo/bar.cs), or TechnicalIdentifiers (OrderOrchestrator, m-submit-checkout)
 const TECH_TOKEN_REGEX =
@@ -12,54 +15,115 @@ interface BilingualTextProps {
   className?: string;
 }
 
-export function BilingualText({
-  text,
-  language = "auto",
-  className
-}: BilingualTextProps) {
-  if (!text) {
-    return null;
-  }
-
-  const dir = resolveTextDir(text, language);
+function renderProseSegment(
+  segmentText: string,
+  language: UiLanguage
+) {
+  const dir = resolveTextDir(segmentText, language);
   if (dir !== "rtl") {
+    const inlineParts = segmentText.split(/(`[^`]+`)/g);
     return (
-      <span className={className} dir={dir}>
-        {text}
+      <span dir={dir}>
+        {inlineParts.map((part, idx) =>
+          part.startsWith("`") && part.endsWith("`") && part.length > 2 ? (
+            <HighlightedInlineCode
+              key={idx}
+              code={part.slice(1, -1)}
+              className="fl-bdi-code"
+            />
+          ) : (
+            <ConceptText key={idx} text={part} />
+          )
+        )}
       </span>
     );
   }
 
-  const parts: Array<{ token: string; isTech: boolean }> = [];
+  const parts: Array<{ token: string; isTech: boolean; isBackticked: boolean }> = [];
   let lastIndex = 0;
-  for (const match of text.matchAll(TECH_TOKEN_REGEX)) {
+  for (const match of segmentText.matchAll(TECH_TOKEN_REGEX)) {
     const idx = match.index ?? 0;
     if (idx > lastIndex) {
-      parts.push({ token: text.slice(lastIndex, idx), isTech: false });
+      parts.push({
+        token: segmentText.slice(lastIndex, idx),
+        isTech: false,
+        isBackticked: false
+      });
     }
     const rawToken = match[0];
-    const cleanToken =
-      rawToken.startsWith("`") && rawToken.endsWith("`")
-        ? rawToken.slice(1, -1)
-        : rawToken;
-    parts.push({ token: cleanToken, isTech: true });
+    const isBackticked =
+      rawToken.startsWith("`") && rawToken.endsWith("`") && rawToken.length > 2;
+    const cleanToken = isBackticked ? rawToken.slice(1, -1) : rawToken;
+    parts.push({ token: cleanToken, isTech: true, isBackticked });
     lastIndex = idx + rawToken.length;
   }
-  if (lastIndex < text.length) {
-    parts.push({ token: text.slice(lastIndex), isTech: false });
+  if (lastIndex < segmentText.length) {
+    parts.push({
+      token: segmentText.slice(lastIndex),
+      isTech: false,
+      isBackticked: false
+    });
   }
 
   return (
-    <span className={className} dir="rtl">
+    <span dir="rtl">
       {parts.map((part, index) =>
         part.isTech ? (
           <bdi key={index} dir="ltr" className="fl-bdi-code">
-            {part.token}
+            {part.isBackticked ? (
+              <HighlightedInlineCode code={part.token} />
+            ) : (
+              <ConceptText text={part.token} />
+            )}
           </bdi>
         ) : (
           <Fragment key={index}>{part.token}</Fragment>
         )
       )}
     </span>
+  );
+}
+
+export function BilingualText({
+  text,
+  language = "auto",
+  className
+}: BilingualTextProps) {
+  const segments = useMemo(
+    () => (text ? splitMarkdownCodeBlocks(text) : []),
+    [text]
+  );
+
+  if (!text || segments.length === 0) {
+    return null;
+  }
+
+  if (segments.length === 1 && segments[0].kind === "prose") {
+    const dir = resolveTextDir(text, language);
+    return (
+      <span className={className} dir={dir}>
+        {renderProseSegment(segments[0].content, language)}
+      </span>
+    );
+  }
+
+  return (
+    <div className={className}>
+      {segments.map((seg, idx) =>
+        seg.kind === "code" ? (
+          <HighlightedCodeBlock
+            key={idx}
+            code={seg.content}
+            filePathOrHint={seg.languageHint}
+            showLineNumbers={false}
+            className="fl-qa-code-block"
+          />
+        ) : (
+          <div key={idx} className="fl-qa-prose-block">
+            {renderProseSegment(seg.content, language)}
+          </div>
+        )
+      )}
+    </div>
   );
 }

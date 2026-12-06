@@ -8,6 +8,8 @@ import type {
   ApplyChangesRequest,
   ArchEdge,
   ArchNode,
+  AuthStatusPayload,
+  ConnectedAccountProfile,
   ConnectionTestResult,
   DataContractShape,
   DecisionFact,
@@ -167,6 +169,12 @@ function normalizeScenarioStep(raw: unknown, idx: number): ScenarioStep {
     behavioralChange: obj.behavioralChange
       ? asString(obj.behavioralChange)
       : undefined,
+    changeRationale: obj.changeRationale
+      ? asString(obj.changeRationale)
+      : undefined,
+    changeRationaleSource: obj.changeRationaleSource
+      ? (asString(obj.changeRationaleSource) as ScenarioStep["changeRationaleSource"])
+      : undefined,
     nodeId: asString(obj.nodeId, ""),
     collaboratorNodeIds: asStringArray(obj.collaboratorNodeIds),
     methodId: obj.methodId ? asString(obj.methodId) : undefined,
@@ -207,6 +215,12 @@ function normalizeScenario(raw: unknown, idx: number): FlowScenario {
     diffStatus: normalizeDiffStatus(obj.diffStatus),
     behavioralDiffSummary: obj.behavioralDiffSummary
       ? asString(obj.behavioralDiffSummary)
+      : undefined,
+    changeRationale: obj.changeRationale
+      ? asString(obj.changeRationale)
+      : undefined,
+    changeRationaleSource: obj.changeRationaleSource
+      ? (asString(obj.changeRationaleSource) as FlowScenario["changeRationaleSource"])
       : undefined,
     steps,
     externalDependencies: normalizeExtDeps(obj.externalDependencies),
@@ -539,6 +553,12 @@ function normalizeNode(raw: unknown, idx: number): ArchNode {
     inBlastRadius: asBoolean(obj.inBlastRadius, false),
     summary: asString(obj.summary, ""),
     diffSummary: obj.diffSummary ? asString(obj.diffSummary) : undefined,
+    changeRationale: obj.changeRationale
+      ? asString(obj.changeRationale)
+      : undefined,
+    changeRationaleSource: obj.changeRationaleSource
+      ? (asString(obj.changeRationaleSource) as ArchNode["changeRationaleSource"])
+      : undefined,
     diffHunk: obj.diffHunk ? asString(obj.diffHunk) : undefined,
     codeSnippet: obj.codeSnippet ? asString(obj.codeSnippet) : undefined,
     implementsInterfaces: asStringArray(obj.implementsInterfaces),
@@ -1562,6 +1582,123 @@ export async function installIntegration(
     ),
     snippet: obj.snippet ? asString(obj.snippet) : undefined
   };
+}
+
+function normalizeAccountProfile(
+  raw: unknown,
+  provider: "github" | "azdo"
+): ConnectedAccountProfile {
+  const obj = isRecord(raw) ? raw : {};
+  return {
+    provider,
+    connected: asBoolean(obj.connected, false),
+    disconnectedByUser: asBoolean(obj.disconnectedByUser, false),
+    login: obj.login ? asString(obj.login) : undefined,
+    name: obj.name ? asString(obj.name) : undefined,
+    email: obj.email ? asString(obj.email) : undefined,
+    avatarUrl: obj.avatarUrl ? asString(obj.avatarUrl) : undefined,
+    profileUrl: obj.profileUrl ? asString(obj.profileUrl) : undefined,
+    hostOrOrg: obj.hostOrOrg ? asString(obj.hostOrOrg) : undefined,
+    authSource: asString(obj.authSource, "unauthenticated")
+  };
+}
+
+function normalizeAuthStatus(raw: unknown): AuthStatusPayload {
+  const obj = isRecord(raw) ? raw : {};
+  return {
+    github: normalizeAccountProfile(obj.github, "github"),
+    azdo: normalizeAccountProfile(obj.azdo, "azdo"),
+    checkedAt: asString(obj.checkedAt, new Date().toISOString()),
+    webFlowStarted:
+      typeof obj.webFlowStarted === "boolean" ? obj.webFlowStarted : undefined,
+    message: obj.message ? asString(obj.message) : undefined
+  };
+}
+
+export async function fetchAuthStatus(
+  snapshot?: FlowLensSnapshot | null
+): Promise<AuthStatusPayload> {
+  if (isDemoModeRequested()) {
+    return {
+      github: {
+        provider: "github",
+        connected: true,
+        disconnectedByUser: false,
+        login: "dvireich",
+        name: "Dvir Reich",
+        avatarUrl: "https://github.com/dvireich.png?size=80",
+        profileUrl: "https://github.com/dvireich",
+        hostOrOrg: "github.com",
+        authSource: "gh-cli"
+      },
+      azdo: {
+        provider: "azdo",
+        connected: false,
+        disconnectedByUser: false,
+        authSource: "unauthenticated"
+      },
+      checkedAt: new Date().toISOString()
+    };
+  }
+  try {
+    const { data } = await requestJson<unknown>("/api/auth/status");
+    return normalizeAuthStatus(data);
+  } catch {
+    const ghAuth = snapshot?.capabilities.forges.githubAuth ?? "unauthenticated";
+    const azAuth = snapshot?.capabilities.forges.azdoAuth ?? "unauthenticated";
+    return {
+      github: {
+        provider: "github",
+        connected: ghAuth !== "unauthenticated",
+        disconnectedByUser: false,
+        hostOrOrg: "github.com",
+        authSource: ghAuth
+      },
+      azdo: {
+        provider: "azdo",
+        connected: azAuth !== "unauthenticated",
+        disconnectedByUser: false,
+        authSource: azAuth
+      },
+      checkedAt: new Date().toISOString()
+    };
+  }
+}
+
+export async function disconnectAccount(
+  provider: "github" | "azdo"
+): Promise<AuthStatusPayload> {
+  if (isDemoModeRequested()) {
+    const cur = await fetchAuthStatus();
+    cur[provider] = {
+      provider,
+      connected: false,
+      disconnectedByUser: true,
+      authSource: "signed-out"
+    };
+    return cur;
+  }
+  const { data } = await requestJson<unknown>("/api/auth/disconnect", {
+    method: "POST",
+    body: JSON.stringify({ provider })
+  });
+  return normalizeAuthStatus(data);
+}
+
+export async function connectAccount(params: {
+  provider: "github" | "azdo";
+  mode?: "ambient" | "token" | "web";
+  token?: string;
+  hostOrOrg?: string;
+}): Promise<AuthStatusPayload> {
+  if (isDemoModeRequested()) {
+    return fetchAuthStatus();
+  }
+  const { data } = await requestJson<unknown>("/api/auth/connect", {
+    method: "POST",
+    body: JSON.stringify(params)
+  });
+  return normalizeAuthStatus(data);
 }
 
 export interface LiveEventHandlers {

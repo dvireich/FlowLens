@@ -1,19 +1,22 @@
 import { useEffect, useState } from "react";
 import {
-  AlertTriangle,
   Bot,
   Check,
-  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Eye,
   EyeOff,
   GitPullRequest,
-  HelpCircle,
   Loader2,
+  Monitor,
+  Moon,
   Plug,
   RefreshCw,
-  Save,
   Sliders,
+  Sparkles,
+  Sun,
+  Terminal,
   X,
   Zap
 } from "lucide-react";
@@ -27,8 +30,12 @@ import type {
   CheckHealthState,
   ConnectionTestResult,
   FlowLensSettings,
-  FlowLensSnapshot
+  FlowLensSnapshot,
+  UiLanguage,
+  UiTheme
 } from "../types";
+import { ExternalServiceEmblem } from "./ExternalServiceIcon";
+import { HighlightedCodeBlock } from "./HighlightedCode";
 
 interface SettingsModalProps {
   snapshot: FlowLensSnapshot;
@@ -39,56 +46,176 @@ interface SettingsModalProps {
 
 type SettingsTab = "ai" | "forges" | "integrations" | "preferences";
 
-const AI_PROVIDER_OPTIONS: Array<{ id: AiProviderId; label: string }> = [
-  { id: "auto", label: "Auto (Best Detected Provider)" },
-  { id: "copilot", label: "GitHub Copilot" },
-  { id: "claude", label: "Claude Code" },
-  { id: "openai", label: "OpenAI / Compatible API" },
-  { id: "ollama", label: "Ollama (Local Models)" },
-  { id: "anthropic", label: "Anthropic API" },
-  { id: "gemini", label: "Google Gemini API" },
-  { id: "custom", label: "Custom Agent CLI" }
-];
-
-function formatTimeShort(iso?: string): string {
-  if (!iso) {
-    return "just now";
-  }
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return "just now";
-  }
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+interface ProviderCardSpec {
+  id: AiProviderId;
+  title: string;
+  subtitle: string;
+  badge?: string;
+  needsConfig: boolean;
 }
 
-function renderStatusBadge(health: CheckHealthState, text: string) {
-  if (health === "connected") {
-    return (
-      <span className="fl-health-pill is-connected">
-        <CheckCircle2 size={12} />
-        <span>{text}</span>
-      </span>
-    );
+const AI_PROVIDER_CARDS: ProviderCardSpec[] = [
+  {
+    id: "auto",
+    title: "Auto (Zero-Config)",
+    subtitle: "Uses your signed-in GitHub Copilot or Claude session automatically",
+    badge: "Recommended",
+    needsConfig: false
+  },
+  {
+    id: "copilot",
+    title: "GitHub Copilot",
+    subtitle: "Native Copilot CLI & workspace session integration",
+    needsConfig: false
+  },
+  {
+    id: "claude",
+    title: "Claude Code",
+    subtitle: "Local Anthropic Claude Code CLI agent",
+    needsConfig: false
+  },
+  {
+    id: "openai",
+    title: "OpenAI / Compatible",
+    subtitle: "GPT-4.1, o3, Azure OpenAI, or any v1 chat endpoint",
+    needsConfig: true
+  },
+  {
+    id: "anthropic",
+    title: "Anthropic API",
+    subtitle: "Direct Claude Sonnet / Opus API key connection",
+    needsConfig: true
+  },
+  {
+    id: "gemini",
+    title: "Google Gemini",
+    subtitle: "Direct Gemini Pro / Flash API key connection",
+    needsConfig: true
+  },
+  {
+    id: "ollama",
+    title: "Ollama (Local)",
+    subtitle: "100% offline local models on localhost:11434",
+    needsConfig: true
+  },
+  {
+    id: "custom",
+    title: "Custom Agent CLI",
+    subtitle: "Bring any shell command or internal company agent",
+    needsConfig: true
   }
-  if (health === "detected") {
-    return (
-      <span className="fl-health-pill is-detected">
-        <CheckCircle2 size={12} />
-        <span>{text}</span>
-      </span>
-    );
+];
+
+function ProviderBrandEmblem({ id }: { id: AiProviderId }) {
+  switch (id) {
+    case "auto":
+      return (
+        <span className="fl-prov-emblem is-violet">
+          <Sparkles size={16} />
+        </span>
+      );
+    case "copilot":
+      return <ExternalServiceEmblem kind="github" size={32} />;
+    case "claude":
+    case "anthropic":
+      return (
+        <span className="fl-prov-emblem is-amber">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+            <path
+              d="M14.2 5L19.5 19H16.8L15.6 15.6H10.9L9.7 19H7L12.3 5H14.2ZM13.25 8.6L11.75 13.1H14.75L13.25 8.6Z"
+              fill="currentColor"
+            />
+          </svg>
+        </span>
+      );
+    case "openai":
+      return (
+        <span className="fl-prov-emblem is-emerald">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+            <circle
+              cx="12"
+              cy="12"
+              r="7.5"
+              stroke="currentColor"
+              strokeWidth="2"
+            />
+            <circle cx="12" cy="12" r="2.5" fill="currentColor" />
+          </svg>
+        </span>
+      );
+    case "gemini":
+      return (
+        <span className="fl-prov-emblem is-sky">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+            <path
+              d="M12 3C12.6 8.2 15.8 11.4 21 12C15.8 12.6 12.6 15.8 12 21C11.4 15.8 8.2 12.6 3 12C8.2 11.4 11.4 8.2 12 3Z"
+              fill="currentColor"
+            />
+          </svg>
+        </span>
+      );
+    case "ollama":
+      return (
+        <span className="fl-prov-emblem is-slate">
+          <Monitor size={15} />
+        </span>
+      );
+    case "custom":
+      return (
+        <span className="fl-prov-emblem is-slate">
+          <Terminal size={15} />
+        </span>
+      );
   }
-  if (health === "unknown") {
-    return (
-      <span className="fl-health-pill is-unknown">
-        <HelpCircle size={12} />
-        <span>{text}</span>
-      </span>
-    );
-  }
+}
+
+function LuxurySwitch({
+  checked,
+  onChange,
+  label,
+  description
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  description?: string;
+}) {
   return (
-    <span className="fl-health-pill is-missing">
-      <AlertTriangle size={12} />
+    <div
+      className="fl-lux-switch-row"
+      onClick={() => onChange(!checked)}
+    >
+      <div className="fl-lux-switch-copy">
+        <strong>{label}</strong>
+        {description && <p>{description}</p>}
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        className={`fl-lux-switch ${checked ? "is-on" : ""}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onChange(!checked);
+        }}
+      >
+        <span className="fl-lux-switch-thumb" />
+      </button>
+    </div>
+  );
+}
+
+function StatusDotPill({
+  state,
+  text
+}: {
+  state: CheckHealthState;
+  text: string;
+}) {
+  return (
+    <span className={`fl-lux-status-pill is-${state}`}>
+      <span className="fl-lux-status-dot" />
       <span>{text}</span>
     </span>
   );
@@ -105,18 +232,27 @@ export function SettingsModal({
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [showSecrets, setShowSecrets] = useState(false);
-
-  const [checkingAll, setCheckingAll] = useState(false);
-  const [lastCheckedAt, setLastCheckedAt] = useState<string>(
-    initialSettings.status?.checkedAt || new Date().toISOString()
+  const [separatePrAgent, setSeparatePrAgent] = useState<boolean>(
+    initialSettings.ai.agentProvider !== initialSettings.ai.understandingProvider
+  );
+  const [ghAdvancedOpen, setGhAdvancedOpen] = useState<boolean>(
+    Boolean(
+      initialSettings.forges.githubToken ||
+        (initialSettings.forges.githubHost &&
+          initialSettings.forges.githubHost !== "github.com")
+    )
+  );
+  const [azdoAdvancedOpen, setAzdoAdvancedOpen] = useState<boolean>(
+    Boolean(
+      initialSettings.forges.azdoPat || initialSettings.forges.azdoOrgUrl
+    )
   );
 
+  const [checkingAll, setCheckingAll] = useState(false);
   const [aiTest, setAiTest] = useState<ConnectionTestResult | null>(null);
   const [testingAi, setTestingAi] = useState(false);
-
   const [ghTest, setGhTest] = useState<ConnectionTestResult | null>(null);
   const [testingGh, setTestingGh] = useState(false);
-
   const [azdoTest, setAzdoTest] = useState<ConnectionTestResult | null>(null);
   const [testingAzdo, setTestingAzdo] = useState(false);
 
@@ -144,28 +280,32 @@ export function SettingsModal({
           state: aiTest.health,
           label:
             aiTest.health === "connected"
-              ? `Connected ✓${aiTest.latencyMs ? ` (${aiTest.latencyMs}ms)` : ""}`
+              ? `Verified${aiTest.latencyMs ? ` · ${aiTest.latencyMs}ms` : ""}`
               : aiTest.health === "unknown"
-                ? "Couldn't check — try again"
-                : "Not Configured",
+                ? "Unreachable"
+                : "Needs setup",
           reason: aiTest.message
         }
       : caps.agents.copilotCli ||
           caps.agents.claudeCli ||
           caps.agents.openAiKey ||
           caps.agents.anthropicKey ||
-          Boolean(draft.ai.openAiApiKey || draft.ai.anthropicApiKey || draft.ai.geminiApiKey)
+          Boolean(
+            draft.ai.openAiApiKey ||
+              draft.ai.anthropicApiKey ||
+              draft.ai.geminiApiKey
+          )
         ? {
-            state: "detected",
-            label: `Detected (${caps.agents.preferredProvider})`,
+            state: "connected",
+            label: "Ready",
             reason:
-              "Ready for architecture synthesis, deep Q&A, and automated PR changes."
+              "Signed-in AI runtime detected and ready for flow explanations, Q&A, and automated PRs."
           }
         : {
             state: "missing",
-            label: "Not Configured",
+            label: "Static mode",
             reason:
-              "Configure an AI CLI or API key below — without it, AI Q&A and automated PR edits fall back to static analysis."
+              "Deterministic code & flow analysis works immediately; connect an AI provider below for Q&A and PR automation."
           };
 
   const ghAuth = caps.forges.githubAuth;
@@ -173,25 +313,20 @@ export function SettingsModal({
     ghTest
       ? {
           state: ghTest.health,
-          label:
-            ghTest.health === "connected"
-              ? `Connected ✓${ghTest.latencyMs ? ` (${ghTest.latencyMs}ms)` : ""}`
-              : ghTest.health === "unknown"
-                ? "Couldn't check — try again"
-                : "Not Configured",
+          label: ghTest.health === "connected" ? "Connected" : "Needs sign-in",
           reason: ghTest.message
         }
       : ghAuth !== "unauthenticated" || Boolean(draft.forges.githubToken)
         ? {
-            state: "detected",
-            label: `Detected (${draft.forges.githubToken ? "token" : ghAuth})`,
-            reason: `Authenticated for ${draft.forges.githubHost} pull requests and branch comparisons.`
+            state: "connected",
+            label: "Connected",
+            reason: `Authenticated to ${draft.forges.githubHost || "github.com"} for PR inspection, creation, and merging.`
           }
         : {
             state: "missing",
-            label: "Not Configured",
+            label: "Not signed in",
             reason:
-              "Blocks private GitHub PR inspection and 1-click PR creation. Sign in with gh CLI or add a token below."
+              "Sign in via GitHub CLI (`gh auth login`) or add a Personal Access Token."
           };
 
   const azdoAuth = caps.forges.azdoAuth;
@@ -200,33 +335,60 @@ export function SettingsModal({
       ? {
           state: azdoTest.health,
           label:
-            azdoTest.health === "connected"
-              ? `Connected ✓${azdoTest.latencyMs ? ` (${azdoTest.latencyMs}ms)` : ""}`
-              : azdoTest.health === "unknown"
-                ? "Couldn't check — try again"
-                : "Not Configured",
+            azdoTest.health === "connected" ? "Connected" : "Not configured",
           reason: azdoTest.message
         }
       : azdoAuth !== "unauthenticated" || Boolean(draft.forges.azdoPat)
         ? {
-            state: "detected",
-            label: `Detected (${draft.forges.azdoPat ? "PAT" : azdoAuth})`,
+            state: "connected",
+            label: "Connected",
             reason:
-              "Ready to inspect dev.azure.com / visualstudio.com pull requests and create branches."
+              "Authenticated for Azure DevOps pull requests and branch comparisons."
           }
         : {
             state: "missing",
-            label: "Not Configured",
+            label: "Optional",
             reason:
-              "Needed only for Azure DevOps repositories — blocks private ADO PR fetch and PR creation."
+              "Connect only when working with dev.azure.com or visualstudio.com repositories."
           };
+
+  const selectPrimaryProvider = (id: AiProviderId) => {
+    setDraft((prev) => ({
+      ...prev,
+      ai: {
+        ...prev.ai,
+        understandingProvider: id,
+        agentProvider: separatePrAgent ? prev.ai.agentProvider : id
+      }
+    }));
+  };
+
+  const getProviderReadiness = (id: AiProviderId): string => {
+    if (id === "auto") {
+      return caps.agents.copilotCli || caps.agents.claudeCli
+        ? "Ready"
+        : "Auto";
+    }
+    if (id === "copilot") return caps.agents.copilotCli ? "Detected" : "CLI";
+    if (id === "claude") return caps.agents.claudeCli ? "Detected" : "CLI";
+    if (id === "openai") {
+      return caps.agents.openAiKey || draft.ai.openAiApiKey ? "Key set" : "API key";
+    }
+    if (id === "anthropic") {
+      return caps.agents.anthropicKey || draft.ai.anthropicApiKey
+        ? "Key set"
+        : "API key";
+    }
+    if (id === "gemini") return draft.ai.geminiApiKey ? "Key set" : "API key";
+    if (id === "ollama") return "Local";
+    return draft.ai.customCliTemplate ? "Configured" : "Template";
+  };
 
   const runTestAi = async () => {
     setTestingAi(true);
     try {
       const res = await testAiConnection(draft);
       setAiTest(res);
-      setLastCheckedAt(res.checkedAt);
     } finally {
       setTestingAi(false);
     }
@@ -237,7 +399,6 @@ export function SettingsModal({
     try {
       const res = await testForgeConnection("github", draft);
       setGhTest(res);
-      setLastCheckedAt(res.checkedAt);
     } finally {
       setTestingGh(false);
     }
@@ -248,7 +409,6 @@ export function SettingsModal({
     try {
       const res = await testForgeConnection("azdo", draft);
       setAzdoTest(res);
-      setLastCheckedAt(res.checkedAt);
     } finally {
       setTestingAzdo(false);
     }
@@ -258,7 +418,6 @@ export function SettingsModal({
     setCheckingAll(true);
     try {
       await Promise.all([runTestAi(), runTestGh(), runTestAzdo()]);
-      setLastCheckedAt(new Date().toISOString());
     } finally {
       setCheckingAll(false);
     }
@@ -307,16 +466,17 @@ export function SettingsModal({
     setSavedBanner(null);
     try {
       await onSaveSettings(draft);
-      setSavedBanner("Settings saved ✓");
+      setSavedBanner("Saved changes");
       window.setTimeout(() => setSavedBanner(null), 2400);
     } finally {
       setSaving(false);
     }
   };
 
-  const activeProviders = new Set([
-    draft.ai.understandingProvider,
-    draft.ai.agentProvider
+  const selectedProvider = draft.ai.understandingProvider;
+  const activeConfigProviders = new Set<AiProviderId>([
+    selectedProvider,
+    ...(separatePrAgent ? [draft.ai.agentProvider] : [])
   ]);
 
   return (
@@ -329,25 +489,20 @@ export function SettingsModal({
       }}
     >
       <div
-        className="fl-settings-modal"
+        className="fl-settings-modal fl-lux-settings"
         role="dialog"
         aria-modal="true"
         aria-label="FlowLens Settings"
       >
-        {/* Modal Header + Status-First Summary Strip */}
-        <div className="fl-modal-header">
-          <div>
-            <h2 className="fl-modal-title">FlowLens Settings</h2>
+        <header className="fl-lux-settings-header">
+          <div className="fl-lux-settings-title-group">
+            <h2 className="fl-modal-title">Settings</h2>
             <p className="fl-modal-subtitle">
-              Live capability status, AI providers, Git forges &amp; 1-click IDE
-              integrations
+              AI engine, Git accounts, editor plugins &amp; workspace preferences
             </p>
           </div>
 
           <div className="fl-modal-header-right">
-            <span className="fl-checked-at">
-              Checked at {formatTimeShort(lastCheckedAt)}
-            </span>
             <button
               type="button"
               className="fl-btn fl-btn-secondary fl-btn-sm"
@@ -355,215 +510,165 @@ export function SettingsModal({
               onClick={() => void handleCheckEverythingAgain()}
             >
               <RefreshCw size={12} className={checkingAll ? "fl-spin" : ""} />
-              <span>Check everything again</span>
+              <span>Verify Connections</span>
             </button>
             <button
               type="button"
-              className="fl-icon-btn"
+              className="fl-icon-ghost-btn"
               onClick={onClose}
               aria-label="Close settings"
             >
               <X size={16} />
             </button>
           </div>
-        </div>
+        </header>
 
-        <div className="fl-status-overview-bar">
-          <div className="fl-status-summary-chip">
-            <span className="fl-status-name">AI Engine:</span>
-            {renderStatusBadge(aiHealth.state, aiHealth.label)}
-          </div>
-          <div className="fl-status-summary-chip">
-            <span className="fl-status-name">GitHub:</span>
-            {renderStatusBadge(ghHealth.state, ghHealth.label)}
-          </div>
-          <div className="fl-status-summary-chip">
-            <span className="fl-status-name">Azure DevOps:</span>
-            {renderStatusBadge(azdoHealth.state, azdoHealth.label)}
-          </div>
-        </div>
-
-        <div className="fl-settings-body">
-          {/* Sidebar Navigation */}
-          <nav className="fl-settings-nav" aria-label="Settings Categories">
+        <div className="fl-lux-settings-body">
+          <nav className="fl-lux-settings-nav" aria-label="Settings Categories">
             <button
               type="button"
-              className={`fl-settings-nav-btn ${
-                tab === "ai" ? "is-active" : ""
-              }`}
+              className={`fl-lux-nav-item ${tab === "ai" ? "is-active" : ""}`}
               onClick={() => setTab("ai")}
             >
               <Bot size={15} />
-              <div>
-                <strong>AI &amp; Agents</strong>
-                <span>Bring Your Own AI</span>
-              </div>
+              <span>AI Engine</span>
+              <span
+                className={`fl-lux-nav-dot is-${aiHealth.state}`}
+                aria-hidden="true"
+              />
             </button>
 
             <button
               type="button"
-              className={`fl-settings-nav-btn ${
+              className={`fl-lux-nav-item ${
                 tab === "forges" ? "is-active" : ""
               }`}
               onClick={() => setTab("forges")}
             >
               <GitPullRequest size={15} />
-              <div>
-                <strong>Git Forges</strong>
-                <span>GitHub &amp; Azure DevOps</span>
-              </div>
+              <span>Git &amp; Pull Requests</span>
+              <span
+                className={`fl-lux-nav-dot is-${ghHealth.state}`}
+                aria-hidden="true"
+              />
             </button>
 
             <button
               type="button"
-              className={`fl-settings-nav-btn ${
+              className={`fl-lux-nav-item ${
                 tab === "integrations" ? "is-active" : ""
               }`}
               onClick={() => setTab("integrations")}
             >
               <Plug size={15} />
-              <div>
-                <strong>Integrations</strong>
-                <span>Copilot, Claude &amp; MCP</span>
-              </div>
+              <span>Editor &amp; MCP Plugins</span>
             </button>
 
             <button
               type="button"
-              className={`fl-settings-nav-btn ${
+              className={`fl-lux-nav-item ${
                 tab === "preferences" ? "is-active" : ""
               }`}
               onClick={() => setTab("preferences")}
             >
               <Sliders size={15} />
-              <div>
-                <strong>Preferences</strong>
-                <span>Language, Theme &amp; Live Watch</span>
-              </div>
+              <span>Appearance</span>
             </button>
           </nav>
 
-          {/* Tab Content */}
-          <div className="fl-settings-panel">
+          <div className="fl-lux-settings-content">
             {tab === "ai" && (
-              <div className="fl-settings-stack">
-                <div className="fl-status-action-card">
-                  <div className="fl-status-card-info">
-                    <div className="fl-status-card-title-row">
-                      <strong>AI &amp; Coding Agent Connection</strong>
-                      {renderStatusBadge(aiHealth.state, aiHealth.label)}
+              <div className="fl-lux-section-stack">
+                <div className="fl-lux-banner-card">
+                  <div className="fl-lux-banner-copy">
+                    <div className="fl-lux-banner-top">
+                      <strong>Active AI Runtime</strong>
+                      <StatusDotPill
+                        state={aiHealth.state}
+                        text={aiHealth.label}
+                      />
                     </div>
                     <p>{aiHealth.reason}</p>
-                    <div className="fl-detected-cli-pills">
-                      <span
-                        className={`fl-mini-tag ${
-                          caps.agents.copilotCli ? "is-emerald" : ""
-                        }`}
-                      >
-                        Copilot CLI: {caps.agents.copilotCli ? "Found" : "Absent"}
-                      </span>
-                      <span
-                        className={`fl-mini-tag ${
-                          caps.agents.claudeCli ? "is-emerald" : ""
-                        }`}
-                      >
-                        Claude CLI: {caps.agents.claudeCli ? "Found" : "Absent"}
-                      </span>
-                      <span
-                        className={`fl-mini-tag ${
-                          caps.agents.openAiKey ? "is-emerald" : ""
-                        }`}
-                      >
-                        OPENAI_API_KEY:{" "}
-                        {caps.agents.openAiKey ? "Detected" : "Not set"}
-                      </span>
-                    </div>
                   </div>
-
                   <button
                     type="button"
-                    className="fl-btn fl-btn-primary"
+                    className="fl-btn fl-btn-secondary fl-btn-sm"
                     disabled={testingAi}
                     onClick={() => void runTestAi()}
                   >
                     {testingAi ? (
-                      <Loader2 size={14} className="fl-spin" />
+                      <Loader2 size={13} className="fl-spin" />
                     ) : (
-                      <Zap size={14} />
+                      <Zap size={13} />
                     )}
-                    <span>Test AI Connection</span>
+                    <span>Verify</span>
                   </button>
                 </div>
 
-                <div className="fl-form-grid-2">
-                  <label className="fl-field-label">
-                    <span>System Flow &amp; Deep Q&amp;A Provider</span>
-                    <select
-                      value={draft.ai.understandingProvider}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          ai: {
-                            ...prev.ai,
-                            understandingProvider: e.target
-                              .value as AiProviderId
-                          }
-                        }))
-                      }
-                      className="fl-select"
-                    >
-                      {AI_PROVIDER_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                <div>
+                  <div className="fl-lux-group-header">
+                    <span className="fl-lux-group-label">
+                      Choose AI Provider
+                    </span>
+                    {AI_PROVIDER_CARDS.some(
+                      (c) => activeConfigProviders.has(c.id) && c.needsConfig
+                    ) && (
+                      <button
+                        type="button"
+                        className="fl-link-btn"
+                        onClick={() => setShowSecrets((v) => !v)}
+                      >
+                        {showSecrets ? <EyeOff size={12} /> : <Eye size={12} />}
+                        <span>{showSecrets ? "Hide keys" : "Reveal keys"}</span>
+                      </button>
+                    )}
+                  </div>
 
-                  <label className="fl-field-label">
-                    <span>Code Changes &amp; PR Agent Provider</span>
-                    <select
-                      value={draft.ai.agentProvider}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          ai: {
-                            ...prev.ai,
-                            agentProvider: e.target.value as AiProviderId
-                          }
-                        }))
-                      }
-                      className="fl-select"
-                    >
-                      {AI_PROVIDER_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <div className="fl-prov-card-grid">
+                    {AI_PROVIDER_CARDS.map((card) => {
+                      const active = selectedProvider === card.id;
+                      const readiness = getProviderReadiness(card.id);
+                      return (
+                        <button
+                          key={card.id}
+                          type="button"
+                          className={`fl-prov-card ${
+                            active ? "is-selected" : ""
+                          }`}
+                          onClick={() => selectPrimaryProvider(card.id)}
+                        >
+                          <div className="fl-prov-card-top">
+                            <ProviderBrandEmblem id={card.id} />
+                            <span
+                              className={`fl-prov-ready-tag ${
+                                readiness === "Ready" ||
+                                readiness === "Detected" ||
+                                readiness === "Key set"
+                                  ? "is-ready"
+                                  : ""
+                              }`}
+                            >
+                              {card.badge || readiness}
+                            </span>
+                          </div>
+                          <strong className="fl-prov-card-title">
+                            {card.title}
+                          </strong>
+                          <span className="fl-prov-card-sub">
+                            {card.subtitle}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                <div className="fl-section-row-between">
-                  <h4 className="fl-sub-heading">
-                    Provider Endpoints, Models &amp; Keys
-                  </h4>
-                  <button
-                    type="button"
-                    className="fl-link-btn"
-                    onClick={() => setShowSecrets((v) => !v)}
-                  >
-                    {showSecrets ? <EyeOff size={12} /> : <Eye size={12} />}
-                    <span>{showSecrets ? "Hide keys" : "Show keys"}</span>
-                  </button>
-                </div>
-
-                {(activeProviders.has("openai") ||
-                  activeProviders.has("auto")) && (
-                  <div className="fl-form-card">
-                    <h5>OpenAI / OpenAI-Compatible Endpoint</h5>
-                    <div className="fl-form-grid-3">
-                      <label className="fl-field-label">
+                {/* Progressive Disclosure: Only show config fields when a configurable provider is chosen! */}
+                {activeConfigProviders.has("openai") && (
+                  <div className="fl-lux-config-drawer">
+                    <h5>OpenAI / Compatible Endpoint</h5>
+                    <div className="fl-lux-fields-grid">
+                      <label className="fl-lux-field">
                         <span>API Key</span>
                         <input
                           type={showSecrets ? "text" : "password"}
@@ -575,25 +680,10 @@ export function SettingsModal({
                             }))
                           }
                           placeholder="sk-..."
-                          className="fl-text-input"
+                          className="fl-lux-input"
                         />
                       </label>
-                      <label className="fl-field-label">
-                        <span>Base URL</span>
-                        <input
-                          type="text"
-                          value={draft.ai.openAiBaseUrl}
-                          onChange={(e) =>
-                            setDraft((p) => ({
-                              ...p,
-                              ai: { ...p.ai, openAiBaseUrl: e.target.value }
-                            }))
-                          }
-                          placeholder="https://api.openai.com/v1"
-                          className="fl-text-input"
-                        />
-                      </label>
-                      <label className="fl-field-label">
+                      <label className="fl-lux-field">
                         <span>Model</span>
                         <input
                           type="text"
@@ -605,57 +695,34 @@ export function SettingsModal({
                             }))
                           }
                           placeholder="gpt-4.1"
-                          className="fl-text-input"
+                          className="fl-lux-input"
+                        />
+                      </label>
+                      <label className="fl-lux-field is-span-2">
+                        <span>Base URL</span>
+                        <input
+                          type="text"
+                          value={draft.ai.openAiBaseUrl}
+                          onChange={(e) =>
+                            setDraft((p) => ({
+                              ...p,
+                              ai: { ...p.ai, openAiBaseUrl: e.target.value }
+                            }))
+                          }
+                          placeholder="https://api.openai.com/v1"
+                          className="fl-lux-input"
                         />
                       </label>
                     </div>
                   </div>
                 )}
 
-                {activeProviders.has("ollama") && (
-                  <div className="fl-form-card">
-                    <h5>Ollama (Local Inference)</h5>
-                    <div className="fl-form-grid-2">
-                      <label className="fl-field-label">
-                        <span>Ollama Base URL</span>
-                        <input
-                          type="text"
-                          value={draft.ai.ollamaBaseUrl}
-                          onChange={(e) =>
-                            setDraft((p) => ({
-                              ...p,
-                              ai: { ...p.ai, ollamaBaseUrl: e.target.value }
-                            }))
-                          }
-                          placeholder="http://localhost:11434/v1"
-                          className="fl-text-input"
-                        />
-                      </label>
-                      <label className="fl-field-label">
-                        <span>Local Model</span>
-                        <input
-                          type="text"
-                          value={draft.ai.ollamaModel}
-                          onChange={(e) =>
-                            setDraft((p) => ({
-                              ...p,
-                              ai: { ...p.ai, ollamaModel: e.target.value }
-                            }))
-                          }
-                          placeholder="qwen2.5-coder:14b"
-                          className="fl-text-input"
-                        />
-                      </label>
-                    </div>
-                  </div>
-                )}
-
-                {activeProviders.has("anthropic") && (
-                  <div className="fl-form-card">
+                {activeConfigProviders.has("anthropic") && (
+                  <div className="fl-lux-config-drawer">
                     <h5>Anthropic Claude API</h5>
-                    <div className="fl-form-grid-2">
-                      <label className="fl-field-label">
-                        <span>Anthropic API Key</span>
+                    <div className="fl-lux-fields-grid">
+                      <label className="fl-lux-field">
+                        <span>API Key</span>
                         <input
                           type={showSecrets ? "text" : "password"}
                           value={draft.ai.anthropicApiKey}
@@ -666,10 +733,10 @@ export function SettingsModal({
                             }))
                           }
                           placeholder="sk-ant-..."
-                          className="fl-text-input"
+                          className="fl-lux-input"
                         />
                       </label>
-                      <label className="fl-field-label">
+                      <label className="fl-lux-field">
                         <span>Model</span>
                         <input
                           type="text"
@@ -680,19 +747,19 @@ export function SettingsModal({
                               ai: { ...p.ai, anthropicModel: e.target.value }
                             }))
                           }
-                          placeholder="claude-sonnet-4-20250514"
-                          className="fl-text-input"
+                          placeholder="claude-sonnet-4-5"
+                          className="fl-lux-input"
                         />
                       </label>
                     </div>
                   </div>
                 )}
 
-                {activeProviders.has("gemini") && (
-                  <div className="fl-form-card">
+                {activeConfigProviders.has("gemini") && (
+                  <div className="fl-lux-config-drawer">
                     <h5>Google Gemini API</h5>
-                    <div className="fl-form-grid-2">
-                      <label className="fl-field-label">
+                    <div className="fl-lux-fields-grid">
+                      <label className="fl-lux-field">
                         <span>Gemini API Key</span>
                         <input
                           type={showSecrets ? "text" : "password"}
@@ -704,11 +771,11 @@ export function SettingsModal({
                             }))
                           }
                           placeholder="AIza..."
-                          className="fl-text-input"
+                          className="fl-lux-input"
                         />
                       </label>
-                      <label className="fl-field-label">
-                        <span>Gemini Model</span>
+                      <label className="fl-lux-field">
+                        <span>Model</span>
                         <input
                           type="text"
                           value={draft.ai.geminiModel}
@@ -719,307 +786,452 @@ export function SettingsModal({
                             }))
                           }
                           placeholder="gemini-2.5-pro"
-                          className="fl-text-input"
+                          className="fl-lux-input"
                         />
                       </label>
                     </div>
                   </div>
                 )}
 
-                <div className="fl-form-card">
-                  <h5>Custom Agent CLI Command Template</h5>
-                  <label className="fl-field-label">
-                    <span>
-                      Command template (supports <code>{"{{prompt}}"}</code> and{" "}
-                      <code>{"{{worktree}}"}</code>)
-                    </span>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={draft.ai.customCliTemplate}
-                      onChange={(e) =>
+                {activeConfigProviders.has("ollama") && (
+                  <div className="fl-lux-config-drawer">
+                    <h5>Ollama Local Runtime</h5>
+                    <div className="fl-lux-fields-grid">
+                      <label className="fl-lux-field">
+                        <span>Base URL</span>
+                        <input
+                          type="text"
+                          value={draft.ai.ollamaBaseUrl}
+                          onChange={(e) =>
+                            setDraft((p) => ({
+                              ...p,
+                              ai: { ...p.ai, ollamaBaseUrl: e.target.value }
+                            }))
+                          }
+                          placeholder="http://localhost:11434/v1"
+                          className="fl-lux-input"
+                        />
+                      </label>
+                      <label className="fl-lux-field">
+                        <span>Local Model</span>
+                        <input
+                          type="text"
+                          value={draft.ai.ollamaModel}
+                          onChange={(e) =>
+                            setDraft((p) => ({
+                              ...p,
+                              ai: { ...p.ai, ollamaModel: e.target.value }
+                            }))
+                          }
+                          placeholder="qwen2.5-coder:14b"
+                          className="fl-lux-input"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+                {activeConfigProviders.has("custom") && (
+                  <div className="fl-lux-config-drawer">
+                    <h5>Custom Agent CLI Command</h5>
+                    <label className="fl-lux-field">
+                      <span>
+                        Shell command template (supports <code>{"{prompt}"}</code>{" "}
+                        or <code>{"{promptFile}"}</code>)
+                      </span>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={draft.ai.customCliTemplate}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            ai: { ...p.ai, customCliTemplate: e.target.value }
+                          }))
+                        }
+                        placeholder="copilot -p {prompt}"
+                        className="fl-lux-input is-mono"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                <div className="fl-lux-card">
+                  <LuxurySwitch
+                    checked={separatePrAgent}
+                    onChange={(enabled) => {
+                      setSeparatePrAgent(enabled);
+                      if (!enabled) {
                         setDraft((p) => ({
                           ...p,
-                          ai: { ...p.ai, customCliTemplate: e.target.value }
-                        }))
+                          ai: {
+                            ...p.ai,
+                            agentProvider: p.ai.understandingProvider
+                          }
+                        }));
                       }
-                      placeholder="copilot -p {{prompt}}"
-                      className="fl-text-input is-mono"
-                    />
-                  </label>
+                    }}
+                    label="Use a separate agent for Pull Request code edits"
+                    description="Route automated worktree code changes to a dedicated coding CLI while keeping Q&A on your primary model."
+                  />
+
+                  {separatePrAgent && (
+                    <div className="fl-lux-pill-selector">
+                      {AI_PROVIDER_CARDS.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className={`fl-lux-choice-pill ${
+                            draft.ai.agentProvider === c.id ? "is-active" : ""
+                          }`}
+                          onClick={() =>
+                            setDraft((p) => ({
+                              ...p,
+                              ai: { ...p.ai, agentProvider: c.id }
+                            }))
+                          }
+                        >
+                          {c.title}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
 
             {tab === "forges" && (
-              <div className="fl-settings-stack">
-                <div className="fl-status-action-card">
-                  <div className="fl-status-card-info">
-                    <div className="fl-status-card-title-row">
-                      <strong>GitHub &amp; GitHub Enterprise</strong>
-                      {renderStatusBadge(ghHealth.state, ghHealth.label)}
+              <div className="fl-lux-section-stack">
+                {/* GitHub Connection Card */}
+                <div className="fl-lux-card">
+                  <div className="fl-lux-forge-row">
+                    <div className="fl-lux-forge-id">
+                      <ExternalServiceEmblem kind="github" size={36} />
+                      <div className="fl-lux-forge-copy">
+                        <div className="fl-lux-banner-top">
+                          <strong>GitHub</strong>
+                          <StatusDotPill
+                            state={ghHealth.state}
+                            text={ghHealth.label}
+                          />
+                        </div>
+                        <p>{ghHealth.reason}</p>
+                      </div>
                     </div>
-                    <p>{ghHealth.reason}</p>
+                    <div className="fl-lux-forge-actions">
+                      <button
+                        type="button"
+                        className="fl-btn fl-btn-secondary fl-btn-sm"
+                        disabled={testingGh}
+                        onClick={() => void runTestGh()}
+                      >
+                        {testingGh ? (
+                          <Loader2 size={12} className="fl-spin" />
+                        ) : (
+                          <Zap size={12} />
+                        )}
+                        <span>Test</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="fl-btn fl-btn-ghost fl-btn-sm"
+                        onClick={() => setGhAdvancedOpen((v) => !v)}
+                      >
+                        <span>Configure</span>
+                        {ghAdvancedOpen ? (
+                          <ChevronUp size={12} />
+                        ) : (
+                          <ChevronDown size={12} />
+                        )}
+                      </button>
+                    </div>
                   </div>
 
-                  <button
-                    type="button"
-                    className="fl-btn fl-btn-secondary"
-                    disabled={testingGh}
-                    onClick={() => void runTestGh()}
-                  >
-                    {testingGh ? (
-                      <Loader2 size={14} className="fl-spin" />
-                    ) : (
-                      <Zap size={14} />
-                    )}
-                    <span>Test GitHub</span>
-                  </button>
-                </div>
-
-                <div className="fl-form-grid-2">
-                  <label className="fl-field-label">
-                    <span>GitHub Personal Access Token (optional if gh/GCM active)</span>
-                    <input
-                      type={showSecrets ? "text" : "password"}
-                      value={draft.forges.githubToken}
-                      onChange={(e) =>
-                        setDraft((p) => ({
-                          ...p,
-                          forges: { ...p.forges, githubToken: e.target.value }
-                        }))
-                      }
-                      placeholder="ghp_... or github_pat_..."
-                      className="fl-text-input"
-                    />
-                  </label>
-
-                  <label className="fl-field-label">
-                    <span>GitHub / GHE Host</span>
-                    <input
-                      type="text"
-                      value={draft.forges.githubHost}
-                      onChange={(e) =>
-                        setDraft((p) => ({
-                          ...p,
-                          forges: { ...p.forges, githubHost: e.target.value }
-                        }))
-                      }
-                      placeholder="github.com"
-                      className="fl-text-input"
-                    />
-                  </label>
-                </div>
-
-                <div className="fl-status-action-card">
-                  <div className="fl-status-card-info">
-                    <div className="fl-status-card-title-row">
-                      <strong>Azure DevOps Services / Server</strong>
-                      {renderStatusBadge(azdoHealth.state, azdoHealth.label)}
-                    </div>
-                    <p>{azdoHealth.reason}</p>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="fl-btn fl-btn-secondary"
-                    disabled={testingAzdo}
-                    onClick={() => void runTestAzdo()}
-                  >
-                    {testingAzdo ? (
-                      <Loader2 size={14} className="fl-spin" />
-                    ) : (
-                      <Zap size={14} />
-                    )}
-                    <span>Test Azure DevOps</span>
-                  </button>
-                </div>
-
-                <div className="fl-form-grid-2">
-                  <label className="fl-field-label">
-                    <span>Azure DevOps PAT (optional if GCM / az CLI active)</span>
-                    <input
-                      type={showSecrets ? "text" : "password"}
-                      value={draft.forges.azdoPat}
-                      onChange={(e) =>
-                        setDraft((p) => ({
-                          ...p,
-                          forges: { ...p.forges, azdoPat: e.target.value }
-                        }))
-                      }
-                      placeholder="Azure DevOps Personal Access Token"
-                      className="fl-text-input"
-                    />
-                  </label>
-
-                  <label className="fl-field-label">
-                    <span>Default Azure DevOps Org URL</span>
-                    <input
-                      type="text"
-                      value={draft.forges.azdoOrgUrl}
-                      onChange={(e) =>
-                        setDraft((p) => ({
-                          ...p,
-                          forges: { ...p.forges, azdoOrgUrl: e.target.value }
-                        }))
-                      }
-                      placeholder="https://dev.azure.com/your-org"
-                      className="fl-text-input"
-                    />
-                  </label>
-                </div>
-
-                <div className="fl-form-card">
-                  <h5>Pull Request &amp; Branch Defaults</h5>
-                  <div className="fl-form-grid-2">
-                    <label className="fl-field-label">
-                      <span>Agent Branch Prefix</span>
-                      <input
-                        type="text"
-                        value={draft.forges.branchPrefix}
-                        onChange={(e) =>
-                          setDraft((p) => ({
-                            ...p,
-                            forges: {
-                              ...p.forges,
-                              branchPrefix: e.target.value
-                            }
-                          }))
-                        }
-                        placeholder="flowlens/"
-                        className="fl-text-input is-mono"
-                      />
-                    </label>
-
-                    <div className="fl-toggles-column">
-                      <label className="fl-toggle-row">
+                  {ghAdvancedOpen && (
+                    <div className="fl-lux-fields-grid is-nested">
+                      <label className="fl-lux-field">
+                        <span>Personal Access Token (optional)</span>
                         <input
-                          type="checkbox"
-                          checked={draft.forges.createPrAsDraft}
+                          type={showSecrets ? "text" : "password"}
+                          value={draft.forges.githubToken}
                           onChange={(e) =>
                             setDraft((p) => ({
                               ...p,
                               forges: {
                                 ...p.forges,
-                                createPrAsDraft: e.target.checked
+                                githubToken: e.target.value
                               }
                             }))
                           }
+                          placeholder="ghp_... or github_pat_..."
+                          className="fl-lux-input"
                         />
-                        <span>Create agent Pull Requests as Draft</span>
                       </label>
-
-                      <label className="fl-toggle-row">
+                      <label className="fl-lux-field">
+                        <span>GitHub / Enterprise Host</span>
                         <input
-                          type="checkbox"
-                          checked={draft.forges.enableAzdoMcp}
+                          type="text"
+                          value={draft.forges.githubHost}
                           onChange={(e) =>
                             setDraft((p) => ({
                               ...p,
                               forges: {
                                 ...p.forges,
-                                enableAzdoMcp: e.target.checked
+                                githubHost: e.target.value
                               }
                             }))
                           }
+                          placeholder="github.com"
+                          className="fl-lux-input"
                         />
-                        <span>Enable Azure DevOps MCP bridge</span>
                       </label>
                     </div>
+                  )}
+                </div>
+
+                {/* Azure DevOps Connection Card */}
+                <div className="fl-lux-card">
+                  <div className="fl-lux-forge-row">
+                    <div className="fl-lux-forge-id">
+                      <ExternalServiceEmblem kind="azure-devops" size={36} />
+                      <div className="fl-lux-forge-copy">
+                        <div className="fl-lux-banner-top">
+                          <strong>Azure DevOps</strong>
+                          <StatusDotPill
+                            state={azdoHealth.state}
+                            text={azdoHealth.label}
+                          />
+                        </div>
+                        <p>{azdoHealth.reason}</p>
+                      </div>
+                    </div>
+                    <div className="fl-lux-forge-actions">
+                      <button
+                        type="button"
+                        className="fl-btn fl-btn-secondary fl-btn-sm"
+                        disabled={testingAzdo}
+                        onClick={() => void runTestAzdo()}
+                      >
+                        {testingAzdo ? (
+                          <Loader2 size={12} className="fl-spin" />
+                        ) : (
+                          <Zap size={12} />
+                        )}
+                        <span>Test</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="fl-btn fl-btn-ghost fl-btn-sm"
+                        onClick={() => setAzdoAdvancedOpen((v) => !v)}
+                      >
+                        <span>Configure</span>
+                        {azdoAdvancedOpen ? (
+                          <ChevronUp size={12} />
+                        ) : (
+                          <ChevronDown size={12} />
+                        )}
+                      </button>
+                    </div>
                   </div>
+
+                  {azdoAdvancedOpen && (
+                    <div className="fl-lux-fields-grid is-nested">
+                      <label className="fl-lux-field">
+                        <span>Personal Access Token (optional)</span>
+                        <input
+                          type={showSecrets ? "text" : "password"}
+                          value={draft.forges.azdoPat}
+                          onChange={(e) =>
+                            setDraft((p) => ({
+                              ...p,
+                              forges: { ...p.forges, azdoPat: e.target.value }
+                            }))
+                          }
+                          placeholder="Azure DevOps PAT"
+                          className="fl-lux-input"
+                        />
+                      </label>
+                      <label className="fl-lux-field">
+                        <span>Default Organization URL</span>
+                        <input
+                          type="text"
+                          value={draft.forges.azdoOrgUrl}
+                          onChange={(e) =>
+                            setDraft((p) => ({
+                              ...p,
+                              forges: {
+                                ...p.forges,
+                                azdoOrgUrl: e.target.value
+                              }
+                            }))
+                          }
+                          placeholder="https://dev.azure.com/your-org"
+                          className="fl-lux-input"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                {/* Pull Request Workflow Defaults */}
+                <div className="fl-lux-card fl-lux-stack-sm">
+                  <h5 className="fl-lux-card-heading">
+                    Pull Request Workflow Defaults
+                  </h5>
+
+                  <LuxurySwitch
+                    checked={draft.forges.createPrAsDraft}
+                    onChange={(checked) =>
+                      setDraft((p) => ({
+                        ...p,
+                        forges: { ...p.forges, createPrAsDraft: checked }
+                      }))
+                    }
+                    label="Open agent pull requests as Draft"
+                    description="Creates newly generated PRs in Draft state so you can review the visual diff before marking Ready."
+                  />
+
+                  <LuxurySwitch
+                    checked={draft.forges.enableAzdoMcp}
+                    onChange={(checked) =>
+                      setDraft((p) => ({
+                        ...p,
+                        forges: { ...p.forges, enableAzdoMcp: checked }
+                      }))
+                    }
+                    label="Enable Azure DevOps MCP bridge"
+                    description="Allows local MCP hosts to inspect Azure DevOps pull request threads and metadata."
+                  />
+
+                  <label className="fl-lux-field">
+                    <span>Generated Branch Prefix</span>
+                    <input
+                      type="text"
+                      value={draft.forges.branchPrefix}
+                      onChange={(e) =>
+                        setDraft((p) => ({
+                          ...p,
+                          forges: {
+                            ...p.forges,
+                            branchPrefix: e.target.value
+                          }
+                        }))
+                      }
+                      placeholder="flowlens/"
+                      className="fl-lux-input is-mono"
+                    />
+                  </label>
                 </div>
               </div>
             )}
 
             {tab === "integrations" && (
-              <div className="fl-settings-stack">
+              <div className="fl-lux-section-stack">
                 {installMessage && (
                   <div className="fl-inline-banner">{installMessage}</div>
                 )}
 
-                <div className="fl-status-action-card">
-                  <div className="fl-status-card-info">
-                    <div className="fl-status-card-title-row">
-                      <strong>GitHub Copilot Extension &amp; Canvas</strong>
-                      {renderStatusBadge(
-                        draft.integrations.copilotExtensionInstalled
-                          ? "connected"
-                          : "missing",
-                        draft.integrations.copilotExtensionInstalled
-                          ? "Installed ✓"
-                          : "Not Installed"
-                      )}
+                <div className="fl-lux-card">
+                  <div className="fl-lux-forge-row">
+                    <div className="fl-lux-forge-id">
+                      <ExternalServiceEmblem kind="github" size={36} />
+                      <div className="fl-lux-forge-copy">
+                        <div className="fl-lux-banner-top">
+                          <strong>GitHub Copilot Canvas &amp; CLI</strong>
+                          <StatusDotPill
+                            state={
+                              draft.integrations.copilotExtensionInstalled
+                                ? "connected"
+                                : "missing"
+                            }
+                            text={
+                              draft.integrations.copilotExtensionInstalled
+                                ? "Installed"
+                                : "Not installed"
+                            }
+                          />
+                        </div>
+                        <p>
+                          Embeds FlowLens directly inside the GitHub Copilot side-panel
+                          Canvas and contributes <code>flowlens_*</code> tools.
+                        </p>
+                      </div>
                     </div>
-                    <p>
-                      Registers <code>@flowlens</code> tools and live visual
-                      canvas directly inside GitHub Copilot.
-                    </p>
+                    <button
+                      type="button"
+                      className="fl-btn fl-btn-primary fl-btn-sm"
+                      disabled={installingTarget === "copilot"}
+                      onClick={() => void handleInstall("copilot")}
+                    >
+                      {installingTarget === "copilot" ? (
+                        <Loader2 size={12} className="fl-spin" />
+                      ) : (
+                        <Plug size={12} />
+                      )}
+                      <span>
+                        {draft.integrations.copilotExtensionInstalled
+                          ? "Update"
+                          : "Install"}
+                      </span>
+                    </button>
                   </div>
-
-                  <button
-                    type="button"
-                    className="fl-btn fl-btn-primary"
-                    disabled={installingTarget === "copilot"}
-                    onClick={() => void handleInstall("copilot")}
-                  >
-                    {installingTarget === "copilot" ? (
-                      <Loader2 size={14} className="fl-spin" />
-                    ) : (
-                      <Plug size={14} />
-                    )}
-                    <span>
-                      {draft.integrations.copilotExtensionInstalled
-                        ? "Reinstall into GitHub Copilot"
-                        : "Install into GitHub Copilot"}
-                    </span>
-                  </button>
                 </div>
 
-                <div className="fl-status-action-card">
-                  <div className="fl-status-card-info">
-                    <div className="fl-status-card-title-row">
-                      <strong>Claude Code MCP Server</strong>
-                      {renderStatusBadge(
-                        draft.integrations.claudeMcpInstalled
-                          ? "connected"
-                          : "missing",
-                        draft.integrations.claudeMcpInstalled
-                          ? "Installed ✓"
-                          : "Not Installed"
-                      )}
+                <div className="fl-lux-card">
+                  <div className="fl-lux-forge-row">
+                    <div className="fl-lux-forge-id">
+                      <ProviderBrandEmblem id="claude" />
+                      <div className="fl-lux-forge-copy">
+                        <div className="fl-lux-banner-top">
+                          <strong>Claude Code (MCP Server)</strong>
+                          <StatusDotPill
+                            state={
+                              draft.integrations.claudeMcpInstalled
+                                ? "connected"
+                                : "missing"
+                            }
+                            text={
+                              draft.integrations.claudeMcpInstalled
+                                ? "Registered"
+                                : "Ready to register"
+                            }
+                          />
+                        </div>
+                        <p>
+                          Connects FlowLens system flow summaries, blast-radius diffs,
+                          and pinned review notes to Claude Code.
+                        </p>
+                      </div>
                     </div>
-                    <p>
-                      Wires FlowLens graph snapshot, blast-radius diff, and
-                      pinned visual feedback tools into Claude Code.
-                    </p>
+                    <button
+                      type="button"
+                      className="fl-btn fl-btn-primary fl-btn-sm"
+                      disabled={installingTarget === "claude"}
+                      onClick={() => void handleInstall("claude")}
+                    >
+                      {installingTarget === "claude" ? (
+                        <Loader2 size={12} className="fl-spin" />
+                      ) : (
+                        <Plug size={12} />
+                      )}
+                      <span>
+                        {draft.integrations.claudeMcpInstalled
+                          ? "Update"
+                          : "Register"}
+                      </span>
+                    </button>
                   </div>
-
-                  <button
-                    type="button"
-                    className="fl-btn fl-btn-primary"
-                    disabled={installingTarget === "claude"}
-                    onClick={() => void handleInstall("claude")}
-                  >
-                    {installingTarget === "claude" ? (
-                      <Loader2 size={14} className="fl-spin" />
-                    ) : (
-                      <Plug size={14} />
-                    )}
-                    <span>
-                      {draft.integrations.claudeMcpInstalled
-                        ? "Reinstall into Claude Code"
-                        : "Install into Claude Code"}
-                    </span>
-                  </button>
                 </div>
 
-                <div className="fl-form-card">
+                <div className="fl-lux-card fl-lux-stack-sm">
                   <div className="fl-section-row-between">
                     <div>
-                      <h5>MCP JSON for Cursor / Windsurf / Cline</h5>
+                      <h5 className="fl-lux-card-heading">
+                        MCP Configuration for Cursor / Windsurf
+                      </h5>
                       <p className="fl-muted-note">
-                        Paste into your editor&apos;s <code>mcp.json</code>{" "}
-                        configuration file.
+                        Add to your editor&apos;s <code>mcp.json</code> to expose FlowLens
+                        tools to any MCP host.
                       </p>
                     </div>
                     <button
@@ -1027,107 +1239,154 @@ export function SettingsModal({
                       className="fl-btn fl-btn-secondary fl-btn-sm"
                       onClick={() => void handleCopyMcp()}
                     >
-                      {copiedMcp ? <Check size={13} /> : <Copy size={13} />}
-                      <span>{copiedMcp ? "Copied ✓" : "Copy MCP JSON"}</span>
+                      {copiedMcp ? <Check size={12} /> : <Copy size={12} />}
+                      <span>{copiedMcp ? "Copied" : "Copy JSON"}</span>
                     </button>
                   </div>
 
-                  <pre className="fl-code-viewer" dir="ltr">
-                    <code>{draft.integrations.mcpConfigSnippet}</code>
-                  </pre>
+                  <HighlightedCodeBlock
+                    code={draft.integrations.mcpConfigSnippet}
+                    filePathOrHint="json"
+                    showLineNumbers={false}
+                    className="fl-code-viewer"
+                  />
                 </div>
               </div>
             )}
 
             {tab === "preferences" && (
-              <div className="fl-settings-stack">
-                <div className="fl-form-grid-2">
-                  <label className="fl-field-label">
-                    <span>Interface &amp; Card Language</span>
-                    <select
-                      value={draft.preferences.language}
-                      onChange={(e) =>
-                        setDraft((p) => ({
-                          ...p,
-                          preferences: {
-                            ...p.preferences,
-                            language: e.target.value as
-                              | "auto"
-                              | "en"
-                              | "he"
-                          }
-                        }))
-                      }
-                      className="fl-select"
-                    >
-                      <option value="auto">
-                        Auto (Bilingual English + עברית RTL)
-                      </option>
-                      <option value="he">עברית (Hebrew RTL)</option>
-                      <option value="en">English</option>
-                    </select>
-                  </label>
-
-                  <label className="fl-field-label">
-                    <span>Appearance Theme</span>
-                    <select
-                      value={draft.preferences.theme}
-                      onChange={(e) =>
-                        setDraft((p) => ({
-                          ...p,
-                          preferences: {
-                            ...p.preferences,
-                            theme: e.target.value as
-                              | "dark"
-                              | "light"
-                              | "system"
-                          }
-                        }))
-                      }
-                      className="fl-select"
-                    >
-                      <option value="dark">Obsidian Dark (Default)</option>
-                      <option value="light">Alabaster Light</option>
-                      <option value="system">
-                        System / GitHub Copilot Canvas
-                      </option>
-                    </select>
-                  </label>
+              <div className="fl-lux-section-stack">
+                <div>
+                  <span className="fl-lux-group-label">Appearance Theme</span>
+                  <div className="fl-lux-choice-cards-3">
+                    {(
+                      [
+                        {
+                          id: "dark",
+                          title: "Obsidian Dark",
+                          sub: "High-contrast deep slate",
+                          icon: <Moon size={15} />
+                        },
+                        {
+                          id: "light",
+                          title: "Alabaster Light",
+                          sub: "Crisp daylight paper",
+                          icon: <Sun size={15} />
+                        },
+                        {
+                          id: "system",
+                          title: "Match Host / OS",
+                          sub: "Syncs with Copilot theme",
+                          icon: <Monitor size={15} />
+                        }
+                      ] as Array<{
+                        id: UiTheme;
+                        title: string;
+                        sub: string;
+                        icon: React.ReactNode;
+                      }>
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`fl-lux-pref-card ${
+                          draft.preferences.theme === opt.id ? "is-selected" : ""
+                        }`}
+                        onClick={() =>
+                          setDraft((p) => ({
+                            ...p,
+                            preferences: { ...p.preferences, theme: opt.id }
+                          }))
+                        }
+                      >
+                        <span className="fl-lux-pref-icon">{opt.icon}</span>
+                        <strong>{opt.title}</strong>
+                        <span>{opt.sub}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
-                <div className="fl-form-card">
-                  <label className="fl-toggle-row">
-                    <input
-                      type="checkbox"
-                      checked={draft.preferences.autoRefreshWatcher}
-                      onChange={(e) =>
-                        setDraft((p) => ({
-                          ...p,
-                          preferences: {
-                            ...p.preferences,
-                            autoRefreshWatcher: e.target.checked
-                          }
-                        }))
-                      }
-                    />
-                    <div>
-                      <strong>Auto-Refresh File Watcher</strong>
-                      <p className="fl-muted-note">
-                        Automatically re-synthesize the live graph when local
-                        working-tree files change on disk.
-                      </p>
-                    </div>
-                  </label>
+                <div>
+                  <span className="fl-lux-group-label">
+                    Explanation &amp; Q&amp;A Language
+                  </span>
+                  <div className="fl-lux-choice-cards-3">
+                    {(
+                      [
+                        {
+                          id: "auto",
+                          title: "Auto (Bilingual)",
+                          sub: "Matches English or עברית"
+                        },
+                        {
+                          id: "en",
+                          title: "English",
+                          sub: "Left-to-right English"
+                        },
+                        {
+                          id: "he",
+                          title: "עברית",
+                          sub: "תצוגת ימין-לשמאל מלאה"
+                        }
+                      ] as Array<{
+                        id: UiLanguage;
+                        title: string;
+                        sub: string;
+                      }>
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`fl-lux-pref-card ${
+                          draft.preferences.language === opt.id
+                            ? "is-selected"
+                            : ""
+                        }`}
+                        onClick={() =>
+                          setDraft((p) => ({
+                            ...p,
+                            preferences: {
+                              ...p.preferences,
+                              language: opt.id
+                            }
+                          }))
+                        }
+                      >
+                        <strong>{opt.title}</strong>
+                        <span>{opt.sub}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="fl-lux-card">
+                  <LuxurySwitch
+                    checked={draft.preferences.autoRefreshWatcher}
+                    onChange={(checked) =>
+                      setDraft((p) => ({
+                        ...p,
+                        preferences: {
+                          ...p.preferences,
+                          autoRefreshWatcher: checked
+                        }
+                      }))
+                    }
+                    label="Live Working-Tree Watcher"
+                    description="Automatically refreshes flows via Server-Sent Events the instant files change on disk."
+                  />
                 </div>
               </div>
             )}
           </div>
         </div>
 
-        <div className="fl-modal-footer">
+        <footer className="fl-lux-settings-footer">
           <div className="fl-footer-status">
             {savedBanner && (
-              <span className="fl-save-toast">{savedBanner}</span>
+              <span className="fl-save-toast">
+                <Check size={12} /> {savedBanner}
+              </span>
             )}
           </div>
           <div className="fl-modal-footer-actions">
@@ -1136,7 +1395,7 @@ export function SettingsModal({
               className="fl-btn fl-btn-ghost"
               onClick={onClose}
             >
-              Close
+              Cancel
             </button>
             <button
               type="button"
@@ -1147,13 +1406,14 @@ export function SettingsModal({
               {saving ? (
                 <Loader2 size={14} className="fl-spin" />
               ) : (
-                <Save size={14} />
+                <Check size={14} />
               )}
-              <span>Save Settings</span>
+              <span>Save Changes</span>
             </button>
           </div>
-        </div>
+        </footer>
       </div>
     </div>
   );
 }
+

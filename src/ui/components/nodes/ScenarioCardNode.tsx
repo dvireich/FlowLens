@@ -18,6 +18,8 @@ import {
   type ScenarioCardNodeData
 } from "../../layout";
 import type { DiffStatus, TriggerKind } from "../../types";
+import { useLodTier } from "../../zoomContext";
+import { ConceptText } from "../ConceptText";
 import { ExternalServiceBadge } from "../ExternalServiceIcon";
 
 function renderTriggerIcon(kind: TriggerKind) {
@@ -50,11 +52,12 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
     isSelected,
     isActiveScenario,
     highlightHotspots,
-    onSelectScenario,
     onTraceSpine,
     onOpenImprovement
   } = data as ScenarioCardNodeData;
 
+  const lodTier = useLodTier();
+  const isBirdsEye = lodTier === "birdseye";
   const diffLabel = getScenarioDiffLabel(scenario.diffStatus);
   const hasImprovements = scenario.improvementIds.length > 0;
   const cleanTitle = sanitizePlainTextLabel(scenario.title);
@@ -64,6 +67,7 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
     <div
       className={[
         "fl-scenario-card",
+        isBirdsEye ? "is-lod-birdseye" : `is-lod-${lodTier}`,
         `diff-${scenario.diffStatus}`,
         hasImprovements ? "has-improvement" : "",
         hasImprovements && highlightHotspots ? "is-hotspot-pulsing" : "",
@@ -73,13 +77,13 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
         .filter(Boolean)
         .join(" ")}
       style={{ width: `${SCENARIO_CARD_WIDTH}px` }}
-      onClick={() => onSelectScenario(scenario.id)}
+      onClick={() => onTraceSpine(scenario.id)}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onSelectScenario(scenario.id);
+          onTraceSpine(scenario.id);
         }
       }}
     >
@@ -93,7 +97,7 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
           </span>
           {scenario.triggerLabel && (
             <span className="fl-trigger-route-tag" title={scenario.triggerLabel}>
-              {scenario.triggerLabel}
+              <ConceptText text={scenario.triggerLabel} />
             </span>
           )}
         </div>
@@ -125,18 +129,30 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
         {cleanTitle}
       </h3>
 
-      <p className="fl-scenario-story" dir="auto">
-        {storyText}
+      <p
+        className={`fl-scenario-story ${isBirdsEye ? "is-clamp-2" : ""}`}
+        dir="auto"
+      >
+        <ConceptText text={storyText} />
       </p>
 
-      {scenario.diffStatus !== "unchanged" &&
+      {!isBirdsEye &&
+        scenario.diffStatus !== "unchanged" &&
         Boolean(scenario.behavioralDiffSummary) && (
           <div
             className={`fl-scenario-diff-callout is-${scenario.diffStatus}`}
             dir="auto"
           >
-            <span className="fl-scenario-diff-label">Behavioral Change:</span>{" "}
-            {scenario.behavioralDiffSummary}
+            <div className="fl-diff-what-line">
+              <span className="fl-scenario-diff-label">What changed:</span>{" "}
+              <ConceptText text={scenario.behavioralDiffSummary} />
+            </div>
+            {scenario.changeRationale && (
+              <div className="fl-diff-why-line">
+                <span className="fl-scenario-why-label">Why:</span>{" "}
+                <ConceptText text={scenario.changeRationale} />
+              </div>
+            )}
           </div>
         )}
 
@@ -184,7 +200,7 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
             onTraceSpine(scenario.id);
           }}
         >
-          <span>Explore Flow</span>
+          <span>Open Flow</span>
           <ArrowRight size={13} />
         </button>
       </div>

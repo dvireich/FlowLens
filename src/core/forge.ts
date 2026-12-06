@@ -1,10 +1,44 @@
 import { spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { loadSettings as loadProviderSettings } from "../providers/settings-store.js";
+import {
+  getSettingsFilePath,
+  getSettingsRevision,
+  loadSettings as loadProviderSettings,
+  resolveExecutableInPath,
+  resolveHomeDirectory
+} from "../providers/settings-store.js";
+import type { FlowLensSettings as ProviderFlowLensSettings } from "../providers/types.js";
 import { runCmd } from "./git-utils.js";
 import type { ForgeProviderKind, ForgeRepoRef, PullRequestSummary } from "./types.js";
+
+export interface ConnectedAccountProfile {
+  provider: "github" | "azdo";
+  connected: boolean;
+  disconnectedByUser: boolean;
+  login?: string;
+  name?: string;
+  email?: string;
+  avatarUrl?: string;
+  profileUrl?: string;
+  hostOrOrg?: string;
+  authSource: string;
+}
+
+export interface AuthStatusPayload {
+  github: ConnectedAccountProfile;
+  azdo: ConnectedAccountProfile;
+  checkedAt: string;
+}
+
+export interface ResolveConnectedAccountsOptions {
+  cwd?: string;
+  forge?: ForgeRepoRef;
+  settings?: ProviderFlowLensSettings;
+  fetchImpl?: typeof fetch;
+  forceRefresh?: boolean;
+}
 
 export interface ParsedForgeUrl {
   forge: ForgeRepoRef;
@@ -30,7 +64,19 @@ interface StoredConfig {
 }
 
 function getConfigFilePath(): string {
-  return path.join(os.homedir(), ".flowlens", "config.json");
+  const customSettingsPath = process.env.FLOWLENS_SETTINGS_PATH?.trim();
+  if (customSettingsPath) {
+    return path.join(path.dirname(customSettingsPath), ".flowlens-config.json");
+  }
+  return path.join(resolveHomeDirectory(), ".flowlens", "config.json");
+}
+
+function isProviderDisconnected(
+  provider: "github" | "azdo",
+  settings?: ProviderFlowLensSettings
+): boolean {
+  const cfg = settings ?? loadProviderSettings();
+  return cfg.forges.disconnectedProviders?.[provider] === true;
 }
 
 export function readStoredTokens(): StoredConfig {
@@ -151,12 +197,16 @@ export async function resolveGitHubAuth(
   token?: string;
   source: "env" | "git-credential" | "gh-cli" | "unauthenticated";
 }> {
+  if (isProviderDisconnected("github")) {
+    return { source: "unauthenticated" };
+  }
+
   const stored = readStoredTokens();
   const envToken =
+    stored.githubToken ||
     process.env.FLOWLENS_GITHUB_TOKEN ||
     process.env.GITHUB_TOKEN ||
-    process.env.GH_TOKEN ||
-    stored.githubToken;
+    process.env.GH_TOKEN;
   if (envToken?.trim()) {
     return { token: envToken.trim(), source: "env" };
   }
@@ -182,12 +232,16 @@ export async function resolveAzdoAuth(
   header?: string;
   source: "env" | "git-credential" | "az-cli" | "unauthenticated";
 }> {
+  if (isProviderDisconnected("azdo")) {
+    return { source: "unauthenticated" };
+  }
+
   const stored = readStoredTokens();
   const pat =
+    stored.azdoToken ||
     process.env.FLOWLENS_AZDO_TOKEN ||
     process.env.AZURE_DEVOPS_EXT_PAT ||
-    process.env.AZDO_PAT ||
-    stored.azdoToken;
+    process.env.AZDO_PAT;
   if (pat?.trim()) {
     const basic = Buffer.from(`:${pat.trim()}`).toString("base64");
     return { header: `Basic ${basic}`, source: "env" };
@@ -603,6 +657,9 @@ export async function listForgeOpenPullRequests(
   forge: ForgeRepoRef
 ): Promise<PullRequestSummary[]> {
   if (forge.provider === "github") {
+    if (isProviderDisconnected("github")) {
+      return [];
+    }
     const auth = await resolveGitHubAuth(forge.host, repoPath);
     try {
       const apiUrl = `${getGitHubApiBase(forge.host)}/repos/${
@@ -690,6 +747,9 @@ export async function listForgeOpenPullRequests(
   }
 
   if (forge.provider === "azdo") {
+    if (isProviderDisconnected("azdo")) {
+      return [];
+    }
     const auth = await resolveAzdoAuth(forge.host, forge.ownerOrOrg, repoPath);
     if (auth.header) {
       try {
@@ -787,6 +847,9 @@ export async function fetchForgePullRequestMetadata(
   prNumber: number
 ): Promise<PullRequestSummary | undefined> {
   if (forge.provider === "github") {
+    if (isProviderDisconnected("github")) {
+      return undefined;
+    }
     const auth = await resolveGitHubAuth(forge.host, repoPath);
     try {
       const apiUrl = `${getGitHubApiBase(forge.host)}/repos/${
@@ -878,6 +941,9 @@ export async function fetchForgePullRequestMetadata(
   }
 
   if (forge.provider === "azdo") {
+    if (isProviderDisconnected("azdo")) {
+      return undefined;
+    }
     const auth = await resolveAzdoAuth(forge.host, forge.ownerOrOrg, repoPath);
     if (auth.header) {
       try {
@@ -973,6 +1039,9 @@ export async function createForgePullRequest(
   const { repoPath, forge, sourceBranch, targetBranch, title, body } = input;
 
   if (forge.provider === "github") {
+    if (isProviderDisconnected("github")) {
+      throw new Error("GitHub is disconnected. Reconnect in FlowLens before creating a PR.");
+    }
     const auth = await resolveGitHubAuth(forge.host, repoPath);
     if (auth.token) {
       try {
@@ -1040,6 +1109,11 @@ export async function createForgePullRequest(
   }
 
   if (forge.provider === "azdo") {
+    if (isProviderDisconnected("azdo")) {
+      throw new Error(
+        "Azure DevOps is disconnected. Reconnect in FlowLens before creating a PR."
+      );
+    }
     const auth = await resolveAzdoAuth(forge.host, forge.ownerOrOrg, repoPath);
     if (auth.header) {
       const apiUrl = `${getAzdoApiBase(forge)}/pullrequests?api-version=7.1`;
@@ -1125,6 +1199,9 @@ export async function mergeForgePullRequest(params: {
   const { repoPath, forge, prNumber, mergeMethod = "squash" } = params;
 
   if (forge.provider === "github") {
+    if (isProviderDisconnected("github")) {
+      throw new Error("GitHub is disconnected. Reconnect in FlowLens before merging a PR.");
+    }
     const auth = await resolveGitHubAuth(forge.host, repoPath);
     if (auth.token) {
       const apiUrl = `${getGitHubApiBase(forge.host)}/repos/${
@@ -1175,6 +1252,11 @@ export async function mergeForgePullRequest(params: {
   }
 
   if (forge.provider === "azdo") {
+    if (isProviderDisconnected("azdo")) {
+      throw new Error(
+        "Azure DevOps is disconnected. Reconnect in FlowLens before merging a PR."
+      );
+    }
     const auth = await resolveAzdoAuth(forge.host, forge.ownerOrOrg, repoPath);
     if (auth.header) {
       const prApiUrl = `${getAzdoApiBase(forge)}/pullrequests/${prNumber}?api-version=7.1`;
@@ -1255,4 +1337,594 @@ export async function mergeForgePullRequest(params: {
   }
 
   throw new Error("Repository has no connected GitHub or Azure DevOps remote.");
+}
+
+const CONNECTED_ACCOUNTS_CACHE_TTL_MS = 30_000;
+
+let connectedAccountsCache: {
+  key: string;
+  expiresAt: number;
+  payload: AuthStatusPayload;
+} | null = null;
+
+export function invalidateConnectedAccountsCache(): void {
+  connectedAccountsCache = null;
+}
+
+export function normalizeGitHubHost(raw?: string): string {
+  const trimmed = raw?.trim();
+  if (!trimmed) {
+    return "";
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      return new URL(trimmed).host;
+    } catch {
+      // Fall through to string cleanup
+    }
+  }
+  return trimmed.replace(/^https?:\/\//i, "").replace(/\/+.*$/, "").trim();
+}
+
+export function normalizeAzdoOrgUrl(raw?: string): string | undefined {
+  const trimmed = raw?.trim().replace(/\/+$/, "");
+  if (!trimmed) {
+    return undefined;
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    const parsed = parseForgeUrlOrRemote(trimmed);
+    if (parsed?.forge.provider === "azdo" && parsed.forge.orgUrl) {
+      return parsed.forge.orgUrl.replace(/\/+$/, "");
+    }
+    return trimmed;
+  }
+  const slug = trimmed.replace(/^\/+|\/+$/g, "");
+  if (!slug) {
+    return undefined;
+  }
+  return `https://dev.azure.com/${encodeURIComponent(slug)}`;
+}
+
+function parseAzdoHostAndOrgPath(
+  orgUrl: string | undefined,
+  repoForge: ForgeRepoRef | undefined
+): { host: string; orgPath: string } {
+  if (orgUrl) {
+    try {
+      const parsed = new URL(orgUrl);
+      const firstSeg = parsed.pathname
+        .replace(/^\/+|\/+$/g, "")
+        .split("/")[0];
+      return {
+        host: parsed.hostname,
+        orgPath: firstSeg ? decodeURIComponent(firstSeg) : ""
+      };
+    } catch {
+      // Ignore malformed URL and fall back below
+    }
+  }
+  if (repoForge?.provider === "azdo") {
+    return {
+      host: repoForge.host || "dev.azure.com",
+      orgPath: repoForge.ownerOrOrg || ""
+    };
+  }
+  return { host: "dev.azure.com", orgPath: "" };
+}
+
+function escapeSvgText(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function buildFallbackAvatarUrl(name?: string, email?: string): string | undefined {
+  const cleanEmail = email?.trim().toLowerCase();
+  if (cleanEmail && cleanEmail.includes("@")) {
+    const md5 = crypto.createHash("md5").update(cleanEmail).digest("hex");
+    return `https://www.gravatar.com/avatar/${md5}?s=80&d=identicon`;
+  }
+  const cleanName = name?.trim();
+  if (!cleanName) {
+    return undefined;
+  }
+  const parts = cleanName.split(/[\s._@-]+/).filter(Boolean);
+  const initials =
+    parts.length >= 2
+      ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+      : cleanName.slice(0, 2).toUpperCase();
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">` +
+    `<rect width="80" height="80" rx="40" fill="#2563eb"/>` +
+    `<text x="50%" y="53%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" ` +
+    `font-family="system-ui,sans-serif" font-size="30" font-weight="600">${escapeSvgText(initials)}</text>` +
+    `</svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+async function readGitUserIdentity(
+  cwd: string
+): Promise<{ name?: string; email?: string }> {
+  const [nameRes, emailRes] = await Promise.all([
+    runCmd("git", ["config", "user.name"], cwd, 2000),
+    runCmd("git", ["config", "user.email"], cwd, 2000)
+  ]);
+  const name = nameRes.code === 0 ? nameRes.stdout.trim() : "";
+  const email = emailRes.code === 0 ? emailRes.stdout.trim() : "";
+  return {
+    ...(name ? { name } : {}),
+    ...(email ? { email } : {})
+  };
+}
+
+async function resolveGitHubConnectedProfile(params: {
+  cwd: string;
+  repoForge: ForgeRepoRef;
+  settings: ProviderFlowLensSettings;
+  hasExplicitSettings: boolean;
+  fetchFn: typeof fetch;
+  hasCustomFetch: boolean;
+}): Promise<ConnectedAccountProfile> {
+  const {
+    cwd,
+    repoForge,
+    settings,
+    hasExplicitSettings,
+    fetchFn,
+    hasCustomFetch
+  } = params;
+
+  const forgesRec = settings.forges as Record<string, unknown>;
+  const configuredHost = normalizeGitHubHost(
+    (typeof forgesRec.githubHost === "string"
+      ? forgesRec.githubHost
+      : undefined) ?? settings.forges.githubEnterpriseHost
+  );
+  const repoHost =
+    repoForge.provider === "github" ? normalizeGitHubHost(repoForge.host) : "";
+  const githubHost = configuredHost || repoHost || "github.com";
+
+  if (settings.forges.disconnectedProviders?.github === true) {
+    return {
+      provider: "github",
+      connected: false,
+      disconnectedByUser: true,
+      authSource: "signed-out",
+      hostOrOrg: githubHost
+    };
+  }
+
+  const storedToken = hasExplicitSettings
+    ? settings.forges.githubToken?.trim()
+    : readStoredTokens().githubToken?.trim();
+
+  const auth =
+    hasExplicitSettings && storedToken
+      ? { token: storedToken, source: "env" as const }
+      : await resolveGitHubAuth(githubHost, cwd);
+
+  if (auth.source === "unauthenticated") {
+    return {
+      provider: "github",
+      connected: false,
+      disconnectedByUser: false,
+      hostOrOrg: githubHost,
+      authSource: "unauthenticated"
+    };
+  }
+
+  const authSource =
+    auth.source === "env"
+      ? storedToken
+        ? "token"
+        : "env"
+      : auth.source;
+
+  let apiUnreachable = false;
+  if (auth.token) {
+    try {
+      const resp = await fetchFn(`${getGitHubApiBase(githubHost)}/user`, {
+        method: "GET",
+        headers: {
+          Accept: "application/vnd.github+json",
+          Authorization: `Bearer ${auth.token}`,
+          "User-Agent": "FlowLens/1.0",
+          "X-GitHub-Api-Version": "2022-11-28"
+        },
+        signal: AbortSignal.timeout(4500)
+      });
+      if (resp.ok) {
+        const user = (await resp.json()) as {
+          login?: string;
+          name?: string | null;
+          email?: string | null;
+          avatar_url?: string | null;
+          html_url?: string | null;
+        };
+        if (user.login) {
+          const avatarUrl =
+            user.avatar_url || `https://github.com/${user.login}.png?size=80`;
+          const profileUrl =
+            user.html_url || `https://${githubHost}/${user.login}`;
+          return {
+            provider: "github",
+            connected: true,
+            disconnectedByUser: false,
+            login: user.login,
+            ...(user.name ? { name: user.name } : {}),
+            ...(user.email ? { email: user.email } : {}),
+            avatarUrl,
+            profileUrl,
+            hostOrOrg: githubHost,
+            authSource
+          };
+        }
+      }
+    } catch {
+      apiUnreachable = true;
+    }
+  }
+
+  const shouldTryGhCli =
+    !hasCustomFetch &&
+    (apiUnreachable || auth.source === "gh-cli" || !auth.token);
+
+  if (shouldTryGhCli) {
+    const ghArgs =
+      githubHost.toLowerCase() === "github.com"
+        ? [
+            "api",
+            "user",
+            "--jq",
+            "{login:.login,name:.name,email:.email,avatarUrl:.avatar_url,profileUrl:.html_url}"
+          ]
+        : [
+            "api",
+            "--hostname",
+            githubHost,
+            "user",
+            "--jq",
+            "{login:.login,name:.name,email:.email,avatarUrl:.avatar_url,profileUrl:.html_url}"
+          ];
+    const ghUserRes = await runCmd("gh", ghArgs, cwd, 3500);
+    if (ghUserRes.code === 0 && ghUserRes.stdout.trim()) {
+      try {
+        const parsed = JSON.parse(ghUserRes.stdout) as {
+          login?: string;
+          name?: string | null;
+          email?: string | null;
+          avatarUrl?: string | null;
+          profileUrl?: string | null;
+        };
+        if (parsed.login) {
+          const avatarUrl =
+            parsed.avatarUrl || `https://github.com/${parsed.login}.png?size=80`;
+          const profileUrl =
+            parsed.profileUrl || `https://${githubHost}/${parsed.login}`;
+          return {
+            provider: "github",
+            connected: true,
+            disconnectedByUser: false,
+            login: parsed.login,
+            ...(parsed.name ? { name: parsed.name } : {}),
+            ...(parsed.email ? { email: parsed.email } : {}),
+            avatarUrl,
+            profileUrl,
+            hostOrOrg: githubHost,
+            authSource
+          };
+        }
+      } catch {
+        // Fall through to git config identity
+      }
+    }
+  }
+
+  const gitUser = await readGitUserIdentity(cwd);
+  const fallbackLogin =
+    gitUser.name || (gitUser.email ? gitUser.email.split("@")[0] : undefined);
+  const fallbackAvatar = buildFallbackAvatarUrl(gitUser.name, gitUser.email);
+
+  return {
+    provider: "github",
+    connected: true,
+    disconnectedByUser: false,
+    ...(fallbackLogin ? { login: fallbackLogin } : {}),
+    ...(gitUser.name ? { name: gitUser.name } : {}),
+    ...(gitUser.email ? { email: gitUser.email } : {}),
+    ...(fallbackAvatar ? { avatarUrl: fallbackAvatar } : {}),
+    hostOrOrg: githubHost,
+    authSource
+  };
+}
+
+async function resolveAzdoConnectedProfile(params: {
+  cwd: string;
+  repoForge: ForgeRepoRef;
+  settings: ProviderFlowLensSettings;
+  hasExplicitSettings: boolean;
+  fetchFn: typeof fetch;
+}): Promise<ConnectedAccountProfile> {
+  const { cwd, repoForge, settings, hasExplicitSettings, fetchFn } = params;
+
+  const forgesRec = settings.forges as Record<string, unknown>;
+  const configuredOrgRaw =
+    (typeof forgesRec.azureDevOpsOrgUrl === "string"
+      ? forgesRec.azureDevOpsOrgUrl
+      : undefined) ?? settings.forges.azureDevOpsDefaultOrgUrl;
+  const repoOrgUrl =
+    repoForge.provider === "azdo" ? repoForge.orgUrl : undefined;
+  const azdoOrgUrl =
+    normalizeAzdoOrgUrl(configuredOrgRaw) ?? normalizeAzdoOrgUrl(repoOrgUrl);
+
+  if (settings.forges.disconnectedProviders?.azdo === true) {
+    return {
+      provider: "azdo",
+      connected: false,
+      disconnectedByUser: true,
+      authSource: "signed-out",
+      ...(azdoOrgUrl ? { hostOrOrg: azdoOrgUrl } : {})
+    };
+  }
+
+  const { host: azHost, orgPath: azOrgPath } = parseAzdoHostAndOrgPath(
+    azdoOrgUrl,
+    repoForge
+  );
+  const storedPat = hasExplicitSettings
+    ? settings.forges.azureDevOpsPat?.trim()
+    : readStoredTokens().azdoToken?.trim();
+
+  const auth =
+    hasExplicitSettings && storedPat
+      ? {
+          header: `Basic ${Buffer.from(`:${storedPat}`).toString("base64")}`,
+          source: "env" as const
+        }
+      : await resolveAzdoAuth(azHost, azOrgPath, cwd);
+
+  if (auth.source === "unauthenticated") {
+    return {
+      provider: "azdo",
+      connected: false,
+      disconnectedByUser: false,
+      ...(azdoOrgUrl ? { hostOrOrg: azdoOrgUrl } : {}),
+      authSource: "unauthenticated"
+    };
+  }
+
+  const authSource =
+    auth.source === "env"
+      ? storedPat
+        ? "token"
+        : "env"
+      : auth.source;
+
+  if (auth.header && azdoOrgUrl) {
+    const cleanOrgUrl = azdoOrgUrl.replace(/\/+$/, "");
+    try {
+      const resp = await fetchFn(
+        `${cleanOrgUrl}/_apis/connectionData?api-version=7.1-preview`,
+        {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+            Authorization: auth.header,
+            "User-Agent": "FlowLens/1.0"
+          },
+          signal: AbortSignal.timeout(4500)
+        }
+      );
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          authenticatedUser?: {
+            providerDisplayName?: string;
+            customDisplayName?: string;
+            avatarUrl?: string;
+            _links?: { avatar?: { href?: string } };
+            properties?: {
+              Account?: { $value?: string } | string;
+            };
+          };
+        };
+        const au = data.authenticatedUser;
+        const name =
+          au?.providerDisplayName || au?.customDisplayName || undefined;
+        const accountValue =
+          typeof au?.properties?.Account === "string"
+            ? au.properties.Account
+            : au?.properties?.Account?.$value;
+        const email =
+          accountValue && accountValue.includes("@")
+            ? accountValue
+            : undefined;
+        const login = accountValue || name || undefined;
+        const directAvatar = au?.avatarUrl || au?._links?.avatar?.href;
+        const avatarUrl =
+          directAvatar || buildFallbackAvatarUrl(name ?? login, email);
+
+        if (login || name) {
+          return {
+            provider: "azdo",
+            connected: true,
+            disconnectedByUser: false,
+            ...(login ? { login } : {}),
+            ...(name ? { name } : {}),
+            ...(email ? { email } : {}),
+            ...(avatarUrl ? { avatarUrl } : {}),
+            profileUrl: cleanOrgUrl,
+            hostOrOrg: cleanOrgUrl,
+            authSource
+          };
+        }
+      }
+    } catch {
+      // Fall through to git config fallback when offline or unreachable
+    }
+  }
+
+  const gitUser = await readGitUserIdentity(cwd);
+  const fallbackLogin = gitUser.email || gitUser.name;
+  const fallbackAvatar = buildFallbackAvatarUrl(gitUser.name, gitUser.email);
+
+  return {
+    provider: "azdo",
+    connected: true,
+    disconnectedByUser: false,
+    ...(fallbackLogin ? { login: fallbackLogin } : {}),
+    ...(gitUser.name ? { name: gitUser.name } : {}),
+    ...(gitUser.email ? { email: gitUser.email } : {}),
+    ...(fallbackAvatar ? { avatarUrl: fallbackAvatar } : {}),
+    ...(azdoOrgUrl
+      ? {
+          profileUrl: azdoOrgUrl.replace(/\/+$/, ""),
+          hostOrOrg: azdoOrgUrl.replace(/\/+$/, "")
+        }
+      : {}),
+    authSource
+  };
+}
+
+export async function resolveConnectedAccounts(
+  cwdOrOptions?: string | ResolveConnectedAccountsOptions,
+  maybeOptions?: ResolveConnectedAccountsOptions
+): Promise<AuthStatusPayload> {
+  const opts: ResolveConnectedAccountsOptions =
+    typeof cwdOrOptions === "string"
+      ? { ...maybeOptions, cwd: cwdOrOptions }
+      : (cwdOrOptions ?? {});
+
+  const cwd = opts.cwd ?? process.cwd();
+  const hasExplicitSettings = opts.settings !== undefined;
+  const hasCustomFetch = opts.fetchImpl !== undefined;
+  const settings = opts.settings ?? loadProviderSettings();
+  const fetchFn = opts.fetchImpl ?? fetch;
+  const repoForge = opts.forge ?? (await detectRepoForge(cwd));
+
+  const cacheKey = [
+    getSettingsFilePath(),
+    String(getSettingsRevision()),
+    cwd,
+    repoForge.provider,
+    repoForge.host,
+    repoForge.orgUrl ?? "",
+    String(Boolean(settings.forges.disconnectedProviders?.github)),
+    String(Boolean(settings.forges.disconnectedProviders?.azdo))
+  ].join("|");
+
+  const canUseCache =
+    !opts.forceRefresh &&
+    !hasExplicitSettings &&
+    !hasCustomFetch &&
+    connectedAccountsCache !== null &&
+    connectedAccountsCache.key === cacheKey &&
+    Date.now() < connectedAccountsCache.expiresAt;
+
+  if (canUseCache && connectedAccountsCache) {
+    return connectedAccountsCache.payload;
+  }
+
+  const [github, azdo] = await Promise.all([
+    resolveGitHubConnectedProfile({
+      cwd,
+      repoForge,
+      settings,
+      hasExplicitSettings,
+      fetchFn,
+      hasCustomFetch
+    }),
+    resolveAzdoConnectedProfile({
+      cwd,
+      repoForge,
+      settings,
+      hasExplicitSettings,
+      fetchFn
+    })
+  ]);
+
+  const payload: AuthStatusPayload = {
+    github,
+    azdo,
+    checkedAt: new Date().toISOString()
+  };
+
+  if (!hasExplicitSettings && !hasCustomFetch) {
+    connectedAccountsCache = {
+      key: cacheKey,
+      expiresAt: Date.now() + CONNECTED_ACCOUNTS_CACHE_TTL_MS,
+      payload
+    };
+  }
+
+  return payload;
+}
+
+export function startForgeWebLogin(params: {
+  provider: "github" | "azdo";
+  hostOrOrg?: string;
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+}): { webFlowStarted: boolean; message: string } {
+  const binary = params.provider === "github" ? "gh" : "az";
+  const resolved = resolveExecutableInPath(binary, {
+    ...(params.env ? { env: params.env } : {})
+  });
+  if (!resolved) {
+    const cliLabel =
+      params.provider === "github" ? "GitHub CLI (gh)" : "Azure CLI (az)";
+    return {
+      webFlowStarted: false,
+      message: `${cliLabel} is not installed. Install ${binary} or sign in with a Personal Access Token.`
+    };
+  }
+
+  const githubHost = normalizeGitHubHost(params.hostOrOrg) || "github.com";
+  const args =
+    params.provider === "github"
+      ? ["auth", "login", "--web", "-h", githubHost]
+      : ["login"];
+
+  let spawnFile = resolved;
+  let spawnArgs = args;
+  let windowsVerbatimArguments = false;
+
+  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(resolved)) {
+    const comSpec = process.env.ComSpec ?? process.env.COMSPEC ?? "cmd.exe";
+    const escaped = [resolved, ...args].map((arg) =>
+      `"${arg.replace(/"/g, '\\"')}"`.replace(/[()%!^"<>&|]/g, "^$&")
+    );
+    spawnFile = comSpec;
+    spawnArgs = ["/d", "/s", "/c", `"${escaped.join(" ")}"`];
+    windowsVerbatimArguments = true;
+  }
+
+  try {
+    const child = spawn(spawnFile, spawnArgs, {
+      cwd: params.cwd ?? process.cwd(),
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+      windowsVerbatimArguments
+    });
+    child.on("error", () => {
+      // Ignore background spawn error after launch
+    });
+    child.unref();
+    const targetDesc =
+      params.provider === "github" ? githubHost : "Azure DevOps";
+    return {
+      webFlowStarted: true,
+      message: `Opened browser sign-in flow for ${targetDesc}. Complete sign-in in your browser.`
+    };
+  } catch (err) {
+    return {
+      webFlowStarted: false,
+      message:
+        err instanceof Error
+          ? err.message
+          : `Failed to start ${binary} browser login.`
+    };
+  }
 }

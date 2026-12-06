@@ -762,15 +762,15 @@ export function synthesizeMainSystemFlow(
     stages[stages.length - 1]?.title.toLowerCase() ?? "downstream systems";
   const diffSentence =
     changedStages.length > 0
-      ? ` Active changes affect ${changedStages.length} flow stage${
-          changedStages.length === 1 ? "" : "s"
-        }, spanning ${changedStages
+      ? ` Right now, ${changedStages.length} area${
+          changedStages.length === 1 ? " has" : "s have"
+        } active changes (${changedStages
           .slice(0, 3)
           .map((s) => s.title.toLowerCase())
-          .join(", ")}.`
-      : " All stages currently match the baseline reference with zero uncommitted drift.";
+          .join(", ")}).`
+      : " Everything currently matches the clean baseline branch.";
 
-  const narrative = `${repoName} processes end-to-end execution from ${firstTitle} through core orchestration and domain logic to ${lastTitle}.${diffSentence}`;
+  const narrative = `${repoName} connects ${firstTitle} to ${lastTitle} through clean step-by-step workflows.${diffSentence}`;
 
   // Attach recognizable External Dependency badges to every Stage & SubFlow that interacts with external services
   const collectExtBadgesForNodeIds = (

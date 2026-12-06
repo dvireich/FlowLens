@@ -1,14 +1,31 @@
 import path from "node:path";
-import type { FileDiffRecord } from "../git-utils.js";
-import { computeGitDiffRecords, readSourceTree } from "../git-utils.js";
-import type { ArchEdge, ArchNode, DiffStatus, ResolvedTarget } from "../types.js";
-import { type ParsedFileResult, parseSourceFile } from "./polyglot-parser.js";
+import type { FileCommitNote, FileDiffRecord } from "../git-utils.js";
+import {
+  computeGitDiffRecords,
+  extractCommitNotesByFile,
+  readIndexedSourceTree
+} from "../git-utils.js";
+import {
+  analyzeIndexedFiles,
+  type ParallelAnalyzeOptions
+} from "../parallel-analyzer.js";
+import { detectSubsystems } from "../subsystem-detector.js";
+import type {
+  ArchEdge,
+  ArchNode,
+  ChangeRationaleSource,
+  DiffStatus,
+  ResolvedTarget,
+  SubsystemInfo
+} from "../types.js";
+import type { ParsedFileResult } from "./polyglot-parser.js";
 
 export interface AnalyzedGraphResult {
   totalFiles: number;
   nodes: ArchNode[];
   edges: ArchEdge[];
   allFilePaths: string[];
+  subsystems: SubsystemInfo[];
 }
 
 function hasAnyLineInRange(
@@ -559,43 +576,620 @@ function buildGraphFromParsedFiles(
   return { nodes, edges: collapsedEdges };
 }
 
+const DIFF_ACRONYMS = new Set([
+  "sql",
+  "http",
+  "https",
+  "api",
+  "ui",
+  "cli",
+  "mcp",
+  "json",
+  "sse",
+  "url",
+  "id",
+  "ai",
+  "db",
+  "pr",
+  "jwt",
+  "sso",
+  "io"
+]);
+
+function humanizePhrase(rawName: string): string {
+  const stripped = rawName
+    .replace(/^_+/, "")
+    .replace(/_+$/, "")
+    .replace(/\(\)$/, "")
+    .replace(/^I([A-Z][a-z0-9])/, "$1");
+
+  const words = stripped
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Za-z])(\d+)/g, "$1 $2")
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean);
+
+  if (words.length === 0) {
+    return "operation";
+  }
+
+  return words
+    .map((w) => {
+      const low = w.toLowerCase();
+      if (DIFF_ACRONYMS.has(low)) {
+        return low.toUpperCase();
+      }
+      return low;
+    })
+    .join(" ");
+}
+
+function humanizeNodeLabel(node: ArchNode): string {
+  if (
+    node.displayName &&
+    node.displayName.trim().length > 0 &&
+    !node.displayName.includes("(") &&
+    !/\.[a-z0-9]{1,4}$/i.test(node.displayName)
+  ) {
+    return node.displayName.trim().replace(/([A-Za-z])(\d+)/g, "$1 $2");
+  }
+  const phrase = humanizePhrase(node.name);
+  return phrase
+    .split(" ")
+    .map((w) => (DIFF_ACRONYMS.has(w.toLowerCase()) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
+    .join(" ");
+}
+
+function joinNaturalList(items: string[], maxItems = 3): string {
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    const clean = item.trim();
+    if (!clean) {
+      continue;
+    }
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(clean);
+    }
+    if (unique.length >= maxItems) {
+      break;
+    }
+  }
+  if (unique.length === 0) {
+    return "";
+  }
+  if (unique.length === 1) {
+    return unique[0]!;
+  }
+  if (unique.length === 2) {
+    return `${unique[0]} and ${unique[1]}`;
+  }
+  return `${unique.slice(0, -1).join(", ")}, and ${unique[unique.length - 1]}`;
+}
+
+interface ConcreteHunkSignals {
+  routes: string[];
+  errorMessages: string[];
+  uiLabels: string[];
+  statusCodes: string[];
+  configKeys: string[];
+}
+
+function extractConcreteHunkSignals(hunks: string | undefined): ConcreteHunkSignals {
+  const routes: string[] = [];
+  const errorMessages: string[] = [];
+  const uiLabels: string[] = [];
+  const statusCodes: string[] = [];
+  const configKeys: string[] = [];
+
+  if (!hunks) {
+    return { routes, errorMessages, uiLabels, statusCodes, configKeys };
+  }
+
+  for (const rawLine of hunks.split(/\r?\n/)) {
+    if (!rawLine.startsWith("+") || rawLine.startsWith("+++")) {
+      continue;
+    }
+    const line = rawLine.slice(1).trim();
+    if (!line || line.startsWith("//") || line.startsWith("*") || line.startsWith("#")) {
+      continue;
+    }
+
+    const routeMatch = line.match(/["'`](\/api\/[a-zA-Z0-9/_-]+)["'`]/);
+    if (routeMatch && routeMatch[1]) {
+      routes.push(routeMatch[1]);
+    }
+
+    const errMatch = line.match(
+      /(?:throw\s+new\s+\w+\s*\(|error\s*:\s*|message\s*:\s*)["'`]([A-Za-z0-9 ,.'-]{4,56})["'`]/
+    );
+    if (errMatch && errMatch[1] && !errMatch[1].includes("(")) {
+      errorMessages.push(errMatch[1].trim().replace(/\.$/, ""));
+    }
+
+    const jsxMatch = line.match(
+      /<(?:h[1-4]|button|label)[^>]*>([A-Za-z0-9][A-Za-z0-9 /:&'-]{2,36})<\//
+    );
+    if (jsxMatch && jsxMatch[1]) {
+      uiLabels.push(jsxMatch[1].trim());
+    } else {
+      const attrMatch = line.match(
+        /(?:aria-label|placeholder|title)=["']([A-Za-z0-9][A-Za-z0-9 /:&'-]{2,36})["']/
+      );
+      if (attrMatch && attrMatch[1]) {
+        uiLabels.push(attrMatch[1].trim());
+      }
+    }
+
+    const statusMatch = line.match(
+      /\b(?:status\s*===?\s*|sendJson\([^,]+,\s*|\.status\()(201|204|400|401|403|404|409|422|429|500|502|503)\b/
+    );
+    if (statusMatch && statusMatch[1]) {
+      statusCodes.push(statusMatch[1]);
+    }
+
+    const envMatch = line.match(/process\.env\.([A-Z][A-Z0-9_]{2,36})/);
+    if (envMatch && envMatch[1]) {
+      configKeys.push(humanizePhrase(envMatch[1]));
+    }
+  }
+
+  return { routes, errorMessages, uiLabels, statusCodes, configKeys };
+}
+
+function summarizeChangedDecisions(node: ArchNode): string[] {
+  const changed = (node.decisions ?? []).filter((d) => d.diffStatus !== "unchanged");
+  const phrases: string[] = [];
+  if (changed.some((d) => d.kind === "guard")) {
+    phrases.push("input validation guards");
+  }
+  if (changed.some((d) => d.kind === "retry")) {
+    phrases.push("automatic retry checks");
+  }
+  if (changed.some((d) => d.kind === "try_catch" || d.kind === "throw")) {
+    phrases.push("error handling checks");
+  }
+  if (changed.some((d) => d.kind === "branch")) {
+    phrases.push("conditional routing rules");
+  }
+  if (changed.some((d) => d.kind === "loop")) {
+    phrases.push("batch loop processing");
+  }
+  return phrases;
+}
+
+function synthesizeConcreteNodeDiffSummary(
+  node: ArchNode,
+  allEdges: ArchEdge[],
+  nodeById: Map<string, ArchNode>
+): string | undefined {
+  if (node.kind === "external" || node.diffStatus === "unchanged") {
+    return undefined;
+  }
+
+  const title = humanizeNodeLabel(node);
+  const outboundEdges = allEdges.filter(
+    (e) => e.source === node.id && e.kind !== "implements"
+  );
+  const inboundEdges = allEdges.filter(
+    (e) => e.target === node.id && e.kind !== "implements"
+  );
+  const hunkSignals = extractConcreteHunkSignals(node.diffHunk);
+
+  if (node.diffStatus === "added") {
+    const methodPhrases = node.methods.map((m) => humanizePhrase(m.name));
+    const activeTargetLabels = outboundEdges
+      .filter((e) => e.diffStatus !== "removed")
+      .map((e) => nodeById.get(e.target))
+      .filter((t): t is ArchNode => t !== undefined && t.kind !== "interface")
+      .map((t) => humanizeNodeLabel(t));
+    const decisionPhrases = summarizeChangedDecisions(node);
+
+    if (node.layer === "presentation" || node.kind === "component") {
+      const uiTarget =
+        hunkSignals.uiLabels.length > 0
+          ? ` for ${joinNaturalList(hunkSignals.uiLabels, 2)}`
+          : "";
+      const actionClause =
+        methodPhrases.length > 0
+          ? ` to ${joinNaturalList(methodPhrases, 2)}`
+          : "";
+      const collabClause =
+        activeTargetLabels.length > 0
+          ? ` and send actions to ${joinNaturalList(activeTargetLabels, 2)}`
+          : "";
+      return `Adds the ${title} interface view${uiTarget}${actionClause}${collabClause}.`;
+    }
+
+    if (node.triggerKind === "http_route" || hunkSignals.routes.length > 0) {
+      const routeLabel = hunkSignals.routes[0] ?? "incoming HTTP";
+      const actionClause =
+        methodPhrases.length > 0
+          ? ` to ${joinNaturalList(methodPhrases, 2)}`
+          : "";
+      const collabClause =
+        activeTargetLabels.length > 0
+          ? ` through ${joinNaturalList(activeTargetLabels, 2)}`
+          : "";
+      return `Adds ${title} handling ${routeLabel} requests${actionClause}${collabClause}.`;
+    }
+
+    if (methodPhrases.length > 0) {
+      const collabClause =
+        activeTargetLabels.length > 0
+          ? ` using ${joinNaturalList(activeTargetLabels, 2)}`
+          : "";
+      const decisionClause =
+        decisionPhrases.length > 0
+          ? ` while enforcing ${joinNaturalList(decisionPhrases, 2)}`
+          : "";
+      return `Introduces ${title} to ${joinNaturalList(methodPhrases, 2)}${collabClause}${decisionClause}.`;
+    }
+
+    if (node.fields.length > 0) {
+      const fieldList = joinNaturalList(
+        node.fields.map((f) => humanizePhrase(f.name)),
+        3
+      );
+      return `Introduces ${title} data contract tracking ${fieldList}.`;
+    }
+
+    if (activeTargetLabels.length > 0) {
+      return `Introduces ${title} connecting workflow steps with ${joinNaturalList(activeTargetLabels, 2)}.`;
+    }
+
+    return `Introduces ${title} to handle ${humanizePhrase(node.name)} operations in the workflow.`;
+  }
+
+  if (node.diffStatus === "removed") {
+    const retiredActions = node.methods.map((m) => humanizePhrase(m.name));
+    const formerCallers = inboundEdges
+      .filter((e) => e.diffStatus === "removed")
+      .map((e) => nodeById.get(e.source))
+      .filter((s): s is ArchNode => s !== undefined)
+      .map((s) => humanizeNodeLabel(s));
+
+    if (formerCallers.length > 0 && retiredActions.length > 0) {
+      return `Removes ${title} so ${joinNaturalList(formerCallers, 2)} no longer runs ${joinNaturalList(retiredActions, 2)}.`;
+    }
+    if (formerCallers.length > 0) {
+      return `Removes ${title} and disconnects it from ${joinNaturalList(formerCallers, 2)}.`;
+    }
+    if (retiredActions.length > 0) {
+      return `Removes ${title} and retires its ${joinNaturalList(retiredActions, 2)} logic.`;
+    }
+    return `Removes ${title} from the active system workflow.`;
+  }
+
+  // node.diffStatus === "modified"
+  const clauses: string[] = [];
+
+  const addedBypassTargets = outboundEdges
+    .filter((e) => e.diffStatus === "added" && e.kind === "layer_bypass")
+    .map((e) => nodeById.get(e.target))
+    .filter((t): t is ArchNode => t !== undefined)
+    .map((t) => humanizeNodeLabel(t));
+
+  const addedRegularTargets = outboundEdges
+    .filter((e) => e.diffStatus === "added" && e.kind !== "layer_bypass")
+    .map((e) => nodeById.get(e.target))
+    .filter((t): t is ArchNode => t !== undefined && t.kind !== "interface")
+    .map((t) => humanizeNodeLabel(t));
+
+  const removedTargets = outboundEdges
+    .filter((e) => e.diffStatus === "removed")
+    .map((e) => nodeById.get(e.target))
+    .filter((t): t is ArchNode => t !== undefined && t.kind !== "interface")
+    .map((t) => humanizeNodeLabel(t));
+
+  if (addedBypassTargets.length > 0) {
+    clauses.push(
+      `now calls ${joinNaturalList(addedBypassTargets, 2)} directly across layers`
+    );
+  }
+  if (addedRegularTargets.length > 0) {
+    clauses.push(`now connects to ${joinNaturalList(addedRegularTargets, 2)}`);
+  }
+
+  const addedMethods = node.methods
+    .filter((m) => m.diffStatus === "added")
+    .map((m) => humanizePhrase(m.name));
+  const removedMethods = node.methods
+    .filter((m) => m.diffStatus === "removed")
+    .map((m) => humanizePhrase(m.name));
+  const modifiedMethods = node.methods
+    .filter((m) => m.diffStatus === "modified")
+    .map((m) => humanizePhrase(m.name));
+
+  if (addedMethods.length > 0) {
+    clauses.push(`adds support to ${joinNaturalList(addedMethods, 2)}`);
+  }
+  if (removedMethods.length > 0) {
+    clauses.push(`removes ${joinNaturalList(removedMethods, 2)}`);
+  }
+
+  const decisionPhrases = summarizeChangedDecisions(node);
+  if (decisionPhrases.length > 0) {
+    clauses.push(`adds ${joinNaturalList(decisionPhrases, 2)}`);
+  }
+
+  if (hunkSignals.routes.length > 0) {
+    clauses.push(
+      `adds handling for ${joinNaturalList(hunkSignals.routes, 2)}`
+    );
+  }
+  if (hunkSignals.errorMessages.length > 0 && clauses.length < 3) {
+    clauses.push(
+      `reports "${hunkSignals.errorMessages[0]}" when validation fails`
+    );
+  }
+  if (hunkSignals.uiLabels.length > 0 && clauses.length < 3) {
+    clauses.push(
+      `updates "${hunkSignals.uiLabels[0]}" interface controls`
+    );
+  }
+  if (hunkSignals.statusCodes.length > 0 && clauses.length < 3) {
+    clauses.push(
+      `updates HTTP ${joinNaturalList(hunkSignals.statusCodes, 2)} response handling`
+    );
+  }
+  if (hunkSignals.configKeys.length > 0 && clauses.length < 3) {
+    clauses.push(
+      `reads ${joinNaturalList(hunkSignals.configKeys, 2)} settings`
+    );
+  }
+
+  const coveredTargetWords = new Set(
+    [...addedBypassTargets, ...addedRegularTargets].map((t) => t.toLowerCase())
+  );
+  const addedFields = node.fields
+    .filter((f) => f.diffStatus === "added")
+    .map((f) => ({
+      namePhrase: humanizePhrase(f.name),
+      typePhrase: humanizePhrase(f.typeName)
+    }))
+    .filter((f) => !coveredTargetWords.has(f.typePhrase.toLowerCase()))
+    .map((f) => f.namePhrase);
+
+  if (addedFields.length > 0 && clauses.length < 2) {
+    clauses.push(`tracks ${joinNaturalList(addedFields, 2)}`);
+  }
+
+  if (modifiedMethods.length > 0 && clauses.length < 2) {
+    clauses.push(`updates ${joinNaturalList(modifiedMethods, 2)}`);
+  }
+
+  if (removedTargets.length > 0) {
+    clauses.push(`retires calls to ${joinNaturalList(removedTargets, 2)}`);
+  }
+
+  if (clauses.length === 0) {
+    const primaryAction =
+      node.methods.length > 0
+        ? humanizePhrase(node.methods[0]!.name)
+        : humanizePhrase(node.name);
+    return `Updates ${title} logic for ${primaryAction}.`;
+  }
+
+  const topClauses = clauses.slice(0, 3);
+  const body =
+    topClauses.length === 1
+      ? topClauses[0]!
+      : topClauses.length === 2
+        ? `${topClauses[0]} and ${topClauses[1]}`
+        : `${topClauses[0]}, ${topClauses[1]}, and ${topClauses[2]}`;
+
+  return `${body.charAt(0).toUpperCase()}${body.slice(1)}.`;
+}
+
+function cleanCommitOrPrSentence(raw: string): string {
+  const stripped = raw
+    .replace(/^(?:feat|fix|refactor|perf|chore|docs|test|style|build|ci)(?:\([^)]*\))?!?:\s*/i, "")
+    .replace(/^#+\s*/gm, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!stripped) return "";
+  const firstSentence = stripped.split(/(?<=[.!?])\s+/)[0] ?? stripped;
+  const capped =
+    firstSentence.length > 180
+      ? `${firstSentence.slice(0, 177).trim()}...`
+      : firstSentence;
+  const formatted = capped.charAt(0).toUpperCase() + capped.slice(1);
+  return /[.!?]$/.test(formatted) ? formatted : `${formatted}.`;
+}
+
+function extractAddedCommentRationale(hunks: string | undefined): string | null {
+  if (!hunks) return null;
+  for (const rawLine of hunks.split(/\r?\n/)) {
+    if (!rawLine.startsWith("+") || rawLine.startsWith("+++")) continue;
+    const line = rawLine.slice(1).trim();
+    const commentMatch = line.match(/^(?:\/\/\/?|#)\s*([A-Za-z][A-Za-z0-9 ,.'():;-]{16,140})$/);
+    if (commentMatch && commentMatch[1]) {
+      const cleaned = commentMatch[1].trim();
+      if (!cleaned.toLowerCase().startsWith("todo") && !cleaned.toLowerCase().startsWith("eslint")) {
+        return cleanCommitOrPrSentence(cleaned);
+      }
+    }
+  }
+  return null;
+}
+
+function synthesizeNodeChangeRationale(params: {
+  node: ArchNode;
+  target: ResolvedTarget;
+  commitNotes: FileCommitNote[];
+  allEdges: ArchEdge[];
+}): { rationale: string; source: ChangeRationaleSource } {
+  const { node, target, commitNotes, allEdges } = params;
+
+  // 1. Pull Request context when viewing an active PR
+  if (target.kind === "pr" && target.prMetadata) {
+    const bodyLines = (target.prMetadata.body ?? "")
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(
+        (l) =>
+          l.length >= 20 &&
+          !l.startsWith("#") &&
+          !l.startsWith("|") &&
+          !l.startsWith("- [")
+      );
+    const prText = bodyLines[0] || target.prMetadata.title;
+    const cleanedPr = cleanCommitOrPrSentence(prText);
+    if (cleanedPr.length >= 12) {
+      return { rationale: cleanedPr, source: "pr" };
+    }
+  }
+
+  // 2. Commit message touching this exact file in base..head
+  if (commitNotes.length > 0 && target.kind !== "working") {
+    const latest = commitNotes[0]!;
+    const rawReason =
+      latest.body && latest.body.length >= 16 ? latest.body : latest.subject;
+    const cleanedCommit = cleanCommitOrPrSentence(rawReason);
+    if (cleanedCommit.length >= 12) {
+      return { rationale: cleanedCommit, source: "commit" };
+    }
+  }
+
+  // 3. Explanatory inline comment added inside the diff hunk
+  const commentReason = extractAddedCommentRationale(node.diffHunk);
+  if (commentReason) {
+    return { rationale: commentReason, source: "inferred" };
+  }
+
+  // 4. Concrete plain-English intent derived from structural behavior
+  if (node.diffStatus === "removed") {
+    return {
+      rationale: "Retires unused legacy code so callers follow one clear active path.",
+      source: "inferred"
+    };
+  }
+
+  const changedDecisions = (node.decisions ?? []).filter(
+    (d) => d.diffStatus !== "unchanged"
+  );
+  if (changedDecisions.some((d) => d.kind === "retry" || d.kind === "try_catch")) {
+    return {
+      rationale: "Keeps temporary network or service failures from crashing the request.",
+      source: "inferred"
+    };
+  }
+  if (changedDecisions.some((d) => d.kind === "guard" || d.kind === "throw")) {
+    return {
+      rationale: "Catches invalid or risky inputs early before downstream state changes.",
+      source: "inferred"
+    };
+  }
+
+  const hasAddedExt = allEdges.some(
+    (e) =>
+      e.source === node.id &&
+      e.kind === "external_io" &&
+      e.diffStatus === "added"
+  );
+  if (hasAddedExt) {
+    return {
+      rationale: "Connects this step to live external storage or APIs needed by the feature.",
+      source: "inferred"
+    };
+  }
+
+  if (node.layer === "presentation" || node.kind === "component") {
+    return {
+      rationale: "Gives the user clearer visibility and direct controls right from the screen.",
+      source: "inferred"
+    };
+  }
+
+  return {
+    rationale: "Supports the updated end-to-end behavior on this branch.",
+    source: "inferred"
+  };
+}
+
 export async function analyzeRepositoryGraph(
-  target: ResolvedTarget
+  target: ResolvedTarget,
+  options?: ParallelAnalyzeOptions
 ): Promise<{
   graph: AnalyzedGraphResult;
   parsedHeadFiles: ParsedFileResult[];
   diffRecords: Map<string, FileDiffRecord>;
 }> {
-  const headFiles = await readSourceTree(target.repoPath, target.headRef);
-  const diffRecords = await computeGitDiffRecords(
+  const manifestPaths: string[] = [];
+  const [headEntries, diffRecords, commitNotesByFile] = await Promise.all([
+    readIndexedSourceTree(target.repoPath, target.headRef, {
+      manifestPathsOut: manifestPaths
+    }),
+    computeGitDiffRecords(target.repoPath, target.baseRef, target.headRef),
+    extractCommitNotesByFile(target.repoPath, target.baseRef, target.headRef)
+  ]);
+
+  const headParsedOutcome = await analyzeIndexedFiles(
     target.repoPath,
-    target.baseRef,
-    target.headRef
+    target.headRef,
+    headEntries,
+    options
   );
-
-  const parsedHeadFiles: ParsedFileResult[] = [];
-  for (const [filePath, content] of headFiles.entries()) {
-    parsedHeadFiles.push(parseSourceFile(filePath, content));
-  }
-
+  const parsedHeadFiles = headParsedOutcome.results;
   const headGraph = buildGraphFromParsedFiles(parsedHeadFiles);
 
-  // If there is a baseRef and modified/removed files exist, parse base versions of changed files
-  // so we can accurately detect newly added classes/methods AND reconstruct removed nodes/methods/edges!
-  const baseChangedPaths = Array.from(diffRecords.values())
-    .filter((d) => d.status === "modified" || d.status === "removed")
-    .map((d) => d.oldPath ?? d.filePath);
+  // Surgical baseRef diffing: collect ONLY modified, removed, or renamed paths from diffRecords
+  const baseChangedPaths = new Set<string>();
+  const diffByBasePath = new Map<string, FileDiffRecord>();
+  for (const d of diffRecords.values()) {
+    if (
+      d.status === "modified" ||
+      d.status === "removed" ||
+      d.status === "renamed"
+    ) {
+      baseChangedPaths.add(d.filePath);
+      diffByBasePath.set(d.filePath, d);
+      if (d.oldPath) {
+        baseChangedPaths.add(d.oldPath);
+        diffByBasePath.set(d.oldPath, d);
+      }
+    }
+  }
 
   const baseNodesById = new Map<string, ArchNode>();
   const baseEdgesById = new Map<string, ArchEdge>();
 
-  if (target.baseRef && baseChangedPaths.length > 0) {
-    const baseTree = await readSourceTree(target.repoPath, target.baseRef);
-    const parsedBaseSubset: ParsedFileResult[] = [];
-    for (const [fp, content] of baseTree.entries()) {
-      parsedBaseSubset.push(parseSourceFile(fp, content));
+  if (target.baseRef && baseChangedPaths.size > 0) {
+    const baseChangedEntries = await readIndexedSourceTree(
+      target.repoPath,
+      target.baseRef,
+      { onlyPaths: baseChangedPaths }
+    );
+    const baseChangedParsedOutcome = await analyzeIndexedFiles(
+      target.repoPath,
+      target.baseRef,
+      baseChangedEntries,
+      options
+    );
+    const baseParsedChangedFiles = baseChangedParsedOutcome.results;
+
+    // Reconstruct full base graph combining unchanged head ASTs + surgically parsed base changed ASTs
+    const unchangedBaseClones: ParsedFileResult[] = [];
+    for (const pf of parsedHeadFiles) {
+      if (!diffRecords.has(pf.filePath) && !baseChangedPaths.has(pf.filePath)) {
+        unchangedBaseClones.push(structuredClone(pf));
+      }
     }
-    const baseGraph = buildGraphFromParsedFiles(parsedBaseSubset);
+
+    const reconstructedBaseFiles = [
+      ...unchangedBaseClones,
+      ...baseParsedChangedFiles
+    ].sort((a, b) =>
+      a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0
+    );
+
+    const baseGraph = buildGraphFromParsedFiles(reconstructedBaseFiles);
     for (const bn of baseGraph.nodes) {
       baseNodesById.set(bn.id, bn);
     }
@@ -606,6 +1200,8 @@ export async function analyzeRepositoryGraph(
 
   // Classify DiffStatus on Head Nodes, Fields, and Methods
   const headNodeIds = new Set<string>();
+  const matchedBaseNodeIds = new Set<string>();
+
   for (const node of headGraph.nodes) {
     headNodeIds.add(node.id);
     if (node.kind === "external") {
@@ -619,9 +1215,18 @@ export async function analyzeRepositoryGraph(
     }
 
     node.diffHunk = fileDiff.hunks;
-    const existedInBase = baseNodesById.has(node.id);
+    const renamedBaseId = fileDiff.oldPath
+      ? `${fileDiff.oldPath}::${node.name}`
+      : undefined;
+    const baseNode =
+      baseNodesById.get(node.id) ??
+      (renamedBaseId ? baseNodesById.get(renamedBaseId) : undefined);
 
-    if (fileDiff.status === "added" || !existedInBase) {
+    if (baseNode) {
+      matchedBaseNodeIds.add(baseNode.id);
+    }
+
+    if (fileDiff.status === "added" || !baseNode) {
       node.diffStatus = "added";
       for (const f of node.fields) f.diffStatus = "added";
       for (const m of node.methods) {
@@ -634,11 +1239,9 @@ export async function analyzeRepositoryGraph(
       for (const dec of node.decisions ?? []) {
         dec.diffStatus = "added";
       }
-      node.diffSummary = `New architectural capability added in the ${node.layer} layer.`;
       continue;
     }
 
-    const baseNode = baseNodesById.get(node.id)!;
     const baseMethodMap = new Map(baseNode.methods.map((m) => [m.name, m]));
     const baseFieldNames = new Set(baseNode.fields.map((f) => f.name));
     const baseNodeDecisionSignatures = new Set(
@@ -731,46 +1334,26 @@ export async function analyzeRepositoryGraph(
       addedMembers > 0 ||
       modifiedMembers > 0 ||
       removedMembers > 0 ||
+      fileDiff.status === "renamed" ||
       hasAnyLineInRange(fileDiff.addedLines, node.startLine, node.endLine) ||
       node.codeSnippet !== baseNode.codeSnippet;
 
     if (nodeTouched) {
       node.diffStatus = "modified";
-      const impactParts: string[] = [];
-      if (addedMembers > 0) {
-        impactParts.push(
-          addedMembers === 1
-            ? "expanded with a new capability or dependency"
-            : `expanded with ${addedMembers} new capabilities or dependencies`
-        );
-      }
-      if (modifiedMembers > 0) {
-        impactParts.push(
-          modifiedMembers === 1
-            ? "updated core behavior"
-            : `updated ${modifiedMembers} behavioral paths`
-        );
-      }
-      if (removedMembers > 0) {
-        impactParts.push(
-          removedMembers === 1
-            ? "retired a legacy operation"
-            : `retired ${removedMembers} legacy operations`
-        );
-      }
-      node.diffSummary =
-        impactParts.length > 0
-          ? `Behavior updated: ${impactParts.join(", ")}.`
-          : "Refined internal logic and execution flow.";
     }
   }
 
   // Reconstruct completely removed nodes (from deleted files or deleted classes)
   for (const [baseId, baseNode] of baseNodesById.entries()) {
-    if (baseNode.kind === "external" || headNodeIds.has(baseId)) {
+    if (
+      baseNode.kind === "external" ||
+      headNodeIds.has(baseId) ||
+      matchedBaseNodeIds.has(baseId)
+    ) {
       continue;
     }
-    const baseDiff = diffRecords.get(baseNode.filePath);
+    const baseDiff =
+      diffRecords.get(baseNode.filePath) ?? diffByBasePath.get(baseNode.filePath);
     if (!baseDiff) {
       continue;
     }
@@ -779,7 +1362,6 @@ export async function analyzeRepositoryGraph(
       diffStatus: "removed",
       inBlastRadius: true,
       diffHunk: baseDiff.hunks,
-      diffSummary: "Capability retired and removed from the active architecture.",
       fields: baseNode.fields.map((f) => ({ ...f, diffStatus: "removed" })),
       methods: baseNode.methods.map((m) => ({
         ...m,
@@ -824,15 +1406,38 @@ export async function analyzeRepositoryGraph(
     if (!finalNodeMap.has(baseEdge.source) || !finalNodeMap.has(baseEdge.target)) {
       continue;
     }
-    const srcDiff = diffRecords.has(finalNodeMap.get(baseEdge.source)!.filePath);
+    const srcFilePath = finalNodeMap.get(baseEdge.source)!.filePath;
+    const srcDiff =
+      diffRecords.has(srcFilePath) || diffByBasePath.has(srcFilePath);
     const dstNode = finalNodeMap.get(baseEdge.target)!;
     const dstDiff =
-      dstNode.kind === "external" || diffRecords.has(dstNode.filePath);
+      dstNode.kind === "external" ||
+      diffRecords.has(dstNode.filePath) ||
+      diffByBasePath.has(dstNode.filePath);
     if (srcDiff || dstDiff) {
       headGraph.edges.push({
         ...baseEdge,
         diffStatus: "removed"
       });
+    }
+  }
+
+  // Synthesize concrete, plain-English diff summaries & "Why" rationale for every changed node
+  for (const node of headGraph.nodes) {
+    if (node.kind !== "external" && node.diffStatus !== "unchanged") {
+      node.diffSummary = synthesizeConcreteNodeDiffSummary(
+        node,
+        headGraph.edges,
+        finalNodeMap
+      );
+      const why = synthesizeNodeChangeRationale({
+        node,
+        target,
+        commitNotes: commitNotesByFile.get(node.filePath) ?? [],
+        allEdges: headGraph.edges
+      });
+      node.changeRationale = why.rationale;
+      node.changeRationaleSource = why.source;
     }
   }
 
@@ -858,12 +1463,20 @@ export async function analyzeRepositoryGraph(
     }
   }
 
+  const allFilePaths = headEntries.map((e) => e.path);
+  const subsystems = detectSubsystems(
+    headGraph.nodes,
+    allFilePaths,
+    manifestPaths
+  );
+
   return {
     graph: {
-      totalFiles: headFiles.size,
+      totalFiles: headEntries.length,
       nodes: headGraph.nodes,
       edges: headGraph.edges,
-      allFilePaths: Array.from(headFiles.keys())
+      allFilePaths,
+      subsystems
     },
     parsedHeadFiles,
     diffRecords

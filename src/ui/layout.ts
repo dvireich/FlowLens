@@ -1061,6 +1061,7 @@ export interface ArchComponentNodeData extends Record<string, unknown> {
   onSelectNode: (nodeId: string) => void;
   onSelectMethod: (nodeId: string, methodId: string) => void;
   onOpenImprovement: (improvementId: string) => void;
+  onOpenCode?: (nodeId: string) => void;
 }
 
 export function buildMainFlowGraph(
@@ -1865,6 +1866,7 @@ export function buildSemanticZoomGraph(
     onSelectNode?: (nodeId: string) => void;
     onSelectMethod?: (nodeId: string, methodId: string) => void;
     onOpenImprovement?: (improvementId: string) => void;
+    onOpenCode?: (nodeId: string) => void;
   } = {}
 ): SemanticZoomBuildResult {
   const allNodes = snapshot.nodes ?? [];
@@ -2628,7 +2630,8 @@ export function buildSemanticZoomGraph(
             direction: "LR",
             onSelectNode: callbacks.onSelectNode ?? (() => {}),
             onSelectMethod: callbacks.onSelectMethod ?? (() => {}),
-            onOpenImprovement: callbacks.onOpenImprovement ?? (() => {})
+            onOpenImprovement: callbacks.onOpenImprovement ?? (() => {}),
+            onOpenCode: callbacks.onOpenCode
           } satisfies ArchComponentNodeData
         });
       }
@@ -2915,7 +2918,9 @@ export function estimateScenarioCardHeight(scenario: FlowScenario): number {
   const base = 276;
   const diffExtra =
     scenario.diffStatus !== "unchanged" && scenario.behavioralDiffSummary
-      ? 88
+      ? scenario.changeRationale
+        ? 124
+        : 88
       : 0;
   const extCount = Math.min(4, scenario.externalDependencies.length);
   const extExtra = extCount > 2 ? 68 : extCount > 0 ? 40 : 0;
@@ -3075,7 +3080,8 @@ export function resolveStepCollaborators(
 export function estimateScenarioStepHeight(
   step: ScenarioStep,
   expanded: boolean,
-  collaboratorsCount = 1
+  collaboratorsCount = 1,
+  includeInlineCode = false
 ): number {
   const baseCompact =
     264 +
@@ -3097,8 +3103,17 @@ export function estimateScenarioStepHeight(
           0
         )
       : 0;
+  const inlineCodeBlock =
+    includeInlineCode && (step.diffHunk || step.codeSnippet) ? 248 : 0;
 
-  return baseCompact + collabBlock + decisionsBlock + contractsBlock + 48;
+  return (
+    baseCompact +
+    collabBlock +
+    decisionsBlock +
+    contractsBlock +
+    inlineCodeBlock +
+    48
+  );
 }
 
 export interface ScenarioStepNodeData extends Record<string, unknown> {
@@ -3121,6 +3136,8 @@ export function buildScenarioSpineGraph(
   scenarioId: string | null | undefined,
   options: {
     expanded: boolean;
+    expandedStepIds?: ReadonlySet<string>;
+    deepInlineCode?: boolean;
     onlyChanged?: boolean;
     searchQuery?: string;
     playheadStepId?: string | null;
@@ -3181,16 +3198,25 @@ export function buildScenarioSpineGraph(
     return true;
   });
 
-  const cardWidth = options.expanded
+  const anyStepExpanded =
+    options.expanded ||
+    Boolean(options.deepInlineCode) ||
+    Boolean(options.expandedStepIds && options.expandedStepIds.size > 0);
+  const cardWidth = anyStepExpanded
     ? SCENARIO_STEP_EXPANDED_WIDTH
     : SCENARIO_STEP_COMPACT_WIDTH;
-  const colGap = options.expanded ? 124 : 112;
-  const rowGap = options.expanded ? 132 : 116;
+  const colGap = anyStepExpanded ? 116 : 96;
+  const rowGap = anyStepExpanded ? 124 : 104;
 
-  const useTwoRows = visibleSteps.length >= 4;
-  const row1Count = useTwoRows
-    ? Math.ceil(visibleSteps.length / 2)
-    : visibleSteps.length;
+  const isNarrowCanvas =
+    typeof window !== "undefined" && window.innerWidth < 1080;
+  const maxCols = isNarrowCanvas || anyStepExpanded ? 2 : 3;
+  const cols =
+    visibleSteps.length <= 3
+      ? Math.min(visibleSteps.length, maxCols)
+      : Math.min(maxCols, Math.ceil(visibleSteps.length / 2));
+  const safeCols = Math.max(1, cols);
+  const totalRows = Math.ceil(visibleSteps.length / safeCols);
 
   const collabsByStepId = new Map<string, StepCollaboratorItem[]>();
   const heightByStepId = new Map<string, number>();
@@ -3198,29 +3224,47 @@ export function buildScenarioSpineGraph(
   for (const step of visibleSteps) {
     const collabs = resolveStepCollaborators(step, snapshot);
     collabsByStepId.set(step.id, collabs);
+    const stepIsExpanded =
+      options.expanded ||
+      Boolean(options.deepInlineCode) ||
+      Boolean(options.expandedStepIds?.has(step.id));
     heightByStepId.set(
       step.id,
-      estimateScenarioStepHeight(step, options.expanded, collabs.length)
+      estimateScenarioStepHeight(
+        step,
+        stepIsExpanded,
+        collabs.length,
+        Boolean(options.deepInlineCode)
+      )
     );
   }
 
-  let row0MaxH = 0;
-  visibleSteps.slice(0, row1Count).forEach((st) => {
-    row0MaxH = Math.max(row0MaxH, heightByStepId.get(st.id) ?? 280);
+  const rowMaxHeights = Array.from({ length: totalRows }, () => 0);
+  visibleSteps.forEach((st, idx) => {
+    const r = Math.floor(idx / safeCols);
+    rowMaxHeights[r] = Math.max(
+      rowMaxHeights[r] ?? 0,
+      heightByStepId.get(st.id) ?? 280
+    );
   });
+
+  const rowStartY: number[] = [];
+  let accumY = 60;
+  for (let r = 0; r < totalRows; r += 1) {
+    rowStartY.push(accumY);
+    accumY += (rowMaxHeights[r] ?? 280) + rowGap;
+  }
 
   const stepBounds = new Map<string, WorldBounds>();
   const cellCoords = new Map<string, { row: number; col: number }>();
 
   const rfNodes: Node<ScenarioStepNodeData>[] = visibleSteps.map((step, idx) => {
-    const row = useTwoRows && idx >= row1Count ? 1 : 0;
-    const col =
-      row === 0
-        ? idx
-        : Math.max(0, row1Count - 1 - (idx - row1Count));
+    const row = Math.floor(idx / safeCols);
+    const colInRow = idx % safeCols;
+    const col = row % 2 === 0 ? colInRow : Math.max(0, safeCols - 1 - colInRow);
 
     const x = 60 + col * (cardWidth + colGap);
-    const y = row === 0 ? 60 : 60 + row0MaxH + rowGap;
+    const y = rowStartY[row] ?? 60;
     const h = heightByStepId.get(step.id) ?? 280;
 
     stepBounds.set(step.id, { x, y, width: cardWidth, height: h });
@@ -3230,12 +3274,14 @@ export function buildScenarioSpineGraph(
       id: `step:${step.id}`,
       type: "scenarioStep",
       position: { x, y },
-      sourcePosition: row === 1 ? Position.Left : Position.Right,
-      targetPosition: row === 1 ? Position.Right : Position.Left,
+      sourcePosition: row % 2 === 1 ? Position.Left : Position.Right,
+      targetPosition: row % 2 === 1 ? Position.Right : Position.Left,
       data: {
         scenarioId: activeScenario.id,
         step,
-        expanded: options.expanded,
+        expanded:
+          options.expanded ||
+          Boolean(options.expandedStepIds?.has(step.id)),
         collaborators: collabsByStepId.get(step.id) ?? [],
         isPlayheadActive: options.playheadStepId === step.id,
         isSelected: options.selectedStepId === step.id,
@@ -3261,7 +3307,7 @@ export function buildScenarioSpineGraph(
     if (cS.row < cT.row) {
       sourceHandle = "source-bottom";
       targetHandle = "target-top";
-    } else if (cS.row === 1 && cT.row === 1) {
+    } else if (cS.row % 2 === 1 && cT.row === cS.row) {
       sourceHandle = "source-left";
       targetHandle = "target-right";
     }

@@ -5,6 +5,9 @@ import {
   applyChanges,
   askDeepQuestion,
   clearAllPinnedChanges,
+  connectAccount,
+  disconnectAccount,
+  fetchAuthStatus,
   fetchSettings,
   fetchSnapshot,
   mergePullRequest,
@@ -15,7 +18,14 @@ import {
   switchTarget
 } from "./api";
 import { AgentRunBanner } from "./components/AgentRunBanner";
+import { CodeSheet } from "./components/CodeSheet";
 import { CommandComposer } from "./components/CommandComposer";
+import {
+  closeConceptPopup,
+  ConceptOverlayHost,
+  isConceptPopupOpen
+} from "./components/ConceptText";
+import { registerDynamicConcepts } from "./concepts";
 import { LeftSidebar } from "./components/LeftSidebar";
 import { createDemoSnapshot, DEFAULT_SETTINGS } from "./demoData";
 
@@ -47,15 +57,16 @@ const SettingsModal = lazy(() =>
 import type {
   AgentRunState,
   ApplyChangesRequest,
+  AuthStatusPayload,
+  CodeSheetState,
   DeepQuestionRequest,
+  ExplorerView,
   FlowLensSettings,
   FlowLensSnapshot,
   PinnedChangeItem,
   QuestionThreadItem,
   SelectedElement,
-  UiTheme,
-  WorkspaceLens,
-  ZoomRung
+  UiTheme
 } from "./types";
 import { resolveSnapshotScenarios } from "./layout";
 
@@ -81,22 +92,23 @@ function applyDocumentTheme(theme: UiTheme): void {
 
 export function App() {
   const [snapshot, setSnapshot] = useState<FlowLensSnapshot | null>(null);
+  const [authStatus, setAuthStatus] = useState<AuthStatusPayload | null>(null);
   const [settings, setSettings] = useState<FlowLensSettings>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toastError, setToastError] = useState<string | null>(null);
 
-  // Continuous 4-Rung Comprehension State (`scenarios` default lens, Rung 1..4)
-  const [lens, setLens] = useState<WorkspaceLens>("scenarios");
-  const [activeRung, setActiveRung] = useState<ZoomRung>(1);
+  // Clean Self-Evident Explorer State (`overview` | `flow` | `components`) + Non-Destructive `CodeSheet`
+  const [view, setView] = useState<ExplorerView>("overview");
   const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
   const [activeStepId, setActiveStepId] = useState<string | null>(null);
-  const [activeLine, setActiveLine] = useState<number | null>(null);
-  const [zoomPercent, setZoomPercent] = useState<number>(85);
-  const [requestedRungCmd, setRequestedRungCmd] = useState<{
-    seq: number;
-    rung: ZoomRung;
-  } | null>(null);
+  const [selectedSubsystemId, setSelectedSubsystemId] = useState<string | null>(
+    null
+  );
+  const [navigationSeq, setNavigationSeq] = useState<number>(0);
+  const [walkthroughTriggerSeq, setWalkthroughTriggerSeq] = useState<number>(0);
+  const [codeSheet, setCodeSheet] = useState<CodeSheetState | null>(null);
+
   const [inspectorAction, setInspectorAction] = useState<{
     seq: number;
     tab?: "overview" | "connections" | "ask";
@@ -126,6 +138,7 @@ export function App() {
   const [composerTrigger, setComposerTrigger] = useState<{
     seq: number;
     mode: "ask" | "build";
+    initialPrompt?: string;
   } | null>(null);
 
   const showTransientError = useCallback((msg: string) => {
@@ -144,7 +157,11 @@ export function App() {
       if (snap.activeAgentRun) {
         setAgentRun(snap.activeAgentRun);
       }
-      const loadedSettings = await fetchSettings(snap);
+      const [loadedSettings, loadedAuth] = await Promise.all([
+        fetchSettings(snap),
+        fetchAuthStatus(snap)
+      ]);
+      setAuthStatus(loadedAuth);
       const savedTheme =
         (typeof localStorage !== "undefined" &&
           (localStorage.getItem("flowlens.theme") as UiTheme | null)) ||
@@ -195,9 +212,10 @@ export function App() {
     applyDocumentTheme(settings.preferences.theme);
   }, [settings.preferences.theme]);
 
-  // Keep activeScenarioId / activeStepId synchronized when snapshot loads or changes
+  // Synchronize activeScenarioId & dynamic concepts when snapshot loads or changes
   useEffect(() => {
     if (!snapshot) return;
+    registerDynamicConcepts(snapshot.concepts);
     const ranked = resolveSnapshotScenarios(snapshot);
     if (ranked.length === 0) return;
     setActiveScenarioId((curr) => {
@@ -208,43 +226,20 @@ export function App() {
     });
   }, [snapshot]);
 
-  const handleSelectRung = useCallback((rung: ZoomRung) => {
-    setActiveRung(rung);
-    if (rung !== 4) {
-      setActiveLine(null);
-    } else if (typeof window !== "undefined" && window.innerWidth < 980) {
-      setSidebarCollapsed(true);
-    }
-    setRequestedRungCmd((prev) => ({
-      seq: (prev?.seq ?? 0) + 1,
-      rung
-    }));
+  const getReturnLabel = useCallback((v: ExplorerView): string => {
+    if (v === "flow") return "Back to Flow";
+    if (v === "components") return "Back to Components";
+    return "Back to All Flows";
   }, []);
 
-  const handleChangeLens = useCallback((nextLens: WorkspaceLens) => {
-    setLens(nextLens);
-    setActiveLine(null);
-    setRequestedRungCmd((prev) => ({
-      seq: (prev?.seq ?? 0) + 1,
-      rung: 1
-    }));
-    setActiveRung(1);
+  const handleChangeView = useCallback((nextView: ExplorerView) => {
+    setView(nextView);
+    setCodeSheet(null);
+    setNavigationSeq((s) => s + 1);
   }, []);
 
-  const handleViewportAutoRungChange = useCallback(
-    (rung: ZoomRung, pct: number) => {
-      setActiveRung(rung);
-      setZoomPercent(pct);
-    },
-    []
-  );
-
-  const handleViewportZoomPercent = useCallback((pct: number) => {
-    setZoomPercent(pct);
-  }, []);
-
-  const handleDrillScenario = useCallback(
-    (scenarioId: string, rung: ZoomRung) => {
+  const handleSelectScenario = useCallback(
+    (scenarioId: string) => {
       setActiveScenarioId(scenarioId);
       if (snapshot) {
         const scen = resolveSnapshotScenarios(snapshot).find(
@@ -257,30 +252,82 @@ export function App() {
           setActiveStepId(firstStep.id);
         }
       }
-      setActiveLine(null);
-      setActiveRung(rung);
-      setRequestedRungCmd((prev) => ({
-        seq: (prev?.seq ?? 0) + 1,
-        rung
-      }));
+      if (typeof window !== "undefined" && window.innerWidth < 920) {
+        setSidebarCollapsed(true);
+      }
+      setView("flow");
+      setCodeSheet(null);
+      setNavigationSeq((s) => s + 1);
     },
     [snapshot]
   );
 
-  const handleDrillStep = useCallback(
-    (stepId: string, rung: ZoomRung, line?: number | null) => {
+  const handleSelectStepFromSidebar = useCallback(
+    (scenarioId: string, stepId: string) => {
+      setActiveScenarioId(scenarioId);
       setActiveStepId(stepId);
-      setActiveLine(line ?? null);
-      setActiveRung(rung);
-      setRequestedRungCmd((prev) => ({
-        seq: (prev?.seq ?? 0) + 1,
-        rung
-      }));
+      if (view !== "flow") {
+        setView("flow");
+        setNavigationSeq((s) => s + 1);
+      }
     },
-    []
+    [view]
   );
 
-  // Auto-collapse LeftSidebar into sleek 52px Icon Rail on narrow screens (<960px) when a right drawer opens
+  const handleOpenStepCode = useCallback(
+    (scenarioId: string, stepId: string, line?: number | null) => {
+      setActiveScenarioId(scenarioId);
+      setActiveStepId(stepId);
+      setCodeSheet({
+        lens: "scenarios",
+        scenarioId,
+        stepId,
+        line: line ?? null,
+        returnLabel: getReturnLabel(view === "overview" ? "overview" : "flow")
+      });
+    },
+    [getReturnLabel, view]
+  );
+
+  const handleOpenNodeCode = useCallback(
+    (nodeId: string, methodId?: string | null) => {
+      setCodeSheet({
+        lens: "system-map",
+        nodeId,
+        methodId: methodId ?? null,
+        line: null,
+        returnLabel: getReturnLabel(view)
+      });
+    },
+    [getReturnLabel, view]
+  );
+
+  const handleOpenCodeFromElement = useCallback(
+    (el: SelectedElement) => {
+      if (el.kind === "step") {
+        handleOpenStepCode(el.scenarioId, el.stepId);
+      } else if (el.kind === "scenario") {
+        const scen = snapshot
+          ? resolveSnapshotScenarios(snapshot).find((s) => s.id === el.id)
+          : null;
+        if (scen && scen.steps[0]) {
+          handleOpenStepCode(scen.id, scen.steps[0].id);
+        }
+      } else if (el.kind === "node") {
+        handleOpenNodeCode(el.id);
+      } else if (el.kind === "method") {
+        handleOpenNodeCode(el.nodeId, el.methodId);
+      } else if (el.kind === "stage" && snapshot) {
+        const stg = snapshot.mainFlow.stages.find((s) => s.id === el.id);
+        if (stg?.nodeIds[0]) {
+          handleOpenNodeCode(stg.nodeIds[0]);
+        }
+      }
+    },
+    [handleOpenNodeCode, handleOpenStepCode, snapshot]
+  );
+
+  // Auto-collapse LeftSidebar into sleek 54px Icon Rail on narrow screens (<960px) when a right drawer opens
   const openRightPanel = useCallback((panel: RightPanelKind) => {
     setRightPanel(panel);
     if (
@@ -292,38 +339,29 @@ export function App() {
     }
   }, []);
 
+  // Priority Escape Handler: Concept Popup -> CodeSheet (0ms instant back!) -> Settings -> Right Drawer
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isEditing =
-        target?.tagName === "INPUT" ||
-        target?.tagName === "TEXTAREA" ||
-        target?.tagName === "SELECT" ||
-        Boolean(target?.isContentEditable);
-
-      if (e.key === "Escape" && !settingsOpen) {
-        setRightPanel(null);
-        setSelected(null);
+      if (e.key !== "Escape") return;
+      if (isConceptPopupOpen()) {
+        e.preventDefault();
+        closeConceptPopup();
         return;
       }
-
-      if (isEditing || e.metaKey || e.ctrlKey || e.altKey) {
+      if (codeSheet) {
+        e.preventDefault();
+        setCodeSheet(null);
         return;
       }
-
-      if (e.key === "1") {
-        handleSelectRung(1);
-      } else if (e.key === "2") {
-        handleSelectRung(2);
-      } else if (e.key === "3") {
-        handleSelectRung(3);
-      } else if (e.key === "4") {
-        handleSelectRung(4);
+      if (settingsOpen) {
+        return;
       }
+      setRightPanel(null);
+      setSelected(null);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [settingsOpen, handleSelectRung]);
+  }, [codeSheet, settingsOpen]);
 
   const handleSelectElement = useCallback(
     (
@@ -350,13 +388,10 @@ export function App() {
     [openRightPanel]
   );
 
-  const handleDrillDownStage = useCallback(
-    (_stageId: string) => {
-      setLens("system-map");
-      handleSelectRung(2);
-    },
-    [handleSelectRung]
-  );
+  const handleDrillDownStage = useCallback((_stageId: string) => {
+    setView("components");
+    setNavigationSeq((s) => s + 1);
+  }, []);
 
   const handleOpenImprovement = useCallback(
     (improvementId: string) => {
@@ -369,12 +404,12 @@ export function App() {
 
   const handleFocusNodeOnGraph = useCallback(
     (nodeId: string) => {
-      setLens("system-map");
-      handleSelectRung(3);
+      setView("components");
+      setNavigationSeq((s) => s + 1);
       setSelected({ kind: "node", id: nodeId });
       openRightPanel("inspector");
     },
-    [handleSelectRung, openRightPanel]
+    [openRightPanel]
   );
 
   const handleSwitchTarget = useCallback(
@@ -390,10 +425,12 @@ export function App() {
         const nextSnap = await switchTarget(payload);
         setSnapshot(nextSnap);
         setSelected(null);
+        setCodeSheet(null);
         setActiveScenarioId(null);
         setActiveStepId(null);
-        setActiveLine(null);
-        handleSelectRung(1);
+        setSelectedSubsystemId(null);
+        setView("overview");
+        setNavigationSeq((s) => s + 1);
       } catch (err) {
         showTransientError(
           err instanceof Error ? err.message : "Failed to switch target."
@@ -402,14 +439,18 @@ export function App() {
         setSwitchingTarget(false);
       }
     },
-    [showTransientError, handleSelectRung]
+    [showTransientError]
   );
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const nextSnap = await refreshSnapshot();
+      const [nextSnap, nextAuth] = await Promise.all([
+        refreshSnapshot(),
+        fetchAuthStatus()
+      ]);
       setSnapshot(nextSnap);
+      setAuthStatus(nextAuth);
     } catch (err) {
       showTransientError(
         err instanceof Error ? err.message : "Failed to refresh snapshot."
@@ -584,8 +625,51 @@ export function App() {
       const saved = await saveSettings(next, snapshot);
       setSettings(saved);
       applyDocumentTheme(saved.preferences.theme);
+      const updatedAuth = await fetchAuthStatus(snapshot);
+      setAuthStatus(updatedAuth);
     },
     [snapshot]
+  );
+
+  const handleConnectAccount = useCallback(
+    async (params: {
+      provider: "github" | "azdo";
+      mode?: "ambient" | "token" | "web";
+      token?: string;
+      hostOrOrg?: string;
+    }) => {
+      try {
+        const nextAuth = await connectAccount(params);
+        setAuthStatus(nextAuth);
+        const refreshed = await refreshSnapshot().catch(() => null);
+        if (refreshed) {
+          setSnapshot(refreshed);
+        }
+      } catch (err) {
+        showTransientError(
+          err instanceof Error ? err.message : "Failed to connect account."
+        );
+      }
+    },
+    [showTransientError]
+  );
+
+  const handleDisconnectAccount = useCallback(
+    async (provider: "github" | "azdo") => {
+      try {
+        const nextAuth = await disconnectAccount(provider);
+        setAuthStatus(nextAuth);
+        const refreshed = await refreshSnapshot().catch(() => null);
+        if (refreshed) {
+          setSnapshot(refreshed);
+        }
+      } catch (err) {
+        showTransientError(
+          err instanceof Error ? err.message : "Failed to sign out."
+        );
+      }
+    },
+    [showTransientError]
   );
 
   const handleMergePullRequest = useCallback(
@@ -614,16 +698,13 @@ export function App() {
 
   const handleFocusMatchedScenario = useCallback(
     (scenarioId: string, stepId?: string) => {
-      setLens("scenarios");
       setActiveScenarioId(scenarioId);
       if (stepId) {
         setActiveStepId(stepId);
       }
-      setActiveRung(2);
-      setRequestedRungCmd((prev) => ({
-        seq: (prev?.seq ?? 0) + 1,
-        rung: 2
-      }));
+      setView("flow");
+      setCodeSheet(null);
+      setNavigationSeq((s) => s + 1);
     },
     []
   );
@@ -704,14 +785,18 @@ export function App() {
       <main className="fl-workspace">
         <LeftSidebar
           snapshot={snapshot}
+          authStatus={authStatus}
           collapsed={sidebarCollapsed}
           onToggleCollapsed={() => setSidebarCollapsed((v) => !v)}
-          lens={lens}
-          onChangeLens={handleChangeLens}
-          activeRung={activeRung}
-          zoomPercent={zoomPercent}
-          onSelectRung={handleSelectRung}
+          view={view}
+          onChangeView={handleChangeView}
           activeScenarioId={activeScenarioId}
+          activeStepId={activeStepId}
+          onSelectScenario={handleSelectScenario}
+          onSelectStep={handleSelectStepFromSidebar}
+          onOpenStepCode={handleOpenStepCode}
+          selectedSubsystemId={selectedSubsystemId}
+          onSelectSubsystem={setSelectedSubsystemId}
           onlyChanged={onlyChanged}
           onToggleOnlyChanged={(v) => setOnlyChanged(v)}
           searchQuery={searchQuery}
@@ -723,6 +808,9 @@ export function App() {
           queueOpen={rightPanel === "queue"}
           language={language}
           onSwitchTarget={handleSwitchTarget}
+          onStartChangeWalkthrough={() =>
+            setWalkthroughTriggerSeq((s) => s + 1)
+          }
           onRefresh={() => void handleRefresh()}
           onToggleImprovements={() =>
             openRightPanel(
@@ -740,32 +828,33 @@ export function App() {
             }))
           }
           onMergePullRequest={handleMergePullRequest}
+          onConnectAccount={handleConnectAccount}
+          onDisconnectAccount={handleDisconnectAccount}
         />
 
         <div className="fl-canvas-area">
           <Suspense fallback={null}>
             <UnifiedFlowCanvas
               snapshot={snapshot}
-              lens={lens}
-              activeRung={activeRung}
+              view={view}
               activeScenarioId={activeScenarioId}
               activeStepId={activeStepId}
-              activeLine={activeLine}
+              selectedSubsystemId={selectedSubsystemId}
               selected={selected}
-              requestedRungCommand={requestedRungCmd}
+              navigationSeq={navigationSeq}
+              walkthroughTriggerSeq={walkthroughTriggerSeq}
               onlyChanged={onlyChanged}
               searchQuery={searchQuery}
               highlightHotspots={highlightHotspots}
-              onSelectRung={handleSelectRung}
-              onViewportAutoRungChange={handleViewportAutoRungChange}
-              onViewportZoomPercent={handleViewportZoomPercent}
-              onDrillScenario={handleDrillScenario}
-              onDrillStep={handleDrillStep}
+              onChangeView={handleChangeView}
+              onSelectScenario={handleSelectScenario}
               onPlayheadStepChange={(stepId) => setActiveStepId(stepId)}
-              onChangeActiveLine={setActiveLine}
+              onOpenStepCode={handleOpenStepCode}
+              onOpenNodeCode={handleOpenNodeCode}
               onResetFilters={() => {
                 setOnlyChanged(false);
                 setSearchQuery("");
+                setSelectedSubsystemId(null);
               }}
               onSelectElement={handleSelectElement}
               onOpenImprovement={handleOpenImprovement}
@@ -774,7 +863,7 @@ export function App() {
 
           <CommandComposer
             snapshot={snapshot}
-            activeRung={activeRung}
+            codeSheetOpen={Boolean(codeSheet)}
             language={language}
             applyingAgent={applyingAgent}
             externalModeTrigger={composerTrigger}
@@ -783,6 +872,30 @@ export function App() {
             onBuildFeature={handleApplyAgent}
           />
         </div>
+
+        {codeSheet && (
+          <CodeSheet
+            snapshot={snapshot}
+            state={codeSheet}
+            onUpdateState={(patch) =>
+              setCodeSheet((prev) => (prev ? { ...prev, ...patch } : null))
+            }
+            onClose={() => setCodeSheet(null)}
+            onOpenInspectorAsk={(el) =>
+              handleSelectElement(el, { tab: "ask" })
+            }
+            onOpenInspectorSteer={(el) =>
+              handleSelectElement(el, {
+                tab: "overview",
+                focusChangeBox: true
+              })
+            }
+            onSelectCollaborator={(nodeId) =>
+              handleSelectElement({ kind: "node", id: nodeId })
+            }
+            onOpenImprovement={handleOpenImprovement}
+          />
+        )}
 
         <Suspense fallback={null}>
           {rightPanel === "inspector" && selected && (
@@ -807,6 +920,7 @@ export function App() {
               onAskQuestion={handleAskQuestion}
               onPinChange={handlePinChange}
               onApplyNow={handleApplyAgent}
+              onOpenCodeSheet={handleOpenCodeFromElement}
             />
           )}
 
@@ -839,8 +953,8 @@ export function App() {
               onClearAll={handleClearQueue}
               onFocusPinnedItem={(item) => {
                 if (item.targetType === "stage") {
-                  setLens("system-map");
-                  handleSelectRung(1);
+                  setView("components");
+                  setNavigationSeq((s) => s + 1);
                   setSelected({ kind: "stage", id: item.targetId });
                   openRightPanel("inspector");
                 } else if (item.targetType === "node") {
@@ -854,6 +968,16 @@ export function App() {
           )}
         </Suspense>
       </main>
+
+      <ConceptOverlayHost
+        onAskAboutConcept={(term, fullName) =>
+          setComposerTrigger((prev) => ({
+            seq: (prev?.seq ?? 0) + 1,
+            mode: "ask",
+            initialPrompt: `How does this project use ${term} (${fullName})?`
+          }))
+        }
+      />
 
       {settingsOpen && (
         <Suspense fallback={null}>

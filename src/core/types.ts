@@ -39,6 +39,8 @@ export type TriggerKind =
   | "ui_action"
   | "orchestrator";
 
+export type ChangeRationaleSource = "pr" | "commit" | "agent" | "inferred";
+
 export interface ScenarioStep {
   id: string;
   order: number;
@@ -47,6 +49,8 @@ export interface ScenarioStep {
   story: string;
   diffStatus: DiffStatus;
   behavioralChange?: string;
+  changeRationale?: string;
+  changeRationaleSource?: ChangeRationaleSource;
   nodeId: string;
   collaboratorNodeIds: string[];
   methodId?: string;
@@ -71,6 +75,8 @@ export interface FlowScenario {
   outcome: string;
   diffStatus: DiffStatus;
   behavioralDiffSummary?: string;
+  changeRationale?: string;
+  changeRationaleSource?: ChangeRationaleSource;
   steps: ScenarioStep[];
   externalDependencies: ExternalDependencyBadgeInfo[];
   improvementIds: string[];
@@ -228,6 +234,15 @@ export interface ExternalDependencyBadgeInfo {
   label: string;
 }
 
+export interface SubsystemInfo {
+  id: string;
+  name: string;
+  rootPath: string;
+  kind: "dotnet" | "node" | "python" | "go" | "rust" | "service" | "package";
+  nodeCount: number;
+  changedCount: number;
+}
+
 export interface ArchNode {
   id: string;
   name: string;
@@ -244,12 +259,15 @@ export interface ArchNode {
   inBlastRadius: boolean;
   summary: string;
   diffSummary?: string;
+  changeRationale?: string;
+  changeRationaleSource?: ChangeRationaleSource;
   diffHunk?: string;
   codeSnippet?: string;
   implementsInterfaces: string[];
   fields: MemberField[];
   methods: MemberMethod[];
   stageId?: string;
+  subsystemId?: string;
   improvementIds: string[];
   decisions?: DecisionFact[];
   triggerKind?: TriggerKind;
@@ -379,6 +397,15 @@ export interface AgentRunState {
   logs: string[];
 }
 
+export interface DiscoveredConcept {
+  term: string;
+  fullName: string;
+  category: string;
+  shortTip: string;
+  detailedExplanation: string;
+  concreteExample: string;
+}
+
 export interface FlowLensSnapshot {
   generatedAt: string;
   target: ResolvedTarget;
@@ -403,7 +430,9 @@ export interface FlowLensSnapshot {
   };
   nodes: ArchNode[];
   edges: ArchEdge[];
+  subsystems?: SubsystemInfo[];
   scenarios?: FlowScenario[];
+  concepts?: DiscoveredConcept[];
   improvements: ImprovementRecommendation[];
   pinnedChanges: PinnedChangeItem[];
   activeAgentRun?: AgentRunState;

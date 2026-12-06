@@ -1,51 +1,63 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Compass,
+  Boxes,
   ChevronDown,
-  ChevronUp,
   Code2,
+  Compass,
+  Cpu,
   ExternalLink,
   FolderGit2,
   GitBranch,
   GitCompare,
   GitMerge,
   GitPullRequest,
-  Layers,
-  Microscope,
-  Network,
+  Globe,
+  MousePointerClick,
   PanelLeftClose,
   PanelLeftOpen,
   Pin,
+  Radio,
   RefreshCw,
   Rocket,
-  Route,
   Search,
   Settings,
-  ShieldCheck,
   Sparkles,
+  Terminal,
   TerminalSquare,
-  Wrench,
   Workflow,
-  X
+  Wrench,
+  X,
+  Zap
 } from "lucide-react";
-import { parseOmniboxPreview, resolveSnapshotScenarios } from "../layout";
+import {
+  parseOmniboxPreview,
+  resolveSnapshotScenarios,
+  sanitizePlainTextLabel
+} from "../layout";
 import type {
+  AuthStatusPayload,
+  ExplorerView,
   FlowLensSnapshot,
-  UiLanguage,
-  WorkspaceLens,
-  ZoomRung
+  TriggerKind,
+  UiLanguage
 } from "../types";
+import { AccountMenu } from "./AccountMenu";
+import { ConceptText } from "./ConceptText";
 
 export interface LeftSidebarProps {
   snapshot: FlowLensSnapshot;
+  authStatus: AuthStatusPayload | null;
   collapsed: boolean;
   onToggleCollapsed: () => void;
-  lens: WorkspaceLens;
-  onChangeLens: (lens: WorkspaceLens) => void;
-  activeRung: ZoomRung;
-  zoomPercent: number;
-  onSelectRung: (rung: ZoomRung) => void;
+  view: ExplorerView;
+  onChangeView: (view: ExplorerView) => void;
   activeScenarioId: string | null;
+  activeStepId: string | null;
+  onSelectScenario: (scenarioId: string) => void;
+  onSelectStep: (scenarioId: string, stepId: string) => void;
+  onOpenStepCode: (scenarioId: string, stepId: string) => void;
+  selectedSubsystemId: string | null;
+  onSelectSubsystem: (subsystemId: string | null) => void;
   onlyChanged: boolean;
   onToggleOnlyChanged: (onlyChanged: boolean) => void;
   searchQuery: string;
@@ -63,6 +75,7 @@ export interface LeftSidebarProps {
     base?: string;
     pr?: number | string;
   }) => Promise<void>;
+  onStartChangeWalkthrough?: () => void;
   onRefresh: () => void;
   onToggleImprovements: () => void;
   onToggleQueue: () => void;
@@ -71,18 +84,46 @@ export interface LeftSidebarProps {
   onMergePullRequest?: (
     mergeMethod: "squash" | "merge" | "rebase"
   ) => Promise<void>;
+  onConnectAccount: (params: {
+    provider: "github" | "azdo";
+    mode?: "ambient" | "token" | "web";
+    token?: string;
+    hostOrOrg?: string;
+  }) => Promise<void>;
+  onDisconnectAccount: (provider: "github" | "azdo") => Promise<void>;
+}
+
+function TriggerTinyIcon({ kind }: { kind: TriggerKind }) {
+  switch (kind) {
+    case "http_route":
+      return <Globe size={12} />;
+    case "cli_command":
+      return <Terminal size={12} />;
+    case "mcp_tool":
+      return <Cpu size={12} />;
+    case "event_consumer":
+      return <Radio size={12} />;
+    case "ui_action":
+      return <MousePointerClick size={12} />;
+    default:
+      return <Workflow size={12} />;
+  }
 }
 
 export function LeftSidebar({
   snapshot,
+  authStatus,
   collapsed,
   onToggleCollapsed,
-  lens,
-  onChangeLens,
-  activeRung,
-  zoomPercent,
-  onSelectRung,
+  view,
+  onChangeView,
   activeScenarioId,
+  activeStepId,
+  onSelectScenario,
+  onSelectStep,
+  onOpenStepCode,
+  selectedSubsystemId,
+  onSelectSubsystem,
   onlyChanged,
   onToggleOnlyChanged,
   searchQuery,
@@ -93,15 +134,17 @@ export function LeftSidebar({
   improvementsOpen,
   queueOpen,
   onSwitchTarget,
+  onStartChangeWalkthrough,
   onRefresh,
   onToggleImprovements,
   onToggleQueue,
   onOpenSettings,
   onOpenBuildComposer,
-  onMergePullRequest
+  onMergePullRequest,
+  onConnectAccount,
+  onDisconnectAccount
 }: LeftSidebarProps) {
   const [targetPickerOpen, setTargetPickerOpen] = useState(false);
-  const [overviewOpen, setOverviewOpen] = useState(true);
   const [popoverTab, setPopoverTab] = useState<"prs" | "branches">("branches");
   const [rawInput, setRawInput] = useState("");
   const [branchFilter, setBranchFilter] = useState("");
@@ -189,29 +232,23 @@ export function LeftSidebar({
     snapshot.stats.addedNodes +
       snapshot.stats.modifiedNodes +
       snapshot.stats.removedNodes;
-  const subFlowsCount = snapshot.mainFlow?.subFlows?.length ?? 0;
+
   const scenarios = useMemo(
     () => resolveSnapshotScenarios(snapshot),
     [snapshot]
   );
-  const activeScenario = useMemo(
+
+  const changedStepsTotal = useMemo(
     () =>
-      scenarios.find((s) => s.id === activeScenarioId) ?? scenarios[0] ?? null,
-    [scenarios, activeScenarioId]
+      scenarios.reduce(
+        (sum, sc) =>
+          sum + sc.steps.filter((st) => st.diffStatus !== "unchanged").length,
+        0
+      ),
+    [scenarios]
   );
 
-  const rung1Count =
-    lens === "scenarios"
-      ? scenarios.length
-      : snapshot.mainFlow?.stages?.length ?? 0;
-  const rung2Count =
-    lens === "scenarios"
-      ? activeScenario?.steps.length ?? 0
-      : subFlowsCount || snapshot.mainFlow?.stages?.length || 0;
-  const rung3Count =
-    lens === "scenarios"
-      ? activeScenario?.decisionsCount ?? 0
-      : snapshot.stats.totalNodes;
+  const subsystems = snapshot.subsystems ?? [];
 
   const handleOmniboxSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -224,7 +261,10 @@ export function LeftSidebar({
 
   if (collapsed) {
     return (
-      <aside className="fl-left-sidebar is-collapsed" aria-label="FlowLens Controls">
+      <aside
+        className="fl-left-sidebar is-collapsed"
+        aria-label="FlowLens Controls"
+      >
         <div className="fl-rail-top">
           <button
             type="button"
@@ -236,62 +276,42 @@ export function LeftSidebar({
             <PanelLeftOpen size={16} />
           </button>
 
-          <button
-            type="button"
-            className="fl-rail-btn"
-            onClick={() =>
-              onChangeLens(lens === "scenarios" ? "system-map" : "scenarios")
-            }
-            title={
-              lens === "scenarios"
-                ? "Lens: End-to-End Flows (click for System Map)"
-                : "Lens: System Map (click for End-to-End Flows)"
-            }
-            aria-label="Toggle Workspace Lens"
-          >
-            {lens === "scenarios" ? <Route size={16} /> : <Network size={16} />}
-          </button>
-
           <div className="fl-rail-divider" />
 
           <button
             type="button"
-            className={`fl-rail-btn ${activeRung === 1 ? "is-active" : ""}`}
-            onClick={() => onSelectRung(1)}
-            title="Overview — End-to-End Flows"
-            aria-label="Overview"
+            className={`fl-rail-btn ${view === "overview" ? "is-active" : ""}`}
+            onClick={() => onChangeView("overview")}
+            title="All Flows Overview"
+            aria-label="All Flows Overview"
           >
             <Compass size={16} />
           </button>
 
-          <button
-            type="button"
-            className={`fl-rail-btn ${activeRung === 2 ? "is-active" : ""}`}
-            onClick={() => onSelectRung(2)}
-            title="Flow — Step-by-Step Execution"
-            aria-label="Flow"
-          >
-            <Workflow size={16} />
-          </button>
+          {scenarios[0] && (
+            <button
+              type="button"
+              className={`fl-rail-btn ${view === "flow" ? "is-active" : ""}`}
+              onClick={() =>
+                onSelectScenario(activeScenarioId ?? scenarios[0].id)
+              }
+              title="Active Step-by-Step Flow"
+              aria-label="Active Step-by-Step Flow"
+            >
+              <Workflow size={16} />
+            </button>
+          )}
 
           <button
             type="button"
-            className={`fl-rail-btn ${activeRung === 3 ? "is-active" : ""}`}
-            onClick={() => onSelectRung(3)}
-            title="Design — Rules, Collaborators & Data"
-            aria-label="Design"
+            className={`fl-rail-btn ${
+              view === "components" ? "is-active" : ""
+            }`}
+            onClick={() => onChangeView("components")}
+            title="All System Components"
+            aria-label="All System Components"
           >
-            <ShieldCheck size={16} />
-          </button>
-
-          <button
-            type="button"
-            className={`fl-rail-btn ${activeRung === 4 ? "is-active" : ""}`}
-            onClick={() => onSelectRung(4)}
-            title="Code — Exact Source & Diff"
-            aria-label="Code"
-          >
-            <Microscope size={16} />
+            <Boxes size={16} />
           </button>
 
           <div className="fl-rail-divider" />
@@ -307,7 +327,9 @@ export function LeftSidebar({
           >
             <Sparkles size={16} />
             {improvementsCount > 0 && (
-              <span className="fl-rail-badge is-violet">{improvementsCount}</span>
+              <span className="fl-rail-badge is-violet">
+                {improvementsCount}
+              </span>
             )}
           </button>
 
@@ -326,11 +348,11 @@ export function LeftSidebar({
         </div>
 
         <div className="fl-rail-bottom">
-          <span
-            className={`fl-rail-live-dot ${
-              sseConnected ? "is-online" : "is-offline"
-            }`}
-            title={sseConnected ? "Live SSE Connected" : "Offline"}
+          <AccountMenu
+            authStatus={authStatus}
+            collapsed={true}
+            onConnect={onConnectAccount}
+            onDisconnect={onDisconnectAccount}
           />
           <button
             type="button"
@@ -357,7 +379,7 @@ export function LeftSidebar({
   }
 
   return (
-    <aside className="fl-left-sidebar" aria-label="FlowLens Control Panel">
+    <aside className="fl-left-sidebar" aria-label="FlowLens Explorer">
       {/* 1. Brand Header + Live Status + Collapse Button */}
       <div className="fl-sidebar-header">
         <div className="fl-brand">
@@ -403,42 +425,30 @@ export function LeftSidebar({
       </div>
 
       <div className="fl-sidebar-scroll">
-        {/* 2. Target Card (Full Untruncated Repo, Branch & PR Switcher) */}
-        <section className="fl-sidebar-section">
-          <div className="fl-sidebar-label-row">
-            <span className="fl-sidebar-eyebrow">Target Repository</span>
-            {externalUrl && (
-              <a
-                href={externalUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="fl-sidebar-ext-link"
-                title={`Open in ${forgeLabel}`}
-              >
-                <span>{forgeLabel}</span>
-                <ExternalLink size={11} />
-              </a>
-            )}
-          </div>
-
+        {/* 2. Elevated Hero Repository / PR Card */}
+        <section className="fl-sidebar-section is-hero">
           <button
             type="button"
-            className={`fl-sidebar-target-card ${
+            className={`fl-hero-target-card ${
               targetPickerOpen ? "is-open" : ""
             }`}
             onClick={() => setTargetPickerOpen((v) => !v)}
             disabled={switchingTarget}
           >
-            <div className="fl-sidebar-target-top">
+            <div className="fl-hero-target-top">
               <span className={`fl-forge-pill is-${forgeProvider}`}>
                 {forgeLabel}
               </span>
-              <span className="fl-sidebar-repo-name">
+              <span className="fl-hero-repo-name">
                 {snapshot.target.repoName}
               </span>
-              <kbd className="fl-kbd-hint">⌘K</kbd>
+              <span className="fl-hero-switch-pill">
+                <span>Switch</span>
+                <kbd>⌘K</kbd>
+              </span>
             </div>
-            <div className="fl-sidebar-target-sub">
+
+            <div className="fl-hero-target-ref">
               {snapshot.target.kind === "pr" ? (
                 <GitPullRequest size={12} />
               ) : snapshot.target.kind === "compare" ? (
@@ -446,17 +456,30 @@ export function LeftSidebar({
               ) : (
                 <GitBranch size={12} />
               )}
-              <span>{switchingTarget ? "Switching target..." : targetModeText}</span>
+              <span>
+                {switchingTarget ? "Switching target..." : targetModeText}
+              </span>
               <ChevronDown size={13} className="fl-sidebar-target-chevron" />
             </div>
           </button>
 
+          {changedStepsTotal > 0 && onStartChangeWalkthrough && (
+            <button
+              type="button"
+              className="fl-hero-walkthrough-btn"
+              onClick={onStartChangeWalkthrough}
+            >
+              <Zap size={12} />
+              <span>Review {changedStepsTotal} Changed Steps →</span>
+            </button>
+          )}
+
           {snapshot.target.kind === "pr" && snapshot.target.prMetadata && (
             <div className="fl-pr-ship-bar">
               <div className="fl-pr-ship-actions">
-                {snapshot.target.prMetadata.url && (
+                {externalUrl && (
                   <a
-                    href={snapshot.target.prMetadata.url}
+                    href={externalUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="fl-pr-action-chip"
@@ -490,26 +513,34 @@ export function LeftSidebar({
               </div>
 
               {mergeConfirmOpen && onMergePullRequest && (
-                <div className="fl-pr-merge-confirm" role="region" aria-label="Confirm Pull Request Merge">
+                <div
+                  className="fl-pr-merge-confirm"
+                  role="region"
+                  aria-label="Confirm Pull Request Merge"
+                >
                   <p className="fl-pr-merge-title">
                     Merge PR #{snapshot.target.prMetadata.number} into{" "}
                     <code>{snapshot.target.prMetadata.baseRefName}</code>?
                   </p>
+                  <div className="fl-composer-mode-seg">
+                    {(["squash", "merge", "rebase"] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={`fl-composer-seg-item ${
+                          mergeMethod === m ? "is-active" : ""
+                        }`}
+                        onClick={() => setMergeMethod(m)}
+                      >
+                        {m === "squash"
+                          ? "Squash"
+                          : m === "merge"
+                            ? "Merge"
+                            : "Rebase"}
+                      </button>
+                    ))}
+                  </div>
                   <div className="fl-pr-merge-controls">
-                    <select
-                      value={mergeMethod}
-                      onChange={(e) =>
-                        setMergeMethod(
-                          e.target.value as "squash" | "merge" | "rebase"
-                        )
-                      }
-                      className="fl-select-compact"
-                      aria-label="Merge strategy"
-                    >
-                      <option value="squash">Squash &amp; merge</option>
-                      <option value="merge">Merge commit</option>
-                      <option value="rebase">Rebase &amp; merge</option>
-                    </select>
                     <button
                       type="button"
                       className="fl-btn fl-btn-primary fl-btn-sm"
@@ -524,11 +555,11 @@ export function LeftSidebar({
                         }
                       }}
                     >
-                      {mergingPr ? "Merging..." : "Confirm"}
+                      {mergingPr ? "Merging..." : "Confirm Merge"}
                     </button>
                     <button
                       type="button"
-                      className="fl-btn fl-btn-secondary fl-btn-sm"
+                      className="fl-btn fl-btn-ghost fl-btn-sm"
                       disabled={mergingPr}
                       onClick={() => setMergeConfirmOpen(false)}
                     >
@@ -541,15 +572,22 @@ export function LeftSidebar({
           )}
 
           {targetPickerOpen && (
-            <div className="fl-sidebar-target-drawer" role="dialog" aria-label="Target Switcher">
-              <form onSubmit={handleOmniboxSubmit} className="fl-sidebar-omni-form">
+            <div
+              className="fl-sidebar-target-drawer"
+              role="dialog"
+              aria-label="Target Switcher"
+            >
+              <form
+                onSubmit={(e) => void handleOmniboxSubmit(e)}
+                className="fl-sidebar-omni-form"
+              >
                 <input
                   ref={inputRef}
                   type="text"
                   value={rawInput}
                   onChange={(e) => setRawInput(e.target.value)}
                   placeholder="Paste GitHub/ADO PR URL, branch, base...head..."
-                  className="fl-sidebar-omni-input"
+                  className="fl-lux-input"
                 />
                 <button
                   type="submit"
@@ -602,7 +640,8 @@ export function LeftSidebar({
                 <div className="fl-sidebar-omni-list">
                   {(snapshot.target.openPullRequests?.length ?? 0) === 0 ? (
                     <p className="fl-sidebar-omni-empty">
-                      No open PRs listed — paste any GitHub or Azure DevOps PR URL above.
+                      No open PRs listed — paste any GitHub or Azure DevOps PR
+                      URL above.
                     </p>
                   ) : (
                     snapshot.target.openPullRequests.map((pr) => (
@@ -620,34 +659,45 @@ export function LeftSidebar({
                         }}
                       >
                         <span className="fl-pr-num">#{pr.number}</span>
-                        <span className="fl-sidebar-omni-row-text">{pr.title}</span>
+                        <span className="fl-sidebar-omni-row-text">
+                          {pr.title}
+                        </span>
                       </button>
                     ))
                   )}
                 </div>
               ) : (
                 <div className="fl-sidebar-omni-list">
-                  <div className="fl-sidebar-compare-row">
-                    <span>Base:</span>
-                    <select
-                      value={compareBase}
-                      onChange={(e) => setCompareBase(e.target.value)}
-                      className="fl-select-compact"
-                    >
-                      <option value="">Single branch</option>
-                      {(snapshot.target.availableBranches ?? []).map((b) => (
-                        <option key={b.name} value={b.name}>
-                          {b.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  {compareBase ? (
+                    <div className="fl-sidebar-compare-chip-row">
+                      <span>Comparing against `{compareBase}`</span>
+                      <button
+                        type="button"
+                        className="fl-link-btn"
+                        onClick={() => setCompareBase("")}
+                      >
+                        Clear base
+                      </button>
+                    </div>
+                  ) : (
+                    snapshot.target.defaultBranch && (
+                      <button
+                        type="button"
+                        className="fl-sidebar-compare-preset"
+                        onClick={() =>
+                          setCompareBase(snapshot.target.defaultBranch)
+                        }
+                      >
+                        Compare against `{snapshot.target.defaultBranch}`...
+                      </button>
+                    )
+                  )}
                   <input
                     type="text"
                     value={branchFilter}
                     onChange={(e) => setBranchFilter(e.target.value)}
                     placeholder="Filter branches..."
-                    className="fl-sidebar-branch-filter"
+                    className="fl-lux-input"
                   />
                   {filteredBranches.length === 0 ? (
                     <p className="fl-sidebar-omni-empty">
@@ -678,7 +728,9 @@ export function LeftSidebar({
                         }}
                       >
                         <GitBranch size={12} />
-                        <span className="fl-sidebar-omni-row-text">{b.name}</span>
+                        <span className="fl-sidebar-omni-row-text">
+                          {b.name}
+                        </span>
                         {b.isCurrent && (
                           <span className="fl-mini-tag is-emerald">head</span>
                         )}
@@ -691,127 +743,211 @@ export function LeftSidebar({
           )}
         </section>
 
-        {/* 3. Lens Switcher + Zero-Jargon Zoom Ladder */}
+        {/* 3. Welcoming System Summary & Orientation Cue */}
+        {snapshot.mainFlow?.narrative && (
+          <section className="fl-sidebar-welcome-card">
+            <span className="fl-sidebar-eyebrow">About This System</span>
+            <p className="fl-sidebar-welcome-text">
+              <ConceptText text={snapshot.mainFlow.narrative} />
+            </p>
+            <span className="fl-sidebar-welcome-cue">
+              Pick a flow below or scroll to zoom into any area.
+            </span>
+          </section>
+        )}
+
+        {/* Optional Monorepo / Multi-Service Filter */}
+        {subsystems.length > 1 && (
+          <section className="fl-sidebar-section">
+            <div className="fl-sidebar-label-row">
+              <span className="fl-sidebar-eyebrow">Services &amp; Packages</span>
+            </div>
+            <div className="fl-subsystem-pills">
+              <button
+                type="button"
+                className={`fl-subsystem-pill ${
+                  selectedSubsystemId === null ? "is-active" : ""
+                }`}
+                onClick={() => onSelectSubsystem(null)}
+              >
+                All ({snapshot.stats.totalNodes})
+              </button>
+              {subsystems.slice(0, 6).map((sub) => (
+                <button
+                  key={sub.id}
+                  type="button"
+                  className={`fl-subsystem-pill ${
+                    selectedSubsystemId === sub.id ? "is-active" : ""
+                  }`}
+                  onClick={() =>
+                    onSelectSubsystem(
+                      selectedSubsystemId === sub.id ? null : sub.id
+                    )
+                  }
+                >
+                  <span>{sub.name}</span>
+                  {sub.changedCount > 0 && (
+                    <span className="fl-dot is-modified" />
+                  )}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* 4. Interactive "SYSTEM FLOWS" Table-of-Contents */}
         <section className="fl-sidebar-section">
           <div className="fl-sidebar-label-row">
-            <span className="fl-sidebar-eyebrow">Zoom Depth</span>
-            <span className="fl-zoom-pct-badge">
-              {activeRung === 4 ? "CODE" : `${zoomPercent}%`}
-            </span>
+            <span className="fl-sidebar-eyebrow">System Flows</span>
           </div>
 
           <div
-            className="fl-sidebar-lens-pills"
-            role="tablist"
-            aria-label="Workspace Lens"
+            className="fl-toc-list"
+            role="navigation"
+            aria-label="System Flows Navigation"
           >
             <button
               type="button"
-              role="tab"
-              aria-selected={lens === "scenarios"}
-              className={`fl-lens-pill ${
-                lens === "scenarios" ? "is-active" : ""
+              className={`fl-toc-overview-row ${
+                view === "overview" ? "is-active" : ""
               }`}
-              onClick={() => onChangeLens("scenarios")}
+              onClick={() => onChangeView("overview")}
             >
-              <Route size={12} />
-              <span>End-to-End Flows</span>
+              <span className="fl-toc-icon is-overview">
+                <Compass size={14} />
+              </span>
+              <span className="fl-toc-overview-label">All Flows Overview</span>
+              <span className="fl-seg-count">{scenarios.length}</span>
             </button>
+
+            {scenarios.map((sc) => {
+              const isFlowActive =
+                view === "flow" && activeScenarioId === sc.id;
+              const cleanFlowTitle = sanitizePlainTextLabel(sc.title);
+
+              return (
+                <div key={sc.id} className="fl-toc-flow-group">
+                  <button
+                    type="button"
+                    className={`fl-toc-flow-row ${
+                      isFlowActive ? "is-active" : ""
+                    }`}
+                    onClick={() => onSelectScenario(sc.id)}
+                  >
+                    <span className={`fl-toc-icon is-${sc.triggerKind}`}>
+                      <TriggerTinyIcon kind={sc.triggerKind} />
+                    </span>
+
+                    <div className="fl-toc-flow-copy">
+                      <span className="fl-toc-flow-title">
+                        {cleanFlowTitle}
+                      </span>
+                      <span className="fl-toc-flow-meta">
+                        <span>{sc.steps.length} steps</span>
+                        {sc.diffStatus !== "unchanged" && (
+                          <>
+                            <span>·</span>
+                            <span
+                              className={`fl-toc-diff-text is-${sc.diffStatus}`}
+                            >
+                              {sc.changedStepsCount > 0
+                                ? `${sc.changedStepsCount} changed`
+                                : "Changed"}
+                            </span>
+                          </>
+                        )}
+                        {sc.improvementIds.length > 0 && (
+                          <>
+                            <span>·</span>
+                            <span className="fl-toc-violet-text">
+                              ✦ {sc.improvementIds.length}
+                            </span>
+                          </>
+                        )}
+                      </span>
+                    </div>
+                  </button>
+
+                  {isFlowActive && sc.steps.length > 0 && (
+                    <div
+                      className="fl-toc-step-trail"
+                      role="list"
+                      aria-label="Steps in active flow"
+                    >
+                      {sc.steps.map((st) => {
+                        const isStepCurrent = activeStepId === st.id;
+                        return (
+                          <div
+                            key={st.id}
+                            role="listitem"
+                            className={`fl-toc-step-row ${
+                              isStepCurrent ? "is-current" : ""
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              className="fl-toc-step-main"
+                              onClick={() => onSelectStep(sc.id, st.id)}
+                            >
+                              <span className="fl-toc-step-num">
+                                {String(st.order).padStart(2, "0")}
+                              </span>
+                              <span className="fl-toc-step-title">
+                                {sanitizePlainTextLabel(st.title)}
+                              </span>
+                              {st.diffStatus !== "unchanged" && (
+                                <span
+                                  className={`fl-dot is-${st.diffStatus}`}
+                                />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              className="fl-toc-step-code-btn"
+                              onClick={() => onOpenStepCode(sc.id, st.id)}
+                              title="View code & diff for this step"
+                              aria-label={`View code for ${st.title}`}
+                            >
+                              <Code2 size={11} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            <div className="fl-toc-divider" />
+
             <button
               type="button"
-              role="tab"
-              aria-selected={lens === "system-map"}
-              className={`fl-lens-pill ${
-                lens === "system-map" ? "is-active" : ""
+              className={`fl-toc-overview-row is-components ${
+                view === "components" ? "is-active" : ""
               }`}
-              onClick={() => onChangeLens("system-map")}
+              onClick={() => onChangeView("components")}
             >
-              <Layers size={12} />
-              <span>System Map</span>
-            </button>
-          </div>
-
-          <div
-            className="fl-zoom-ladder"
-            role="group"
-            aria-label="Zoom Depth"
-          >
-            <button
-              type="button"
-              className={`fl-zoom-step ${activeRung === 1 ? "is-active" : ""}`}
-              onClick={() => onSelectRung(1)}
-            >
-              <Compass size={14} />
-              <div className="fl-zoom-step-copy">
-                <span className="fl-zoom-step-title">Overview</span>
-                <span className="fl-zoom-step-sub">
-                  End-to-end system flows
-                </span>
-              </div>
-              <span className="fl-seg-count">{rung1Count}</span>
-            </button>
-
-            <button
-              type="button"
-              className={`fl-zoom-step ${activeRung === 2 ? "is-active" : ""}`}
-              onClick={() => onSelectRung(2)}
-            >
-              <Workflow size={14} />
-              <div className="fl-zoom-step-copy">
-                <span className="fl-zoom-step-title">Flow</span>
-                <span className="fl-zoom-step-sub">
-                  Step-by-step execution
-                </span>
-              </div>
-              {rung2Count > 0 && (
-                <span className="fl-seg-count">{rung2Count}</span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              className={`fl-zoom-step ${activeRung === 3 ? "is-active" : ""}`}
-              onClick={() => onSelectRung(3)}
-            >
-              <ShieldCheck size={14} />
-              <div className="fl-zoom-step-copy">
-                <span className="fl-zoom-step-title">Design</span>
-                <span className="fl-zoom-step-sub">
-                  Rules, collaborators &amp; data shapes
-                </span>
-              </div>
-              <span className="fl-seg-count">{rung3Count}</span>
-            </button>
-
-            <button
-              type="button"
-              className={`fl-zoom-step ${activeRung === 4 ? "is-active" : ""}`}
-              onClick={() => onSelectRung(4)}
-            >
-              <Code2 size={14} />
-              <div className="fl-zoom-step-copy">
-                <span className="fl-zoom-step-title">Code</span>
-                <span className="fl-zoom-step-sub">
-                  Exact source &amp; diff
-                </span>
-              </div>
+              <span className="fl-toc-icon is-components">
+                <Boxes size={14} />
+              </span>
+              <span className="fl-toc-overview-label">
+                All System Components
+              </span>
+              <span className="fl-seg-count">{snapshot.stats.totalNodes}</span>
             </button>
           </div>
         </section>
 
-        {/* 4. Search & Diff Scope Filter */}
+        {/* 5. Compact Filter & Search */}
         <section className="fl-sidebar-section">
-          <div className="fl-sidebar-label-row">
-            <span className="fl-sidebar-eyebrow">Scope &amp; Filter</span>
-          </div>
-
           <div className="fl-sidebar-scope-pills">
             <button
               type="button"
               className={`fl-scope-pill ${!onlyChanged ? "is-active" : ""}`}
               onClick={() => onToggleOnlyChanged(false)}
             >
-              <span>All Elements</span>
+              <span>All</span>
             </button>
             <button
               type="button"
@@ -834,7 +970,7 @@ export function LeftSidebar({
               type="text"
               value={searchQuery}
               onChange={(e) => onChangeSearchQuery(e.target.value)}
-              placeholder="Filter flows & components... (/)"
+              placeholder="Search flows & modules... (/)"
               className="fl-search-input"
             />
             {searchQuery && (
@@ -849,90 +985,69 @@ export function LeftSidebar({
             )}
           </div>
         </section>
-
-        {/* 5. Improvements & Agent Change Queue */}
-        <section className="fl-sidebar-section">
-          <div className="fl-sidebar-label-row">
-            <span className="fl-sidebar-eyebrow">Review &amp; Agent Actions</span>
-          </div>
-
-          <div className="fl-sidebar-actions-stack">
-            <button
-              type="button"
-              className={`fl-sidebar-action-btn is-violet ${
-                improvementsOpen ? "is-active" : ""
-              }`}
-              onClick={onToggleImprovements}
-            >
-              <Sparkles size={14} />
-              <span>Improvements</span>
-              <span className="fl-pill-counter is-violet">
-                {improvementsCount}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className={`fl-sidebar-action-btn is-queue ${
-                queueOpen ? "is-active" : ""
-              } ${pinnedCount > 0 ? "has-items" : ""}`}
-              onClick={onToggleQueue}
-            >
-              {pinnedCount > 0 ? <Rocket size={14} /> : <Pin size={14} />}
-              <span>
-                {pinnedCount > 0 ? "Apply & Create PR" : "Change Queue"}
-              </span>
-              <span className="fl-pill-counter">{pinnedCount}</span>
-            </button>
-          </div>
-        </section>
-
-        {/* 6. System Overview Summary */}
-        {snapshot.mainFlow?.narrative && (
-          <section className="fl-sidebar-section">
-            <button
-              type="button"
-              className="fl-sidebar-overview-toggle"
-              onClick={() => setOverviewOpen((v) => !v)}
-            >
-              <span className="fl-sidebar-eyebrow">System Summary</span>
-              {overviewOpen ? (
-                <ChevronUp size={13} />
-              ) : (
-                <ChevronDown size={13} />
-              )}
-            </button>
-            {overviewOpen && (
-              <p className="fl-sidebar-narrative-text">
-                {snapshot.mainFlow.narrative}
-              </p>
-            )}
-          </section>
-        )}
       </div>
 
-      {/* Pinned Footer */}
-      <div className="fl-sidebar-footer">
-        <button
-          type="button"
-          className="fl-sidebar-footer-btn"
-          onClick={onRefresh}
-          disabled={refreshing}
-          aria-label="Refresh snapshot"
-        >
-          <RefreshCw size={14} className={refreshing ? "fl-spin" : ""} />
-          <span>Refresh</span>
-        </button>
+      {/* Pinned Luxury Footer: Actions + Connected User Profile + Utilities */}
+      <div className="fl-sidebar-footer-stack">
+        <div className="fl-sidebar-dual-actions">
+          <button
+            type="button"
+            className={`fl-sidebar-action-btn is-violet ${
+              improvementsOpen ? "is-active" : ""
+            }`}
+            onClick={onToggleImprovements}
+          >
+            <Sparkles size={13} />
+            <span>Improvements</span>
+            <span className="fl-pill-counter is-violet">
+              {improvementsCount}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          className="fl-sidebar-footer-btn"
-          onClick={onOpenSettings}
-          aria-label="Open Settings"
-        >
-          <Settings size={14} />
-          <span>Settings</span>
-        </button>
+          <button
+            type="button"
+            className={`fl-sidebar-action-btn is-queue ${
+              queueOpen ? "is-active" : ""
+            } ${pinnedCount > 0 ? "has-items" : ""}`}
+            onClick={onToggleQueue}
+          >
+            {pinnedCount > 0 ? <Rocket size={13} /> : <Pin size={13} />}
+            <span>Queue</span>
+            <span className="fl-pill-counter">{pinnedCount}</span>
+          </button>
+        </div>
+
+        <div className="fl-sidebar-bottom-bar">
+          <AccountMenu
+            authStatus={authStatus}
+            collapsed={false}
+            onConnect={onConnectAccount}
+            onDisconnect={onDisconnectAccount}
+          />
+
+          <div className="fl-sidebar-util-icons">
+            <button
+              type="button"
+              className="fl-icon-ghost-btn"
+              onClick={onRefresh}
+              disabled={refreshing}
+              title="Refresh Snapshot"
+              aria-label="Refresh snapshot"
+            >
+              <RefreshCw size={14} className={refreshing ? "fl-spin" : ""} />
+            </button>
+
+            <button
+              type="button"
+              className="fl-icon-ghost-btn"
+              onClick={onOpenSettings}
+              title="Settings"
+              aria-label="Open Settings"
+            >
+              <Settings size={14} />
+            </button>
+          </div>
+        </div>
       </div>
     </aside>
   );
