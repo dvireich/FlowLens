@@ -466,6 +466,108 @@ function cleanHumanSubject(name: string): string {
     .replace(/\bcli\b/g, "CLI");
 }
 
+const NON_COLLABORATOR_TYPES = new Set([
+  "string",
+  "number",
+  "boolean",
+  "bigint",
+  "symbol",
+  "object",
+  "int",
+  "long",
+  "decimal",
+  "float",
+  "double",
+  "void",
+  "any",
+  "unknown",
+  "never",
+  "null",
+  "undefined",
+  "date",
+  "regexp",
+  "error",
+  "buffer",
+  "uint8array",
+  "interface",
+  "type",
+  "record",
+  "partial",
+  "readonly",
+  "omit",
+  "pick",
+  "exclude",
+  "extract",
+  "array",
+  "readonlyarray",
+  "map",
+  "set",
+  "weakmap",
+  "weakset",
+  "promise",
+  "htmlelement",
+  "htmlinputelement",
+  "htmltextareaelement",
+  "htmlbuttonelement",
+  "htmldivelement",
+  "element",
+  "node",
+  "document",
+  "window",
+  "event",
+  "mouseevent",
+  "keyboardevent",
+  "abortcontroller",
+  "abortsignal",
+  "eventemitter",
+  "timeout",
+  "url",
+  "urlsearchparams",
+  "response",
+  "request",
+  "headers",
+  "math",
+  "json",
+  "console",
+  "process",
+  "crypto",
+  "react",
+  "refobject",
+  "mutable"
+]);
+
+function extractCleanCollaboratorType(rawType: string): string | null {
+  let cleaned = rawType.replace(/\breadonly\b/g, "").trim();
+  for (let i = 0; i < 3; i += 1) {
+    const wrapped = cleaned.match(
+      /^(?:Promise|Array|ReadonlyArray|Partial|Readonly|Required|NonNullable)\s*<(.+)>$/
+    );
+    if (!wrapped) break;
+    cleaned = wrapped[1].trim();
+  }
+
+  const unionParts = cleaned
+    .split(/[|&]/)
+    .map((part) =>
+      part
+        .replace(/<.*>$/, "")
+        .replace(/(?:\[\])+$/, "")
+        .replace(/\?$/, "")
+        .trim()
+    )
+    .filter(
+      (part) =>
+        part.length > 3 &&
+        /^[A-Z][A-Za-z0-9_]*$/.test(part) &&
+        !NON_COLLABORATOR_TYPES.has(part.toLowerCase()) &&
+        !/(?:Snapshot|Options|Params|Props|State|Config|Settings|Result|Input|Output|Payload|Record|Entry|Summary|Info|Status|Error|Event|Flag|Kind|Mode)$/i.test(
+          part
+        )
+    );
+
+  return unionParts[0] ?? null;
+}
+
 function synthesizeFunctionalSummary(params: {
   name: string;
   kind: ArchNodeKind;
@@ -498,21 +600,16 @@ function synthesizeFunctionalSummary(params: {
     new Set(
       [
         ...fields
-          .map((f) => f.typeName.replace(/<.*>$/, "").replace(/\?$/, "").trim())
-          .filter(
-            (t) =>
-              t.length > 3 &&
-              !/^(string|number|boolean|int|decimal|float|double|void|any|unknown|Date|interface|type|Record|Array|Map|Set|Promise)$/i.test(
-                t
-              )
-          ),
+          .map((f) => extractCleanCollaboratorType(f.typeName))
+          .filter((t): t is string => t !== null),
         ...methods.flatMap((m) =>
           m.callsInternal
             .map((c) => c.split(".")[0])
             .filter(
               (c) =>
                 c.length > 3 &&
-                !/^(window|document|localStorage|process|Buffer|crypto|url)$/i.test(c)
+                /^[A-Z][A-Za-z0-9_]*$/.test(c) &&
+                !NON_COLLABORATOR_TYPES.has(c.toLowerCase())
             )
         )
       ]

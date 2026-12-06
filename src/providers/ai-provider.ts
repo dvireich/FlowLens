@@ -729,6 +729,8 @@ async function completeWithSingleProvider(
       const args = ["-p", fullPrompt, "--silent"];
       if (settings.ai.copilotModel) {
         args.push("--model", settings.ai.copilotModel);
+      } else if (options?.jsonMode) {
+        args.push("--effort", "low");
       }
       const res = await runSafeSubprocess("copilot", args, {
         cwd: options?.cwd,

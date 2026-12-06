@@ -844,6 +844,8 @@ async function completeWithSingleProvider(provider, prompt, settings, options) {
       const args = ["-p", fullPrompt, "--silent"];
       if (settings.ai.copilotModel) {
         args.push("--model", settings.ai.copilotModel);
+      } else if (options?.jsonMode) {
+        args.push("--effort", "low");
       }
       const res = await runSafeSubprocess("copilot", args, {
         cwd: options?.cwd,
@@ -1618,7 +1620,7 @@ var PARSE_CACHE_VERSION, MAX_MEMORY_CACHE_ENTRIES, MAX_WORKING_STAT_ENTRIES, mem
 var init_parse_cache = __esm({
   "src/core/parse-cache.ts"() {
     "use strict";
-    PARSE_CACHE_VERSION = "v4-parse-ast";
+    PARSE_CACHE_VERSION = "v5-parse-ast";
     MAX_MEMORY_CACHE_ENTRIES = 4e3;
     MAX_WORKING_STAT_ENTRIES = 8e3;
     memoryCache = /* @__PURE__ */ new Map();
@@ -4725,7 +4727,7 @@ async function runSemanticComprehensionOperation(input, runner, options) {
         lastIssues
       );
       const completion = await runner(prompt, {
-        timeoutMs: options?.timeoutMs ?? 25e3
+        timeoutMs: options?.timeoutMs ?? 11e4
       });
       const parsed = parseJsonObjectFromText(completion.text);
       const verdict = validateComprehensionSubmission(input, parsed);
@@ -4810,7 +4812,7 @@ async function mapWithConcurrency(items, concurrency, worker) {
 }
 function computeSemanticSignature(snapshot) {
   const hash = crypto5.createHash("sha256");
-  hash.update("v4-scenarios-comprehension:");
+  hash.update("v5-scenarios-comprehension:");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   hash.update(snapshot.target.baseRef ?? "");
@@ -4835,7 +4837,7 @@ function computeSemanticSignature(snapshot) {
 }
 function computeShardSignature(snapshot, shardNodes) {
   const hash = crypto5.createHash("sha256");
-  hash.update("v4-semantic-shard:");
+  hash.update("v5-semantic-shard:");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   const sorted = [...shardNodes].sort(
@@ -5280,7 +5282,7 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
   const runner = options?.completeFn ?? completePrompt;
   const concurrency = Math.max(
     1,
-    Math.min(options?.concurrency ?? DEFAULT_SHARD_CONCURRENCY, DEFAULT_SHARD_CONCURRENCY)
+    Math.min(options?.concurrency ?? DEFAULT_SHARD_CONCURRENCY, 4)
   );
   const shardResults = new Array(shards.length).fill(
     null
@@ -5328,9 +5330,9 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
         (prompt, opts) => runner(prompt, {
           cwd: snapshot.target.repoPath,
           jsonMode: true,
-          timeoutMs: opts?.timeoutMs ?? 4e4
+          timeoutMs: opts?.timeoutMs ?? 11e4
         }),
-        { timeoutMs: 4e4 }
+        { timeoutMs: 11e4 }
       );
       if (!opResult.output) {
         return;
@@ -5390,9 +5392,9 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
       (prompt, opts) => runner(prompt, {
         cwd: snapshot.target.repoPath,
         jsonMode: true,
-        timeoutMs: opts?.timeoutMs ?? 3e4
+        timeoutMs: opts?.timeoutMs ?? 11e4
       }),
-      { timeoutMs: 3e4 }
+      { timeoutMs: 11e4 }
     );
     if (reduceResult.output) {
       if (isValidTextBounds(reduceResult.output.narrative)) {
@@ -5436,8 +5438,8 @@ var init_ai_enricher = __esm({
     "use strict";
     init_ai_provider();
     init_comprehension_operation();
-    DEFAULT_SHARD_SIZE = 24;
-    DEFAULT_SHARD_CONCURRENCY = 4;
+    DEFAULT_SHARD_SIZE = 14;
+    DEFAULT_SHARD_CONCURRENCY = 2;
   }
 });
 
@@ -5722,6 +5724,24 @@ function cleanHumanSubject(name) {
   const subject = (words || humanizeIdentifier(base)).toLowerCase();
   return subject.replace(/\bmcp\b/g, "MCP").replace(/\bhttp\b/g, "HTTP").replace(/\bsql\b/g, "SQL").replace(/\bapi\b/g, "API").replace(/\bui\b/g, "UI").replace(/\bpr\b/g, "pull request").replace(/\bai\b/g, "AI").replace(/\bcli\b/g, "CLI");
 }
+function extractCleanCollaboratorType(rawType) {
+  let cleaned = rawType.replace(/\breadonly\b/g, "").trim();
+  for (let i = 0; i < 3; i += 1) {
+    const wrapped = cleaned.match(
+      /^(?:Promise|Array|ReadonlyArray|Partial|Readonly|Required|NonNullable)\s*<(.+)>$/
+    );
+    if (!wrapped) break;
+    cleaned = wrapped[1].trim();
+  }
+  const unionParts = cleaned.split(/[|&]/).map(
+    (part) => part.replace(/<.*>$/, "").replace(/(?:\[\])+$/, "").replace(/\?$/, "").trim()
+  ).filter(
+    (part) => part.length > 3 && /^[A-Z][A-Za-z0-9_]*$/.test(part) && !NON_COLLABORATOR_TYPES.has(part.toLowerCase()) && !/(?:Snapshot|Options|Params|Props|State|Config|Settings|Result|Input|Output|Payload|Record|Entry|Summary|Info|Status|Error|Event|Flag|Kind|Mode)$/i.test(
+      part
+    )
+  );
+  return unionParts[0] ?? null;
+}
 function synthesizeFunctionalSummary(params) {
   const { name, kind, layer, docComment, methods, fields } = params;
   if (docComment && docComment.trim().length >= 22 && !docComment.toLowerCase().includes("important:") && !docComment.toLowerCase().includes("copyright")) {
@@ -5736,14 +5756,10 @@ function synthesizeFunctionalSummary(params) {
   const collaboratorRoles = Array.from(
     new Set(
       [
-        ...fields.map((f) => f.typeName.replace(/<.*>$/, "").replace(/\?$/, "").trim()).filter(
-          (t) => t.length > 3 && !/^(string|number|boolean|int|decimal|float|double|void|any|unknown|Date|interface|type|Record|Array|Map|Set|Promise)$/i.test(
-            t
-          )
-        ),
+        ...fields.map((f) => extractCleanCollaboratorType(f.typeName)).filter((t) => t !== null),
         ...methods.flatMap(
           (m) => m.callsInternal.map((c) => c.split(".")[0]).filter(
-            (c) => c.length > 3 && !/^(window|document|localStorage|process|Buffer|crypto|url)$/i.test(c)
+            (c) => c.length > 3 && /^[A-Z][A-Za-z0-9_]*$/.test(c) && !NON_COLLABORATOR_TYPES.has(c.toLowerCase())
           )
         )
       ].filter((c) => c !== name).map((c) => cleanHumanSubject(c)).filter((c) => c.length > 2 && c !== domainSubject)
@@ -7481,11 +7497,80 @@ function parseSourceFile(filePath, content) {
   }
   return res;
 }
-var LOW_LEVEL_HELPER_PATTERN, CODE_SYMBOL_EXTERNAL_PATTERNS, CALL_EXPRESSION_EXTERNAL_PATTERNS, IMPORT_PACKAGE_EXTERNAL_PATTERNS, NOISE_PREDICATE_TOKENS, ACRONYM_TOKENS, RETRY_SIGNAL_REGEX;
+var LOW_LEVEL_HELPER_PATTERN, NON_COLLABORATOR_TYPES, CODE_SYMBOL_EXTERNAL_PATTERNS, CALL_EXPRESSION_EXTERNAL_PATTERNS, IMPORT_PACKAGE_EXTERNAL_PATTERNS, NOISE_PREDICATE_TOKENS, ACRONYM_TOKENS, RETRY_SIGNAL_REGEX;
 var init_polyglot_parser = __esm({
   "src/core/analyzer/polyglot-parser.ts"() {
     "use strict";
     LOW_LEVEL_HELPER_PATTERN = /^(?:entrypoint|main|init|constructor|render\w*|is[A-Z]\w*|as[A-Z]\w*|to[A-Z]\w*|from[A-Z]\w*|has[A-Z]\w*|walk|clamp|noop|sleep|delay|escape\w*|unescape\w*|mask\w*|clean\w*|slugify\w*|tokenize\w*|strip\w*|ensure\w*|parseOmnibox\w*|findMatching\w*|extractLeading\w*|humanize\w*|readJsonBody|sendJson|fallbackHtml|resolveTextDir|formatTime\w*)$/;
+    NON_COLLABORATOR_TYPES = /* @__PURE__ */ new Set([
+      "string",
+      "number",
+      "boolean",
+      "bigint",
+      "symbol",
+      "object",
+      "int",
+      "long",
+      "decimal",
+      "float",
+      "double",
+      "void",
+      "any",
+      "unknown",
+      "never",
+      "null",
+      "undefined",
+      "date",
+      "regexp",
+      "error",
+      "buffer",
+      "uint8array",
+      "interface",
+      "type",
+      "record",
+      "partial",
+      "readonly",
+      "omit",
+      "pick",
+      "exclude",
+      "extract",
+      "array",
+      "readonlyarray",
+      "map",
+      "set",
+      "weakmap",
+      "weakset",
+      "promise",
+      "htmlelement",
+      "htmlinputelement",
+      "htmltextareaelement",
+      "htmlbuttonelement",
+      "htmldivelement",
+      "element",
+      "node",
+      "document",
+      "window",
+      "event",
+      "mouseevent",
+      "keyboardevent",
+      "abortcontroller",
+      "abortsignal",
+      "eventemitter",
+      "timeout",
+      "url",
+      "urlsearchparams",
+      "response",
+      "request",
+      "headers",
+      "math",
+      "json",
+      "console",
+      "process",
+      "crypto",
+      "react",
+      "refobject",
+      "mutable"
+    ]);
     CODE_SYMBOL_EXTERNAL_PATTERNS = [
       {
         regex: /\b(?:EventHubProducerClient|EventHubConsumerClient|EventHubClient)\b/,

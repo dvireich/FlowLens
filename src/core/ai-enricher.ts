@@ -81,8 +81,8 @@ export interface SemanticShardPlan {
   subFlowIds: string[];
 }
 
-const DEFAULT_SHARD_SIZE = 24;
-const DEFAULT_SHARD_CONCURRENCY = 4;
+const DEFAULT_SHARD_SIZE = 14;
+const DEFAULT_SHARD_CONCURRENCY = 2;
 
 function getCacheDir(): string {
   const home = process.env.FLOWLENS_HOME?.trim() || os.homedir();
@@ -136,7 +136,7 @@ export async function mapWithConcurrency<T, R>(
 
 export function computeSemanticSignature(snapshot: FlowLensSnapshot): string {
   const hash = crypto.createHash("sha256");
-  hash.update("v4-scenarios-comprehension:");
+  hash.update("v5-scenarios-comprehension:");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   hash.update(snapshot.target.baseRef ?? "");
@@ -168,7 +168,7 @@ export function computeShardSignature(
   shardNodes: ArchNode[]
 ): string {
   const hash = crypto.createHash("sha256");
-  hash.update("v4-semantic-shard:");
+  hash.update("v5-semantic-shard:");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   const sorted = [...shardNodes].sort((a, b) =>
@@ -734,7 +734,7 @@ export async function runBackgroundSemanticEnrichment(
   const runner: PromptCompletionFn = options?.completeFn ?? completePrompt;
   const concurrency = Math.max(
     1,
-    Math.min(options?.concurrency ?? DEFAULT_SHARD_CONCURRENCY, DEFAULT_SHARD_CONCURRENCY)
+    Math.min(options?.concurrency ?? DEFAULT_SHARD_CONCURRENCY, 4)
   );
 
   const shardResults = new Array<CachedSemanticEnrichment | null>(shards.length).fill(
@@ -791,9 +791,9 @@ export async function runBackgroundSemanticEnrichment(
           runner(prompt, {
             cwd: snapshot.target.repoPath,
             jsonMode: true,
-            timeoutMs: opts?.timeoutMs ?? 40_000
+            timeoutMs: opts?.timeoutMs ?? 110_000
           }),
-        { timeoutMs: 40_000 }
+        { timeoutMs: 110_000 }
       );
       if (!opResult.output) {
         return;
@@ -860,9 +860,9 @@ export async function runBackgroundSemanticEnrichment(
         runner(prompt, {
           cwd: snapshot.target.repoPath,
           jsonMode: true,
-          timeoutMs: opts?.timeoutMs ?? 30_000
+          timeoutMs: opts?.timeoutMs ?? 110_000
         }),
-      { timeoutMs: 30_000 }
+      { timeoutMs: 110_000 }
     );
     if (reduceResult.output) {
       if (isValidTextBounds(reduceResult.output.narrative)) {

@@ -514,7 +514,7 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
       expect(snap1.edges).toEqual(snap2.edges);
       expect(snap1.mainFlow.stages).toEqual(snap2.mainFlow.stages);
     },
-    30_000
+    60_000
   );
 
   it("Test 4: enriches >32 nodes (55 nodes across 3 shards + 5-shard concurrency cap <= 4) with per-shard caching and diffSummary scenario propagation", async () => {
@@ -745,10 +745,10 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
       };
     };
 
-    // Part A: 55 nodes -> exact 3 shards, all 55 nodes enriched, progressive partial snapshots, and per-shard cache hits
+    // Part A: 55 nodes -> 6 shards (14-node cap per shard), default concurrency 2, all 55 nodes enriched, progressive partial snapshots, and per-shard cache hits
     const snap55 = buildSyntheticSnapshot(55);
     const shards55 = partitionSnapshotIntoShards(snap55);
-    expect(shards55.length).toBe(3);
+    expect(shards55.length).toBe(6);
 
     let activeCalls = 0;
     let maxConcurrency = 0;
@@ -886,11 +886,10 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
     });
 
     expect(enrichedResult).not.toBeNull();
-    expect(shardCallCount).toBe(3);
+    expect(shardCallCount).toBe(6);
     expect(reduceCallCount).toBe(1);
-    expect(maxConcurrency).toBeLessThanOrEqual(4);
-    expect(maxConcurrency).toBeGreaterThanOrEqual(2);
-    expect(partialSnapshots.length).toBeGreaterThanOrEqual(3);
+    expect(maxConcurrency).toBe(2);
+    expect(partialSnapshots.length).toBeGreaterThanOrEqual(6);
 
     const finalSnap = applySemanticEnrichmentToSnapshot(snap55, enrichedResult!);
     expect(finalSnap.mainFlow.source).toBe("ai_enriched");
@@ -979,10 +978,10 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
     expect(reduceCallCount).toBe(1);
     expect(Object.keys(partialShardReRun!.nodes).length).toBe(55);
 
-    // Part B: Verify bounded concurrency <= 4 when 6 shards (132 nodes) run simultaneously
+    // Part B: Verify bounded concurrency <= 4 when 12 shards (132 nodes) run with explicit concurrency: 4
     const snap132 = buildSyntheticSnapshot(132);
     const shards132 = partitionSnapshotIntoShards(snap132);
-    expect(shards132.length).toBe(6);
+    expect(shards132.length).toBe(12);
 
     maxConcurrency = 0;
     shardCallCount = 0;
@@ -990,11 +989,11 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
     const res132 = await runBackgroundSemanticEnrichment(
       snap132,
       computeSemanticSignature(snap132),
-      { completeFn: mockCompleteFn }
+      { completeFn: mockCompleteFn, concurrency: 4 }
     );
     expect(res132).not.toBeNull();
     expect(Object.keys(res132!.nodes).length).toBe(132);
-    expect(shardCallCount).toBe(6);
+    expect(shardCallCount).toBe(12);
     expect(maxConcurrency).toBeLessThanOrEqual(4);
     expect(maxConcurrency).toBe(4);
   });

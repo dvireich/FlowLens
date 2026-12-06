@@ -14,6 +14,8 @@ import { runCmd } from "../src/core/git-utils.js";
 import { loadSettings, resolveForgeCredential } from "../src/providers/index.js";
 import { startFlowLensServer, type RunningFlowLensServer } from "../src/server/http-server.js";
 
+process.env.FLOWLENS_DISABLE_BG_AI = "1";
+
 const tempDirs: string[] = [];
 const activeServers: RunningFlowLensServer[] = [];
 

@@ -480,7 +480,7 @@ export async function runSemanticComprehensionOperation(
         lastIssues
       );
       const completion = await runner(prompt, {
-        timeoutMs: options?.timeoutMs ?? 25_000
+        timeoutMs: options?.timeoutMs ?? 110_000
       });
       const parsed = parseJsonObjectFromText(completion.text);
       const verdict = validateComprehensionSubmission(input, parsed);

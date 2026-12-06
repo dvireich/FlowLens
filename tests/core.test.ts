@@ -12,6 +12,8 @@ import { parseUnifiedDiff, runCmd } from "../src/core/git-utils.js";
 import { parseSourceFile } from "../src/core/analyzer/polyglot-parser.js";
 import { parseTargetInput } from "../src/core/target-resolver.js";
 
+process.env.FLOWLENS_DISABLE_BG_AI = "1";
+
 const tempDirs: string[] = [];
 
 function createTempDir(prefix: string): string {
@@ -790,11 +792,16 @@ public class OrdersController
     expect(apiToHttpServer).toBeDefined();
     expect(httpServerToEngine).toBeDefined();
 
-    // 4. Verify scenario & step prose is clean and never contains constructor/super artifacts
+    // 4. Verify node & scenario prose is clean and never contains constructor/super or union/type noise
     expect(engineNode!.methods.map((m) => m.name)).not.toContain("super");
+    for (const node of snap.nodes) {
+      expect(node.summary).not.toMatch(/\|\s*(?:null|undefined)\b|Promise<|\[\]/i);
+      expect(node.summary.toLowerCase()).not.toContain("document element");
+    }
     for (const sc of snap.scenarios ?? []) {
       expect(sc.story.length).toBeGreaterThan(15);
       expect(sc.story.toLowerCase()).not.toContain("to super");
+      expect(sc.story).not.toMatch(/\|\s*(?:null|undefined)\b|Promise<|\[\]/i);
       expect(sc.story).not.toMatch(/Evaluates \d+ control-flow guard/i);
       expect(
         sc.externalDependencies.some((d) => d.kind === "sql-database")
@@ -802,6 +809,7 @@ public class OrdersController
       for (const st of sc.steps) {
         expect(st.story.length).toBeGreaterThan(12);
         expect(st.story.toLowerCase()).not.toContain("to super");
+        expect(st.story).not.toMatch(/\|\s*(?:null|undefined)\b|Promise<|\[\]/i);
       }
     }
 
