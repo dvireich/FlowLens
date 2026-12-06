@@ -59,6 +59,25 @@ export interface ComprehensionOperationInput {
     commitNotes?: string[];
     diffExcerpt?: string;
   }>;
+  scenarios?: Array<{
+    id: string;
+    currentTitle: string;
+    triggerLabel: string;
+    diffStatus: string;
+    currentStory: string;
+    currentOutcome?: string;
+    currentDiffSummary?: string;
+    currentChangeRationale?: string;
+    steps: Array<{
+      id: string;
+      nodeId: string;
+      currentTitle: string;
+      diffStatus: string;
+      currentStory: string;
+      currentDiffSummary?: string;
+      currentChangeRationale?: string;
+    }>;
+  }>;
   shardHighlights?: Array<{ groupKey: string; narrative: string }>;
 }
 
@@ -88,6 +107,26 @@ export interface ComprehensionOperationOutput {
     {
       role?: string;
       summary: string;
+      diffSummary?: string;
+      changeRationale?: string;
+    }
+  >;
+  scenarios: Record<
+    string,
+    {
+      title?: string;
+      story: string;
+      outcome?: string;
+      diffSummary?: string;
+      changeRationale?: string;
+    }
+  >;
+  scenarioSteps: Record<
+    string,
+    {
+      title?: string;
+      role?: string;
+      story: string;
       diffSummary?: string;
       changeRationale?: string;
     }
@@ -166,6 +205,10 @@ export function validateComprehensionSubmission(
   const validStageIds = new Set(input.stages.map((s) => s.id));
   const validSubFlowIds = new Set((input.subFlows ?? []).map((sf) => sf.id));
   const validNodeIds = new Set((input.nodes ?? []).map((n) => n.id));
+  const validScenarioIds = new Set((input.scenarios ?? []).map((sc) => sc.id));
+  const validScenarioStepIds = new Set(
+    (input.scenarios ?? []).flatMap((sc) => sc.steps.map((st) => st.id))
+  );
 
   const narrative = typeof raw.narrative === "string" ? raw.narrative.trim() : "";
   if (narrative.length > 0 && !isWithinBounds(narrative, 10, 560)) {
@@ -235,6 +278,79 @@ export function validateComprehensionSubmission(
     }
   }
 
+  const scenariosOut: ComprehensionOperationOutput["scenarios"] = {};
+  if (
+    raw.scenarios &&
+    typeof raw.scenarios === "object" &&
+    !Array.isArray(raw.scenarios)
+  ) {
+    for (const [id, val] of Object.entries(
+      raw.scenarios as Record<string, unknown>
+    )) {
+      if (!validScenarioIds.has(id)) {
+        issues.push(`Unknown scenarioId '${id}' not present in input.`);
+        continue;
+      }
+      if (val && typeof val === "object" && !Array.isArray(val)) {
+        const sc = val as Record<string, unknown>;
+        const story = typeof sc.story === "string" ? sc.story.trim() : "";
+        if (story && !isWithinBounds(story, 8, 560)) {
+          issues.push(`Scenario '${id}' story length must be 8..560 chars.`);
+        }
+        scenariosOut[id] = {
+          title: typeof sc.title === "string" ? sc.title.trim() : undefined,
+          story,
+          outcome:
+            typeof sc.outcome === "string" ? sc.outcome.trim() : undefined,
+          diffSummary:
+            typeof sc.diffSummary === "string"
+              ? sc.diffSummary.trim()
+              : undefined,
+          changeRationale:
+            typeof sc.changeRationale === "string"
+              ? sc.changeRationale.trim()
+              : undefined
+        };
+      }
+    }
+  }
+
+  const scenarioStepsOut: ComprehensionOperationOutput["scenarioSteps"] = {};
+  if (
+    raw.scenarioSteps &&
+    typeof raw.scenarioSteps === "object" &&
+    !Array.isArray(raw.scenarioSteps)
+  ) {
+    for (const [id, val] of Object.entries(
+      raw.scenarioSteps as Record<string, unknown>
+    )) {
+      if (!validScenarioStepIds.has(id)) {
+        issues.push(`Unknown scenarioStepId '${id}' not present in input.`);
+        continue;
+      }
+      if (val && typeof val === "object" && !Array.isArray(val)) {
+        const st = val as Record<string, unknown>;
+        const story = typeof st.story === "string" ? st.story.trim() : "";
+        if (story && !isWithinBounds(story, 8, 560)) {
+          issues.push(`ScenarioStep '${id}' story length must be 8..560 chars.`);
+        }
+        scenarioStepsOut[id] = {
+          title: typeof st.title === "string" ? st.title.trim() : undefined,
+          role: typeof st.role === "string" ? st.role.trim() : undefined,
+          story,
+          diffSummary:
+            typeof st.diffSummary === "string"
+              ? st.diffSummary.trim()
+              : undefined,
+          changeRationale:
+            typeof st.changeRationale === "string"
+              ? st.changeRationale.trim()
+              : undefined
+        };
+      }
+    }
+  }
+
   const conceptsOut: DiscoveredConcept[] = [];
   if (Array.isArray(raw.concepts)) {
     for (const item of raw.concepts.slice(0, 12)) {
@@ -272,6 +388,8 @@ export function validateComprehensionSubmission(
       stages: stagesOut,
       subFlows: subFlowsOut,
       nodes: nodesOut,
+      scenarios: scenariosOut,
+      scenarioSteps: scenarioStepsOut,
       concepts: conceptsOut
     }
   };
@@ -301,10 +419,15 @@ function renderOperationPrompt(
   attempt: number,
   priorIssues: string[]
 ): string {
+  const hasScenarios = Boolean(input.scenarios && input.scenarios.length > 0);
+  const scenarioSchemaNote = hasScenarios
+    ? ', "scenarios": { [scenarioId]: { "title"?: string, "story": string, "outcome"?: string, "diffSummary"?: string, "changeRationale"?: string } }, "scenarioSteps": { [stepId]: { "title"?: string, "role"?: string, "story": string, "diffSummary"?: string, "changeRationale"?: string } }'
+    : "";
+
   const headerLines = [
     "# Mission",
     input.phase === "reduce"
-      ? "Synthesize shard summaries into one clear end-to-end system narrative and unified stage descriptions."
+      ? "Synthesize shard summaries into one clear end-to-end system narrative, unified stage descriptions, and crystal-clear end-to-end scenario & step stories."
       : "Produce clear plain-English explanations of what each part does, what changed, why it changed, and helpful concept definitions.",
     "",
     "# Skill: flowlens-comprehension",
@@ -314,11 +437,11 @@ function renderOperationPrompt(
     `1. Read the structured JSON input on the final line below (Attempt ${attempt} of ${MAX_ATTEMPTS}).`,
     "2. Apply the flowlens-comprehension principles to write concrete, everyday whiteboard English.",
     input.phase === "reduce"
-      ? '3. Submit ONLY valid JSON matching exact stage IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } } }.'
-      : '3. For changed nodes (diffStatus !== "unchanged"), include both "diffSummary" (what changed behaviorally) and "changeRationale" (why it changed, grounded in commitNotes, prContext, and diffExcerpt). Also include up to 4 domain/technical "concepts" worth hover-defining.',
+      ? `3. Submit ONLY valid JSON matching exact IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }${scenarioSchemaNote} }.`
+      : '3. For changed items (diffStatus !== "unchanged"), include both "diffSummary" (what changed behaviorally) and "changeRationale" (why it changed, grounded in commitNotes, prContext, and diffExcerpt). Also include up to 4 domain/technical "concepts" worth hover-defining.',
     input.phase === "reduce"
       ? "4. Do not wrap JSON in commentary."
-      : '4. Submit ONLY valid JSON matching exact input IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }, "subFlows": { [subFlowId]: { "title": string, "role": string, "description": string } }, "nodes": { [nodeId]: { "role": string, "summary": string, "diffSummary"?: string, "changeRationale"?: string } }, "concepts"?: [{ "term": string, "fullName": string, "category": string, "shortTip": string, "detailedExplanation": string, "concreteExample": string }] }.'
+      : `4. Submit ONLY valid JSON matching exact input IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }, "subFlows": { [subFlowId]: { "title": string, "role": string, "description": string } }, "nodes": { [nodeId]: { "role": string, "summary": string, "diffSummary"?: string, "changeRationale"?: string } }${scenarioSchemaNote}, "concepts"?: [{ "term": string, "fullName": string, "category": string, "shortTip": string, "detailedExplanation": string, "concreteExample": string }] }.`
   ];
 
   if (priorIssues.length > 0) {

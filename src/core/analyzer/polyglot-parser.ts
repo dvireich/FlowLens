@@ -2333,11 +2333,28 @@ function parseTsJsFile(
       const methodMatch = line.match(
         /^\s*(?:public|private|protected|async|static|\s)*([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)(?:\s*:\s*([^{;]+))?\s*[{;]/
       );
+      const isInterfaceOrAbstractMethod =
+        rawKind === "interface" ||
+        /\babstract\b/.test(line) ||
+        line.trim().endsWith("{");
       if (
         methodMatch &&
-        !["if", "for", "while", "switch", "catch", "constructor"].includes(
-          methodMatch[1]
-        )
+        isInterfaceOrAbstractMethod &&
+        ![
+          "if",
+          "for",
+          "while",
+          "switch",
+          "catch",
+          "constructor",
+          "super",
+          "return",
+          "throw",
+          "await",
+          "typeof",
+          "delete",
+          "new"
+        ].includes(methodMatch[1])
       ) {
         const mStart = absIdx + 1;
         const mEnd = line.trim().endsWith(";")

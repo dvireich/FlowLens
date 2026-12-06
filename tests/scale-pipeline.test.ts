@@ -769,10 +769,16 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
           shardIndex?: number;
           stages?: Array<{ id: string }>;
           nodes?: Array<{ id: string; name: string; diffStatus: string; diffExcerpt?: string }>;
+          scenarios?: Array<{
+            id: string;
+            steps: Array<{ id: string; nodeId: string }>;
+          }>;
         };
 
         if (payload.phase === "reduce") {
           reduceCallCount += 1;
+          expect(payload.scenarios).toBeDefined();
+          expect(payload.scenarios!.length).toBe(1);
           const stagesOut: Record<
             string,
             { title: string; subtitle: string; description: string }
@@ -784,11 +790,57 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
               description: `Coordinates plain English execution across ${st.id} components cleanly.`
             };
           }
+          const scenariosOut: Record<
+            string,
+            {
+              title: string;
+              story: string;
+              outcome: string;
+              diffSummary: string;
+              changeRationale: string;
+            }
+          > = {};
+          const scenarioStepsOut: Record<
+            string,
+            {
+              title: string;
+              role: string;
+              story: string;
+              diffSummary: string;
+              changeRationale: string;
+            }
+          > = {};
+          for (const sc of payload.scenarios ?? []) {
+            scenariosOut[sc.id] = {
+              title: "Accept Order Request & Save Validated State",
+              story:
+                "Receives a new order over HTTP, checks payload fields up front, and stores the confirmed order.",
+              outcome: "Returns the saved order confirmation to the caller.",
+              diffSummary:
+                "Rejects empty order payloads at the gateway before calling storage.",
+              changeRationale:
+                "Prevents malformed orders from failing halfway through database writes."
+            };
+            for (const step of sc.steps) {
+              scenarioStepsOut[step.id] = {
+                title: "Order Gateway Intake",
+                role: "HTTP Request Validator",
+                story:
+                  "Checks the incoming order request and blocks empty payloads before forwarding.",
+                diffSummary:
+                  "Adds early payload validation before calling downstream services.",
+                changeRationale:
+                  "Stops invalid requests at the boundary so downstream writes stay clean."
+              };
+            }
+          }
           return {
             text: JSON.stringify({
               narrative:
                 "Unified map-reduce narrative describing how requests enter the gateway, run business rules, and persist state.",
-              stages: stagesOut
+              stages: stagesOut,
+              scenarios: scenariosOut,
+              scenarioSteps: scenarioStepsOut
             })
           };
         }
@@ -850,13 +902,50 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
       expect(node.summary).toContain("Plain English AI summary explaining how");
     }
 
-    // Changed node diffSummary applied AND propagated onto ScenarioStep.behavioralChange
+    // Partial shard snapshot already propagated node summary onto step.story before Reduce ran!
+    const partialWithStep1 = partialSnapshots.find((p) =>
+      p.scenarios?.[0]?.steps[0]?.story.includes(
+        "Plain English AI summary explaining how Component1"
+      )
+    );
+    expect(partialWithStep1).toBeDefined();
+
+    // Changed node diffSummary applied AND Reduce scenario/step comprehension applied cleanly
     const comp1 = finalSnap.nodes.find((n) => n.id === "src/mod1.ts::Component1")!;
     expect(comp1.diffSummary).toBe(
       "Rejects empty payloads early so invalid requests never reach downstream storage."
     );
-    expect(finalSnap.scenarios![0]!.steps[0]!.behavioralChange).toBe(
-      "Rejects empty payloads early so invalid requests never reach downstream storage"
+    const enrichedScenario = finalSnap.scenarios![0]!;
+    expect(enrichedScenario.title).toBe(
+      "Accept Order Request & Save Validated State"
+    );
+    expect(enrichedScenario.story).toBe(
+      "Receives a new order over HTTP, checks payload fields up front, and stores the confirmed order."
+    );
+    expect(enrichedScenario.outcome).toBe(
+      "Returns the saved order confirmation to the caller."
+    );
+    expect(enrichedScenario.diffSummary).toBe(
+      "Rejects empty order payloads at the gateway before calling storage."
+    );
+    expect(enrichedScenario.behavioralDiffSummary).toBe(
+      "Rejects empty order payloads at the gateway before calling storage."
+    );
+    expect(enrichedScenario.changeRationale).toBe(
+      "Prevents malformed orders from failing halfway through database writes."
+    );
+    const enrichedStep = enrichedScenario.steps[0]!;
+    expect(enrichedStep.story).toBe(
+      "Checks the incoming order request and blocks empty payloads before forwarding."
+    );
+    expect(enrichedStep.diffSummary).toBe(
+      "Adds early payload validation before calling downstream services."
+    );
+    expect(enrichedStep.behavioralChange).toBe(
+      "Adds early payload validation before calling downstream services"
+    );
+    expect(enrichedStep.changeRationale).toBe(
+      "Stops invalid requests at the boundary so downstream writes stay clean."
     );
 
     // Re-run on identical 55-node snapshot -> 0 LLM calls (100% cache hit)

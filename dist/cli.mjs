@@ -1618,7 +1618,7 @@ var PARSE_CACHE_VERSION, MAX_MEMORY_CACHE_ENTRIES, MAX_WORKING_STAT_ENTRIES, mem
 var init_parse_cache = __esm({
   "src/core/parse-cache.ts"() {
     "use strict";
-    PARSE_CACHE_VERSION = "v3-parse-ast";
+    PARSE_CACHE_VERSION = "v4-parse-ast";
     MAX_MEMORY_CACHE_ENTRIES = 4e3;
     MAX_WORKING_STAT_ENTRIES = 8e3;
     memoryCache = /* @__PURE__ */ new Map();
@@ -4519,6 +4519,10 @@ function validateComprehensionSubmission(input, raw) {
   const validStageIds = new Set(input.stages.map((s) => s.id));
   const validSubFlowIds = new Set((input.subFlows ?? []).map((sf) => sf.id));
   const validNodeIds = new Set((input.nodes ?? []).map((n) => n.id));
+  const validScenarioIds = new Set((input.scenarios ?? []).map((sc) => sc.id));
+  const validScenarioStepIds = new Set(
+    (input.scenarios ?? []).flatMap((sc) => sc.steps.map((st) => st.id))
+  );
   const narrative = typeof raw.narrative === "string" ? raw.narrative.trim() : "";
   if (narrative.length > 0 && !isWithinBounds(narrative, 10, 560)) {
     issues.push("Field 'narrative' must be between 10 and 560 characters.");
@@ -4579,6 +4583,56 @@ function validateComprehensionSubmission(input, raw) {
       }
     }
   }
+  const scenariosOut = {};
+  if (raw.scenarios && typeof raw.scenarios === "object" && !Array.isArray(raw.scenarios)) {
+    for (const [id, val] of Object.entries(
+      raw.scenarios
+    )) {
+      if (!validScenarioIds.has(id)) {
+        issues.push(`Unknown scenarioId '${id}' not present in input.`);
+        continue;
+      }
+      if (val && typeof val === "object" && !Array.isArray(val)) {
+        const sc = val;
+        const story = typeof sc.story === "string" ? sc.story.trim() : "";
+        if (story && !isWithinBounds(story, 8, 560)) {
+          issues.push(`Scenario '${id}' story length must be 8..560 chars.`);
+        }
+        scenariosOut[id] = {
+          title: typeof sc.title === "string" ? sc.title.trim() : void 0,
+          story,
+          outcome: typeof sc.outcome === "string" ? sc.outcome.trim() : void 0,
+          diffSummary: typeof sc.diffSummary === "string" ? sc.diffSummary.trim() : void 0,
+          changeRationale: typeof sc.changeRationale === "string" ? sc.changeRationale.trim() : void 0
+        };
+      }
+    }
+  }
+  const scenarioStepsOut = {};
+  if (raw.scenarioSteps && typeof raw.scenarioSteps === "object" && !Array.isArray(raw.scenarioSteps)) {
+    for (const [id, val] of Object.entries(
+      raw.scenarioSteps
+    )) {
+      if (!validScenarioStepIds.has(id)) {
+        issues.push(`Unknown scenarioStepId '${id}' not present in input.`);
+        continue;
+      }
+      if (val && typeof val === "object" && !Array.isArray(val)) {
+        const st = val;
+        const story = typeof st.story === "string" ? st.story.trim() : "";
+        if (story && !isWithinBounds(story, 8, 560)) {
+          issues.push(`ScenarioStep '${id}' story length must be 8..560 chars.`);
+        }
+        scenarioStepsOut[id] = {
+          title: typeof st.title === "string" ? st.title.trim() : void 0,
+          role: typeof st.role === "string" ? st.role.trim() : void 0,
+          story,
+          diffSummary: typeof st.diffSummary === "string" ? st.diffSummary.trim() : void 0,
+          changeRationale: typeof st.changeRationale === "string" ? st.changeRationale.trim() : void 0
+        };
+      }
+    }
+  }
   const conceptsOut = [];
   if (Array.isArray(raw.concepts)) {
     for (const item of raw.concepts.slice(0, 12)) {
@@ -4609,6 +4663,8 @@ function validateComprehensionSubmission(input, raw) {
       stages: stagesOut,
       subFlows: subFlowsOut,
       nodes: nodesOut,
+      scenarios: scenariosOut,
+      scenarioSteps: scenarioStepsOut,
       concepts: conceptsOut
     }
   };
@@ -4631,9 +4687,11 @@ function parseJsonObjectFromText(rawText) {
   }
 }
 function renderOperationPrompt(input, skillMarkdown, attempt, priorIssues) {
+  const hasScenarios = Boolean(input.scenarios && input.scenarios.length > 0);
+  const scenarioSchemaNote = hasScenarios ? ', "scenarios": { [scenarioId]: { "title"?: string, "story": string, "outcome"?: string, "diffSummary"?: string, "changeRationale"?: string } }, "scenarioSteps": { [stepId]: { "title"?: string, "role"?: string, "story": string, "diffSummary"?: string, "changeRationale"?: string } }' : "";
   const headerLines = [
     "# Mission",
-    input.phase === "reduce" ? "Synthesize shard summaries into one clear end-to-end system narrative and unified stage descriptions." : "Produce clear plain-English explanations of what each part does, what changed, why it changed, and helpful concept definitions.",
+    input.phase === "reduce" ? "Synthesize shard summaries into one clear end-to-end system narrative, unified stage descriptions, and crystal-clear end-to-end scenario & step stories." : "Produce clear plain-English explanations of what each part does, what changed, why it changed, and helpful concept definitions.",
     "",
     "# Skill: flowlens-comprehension",
     skillMarkdown,
@@ -4641,8 +4699,8 @@ function renderOperationPrompt(input, skillMarkdown, attempt, priorIssues) {
     "# Instructions",
     `1. Read the structured JSON input on the final line below (Attempt ${attempt} of ${MAX_ATTEMPTS}).`,
     "2. Apply the flowlens-comprehension principles to write concrete, everyday whiteboard English.",
-    input.phase === "reduce" ? '3. Submit ONLY valid JSON matching exact stage IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } } }.' : '3. For changed nodes (diffStatus !== "unchanged"), include both "diffSummary" (what changed behaviorally) and "changeRationale" (why it changed, grounded in commitNotes, prContext, and diffExcerpt). Also include up to 4 domain/technical "concepts" worth hover-defining.',
-    input.phase === "reduce" ? "4. Do not wrap JSON in commentary." : '4. Submit ONLY valid JSON matching exact input IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }, "subFlows": { [subFlowId]: { "title": string, "role": string, "description": string } }, "nodes": { [nodeId]: { "role": string, "summary": string, "diffSummary"?: string, "changeRationale"?: string } }, "concepts"?: [{ "term": string, "fullName": string, "category": string, "shortTip": string, "detailedExplanation": string, "concreteExample": string }] }.'
+    input.phase === "reduce" ? `3. Submit ONLY valid JSON matching exact IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }${scenarioSchemaNote} }.` : '3. For changed items (diffStatus !== "unchanged"), include both "diffSummary" (what changed behaviorally) and "changeRationale" (why it changed, grounded in commitNotes, prContext, and diffExcerpt). Also include up to 4 domain/technical "concepts" worth hover-defining.',
+    input.phase === "reduce" ? "4. Do not wrap JSON in commentary." : `4. Submit ONLY valid JSON matching exact input IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }, "subFlows": { [subFlowId]: { "title": string, "role": string, "description": string } }, "nodes": { [nodeId]: { "role": string, "summary": string, "diffSummary"?: string, "changeRationale"?: string } }${scenarioSchemaNote}, "concepts"?: [{ "term": string, "fullName": string, "category": string, "shortTip": string, "detailedExplanation": string, "concreteExample": string }] }.`
   ];
   if (priorIssues.length > 0) {
     headerLines.push(
@@ -4752,7 +4810,7 @@ async function mapWithConcurrency(items, concurrency, worker) {
 }
 function computeSemanticSignature(snapshot) {
   const hash = crypto5.createHash("sha256");
-  hash.update("v3-sharded-plain-english:");
+  hash.update("v4-scenarios-comprehension:");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   hash.update(snapshot.target.baseRef ?? "");
@@ -4761,6 +4819,11 @@ function computeSemanticSignature(snapshot) {
   hash.update("|");
   for (const stage of snapshot.mainFlow.stages) {
     hash.update(`${stage.id}:${stage.nodeIds.join(",")};`);
+  }
+  for (const sc of snapshot.scenarios ?? []) {
+    hash.update(
+      `${sc.id}:${sc.diffStatus}:${sc.steps.map((st) => st.id).join(",")};`
+    );
   }
   for (const node of snapshot.nodes) {
     const hunkDigest = node.diffStatus !== "unchanged" && node.diffHunk ? crypto5.createHash("sha1").update(node.diffHunk).digest("hex").slice(0, 10) : "";
@@ -4772,7 +4835,7 @@ function computeSemanticSignature(snapshot) {
 }
 function computeShardSignature(snapshot, shardNodes) {
   const hash = crypto5.createHash("sha256");
-  hash.update("v3-semantic-shard:");
+  hash.update("v4-semantic-shard:");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   const sorted = [...shardNodes].sort(
@@ -4922,6 +4985,22 @@ function mergeEnrichmentInto(target, fragment) {
       target.nodes[k] = v;
     }
   }
+  if (fragment.scenarios && typeof fragment.scenarios === "object") {
+    target.scenarios = target.scenarios ?? {};
+    for (const [k, v] of Object.entries(fragment.scenarios)) {
+      if (v && typeof v === "object") {
+        target.scenarios[k] = v;
+      }
+    }
+  }
+  if (fragment.scenarioSteps && typeof fragment.scenarioSteps === "object") {
+    target.scenarioSteps = target.scenarioSteps ?? {};
+    for (const [k, v] of Object.entries(fragment.scenarioSteps)) {
+      if (v && typeof v === "object") {
+        target.scenarioSteps[k] = v;
+      }
+    }
+  }
   if (Array.isArray(fragment.concepts) && fragment.concepts.length > 0) {
     const existing = target.concepts ?? [];
     const seen = new Set(existing.map((c) => c.term.toLowerCase()));
@@ -4988,29 +5067,134 @@ function applySemanticEnrichmentToSnapshot(snapshot, enrichment) {
     }
   }
   for (const scenario of next.scenarios ?? []) {
+    let anyStepNodeEnriched = false;
     for (const step of scenario.steps) {
-      if (step.diffStatus === "unchanged") {
-        continue;
-      }
       const n = enrichment.nodes?.[step.nodeId];
       if (n) {
-        if (isValidTextBounds(n.diffSummary)) {
-          step.behavioralChange = n.diffSummary.trim().replace(/\.$/, "");
+        anyStepNodeEnriched = true;
+        if (typeof n.role === "string" && n.role.trim().length >= 3) {
+          step.role = n.role.trim();
         }
-        if (isValidTextBounds(n.changeRationale)) {
-          step.changeRationale = n.changeRationale.trim();
+        if (isValidTextBounds(n.summary, 8, 520)) {
+          step.story = n.summary.trim();
+        }
+        if (step.diffStatus !== "unchanged") {
+          if (isValidTextBounds(n.diffSummary, 8, 520)) {
+            const cleanDiff = n.diffSummary.trim();
+            step.behavioralChange = cleanDiff.replace(/\.$/, "");
+            step.diffSummary = cleanDiff;
+          }
+          if (isValidTextBounds(n.changeRationale, 8, 520)) {
+            step.changeRationale = n.changeRationale.trim();
+          }
+        }
+      }
+      const st = enrichment.scenarioSteps?.[step.id];
+      if (st) {
+        if (typeof st.title === "string" && st.title.trim().length >= 3) {
+          step.title = st.title.trim();
+        }
+        if (typeof st.role === "string" && st.role.trim().length >= 3) {
+          step.role = st.role.trim();
+        }
+        if (isValidTextBounds(st.story, 8, 560)) {
+          step.story = st.story.trim();
+        }
+        if (step.diffStatus !== "unchanged") {
+          if (isValidTextBounds(st.diffSummary, 8, 560)) {
+            const cleanStepDiff = st.diffSummary.trim();
+            step.behavioralChange = cleanStepDiff.replace(/\.$/, "");
+            step.diffSummary = cleanStepDiff;
+          }
+          if (isValidTextBounds(st.changeRationale, 8, 560)) {
+            step.changeRationale = st.changeRationale.trim();
+          }
         }
       }
     }
-    const leadRationale = scenario.steps.find((s) => Boolean(s.changeRationale))?.changeRationale;
-    if (leadRationale) {
-      scenario.changeRationale = leadRationale;
+    const sc = enrichment.scenarios?.[scenario.id];
+    if (sc) {
+      if (typeof sc.title === "string" && sc.title.trim().length >= 4) {
+        scenario.title = sc.title.trim();
+      }
+      if (isValidTextBounds(sc.story, 8, 560)) {
+        scenario.story = sc.story.trim();
+      }
+      if (isValidTextBounds(sc.outcome, 8, 480)) {
+        scenario.outcome = sc.outcome.trim();
+      }
+      if (scenario.diffStatus !== "unchanged") {
+        if (isValidTextBounds(sc.diffSummary, 8, 560)) {
+          const cleanScenarioDiff = sc.diffSummary.trim();
+          scenario.behavioralDiffSummary = cleanScenarioDiff;
+          scenario.diffSummary = cleanScenarioDiff;
+        }
+        if (isValidTextBounds(sc.changeRationale, 8, 560)) {
+          scenario.changeRationale = sc.changeRationale.trim();
+        }
+      }
+    } else if (anyStepNodeEnriched && scenario.steps.length > 0) {
+      const firstStory = scenario.steps[0]?.story?.trim() ?? "";
+      const activeSteps = scenario.steps.filter((s) => s.diffStatus !== "removed");
+      const lastStep = activeSteps[activeSteps.length - 1];
+      const lastStory = lastStep && lastStep.id !== scenario.steps[0]?.id ? lastStep.story?.trim() ?? "" : "";
+      if (firstStory.length >= 12) {
+        const combined = lastStory.length >= 12 && lastStory.toLowerCase() !== firstStory.toLowerCase() ? `${firstStory} ${lastStory}` : firstStory;
+        scenario.story = combined.slice(0, 520);
+      }
+      if (scenario.diffStatus !== "unchanged") {
+        const leadDiff = scenario.steps.find(
+          (s) => s.diffStatus !== "unchanged" && Boolean(s.diffSummary)
+        )?.diffSummary;
+        if (leadDiff) {
+          scenario.behavioralDiffSummary = leadDiff;
+          scenario.diffSummary = leadDiff;
+        }
+      }
+    }
+    if (!scenario.changeRationale) {
+      const leadRationale = scenario.steps.find((s) => Boolean(s.changeRationale))?.changeRationale;
+      if (leadRationale) {
+        scenario.changeRationale = leadRationale;
+      }
     }
   }
   if (enrichment.concepts && enrichment.concepts.length > 0) {
     next.concepts = enrichment.concepts;
   }
   return next;
+}
+function buildScenariosForOperationInput(snapshot, mergedNodes) {
+  const scenarios = snapshot.scenarios ?? [];
+  if (scenarios.length === 0) {
+    return void 0;
+  }
+  return scenarios.slice(0, 10).map((sc) => ({
+    id: sc.id,
+    currentTitle: sc.title,
+    triggerLabel: sc.triggerLabel,
+    diffStatus: sc.diffStatus,
+    currentStory: sc.story,
+    currentOutcome: sc.outcome,
+    ...sc.diffStatus !== "unchanged" ? {
+      currentDiffSummary: sc.diffSummary ?? sc.behavioralDiffSummary,
+      currentChangeRationale: sc.changeRationale
+    } : {},
+    steps: sc.steps.map((st) => {
+      const enrichedNode = mergedNodes?.[st.nodeId];
+      return {
+        id: st.id,
+        nodeId: st.nodeId,
+        currentTitle: st.title,
+        diffStatus: st.diffStatus,
+        currentStory: enrichedNode?.summary || st.story,
+        ...st.diffStatus !== "unchanged" ? {
+          currentDiffSummary: enrichedNode?.diffSummary ?? st.diffSummary ?? st.behavioralChange,
+          currentChangeRationale: enrichedNode?.changeRationale ?? st.changeRationale
+        } : {}
+      };
+    })
+  }));
 }
 function buildShardOperationInput(snapshot, shard, totalShards) {
   const stageSet = new Set(shard.stageIds);
@@ -5054,13 +5238,19 @@ function buildShardOperationInput(snapshot, shard, totalShards) {
         commitNotes: n.changeRationale ? [n.changeRationale] : void 0,
         diffExcerpt: compactDiffExcerpt(n.diffHunk)
       } : {}
-    }))
+    })),
+    ...totalShards === 1 ? { scenarios: buildScenariosForOperationInput(snapshot) } : {}
   };
 }
-function buildReduceOperationInput(snapshot, shardNarratives, mergedStages) {
+function buildReduceOperationInput(snapshot, shardNarratives, mergedStages, mergedNodes) {
   return {
     phase: "reduce",
     repoName: snapshot.target.repoName,
+    prContext: snapshot.target.prMetadata ? {
+      number: snapshot.target.prMetadata.number,
+      title: snapshot.target.prMetadata.title,
+      bodyExcerpt: snapshot.target.prMetadata.body?.slice(0, 360)
+    } : void 0,
     subsystems: (snapshot.subsystems ?? []).map((sub) => ({
       id: sub.id,
       name: sub.name,
@@ -5074,6 +5264,7 @@ function buildReduceOperationInput(snapshot, shardNarratives, mergedStages) {
       currentTitle: mergedStages[s.id]?.title ?? s.title,
       currentDescription: mergedStages[s.id]?.description ?? s.description
     })),
+    scenarios: buildScenariosForOperationInput(snapshot, mergedNodes),
     shardHighlights: shardNarratives
   };
 }
@@ -5149,6 +5340,8 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
         stages: opResult.output.stages,
         subFlows: opResult.output.subFlows,
         nodes: opResult.output.nodes,
+        scenarios: opResult.output.scenarios,
+        scenarioSteps: opResult.output.scenarioSteps,
         concepts: opResult.output.concepts
       };
       shardResults[shardIdx] = fragment;
@@ -5167,7 +5360,9 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
     narrative: "",
     stages: {},
     subFlows: {},
-    nodes: {}
+    nodes: {},
+    scenarios: {},
+    scenarioSteps: {}
   };
   const shardNarratives = [];
   for (let i = 0; i < shards.length; i++) {
@@ -5187,7 +5382,8 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
     const reduceInput = buildReduceOperationInput(
       snapshot,
       shardNarratives,
-      orderedMerged.stages
+      orderedMerged.stages,
+      orderedMerged.nodes
     );
     const reduceResult = await runSemanticComprehensionOperation(
       reduceInput,
@@ -5208,6 +5404,20 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
             ...orderedMerged.stages[stageId],
             ...stageVal
           };
+        }
+      }
+      for (const [scId, scVal] of Object.entries(reduceResult.output.scenarios)) {
+        if (scVal && typeof scVal === "object") {
+          orderedMerged.scenarios = orderedMerged.scenarios ?? {};
+          orderedMerged.scenarios[scId] = scVal;
+        }
+      }
+      for (const [stId, stVal] of Object.entries(
+        reduceResult.output.scenarioSteps
+      )) {
+        if (stVal && typeof stVal === "object") {
+          orderedMerged.scenarioSteps = orderedMerged.scenarioSteps ?? {};
+          orderedMerged.scenarioSteps[stId] = stVal;
         }
       }
     }
@@ -6659,9 +6869,22 @@ function parseTsJsFile(filePath, content, language) {
       const methodMatch = line.match(
         /^\s*(?:public|private|protected|async|static|\s)*([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)(?:\s*:\s*([^{;]+))?\s*[{;]/
       );
-      if (methodMatch && !["if", "for", "while", "switch", "catch", "constructor"].includes(
-        methodMatch[1]
-      )) {
+      const isInterfaceOrAbstractMethod = rawKind === "interface" || /\babstract\b/.test(line) || line.trim().endsWith("{");
+      if (methodMatch && isInterfaceOrAbstractMethod && ![
+        "if",
+        "for",
+        "while",
+        "switch",
+        "catch",
+        "constructor",
+        "super",
+        "return",
+        "throw",
+        "await",
+        "typeof",
+        "delete",
+        "new"
+      ].includes(methodMatch[1])) {
         const mStart = absIdx + 1;
         const mEnd = line.trim().endsWith(";") ? mStart : findMatchingBraceLine(lines, absIdx);
         const mBody = lines.slice(absIdx, mEnd);
@@ -9708,8 +9931,7 @@ function isMeaningfulEntryMethod(methodName) {
   if (!methodName || methodName.startsWith("_") || methodName.length < 4) {
     return false;
   }
-  const ignored = /^(?:constructor|entrypoint|main|init|dispose|stop\w*|setup\w*|clear\w*|getSnapshot|getPending\w*|addPinned\w*|removePinned\w*|toJSON|toString|render\w*|on[A-Z]\w*|is[A-Z]\w*|has[A-Z]\w*)$/;
-  return !ignored.test(methodName);
+  return !LOW_SIGNAL_METHOD_PATTERN.test(methodName);
 }
 function humanizeMethodAction(methodName) {
   const words = toTitleCaseWords(methodName).split(/\s+/).filter(Boolean);
@@ -9851,6 +10073,14 @@ function buildContractsForStep(node, collaborators) {
   }
   return shapes;
 }
+function extractFirstCleanSentence(rawSummary) {
+  if (!rawSummary) return "";
+  const trimmed = rawSummary.trim();
+  if (!trimmed) return "";
+  const match = trimmed.match(/^(.+?[.!?])(?:\s|$)/);
+  const first = (match ? match[1] : trimmed).trim();
+  return first.endsWith(".") ? first : `${first}.`;
+}
 function buildStepStory(params) {
   const {
     node,
@@ -9870,8 +10100,19 @@ function buildStepStory(params) {
   const recoveryCount = decisions.filter(
     (d) => d.kind === "try_catch" || d.kind === "retry"
   ).length;
+  const cleanNodeSummary = extractFirstCleanSentence(node.summary);
   const parts = [];
-  if (stepIndex === 0) {
+  if (cleanNodeSummary.length >= 16) {
+    parts.push(cleanNodeSummary);
+    if (stepIndex === 0 && nextTitle) {
+      parts.push(`Passes validated work forward to ${nextTitle}.`);
+    } else if (stepIndex === totalSteps - 1 && externalDeps.length > 0) {
+      const extNames = joinHumanList(externalDeps.map((e) => e.label));
+      if (!cleanNodeSummary.toLowerCase().includes(extNames.toLowerCase())) {
+        parts.push(`Talks to ${extNames} and returns the final result.`);
+      }
+    }
+  } else if (stepIndex === 0) {
     parts.push(
       nextTitle ? `Entry point: receives the request in ${title} and passes it to ${nextTitle}.` : `Entry point: receives and handles the request directly inside ${title}.`
     );
@@ -9895,15 +10136,15 @@ function buildStepStory(params) {
     parts.push(
       "Uses a direct Layer Bypass shortcut straight into storage instead of going through the Orchestrator."
     );
-  } else if (guardCount > 0 && recoveryCount > 0) {
+  } else if (guardCount > 0 && recoveryCount > 0 && parts.length < 2) {
     parts.push(
       "Checks inputs up front and wraps external calls with Retry / error recovery."
     );
-  } else if (guardCount > 0) {
+  } else if (guardCount > 0 && parts.length < 2) {
     parts.push("Checks input rules first and stops early if something is invalid.");
-  } else if (recoveryCount > 0) {
+  } else if (recoveryCount > 0 && parts.length < 2) {
     parts.push("Catches errors cleanly so a failure here does not crash the whole flow.");
-  } else if (externalDeps.length > 0 && stepIndex < totalSteps - 1) {
+  } else if (externalDeps.length > 0 && stepIndex < totalSteps - 1 && parts.length < 2) {
     parts.push(
       `Talks directly to ${joinHumanList(externalDeps.map((e) => e.label))}.`
     );
@@ -9939,11 +10180,11 @@ function buildStepBehavioralChange(params) {
       `connects to ${joinHumanList(addedCalleeTitles)}`
     );
   }
-  const addedMethods = node.methods.filter((m) => m.diffStatus === "added" && m.name !== "entrypoint").slice(0, 2).map((m) => humanizeCamelWords(m.name));
+  const addedMethods = node.methods.filter((m) => m.diffStatus === "added" && isMeaningfulEntryMethod(m.name)).slice(0, 2).map((m) => humanizeCamelWords(m.name));
   if (addedMethods.length > 0) {
     details.push(`adds ${joinHumanList(addedMethods)}`);
   }
-  const removedMethods = node.methods.filter((m) => m.diffStatus === "removed").slice(0, 2).map((m) => humanizeCamelWords(m.name));
+  const removedMethods = node.methods.filter((m) => m.diffStatus === "removed" && isMeaningfulEntryMethod(m.name)).slice(0, 2).map((m) => humanizeCamelWords(m.name));
   if (removedMethods.length > 0) {
     details.push(`removes ${joinHumanList(removedMethods)}`);
   }
@@ -9965,7 +10206,7 @@ function buildStepBehavioralChange(params) {
   if (node.diffSummary) {
     return node.diffSummary.replace(/\.$/, "");
   }
-  const modifiedMethods = node.methods.filter((m) => m.diffStatus === "modified" && m.name !== "entrypoint").slice(0, 2).map((m) => humanizeCamelWords(m.name));
+  const modifiedMethods = node.methods.filter((m) => m.diffStatus === "modified" && isMeaningfulEntryMethod(m.name)).slice(0, 2).map((m) => humanizeCamelWords(m.name));
   if (modifiedMethods.length > 0) {
     return `Updates how ${getCleanNodeTitle(node)} handles ${joinHumanList(modifiedMethods)}`;
   }
@@ -9982,61 +10223,72 @@ function buildScenarioStoryAndOutcome(params) {
   } = params;
   const activeSteps = steps.filter((s) => s.diffStatus !== "removed");
   const lastStep = activeSteps[activeSteps.length - 1] ?? steps[0];
-  const actionPhrases = [];
-  for (const node of orderedNodes) {
-    for (const m of node.methods) {
-      if (m.name === "entrypoint" || m.name.length < 4) continue;
-      const phrase = humanizeCamelWords(m.name);
-      if (phrase && !actionPhrases.some((existing) => existing === phrase)) {
-        actionPhrases.push(phrase);
-      }
-      if (actionPhrases.length >= 3) break;
-    }
-    if (actionPhrases.length >= 3) break;
-  }
-  const actionsText = actionPhrases.length > 0 ? joinHumanList(actionPhrases.slice(0, 3)) : "validate inputs and process the request";
+  const entryNode = orderedNodes[0];
+  const terminalNode = orderedNodes.length > 1 ? orderedNodes[orderedNodes.length - 1] : void 0;
+  const entrySummary = extractFirstCleanSentence(entryNode?.summary);
+  const terminalSummary = terminalNode && terminalNode.id !== entryNode?.id ? extractFirstCleanSentence(terminalNode.summary) : "";
   const routeDetail = triggerLabel.includes("\xB7") ? triggerLabel.split("\xB7").slice(1).join("\xB7").trim() : "";
   const sentences = [];
-  switch (triggerKind) {
-    case "ui_action":
-      sentences.push(
-        `When a user interacts on screen, this flow runs to ${actionsText} and refreshes the view.`
-      );
-      break;
-    case "http_route":
-      sentences.push(
-        `Accepts ${routeDetail || "incoming HTTP API"} requests to ${actionsText}.`
-      );
-      break;
-    case "cli_command":
-      sentences.push(
-        `Runs from the command line to ${actionsText} and report status.`
-      );
-      break;
-    case "mcp_tool":
-      sentences.push(
-        `Handles AI agent tool calls over MCP to ${actionsText} and return structured context.`
-      );
-      break;
-    case "event_consumer":
-      sentences.push(
-        `Listens for incoming stream events to ${actionsText} asynchronously.`
-      );
-      break;
-    default:
-      sentences.push(
-        `Runs end to end to ${actionsText} and return the updated state.`
-      );
-      break;
+  if (entrySummary.length >= 18) {
+    sentences.push(entrySummary);
+    if (terminalSummary.length >= 18 && terminalSummary.toLowerCase() !== entrySummary.toLowerCase()) {
+      sentences.push(terminalSummary);
+    }
+  } else {
+    const actionPhrases = [];
+    for (const node of orderedNodes) {
+      for (const m of node.methods) {
+        if (!isMeaningfulEntryMethod(m.name)) continue;
+        const phrase = humanizeCamelWords(m.name);
+        if (phrase && !actionPhrases.some((existing) => existing === phrase)) {
+          actionPhrases.push(phrase);
+        }
+        if (actionPhrases.length >= 2) break;
+      }
+      if (actionPhrases.length >= 2) break;
+    }
+    const actionsText = actionPhrases.length > 0 ? joinHumanList(actionPhrases.slice(0, 2)) : "validate inputs and process the request";
+    switch (triggerKind) {
+      case "ui_action":
+        sentences.push(
+          `Handles on-screen user actions to ${actionsText} and updates the view.`
+        );
+        break;
+      case "http_route":
+        sentences.push(
+          `Accepts ${routeDetail || "incoming HTTP API"} requests to ${actionsText}.`
+        );
+        break;
+      case "cli_command":
+        sentences.push(
+          `Runs from the command line to ${actionsText} and reports live status.`
+        );
+        break;
+      case "mcp_tool":
+        sentences.push(
+          `Handles AI agent tool calls over MCP to ${actionsText} and returns structured results.`
+        );
+        break;
+      case "event_consumer":
+        sentences.push(
+          `Listens for incoming stream events to ${actionsText} in the background.`
+        );
+        break;
+      default:
+        sentences.push(
+          `Coordinates the end-to-end workflow to ${actionsText} and returns the updated state.`
+        );
+        break;
+    }
   }
   const extLabels = externalDeps.slice(0, 3).map((d) => d.label);
-  if (extLabels.length > 0) {
+  if (extLabels.length > 0 && sentences.length < 2) {
     sentences.push(
       `Reads and writes external state across ${joinHumanList(extLabels)}.`
     );
-  } else if (decisionsCount > 0) {
+  } else if (decisionsCount > 0 && sentences.length < 2) {
     sentences.push(
-      `Checks validation rules and handles error cases before returning.`
+      "Checks validation rules and handles error cases before returning."
     );
   }
   const outcome = extLabels.length > 0 ? `Completes external work across ${joinHumanList(extLabels)} and returns the updated state.` : `Returns the processed result from ${lastStep?.title ?? "the workflow"} to the caller.`;
@@ -10059,7 +10311,7 @@ function buildScenarioBehavioralDiffSummary(steps, scenarioEdges, nodeById) {
   if (addedSteps.length > 0) {
     const firstAdded = addedSteps[0];
     const addedNode = nodeById.get(firstAdded.nodeId);
-    const firstAddedMethods = (addedNode?.methods ?? []).slice(0, 2).map((m) => humanizeCamelWords(m.name)).filter((w) => w && w !== "entrypoint");
+    const firstAddedMethods = (addedNode?.methods ?? []).filter((m) => isMeaningfulEntryMethod(m.name)).slice(0, 2).map((m) => humanizeCamelWords(m.name)).filter(Boolean);
     const purposeClause = firstAddedMethods.length > 0 ? ` to ${firstAddedMethods.join(" and ")}` : "";
     activeClauses.push(
       `Introduces ${joinHumanList(addedSteps.map((s) => s.title))}${addedSteps.length === 1 ? purposeClause : ""}`
@@ -10558,6 +10810,12 @@ function synthesizeScenarios(_repoName, nodes, edges) {
       const changedDecisionsCount = stepDecisions.filter(
         (d) => d.diffStatus !== "unchanged"
       ).length;
+      const stepDiffChange = buildStepBehavioralChange({
+        node: stepNode,
+        bypassTargetTitles,
+        addedCalleeTitles,
+        changedDecisionsCount
+      });
       return {
         id: `${scenarioId}:step:${idx + 1}`,
         order: idx + 1,
@@ -10574,12 +10832,8 @@ function synthesizeScenarios(_repoName, nodes, edges) {
           hasBypassOut: bypassTargetTitles.length > 0
         }),
         diffStatus: stepNode.diffStatus,
-        behavioralChange: buildStepBehavioralChange({
-          node: stepNode,
-          bypassTargetTitles,
-          addedCalleeTitles,
-          changedDecisionsCount
-        }),
+        behavioralChange: stepDiffChange,
+        diffSummary: stepDiffChange,
         changeRationale: stepNode.changeRationale,
         changeRationaleSource: stepNode.changeRationaleSource,
         nodeId: stepNode.id,
@@ -10653,6 +10907,7 @@ function synthesizeScenarios(_repoName, nodes, edges) {
         outcome,
         diffStatus: scenarioDiffStatus,
         behavioralDiffSummary,
+        diffSummary: behavioralDiffSummary,
         changeRationale: bestRationaleStep?.changeRationale,
         changeRationaleSource: bestRationaleStep?.changeRationaleSource,
         steps,
@@ -10684,7 +10939,7 @@ function synthesizeScenarios(_repoName, nodes, edges) {
     rank: idx + 1
   }));
 }
-var TRIGGER_PRIORITY, LAYER_CHRONOLOGY, EDGE_KIND_WEIGHT, ACRONYMS2;
+var TRIGGER_PRIORITY, LAYER_CHRONOLOGY, EDGE_KIND_WEIGHT, ACRONYMS2, LOW_SIGNAL_METHOD_PATTERN;
 var init_scenario_synthesizer = __esm({
   "src/core/scenario-synthesizer.ts"() {
     "use strict";
@@ -10731,6 +10986,7 @@ var init_scenario_synthesizer = __esm({
       "sku",
       "adx"
     ]);
+    LOW_SIGNAL_METHOD_PATTERN = /^(?:super|constructor|__init__|__new__|__repr__|__str__|entrypoint|main|init|dispose|destroy|close|valueOf|toLocaleString|toString|toJSON|fromJSON|toObject|serialize\w*|deserialize\w*|stringify\w*|parseJson\w*|readJson\w*|writeJson\w*|sendJson|stop\w*|setup\w*|clear\w*|getSnapshot|getPending\w*|addPinned\w*|removePinned\w*|render\w*|on[A-Z]\w*|is[A-Z]\w*|has[A-Z]\w*|as[A-Z]\w*)$/;
   }
 });
 

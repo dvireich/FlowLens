@@ -49,6 +49,7 @@ export interface ScenarioStep {
   story: string;
   diffStatus: DiffStatus;
   behavioralChange?: string;
+  diffSummary?: string;
   changeRationale?: string;
   changeRationaleSource?: ChangeRationaleSource;
   nodeId: string;
@@ -75,6 +76,7 @@ export interface FlowScenario {
   outcome: string;
   diffStatus: DiffStatus;
   behavioralDiffSummary?: string;
+  diffSummary?: string;
   changeRationale?: string;
   changeRationaleSource?: ChangeRationaleSource;
   steps: ScenarioStep[];

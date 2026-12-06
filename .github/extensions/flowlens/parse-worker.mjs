@@ -1700,9 +1700,22 @@ function parseTsJsFile(filePath, content, language) {
       const methodMatch = line.match(
         /^\s*(?:public|private|protected|async|static|\s)*([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)(?:\s*:\s*([^{;]+))?\s*[{;]/
       );
-      if (methodMatch && !["if", "for", "while", "switch", "catch", "constructor"].includes(
-        methodMatch[1]
-      )) {
+      const isInterfaceOrAbstractMethod = rawKind === "interface" || /\babstract\b/.test(line) || line.trim().endsWith("{");
+      if (methodMatch && isInterfaceOrAbstractMethod && ![
+        "if",
+        "for",
+        "while",
+        "switch",
+        "catch",
+        "constructor",
+        "super",
+        "return",
+        "throw",
+        "await",
+        "typeof",
+        "delete",
+        "new"
+      ].includes(methodMatch[1])) {
         const mStart = absIdx + 1;
         const mEnd = line.trim().endsWith(";") ? mStart : findMatchingBraceLine(lines, absIdx);
         const mBody = lines.slice(absIdx, mEnd);

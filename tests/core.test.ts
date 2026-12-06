@@ -790,12 +790,19 @@ public class OrdersController
     expect(apiToHttpServer).toBeDefined();
     expect(httpServerToEngine).toBeDefined();
 
-    // 4. Verify scenario prose is natural and free of robotic guard-count boilerplate
+    // 4. Verify scenario & step prose is clean and never contains constructor/super artifacts
+    expect(engineNode!.methods.map((m) => m.name)).not.toContain("super");
     for (const sc of snap.scenarios ?? []) {
+      expect(sc.story.length).toBeGreaterThan(15);
+      expect(sc.story.toLowerCase()).not.toContain("to super");
       expect(sc.story).not.toMatch(/Evaluates \d+ control-flow guard/i);
       expect(
         sc.externalDependencies.some((d) => d.kind === "sql-database")
       ).toBe(false);
+      for (const st of sc.steps) {
+        expect(st.story.length).toBeGreaterThan(12);
+        expect(st.story.toLowerCase()).not.toContain("to super");
+      }
     }
 
     engine.dispose();

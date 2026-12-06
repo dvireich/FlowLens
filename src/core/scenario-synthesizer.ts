@@ -117,13 +117,14 @@ function slugifyId(raw: string): string {
     .slice(0, 48);
 }
 
+const LOW_SIGNAL_METHOD_PATTERN =
+  /^(?:super|constructor|__init__|__new__|__repr__|__str__|entrypoint|main|init|dispose|destroy|close|valueOf|toLocaleString|toString|toJSON|fromJSON|toObject|serialize\w*|deserialize\w*|stringify\w*|parseJson\w*|readJson\w*|writeJson\w*|sendJson|stop\w*|setup\w*|clear\w*|getSnapshot|getPending\w*|addPinned\w*|removePinned\w*|render\w*|on[A-Z]\w*|is[A-Z]\w*|has[A-Z]\w*|as[A-Z]\w*)$/;
+
 function isMeaningfulEntryMethod(methodName: string): boolean {
   if (!methodName || methodName.startsWith("_") || methodName.length < 4) {
     return false;
   }
-  const ignored =
-    /^(?:constructor|entrypoint|main|init|dispose|stop\w*|setup\w*|clear\w*|getSnapshot|getPending\w*|addPinned\w*|removePinned\w*|toJSON|toString|render\w*|on[A-Z]\w*|is[A-Z]\w*|has[A-Z]\w*)$/;
-  return !ignored.test(methodName);
+  return !LOW_SIGNAL_METHOD_PATTERN.test(methodName);
 }
 
 function humanizeMethodAction(methodName: string): string {
@@ -308,6 +309,15 @@ function buildContractsForStep(
   return shapes;
 }
 
+function extractFirstCleanSentence(rawSummary: string | undefined): string {
+  if (!rawSummary) return "";
+  const trimmed = rawSummary.trim();
+  if (!trimmed) return "";
+  const match = trimmed.match(/^(.+?[.!?])(?:\s|$)/);
+  const first = (match ? match[1] : trimmed).trim();
+  return first.endsWith(".") ? first : `${first}.`;
+}
+
 function buildStepStory(params: {
   node: ArchNode;
   stepIndex: number;
@@ -339,8 +349,20 @@ function buildStepStory(params: {
     (d) => d.kind === "try_catch" || d.kind === "retry"
   ).length;
 
+  const cleanNodeSummary = extractFirstCleanSentence(node.summary);
   const parts: string[] = [];
-  if (stepIndex === 0) {
+
+  if (cleanNodeSummary.length >= 16) {
+    parts.push(cleanNodeSummary);
+    if (stepIndex === 0 && nextTitle) {
+      parts.push(`Passes validated work forward to ${nextTitle}.`);
+    } else if (stepIndex === totalSteps - 1 && externalDeps.length > 0) {
+      const extNames = joinHumanList(externalDeps.map((e) => e.label));
+      if (!cleanNodeSummary.toLowerCase().includes(extNames.toLowerCase())) {
+        parts.push(`Talks to ${extNames} and returns the final result.`);
+      }
+    }
+  } else if (stepIndex === 0) {
     parts.push(
       nextTitle
         ? `Entry point: receives the request in ${title} and passes it to ${nextTitle}.`
@@ -371,15 +393,19 @@ function buildStepStory(params: {
     parts.push(
       "Uses a direct Layer Bypass shortcut straight into storage instead of going through the Orchestrator."
     );
-  } else if (guardCount > 0 && recoveryCount > 0) {
+  } else if (guardCount > 0 && recoveryCount > 0 && parts.length < 2) {
     parts.push(
       "Checks inputs up front and wraps external calls with Retry / error recovery."
     );
-  } else if (guardCount > 0) {
+  } else if (guardCount > 0 && parts.length < 2) {
     parts.push("Checks input rules first and stops early if something is invalid.");
-  } else if (recoveryCount > 0) {
+  } else if (recoveryCount > 0 && parts.length < 2) {
     parts.push("Catches errors cleanly so a failure here does not crash the whole flow.");
-  } else if (externalDeps.length > 0 && stepIndex < totalSteps - 1) {
+  } else if (
+    externalDeps.length > 0 &&
+    stepIndex < totalSteps - 1 &&
+    parts.length < 2
+  ) {
     parts.push(
       `Talks directly to ${joinHumanList(externalDeps.map((e) => e.label))}.`
     );
@@ -433,7 +459,7 @@ function buildStepBehavioralChange(params: {
   }
 
   const addedMethods = node.methods
-    .filter((m) => m.diffStatus === "added" && m.name !== "entrypoint")
+    .filter((m) => m.diffStatus === "added" && isMeaningfulEntryMethod(m.name))
     .slice(0, 2)
     .map((m) => humanizeCamelWords(m.name));
   if (addedMethods.length > 0) {
@@ -441,7 +467,7 @@ function buildStepBehavioralChange(params: {
   }
 
   const removedMethods = node.methods
-    .filter((m) => m.diffStatus === "removed")
+    .filter((m) => m.diffStatus === "removed" && isMeaningfulEntryMethod(m.name))
     .slice(0, 2)
     .map((m) => humanizeCamelWords(m.name));
   if (removedMethods.length > 0) {
@@ -472,7 +498,7 @@ function buildStepBehavioralChange(params: {
   }
 
   const modifiedMethods = node.methods
-    .filter((m) => m.diffStatus === "modified" && m.name !== "entrypoint")
+    .filter((m) => m.diffStatus === "modified" && isMeaningfulEntryMethod(m.name))
     .slice(0, 2)
     .map((m) => humanizeCamelWords(m.name));
   if (modifiedMethods.length > 0) {
@@ -502,74 +528,91 @@ function buildScenarioStoryAndOutcome(params: {
   const activeSteps = steps.filter((s) => s.diffStatus !== "removed");
   const lastStep = activeSteps[activeSteps.length - 1] ?? steps[0];
 
-  // Extract concrete action phrases from real methods along the path instead of listing static box names
-  const actionPhrases: string[] = [];
-  for (const node of orderedNodes) {
-    for (const m of node.methods) {
-      if (m.name === "entrypoint" || m.name.length < 4) continue;
-      const phrase = humanizeCamelWords(m.name);
-      if (
-        phrase &&
-        !actionPhrases.some((existing) => existing === phrase)
-      ) {
-        actionPhrases.push(phrase);
-      }
-      if (actionPhrases.length >= 3) break;
-    }
-    if (actionPhrases.length >= 3) break;
-  }
-
-  const actionsText =
-    actionPhrases.length > 0
-      ? joinHumanList(actionPhrases.slice(0, 3))
-      : "validate inputs and process the request";
+  const entryNode = orderedNodes[0];
+  const terminalNode =
+    orderedNodes.length > 1
+      ? orderedNodes[orderedNodes.length - 1]
+      : undefined;
+  const entrySummary = extractFirstCleanSentence(entryNode?.summary);
+  const terminalSummary =
+    terminalNode && terminalNode.id !== entryNode?.id
+      ? extractFirstCleanSentence(terminalNode.summary)
+      : "";
 
   const routeDetail = triggerLabel.includes("·")
     ? triggerLabel.split("·").slice(1).join("·").trim()
     : "";
   const sentences: string[] = [];
 
-  switch (triggerKind) {
-    case "ui_action":
-      sentences.push(
-        `When a user interacts on screen, this flow runs to ${actionsText} and refreshes the view.`
-      );
-      break;
-    case "http_route":
-      sentences.push(
-        `Accepts ${routeDetail || "incoming HTTP API"} requests to ${actionsText}.`
-      );
-      break;
-    case "cli_command":
-      sentences.push(
-        `Runs from the command line to ${actionsText} and report status.`
-      );
-      break;
-    case "mcp_tool":
-      sentences.push(
-        `Handles AI agent tool calls over MCP to ${actionsText} and return structured context.`
-      );
-      break;
-    case "event_consumer":
-      sentences.push(
-        `Listens for incoming stream events to ${actionsText} asynchronously.`
-      );
-      break;
-    default:
-      sentences.push(
-        `Runs end to end to ${actionsText} and return the updated state.`
-      );
-      break;
+  if (entrySummary.length >= 18) {
+    sentences.push(entrySummary);
+    if (
+      terminalSummary.length >= 18 &&
+      terminalSummary.toLowerCase() !== entrySummary.toLowerCase()
+    ) {
+      sentences.push(terminalSummary);
+    }
+  } else {
+    const actionPhrases: string[] = [];
+    for (const node of orderedNodes) {
+      for (const m of node.methods) {
+        if (!isMeaningfulEntryMethod(m.name)) continue;
+        const phrase = humanizeCamelWords(m.name);
+        if (phrase && !actionPhrases.some((existing) => existing === phrase)) {
+          actionPhrases.push(phrase);
+        }
+        if (actionPhrases.length >= 2) break;
+      }
+      if (actionPhrases.length >= 2) break;
+    }
+
+    const actionsText =
+      actionPhrases.length > 0
+        ? joinHumanList(actionPhrases.slice(0, 2))
+        : "validate inputs and process the request";
+
+    switch (triggerKind) {
+      case "ui_action":
+        sentences.push(
+          `Handles on-screen user actions to ${actionsText} and updates the view.`
+        );
+        break;
+      case "http_route":
+        sentences.push(
+          `Accepts ${routeDetail || "incoming HTTP API"} requests to ${actionsText}.`
+        );
+        break;
+      case "cli_command":
+        sentences.push(
+          `Runs from the command line to ${actionsText} and reports live status.`
+        );
+        break;
+      case "mcp_tool":
+        sentences.push(
+          `Handles AI agent tool calls over MCP to ${actionsText} and returns structured results.`
+        );
+        break;
+      case "event_consumer":
+        sentences.push(
+          `Listens for incoming stream events to ${actionsText} in the background.`
+        );
+        break;
+      default:
+        sentences.push(
+          `Coordinates the end-to-end workflow to ${actionsText} and returns the updated state.`
+        );
+        break;
+    }
   }
 
   const extLabels = externalDeps.slice(0, 3).map((d) => d.label);
-  if (extLabels.length > 0) {
+  if (extLabels.length > 0 && sentences.length < 2) {
     sentences.push(
       `Reads and writes external state across ${joinHumanList(extLabels)}.`
     );
-  } else if (decisionsCount > 0) {
+  } else if (decisionsCount > 0 && sentences.length < 2) {
     sentences.push(
-      `Checks validation rules and handles error cases before returning.`
+      "Checks validation rules and handles error cases before returning."
     );
   }
 
@@ -610,9 +653,10 @@ function buildScenarioBehavioralDiffSummary(
     const firstAdded = addedSteps[0];
     const addedNode = nodeById.get(firstAdded.nodeId);
     const firstAddedMethods = (addedNode?.methods ?? [])
+      .filter((m) => isMeaningfulEntryMethod(m.name))
       .slice(0, 2)
       .map((m) => humanizeCamelWords(m.name))
-      .filter((w) => w && w !== "entrypoint");
+      .filter(Boolean);
     const purposeClause =
       firstAddedMethods.length > 0
         ? ` to ${firstAddedMethods.join(" and ")}`
@@ -1307,6 +1351,13 @@ export function synthesizeScenarios(
         (d) => d.diffStatus !== "unchanged"
       ).length;
 
+      const stepDiffChange = buildStepBehavioralChange({
+        node: stepNode,
+        bypassTargetTitles,
+        addedCalleeTitles,
+        changedDecisionsCount
+      });
+
       return {
         id: `${scenarioId}:step:${idx + 1}`,
         order: idx + 1,
@@ -1323,12 +1374,8 @@ export function synthesizeScenarios(
           hasBypassOut: bypassTargetTitles.length > 0
         }),
         diffStatus: stepNode.diffStatus,
-        behavioralChange: buildStepBehavioralChange({
-          node: stepNode,
-          bypassTargetTitles,
-          addedCalleeTitles,
-          changedDecisionsCount
-        }),
+        behavioralChange: stepDiffChange,
+        diffSummary: stepDiffChange,
         changeRationale: stepNode.changeRationale,
         changeRationaleSource: stepNode.changeRationaleSource,
         nodeId: stepNode.id,
@@ -1419,6 +1466,7 @@ export function synthesizeScenarios(
         outcome,
         diffStatus: scenarioDiffStatus,
         behavioralDiffSummary,
+        diffSummary: behavioralDiffSummary,
         changeRationale: bestRationaleStep?.changeRationale,
         changeRationaleSource: bestRationaleStep?.changeRationaleSource,
         steps,

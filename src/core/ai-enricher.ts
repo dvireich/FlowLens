@@ -37,6 +37,26 @@ export interface CachedSemanticEnrichment {
       changeRationale?: string;
     }
   >;
+  scenarios?: Record<
+    string,
+    {
+      title?: string;
+      story: string;
+      outcome?: string;
+      diffSummary?: string;
+      changeRationale?: string;
+    }
+  >;
+  scenarioSteps?: Record<
+    string,
+    {
+      title?: string;
+      role?: string;
+      story: string;
+      diffSummary?: string;
+      changeRationale?: string;
+    }
+  >;
   concepts?: DiscoveredConcept[];
 }
 
@@ -116,7 +136,7 @@ export async function mapWithConcurrency<T, R>(
 
 export function computeSemanticSignature(snapshot: FlowLensSnapshot): string {
   const hash = crypto.createHash("sha256");
-  hash.update("v3-sharded-plain-english:");
+  hash.update("v4-scenarios-comprehension:");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   hash.update(snapshot.target.baseRef ?? "");
@@ -125,6 +145,11 @@ export function computeSemanticSignature(snapshot: FlowLensSnapshot): string {
   hash.update("|");
   for (const stage of snapshot.mainFlow.stages) {
     hash.update(`${stage.id}:${stage.nodeIds.join(",")};`);
+  }
+  for (const sc of snapshot.scenarios ?? []) {
+    hash.update(
+      `${sc.id}:${sc.diffStatus}:${sc.steps.map((st) => st.id).join(",")};`
+    );
   }
   for (const node of snapshot.nodes) {
     const hunkDigest =
@@ -143,7 +168,7 @@ export function computeShardSignature(
   shardNodes: ArchNode[]
 ): string {
   const hash = crypto.createHash("sha256");
-  hash.update("v3-semantic-shard:");
+  hash.update("v4-semantic-shard:");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   const sorted = [...shardNodes].sort((a, b) =>
@@ -342,6 +367,22 @@ function mergeEnrichmentInto(
       target.nodes[k] = v;
     }
   }
+  if (fragment.scenarios && typeof fragment.scenarios === "object") {
+    target.scenarios = target.scenarios ?? {};
+    for (const [k, v] of Object.entries(fragment.scenarios)) {
+      if (v && typeof v === "object") {
+        target.scenarios[k] = v;
+      }
+    }
+  }
+  if (fragment.scenarioSteps && typeof fragment.scenarioSteps === "object") {
+    target.scenarioSteps = target.scenarioSteps ?? {};
+    for (const [k, v] of Object.entries(fragment.scenarioSteps)) {
+      if (v && typeof v === "object") {
+        target.scenarioSteps[k] = v;
+      }
+    }
+  }
   if (Array.isArray(fragment.concepts) && fragment.concepts.length > 0) {
     const existing = target.concepts ?? [];
     const seen = new Set(existing.map((c) => c.term.toLowerCase()));
@@ -415,26 +456,112 @@ export function applySemanticEnrichmentToSnapshot(
     }
   }
 
-  // Propagate refreshed diffSummary & changeRationale onto matching changed ScenarioSteps & FlowScenarios
+  // 1. Propagate enriched node comprehension + explicit scenarioSteps / scenarios onto FlowScenarios
   for (const scenario of next.scenarios ?? []) {
+    let anyStepNodeEnriched = false;
+
     for (const step of scenario.steps) {
-      if (step.diffStatus === "unchanged") {
-        continue;
-      }
       const n = enrichment.nodes?.[step.nodeId];
       if (n) {
-        if (isValidTextBounds(n.diffSummary)) {
-          step.behavioralChange = n.diffSummary.trim().replace(/\.$/, "");
+        anyStepNodeEnriched = true;
+        if (typeof n.role === "string" && n.role.trim().length >= 3) {
+          step.role = n.role.trim();
         }
-        if (isValidTextBounds(n.changeRationale)) {
-          step.changeRationale = n.changeRationale.trim();
+        if (isValidTextBounds(n.summary, 8, 520)) {
+          step.story = n.summary.trim();
+        }
+        if (step.diffStatus !== "unchanged") {
+          if (isValidTextBounds(n.diffSummary, 8, 520)) {
+            const cleanDiff = n.diffSummary.trim();
+            step.behavioralChange = cleanDiff.replace(/\.$/, "");
+            step.diffSummary = cleanDiff;
+          }
+          if (isValidTextBounds(n.changeRationale, 8, 520)) {
+            step.changeRationale = n.changeRationale.trim();
+          }
+        }
+      }
+
+      const st = enrichment.scenarioSteps?.[step.id];
+      if (st) {
+        if (typeof st.title === "string" && st.title.trim().length >= 3) {
+          step.title = st.title.trim();
+        }
+        if (typeof st.role === "string" && st.role.trim().length >= 3) {
+          step.role = st.role.trim();
+        }
+        if (isValidTextBounds(st.story, 8, 560)) {
+          step.story = st.story.trim();
+        }
+        if (step.diffStatus !== "unchanged") {
+          if (isValidTextBounds(st.diffSummary, 8, 560)) {
+            const cleanStepDiff = st.diffSummary.trim();
+            step.behavioralChange = cleanStepDiff.replace(/\.$/, "");
+            step.diffSummary = cleanStepDiff;
+          }
+          if (isValidTextBounds(st.changeRationale, 8, 560)) {
+            step.changeRationale = st.changeRationale.trim();
+          }
         }
       }
     }
-    const leadRationale = scenario.steps.find((s) => Boolean(s.changeRationale))
-      ?.changeRationale;
-    if (leadRationale) {
-      scenario.changeRationale = leadRationale;
+
+    const sc = enrichment.scenarios?.[scenario.id];
+    if (sc) {
+      if (typeof sc.title === "string" && sc.title.trim().length >= 4) {
+        scenario.title = sc.title.trim();
+      }
+      if (isValidTextBounds(sc.story, 8, 560)) {
+        scenario.story = sc.story.trim();
+      }
+      if (isValidTextBounds(sc.outcome, 8, 480)) {
+        scenario.outcome = sc.outcome.trim();
+      }
+      if (scenario.diffStatus !== "unchanged") {
+        if (isValidTextBounds(sc.diffSummary, 8, 560)) {
+          const cleanScenarioDiff = sc.diffSummary.trim();
+          scenario.behavioralDiffSummary = cleanScenarioDiff;
+          scenario.diffSummary = cleanScenarioDiff;
+        }
+        if (isValidTextBounds(sc.changeRationale, 8, 560)) {
+          scenario.changeRationale = sc.changeRationale.trim();
+        }
+      }
+    } else if (anyStepNodeEnriched && scenario.steps.length > 0) {
+      // Partial-shard fallback before Reduce finishes: compose story & diff rollup from enriched steps
+      const firstStory = scenario.steps[0]?.story?.trim() ?? "";
+      const activeSteps = scenario.steps.filter((s) => s.diffStatus !== "removed");
+      const lastStep = activeSteps[activeSteps.length - 1];
+      const lastStory =
+        lastStep && lastStep.id !== scenario.steps[0]?.id
+          ? lastStep.story?.trim() ?? ""
+          : "";
+      if (firstStory.length >= 12) {
+        const combined =
+          lastStory.length >= 12 &&
+          lastStory.toLowerCase() !== firstStory.toLowerCase()
+            ? `${firstStory} ${lastStory}`
+            : firstStory;
+        scenario.story = combined.slice(0, 520);
+      }
+
+      if (scenario.diffStatus !== "unchanged") {
+        const leadDiff = scenario.steps.find(
+          (s) => s.diffStatus !== "unchanged" && Boolean(s.diffSummary)
+        )?.diffSummary;
+        if (leadDiff) {
+          scenario.behavioralDiffSummary = leadDiff;
+          scenario.diffSummary = leadDiff;
+        }
+      }
+    }
+
+    if (!scenario.changeRationale) {
+      const leadRationale = scenario.steps.find((s) => Boolean(s.changeRationale))
+        ?.changeRationale;
+      if (leadRationale) {
+        scenario.changeRationale = leadRationale;
+      }
     }
   }
 
@@ -443,6 +570,50 @@ export function applySemanticEnrichmentToSnapshot(
   }
 
   return next;
+}
+
+function buildScenariosForOperationInput(
+  snapshot: FlowLensSnapshot,
+  mergedNodes?: CachedSemanticEnrichment["nodes"]
+): ComprehensionOperationInput["scenarios"] {
+  const scenarios = snapshot.scenarios ?? [];
+  if (scenarios.length === 0) {
+    return undefined;
+  }
+  return scenarios.slice(0, 10).map((sc) => ({
+    id: sc.id,
+    currentTitle: sc.title,
+    triggerLabel: sc.triggerLabel,
+    diffStatus: sc.diffStatus,
+    currentStory: sc.story,
+    currentOutcome: sc.outcome,
+    ...(sc.diffStatus !== "unchanged"
+      ? {
+          currentDiffSummary: sc.diffSummary ?? sc.behavioralDiffSummary,
+          currentChangeRationale: sc.changeRationale
+        }
+      : {}),
+    steps: sc.steps.map((st) => {
+      const enrichedNode = mergedNodes?.[st.nodeId];
+      return {
+        id: st.id,
+        nodeId: st.nodeId,
+        currentTitle: st.title,
+        diffStatus: st.diffStatus,
+        currentStory: enrichedNode?.summary || st.story,
+        ...(st.diffStatus !== "unchanged"
+          ? {
+              currentDiffSummary:
+                enrichedNode?.diffSummary ??
+                st.diffSummary ??
+                st.behavioralChange,
+              currentChangeRationale:
+                enrichedNode?.changeRationale ?? st.changeRationale
+            }
+          : {})
+      };
+    })
+  }));
 }
 
 function buildShardOperationInput(
@@ -500,18 +671,29 @@ function buildShardOperationInput(
             diffExcerpt: compactDiffExcerpt(n.diffHunk)
           }
         : {})
-    }))
+    })),
+    ...(totalShards === 1
+      ? { scenarios: buildScenariosForOperationInput(snapshot) }
+      : {})
   };
 }
 
 function buildReduceOperationInput(
   snapshot: FlowLensSnapshot,
   shardNarratives: Array<{ groupKey: string; narrative: string }>,
-  mergedStages: CachedSemanticEnrichment["stages"]
+  mergedStages: CachedSemanticEnrichment["stages"],
+  mergedNodes: CachedSemanticEnrichment["nodes"]
 ): ComprehensionOperationInput {
   return {
     phase: "reduce",
     repoName: snapshot.target.repoName,
+    prContext: snapshot.target.prMetadata
+      ? {
+          number: snapshot.target.prMetadata.number,
+          title: snapshot.target.prMetadata.title,
+          bodyExcerpt: snapshot.target.prMetadata.body?.slice(0, 360)
+        }
+      : undefined,
     subsystems: (snapshot.subsystems ?? []).map((sub) => ({
       id: sub.id,
       name: sub.name,
@@ -525,6 +707,7 @@ function buildReduceOperationInput(
       currentTitle: mergedStages[s.id]?.title ?? s.title,
       currentDescription: mergedStages[s.id]?.description ?? s.description
     })),
+    scenarios: buildScenariosForOperationInput(snapshot, mergedNodes),
     shardHighlights: shardNarratives
   };
 }
@@ -620,6 +803,8 @@ export async function runBackgroundSemanticEnrichment(
         stages: opResult.output.stages,
         subFlows: opResult.output.subFlows,
         nodes: opResult.output.nodes,
+        scenarios: opResult.output.scenarios,
+        scenarioSteps: opResult.output.scenarioSteps,
         concepts: opResult.output.concepts
       };
       shardResults[shardIdx] = fragment;
@@ -641,7 +826,9 @@ export async function runBackgroundSemanticEnrichment(
     narrative: "",
     stages: {},
     subFlows: {},
-    nodes: {}
+    nodes: {},
+    scenarios: {},
+    scenarioSteps: {}
   };
   const shardNarratives: Array<{ groupKey: string; narrative: string }> = [];
 
@@ -664,7 +851,8 @@ export async function runBackgroundSemanticEnrichment(
     const reduceInput = buildReduceOperationInput(
       snapshot,
       shardNarratives,
-      orderedMerged.stages
+      orderedMerged.stages,
+      orderedMerged.nodes
     );
     const reduceResult = await runSemanticComprehensionOperation(
       reduceInput,
@@ -686,6 +874,20 @@ export async function runBackgroundSemanticEnrichment(
             ...orderedMerged.stages[stageId],
             ...stageVal
           };
+        }
+      }
+      for (const [scId, scVal] of Object.entries(reduceResult.output.scenarios)) {
+        if (scVal && typeof scVal === "object") {
+          orderedMerged.scenarios = orderedMerged.scenarios ?? {};
+          orderedMerged.scenarios[scId] = scVal;
+        }
+      }
+      for (const [stId, stVal] of Object.entries(
+        reduceResult.output.scenarioSteps
+      )) {
+        if (stVal && typeof stVal === "object") {
+          orderedMerged.scenarioSteps = orderedMerged.scenarioSteps ?? {};
+          orderedMerged.scenarioSteps[stId] = stVal;
         }
       }
     }
