@@ -1,0 +1,455 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { testAiConnection } from "../providers/ai-provider.js";
+import { testForgeConnection } from "../providers/forge-provider.js";
+import {
+  loadSettings as loadStoreSettings,
+  MASKED_SECRET,
+  mergeSettings,
+  saveSettings as saveStoreSettings
+} from "../providers/settings-store.js";
+import type {
+  AiProviderKind,
+  DeepPartial,
+  FlowLensSettings as ProviderSettings
+} from "../providers/types.js";
+import {
+  detectEnvironmentCapabilities,
+  invalidateCapabilitiesCache
+} from "./agent-bridge.js";
+import { detectRepoForge, saveStoredTokens } from "./forge.js";
+
+export type AiProviderMode =
+  | "auto"
+  | "copilot"
+  | "copilot-cli"
+  | "claude"
+  | "claude-cli"
+  | "openai"
+  | "ollama"
+  | "anthropic"
+  | "gemini"
+  | "custom"
+  | "custom-cli";
+
+export interface UiCompatibleSettings {
+  ai: {
+    provider?: AiProviderMode;
+    understandingProvider: string;
+    agentProvider: string;
+    apiKey?: string;
+    openAiApiKey?: string;
+    openAiBaseUrl: string;
+    openAiModel: string;
+    ollamaBaseUrl: string;
+    ollamaModel: string;
+    anthropicApiKey?: string;
+    anthropicModel: string;
+    geminiApiKey?: string;
+    geminiModel: string;
+    customCliTemplate: string;
+  };
+  forges: {
+    githubToken?: string;
+    githubHost: string;
+    azdoPat?: string;
+    azdoOrgUrl: string;
+    createPrAsDraft: boolean;
+    branchPrefix: string;
+    enableAzdoMcp: boolean;
+  };
+  integrations: {
+    copilotExtensionInstalled: boolean;
+    claudeMcpInstalled: boolean;
+    mcpConfigSnippet: string;
+  };
+  preferences: {
+    language: "auto" | "he" | "en";
+    theme: "system" | "dark" | "light";
+    autoRefreshWatcher: boolean;
+    defaultView?: "flow" | "architecture" | "diff";
+    autoRefreshOnSave?: boolean;
+    showImprovements?: boolean;
+  };
+}
+
+export type FlowLensSettings = UiCompatibleSettings;
+
+export interface FlowLensSettingsResponse {
+  settings: UiCompatibleSettings;
+  maskedSecrets: {
+    hasAiApiKey: boolean;
+    aiApiKeyPreview?: string;
+    hasGithubToken: boolean;
+    githubTokenPreview?: string;
+    hasAzdoPat: boolean;
+    azdoPatPreview?: string;
+  };
+  capabilities: {
+    platform: string;
+    gitAvailable: boolean;
+    copilotCli: boolean;
+    claudeCli: boolean;
+    codexCli: boolean;
+    gitCredential: boolean;
+    githubAuthSource: string;
+    azdoAuthSource: string;
+    azdoMcpAvailable: boolean;
+    copilotExtensionInstalled: boolean;
+    claudeMcpInstalled: boolean;
+    preferredProvider: string;
+  };
+}
+
+const DEFAULT_MCP_SNIPPET = JSON.stringify(
+  {
+    mcpServers: {
+      flowlens: {
+        command: "npx",
+        args: ["-y", "github:dvireich/FlowLens", "mcp"]
+      }
+    }
+  },
+  null,
+  2
+);
+
+function maskPreview(val?: string): string | undefined {
+  if (!val || val.trim().length === 0) return undefined;
+  if (val === MASKED_SECRET || val.includes("••••")) return "••••••••";
+  const trimmed = val.trim();
+  if (trimmed.length <= 8) return "••••••••";
+  return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
+}
+
+function mapToProviderKind(raw?: string): AiProviderKind {
+  if (!raw) return "auto";
+  if (raw === "copilot" || raw === "copilot-cli") return "copilot";
+  if (raw === "claude" || raw === "claude-cli") return "claude";
+  if (raw === "openai") return "openai";
+  if (raw === "ollama") return "ollama";
+  if (raw === "anthropic") return "anthropic";
+  if (raw === "gemini") return "gemini";
+  if (raw === "custom" || raw === "custom-cli") return "custom-cli";
+  return "auto";
+}
+
+function isMaskedValue(val: unknown): boolean {
+  return (
+    typeof val === "string" &&
+    (val === MASKED_SECRET || val.includes("••••") || val === "••••••••")
+  );
+}
+
+function toProviderPartial(input: Record<string, unknown>): DeepPartial<ProviderSettings> {
+  const aiIn =
+    typeof input.ai === "object" && input.ai !== null
+      ? (input.ai as Record<string, unknown>)
+      : input;
+  const forgesIn =
+    typeof input.forges === "object" && input.forges !== null
+      ? (input.forges as Record<string, unknown>)
+      : {};
+  const prefsIn =
+    typeof input.preferences === "object" && input.preferences !== null
+      ? (input.preferences as Record<string, unknown>)
+      : {};
+
+  const understandingRaw =
+    (aiIn.understandingProvider as string | undefined) ??
+    (aiIn.provider as string | undefined);
+  const agentRaw =
+    (aiIn.agentProvider as string | undefined) ??
+    (aiIn.provider as string | undefined);
+
+  const genericApiKey = !isMaskedValue(aiIn.apiKey)
+    ? (aiIn.apiKey as string | undefined)
+    : undefined;
+  const openAiKey = !isMaskedValue(aiIn.openAiApiKey)
+    ? ((aiIn.openAiApiKey as string | undefined) ??
+      (understandingRaw === "openai" ? genericApiKey : undefined))
+    : MASKED_SECRET;
+  const anthropicKey = !isMaskedValue(aiIn.anthropicApiKey)
+    ? ((aiIn.anthropicApiKey as string | undefined) ??
+      (understandingRaw === "anthropic" ? genericApiKey : undefined))
+    : MASKED_SECRET;
+  const geminiKey = !isMaskedValue(aiIn.geminiApiKey)
+    ? ((aiIn.geminiApiKey as string | undefined) ??
+      (understandingRaw === "gemini" ? genericApiKey : undefined))
+    : MASKED_SECRET;
+
+  const ghToken = !isMaskedValue(forgesIn.githubToken)
+    ? (forgesIn.githubToken as string | undefined)
+    : MASKED_SECRET;
+  const azPat = !isMaskedValue(forgesIn.azdoPat ?? forgesIn.azureDevOpsPat)
+    ? ((forgesIn.azdoPat ?? forgesIn.azureDevOpsPat) as string | undefined)
+    : MASKED_SECRET;
+
+  const customCmd =
+    (aiIn.customCliTemplate as string | undefined) ??
+    (aiIn.customCommand as string | undefined);
+
+  const partial: DeepPartial<ProviderSettings> = {
+    ai: {
+      ...(understandingRaw
+        ? { understandingProvider: mapToProviderKind(understandingRaw) }
+        : {}),
+      ...(agentRaw ? { agentProvider: mapToProviderKind(agentRaw) } : {}),
+      openai: {
+        ...(typeof aiIn.openAiBaseUrl === "string"
+          ? { baseUrl: aiIn.openAiBaseUrl }
+          : typeof aiIn.baseUrl === "string"
+            ? { baseUrl: aiIn.baseUrl }
+            : {}),
+        ...(typeof aiIn.openAiModel === "string"
+          ? { model: aiIn.openAiModel }
+          : typeof aiIn.model === "string"
+            ? { model: aiIn.model }
+            : {}),
+        ...(openAiKey !== undefined ? { apiKey: openAiKey } : {})
+      },
+      ollama: {
+        ...(typeof aiIn.ollamaBaseUrl === "string"
+          ? { baseUrl: aiIn.ollamaBaseUrl }
+          : {}),
+        ...(typeof aiIn.ollamaModel === "string" ? { model: aiIn.ollamaModel } : {})
+      },
+      anthropic: {
+        ...(typeof aiIn.anthropicModel === "string"
+          ? { model: aiIn.anthropicModel }
+          : {}),
+        ...(anthropicKey !== undefined ? { apiKey: anthropicKey } : {})
+      },
+      gemini: {
+        ...(typeof aiIn.geminiModel === "string" ? { model: aiIn.geminiModel } : {}),
+        ...(geminiKey !== undefined ? { apiKey: geminiKey } : {})
+      },
+      ...(customCmd !== undefined
+        ? {
+            customCli: {
+              name: "custom",
+              promptCommand: customCmd,
+              agentCommand: customCmd
+            }
+          }
+        : {})
+    },
+    forges: {
+      ...(ghToken !== undefined ? { githubToken: ghToken } : {}),
+      ...(typeof forgesIn.githubHost === "string"
+        ? { githubEnterpriseHost: forgesIn.githubHost }
+        : {}),
+      ...(azPat !== undefined ? { azureDevOpsPat: azPat } : {}),
+      ...(typeof forgesIn.azdoOrgUrl === "string"
+        ? { azureDevOpsDefaultOrgUrl: forgesIn.azdoOrgUrl }
+        : {}),
+      ...(typeof forgesIn.createPrAsDraft === "boolean"
+        ? { createPrAsDraft: forgesIn.createPrAsDraft }
+        : {}),
+      ...(typeof forgesIn.branchPrefix === "string"
+        ? { branchPrefix: forgesIn.branchPrefix }
+        : {}),
+      ...(typeof forgesIn.enableAzdoMcp === "boolean"
+        ? { enableAzureDevOpsMcp: forgesIn.enableAzdoMcp }
+        : {})
+    },
+    preferences: {
+      ...(typeof prefsIn.language === "string"
+        ? { language: prefsIn.language as "auto" | "he" | "en" }
+        : {}),
+      ...(typeof prefsIn.theme === "string"
+        ? { theme: prefsIn.theme as "system" | "dark" | "light" }
+        : {}),
+      ...(typeof prefsIn.autoRefreshWatcher === "boolean"
+        ? { autoRefreshWatcher: prefsIn.autoRefreshWatcher }
+        : typeof prefsIn.autoRefreshOnSave === "boolean"
+          ? { autoRefreshWatcher: prefsIn.autoRefreshOnSave }
+          : {})
+    }
+  };
+
+  return partial;
+}
+
+export function isCopilotExtensionInstalled(): boolean {
+  const copilotHome =
+    process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot");
+  const extEntry = path.join(copilotHome, "extensions", "flowlens", "extension.mjs");
+  return fs.existsSync(extEntry);
+}
+
+export function isClaudeMcpInstalled(): boolean {
+  const claudeJson = path.join(os.homedir(), ".claude.json");
+  if (fs.existsSync(claudeJson)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(claudeJson, "utf8")) as {
+        mcpServers?: Record<string, unknown>;
+      };
+      if (parsed.mcpServers && "flowlens" in parsed.mcpServers) {
+        return true;
+      }
+    } catch {
+      // Ignore parse error
+    }
+  }
+  return false;
+}
+
+function toUiSettings(raw: ProviderSettings, maskSecrets: boolean): UiCompatibleSettings {
+  const activeKey =
+    raw.ai.openai.apiKey || raw.ai.anthropic.apiKey || raw.ai.gemini.apiKey;
+  return {
+    ai: {
+      provider: raw.ai.understandingProvider as AiProviderMode,
+      understandingProvider:
+        raw.ai.understandingProvider === "custom-cli"
+          ? "custom"
+          : raw.ai.understandingProvider,
+      agentProvider:
+        raw.ai.agentProvider === "custom-cli" ? "custom" : raw.ai.agentProvider,
+      apiKey: maskSecrets ? maskPreview(activeKey) : activeKey,
+      openAiApiKey: maskSecrets
+        ? maskPreview(raw.ai.openai.apiKey)
+        : raw.ai.openai.apiKey,
+      openAiBaseUrl: raw.ai.openai.baseUrl,
+      openAiModel: raw.ai.openai.model,
+      ollamaBaseUrl: raw.ai.ollama.baseUrl,
+      ollamaModel: raw.ai.ollama.model,
+      anthropicApiKey: maskSecrets
+        ? maskPreview(raw.ai.anthropic.apiKey)
+        : raw.ai.anthropic.apiKey,
+      anthropicModel: raw.ai.anthropic.model,
+      geminiApiKey: maskSecrets
+        ? maskPreview(raw.ai.gemini.apiKey)
+        : raw.ai.gemini.apiKey,
+      geminiModel: raw.ai.gemini.model,
+      customCliTemplate: raw.ai.customCli.promptCommand
+    },
+    forges: {
+      githubToken: maskSecrets
+        ? maskPreview(raw.forges.githubToken)
+        : raw.forges.githubToken,
+      githubHost: raw.forges.githubEnterpriseHost || "github.com",
+      azdoPat: maskSecrets
+        ? maskPreview(raw.forges.azureDevOpsPat)
+        : raw.forges.azureDevOpsPat,
+      azdoOrgUrl: raw.forges.azureDevOpsDefaultOrgUrl || "",
+      createPrAsDraft: raw.forges.createPrAsDraft,
+      branchPrefix: raw.forges.branchPrefix,
+      enableAzdoMcp: raw.forges.enableAzureDevOpsMcp
+    },
+    integrations: {
+      copilotExtensionInstalled: isCopilotExtensionInstalled(),
+      claudeMcpInstalled: isClaudeMcpInstalled(),
+      mcpConfigSnippet: DEFAULT_MCP_SNIPPET
+    },
+    preferences: {
+      language: raw.preferences.language,
+      theme: raw.preferences.theme,
+      autoRefreshWatcher: raw.preferences.autoRefreshWatcher,
+      defaultView: "flow",
+      autoRefreshOnSave: raw.preferences.autoRefreshWatcher,
+      showImprovements: true
+    }
+  };
+}
+
+export function loadSettings(): UiCompatibleSettings {
+  return toUiSettings(loadStoreSettings(), false);
+}
+
+export function updateSettings(patch: Record<string, unknown>): UiCompatibleSettings {
+  const providerPartial = toProviderPartial(patch);
+  const next = saveStoreSettings(providerPartial);
+
+  saveStoredTokens({
+    githubToken: next.forges.githubToken,
+    azdoToken: next.forges.azureDevOpsPat
+  });
+  invalidateCapabilitiesCache();
+
+  if (next.forges.enableAzureDevOpsMcp) {
+    process.env.FLOWLENS_ENABLE_AZDO_MCP = "1";
+  }
+
+  return toUiSettings(next, false);
+}
+
+export async function buildSettingsResponse(
+  cwd: string
+): Promise<FlowLensSettingsResponse> {
+  const raw = loadStoreSettings();
+  const forge = await detectRepoForge(cwd);
+  const envCaps = await detectEnvironmentCapabilities(cwd, forge);
+  const activeKey =
+    raw.ai.openai.apiKey || raw.ai.anthropic.apiKey || raw.ai.gemini.apiKey;
+
+  return {
+    settings: toUiSettings(raw, true),
+    maskedSecrets: {
+      hasAiApiKey: Boolean(activeKey),
+      aiApiKeyPreview: maskPreview(activeKey),
+      hasGithubToken: Boolean(raw.forges.githubToken),
+      githubTokenPreview: maskPreview(raw.forges.githubToken),
+      hasAzdoPat: Boolean(raw.forges.azureDevOpsPat),
+      azdoPatPreview: maskPreview(raw.forges.azureDevOpsPat)
+    },
+    capabilities: {
+      platform: envCaps.platform,
+      gitAvailable: envCaps.gitAvailable,
+      copilotCli: envCaps.agents.copilotCli,
+      claudeCli: envCaps.agents.claudeCli,
+      codexCli: envCaps.agents.codexCli,
+      gitCredential:
+        envCaps.forges.githubAuth === "git-credential" ||
+        envCaps.forges.azdoAuth === "git-credential",
+      githubAuthSource: envCaps.forges.githubAuth,
+      azdoAuthSource: envCaps.forges.azdoAuth,
+      azdoMcpAvailable: envCaps.forges.azdoMcpAvailable,
+      copilotExtensionInstalled: isCopilotExtensionInstalled(),
+      claudeMcpInstalled: isClaudeMcpInstalled(),
+      preferredProvider:
+        raw.ai.understandingProvider !== "auto"
+          ? raw.ai.understandingProvider
+          : envCaps.agents.preferredProvider
+    }
+  };
+}
+
+export async function testAiProviderConnection(
+  _cwd: string,
+  override?: Record<string, unknown>
+): Promise<{ ok: boolean; message: string; provider: string; latencyMs?: number }> {
+  const partial = override ? toProviderPartial(override) : undefined;
+  const result = await testAiConnection(partial);
+  return {
+    ok: result.ok,
+    provider: result.provider,
+    latencyMs: result.latencyMs,
+    message: result.message
+  };
+}
+
+export async function testForgeProviderConnection(
+  _cwd: string,
+  targetProvider: "github" | "azdo" = "github",
+  override?: Record<string, unknown>
+): Promise<{ ok: boolean; message: string; provider: string }> {
+  const base = loadStoreSettings();
+  const effective = override
+    ? mergeSettings(base, toProviderPartial({ forges: override }))
+    : base;
+  const targetHostOrOrg =
+    targetProvider === "github"
+      ? effective.forges.githubEnterpriseHost || "github.com"
+      : effective.forges.azureDevOpsDefaultOrgUrl || "https://dev.azure.com";
+  const res = await testForgeConnection(targetProvider, targetHostOrOrg, {
+    settings: effective
+  });
+  return {
+    ok: res.ok,
+    provider: targetProvider,
+    message: res.message
+  };
+}

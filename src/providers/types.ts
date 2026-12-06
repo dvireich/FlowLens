@@ -1,0 +1,205 @@
+export type AiProviderKind =
+  | "auto"
+  | "copilot"
+  | "claude"
+  | "openai"
+  | "anthropic"
+  | "gemini"
+  | "ollama"
+  | "custom-cli";
+
+export interface FlowLensSettings {
+  ai: {
+    understandingProvider: AiProviderKind; // default "auto"
+    agentProvider: AiProviderKind;         // default "auto"
+    copilotModel?: string;
+    claudeModel?: string;
+    openai: { baseUrl: string; apiKey?: string; model: string }; // default baseUrl "https://api.openai.com/v1", model "gpt-4.1"
+    ollama: { baseUrl: string; model: string };                  // default "http://127.0.0.1:11434/v1", model "qwen2.5-coder:latest"
+    anthropic: { baseUrl: string; apiKey?: string; model: string }; // default "https://api.anthropic.com", model "claude-sonnet-4-5"
+    gemini: { apiKey?: string; model: string; baseUrl?: string }; // default model "gemini-2.5-pro"
+    customCli: {
+      name: string;
+      promptCommand: string; // e.g. 'codex -q "{prompt}"' or stdin-based
+      agentCommand: string;  // command executed in worktree cwd
+    };
+  };
+  forges: {
+    githubToken?: string;
+    githubEnterpriseHost?: string;
+    azureDevOpsPat?: string;
+    azureDevOpsDefaultOrgUrl?: string;
+    createPrAsDraft: boolean;
+    branchPrefix: string; // default "flowlens/"
+    enableAzureDevOpsMcp: boolean; // default true
+  };
+  preferences: {
+    language: "auto" | "he" | "en"; // default "auto"
+    theme: "system" | "dark" | "light"; // default "dark"
+    autoRefreshWatcher: boolean; // default true
+  };
+}
+
+export type DeepPartial<T> = {
+  [K in keyof T]?: T[K] extends Record<string, unknown>
+    ? DeepPartial<T[K]>
+    : T[K] | null;
+};
+
+export interface EnvironmentCapabilities {
+  platform: NodeJS.Platform;
+  binaries: {
+    copilot: boolean;
+    claude: boolean;
+    git: boolean;
+    gh: boolean;
+    az: boolean;
+  };
+  binaryPaths: {
+    copilot?: string;
+    claude?: string;
+    git?: string;
+    gh?: string;
+    az?: string;
+  };
+  integrations: {
+    copilotExtensionInstalled: boolean;
+    copilotExtensionPath: string;
+    claudeMcpConfigured: boolean;
+    claudeConfigPath: string;
+  };
+  envTokens: {
+    githubToken: boolean;
+    azureDevOpsToken: boolean;
+    openaiApiKey: boolean;
+    anthropicApiKey: boolean;
+    geminiApiKey: boolean;
+  };
+  copilot: boolean;
+  claude: boolean;
+  git: boolean;
+  gh: boolean;
+  az: boolean;
+  copilotExtensionInstalled: boolean;
+  claudeMcpConfigured: boolean;
+}
+
+export interface CompletePromptOptions {
+  systemPrompt?: string;
+  cwd?: string;
+  jsonMode?: boolean;
+  timeoutMs?: number;
+  settings?: FlowLensSettings;
+  providerOverride?: AiProviderKind;
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface CompletePromptResult {
+  text: string;
+  providerUsed: string;
+}
+
+export interface ExecuteCodeChangesParams {
+  worktreePath: string;
+  prompt: string;
+  azureDevOpsOrg?: string;
+  onLog?: (line: string) => void;
+  settings?: FlowLensSettings;
+  providerOverride?: AiProviderKind;
+  timeoutMs?: number;
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface ExecuteCodeChangesResult {
+  providerUsed: string;
+  summary: string;
+}
+
+export interface StructuredFileEdit {
+  filePath: string;
+  operation: "modify" | "create" | "delete";
+  search?: string;
+  replace?: string;
+  fullContent?: string;
+}
+
+export interface StructuredEditPlan {
+  summary: string;
+  edits: StructuredFileEdit[];
+}
+
+export interface AiConnectionTestResult {
+  ok: boolean;
+  provider: string;
+  latencyMs: number;
+  message: string;
+}
+
+export type ForgeKind = "github" | "azdo";
+
+export interface GitHubRepoInfo {
+  kind: "github";
+  host: string;
+  protocol: "http" | "https";
+  owner: string;
+  repo: string;
+  webUrl: string;
+  apiBaseUrl: string;
+}
+
+export interface AzureDevOpsRepoInfo {
+  kind: "azdo";
+  host: string;
+  protocol: "http" | "https";
+  org: string;
+  orgUrl: string;
+  project: string;
+  repo: string;
+  webUrl: string;
+}
+
+export type ForgeRepoInfo = GitHubRepoInfo | AzureDevOpsRepoInfo;
+
+export interface ParsedForgeTarget {
+  repo?: ForgeRepoInfo;
+  prNumber?: number;
+  branch?: string;
+  baseBranch?: string;
+  headBranch?: string;
+}
+
+export interface ForgePullRequest {
+  id: number;
+  number: number;
+  title: string;
+  body: string;
+  state: "open" | "closed" | "merged";
+  draft: boolean;
+  headBranch: string;
+  baseBranch: string;
+  author?: string;
+  webUrl: string;
+  forge: ForgeKind;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CreatePullRequestParams {
+  title: string;
+  body?: string;
+  headBranch: string;
+  baseBranch: string;
+  draft?: boolean;
+}
+
+export interface ForgeConnectionTestResult {
+  ok: boolean;
+  authSource: string;
+  user?: string;
+  message: string;
+}
+
+export interface ResolvedForgeCredential {
+  authorizationHeader: string;
+  authSource: string;
+}

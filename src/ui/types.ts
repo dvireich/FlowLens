@@ -1,0 +1,406 @@
+export type DiffStatus = "added" | "modified" | "removed" | "unchanged";
+
+export type ArchitectureLayer =
+  | "presentation"
+  | "api"
+  | "application"
+  | "domain"
+  | "infrastructure"
+  | "shared"
+  | "external";
+
+export type TargetKind = "working" | "branch" | "compare" | "pr";
+
+export type ForgeProviderKind = "github" | "azdo" | "local";
+
+export interface ForgeRepoRef {
+  provider: ForgeProviderKind;
+  host: string;
+  fullName: string;
+  repoName: string;
+  ownerOrOrg: string;
+  project?: string;
+  collection?: string;
+  orgUrl?: string;
+  webUrl: string;
+  cloneUrl: string;
+}
+
+export interface EnvironmentCapabilities {
+  platform: string;
+  gitAvailable: boolean;
+  agents: {
+    copilotCli: boolean;
+    claudeCli: boolean;
+    codexCli: boolean;
+    openAiKey: boolean;
+    anthropicKey: boolean;
+    githubModelsToken: boolean;
+    mcpHostReady: boolean;
+    preferredProvider: string;
+    geminiKey?: boolean;
+    ollamaAvailable?: boolean;
+    copilotExtensionInstalled?: boolean;
+    claudeMcpInstalled?: boolean;
+  };
+  forges: {
+    githubAuth: "env" | "git-credential" | "gh-cli" | "unauthenticated" | string;
+    azdoAuth: "env" | "git-credential" | "az-cli" | "unauthenticated" | string;
+    azdoMcpAvailable: boolean;
+  };
+}
+
+export interface BranchInfo {
+  name: string;
+  isRemote: boolean;
+  isCurrent: boolean;
+  isDefault: boolean;
+}
+
+export interface PullRequestSummary {
+  number: number;
+  title: string;
+  author: string;
+  state: string;
+  headRefName: string;
+  baseRefName: string;
+  url: string;
+  additions?: number;
+  deletions?: number;
+  body?: string;
+}
+
+export interface ResolvedTarget {
+  rawInput: string;
+  kind: TargetKind;
+  repoPath: string;
+  repoName: string;
+  forge: ForgeRepoRef;
+  repoFullName?: string;
+  githubHost: string;
+  defaultBranch: string;
+  currentBranch: string;
+  baseRef?: string;
+  headRef: string;
+  displayLabel: string;
+  branchName?: string;
+  prMetadata?: PullRequestSummary;
+  availableBranches: BranchInfo[];
+  openPullRequests: PullRequestSummary[];
+}
+
+export interface MemberField {
+  name: string;
+  typeName: string;
+  visibility?: string;
+  line: number;
+  diffStatus: DiffStatus;
+}
+
+export interface MemberMethod {
+  id: string;
+  name: string;
+  signature: string;
+  returnType?: string;
+  startLine: number;
+  endLine: number;
+  diffStatus: DiffStatus;
+  summary?: string;
+  codeSnippet?: string;
+  diffHunk?: string;
+  callsInternal: string[];
+  callsExternal: string[];
+}
+
+export type ArchNodeKind =
+  | "class"
+  | "interface"
+  | "record"
+  | "module"
+  | "component"
+  | "service"
+  | "controller"
+  | "repository"
+  | "external";
+
+export type SourceLanguage =
+  | "csharp"
+  | "typescript"
+  | "javascript"
+  | "python"
+  | "other"
+  | "external";
+
+export interface ArchNode {
+  id: string;
+  name: string;
+  role?: string;
+  kind: ArchNodeKind;
+  language: SourceLanguage;
+  layer: ArchitectureLayer;
+  filePath: string;
+  startLine: number;
+  endLine: number;
+  diffStatus: DiffStatus;
+  inBlastRadius: boolean;
+  summary: string;
+  diffSummary?: string;
+  diffHunk?: string;
+  codeSnippet?: string;
+  implementsInterfaces: string[];
+  fields: MemberField[];
+  methods: MemberMethod[];
+  stageId?: string;
+  improvementIds: string[];
+}
+
+export type ArchEdgeKind =
+  | "calls"
+  | "implements"
+  | "injects"
+  | "imports"
+  | "external_io"
+  | "layer_bypass";
+
+export interface ArchEdge {
+  id: string;
+  source: string;
+  target: string;
+  kind: ArchEdgeKind;
+  label?: string;
+  sourceMethod?: string;
+  targetMethod?: string;
+  diffStatus: DiffStatus;
+  isResolvedFromInterface?: boolean;
+  viaInterface?: string;
+}
+
+export interface MainFlowStage {
+  id: string;
+  order: number;
+  title: string;
+  subtitle: string;
+  description: string;
+  layer: ArchitectureLayer;
+  nodeIds: string[];
+  primaryFiles: string[];
+  entrySymbols: string[];
+  diffCounts: {
+    added: number;
+    modified: number;
+    removed: number;
+  };
+  improvementIds: string[];
+}
+
+export interface MainFlowEdge {
+  id: string;
+  sourceStageId: string;
+  targetStageId: string;
+  label: string;
+  diffStatus: DiffStatus;
+  underlyingEdgeIds: string[];
+}
+
+export type ImprovementCategory =
+  | "layer_bypass"
+  | "high_coupling"
+  | "circular_dependency"
+  | "unhandled_external_io"
+  | "god_component"
+  | "missing_tests"
+  | "ai_architecture";
+
+export interface ImprovementRecommendation {
+  id: string;
+  title: string;
+  severity: "high" | "medium" | "opportunity";
+  category: ImprovementCategory;
+  whatToChange: string;
+  whyItMatters: string;
+  affectedNodeIds: string[];
+  affectedStageIds: string[];
+  affectedFiles: string[];
+  suggestedPrompt: string;
+  source: "static" | "ai";
+}
+
+export interface PinnedChangeItem {
+  id: string;
+  targetType: "node" | "edge" | "stage" | "method" | "improvement";
+  targetId: string;
+  targetLabel: string;
+  filePath?: string;
+  line?: number;
+  instruction: string;
+  createdAt: string;
+}
+
+export interface AgentRunState {
+  runId: string;
+  status: "running" | "succeeded" | "failed";
+  mode: "pr" | "local";
+  startedAt: string;
+  finishedAt?: string;
+  step: string;
+  branchName?: string;
+  prUrl?: string;
+  prNumber?: number;
+  commitSha?: string;
+  error?: string;
+  logs: string[];
+}
+
+export interface FlowLensSnapshot {
+  generatedAt: string;
+  target: ResolvedTarget;
+  capabilities: EnvironmentCapabilities;
+  stats: {
+    totalFiles: number;
+    totalNodes: number;
+    totalEdges: number;
+    addedNodes: number;
+    modifiedNodes: number;
+    removedNodes: number;
+    blastRadiusNodes: number;
+    improvementsCount: number;
+  };
+  mainFlow: {
+    narrative: string;
+    source: "deterministic" | "ai_enriched";
+    stages: MainFlowStage[];
+    edges: MainFlowEdge[];
+  };
+  nodes: ArchNode[];
+  edges: ArchEdge[];
+  improvements: ImprovementRecommendation[];
+  pinnedChanges: PinnedChangeItem[];
+  activeAgentRun?: AgentRunState;
+}
+
+export interface DeepQuestionRequest {
+  question: string;
+  elementType: "stage" | "node" | "edge" | "method" | "improvement";
+  elementId: string;
+}
+
+export interface DeepQuestionResponse {
+  answer: string;
+  provider: string;
+  referencedFiles: string[];
+}
+
+export interface ApplyChangesRequest {
+  mode: "pr" | "local";
+  title?: string;
+  items?: PinnedChangeItem[];
+  improvementId?: string;
+  directInstruction?: {
+    targetType: PinnedChangeItem["targetType"];
+    targetId: string;
+    targetLabel: string;
+    filePath?: string;
+    line?: number;
+    instruction: string;
+  };
+}
+
+export type ViewMode = "main-flow" | "architecture" | "blast-radius";
+
+export type GraphDirection = "LR" | "TB";
+
+export type UiLanguage = "auto" | "en" | "he";
+
+export type UiTheme = "dark" | "light" | "system";
+
+export type AiProviderId =
+  | "auto"
+  | "copilot"
+  | "claude"
+  | "openai"
+  | "ollama"
+  | "anthropic"
+  | "gemini"
+  | "custom";
+
+export interface FlowLensSettings {
+  ai: {
+    understandingProvider: AiProviderId;
+    agentProvider: AiProviderId;
+    openAiApiKey: string;
+    openAiBaseUrl: string;
+    openAiModel: string;
+    ollamaBaseUrl: string;
+    ollamaModel: string;
+    anthropicApiKey: string;
+    anthropicModel: string;
+    geminiApiKey: string;
+    geminiModel: string;
+    customCliTemplate: string;
+  };
+  forges: {
+    githubToken: string;
+    githubHost: string;
+    azdoPat: string;
+    azdoOrgUrl: string;
+    createPrAsDraft: boolean;
+    branchPrefix: string;
+    enableAzdoMcp: boolean;
+  };
+  integrations: {
+    copilotExtensionInstalled: boolean;
+    claudeMcpInstalled: boolean;
+    mcpConfigSnippet: string;
+  };
+  preferences: {
+    language: UiLanguage;
+    theme: UiTheme;
+    autoRefreshWatcher: boolean;
+  };
+  status?: {
+    checkedAt?: string;
+    aiConnected?: boolean;
+    aiStatusText?: string;
+    githubAuthSource?: string;
+    azdoAuthSource?: string;
+  };
+}
+
+export type CheckHealthState = "connected" | "detected" | "missing" | "unknown";
+
+export interface ConnectionTestResult {
+  ok: boolean;
+  health: CheckHealthState;
+  provider?: string;
+  latencyMs?: number;
+  message: string;
+  checkedAt: string;
+}
+
+export interface IntegrationInstallResult {
+  ok: boolean;
+  target: "copilot" | "claude" | "mcp";
+  installedPath?: string;
+  message: string;
+  snippet?: string;
+}
+
+export type SelectedElement =
+  | { kind: "stage"; id: string }
+  | { kind: "node"; id: string }
+  | { kind: "method"; nodeId: string; methodId: string }
+  | { kind: "edge"; id: string; isMainFlow?: boolean }
+  | { kind: "improvement"; id: string };
+
+export interface QuestionThreadItem {
+  id: string;
+  elementType: DeepQuestionRequest["elementType"];
+  elementId: string;
+  question: string;
+  answer?: string;
+  provider?: string;
+  referencedFiles: string[];
+  loading?: boolean;
+  error?: string;
+  askedAt: string;
+}

@@ -1,4 +1,98 @@
 # FlowLens
 
-Interactive System Flow, Visual Architecture Diff & Agent Control Plane for GitHub Copilot and Claude Code.
+**Interactive System Flow, Visual Architecture Diff, Improvement Hotspots & Agent Control Plane** for **GitHub Copilot**, **Claude Code**, **GitHub**, and **Azure DevOps**.
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-violet.svg)](./LICENSE)
+
+AI coding agents write thousands of lines of code in seconds—leaving developers with **Comprehension Debt**. Instead of scrolling through endless text diffs, **FlowLens** turns any repository, branch comparison, or Pull Request into an interactive, living map you can understand at a glance, question deeply, and reshape with one click.
+
+---
+
+## ✨ Key Capabilities
+
+1. **Main System Flow (Default Landing View)**
+   - Opens directly on the **end-to-end Main System Flow** of the repository, strictly grounded in real extracted modules, files, and call edges (zero hallucinated symbols).
+   - Click any flow stage to drill straight into its underlying classes, services, interfaces, fields/DTOs, and call paths.
+2. **Visual Diff Review at a Glance (`Working Tree`, `Branch vs Base`, `GitHub PR`, `Azure DevOps PR`)**
+   - **Solid Emerald Green** = `+ Added` components, methods, fields, and newly wired call arrows.
+   - **Glowing Amber** = `~ Modified` components with semantic member change summaries and inline unified diff hunks.
+   - **Dashed Rose Red** = `- Removed` classes, deleted methods, and severed call paths reconstructed from the baseline ref.
+   - Resolves **Interface → Concrete Implementation (DI)** links across C#, TypeScript/JavaScript, and Python so call flows never stop at interfaces.
+   - Inspects branches and PRs directly from Git refs (`git ls-tree` / `git show` / `git diff`) **without checking out or touching your working tree**.
+3. **Proactive Violet Improvement Hotspots (`✨ Improvement Cards`)**
+   - Highlights architectural improvement opportunities (layer bypasses, circular dependencies, unguarded external I/O boundaries, high-coupling hotspots, untested diff flows) in a distinct **Vivid Violet** aura.
+   - Each card explains **What to change** and **Why it matters**, with **1-Click Apply & Create PR** or **Add to Review Queue**.
+4. **Deep Contextual Q&A Anywhere on the Graph**
+   - Click any Flow Stage, Class/Service, Method, Arrow, or Improvement Hotspot and ask deep architectural questions in English or Hebrew, grounded in exact source code, inbound callers, outbound callees, and diff hunks.
+5. **Click-to-Change → Isolated Worktree Agent → Pull Request → Live Graph Refresh**
+   - Pin change instructions across multiple nodes/edges, click **Run Agent & Create PR**, and FlowLens runs your coding agent inside an isolated `git worktree`, creates a Pull Request on **GitHub** or **Azure DevOps**, and **live-switches the graph via SSE** to display the newly created PR's architectural diff!
+6. **Universal Cross-Platform & Bring-Your-Own-AI**
+   - Runs identically on **macOS, Linux, and Windows** with **zero mandatory CLI prerequisites**.
+   - Authenticates to **GitHub** and **Azure DevOps** (`dev.azure.com` & `*.visualstudio.com`) automatically via environment tokens, `git credential fill` (reusing your existing Git Credential Manager / macOS Keychain login), or `gh`/`az` fallbacks, plus optional `@azure-devops/mcp` integration.
+   - Works with **GitHub Copilot CLI**, **Claude Code CLI**, **OpenAI / Ollama / Compatible endpoints**, **Anthropic**, **Gemini**, **Custom CLI**, or **MCP Host mode**.
+
+---
+
+## 🚀 Quick Start
+
+### 1. Run Directly via CLI (`npx`)
+
+```bash
+# Visualize current repository (Working Tree vs HEAD)
+npx github:dvireich/FlowLens
+
+# Visualize any branch vs main without checking it out
+npx github:dvireich/FlowLens --branch feature/payments --base main
+
+# Visualize any GitHub Pull Request (local or remote — auto-cached!)
+npx github:dvireich/FlowLens https://github.com/owner/repo/pull/123
+
+# Visualize any Azure DevOps Pull Request
+npx github:dvireich/FlowLens https://dev.azure.com/org/project/_git/repo/pullrequest/42
+```
+
+### 2. GitHub Copilot App & CLI (Native Canvas + Extension)
+
+Install globally into `~/.copilot/extensions/flowlens`:
+
+```bash
+npx github:dvireich/FlowLens install --copilot
+```
+
+Or install as a Copilot plugin:
+
+```bash
+copilot plugin install dvireich/FlowLens
+```
+
+Inside **GitHub Copilot**, ask:
+> *"Open FlowLens on this repo"* or *"Open FlowLens for PR #42"*
+
+Copilot opens the interactive **FlowLens Canvas** directly in the side panel and exposes `flowlens_open`, `flowlens_summary`, and `flowlens_pending_feedback`.
+
+### 3. Claude Code & MCP Hosts (Cursor, Windsurf, Copilot MCP)
+
+Register the stdio MCP server in one command:
+
+```bash
+npx github:dvireich/FlowLens install --claude
+# Or via Claude CLI:
+claude mcp add flowlens -- npx -y github:dvireich/FlowLens mcp
+```
+
+---
+
+## 🛠️ Development & Testing
+
+```bash
+npm install
+npm run build
+npm test
+npm run test:e2e
+```
+
+## 📄 License
+
+[MIT](./LICENSE)
+
 

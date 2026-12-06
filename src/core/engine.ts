@@ -1,0 +1,294 @@
+import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  answerDeepQuestion,
+  type CustomChangeApplier,
+  type CustomQuestionRunner,
+  detectEnvironmentCapabilities,
+  executeAgentChanges
+} from "./agent-bridge.js";
+import { analyzeRepositoryGraph } from "./analyzer/diff-engine.js";
+import { synthesizeMainSystemFlow } from "./flow-synthesizer.js";
+import { detectImprovements } from "./improvements.js";
+import { type ResolveTargetOptions, resolveTarget } from "./target-resolver.js";
+import type {
+  AgentRunState,
+  ApplyChangesRequest,
+  DeepQuestionRequest,
+  DeepQuestionResponse,
+  FlowLensSnapshot,
+  PinnedChangeItem
+} from "./types.js";
+
+export interface FlowLensEngineOptions {
+  initialTarget?: ResolveTargetOptions;
+  watch?: boolean;
+  questionRunner?: CustomQuestionRunner;
+  changeApplier?: CustomChangeApplier;
+}
+
+export class FlowLensEngine extends EventEmitter {
+  private currentTargetOpts: ResolveTargetOptions;
+  private snapshot: FlowLensSnapshot | null = null;
+  private pinnedChanges: PinnedChangeItem[] = [];
+  private activeAgentRun?: AgentRunState;
+  private watcher: fs.FSWatcher | null = null;
+  private debounceTimer: NodeJS.Timeout | null = null;
+  private readonly watchEnabled: boolean;
+  private readonly questionRunner?: CustomQuestionRunner;
+  private readonly changeApplier?: CustomChangeApplier;
+
+  constructor(options: FlowLensEngineOptions = {}) {
+    super();
+    this.currentTargetOpts = options.initialTarget ?? { cwd: process.cwd() };
+    this.watchEnabled = options.watch ?? true;
+    this.questionRunner = options.questionRunner;
+    this.changeApplier = options.changeApplier;
+  }
+
+  async initialize(): Promise<FlowLensSnapshot> {
+    const snap = await this.refresh();
+    if (this.watchEnabled) {
+      this.setupWatcher(snap.target.repoPath);
+    }
+    return snap;
+  }
+
+  async loadTarget(opts: ResolveTargetOptions): Promise<FlowLensSnapshot> {
+    this.currentTargetOpts = {
+      ...this.currentTargetOpts,
+      ...opts
+    };
+    const snap = await this.refresh();
+    if (this.watchEnabled) {
+      this.setupWatcher(snap.target.repoPath);
+    }
+    return snap;
+  }
+
+  async getSnapshot(): Promise<FlowLensSnapshot> {
+    if (!this.snapshot) {
+      return this.initialize();
+    }
+    return this.snapshot;
+  }
+
+  async refresh(): Promise<FlowLensSnapshot> {
+    const resolvedTarget = await resolveTarget(this.currentTargetOpts);
+    const [analysis, capabilities] = await Promise.all([
+      analyzeRepositoryGraph(resolvedTarget),
+      detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge)
+    ]);
+
+    const { graph, parsedHeadFiles } = analysis;
+    const mainFlow = synthesizeMainSystemFlow(
+      resolvedTarget.repoName,
+      graph.nodes,
+      graph.edges
+    );
+    const improvements = detectImprovements(
+      graph.nodes,
+      graph.edges,
+      mainFlow.stages,
+      parsedHeadFiles,
+      graph.allFilePaths
+    );
+
+    const addedNodes = graph.nodes.filter((n) => n.diffStatus === "added").length;
+    const modifiedNodes = graph.nodes.filter((n) => n.diffStatus === "modified").length;
+    const removedNodes = graph.nodes.filter((n) => n.diffStatus === "removed").length;
+    const blastRadiusNodes = graph.nodes.filter((n) => n.inBlastRadius).length;
+
+    const nextSnapshot: FlowLensSnapshot = {
+      generatedAt: new Date().toISOString(),
+      target: resolvedTarget,
+      capabilities,
+      stats: {
+        totalFiles: graph.totalFiles,
+        totalNodes: graph.nodes.length,
+        totalEdges: graph.edges.length,
+        addedNodes,
+        modifiedNodes,
+        removedNodes,
+        blastRadiusNodes,
+        improvementsCount: improvements.length
+      },
+      mainFlow,
+      nodes: graph.nodes,
+      edges: graph.edges,
+      improvements,
+      pinnedChanges: [...this.pinnedChanges],
+      activeAgentRun: this.activeAgentRun
+    };
+
+    this.snapshot = nextSnapshot;
+    this.emit("snapshot", nextSnapshot);
+    return nextSnapshot;
+  }
+
+  addPinnedChange(
+    input: Omit<PinnedChangeItem, "id" | "createdAt">
+  ): PinnedChangeItem {
+    const item: PinnedChangeItem = {
+      ...input,
+      id: `pin-${randomUUID().slice(0, 8)}`,
+      createdAt: new Date().toISOString()
+    };
+    this.pinnedChanges.push(item);
+    if (this.snapshot) {
+      this.snapshot = {
+        ...this.snapshot,
+        pinnedChanges: [...this.pinnedChanges]
+      };
+      this.emit("snapshot", this.snapshot);
+    }
+    return item;
+  }
+
+  removePinnedChange(id: string): void {
+    this.pinnedChanges = this.pinnedChanges.filter((p) => p.id !== id);
+    if (this.snapshot) {
+      this.snapshot = {
+        ...this.snapshot,
+        pinnedChanges: [...this.pinnedChanges]
+      };
+      this.emit("snapshot", this.snapshot);
+    }
+  }
+
+  clearPinnedChanges(): void {
+    this.pinnedChanges = [];
+    if (this.snapshot) {
+      this.snapshot = {
+        ...this.snapshot,
+        pinnedChanges: []
+      };
+      this.emit("snapshot", this.snapshot);
+    }
+  }
+
+  getPendingFeedback(): {
+    target: string;
+    repoPath: string;
+    pinnedChanges: PinnedChangeItem[];
+    improvements: FlowLensSnapshot["improvements"];
+  } {
+    return {
+      target: this.snapshot?.target.displayLabel ?? "",
+      repoPath: this.snapshot?.target.repoPath ?? process.cwd(),
+      pinnedChanges: [...this.pinnedChanges],
+      improvements: this.snapshot?.improvements ?? []
+    };
+  }
+
+  async askQuestion(req: DeepQuestionRequest): Promise<DeepQuestionResponse> {
+    const snap = await this.getSnapshot();
+    return answerDeepQuestion(snap, req, this.questionRunner);
+  }
+
+  async applyChanges(req: ApplyChangesRequest): Promise<AgentRunState> {
+    const snap = await this.getSnapshot();
+    const result = await executeAgentChanges(
+      snap,
+      req,
+      (progress) => {
+        this.activeAgentRun = progress;
+        if (this.snapshot) {
+          this.snapshot = {
+            ...this.snapshot,
+            activeAgentRun: progress
+          };
+        }
+        this.emit("agent-progress", progress);
+      },
+      this.changeApplier
+    );
+
+    if (result.status === "succeeded") {
+      // Clear applied pinned items
+      if (!req.directInstruction && !req.improvementId) {
+        this.pinnedChanges = [];
+      }
+      // Automatically switch the live graph onto the newly created PR or branch so the developer sees the new diff immediately!
+      if (result.prUrl) {
+        await this.loadTarget({
+          cwd: snap.target.repoPath,
+          input: result.prUrl
+        });
+      } else if (result.branchName) {
+        await this.loadTarget({
+          cwd: snap.target.repoPath,
+          kind: "branch",
+          branch: result.branchName,
+          base: snap.target.defaultBranch,
+          input: ""
+        });
+      } else {
+        await this.refresh();
+      }
+    }
+
+    return result;
+  }
+
+  private setupWatcher(repoPath: string): void {
+    this.stopWatcher();
+    if (!fs.existsSync(repoPath)) {
+      return;
+    }
+    try {
+      this.watcher = fs.watch(
+        repoPath,
+        { recursive: true },
+        (_eventType, filename) => {
+          if (!filename) return;
+          const norm = filename.replace(/\\/g, "/");
+          if (
+            norm.startsWith("node_modules/") ||
+            norm.startsWith("dist/") ||
+            norm.startsWith(".flowlens/") ||
+            (norm.startsWith(".git/") &&
+              norm !== ".git/HEAD" &&
+              !norm.startsWith(".git/refs/"))
+          ) {
+            return;
+          }
+          if (this.debounceTimer) {
+            clearTimeout(this.debounceTimer);
+          }
+          this.debounceTimer = setTimeout(() => {
+            if (this.snapshot?.target.kind === "working") {
+              void this.refresh().catch(() => {
+                // Ignore transient file write race
+              });
+            }
+          }, 350);
+        }
+      );
+    } catch {
+      // Recursive fs.watch may be unsupported on older Linux kernels; graceful fallback
+    }
+  }
+
+  stopWatcher(): void {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    if (this.watcher) {
+      try {
+        this.watcher.close();
+      } catch {
+        // Ignore close error
+      }
+      this.watcher = null;
+    }
+  }
+
+  dispose(): void {
+    this.stopWatcher();
+    this.removeAllListeners();
+  }
+}

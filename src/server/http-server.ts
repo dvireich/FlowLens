@@ -1,0 +1,435 @@
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { FlowLensEngine, type FlowLensEngineOptions } from "../core/engine.js";
+import {
+  buildSettingsResponse,
+  type FlowLensSettings,
+  testAiProviderConnection,
+  testForgeProviderConnection,
+  updateSettings
+} from "../core/settings.js";
+import type {
+  ApplyChangesRequest,
+  DeepQuestionRequest,
+  PinnedChangeItem,
+  TargetKind
+} from "../core/types.js";
+import { installIntegrations } from "./integrations.js";
+
+export interface FlowLensServerOptions extends FlowLensEngineOptions {
+  port?: number;
+  host?: string;
+  staticDir?: string;
+}
+
+export interface RunningFlowLensServer {
+  engine: FlowLensEngine;
+  server: http.Server;
+  port: number;
+  url: string;
+  close: () => Promise<void>;
+}
+
+const MIME_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2"
+};
+
+function resolveDefaultStaticDir(): string | undefined {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.join(here, "public"),
+    path.join(here, "..", "dist", "public"),
+    path.join(here, "..", "..", "dist", "public"),
+    path.join(process.cwd(), "dist", "public")
+  ];
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, "index.html"))) {
+      return dir;
+    }
+  }
+  return undefined;
+}
+
+function readJsonBody<T>(req: http.IncomingMessage): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on("data", (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > 5 * 1024 * 1024) {
+        reject(new Error("Request body too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      try {
+        const raw = Buffer.concat(chunks).toString("utf8").trim();
+        resolve((raw ? JSON.parse(raw) : {}) as T);
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function sendJson(
+  res: http.ServerResponse,
+  statusCode: number,
+  payload: unknown
+): void {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type"
+  });
+  res.end(body);
+}
+
+function fallbackHtml(repoName: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FlowLens — ${repoName}</title>
+  <style>
+    :root { --status-bar-color: var(--background-color-default, #0f172a); }
+    body { margin: 0; padding: 2rem; font-family: var(--font-sans, system-ui, sans-serif); background: var(--background-color-default, #0f172a); color: var(--text-color-default, #f8fafc); }
+  </style>
+</head>
+<body>
+  <h1>FlowLens</h1>
+  <p>API active for <strong>${repoName}</strong>. Build static UI via <code>npm run build</code>.</p>
+</body>
+</html>`;
+}
+
+export async function startFlowLensServer(
+  options: FlowLensServerOptions = {}
+): Promise<RunningFlowLensServer> {
+  const host = options.host ?? "127.0.0.1";
+  const requestedPort = options.port ?? 0;
+  const engine = new FlowLensEngine(options);
+  await engine.initialize();
+
+  const sseClients = new Set<http.ServerResponse>();
+
+  const broadcastSse = (eventName: string, data: unknown): void => {
+    const frame = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const client of sseClients) {
+      try {
+        client.write(frame);
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  };
+
+  engine.on("snapshot", (snap) => {
+    broadcastSse("snapshot", snap);
+  });
+
+  engine.on("agent-progress", (run) => {
+    broadcastSse("agent_run", run);
+  });
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      if (req.method === "OPTIONS") {
+        res.writeHead(204, {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type"
+        });
+        res.end();
+        return;
+      }
+
+      const reqUrl = new URL(req.url ?? "/", `http://${host}`);
+      const pathname = reqUrl.pathname;
+
+      // 1. Server-Sent Events live stream
+      if (req.method === "GET" && pathname === "/api/events") {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+          "Access-Control-Allow-Origin": "*"
+        });
+        const currentSnap = await engine.getSnapshot();
+        res.write(`event: status\ndata: ${JSON.stringify({ connected: true })}\n\n`);
+        res.write(`event: snapshot\ndata: ${JSON.stringify(currentSnap)}\n\n`);
+        sseClients.add(res);
+        req.on("close", () => {
+          sseClients.delete(res);
+        });
+        return;
+      }
+
+      // 2. Health & Snapshot
+      if (req.method === "GET" && pathname === "/api/health") {
+        const snap = await engine.getSnapshot();
+        sendJson(res, 200, {
+          ok: true,
+          repoName: snap.target.repoName,
+          target: snap.target.displayLabel
+        });
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/snapshot") {
+        const snap = await engine.getSnapshot();
+        sendJson(res, 200, snap);
+        return;
+      }
+
+      // 3. Switch Target (Repo path, GitHub/ADO PR URL, #123, Branch, Compare)
+      if (req.method === "POST" && pathname === "/api/target") {
+        const body = await readJsonBody<{
+          target?: string;
+          input?: string;
+          baseRef?: string;
+          base?: string;
+          branch?: string;
+          pr?: number | string;
+          kind?: TargetKind;
+        }>(req);
+        const snap = await engine.loadTarget({
+          input: body.target ?? body.input ?? "",
+          base: body.baseRef ?? body.base,
+          branch: body.branch,
+          pr: body.pr,
+          kind: body.kind
+        });
+        sendJson(res, 200, snap);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/refresh") {
+        const snap = await engine.refresh();
+        sendJson(res, 200, snap);
+        return;
+      }
+
+      // 4. Deep Contextual Q&A
+      if (req.method === "POST" && pathname === "/api/ask") {
+        const body = await readJsonBody<DeepQuestionRequest>(req);
+        if (!body.question?.trim()) {
+          sendJson(res, 400, { error: "Question is required." });
+          return;
+        }
+        const answer = await engine.askQuestion(body);
+        sendJson(res, 200, answer);
+        return;
+      }
+
+      // 5. Pinned Change Review Queue
+      if (req.method === "GET" && pathname === "/api/changes") {
+        sendJson(res, 200, engine.getPendingFeedback());
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/changes") {
+        const body = await readJsonBody<Omit<PinnedChangeItem, "id" | "createdAt">>(req);
+        if (!body.instruction?.trim() || !body.targetId) {
+          sendJson(res, 400, { error: "targetId and instruction are required." });
+          return;
+        }
+        const added = engine.addPinnedChange(body);
+        const snap = await engine.getSnapshot();
+        sendJson(res, 200, { item: added, pinnedChanges: snap.pinnedChanges });
+        return;
+      }
+
+      if (req.method === "DELETE" && pathname.startsWith("/api/changes/")) {
+        const id = decodeURIComponent(pathname.slice("/api/changes/".length));
+        engine.removePinnedChange(id);
+        const snap = await engine.getSnapshot();
+        sendJson(res, 200, { pinnedChanges: snap.pinnedChanges });
+        return;
+      }
+
+      if (req.method === "DELETE" && pathname === "/api/changes") {
+        engine.clearPinnedChanges();
+        sendJson(res, 200, { pinnedChanges: [] });
+        return;
+      }
+
+      // 6. Autonomous Agent Execution (Worktree -> PR or Local Working Tree)
+      if (
+        req.method === "POST" &&
+        (pathname === "/api/apply" || pathname === "/api/apply-changes")
+      ) {
+        const body = await readJsonBody<ApplyChangesRequest>(req);
+        const run = await engine.applyChanges({
+          ...body,
+          mode: body.mode ?? "pr"
+        });
+        const snap = await engine.getSnapshot();
+        sendJson(res, run.status === "failed" ? 422 : 200, {
+          run,
+          snapshot: snap
+        });
+        return;
+      }
+
+      // 7. Settings, BYO-AI & Forge Connection Testing, and 1-Click Host Installation
+      if (req.method === "GET" && pathname === "/api/settings") {
+        const snap = await engine.getSnapshot();
+        const resp = await buildSettingsResponse(snap.target.repoPath);
+        sendJson(res, 200, resp);
+        return;
+      }
+
+      if (req.method === "PUT" && pathname === "/api/settings") {
+        const patch = await readJsonBody<Record<string, unknown>>(req);
+        updateSettings(patch);
+        const snap = await engine.refresh();
+        const resp = await buildSettingsResponse(snap.target.repoPath);
+        sendJson(res, 200, resp);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/settings/test-ai") {
+        const body = await readJsonBody<Record<string, unknown>>(req);
+        const snap = await engine.getSnapshot();
+        const result = await testAiProviderConnection(snap.target.repoPath, body);
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/settings/test-forge") {
+        const body = await readJsonBody<Record<string, unknown>>(req);
+        const snap = await engine.getSnapshot();
+        const requested = (body.provider ?? body.forge) as string | undefined;
+        const targetProvider: "github" | "azdo" =
+          requested === "azdo"
+            ? "azdo"
+            : requested === "github"
+              ? "github"
+              : snap.target.forge.provider === "azdo"
+                ? "azdo"
+                : "github";
+        const forgesOverride =
+          typeof body.forges === "object" && body.forges !== null
+            ? (body.forges as Record<string, unknown>)
+            : body;
+        const result = await testForgeProviderConnection(
+          snap.target.repoPath,
+          targetProvider,
+          forgesOverride
+        );
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/integrations/install") {
+        const body = await readJsonBody<{
+          target?: "copilot" | "claude" | "mcp" | "both";
+          integration?: "copilot" | "claude" | "mcp" | "both";
+        }>(req);
+        const rawTarget = body.target ?? body.integration ?? "both";
+        const mappedTarget = rawTarget === "mcp" ? "claude" : rawTarget;
+        const result = installIntegrations(mappedTarget);
+        sendJson(res, 200, {
+          ok: result.ok,
+          target: rawTarget,
+          installedPath: result.paths[0],
+          details: result.details,
+          message: result.details
+        });
+        return;
+      }
+
+      // 8. Static Built UI Assets
+      const staticDir = options.staticDir ?? resolveDefaultStaticDir();
+      if (staticDir) {
+        const relReq = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+        const resolvedAsset = path.resolve(staticDir, relReq);
+        if (
+          resolvedAsset.startsWith(path.resolve(staticDir)) &&
+          fs.existsSync(resolvedAsset) &&
+          fs.statSync(resolvedAsset).isFile()
+        ) {
+          const ext = path.extname(resolvedAsset).toLowerCase();
+          res.writeHead(200, {
+            "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
+            "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600"
+          });
+          fs.createReadStream(resolvedAsset).pipe(res);
+          return;
+        }
+
+        // SPA fallback to index.html for non-API routes
+        if (!pathname.startsWith("/api/")) {
+          const indexFile = path.join(staticDir, "index.html");
+          if (fs.existsSync(indexFile)) {
+            res.writeHead(200, {
+              "Content-Type": "text/html; charset=utf-8",
+              "Cache-Control": "no-cache"
+            });
+            fs.createReadStream(indexFile).pipe(res);
+            return;
+          }
+        }
+      }
+
+      if (!pathname.startsWith("/api/")) {
+        const snap = await engine.getSnapshot();
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(fallbackHtml(snap.target.repoName));
+        return;
+      }
+
+      sendJson(res, 404, { error: `Unknown endpoint: ${req.method} ${pathname}` });
+    } catch (err: unknown) {
+      sendJson(res, 500, {
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(requestedPort, host, () => resolve());
+  });
+
+  const addr = server.address();
+  const actualPort = typeof addr === "object" && addr ? addr.port : requestedPort;
+  const url = `http://${host}:${actualPort}/`;
+
+  return {
+    engine,
+    server,
+    port: actualPort,
+    url,
+    close: async () => {
+      for (const client of sseClients) {
+        try {
+          client.end();
+        } catch {
+          // Ignore close error
+        }
+      }
+      sseClients.clear();
+      engine.dispose();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  };
+}

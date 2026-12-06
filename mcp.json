@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "flowlens": {
+      "command": "npx",
+      "args": ["-y", "github:dvireich/FlowLens", "mcp"]
+    }
+  }
+}

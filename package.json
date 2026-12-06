@@ -1,0 +1,59 @@
+{
+  "name": "flowlens",
+  "version": "1.0.0",
+  "description": "Interactive System Flow, Visual Architecture Diff & Agent Control Plane for GitHub Copilot and Claude Code.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Dvir Reich",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dvireich/FlowLens.git"
+  },
+  "bin": {
+    "flowlens": "./dist/cli.mjs"
+  },
+  "main": "./dist/index.mjs",
+  "exports": {
+    ".": "./dist/index.mjs",
+    "./cli": "./dist/cli.mjs"
+  },
+  "files": [
+    "dist",
+    ".github/extensions/flowlens",
+    "skills",
+    "plugin.json",
+    "mcp.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev:ui": "vite",
+    "build:ui": "vite build",
+    "build:backend": "node scripts/build.mjs",
+    "build": "npm run build:ui && npm run build:backend",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "start": "node dist/cli.mjs",
+    "install:copilot": "node dist/cli.mjs install"
+  },
+  "devDependencies": {
+    "@dagrejs/dagre": "^1.1.4",
+    "@playwright/test": "^1.51.0",
+    "@types/node": "^22.13.0",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "@xyflow/react": "^12.4.4",
+    "esbuild": "^0.25.0",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.7"
+  }
+}
