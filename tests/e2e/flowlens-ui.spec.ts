@@ -1041,17 +1041,23 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
       await expect(page.locator("[data-flow-region-id]").first()).toBeVisible();
       await expect(page.getByTestId("coach-overlay")).toBeVisible();
 
-      // The pill and the top bar share one row; the bottom bar mirrors the top bar and holds the zoom.
+      // The pill and the top bar share one row; the bottom bar spans the full width and holds the zoom.
       const pill = (await page.getByTestId("layers-button").boundingBox())!;
       const topbar = (await page.getByTestId("chrome-topbar").boundingBox())!;
       const dock = (await page.getByTestId("chrome-composer-dock").boundingBox())!;
       expect(Math.abs(pill.y - topbar.y), `${size} pill/top bar top`).toBeLessThanOrEqual(1);
       expect(Math.abs(pill.height - topbar.height), `${size} pill/top bar height`).toBeLessThanOrEqual(1);
-      expect(Math.abs(dock.x - topbar.x), `${size} bottom/top bar left`).toBeLessThanOrEqual(1);
-      expect(Math.abs(dock.width - topbar.width), `${size} bottom/top bar width`).toBeLessThanOrEqual(1);
-      await expect(
-        page.locator("[data-testid='chrome-composer-dock'] [data-testid='chrome-zoom']")
-      ).toHaveCount(1);
+      expect(Math.abs(dock.x - 16), `${size} bottom bar left`).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(dock.x + dock.width - (viewport.width - 16)),
+        `${size} bottom bar right`
+      ).toBeLessThanOrEqual(1);
+      // Zoom sits inside the bottom bar's right end (portaled into the slot, or floated onto it).
+      const zoom = (await page.getByTestId("chrome-zoom").boundingBox())!;
+      expect(zoom.x, `${size} zoom inside bar`).toBeGreaterThanOrEqual(dock.x);
+      expect(zoom.x + zoom.width, `${size} zoom inside bar`).toBeLessThanOrEqual(dock.x + dock.width);
+      expect(zoom.y, `${size} zoom inside bar`).toBeGreaterThanOrEqual(dock.y);
+      expect(zoom.y + zoom.height, `${size} zoom inside bar`).toBeLessThanOrEqual(dock.y + dock.height);
 
       const states: Array<{ name: string; act: () => Promise<void> }> = [
         { name: "first visit with coach", act: async () => {} },

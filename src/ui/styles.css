@@ -9491,15 +9491,15 @@ button.fl-crumb-btn:hover {
 }
 
 /* ============================================================================
-   Safe Zone 2: Bottom Baseline Row — [ Centered AI Composer Dock ] + [ Zoom ]
+   Safe Zone 2: Bottom Baseline Row — one full-width bar [ composer │ zoom ]
    ============================================================================ */
 .fl-composer-dock.is-permanent-glass {
   position: fixed !important;
-  left: var(--fl-chrome-bar-left, 324px) !important;
-  right: auto !important;
+  left: var(--fl-chrome-edge, 16px) !important;
+  right: var(--fl-chrome-edge, 16px) !important;
   bottom: var(--fl-chrome-edge, 16px) !important;
   transform: none !important;
-  width: var(--fl-chrome-bar-width, 1080px) !important;
+  width: auto !important;
   max-width: none !important;
   z-index: 48;
   display: flex;
@@ -10292,11 +10292,7 @@ button.fl-crumb-btn:hover {
   gap: 2px;
 }
 .fl-app-root:has(.fl-composer-zoom-slot:empty) .fl-map-zoom-controls {
-  left: calc(
-    var(--fl-chrome-bar-left, 324px) + var(--fl-chrome-bar-width, 1080px) -
-      6px - var(--fl-chrome-zoom-slot-width)
-  );
-  right: auto;
+  right: calc(var(--fl-chrome-edge, 16px) + 6px);
   bottom: calc(var(--fl-chrome-edge, 16px) + 6px);
   height: 36px;
 }

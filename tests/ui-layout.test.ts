@@ -978,7 +978,7 @@ describe("Chrome safe zones & the Where-you-are outline", () => {
     expect(getChromeSafeInsets(820, 900, { navigatorExpanded: true }).left).toBe(328);
   });
 
-  it("gives the top bar and the bottom bar the same span right of the navigator pill", () => {
+  it("gives the top bar the span right of the navigator pill", () => {
     expect(getChromeBarGeometry(1520)).toEqual({ left: 374, width: 1080 });
     expect(getChromeBarGeometry(820)).toEqual({ left: 284, width: 520 });
   });
