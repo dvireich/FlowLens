@@ -37,6 +37,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:perf": "playwright test tests/e2e/perf.spec.ts",
     "start": "node dist/cli.mjs",
     "install:copilot": "node dist/cli.mjs install"
   },
