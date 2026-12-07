@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FlowLensEngine } from "../src/core/engine.js";
+import { answerDeepQuestion } from "../src/core/agent-bridge.js";
 import {
   produceAllMapLayers,
   produceScopedFlowLayers,
@@ -1331,6 +1332,56 @@ describe("Per-level, region-scoped map overlays", () => {
     ]);
     expect(produceScopedLayers(snap, 0, "flow-a")).toEqual([]);
     expect(produceScopedLayers(snap, 0, "system").every((l) => l.depthLevel === 0)).toBe(true);
+  });
+});
+
+describe("Deep questions about a selected flow", () => {
+  function fixtureWithCode(): FlowLensSnapshot {
+    const snap = buildLayerFixture();
+    snap.target = { ...snap.target, repoName: "shop", displayLabel: "shop" };
+    snap.nodes = snap.nodes.map((n) =>
+      n.id === "ledger"
+        ? { ...n, codeSnippet: "export function recordEntry(sku: string) {\n  db.insert(sku);\n}" }
+        : n
+    );
+    return snap;
+  }
+
+  it("grounds the prompt in the flow's steps, code locations, snippets and diffs", async () => {
+    let prompt = "";
+    const res = await answerDeepQuestion(
+      fixtureWithCode(),
+      { question: "Where is the entry written?", elementType: "stage", elementId: "flow-a" },
+      async (p) => {
+        prompt = p;
+        return "ok";
+      }
+    );
+    expect(prompt).toContain("Selected Flow: flow-a");
+    expect(prompt).toContain("checkout.ts:1-40");
+    expect(prompt).toContain("ledger.ts:1-40");
+    expect(prompt).toContain("db.insert(sku);");
+    expect(prompt).toContain("@@ -1 +1 @@");
+    expect(prompt).not.toContain("reports.ts");
+    expect(res.referencedFiles).toEqual(["checkout.ts", "ledger.ts"]);
+  });
+
+  it("answers offline with the flow's steps and code evidence instead of an empty stub", async () => {
+    const prev = process.env.FLOWLENS_DISABLE_CLI_AGENT;
+    process.env.FLOWLENS_DISABLE_CLI_AGENT = "1";
+    try {
+      const res = await answerDeepQuestion(fixtureWithCode(), {
+        question: "Where is the entry written?",
+        elementType: "stage",
+        elementId: "flow-a"
+      });
+      expect(res.provider).toBe("deterministic-structural");
+      expect(res.answer).toContain("**flow-a:step:2** (`ledger.ts:1-40`)");
+      expect(res.answer).toContain("```ts\nexport function recordEntry(sku: string) {");
+    } finally {
+      if (prev === undefined) delete process.env.FLOWLENS_DISABLE_CLI_AGENT;
+      else process.env.FLOWLENS_DISABLE_CLI_AGENT = prev;
+    }
   });
 });
 

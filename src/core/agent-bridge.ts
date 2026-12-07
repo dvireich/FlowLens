@@ -19,6 +19,7 @@ import type {
   DeepQuestionResponse,
   EnvironmentCapabilities,
   FlowLensSnapshot,
+  FlowScenario,
   ForgeRepoRef,
   PinnedChangeItem
 } from "./types.js";
@@ -149,6 +150,105 @@ export async function detectEnvironmentCapabilities(
   };
 }
 
+const MAX_PROMPT_SNIPPET_LINES = 40;
+/** CLI agents (e.g. Copilot CLI) need ~20s to cold-start and ~40s for a grounded flow prompt. */
+const DEEP_QUESTION_TIMEOUT_MS = 120_000;
+const MAX_FALLBACK_SNIPPET_LINES = 12;
+const MAX_FALLBACK_EVIDENCE_STEPS = 3;
+
+function firstLines(text: string, maxLines: number): string {
+  const lines = text.split(/\r?\n/);
+  return lines.length > maxLines
+    ? `${lines.slice(0, maxLines).join("\n")}\n…`
+    : text;
+}
+
+function codeFenceLanguage(filePath: string): string {
+  return path.extname(filePath).replace(/^\./, "") || "text";
+}
+
+/** Grounds a question about one flow (journey) in its steps' code locations, snippets, and diffs. */
+function buildScenarioContext(
+  snapshot: FlowLensSnapshot,
+  scenario: FlowScenario
+): {
+  contextMarkdown: string;
+  referencedFiles: string[];
+  deterministicSummary: string;
+} {
+  const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
+  const steps = scenario.steps.map((step) => {
+    const node = nodeById.get(step.nodeId);
+    return {
+      step,
+      location: `${step.filePath}:${step.startLine}-${step.endLine}`,
+      codeSnippet: step.codeSnippet ?? node?.codeSnippet,
+      diffHunk: step.diffHunk ?? node?.diffHunk
+    };
+  });
+  const referencedFiles = Array.from(
+    new Set(
+      steps
+        .map(({ step }) => step.filePath)
+        .filter((f) => f && f !== "external")
+    )
+  );
+
+  const stepSections = steps.map(({ step, location, codeSnippet, diffHunk }) =>
+    [
+      `Step ${step.order}: ${step.title} (${step.role}, diff: ${step.diffStatus}) at ${location}`,
+      `What it does: ${step.story}`,
+      step.behavioralChange ? `Behavioral change: ${step.behavioralChange}` : "",
+      codeSnippet
+        ? `Source Code:\n${firstLines(codeSnippet, MAX_PROMPT_SNIPPET_LINES)}`
+        : "",
+      diffHunk ? `Git Diff Hunk:\n${firstLines(diffHunk, MAX_PROMPT_SNIPPET_LINES)}` : ""
+    ]
+      .filter(Boolean)
+      .join("\n")
+  );
+
+  const contextMarkdown = [
+    `Selected Flow: ${scenario.title} [${scenario.triggerLabel}] (diff: ${scenario.diffStatus})`,
+    `Story: ${scenario.story} ${scenario.outcome}`.trim(),
+    scenario.behavioralDiffSummary
+      ? `Behavioral diff: ${scenario.behavioralDiffSummary}`
+      : "",
+    `Steps (${steps.length}):`,
+    ...stepSections
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  const evidence = steps
+    .filter(({ codeSnippet }) => Boolean(codeSnippet))
+    .slice(0, MAX_FALLBACK_EVIDENCE_STEPS)
+    .map(
+      ({ step, location, codeSnippet }) =>
+        `\`${location}\` — ${step.title}\n\`\`\`${codeFenceLanguage(step.filePath)}\n${firstLines(
+          codeSnippet!,
+          MAX_FALLBACK_SNIPPET_LINES
+        )}\n\`\`\``
+    );
+
+  const deterministicSummary = [
+    `### ${scenario.title}`,
+    `${scenario.story} ${scenario.outcome}`.trim(),
+    `**Steps (${steps.length}):**\n` +
+      steps
+        .map(
+          ({ step, location }) =>
+            `${step.order}. **${step.title}** (\`${location}\`) — ${step.story}`
+        )
+        .join("\n"),
+    evidence.length > 0 ? `**Code evidence:**\n\n${evidence.join("\n\n")}` : ""
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  return { contextMarkdown, referencedFiles, deterministicSummary };
+}
+
 function buildElementContext(
   snapshot: FlowLensSnapshot,
   req: DeepQuestionRequest
@@ -164,8 +264,14 @@ function buildElementContext(
   ];
 
   let deterministicSummary = "";
+  const scenario = (snapshot.scenarios ?? []).find((sc) => sc.id === req.elementId);
 
-  if (req.elementId === "system") {
+  if (scenario) {
+    const flowContext = buildScenarioContext(snapshot, scenario);
+    flowContext.referencedFiles.forEach((f) => referencedFiles.add(f));
+    sections.push(flowContext.contextMarkdown);
+    deterministicSummary = flowContext.deterministicSummary;
+  } else if (req.elementId === "system") {
     const scenarios = snapshot.scenarios ?? [];
     for (const sc of scenarios.slice(0, 5)) {
       for (const st of sc.steps.slice(0, 4)) {
@@ -422,7 +528,7 @@ export async function answerDeepQuestion(
     try {
       const result = await completePrompt(fullPrompt, {
         cwd: snapshot.target.repoPath,
-        timeoutMs: 45_000
+        timeoutMs: DEEP_QUESTION_TIMEOUT_MS
       });
       if (result.text.trim()) {
         return {
