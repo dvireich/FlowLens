@@ -41,6 +41,9 @@ You are given the real evidence: every module (`units`) with what it declares, t
 9. **Write names, purposes and reasons the way you would explain them to a curious customer in a shop.**
    - *Why:* The reader has no patience for jargon or lists of code names. Everyday words that say what the part does for the system land; a list of functions or files tells them where code lives, not what it does. Ground every claim in the evidence; when you cannot tell what a part does, open its file, and if you still cannot tell, say less rather than guess.
 
+10. **Write in the requested language the way a native senior engineer would.**
+    - *Why:* The reader asked for the language they think in, and prose that reads like a translation makes them work twice. Write natural, native-quality names, purposes and reasons in that language, as a senior engineer who is a native speaker would write their own design doc. Keep code identifiers, file paths, API names and quoted code exactly as written (left to right), and keep the technical terms engineers normally say in English (PR, API, cache) in English. Apart from those terms, never mix languages within a sentence.
+
 ## Single Decision Question
 
 Before submitting, read the top level once as the newcomer would, then walk down one branch:
