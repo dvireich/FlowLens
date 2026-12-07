@@ -18,7 +18,11 @@ import type {
   ResolvedTarget,
   SubsystemInfo
 } from "../types.js";
-import type { ParsedFileResult } from "./polyglot-parser.js";
+import {
+  describeStructuralPurpose,
+  describeStructuralRole,
+  type ParsedFileResult
+} from "./polyglot-parser.js";
 import { createTranslator, DEFAULT_LANGUAGE, type LanguageCode, type Translator } from "../../i18n/index.js";
 
 export interface AnalyzedGraphResult {
@@ -1425,6 +1429,20 @@ export async function analyzeRepositoryGraph(
         diffStatus: "removed"
       });
     }
+  }
+
+  // Parsing (and the parse cache) is language-free: structural roles and purposes are said in the
+  // requested language here, from the same facts the parser used.
+  for (const node of headGraph.nodes) {
+    if (node.kind === "external") continue;
+    const facts = {
+      kind: node.kind,
+      layer: node.layer,
+      triggerKind: node.triggerKind,
+      touchesExternalSystems: node.methods.some((m) => (m.callsExternal?.length ?? 0) > 0)
+    };
+    node.role = describeStructuralRole(facts, t);
+    if (node.summarySource === "structural") node.summary = describeStructuralPurpose(facts, t);
   }
 
   // Synthesize concrete, plain-English diff summaries & "Why" rationale for every changed node

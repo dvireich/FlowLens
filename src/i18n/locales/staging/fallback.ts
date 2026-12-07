@@ -293,6 +293,57 @@ export const en = {
       flowsTo: "flows to"
     }
   },
+  structure: {
+    roles: {
+      trigger: {
+        http_route: "HTTP entry point",
+        cli_command: "Command-line entry point",
+        mcp_tool: "Agent tool entry point",
+        ui_action: "UI entry point",
+        event_consumer: "Event handler",
+        scheduled_job: "Scheduled job",
+        orchestrator: "Workflow coordinator"
+      },
+      layer: {
+        presentation: "Screen component",
+        api: "Request handler",
+        application: "Workflow coordinator",
+        domain: "Business rules",
+        infrastructure: "Infrastructure adapter",
+        shared: "Shared types & helpers",
+        external: "External system"
+      },
+      contract: "Contract",
+      dataStore: "Data store",
+      dataShape: "Data shape",
+      ioAdapter: "I/O adapter",
+      buildingBlock: "Building block"
+    },
+    purposes: {
+      trigger: {
+        http_route: "Entry point for HTTP requests: it takes each request and passes it to the code that does the work.",
+        cli_command: "Entry point for command-line runs: it reads what was asked for and starts the work.",
+        mcp_tool: "Entry point for AI agent tool calls: it takes each call and passes it to the code that answers it.",
+        ui_action: "Entry point for what the user does on screen.",
+        event_consumer: "Picks up incoming events or messages and processes them.",
+        scheduled_job: "Runs on a schedule, without anyone asking.",
+        orchestrator: "Coordinates a workflow that other parts of the system start."
+      },
+      contract: "A contract that implementations follow, so callers depend on its shape rather than on one implementation.",
+      dataShape: "A data shape passed between parts of the system.",
+      layer: {
+        presentation: "Part of the user interface.",
+        api: "Takes requests from outside and passes them to the code that does the work.",
+        application: "Coordinates work across other parts of the code.",
+        domain: "Holds logic that other parts of the code depend on.",
+        infrastructure: "Low-level plumbing that other parts build on.",
+        shared: "Types and helpers shared across modules.",
+        external: "A system outside this codebase that the code talks to."
+      },
+      infrastructureIo: "Reads from and writes to systems outside the code, such as files, Git or remote services.",
+      buildingBlock: "A building block used by other parts of the code."
+    }
+  },
   journeys: {
     theApp: "the app",
     executeMethod: "Execute {name}",
@@ -791,6 +842,57 @@ export const he: typeof en = {
       serviceCall: "קריאה לשירות",
       invokes: "מפעיל",
       flowsTo: "ממשיך אל"
+    }
+  },
+  structure: {
+    roles: {
+      trigger: {
+        http_route: "נקודת כניסה ל-HTTP",
+        cli_command: "נקודת כניסה משורת הפקודה",
+        mcp_tool: "נקודת כניסה לכלי סוכן",
+        ui_action: "נקודת כניסה מהמסך",
+        event_consumer: "מטפל באירועים",
+        scheduled_job: "משימה מתוזמנת",
+        orchestrator: "מתאם תהליך"
+      },
+      layer: {
+        presentation: "רכיב מסך",
+        api: "מטפל בבקשות",
+        application: "מתאם תהליך",
+        domain: "חוקים עסקיים",
+        infrastructure: "מתאם תשתית",
+        shared: "טיפוסים וכלים משותפים",
+        external: "מערכת חיצונית"
+      },
+      contract: "חוזה",
+      dataStore: "מאגר נתונים",
+      dataShape: "מבנה נתונים",
+      ioAdapter: "מתאם I/O",
+      buildingBlock: "אבן בניין"
+    },
+    purposes: {
+      trigger: {
+        http_route: "נקודת הכניסה לבקשות HTTP: מקבלת כל בקשה ומעבירה אותה לקוד שעושה את העבודה.",
+        cli_command: "נקודת הכניסה להרצות משורת הפקודה: קוראת מה התבקש ומתחילה את העבודה.",
+        mcp_tool: "נקודת הכניסה לקריאות של סוכני AI לכלים: מקבלת כל קריאה ומעבירה אותה לקוד שעונה עליה.",
+        ui_action: "נקודת הכניסה למה שעושים על המסך.",
+        event_consumer: "אוסף אירועים או הודעות נכנסים ומעבד אותם.",
+        scheduled_job: "רץ לפי תזמון, בלי שמישהו יבקש.",
+        orchestrator: "מתאם תהליך שחלקים אחרים במערכת מתחילים."
+      },
+      contract: "חוזה שהמימושים מקיימים, כך שהקוראים תלויים במבנה שלו ולא במימוש מסוים.",
+      dataShape: "מבנה נתונים שעובר בין חלקי המערכת.",
+      layer: {
+        presentation: "חלק מממשק המשתמש.",
+        api: "מקבל בקשות מבחוץ ומעביר אותן לקוד שעושה את העבודה.",
+        application: "מתאם עבודה בין חלקים אחרים בקוד.",
+        domain: "מחזיק לוגיקה שחלקים אחרים בקוד תלויים בה.",
+        infrastructure: "תשתית בסיסית שחלקים אחרים נשענים עליה.",
+        shared: "טיפוסים וכלי עזר שמשותפים לכמה מודולים.",
+        external: "מערכת מחוץ לבסיס הקוד, שהקוד מתקשר איתה."
+      },
+      infrastructureIo: "קורא וכותב למערכות מחוץ לקוד, כמו קבצים, Git או שירותים מרוחקים.",
+      buildingBlock: "אבן בניין שחלקים אחרים בקוד משתמשים בה."
     }
   },
   journeys: {
