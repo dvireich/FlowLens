@@ -377,8 +377,8 @@ function layerChanged(layer: ArchitectureLayerNode): boolean {
 }
 
 /** A level lists all its layers up to this many; a longer one shows the first few and "All N". */
-const LAYER_ROWS_LISTED = 8;
-const LAYER_ROWS_SHOWN = 6;
+const LAYER_ROWS_LISTED = 6;
+const LAYER_ROWS_SHOWN = 5;
 
 type SlabState = "above" | "here" | "ahead";
 

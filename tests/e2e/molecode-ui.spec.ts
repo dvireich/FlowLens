@@ -540,14 +540,14 @@ test("Diving into a layer opens it in place with its sub-layers, their calls and
       await expect(levels.nth(1).getByTestId("layer-path-row")).toHaveCount(1);
       await expect(levels.nth(2)).toHaveAttribute("data-state", "ahead");
       const childRows = levels.nth(2).getByTestId("layer-path-row");
-      await expect(childRows).toHaveCount(parent.childCount <= 8 ? parent.childCount : 6);
+      await expect(childRows).toHaveCount(parent.childCount <= 6 ? parent.childCount : 5);
       expect(await page.evaluate(collectMultiLineNavigatorRows), `${size} navigator rows`).toEqual([]);
       await expectNoOldDepthLabels(page, `${size} dived, navigator open`);
       await page.screenshot({ path: path.join(ARTIFACT_DIR, `21-architecture-dived-${size}.png`) });
 
       // A folded level opens in one click to its other layers, and folds back.
       await levels.nth(1).getByTestId("layer-path-expand").click();
-      await expect(levels.nth(1).getByTestId("layer-path-row")).toHaveCount(top.length <= 8 ? top.length : 6);
+      await expect(levels.nth(1).getByTestId("layer-path-row")).toHaveCount(top.length <= 6 ? top.length : 5);
       await levels.nth(1).getByTestId("layer-path-expand").click();
       await expect(levels.nth(1).getByTestId("layer-path-row")).toHaveCount(1);
 

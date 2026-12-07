@@ -138,3 +138,19 @@
 [data-theme="light"] .fl-sheet-chip-btn {
   background: rgba(15, 23, 42, 0.05);
 }
+
+/* Range inputs run right-to-left in RTL: the filled part starts at the right */
+[dir="rtl"] .fl-sheet-chip-range::-webkit-slider-runnable-track {
+  background: linear-gradient(
+    270deg,
+    rgba(var(--chip-accent), 0.85) 0 var(--fill, 50%),
+    rgba(255, 255, 255, 0.14) var(--fill, 50%) 100%
+  );
+}
+[dir="rtl"] .fl-sheet-chip-range::-moz-range-track {
+  background: linear-gradient(
+    270deg,
+    rgba(var(--chip-accent), 0.85) 0 var(--fill, 50%),
+    rgba(255, 255, 255, 0.14) var(--fill, 50%) 100%
+  );
+}
