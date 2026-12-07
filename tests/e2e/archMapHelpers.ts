@@ -555,20 +555,78 @@ export function collectChromeSafeZoneReport(surfaces: string[]) {
   return { overlaps, clipped };
 }
 
-/** Runs in the page: navigator rows (names, captions, level headers) that wrap past one line. */
+/** Runs in the page: navigator rows (names, captions, pills, buttons) that wrap past one line. */
 export function collectMultiLineNavigatorRows() {
   const panel = document.querySelector("[data-testid='map-layers-popover']");
   if (!panel) return ["outline is not open"];
   const lines = Array.from(
     panel.querySelectorAll<HTMLElement>(
-      "[data-truncate], .fl-step-dig-caption, .fl-outline-more-btn"
+      "[data-truncate], .fl-step-dig-caption, .fl-outline-more-btn, .fl-sheet-pill, .fl-stair-fold-btn, .fl-stair-row"
     )
   );
   return lines.flatMap((el) => {
     const lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight) || 16;
     const height = el.getBoundingClientRect().height;
-    return height > lineHeight * 1.5
+    const centers = el.matches(".fl-stair-row, .fl-sheet-pill, .fl-stair-fold-btn")
+      ? Array.from(el.querySelectorAll<HTMLElement>("*"))
+          .filter((c) => (c.textContent ?? "").trim() && c.children.length === 0)
+          .map((c) => {
+            const r = c.getBoundingClientRect();
+            return r.top + r.height / 2;
+          })
+      : [];
+    const wraps = centers.length > 1 && Math.max(...centers) - Math.min(...centers) > 6;
+    return height > Math.max(lineHeight * 1.5, 30) || wraps
       ? [`${el.className} "${(el.textContent ?? "").trim()}": ${Math.round(height)}px tall`]
       : [];
   });
+}
+
+/**
+ * Runs in the page: navigator content that spills out of the panel or its slab, and rows, pills
+ * or corner buttons that overlap each other.
+ */
+export function collectNavigatorLayoutIssues() {
+  const panel = document.querySelector<HTMLElement>("[data-testid='map-layers-popover']");
+  if (!panel) return ["outline is not open"];
+  const issues: string[] = [];
+  if (panel.scrollWidth > panel.clientWidth + 1) issues.push(`panel scrolls sideways: ${panel.scrollWidth}`);
+  const p = panel.getBoundingClientRect();
+  const parts = Array.from(
+    panel.querySelectorAll<HTMLElement>(".fl-stair-row, .fl-stair-fold-btn, .fl-sheet-pill, .fl-outline-more-btn, .fl-strata-help-btn")
+  ).map((el) => ({ el, r: el.getBoundingClientRect(), name: `${el.className.split(" ")[0]} "${(el.textContent ?? "").trim()}"` }));
+  for (const { el, r, name } of parts) {
+    if (r.left < p.left - 0.5 || r.right > p.right + 0.5) issues.push(`${name} outside the panel`);
+    const slab = el.closest(".fl-stair");
+    if (slab) {
+      const s = slab.getBoundingClientRect();
+      if (r.left < s.left - 0.5 || r.right > s.right + 0.5 || r.top < s.top - 0.5 || r.bottom > s.bottom + 0.5) {
+        issues.push(`${name} spills out of its slab`);
+      }
+    }
+  }
+  parts.forEach((a, i) =>
+    parts.slice(i + 1).forEach((b) => {
+      if (a.r.left < b.r.right - 1 && a.r.right - 1 > b.r.left && a.r.top < b.r.bottom - 1 && a.r.bottom - 1 > b.r.top) {
+        issues.push(`${a.name} overlaps ${b.name}`);
+      }
+    })
+  );
+  const slabs = Array.from(panel.querySelectorAll(".fl-stair")).map((el) => el.getBoundingClientRect());
+  slabs.forEach((a, i) => {
+    const b = slabs[i + 1];
+    if (b && b.top < a.bottom) issues.push(`slab ${i + 1} overlaps slab ${i}`);
+  });
+  for (const btn of Array.from(panel.querySelectorAll(".fl-strata-help-btn"))) {
+    const r = btn.getBoundingClientRect();
+    for (const slab of slabs) {
+      if (r.left < slab.right - 1 && r.right - 1 > slab.left && r.top < slab.bottom - 1 && r.bottom - 1 > slab.top) {
+        const row = slabs.indexOf(slab);
+        if (row !== 0 || !panel.querySelector(".fl-stair:first-child .fl-stair-sheets")) {
+          issues.push(`corner button over slab ${row}`);
+        }
+      }
+    }
+  }
+  return issues;
 }

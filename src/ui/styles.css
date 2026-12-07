@@ -9085,7 +9085,7 @@ button.fl-crumb-btn:hover {
   white-space: nowrap;
 }
 .fl-strata-mole-inline {
-  color: #6ee7b7;
+  color: inherit;
 }
 .fl-strata-mini-place {
   display: block;
@@ -9110,41 +9110,33 @@ button.fl-crumb-btn:hover {
   width: var(--fl-chrome-panel-width, 340px);
 }
 .fl-strata-expanded-panel {
+  --nav-accent: 165, 180, 252;
   position: relative;
   flex: 0 1 auto;
   min-height: 0;
-  padding: 10px 12px 8px;
-  border-radius: 18px;
+  padding: 8px;
+  border-radius: 16px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
   overflow-y: auto;
   overflow-x: hidden;
   animation: flDetailUnfold 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.fl-strata-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-inline: 2px;
-}
-.fl-strata-header-actions {
+/* Help and close sit in the top-right corner, beside the (shorter) top step */
+.fl-strata-corner-actions {
+  position: absolute;
+  top: 13px;
+  inset-inline-end: 8px;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  flex-shrink: 0;
-}
-.fl-strata-heading {
-  font-size: 12.5px;
-  font-weight: 760;
-  color: var(--fl-text-primary);
 }
 .fl-strata-help-btn {
   width: 24px;
   height: 24px;
-  border-radius: 999px;
+  border-radius: 7px;
   border: 0;
   background: transparent;
   color: var(--fl-text-muted);
@@ -9152,351 +9144,390 @@ button.fl-crumb-btn:hover {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 .fl-strata-help-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.08);
   color: var(--fl-text-primary);
 }
 
 /* ---------------------------------------------------------------------------
-   3D isometric glass staircase. Each level is a glass slab (tread) with an
-   extruded front face and right side face; every deeper level is indented and
-   tucked under the one above it, so the stairs visibly descend parent -> child.
+   Glass stairs. Each level is a thin frosted slab, offset down and to the side
+   of the one above; a hairline elbow joins it to its parent. Depth comes from
+   the offset, a top highlight, layered soft shadows and slightly less light
+   on every deeper slab. One restrained accent marks your path.
    --------------------------------------------------------------------------- */
+.fl-stairs,
 .fl-strata-staircase.is-iso-3d {
   list-style: none;
   margin: 0;
-  padding: 2px 0 12px;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-}
-
-.fl-iso-stair-group {
-  --stair-rgb: 56, 189, 248;
-  --stair-thickness: 8px;
-  position: relative;
-}
-.fl-iso-stair-group.is-depth-0 {
-  z-index: 4;
-}
-.fl-iso-stair-group.is-depth-1 {
-  --stair-rgb: 96, 165, 250;
-  margin-inline-start: 16px;
-  z-index: 3;
-}
-.fl-iso-stair-group.is-depth-2 {
-  --stair-rgb: 129, 140, 248;
-  margin-inline-start: 32px;
-  z-index: 2;
-}
-.fl-iso-stair-group.is-depth-3 {
-  --stair-rgb: 192, 132, 252;
-  margin-inline-start: 48px;
-  z-index: 1;
-}
-
-/* Parent -> child bracket: drops from under the step above into this step */
-.fl-iso-stair-group:not(.is-depth-0)::before {
-  content: "";
-  position: absolute;
-  top: -14px;
-  inset-inline-start: -10px;
-  width: 9px;
-  height: 30px;
-  border-inline-start: 1.5px solid rgba(var(--stair-rgb), 0.55);
-  border-bottom: 1.5px solid rgba(var(--stair-rgb), 0.55);
-  border-end-start-radius: 7px;
-  pointer-events: none;
-}
-
-.fl-iso-glass-step {
-  position: relative;
-  width: calc(100% - var(--stair-thickness));
-  border-radius: 11px 4px 2px 4px;
-  border: 1px solid rgba(var(--stair-rgb), 0.34);
-  background: linear-gradient(
-    155deg,
-    rgba(var(--stair-rgb), 0.2) 0%,
-    rgba(24, 32, 56, 0.92) 46%,
-    rgba(13, 18, 32, 0.96) 100%
-  );
-  box-shadow: 0 14px 22px -12px rgba(0, 0, 0, 0.7),
-    inset 0 1px 0 rgba(255, 255, 255, 0.26),
-    inset 1px 0 0 rgba(255, 255, 255, 0.1);
-  transition: opacity 0.18s ease, border-color 0.18s ease;
-}
-
-/* Extruded front face (below the tread) and right side face */
-.fl-iso-riser {
-  position: absolute;
-  left: 0;
-  width: calc(100% - var(--stair-thickness));
-  top: 100%;
-  height: var(--stair-thickness);
-  transform-origin: top left;
-  transform: skewX(45deg);
-  border-radius: 0 0 2px 2px;
-  background: linear-gradient(
-    180deg,
-    rgba(var(--stair-rgb), 0.78) 0%,
-    rgba(var(--stair-rgb), 0.42) 100%
-  );
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  pointer-events: none;
-}
-.fl-iso-bevel-right {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(100% - var(--stair-thickness));
-  width: var(--stair-thickness);
-  transform-origin: top left;
-  transform: skewY(45deg);
-  background: linear-gradient(
-    90deg,
-    rgba(var(--stair-rgb), 0.46) 0%,
-    rgba(15, 23, 42, 0.92) 100%
-  );
-  pointer-events: none;
-}
-
-.fl-iso-stair-group.is-deeper {
-  opacity: 0.6;
-  transition: opacity 0.18s ease;
-}
-.fl-iso-stair-group.is-deeper:hover {
-  opacity: 0.88;
-}
-.fl-iso-glass-step.is-here {
-  border-color: rgba(var(--stair-rgb), 0.95);
-  background: linear-gradient(
-    155deg,
-    rgba(var(--stair-rgb), 0.42) 0%,
-    rgba(49, 46, 129, 0.72) 48%,
-    rgba(23, 22, 60, 0.95) 100%
-  );
-  box-shadow: 0 0 0 1px rgba(var(--stair-rgb), 0.35),
-    0 16px 30px -10px rgba(var(--stair-rgb), 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45);
-}
-.fl-iso-stair-group.is-here .fl-iso-riser {
-  background: linear-gradient(
-    180deg,
-    rgba(var(--stair-rgb), 1) 0%,
-    rgba(var(--stair-rgb), 0.62) 100%
-  );
-}
-[data-theme="light"] .fl-iso-glass-step {
-  background: linear-gradient(155deg, #ffffff 0%, #eef2ff 100%);
-  box-shadow: 0 8px 16px -8px rgba(15, 23, 42, 0.25);
-}
-
-/* Glass sheets resting on the current step (one per visible overlay) */
-.fl-iso-step-overlay-sheets {
-  position: absolute;
-  top: -2px;
-  inset-inline-end: 46px;
-  width: 30px;
-  height: 7px;
-  pointer-events: none;
-}
-.fl-iso-thin-sheet {
-  position: absolute;
-  inset: 0;
-  border-radius: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.55);
-  background: rgba(129, 140, 248, 0.7);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
-}
-.fl-iso-thin-sheet.is-amber {
-  background: rgba(251, 191, 36, 0.8);
-}
-.fl-iso-thin-sheet.is-violet {
-  background: rgba(168, 85, 247, 0.8);
-}
-.fl-iso-thin-sheet.is-sky {
-  background: rgba(56, 189, 248, 0.8);
-}
-.fl-iso-thin-sheet.is-rose {
-  background: rgba(244, 63, 94, 0.8);
-}
-.fl-iso-thin-sheet.is-teal {
-  background: rgba(45, 212, 191, 0.8);
-}
-
-/* The mole stands on the current step */
-.fl-strata-mole-here {
-  position: absolute;
-  top: -13px;
-  inset-inline-end: 10px;
-  z-index: 2;
-  display: inline-flex;
-  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55));
-}
-
-.fl-iso-step-main-btn {
-  width: 100%;
-  padding: 8px 10px 8px;
-  border: 0;
-  background: transparent;
-  color: var(--fl-text-primary);
-  font-family: inherit;
-  text-align: start;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  cursor: pointer;
-}
-.fl-iso-glass-step.is-here .fl-iso-step-main-btn {
-  padding-inline-end: 40px;
-}
-.fl-iso-step-main-btn:disabled {
-  cursor: default;
-}
-
-.fl-strata-slab-top {
-  display: flex;
-  align-items: center;
   gap: 6px;
 }
-.fl-stair-change-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: #fbbf24;
-  box-shadow: 0 0 6px rgba(251, 191, 36, 0.8);
-  flex-shrink: 0;
+.fl-stair,
+.fl-iso-stair-group {
+  --stair-step: 14px;
+  --stair-light: calc(0.075 - var(--stair-depth, 0) * 0.012);
+  position: relative;
+  margin-inline-start: calc(var(--stair-depth, 0) * var(--stair-step));
 }
-.fl-strata-role {
-  font-size: 9.5px;
-  font-weight: 760;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: rgb(var(--stair-rgb));
+.fl-stair,
+.fl-iso-glass-step {
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  background: linear-gradient(
+    180deg,
+    rgb(255 255 255 / var(--stair-light)) 0%,
+    rgb(255 255 255 / calc(var(--stair-light) * 0.45)) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.22), 0 1px 1px rgba(0, 0, 0, 0.22),
+    0 8px 16px -10px rgba(0, 0, 0, 0.7);
 }
-.fl-strata-place {
-  display: block;
-  font-size: 12px;
-  font-weight: 720;
-  line-height: 1.3;
-  color: var(--fl-text-primary);
+/* The top step is shorter: help and close sit beside it */
+.fl-stairs > .fl-stair:first-child,
+.fl-strata-staircase.is-iso-3d > li:first-child {
+  margin-inline-end: 56px;
+}
+/* ...unless its sheet toggles need the width: then only its row makes room for them */
+.fl-stairs > .fl-stair:first-child:has(.fl-stair-sheets) {
+  margin-inline-end: 0;
+}
+.fl-stairs > .fl-stair:first-child:has(.fl-stair-sheets) .fl-stair-line {
+  margin-inline-end: 54px;
+}
+/* Sub-layers ahead of you: fainter glass, not lifted yet */
+.fl-stair.is-ahead {
+  border-color: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.022);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
 
+/* Parent -> child: a hairline elbow from the slab above into this one */
+.fl-stair + .fl-stair::before,
+.fl-iso-stair-group + .fl-iso-stair-group::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  inset-inline-start: -8px;
+  width: 8px;
+  height: 21px;
+  border-inline-start: 1px solid rgba(var(--nav-accent), 0.5);
+  border-bottom: 1px solid rgba(var(--nav-accent), 0.5);
+  border-end-start-radius: 6px;
+  pointer-events: none;
+}
+.fl-stair.is-ahead::before,
+.fl-iso-stair-group.is-deeper::before {
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+.fl-stair-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.fl-stair-line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.fl-stair-row {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  border-inline-start-width: 2px;
+  background: transparent;
+  color: var(--fl-text-secondary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: -0.005em;
+  text-align: start;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.fl-stair-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--fl-text-primary);
+}
+.fl-stair-row:focus-visible,
+.fl-stair-fold-btn:focus-visible,
+.fl-sheet-pill:focus-visible {
+  outline: 2px solid rgba(var(--nav-accent), 0.6);
+  outline-offset: -1px;
+}
+.fl-stair-row-name {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-
-/* Glass-sheet toggles attached to the current step */
-.fl-step-inline-overlays {
-  padding: 6px 10px 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+/* Your path: the selected row of every level, and the row you are in, lit the same way */
+.fl-stair-row.is-on-path,
+.fl-outline-row.is-on-path {
+  color: #f8fafc;
+  font-weight: 600;
+  border-inline-start-color: rgba(var(--nav-accent), 0.95);
+  border-start-start-radius: 3px;
+  border-end-start-radius: 3px;
+  background: linear-gradient(
+    90deg,
+    rgba(var(--nav-accent), 0.18) 0%,
+    rgba(var(--nav-accent), 0.06) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
-.fl-step-overlay-pills {
+/* Gradients have no logical direction: the lit edge follows the reading start */
+[dir="rtl"] .fl-stair-row.is-on-path,
+[dir="rtl"] .fl-outline-row.is-on-path {
+  background: linear-gradient(
+    270deg,
+    rgba(var(--nav-accent), 0.18) 0%,
+    rgba(var(--nav-accent), 0.06) 100%
+  );
+}
+[dir="rtl"] .fl-mini-iso-stairs-svg {
+  transform: scaleX(-1);
+}
+
+/* Folded levels show only your path; this shows the other layers at that level */
+.fl-stair-fold-btn {
+  height: 22px;
+  padding: 0 4px 0 6px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--fl-text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.fl-stair-fold-btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--fl-text-primary);
+}
+
+.fl-stair-change-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #fbbf24;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.14);
+  flex-shrink: 0;
+}
+
+/* Sheet toggles: count pills along the bottom edge of the slab you are on */
+.fl-stair-sheets {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 4px;
+  margin-top: 3px;
+  padding: 4px 2px 1px;
+  border-top: 1px solid rgba(255, 255, 255, 0.055);
 }
-.fl-step-overlay-chip {
-  height: 24px;
-  padding: 0 7px;
+.fl-sheet-pill {
+  --pill-rgb: 165, 180, 252;
+  height: 22px;
+  padding: 0 4px 0 8px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
   color: var(--fl-text-secondary);
   font-family: inherit;
-  font-size: 10.5px;
-  font-weight: 640;
+  font-size: 11px;
+  font-weight: 560;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  cursor: pointer;
-}
-[data-theme="light"] .fl-step-overlay-chip {
-  border-color: rgba(15, 23, 42, 0.14);
-  background: rgba(15, 23, 42, 0.05);
-}
-.fl-step-overlay-chip:hover {
-  border-color: rgba(255, 255, 255, 0.32);
-  color: var(--fl-text-primary);
-}
-.fl-step-overlay-chip.is-on {
-  border-color: rgba(129, 140, 248, 0.75);
-  background: rgba(99, 102, 241, 0.3);
-  color: var(--fl-text-primary);
-}
-.fl-step-overlay-chip.is-amber.is-on {
-  border-color: rgba(251, 191, 36, 0.75);
-  background: rgba(245, 158, 11, 0.28);
-}
-.fl-step-overlay-chip.is-violet.is-on {
-  border-color: rgba(192, 132, 252, 0.75);
-  background: rgba(168, 85, 247, 0.28);
-}
-.fl-step-overlay-subctrl {
-  display: flex;
-  flex-direction: column;
   gap: 5px;
-  padding-top: 4px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.fl-sheet-pill.is-amber {
+  --pill-rgb: 251, 191, 36;
+}
+.fl-sheet-pill.is-violet {
+  --pill-rgb: 192, 132, 252;
+}
+.fl-sheet-pill.is-sky {
+  --pill-rgb: 56, 189, 248;
+}
+.fl-sheet-pill.is-rose {
+  --pill-rgb: 251, 113, 133;
+}
+.fl-sheet-pill.is-teal {
+  --pill-rgb: 45, 212, 191;
+}
+.fl-sheet-pill.is-emerald {
+  --pill-rgb: 52, 211, 153;
+}
+.fl-sheet-pill .fl-chip-dot {
+  width: 6px;
+  height: 6px;
+  box-shadow: none;
+}
+.fl-sheet-pill .fl-chip-count {
+  min-width: 16px;
+  padding: 0 5px;
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 650;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--fl-text-secondary);
+}
+.fl-sheet-pill:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+  color: var(--fl-text-primary);
+}
+.fl-sheet-pill.is-on {
+  color: #f8fafc;
+  border-color: rgba(var(--pill-rgb), 0.45);
+  background: rgba(var(--pill-rgb), 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.fl-sheet-pill.is-on .fl-chip-count {
+  background: rgba(var(--pill-rgb), 0.22);
+  color: #f8fafc;
 }
 
-/* Outline rows: one-line names; flows under the system, steps under a flow, data under a step */
-.fl-step-dig-caption {
-  font-size: 9.5px;
-  font-weight: 740;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--fl-text-muted);
-  padding-inline: 2px;
+[data-theme="light"] .fl-stair,
+[data-theme="light"] .fl-iso-glass-step {
+  border-color: rgba(15, 23, 42, 0.08);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(248, 250, 252, 0.8));
+  box-shadow: inset 0 1px 0 #fff, 0 1px 1px rgba(15, 23, 42, 0.06),
+    0 8px 16px -10px rgba(15, 23, 42, 0.25);
 }
-/* Levels not reached yet show only their caption */
-.fl-iso-stair-group.is-deeper .fl-iso-step-main-btn {
-  padding-block: 6px;
+[data-theme="light"] .fl-stair-row:hover,
+[data-theme="light"] .fl-stair-fold-btn:hover {
+  background: rgba(15, 23, 42, 0.05);
+}
+[data-theme="light"] .fl-stair-row.is-on-path {
+  color: var(--fl-text-primary);
+}
+
+/* ---------------------------------------------------------------------------
+   Journey outline (maps without an architecture): the same slabs, each with
+   its place as a header row and its journeys, steps or parts as rows.
+   --------------------------------------------------------------------------- */
+.fl-iso-stair-group.is-depth-1 {
+  --stair-depth: 1;
+}
+.fl-iso-stair-group.is-depth-2 {
+  --stair-depth: 2;
+}
+.fl-iso-stair-group.is-depth-3 {
+  --stair-depth: 3;
+}
+.fl-iso-stair-group.is-deeper {
+  opacity: 0.6;
+}
+.fl-iso-glass-step.is-here {
+  border-color: rgba(var(--nav-accent), 0.3);
+}
+.fl-iso-step-main-btn {
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fl-text-primary);
+  font-family: inherit;
+  text-align: start;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.fl-iso-step-main-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+}
+.fl-iso-step-main-btn:disabled {
+  cursor: default;
+}
+.fl-strata-slab-top {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fl-strata-place {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--fl-text-primary);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fl-step-dig-caption {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--fl-text-muted);
+  padding-inline: 8px;
+  line-height: 18px;
 }
 .fl-outline-list {
-  padding: 7px 8px 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 .fl-outline-group,
 .fl-outline-part {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 1px;
 }
 .fl-outline-row {
   width: 100%;
-  min-height: 28px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(255, 255, 255, 0.045);
-  color: var(--fl-text-primary);
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  border-inline-start-width: 2px;
+  background: transparent;
+  color: var(--fl-text-secondary);
   font-family: inherit;
   text-align: start;
   display: flex;
   align-items: center;
   gap: 8px;
   cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 .fl-outline-row:hover {
-  border-color: rgba(129, 140, 248, 0.5);
-  background: rgba(99, 102, 241, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--fl-text-primary);
 }
 .fl-outline-row-title {
   flex: 1;
-  font-size: 11.5px;
-  font-weight: 650;
-  line-height: 1.3;
-
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -9504,63 +9535,41 @@ button.fl-crumb-btn:hover {
 }
 .fl-outline-row-badge {
   flex-shrink: 0;
-  min-width: 22px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 6px;
-  background: rgba(var(--stair-rgb), 0.18);
-  border: 1px solid rgba(var(--stair-rgb), 0.35);
-  color: rgb(var(--stair-rgb));
-  font-size: 10px;
-  font-weight: 760;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  min-width: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--fl-text-muted);
 }
 .fl-outline-row-icon {
   flex-shrink: 0;
-  color: rgb(var(--stair-rgb));
-}
-.fl-outline-row.is-quiet {
-  border-color: transparent;
-  background: transparent;
-}
-.fl-outline-row.is-quiet .fl-outline-row-title {
-  font-size: 11px;
-  font-weight: 560;
-  color: var(--fl-text-secondary);
-}
-.fl-outline-row.is-on-path {
-  border-color: rgba(52, 211, 153, 0.6);
-  background: linear-gradient(
-    90deg,
-    rgba(16, 185, 129, 0.22),
-    rgba(16, 185, 129, 0.06)
-  );
-  box-shadow: inset 3px 0 0 #34d399;
+  color: var(--fl-text-muted);
 }
 .fl-outline-more-btn {
   align-self: flex-start;
-  padding: 2px 6px;
+  height: 22px;
+  margin-inline-start: 15px;
+  padding: 0 8px;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #a5b4fc;
+  color: rgba(var(--nav-accent, 165, 180, 252), 0.9);
   font-family: inherit;
-  font-size: 10.5px;
-  font-weight: 650;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
   cursor: pointer;
 }
 .fl-outline-more-btn:hover {
-  background: rgba(99, 102, 241, 0.18);
+  background: rgba(255, 255, 255, 0.06);
 }
 .fl-outline-name {
   display: block;
-  padding: 2px 8px;
-  font-size: 11px;
-  line-height: 1.35;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 22px;
   color: var(--fl-text-secondary);
-
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -9716,44 +9725,6 @@ button.fl-crumb-btn:hover {
     "steps steps";
   row-gap: 8px;
   align-content: center;
-}
-
-.fl-layer-opacity-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 10.5px;
-  color: var(--fl-text-secondary);
-}
-.fl-layer-opacity-row input[type="range"] {
-  flex: 1;
-  accent-color: #818cf8;
-}
-.fl-peek-base-btn,
-.fl-run-planned-btn {
-  width: 100%;
-  padding: 5px 9px;
-  border-radius: 8px;
-  border: 1px solid var(--fl-border-strong);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--fl-text-primary);
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 650;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  cursor: pointer;
-}
-.fl-peek-base-btn.is-peeking {
-  border-color: #38bdf8;
-  background: rgba(56, 189, 248, 0.18);
-}
-.fl-run-planned-btn {
-  border-color: rgba(129, 140, 248, 0.5);
-  background: rgba(99, 102, 241, 0.24);
 }
 
 /* ============================================================================
@@ -10108,25 +10079,3 @@ button.fl-crumb-btn:hover {
   transform: translateX(-17px);
 }
 
-[dir="rtl"] .fl-iso-glass-step {
-  border-radius: 4px 11px 4px 2px;
-}
-
-[dir="rtl"] .fl-iso-riser {
-  left: auto;
-  right: 0;
-  transform-origin: top right;
-  transform: skewX(-45deg);
-}
-
-[dir="rtl"] .fl-iso-bevel-right {
-  left: auto;
-  right: calc(100% - var(--stair-thickness));
-  transform-origin: top right;
-  transform: skewY(-45deg);
-  background: linear-gradient(
-    270deg,
-    rgba(var(--stair-rgb), 0.46) 0%,
-    rgba(15, 23, 42, 0.92) 100%
-  );
-}

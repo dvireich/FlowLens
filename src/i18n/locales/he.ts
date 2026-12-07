@@ -1118,7 +1118,24 @@ export const he: typeof en = {
     closePanel: "סגירת חלונית הניווט",
     data: "נתונים",
     repositoryFallback: "הריפו",
-    pathSeparator: " ‹ "
+    pathSeparator: " ‹ ",
+    close: "סגירה",
+    foldLevel: "הצגת הנתיב בלבד ברמה הזו",
+    unfoldLevel: plural({
+      one: "הצגת השכבה ברמה הזו",
+      other: "הצגת כל {count} השכבות ברמה הזו"
+    }),
+    collapse: "צמצום",
+    layersHere: plural({ one: "שכבה אחת כאן", other: "{count} שכבות כאן" }),
+    glassStrength: "זכוכית {name}: {percent}%",
+    peekHint: "לחיצה ממושכת להצצה בבסיס; לחיצה קצרה להשארתו",
+    compare: "השוואה",
+    peekShort: "בסיס",
+    runPlannedShort: plural({ one: "הרצה ← PR", other: "הרצת {count} ← PR" }),
+    runPlannedHint: plural({
+      one: "הרצת השינוי המתוכנן ופתיחת PR",
+      other: "הרצת {count} השינויים המתוכננים ופתיחת PR"
+    })
   },
   api: {
     errors: {

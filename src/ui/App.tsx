@@ -55,6 +55,7 @@ import {
   type LayerVisibilityState,
   type StrataDepthLevel
 } from "./components/StrataNavigator";
+import { SheetControlChips } from "./components/SheetControlChips";
 import { WorldMapCanvas } from "./components/WorldMapCanvas";
 import { registerDynamicConcepts } from "./concepts";
 import {
@@ -1225,12 +1226,18 @@ export function App() {
           systemHasChanges={systemHasChanges}
           activeDepthLayers={archModel ? archOverlays : activeDepthLayers}
           layerState={layerState}
-          applyingAgent={applyingAgent}
           onJumpToDepth={handleJumpToDepth}
           onSelectFlow={(fid) => handleDiveIntoFlow(fid)}
           onToggleStepDesign={(fid, sid) => handleToggleStepDesign(fid, sid)}
           onOpenStepCode={(fid, sid) => handleOpenStepCode(fid, sid)}
           onToggleLayerKind={handleToggleLayerKind}
+        />
+
+        {/* Glass strength, compare with base and run planned: on the map, next to their sheets */}
+        <SheetControlChips
+          layers={archModel ? archOverlays : activeDepthLayers}
+          layerState={layerState}
+          applyingAgent={applyingAgent}
           onChangeLayerOpacity={handleChangeLayerOpacity}
           onSetPeekingBase={(peeking) =>
             setLayerState((prev) => ({ ...prev, peekingBase: peeking }))
