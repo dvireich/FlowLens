@@ -380,6 +380,17 @@ const SUPPORTED_SOURCE_EXTENSIONS = new Set([
   ".java"
 ]);
 
+/** True when a repo-relative path lies inside a directory the analysis never reads. */
+export function isInAnalysisIgnoredDir(relPath: string): boolean {
+  const segments = relPath.replace(/\\/g, "/").split("/");
+  for (let i = 0; i < segments.length - 1; i++) {
+    if (IGNORED_DIRS.has(segments[i].toLowerCase())) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function isSupportedSourceFile(relPath: string): boolean {
   const normalized = relPath.replace(/\\/g, "/");
   const lower = normalized.toLowerCase();

@@ -46,6 +46,7 @@ import { groupJourneys } from "../src/ui/systemOutline";
 
 import { createSpringCameraController } from "../src/ui/springCamera";
 import { computeWorldMapLayout } from "../src/ui/worldLayoutEngine";
+import { createLayoutWorkerSession } from "../src/ui/layoutWorker";
 
 describe("FlowLens UI Layout, Filtering & Badge Contracts", () => {
   it("lays out Main Flow stages in non-overlapping left-to-right order with improvement and pin metadata", () => {
@@ -964,6 +965,55 @@ describe("FlowLens UI Layout, Filtering & Badge Contracts", () => {
           expect(hit).toBe(false);
         }
       }
+    }
+  });
+
+  it("layout worker replies only with what changed, and its diffs add up to the full layout", () => {
+    const snap = createDemoSnapshot();
+    const scenarios = snap.scenarios ?? [];
+    const handle = createLayoutWorkerSession();
+    const overview = { expandedFlowIds: [], expandedDesignStepIds: [] };
+    const merged = new Map<string, { x: number; y: number; width: number; height: number }>();
+    const apply = (reply: ReturnType<typeof handle>) => {
+      for (const rg of reply!.changedRegions) merged.set(rg.scenarioId, rg.bounds);
+      return reply!;
+    };
+
+    const first = apply(
+      handle({
+        kind: "init",
+        seq: 1,
+        base: { scenarios, nodes: snap.nodes, edges: snap.edges, coverageItemCount: 0 },
+        delta: overview
+      })
+    );
+    expect(first.changedRegions).toHaveLength(scenarios.length);
+
+    // A hover prefetch hydrates one flow with code: the geometry is unchanged, so nothing is sent.
+    const hydrated = {
+      ...scenarios[0]!,
+      steps: scenarios[0]!.steps.map((st) => ({ ...st, codeSnippet: "return 1;" }))
+    };
+    const afterHydration = apply(
+      handle({ kind: "patch", seq: 2, scenarios: { upserts: [hydrated] }, delta: overview })
+    );
+    expect(afterHydration.changedRegions).toHaveLength(0);
+    expect(afterHydration.edges).toBeUndefined();
+
+    const dived = { expandedFlowIds: [scenarios[0]!.id], expandedDesignStepIds: [] };
+    const afterDive = apply(handle({ kind: "patch", seq: 3, delta: dived }));
+    expect(afterDive.changedRegions.map((r) => r.scenarioId)).toContain(scenarios[0]!.id);
+
+    const direct = computeWorldMapLayout({
+      scenarios: [hydrated, ...scenarios.slice(1)],
+      nodes: snap.nodes,
+      edges: snap.edges,
+      coverageItemCount: 0,
+      ...dived
+    });
+    expect(afterDive.order).toEqual(direct.regions.map((r) => r.scenario.id));
+    for (const region of direct.regions) {
+      expect(merged.get(region.scenario.id)).toEqual(region.bounds);
     }
   });
 });

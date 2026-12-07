@@ -2120,6 +2120,15 @@ async function listBranches(repoPath, defaultBranch, currentBranch) {
   });
   return branches;
 }
+function isInAnalysisIgnoredDir(relPath) {
+  const segments = relPath.replace(/\\/g, "/").split("/");
+  for (let i = 0; i < segments.length - 1; i++) {
+    if (IGNORED_DIRS.has(segments[i].toLowerCase())) {
+      return true;
+    }
+  }
+  return false;
+}
 function isSupportedSourceFile(relPath) {
   const normalized = relPath.replace(/\\/g, "/");
   const lower = normalized.toLowerCase();
@@ -14414,6 +14423,7 @@ var init_engine = __esm({
     init_architecture_model();
     init_architecture_operation();
     init_flow_synthesizer();
+    init_git_utils();
     init_improvements();
     init_map_layers();
     init_scenario_synthesizer();
@@ -14422,6 +14432,9 @@ var init_engine = __esm({
     FlowLensEngine = class extends EventEmitter {
       currentTargetOpts;
       snapshot = null;
+      /** Last snapshot `refresh` emitted and its content, to skip emitting identical ones. */
+      lastRefreshSnapshot = null;
+      lastRefreshContentKey = "";
       pinnedChanges = [];
       activeAgentRun;
       watcher = null;
@@ -14568,8 +14581,16 @@ var init_engine = __esm({
         if (this.architecture.source === "deterministic" && aiAvailable) {
           this.refineArchitectureInBackground(evidence, resolvedTarget.repoPath);
         }
-        this.publish(nextSnapshot);
-        return this.snapshot;
+        const composed = this.compose(nextSnapshot);
+        const contentKey = JSON.stringify({ ...composed, generatedAt: void 0 });
+        if (this.snapshot !== null && this.snapshot === this.lastRefreshSnapshot && contentKey === this.lastRefreshContentKey) {
+          return this.snapshot;
+        }
+        this.snapshot = composed;
+        this.lastRefreshSnapshot = composed;
+        this.lastRefreshContentKey = contentKey;
+        this.emit("snapshot", composed);
+        return composed;
       }
       /** Stores and broadcasts a snapshot carrying the engine's live state (pins, agent run, architecture). */
       publish(base) {
@@ -14691,7 +14712,8 @@ var init_engine = __esm({
             (_eventType, filename) => {
               if (!filename) return;
               const norm = filename.replace(/\\/g, "/");
-              if (norm.startsWith("node_modules/") || norm.startsWith("dist/") || norm.startsWith(".flowlens/") || norm.startsWith(".git/") && norm !== ".git/HEAD" && !norm.startsWith(".git/refs/")) {
+              const isGitRef = norm === ".git/HEAD" || norm.startsWith(".git/refs/");
+              if (!isGitRef && isInAnalysisIgnoredDir(norm)) {
                 return;
               }
               if (this.debounceTimer) {

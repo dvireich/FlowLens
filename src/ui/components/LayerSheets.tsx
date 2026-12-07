@@ -415,14 +415,26 @@ function setFloaterSpot(el: HTMLElement, sheet: LayerSheetModel, spot: Spot | nu
   if (el.dataset.placed !== "1") el.dataset.placed = "1";
 }
 
-function spotBox(spot: Spot, el: HTMLElement): Box {
-  return { left: spot.left, top: spot.top, right: spot.left + el.offsetWidth, bottom: spot.top + el.offsetHeight };
+interface Size {
+  width: number;
+  height: number;
+}
+
+function sizeOf(el: HTMLElement): Size {
+  return { width: el.offsetWidth, height: el.offsetHeight };
+}
+
+function spotBox(spot: Spot, size: Size): Box {
+  return { left: spot.left, top: spot.top, right: spot.left + size.width, bottom: spot.top + size.height };
 }
 
 /**
  * Places every callout and label of the landed sheets in free world space: clear of every card,
  * the banner and each other. A callout with no room collapses to its count badge; a label with
  * no room collapses to its dot and count; anything still without room is hidden.
+ *
+ * All sizes are read before any position is written: interleaving a write with the next read
+ * forces one synchronous layout per floater, which stalled layer toggles on large maps.
  */
 function placeSheetFloaters(
   container: HTMLElement,
@@ -436,21 +448,25 @@ function placeSheetFloaters(
     .querySelectorAll<HTMLElement>("[data-testid='layer-sheet-floaters']")
     .forEach((el) => sheetEls.set(el.dataset.layerKey ?? "", el));
 
-  // Labels first: they name the sheets, while a callout can drift or collapse to its count.
+  const labels: Array<{ sheet: LayerSheetModel; el: HTMLElement; full: Size; collapsed: Size }> = [];
   for (const sheet of sheets) {
-    const label = sheetEls.get(sheet.key)?.querySelector<HTMLElement>(".fl-layer-sheet-tab");
-    if (!label) continue;
-    const raised = boxOf({ ...sheet.bounds, y: sheet.bounds.y - sheet.lift });
-    label.dataset.collapsed = "0";
-    let spot = findSpotOnSheetEdge(raised, label.offsetWidth, label.offsetHeight, obstacles);
-    if (!spot) {
-      label.dataset.collapsed = "1";
-      spot = findSpotOnSheetEdge(raised, label.offsetWidth, label.offsetHeight, obstacles);
-    }
-    setFloaterSpot(label, sheet, spot);
-    if (spot) claim(spotBox(spot, label));
+    const el = sheetEls.get(sheet.key)?.querySelector<HTMLElement>(".fl-layer-sheet-tab");
+    if (el) labels.push({ sheet, el, full: { width: 0, height: 0 }, collapsed: { width: 0, height: 0 } });
   }
+  const callouts: Array<{
+    sheet: LayerSheetModel;
+    anchorBox: Box;
+    callout: HTMLElement;
+    badge: HTMLElement;
+    calloutSize: Size;
+    badgeSize: Size;
+  }> = [];
 
+  // Read phase: two layouts at most, whatever the number of floaters.
+  for (const label of labels) label.el.dataset.collapsed = "1";
+  for (const label of labels) label.collapsed = sizeOf(label.el);
+  for (const label of labels) label.el.dataset.collapsed = "0";
+  for (const label of labels) label.full = sizeOf(label.el);
   for (const sheet of sheets) {
     const el = sheetEls.get(sheet.key);
     if (!el) continue;
@@ -459,18 +475,43 @@ function placeSheetFloaters(
       const callout = el.querySelector<HTMLElement>(`.fl-sheet-callout[data-anchor-id="${id}"]`);
       const badge = el.querySelector<HTMLElement>(`.fl-sheet-callout-badge[data-anchor-id="${id}"]`);
       if (!callout || !badge) continue;
-      const anchorBox = boxOf(anchor.bounds);
-      const spot = findSpotAroundAnchor(anchorBox, callout.offsetWidth, callout.offsetHeight, obstacles);
-      setFloaterSpot(callout, sheet, spot);
-      if (spot) {
-        claim(spotBox(spot, callout));
-        setFloaterSpot(badge, sheet, null);
-        continue;
-      }
-      const badgeSpot = findSpotAroundAnchor(anchorBox, badge.offsetWidth, badge.offsetHeight, obstacles);
-      setFloaterSpot(badge, sheet, badgeSpot);
-      if (badgeSpot) claim(spotBox(badgeSpot, badge));
+      callouts.push({
+        sheet,
+        anchorBox: boxOf(anchor.bounds),
+        callout,
+        badge,
+        calloutSize: sizeOf(callout),
+        badgeSize: sizeOf(badge)
+      });
     }
+  }
+
+  // Place-and-write phase: pure geometry, then DOM writes only.
+  // Labels first: they name the sheets, while a callout can drift or collapse to its count.
+  for (const { sheet, el, full, collapsed } of labels) {
+    const raised = boxOf({ ...sheet.bounds, y: sheet.bounds.y - sheet.lift });
+    let size = full;
+    let spot = findSpotOnSheetEdge(raised, full.width, full.height, obstacles);
+    if (!spot) {
+      size = collapsed;
+      spot = findSpotOnSheetEdge(raised, collapsed.width, collapsed.height, obstacles);
+    }
+    el.dataset.collapsed = size === full ? "0" : "1";
+    setFloaterSpot(el, sheet, spot);
+    if (spot) claim(spotBox(spot, size));
+  }
+
+  for (const { sheet, anchorBox, callout, badge, calloutSize, badgeSize } of callouts) {
+    const spot = findSpotAroundAnchor(anchorBox, calloutSize.width, calloutSize.height, obstacles);
+    setFloaterSpot(callout, sheet, spot);
+    if (spot) {
+      claim(spotBox(spot, calloutSize));
+      setFloaterSpot(badge, sheet, null);
+      continue;
+    }
+    const badgeSpot = findSpotAroundAnchor(anchorBox, badgeSize.width, badgeSize.height, obstacles);
+    setFloaterSpot(badge, sheet, badgeSpot);
+    if (badgeSpot) claim(spotBox(badgeSpot, badgeSize));
   }
 }
 
@@ -480,12 +521,15 @@ function hideFloatersUnderChrome(container: HTMLElement): void {
     .map((el) => el.getBoundingClientRect())
     .filter((r) => r.width > 0 && r.height > 0)
     .map((r) => grow({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }, 4));
-  container.querySelectorAll<HTMLElement>("[data-placed='1']").forEach((el) => {
+  // Read every box before writing any flag, so the loop costs one layout, not one per floater.
+  const placed = Array.from(container.querySelectorAll<HTMLElement>("[data-placed='1']")).map((el) => {
     const r = el.getBoundingClientRect();
-    const box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    return { el, box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom } };
+  });
+  for (const { el, box } of placed) {
     const under = chrome.some((c) => intersects(box, c)) ? "1" : "0";
     if (el.dataset.underChrome !== under) el.dataset.underChrome = under;
-  });
+  }
 }
 
 /** Re-checks the chrome after the camera settles or the window resizes (debounced, never per frame). */
