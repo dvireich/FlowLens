@@ -23,6 +23,7 @@ import {
   walkArchitecture
 } from "../src/core/architecture-model.js";
 import { MoleCodeEngine } from "../src/core/engine.js";
+import { getParseCacheDir } from "../src/core/parse-cache.js";
 import { keepProductNames, readProductNames } from "../src/core/scenario-synthesizer.js";
 import { runCmd } from "../src/core/git-utils.js";
 import { produceArchitectureLayerOverlays, withArchitectureOverlayCounts } from "../src/core/map-layers.js";
@@ -1053,4 +1054,128 @@ describe("Explanations in the chosen language", () => {
     }, { timeout: 30_000 });
     engine.dispose();
   }, 90_000);
+
+  it("words overlay titles and the rules the parser found in the requested language", async () => {
+    const repo = await createRuleRepo();
+    const english = await snapshotIn(repo, "en");
+    const hebrew = await snapshotIn(repo, "he");
+
+    const titles = (snap: MoleCodeSnapshot): string[] => snap.layers!.flatMap((l) => [l.title, l.subtitle, l.style.badgeLabel ?? ""]);
+    expect(titles(english)).toContain("Coverage & Dead Code");
+    expect(titles(english).some((t) => HEBREW_LETTER.test(t))).toBe(false);
+    for (const layer of hebrew.layers!) expect(layer.title, layer.title).toMatch(HEBREW_LETTER);
+
+    const rules = (snap: MoleCodeSnapshot): string[] =>
+      snap.nodes.flatMap((n) => [...(n.decisions ?? []), ...n.methods.flatMap((m) => m.decisions ?? [])]).map((d) => d.plainLanguage);
+    expect(rules(english).some((r) => r.startsWith("Iterates through each item in "))).toBe(true);
+    expect(rules(english).some((r) => HEBREW_LETTER.test(r))).toBe(false);
+    expect(rules(hebrew).length).toBe(rules(english).length);
+    for (const rule of rules(hebrew)) expect(rule, rule).toMatch(HEBREW_LETTER);
+    // The code's own names stay verbatim, isolated from the Hebrew around them.
+    expect(rules(hebrew).some((r) => r.includes("items\u2069"))).toBe(true);
+
+    const triggers = (snap: MoleCodeSnapshot): string[] => snap.scenarios!.map((s) => s.triggerLabel);
+    expect(triggers(hebrew).every((t) => HEBREW_LETTER.test(t))).toBe(true);
+  }, 60_000);
+
+  it("keeps the parse cache language-free: explaining another language adds or changes no parsed file", async () => {
+    const repo = await createRuleRepo();
+    await snapshotIn(repo, "he");
+    const before = parseCacheContents();
+    expect(before.size).toBeGreaterThan(0);
+    await snapshotIn(repo, "en");
+    expect(parseCacheContents()).toEqual(before);
+  }, 60_000);
+
+  it("says what a layer is for from what its functions do, not \"Handles the X\"", async () => {
+    const repo = await createRuleRepo();
+    const english = await snapshotIn(repo, "en");
+    const hebrew = await snapshotIn(repo, "he");
+    const settingsLayer = (snap: MoleCodeSnapshot): ArchitectureLayerNode =>
+      Array.from(walkArchitecture(snap.architecture!.layers)).find((l) => filesOf(l).includes("src/settings/settings-store.ts"))!;
+    expect(settingsLayer(english).purpose).toMatch(/^Loads and saves your .+ settings\.$/);
+    expect(purposesOf(english).some((p) => /^Handles the /.test(p))).toBe(false);
+    expect(stripBidiIsolates(settingsLayer(hebrew).purpose)).toMatch(/^טוענת ושומרת את ההגדרות של .+\.$/);
+  }, 60_000);
+
+  it("isolates every English run in Hebrew prose, leaving prefix letters and parentheses outside", async () => {
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: process.cwd() }, language: "he" });
+    const hebrew = await engine.initialize();
+    engine.dispose();
+    const prose = hebrewProseOf(hebrew);
+    expect(prose.length).toBeGreaterThan(50);
+    for (const text of prose) {
+      const outsideIsolates = text.replace(/\u2068[^\u2069]*\u2069/g, "\u2068\u2069");
+      // "ב-API" or "(MCP)" outside an isolate reorders on screen.
+      expect(outsideIsolates, text).not.toMatch(/[\u05D0-\u05EA]-?\p{Script=Latin}|[()]\p{Script=Latin}|\p{Script=Latin}[()]/u);
+      expect(outsideIsolates, text).not.toMatch(/\p{Script=Latin}/u);
+      // The prefix and its hyphen stay outside the isolate: "ב-⁨MCP⁩", never "⁨ב-MCP⁩".
+      expect(text, text).not.toMatch(/\u2068[\u05D0-\u05EA]-/);
+    }
+  }, 60_000);
 });
+
+/** The layered shop plus a module with rules (a guard and a loop) and a settings store. */
+async function createRuleRepo(): Promise<string> {
+  const repo = await createLayeredRepo();
+  const write = (rel: string, body: string) => {
+    fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+    fs.writeFileSync(path.join(repo, rel), body);
+  };
+  write(
+    "src/orders/checkout.ts",
+    `export function checkout(items: string[], token: string): number {\n  if (!token) {\n    throw new Error("missing token");\n  }\n  let total = 0;\n  for (const item of items) {\n    total += item.length;\n  }\n  return total;\n}\n`
+  );
+  write(
+    "src/settings/settings-store.ts",
+    `export interface Settings {\n  theme: string;\n}\nexport function loadSettings(): Settings {\n  return { theme: "dark" };\n}\nexport function saveSettings(settings: Settings): void {\n  console.log(settings.theme);\n}\n`
+  );
+  write(
+    "src/cli/main.ts",
+    `import { OrderService } from "../orders/order-service";\nimport { checkout } from "../orders/checkout";\nimport { loadSettings, saveSettings } from "../settings/settings-store";\nexport function main(argv: string[]): void {\n  const settings = loadSettings();\n  new OrderService().place(argv[0] ?? "");\n  checkout(argv, settings.theme);\n  saveSettings(settings);\n}\n`
+  );
+  await runCmd("git", ["add", "-A"], repo);
+  await runCmd("git", ["commit", "-m", "Rules and settings"], repo);
+  return repo;
+}
+
+async function snapshotIn(repo: string, language: "en" | "he"): Promise<MoleCodeSnapshot> {
+  const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, language });
+  const snap = await engine.initialize();
+  engine.dispose();
+  return snap;
+}
+
+/** Every parsed file in the parse cache, by name, with its content. */
+function parseCacheContents(): Map<string, string> {
+  const files = new Map<string, string>();
+  const walk = (dir: string): void => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else files.set(path.relative(getParseCacheDir(), full), fs.readFileSync(full, "utf8"));
+    }
+  };
+  walk(getParseCacheDir());
+  return files;
+}
+
+/** Every sentence of a snapshot a reader sees in Hebrew: layer cards, calls, journeys, rules, overlays. */
+function hebrewProseOf(snap: MoleCodeSnapshot): string[] {
+  const texts: string[] = [];
+  for (const layer of walkArchitecture(snap.architecture!.layers)) {
+    texts.push(layer.name, layer.purpose, ...layer.calls.map((c) => c.why ?? ""));
+  }
+  for (const sc of snap.scenarios ?? []) {
+    texts.push(sc.title, sc.story, sc.outcome, sc.triggerLabel);
+    for (const st of sc.steps) texts.push(st.title, st.role, st.story ?? "");
+  }
+  for (const n of snap.nodes) {
+    texts.push(n.summary, n.role ?? "", ...(n.decisions ?? []).map((d) => d.plainLanguage));
+  }
+  for (const e of snap.edges) texts.push(e.label ?? "");
+  for (const l of snap.layers ?? []) texts.push(l.title, l.subtitle);
+  for (const imp of snap.improvements ?? []) texts.push(imp.title, imp.whyItMatters, imp.whatToChange);
+  return texts.filter((t) => HEBREW_LETTER.test(t));
+}

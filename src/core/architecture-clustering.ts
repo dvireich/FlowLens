@@ -8,13 +8,23 @@ import {
   finalizeArchitecture,
   GroundingVocabulary,
   humanizeName,
+  inSentence,
   moduleVocabulary,
   sameWordFamily,
   splitWords,
   TOOLING_LAYER_ID
 } from "./architecture-model.js";
 import type { ArchitectureModel, ExternalServiceKind, TriggerKind } from "./types.js";
-import { createTranslator, DEFAULT_LANGUAGE, isWrittenIn, type Translator } from "../i18n/index.js";
+import {
+  type Catalog,
+  createTranslator,
+  DEFAULT_LANGUAGE,
+  isWrittenIn,
+  LANGUAGES,
+  type LanguageCode,
+  stripBidiIsolates,
+  type Translator
+} from "../i18n/index.js";
 
 /** Objective shape of a good layer tree, shared by the deterministic builder and the AI validator. */
 export const ARCHITECTURE_LIMITS = {
@@ -412,6 +422,8 @@ class ResponsibilityNamer {
   private readonly leadingWordCount = new Map<string, number>();
   /** Every module, type and function name of the repository as plain words ("world map canvas"). */
   private readonly codeNames = new Set<string>();
+  /** Words some function or type name is about (its last word): things, not descriptions of them. */
+  private readonly thingWords = new Set<string>();
   /** Names of the project and of the outside systems: proper nouns, not code. */
   private readonly properNames: ReadonlySet<string>;
 
@@ -429,6 +441,10 @@ class ResponsibilityNamer {
       for (const name of [m.title, path.posix.basename(m.path).replace(/\.[^.]+$/, ""), ...m.symbols, ...functionNames]) {
         const words = splitWords(name);
         if (words.length >= 2) this.codeNames.add(words.join(" "));
+      }
+      for (const name of [...functionNames, ...m.symbols]) {
+        const last = splitWords(name).pop();
+        if (last && splitWords(name).length >= 2) this.thingWords.add(this.familyKey(last));
       }
       for (const name of functionNames) {
         const words = splitWords(name);
@@ -540,6 +556,13 @@ class ResponsibilityNamer {
             : first
               ? capitalize(first)
               : undefined;
+        if (!this.speaksCodeWords) {
+          // Named by the concept the main screen shows ("ממשק המפה"), never by the code's English words.
+          const shown = screenName ? nounOf(splitWords(screenName)) : undefined;
+          return shown
+            ? this.t("fallback.architecture.uiName", { name: this.t(`fallback.nouns.${shown}.the`, { repo: this.evidence.repoName }) })
+            : this.t("fallback.architecture.userInterfaceName");
+        }
         return screenName
           ? this.t("fallback.architecture.uiName", { name: screenName })
           : this.t("fallback.architecture.userInterfaceName");
@@ -556,26 +579,89 @@ class ResponsibilityNamer {
         const top = ranked
           .filter(([, n]) => n * 2 >= ranked[0]![1])
           .slice(0, 2)
-          .map(([k]) => this.t(`fallback.externalSystemNouns.${k}`));
-        return this.t("fallback.architecture.accessName", { systems: capitalize(top.join(" & ")) });
+          .map(([k]) => k);
+        return this.t("fallback.architecture.accessName", {
+          systems: capitalize(top.map((k) => this.t(`fallback.externalSystemNouns.${k}`)).join(" & ")),
+          systemsTo: this.t.formatList(top.map((k) => this.t(`fallback.externalSystemsTo.${k}`)))
+        });
       }
       if (ms.length === 1) return ms[0]!.title;
       const orchestrator = ms.find((m) => m.triggerKind === "orchestrator");
       if (orchestrator && first && ms.length >= 3) {
+        // The module that runs the work names the layer, unless an enclosing layer already has its name.
         const own = orchestrator.title.toLowerCase();
-        return own.split(" ").some((w) => sameWordFamily(w, first)) ? capitalize(own) : `${capitalize(first)} ${own}`;
+        const taken = Array.from(ancestorNames).some((n) => n.toLowerCase() === own);
+        if (!taken) return capitalize(own);
       }
-      if (phrase) return capitalize(ms.length <= 3 && phrase.title.split(" ").length <= 3 ? phrase.title : phrase.span);
-      if (!first) return this.t("fallback.architecture.sharedPartsName");
-      return second ? `${capitalize(first)} & ${second}` : capitalize(first);
+      if (!this.speaksCodeWords) {
+        return (
+          (phrase ? this.nameByConcepts(phrase.span.split(" ")) : undefined) ??
+          this.nameAsConcepts(phrase ? [phrase.span.split(" ").pop()!] : [first, this.namesAThing(second) ? second : undefined]) ??
+          this.englishName(phrase, first, second, ms)
+        );
+      }
+      return this.englishName(phrase, first, second, ms);
     });
 
     for (let i = 0; i < names.length; i += 1) {
       if (names.filter((n) => n === names[i]).length < 2) continue;
       const extra = terms[i]!.map((k) => this.surfaceOf(k)).find((t) => !names[i]!.toLowerCase().includes(t));
-      names[i] = extra ? `${names[i]}: ${extra}` : `${names[i]} ${i + 1}`;
+      // An English word is appended only to a name made of English words.
+      names[i] = extra && isWrittenIn(stripBidiIsolates(names[i]!), CODE_WORDS_LANGUAGE) ? `${names[i]}: ${extra}` : `${names[i]} ${i + 1}`;
     }
     return names.map((n) => (n.length > 40 ? `${n.slice(0, 39).trimEnd()}…` : n));
+  }
+
+  /** A name from the code's words: a module's name holding both distinctive words, else the words themselves. */
+  private englishName(
+    phrase: { title: string; span: string } | undefined,
+    first: string | undefined,
+    second: string | undefined,
+    ms: readonly ArchitectureModuleEvidence[]
+  ): string {
+    if (phrase) return capitalize(ms.length <= 3 && phrase.title.split(" ").length <= 3 ? phrase.title : phrase.span);
+    if (!first) return this.t("fallback.architecture.sharedPartsName");
+    // A second word joins the name only when it names a thing ("sheet & canvas", not "react & active").
+    return second && this.namesAThing(second) ? `${capitalize(first)} & ${second}` : capitalize(first);
+  }
+
+  /** Whether the code uses a word as the thing a name is about (its last word), not only to describe one. */
+  private namesAThing(word: string | undefined): word is string {
+    return word !== undefined && this.thingWords.has(this.familyKey(word));
+  }
+
+  /**
+   * A name in the explanation language from concepts alone ("גיליונות וקנבס"), when every word is a
+   * concept the catalog can say in that language's own words.
+   */
+  private nameAsConcepts(words: ReadonlyArray<string | undefined>): string | undefined {
+    const present = words.filter((w): w is string => Boolean(w));
+    if (present.length === 0) return undefined;
+    const nouns = present.map((w) => nounOf([w]));
+    if (nouns.some((n) => !n)) return undefined;
+    const names = Array.from(new Set(nouns.map((n) => this.t(`fallback.nouns.${n!}.name`))));
+    if (names.some((n) => LATIN_LETTER.test(stripBidiIsolates(n)))) return undefined;
+    return this.t.formatList(names);
+  }
+
+  /**
+   * A name in the explanation language when both of its words are concepts the catalog can say
+   * ("context card" -> "כרטיס ההקשר"); otherwise none, and the code's own name is kept whole.
+   */
+  private nameByConcepts(words: ReadonlyArray<string | undefined>): string | undefined {
+    const [modifierWord, headWord] = words.filter((w): w is string => Boolean(w)).slice(-2);
+    if (!modifierWord || !headWord) return undefined;
+    const head = nounOf([headWord]);
+    const modifier = nounOf([modifierWord]);
+    if (!head || !modifier || head === modifier) return undefined;
+    const repo = this.evidence.repoName;
+    const headWords = this.t(`fallback.nouns.${head}.of`, { repo });
+    const modifierWords = this.t(`fallback.nouns.${modifier}.the`, { repo });
+    // Only a name wholly in the language's own words; never its template around English terms.
+    if (!isWrittenIn(stripBidiIsolates(headWords), this.t.language) || LATIN_LETTER.test(stripBidiIsolates(`${headWords}${modifierWords}`))) {
+      return undefined;
+    }
+    return this.t("fallback.architecture.compoundName", { head: headWords, modifier: modifierWords });
   }
 
   /** When both words come from one module's name ("world map canvas"), that name says it better. */
@@ -776,12 +862,20 @@ class ResponsibilityNamer {
     const screens = ms.filter((m) => m.drawsScreen).length;
     const presentation = ms.filter((m) => m.presentation || m.drawsScreen).length;
     if (screens / ms.length >= 0.5 || (screens > 0 && presentation / ms.length >= 0.6)) {
+      if (!this.speaksCodeWords) {
+        const shown = this.conceptsOf(topics).map((k) => t(`fallback.nouns.${k}.the`, { repo }));
+        return shown.length > 0
+          ? t("fallback.architecture.showsObjects", { objects: t.formatList(shown) })
+          : t("fallback.architecture.drawsScreen");
+      }
       return topic ? t("fallback.architecture.drawsTopic", { topic, terms }) : t("fallback.architecture.drawsScreen");
     }
 
     // The layer that runs the system's main work does what the system does.
     const systemPurpose = this.systemPurpose();
-    if (depth === 0 && systemPurpose && ms.some((m) => m.triggerKind === "orchestrator")) return systemPurpose;
+    const runsMainWork = depth === 0 && ms.some((m) => m.triggerKind === "orchestrator");
+    if (runsMainWork && systemPurpose) return systemPurpose;
+    if (runsMainWork && !this.speaksCodeWords) return t("fallback.architecture.orchestrates", { repo });
 
     const systemKinds = accessedSystems(ms);
     if (systemKinds.length > 0) {
@@ -794,7 +888,7 @@ class ResponsibilityNamer {
         systems: english.formatList(systemKinds.map((k) => english(`fallback.externalSystems.${k}`))),
         repo
       });
-      return this.grounded(talksInEnglish, ms) || !topic
+      return this.grounded(talksInEnglish, ms) || !topic || !this.speaksCodeWords
         ? talks
         : t("fallback.architecture.talksAbout", { systems, topic, terms });
     }
@@ -802,6 +896,15 @@ class ResponsibilityNamer {
     // The doc of the module the layer is organised around speaks for the layer.
     const centralDoc = ownDoc(this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? ""));
     if (centralDoc) return centralDoc;
+    // What its functions do, as a plain sentence ("Loads, saves and merges your settings.").
+    const acts = this.actionSentence(ms);
+    if (acts) return acts;
+    if (!this.speaksCodeWords) {
+      const objects = this.conceptsOf(topics).map((k) => t(`fallback.nouns.${k}.the`, { repo }));
+      return objects.length > 0
+        ? t("fallback.architecture.looksAfter", { objects: t.formatList(objects) })
+        : this.plainRole(ms, dependencies);
+    }
     if (topic) return t("fallback.architecture.handles", { topic, terms });
     // Nothing else to go on: say which code it holds, by the last word of its main module's name
     // that is long enough to tie the sentence to the code (a catalog named "he" falls back to its folder).
@@ -814,6 +917,121 @@ class ResponsibilityNamer {
       (central ? longEnough(splitWords(path.posix.dirname(central.path))) : undefined) ??
       titleWords.pop();
     return word ? t("fallback.architecture.holdsCode", { word }) : t("fallback.architecture.supports", { repo });
+  }
+
+  /** Whether this layer's prose may say things by the code's own words. */
+  private get speaksCodeWords(): boolean {
+    return this.t.language === CODE_WORDS_LANGUAGE;
+  }
+
+  /** The common concepts some topics name, each once. */
+  private conceptsOf(topics: readonly string[]): NounKey[] {
+    return Array.from(new Set(topics.map((topic) => nounOf(splitWords(topic))).filter((k): k is NounKey => Boolean(k))));
+  }
+
+  /**
+   * What the layer does, as a plain sentence from its functions' names: each name that starts with a
+   * known verb ("loadSettings", "saveSettings") says the layer does that to a thing; the thing most
+   * acted on (by distinct verbs, by how many modules and by calls from outside the layer) is the
+   * object, said with the catalog's words for it or, in the code's language, the code's own words.
+   */
+  private actionSentence(ms: readonly ArchitectureModuleEvidence[]): string | undefined {
+    const inGroup = new Set(ms.map((m) => m.path));
+    const things = new Map<string, ActedOn>();
+    for (const m of ms) {
+      const functions = new Set([...m.operations, ...m.actions.map((a) => a.name)]);
+      for (const name of functions) {
+        if (!/^[a-z]/.test(name)) continue;
+        const [verb, ...named] = splitWords(name);
+        if (!verb || (!VERB_KEYS.has(verb) && !VERB_TO_KEYS.has(verb))) continue;
+        // A bare verb is a method of the thing its module is named after ("OrderStore.save" saves orders).
+        const rest = named.length > 0 ? named : splitWords(m.title).slice(0, -1);
+        const joint = rest.findIndex((w) => JOINING_WORDS.has(w));
+        const object = (joint >= 0 ? rest.slice(0, joint) : rest).filter((w) => w.length >= 3 && !DETERMINERS.has(w));
+        if (object.length === 0) continue;
+        const noun = nounOf(object);
+        const key = noun ?? this.familyKey(object[object.length - 1]!);
+        const outside = m.actions.find((a) => a.name === name)?.callerFiles.filter((f) => !inGroup.has(f)).length ?? 0;
+        const entry = things.get(key) ?? { noun, phrases: new Map(), verbs: new Map(), modules: new Set(), outsideCalls: 0, ownThing: false };
+        entry.verbs.set(verb, (entry.verbs.get(verb) ?? 0) + 1 + outside);
+        const phrase = object.join(" ");
+        entry.phrases.set(phrase, (entry.phrases.get(phrase) ?? 0) + 1);
+        entry.modules.add(m.path);
+        entry.outsideCalls += outside;
+        if (named.length === 0) entry.ownThing = true;
+        things.set(key, entry);
+      }
+    }
+    const candidates = Array.from(things.values())
+      // One verb with its object would only spell a function's name back ("groups the journeys").
+      .filter((e) => (e.verbs.size >= 2 || e.ownThing) && (e.noun || (this.speaksCodeWords && !this.namesCode(e))))
+      .map((e) => ({ e, score: e.verbs.size * e.modules.size * (1 + Math.log(1 + e.outsideCalls)) }))
+      .sort((a, b) => b.score - a.score)
+      .map(({ e }) => e);
+    for (const thing of candidates) {
+      // The catalog lists the most telling verbs first (load and save say more than create or merge).
+      const ranked = Array.from(thing.verbs.keys()).sort((a, b) => VERB_ORDER.indexOf(a) - VERB_ORDER.indexOf(b));
+      // Verbs join in one clause only when they take their object the same way ("loads and saves the X").
+      const takesTo = VERB_TO_KEYS.has(ranked[0]!);
+      const verbs = ranked.filter((v) => VERB_TO_KEYS.has(v) === takesTo).slice(0, 2);
+      // The verb next to the object must not spell a function's name ("applies the changes").
+      for (const order of [verbs, [...verbs].reverse()]) {
+        const sentence = this.sayAction(thing, order, takesTo);
+        if (!this.spellsCodeName(this.sayAction(thing, order, takesTo, true))) return sentence;
+      }
+    }
+    return undefined;
+  }
+
+  /** "Loads and saves your settings.": the verbs and the thing, in this namer's language (or in English). */
+  private sayAction(thing: ActedOn, verbs: readonly string[], takesTo: boolean, inEnglish = false): string {
+    const t = inEnglish ? createTranslator(CODE_WORDS_LANGUAGE) : this.t;
+    const repo = this.evidence.repoName;
+    const verbWords = verbs.map((v) => (takesTo ? t(`fallback.verbsTo.${v as VerbToKey}`) : t(`fallback.verbs.${v as VerbKey}`)));
+    const object = thing.noun
+      ? t(`fallback.nouns.${thing.noun}.the`, { repo })
+      : t("fallback.actions.thing", { thing: inSentence(humanizeName(this.commonPhrase(thing))) });
+    const objectTo = thing.noun ? t(`fallback.nouns.${thing.noun}.to`, { repo }) : object;
+    const clause = t(takesTo ? "fallback.actions.to" : "fallback.actions.direct", {
+      verbs: t.formatList(verbWords),
+      object,
+      objectTo
+    });
+    return capitalize(t("fallback.actions.sentence", { actions: clause }));
+  }
+
+  /** Whether a sentence, articles aside, spells one of the repository's names word by word ("applies the changes"). */
+  private spellsCodeName(sentence: string): boolean {
+    const words = splitWords(sentence).filter((w) => !DETERMINERS.has(w));
+    for (const name of this.codeNames) {
+      const parts = name.split(" ");
+      for (let at = 0; at + parts.length <= words.length; at += 1) {
+        if (parts.every((p, k) => sameWordFamily(words[at + k]!, p))) return true;
+      }
+    }
+    return false;
+  }
+
+  /** The words the code most often uses for a thing it acts on ("parsed file"). */
+  private commonPhrase(thing: ActedOn): string {
+    return Array.from(thing.phrases.entries()).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]![0];
+  }
+
+  /** Whether the code's words for a thing are themselves a module, type or function name, not plain words. */
+  private namesCode(thing: ActedOn): boolean {
+    const phrase = this.commonPhrase(thing);
+    return phrase.includes(" ") && this.containsCodeName(phrase);
+  }
+
+  /** When nothing else can be said in plain words: what the layer is to the rest of the system. */
+  private plainRole(ms: readonly ArchitectureModuleEvidence[], dependencies: Map<string, Set<string>>): string {
+    const repo = this.evidence.repoName;
+    if (ms.some((m) => m.triggerKind === "orchestrator")) return this.t("fallback.architecture.orchestrates", { repo });
+    const inGroup = new Set(ms.map((m) => m.path));
+    const reliedOn = Array.from(dependencies.entries()).some(
+      ([from, to]) => !inGroup.has(from) && Array.from(to).some((f) => inGroup.has(f))
+    );
+    return this.t(reliedOn ? "fallback.architecture.foundation" : "fallback.architecture.supports", { repo });
   }
 
   /** The project's own one-line description, without the leading project name, when it is short prose. */
@@ -877,6 +1095,43 @@ const MIN_GROUNDING_WORD = 4;
 /** A layer's purpose is one short sentence. */
 const MAX_PURPOSE_CHARS = 140;
 
+/**
+ * The language code names are written in: only its prose can say a thing by the code's own words
+ * ("the parsed file"); other languages say it with the catalog's words for common concepts.
+ */
+const CODE_WORDS_LANGUAGE: LanguageCode = DEFAULT_LANGUAGE;
+const LATIN_LETTER = /\p{Script=Latin}/u;
+
+type FallbackCatalog = Catalog["fallback"];
+type NounKey = keyof FallbackCatalog["nouns"];
+type VerbKey = keyof FallbackCatalog["verbs"];
+type VerbToKey = keyof FallbackCatalog["verbsTo"];
+const NOUN_KEYS: ReadonlySet<string> = new Set(Object.keys(LANGUAGES[DEFAULT_LANGUAGE].catalog.fallback.nouns));
+const VERB_KEYS: ReadonlySet<string> = new Set(Object.keys(LANGUAGES[DEFAULT_LANGUAGE].catalog.fallback.verbs));
+const VERB_TO_KEYS: ReadonlySet<string> = new Set(Object.keys(LANGUAGES[DEFAULT_LANGUAGE].catalog.fallback.verbsTo));
+const VERB_ORDER: readonly string[] = [...VERB_TO_KEYS, ...VERB_KEYS];
+
+/** The common concept a code word names ("settings", "pullRequests"), when the catalog has words for it. */
+function nounOf(words: readonly string[]): NounKey | undefined {
+  const singular = (w: string): string[] => [w, w.replace(/ies$/, "y"), w.replace(/es$/, ""), w.replace(/s$/, "")];
+  const last = words[words.length - 1];
+  if (!last) return undefined;
+  const before = words[words.length - 2];
+  const candidates = [...(before ? singular(last).map((s) => `${before} ${s}`) : []), ...singular(last)];
+  return candidates.find((c) => NOUN_KEYS.has(c)) as NounKey | undefined;
+}
+
+/** One thing a layer's functions act on, and the verbs they do it with, weighted by use. */
+interface ActedOn {
+  noun?: NounKey;
+  phrases: Map<string, number>;
+  verbs: Map<string, number>;
+  modules: Set<string>;
+  outsideCalls: number;
+  /** Whether the thing is the one a module is named after, acted on by its bare-verb methods. */
+  ownThing: boolean;
+}
+
 interface TopicEvidence {
   modules: Set<string>;
   uses: number;
@@ -916,11 +1171,16 @@ class DeterministicArchitectureBuilder {
   private readonly titleByPath: Map<string, string>;
   private readonly kernel: Set<string>;
   private readonly namer: ResponsibilityNamer;
+  /** Names layers in the code's language for their ids, so a layer keeps its id in every language. */
+  private readonly idNamer: ResponsibilityNamer;
 
   constructor(private readonly evidence: ArchitectureEvidence) {
     this.titleByPath = new Map(evidence.modules.map((m) => [m.path, m.title]));
     this.kernel = new Set(evidence.modules.filter((m) => m.sharedKernel).map((m) => m.path));
     this.namer = new ResponsibilityNamer(evidence);
+    const language = evidence.language ?? DEFAULT_LANGUAGE;
+    this.idNamer =
+      language === CODE_WORDS_LANGUAGE ? this.namer : new ResponsibilityNamer({ ...evidence, language: CODE_WORDS_LANGUAGE });
   }
 
   private readonly titleOf = (file: string): string => this.titleByPath.get(file) ?? file;
@@ -982,6 +1242,8 @@ class DeterministicArchitectureBuilder {
     }
 
     const names = this.namer.nameAll(ownGroups, ancestorNames, this.evidence.dependencies);
+    const idNames =
+      this.idNamer === this.namer ? names : this.idNamer.nameAll(ownGroups, ancestorNames, this.evidence.dependencies);
     const purposes = this.namer.describeAll(groups.map((g) => g.files), this.evidence.dependencies, depth);
     const callable = groups.map((g) => new Set(g.files.filter((f) => !this.kernel.has(f))));
     const dependsOn = groups.map((g, i) =>
@@ -996,7 +1258,8 @@ class DeterministicArchitectureBuilder {
     return order.map((i) => {
       const group = groups[i]!;
       const name = names[i]!;
-      let id = parentId ? `${parentId}.${slugify(name)}` : slugify(name);
+      const idName = idNames[i]!;
+      let id = parentId ? `${parentId}.${slugify(idName)}` : slugify(idName);
       if (id === ARCHITECTURE_ROOT_ID || id === TOOLING_LAYER_ID) id = `${id}-layer`;
       while (usedIds.has(id)) id = `${id}-${i + 1}`;
       usedIds.add(id);
@@ -1006,7 +1269,7 @@ class DeterministicArchitectureBuilder {
       const canSplit =
         group.files.length > ARCHITECTURE_LIMITS.leafTargetFiles && depth + 1 < ARCHITECTURE_LIMITS.maxDepth;
       const children = canSplit
-        ? this.buildLevel(group.files, commonDir(group.files), depth + 1, id, new Set([...ancestorNames, name]))
+        ? this.buildLevel(group.files, commonDir(group.files), depth + 1, id, new Set([...ancestorNames, idName]))
         : [];
       return children.length >= 2
         ? { id, name, purpose, children }
