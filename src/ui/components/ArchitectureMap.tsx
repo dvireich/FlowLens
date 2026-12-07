@@ -1027,17 +1027,21 @@ export function ArchitectureMap({
 
         <svg className="fl-world-edges-svg fl-arch-calls" aria-hidden="true">
           <defs>
-            <marker
-              id="flArchArrow"
-              viewBox="0 0 10 10"
-              refX="8.5"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" className="fl-arch-arrow-head" />
-            </marker>
+            {/* One arrow per call state (CSS picks it): calls fade without SVG opacity. */}
+            {["flArchArrow", "flArchArrowHot", "flArchArrowDim"].map((id) => (
+              <marker
+                key={id}
+                id={id}
+                viewBox="0 0 10 10"
+                refX="8.5"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" className="fl-arch-arrow-head" />
+              </marker>
+            ))}
           </defs>
           {visibleCalls.map((call) => (
             <CallEdge
