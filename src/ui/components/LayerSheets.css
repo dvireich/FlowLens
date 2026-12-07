@@ -1,0 +1,293 @@
+/*
+ * Floating glass layer sheets. Everything here lives inside the panning/zooming world plane,
+ * so nothing uses backdrop-filter: the "frosted" look is pre-tinted translucent gradients,
+ * a static diagonal grain and a specular edge. Only transform and opacity ever animate.
+ */
+
+.fl-layer-sheets {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 60;
+}
+
+.fl-layer-sheet {
+  --sheet-rgb: 34, 211, 238;
+  --sheet-deep-rgb: 8, 145, 178;
+  --sheet-ink: #a5f3fc;
+  position: absolute;
+  border-radius: 22px;
+  pointer-events: none;
+  transform: translate3d(0, calc(var(--sheet-lift, 8px) * -1), 0);
+  box-shadow:
+    0 calc(var(--sheet-lift, 8px) + 10px) calc(var(--sheet-lift, 8px) * 2 + 22px) -14px
+      rgba(2, 6, 23, 0.55),
+    0 0 0 1px rgba(var(--sheet-rgb), 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 0 42px rgba(var(--sheet-rgb), 0.1);
+}
+
+.fl-layer-sheet.is-cyan {
+  --sheet-rgb: 34, 211, 238;
+  --sheet-deep-rgb: 8, 145, 178;
+  --sheet-ink: #a5f3fc;
+}
+.fl-layer-sheet.is-amber {
+  --sheet-rgb: 251, 191, 36;
+  --sheet-deep-rgb: 180, 83, 9;
+  --sheet-ink: #fde68a;
+}
+.fl-layer-sheet.is-violet {
+  --sheet-rgb: 167, 139, 250;
+  --sheet-deep-rgb: 109, 40, 217;
+  --sheet-ink: #ddd6fe;
+}
+.fl-layer-sheet.is-rose {
+  --sheet-rgb: 251, 113, 133;
+  --sheet-deep-rgb: 190, 18, 60;
+  --sheet-ink: #fecdd3;
+}
+
+/* The pane itself: tinted gradient + specular sheen + static grain, painted once. */
+.fl-layer-sheet-glass {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    linear-gradient(
+      125deg,
+      rgba(255, 255, 255, 0.16) 0%,
+      rgba(255, 255, 255, 0.04) 18%,
+      rgba(255, 255, 255, 0) 34%
+    ),
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.035) 0 1px,
+      rgba(255, 255, 255, 0) 1px 7px
+    ),
+    linear-gradient(
+      160deg,
+      rgba(var(--sheet-rgb), 0.16) 0%,
+      rgba(var(--sheet-deep-rgb), 0.08) 55%,
+      rgba(var(--sheet-rgb), 0.13) 100%
+    );
+}
+
+.fl-layer-sheet-tab {
+  position: absolute;
+  left: calc(18px + var(--sheet-stack, 0) * 132px);
+  bottom: 0;
+  transform: translateY(58%);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px 5px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--sheet-ink);
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.94), rgba(15, 23, 42, 0.86));
+  box-shadow:
+    0 0 0 1px rgba(var(--sheet-rgb), 0.55),
+    0 6px 16px -6px rgba(var(--sheet-rgb), 0.55);
+  white-space: nowrap;
+}
+.fl-layer-sheet-tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgb(var(--sheet-rgb));
+  box-shadow: 0 0 8px rgba(var(--sheet-rgb), 0.9);
+}
+.fl-layer-sheet-tab-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(var(--sheet-rgb), 0.22);
+  color: #fff;
+}
+
+/* Anchors: each annotated card, marked on the sheet exactly over its base position. */
+.fl-sheet-anchor {
+  position: absolute;
+  border-radius: 16px;
+  box-sizing: border-box;
+}
+
+.fl-sheet-anchor.is-outlined {
+  box-shadow:
+    0 0 0 2px rgba(var(--sheet-rgb), 0.9),
+    0 0 22px 2px rgba(var(--sheet-rgb), 0.38);
+}
+
+.fl-sheet-anchor.is-added {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 18px;
+  border: 1.5px dashed rgba(var(--sheet-rgb), 0.95);
+  background: linear-gradient(
+    160deg,
+    rgba(15, 23, 42, 0.92),
+    rgba(var(--sheet-deep-rgb), 0.55)
+  );
+  box-shadow: 0 0 26px 2px rgba(var(--sheet-rgb), 0.35);
+  color: #f8fafc;
+  overflow: hidden;
+}
+.fl-sheet-added-title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.fl-sheet-added-what {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--sheet-ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.fl-sheet-anchor.is-removed {
+  border: 1.5px dashed rgba(var(--sheet-rgb), 0.55);
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(148, 163, 184, 0.16) 0 6px,
+    rgba(148, 163, 184, 0) 6px 12px
+  );
+}
+.fl-sheet-strike {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 50%;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(var(--sheet-rgb), 0.85);
+  box-shadow: 0 0 10px rgba(var(--sheet-rgb), 0.7);
+}
+
+.fl-sheet-anchor-badge {
+  align-self: flex-start;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #0f172a;
+  background: rgb(var(--sheet-rgb));
+}
+.fl-sheet-anchor.is-removed .fl-sheet-anchor-badge {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+}
+
+/* Compact what/why callout hanging over the anchor's top-right corner. */
+.fl-sheet-callout {
+  position: absolute;
+  right: -6px;
+  top: -10px;
+  transform: translateY(-100%);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 280px;
+  min-width: 160px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #e2e8f0;
+  background: linear-gradient(170deg, rgba(15, 23, 42, 0.95), rgba(15, 23, 42, 0.88));
+  box-shadow:
+    0 0 0 1px rgba(var(--sheet-rgb), 0.6),
+    0 10px 24px -10px rgba(2, 6, 23, 0.8);
+}
+.fl-sheet-callout-line {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.fl-sheet-callout-line.is-why {
+  -webkit-line-clamp: 1;
+  color: #cbd5e1;
+}
+.fl-sheet-callout-line b {
+  margin-right: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--sheet-ink);
+}
+.fl-sheet-callout-more {
+  font-size: 10.5px;
+  color: var(--sheet-ink);
+}
+/* Every other stacked sheet hangs its callouts below the card, so stacked callouts never cover each other. */
+.fl-layer-sheet.is-stack-odd .fl-sheet-callout {
+  top: auto;
+  bottom: -10px;
+  transform: translateY(100%);
+}
+
+/* Descend onto the map with a short spring; lift away when switched off. */
+.fl-layer-sheet.is-landing {
+  animation: flSheetDescend 460ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.fl-layer-sheet.is-leaving {
+  animation: flSheetLift 340ms cubic-bezier(0.4, 0, 0.7, 0.2) both;
+}
+
+@keyframes flSheetDescend {
+  from {
+    opacity: 0;
+    transform: translate3d(0, calc(var(--sheet-lift, 8px) * -1 - 56px), 0) scale(1.025);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, calc(var(--sheet-lift, 8px) * -1), 0) scale(1);
+  }
+}
+
+@keyframes flSheetLift {
+  from {
+    opacity: 1;
+    transform: translate3d(0, calc(var(--sheet-lift, 8px) * -1), 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, calc(var(--sheet-lift, 8px) * -1 - 64px), 0) scale(1.03);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fl-layer-sheet.is-landing,
+  .fl-layer-sheet.is-leaving {
+    animation-duration: 1ms;
+  }
+}
+
+/* With the change sheet down, removed cards are ghosted on the base and added cards live only on the sheet. */
+.fl-world-plane[data-layer-change-sheet="0"] .fl-scenario-card.has-change-sheet.diff-removed,
+.fl-world-plane[data-layer-change-sheet="1"] .fl-step-card.has-change-sheet.diff-removed {
+  opacity: 0.38;
+}
+.fl-world-plane[data-layer-change-sheet="0"] .fl-scenario-card.has-change-sheet.diff-removed .fl-scenario-title,
+.fl-world-plane[data-layer-change-sheet="1"] .fl-step-card.has-change-sheet.diff-removed .fl-step-title {
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+}
+.fl-world-plane[data-layer-change-sheet="0"] .fl-scenario-card.has-change-sheet.diff-added,
+.fl-world-plane[data-layer-change-sheet="1"] .fl-step-card.has-change-sheet.diff-added {
+  opacity: 0;
+}

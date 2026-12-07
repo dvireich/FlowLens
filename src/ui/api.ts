@@ -1321,6 +1321,23 @@ export async function fetchFlowDetail(
   return req;
 }
 
+/** The overlays of exactly one (level, scope) from `/api/layers`; null in demo mode or on failure. */
+export async function fetchScopedLayers(
+  level: 0 | 1 | 2 | 3,
+  scopeId: string
+): Promise<MapLayer[] | null> {
+  if (!scopeId || isDemoModeRequested()) {
+    return null;
+  }
+  const query = `level=${level}&scope=${encodeURIComponent(scopeId)}`;
+  try {
+    const { data } = await requestJson<{ layers?: unknown[] }>(`/api/layers?${query}`);
+    return Array.isArray(data?.layers) ? (data.layers as MapLayer[]) : [];
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchSnapshot(options?: {
   lod?: 0 | "full";
 }): Promise<{
