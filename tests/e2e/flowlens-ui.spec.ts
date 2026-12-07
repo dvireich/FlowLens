@@ -996,6 +996,48 @@ test("FlowLens visualizes its own codebase cleanly with 2.5D containers, 100% li
       expandedShell.getByTestId("inside-container-banner")
     ).toContainText("You are inside");
 
+    // Verify all 4 dived-view invariants:
+    // (1) steps start strictly below the measured shell header;
+    // (2) Contained Sub-Flows deck stacks strictly below the lowest step card;
+    // (3) zero outer-level journey edges drawn while dived;
+    // (4) system banner & outer L0 cards hidden so zero sharp text leaks around chrome!
+    const divedCheck = await page.evaluate(() => {
+      const shell = document.querySelector<HTMLElement>("[data-expanded-container-id]");
+      const banner = document.querySelector<HTMLElement>("[data-testid='inside-container-banner']");
+      const deck = document.querySelector<HTMLElement>("[data-testid='expanded-subflows-strip']");
+      const stepRects = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-step-card-id]")
+      ).map((el) => el.getBoundingClientRect());
+      const journeyEdges = document.querySelectorAll("[data-edge-kind='journey']").length;
+      const systemBannerVisible = Boolean(
+        document.querySelector(".fl-world-system-banner")
+      );
+      const visibleOuterCards = Array.from(
+        document.querySelectorAll<HTMLElement>(".fl-scenario-region-slot")
+      ).filter((el) => el.getBoundingClientRect().width > 0).length;
+
+      const bRect = banner?.getBoundingClientRect();
+      const dRect = deck?.getBoundingClientRect();
+      const sRect = shell?.getBoundingClientRect();
+      const minStepTop = stepRects.length > 0 ? Math.min(...stepRects.map((r) => r.top)) : 0;
+      const maxStepBottom = stepRects.length > 0 ? Math.max(...stepRects.map((r) => r.bottom)) : 0;
+
+      return {
+        headerGapPx: bRect ? minStepTop - bRect.bottom : 99,
+        deckGapPx: dRect ? dRect.top - maxStepBottom : 99,
+        shellBottomPadPx: sRect && dRect ? sRect.bottom - dRect.bottom : 99,
+        journeyEdges,
+        systemBannerVisible,
+        visibleOuterCards
+      };
+    });
+    expect(divedCheck.headerGapPx).toBeGreaterThanOrEqual(8);
+    expect(divedCheck.deckGapPx).toBeGreaterThanOrEqual(8);
+    expect(divedCheck.shellBottomPadPx).toBeGreaterThanOrEqual(8);
+    expect(divedCheck.journeyEdges).toBe(0);
+    expect(divedCheck.systemBannerVisible).toBe(false);
+    expect(divedCheck.visibleOuterCards).toBe(0);
+
     // Verify step cards hug their rendered content cleanly (no huge empty bottom gaps!)
     const maxStepBottomGapPx = await page.evaluate(() => {
       const stepEls = Array.from(

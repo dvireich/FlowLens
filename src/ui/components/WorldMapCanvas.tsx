@@ -593,6 +593,12 @@ export function WorldMapCanvas({
   const [measuredStepHeights, setMeasuredStepHeights] = useState<
     Record<string, number>
   >({});
+  const [measuredBannerHeights, setMeasuredBannerHeights] = useState<
+    Record<string, number>
+  >({});
+  const [measuredDeckHeights, setMeasuredDeckHeights] = useState<
+    Record<string, number>
+  >({});
 
   const isNarrow =
     typeof window !== "undefined" && window.innerWidth < 960;
@@ -665,7 +671,7 @@ export function WorldMapCanvas({
     ]
   );
 
-  // Measure real rendered step heights via passive ResizeObserver borderBoxSize (0ms forced reflow!)
+  // Measure real rendered step, shell-banner, and subflow-deck heights via passive ResizeObserver!
   useEffect(() => {
     if (expandedFlowIds.size === 0) return;
     const plane = planeRef.current;
@@ -673,25 +679,85 @@ export function WorldMapCanvas({
 
     const ro = new ResizeObserver((entries) => {
       if (entries.length === 0) return;
-      setMeasuredStepHeights((prev) => {
-        let changed = false;
-        const next = { ...prev };
-        for (const entry of entries) {
-          const el = entry.target as HTMLElement;
-          const sid = el.getAttribute("data-step-card-id");
-          const rawH =
-            entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
-          const h = Math.ceil(rawH);
-          if (sid && h > 40 && Math.abs((prev[sid] ?? 0) - h) > 3) {
-            next[sid] = h;
-            changed = true;
-          }
+      const stepPatch: Record<string, number> = {};
+      const bannerPatch: Record<string, number> = {};
+      const deckPatch: Record<string, number> = {};
+      let hasStep = false;
+      let hasBanner = false;
+      let hasDeck = false;
+
+      for (const entry of entries) {
+        const el = entry.target as HTMLElement;
+        const rawH =
+          entry.borderBoxSize?.[0]?.blockSize ??
+          el.offsetHeight ??
+          entry.contentRect.height;
+        const h = Math.ceil(rawH);
+        if (h <= 24) continue;
+
+        const sid = el.getAttribute("data-step-card-id");
+        if (sid) {
+          stepPatch[sid] = h;
+          hasStep = true;
+          continue;
         }
-        return changed ? next : prev;
-      });
+        const bid = el.getAttribute("data-banner-flow-id");
+        if (bid) {
+          bannerPatch[bid] = h;
+          hasBanner = true;
+          continue;
+        }
+        const did = el.getAttribute("data-deck-flow-id");
+        if (did) {
+          deckPatch[did] = h;
+          hasDeck = true;
+        }
+      }
+
+      if (hasStep) {
+        setMeasuredStepHeights((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (const [k, v] of Object.entries(stepPatch)) {
+            if (Math.abs((prev[k] ?? 0) - v) > 2) {
+              next[k] = v;
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      }
+      if (hasBanner) {
+        setMeasuredBannerHeights((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (const [k, v] of Object.entries(bannerPatch)) {
+            if (Math.abs((prev[k] ?? 0) - v) > 2) {
+              next[k] = v;
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      }
+      if (hasDeck) {
+        setMeasuredDeckHeights((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (const [k, v] of Object.entries(deckPatch)) {
+            if (Math.abs((prev[k] ?? 0) - v) > 2) {
+              next[k] = v;
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      }
     });
     plane
-      .querySelectorAll<HTMLElement>("[data-step-card-id]")
+      .querySelectorAll<HTMLElement>(
+        "[data-step-card-id], [data-banner-flow-id], [data-deck-flow-id]"
+      )
       .forEach((el) => ro.observe(el));
     return () => {
       ro.disconnect();
@@ -1328,6 +1394,8 @@ export function WorldMapCanvas({
       : undefined;
     const sizeKey = `${activeFlowId}:${currentDepth}:${activeStepId ?? ""}:${
       expandedDesignStepIds.size
+    }:${measuredBannerHeights[activeFlowId] ?? 0}:${
+      measuredDeckHeights[activeFlowId] ?? 0
     }:${Math.round(reg.bounds.width)}x${Math.round(reg.bounds.height)}:${
       activeSt
         ? `${Math.round(activeSt.bounds.width)}x${Math.round(
@@ -1345,6 +1413,8 @@ export function WorldMapCanvas({
     currentDepth,
     expandedFlowIds,
     expandedDesignStepIds,
+    measuredBannerHeights,
+    measuredDeckHeights,
     fitCurrentTarget
   ]);
 
@@ -1810,6 +1880,14 @@ export function WorldMapCanvas({
     (expandedFlowIds.size > 0 ? activeFlowId : null);
 
   const visibleEdges = useMemo(() => {
+    // While dived into a flow, NEVER draw outer-level journey edges sharp across the shell/backdrop!
+    if (expandedFlowIds.size > 0) {
+      return layout.edges.filter(
+        (e) =>
+          e.kind === "step" &&
+          (!activeFlowId || e.ownerFlowId === activeFlowId)
+      );
+    }
     if (layout.regions.length <= 36) {
       return layout.edges.filter((e) => {
         if (e.kind === "step") return true;
@@ -1822,9 +1900,6 @@ export function WorldMapCanvas({
         }
         return false;
       });
-    }
-    if (expandedFlowIds.size > 0) {
-      return layout.edges.filter((e) => e.kind === "step");
     }
     const { cam, width, height } = settledViewport;
     const z = Math.max(0.2, cam.zoom);
@@ -1844,6 +1919,7 @@ export function WorldMapCanvas({
     layout.regions.length,
     journeysLayerOn,
     focusFlowId,
+    activeFlowId,
     expandedFlowIds.size,
     settledViewport
   ]);
@@ -2259,9 +2335,8 @@ export function WorldMapCanvas({
           transition: border-color 0.08s ease !important;
           transform: none !important;
         }
-        html[data-fl-large-map="1"] .fl-world-viewport.is-dived-focus .fl-scenario-region-slot {
-          visibility: hidden !important;
-          opacity: 1 !important;
+        .fl-world-viewport.is-dived-focus .fl-scenario-region-slot {
+          display: none !important;
         }
         html[data-fl-large-map="1"] .fl-scenario-region-slot.is-dimmed-overlay {
           opacity: 1 !important;
@@ -2310,8 +2385,8 @@ export function WorldMapCanvas({
 
       {/* Single GPU-Transformed World Coordinate Plane */}
       <div ref={planeRef} className="fl-world-plane">
-        {/* Calm 1-Line System Title Card Anchored Above the Map */}
-        {snapshot.mainFlow?.narrative && (
+        {/* Calm 1-Line System Title Card Anchored Above the Map (L0 only — hidden while dived!) */}
+        {expandedFlowIds.size === 0 && snapshot.mainFlow?.narrative && (
           <SystemBanner
             narrative={snapshot.mainFlow.narrative}
             coveredCount={coverage.coveredCount}
@@ -2381,9 +2456,23 @@ export function WorldMapCanvas({
               : edge.kind === "journey"
                 ? "url(#flArrowSky)"
                 : "url(#flArrowIndigo)";
+            const edgeShiftY =
+              edge.kind === "step" && edge.ownerFlowId
+                ? Math.max(
+                    0,
+                    (measuredBannerHeights[edge.ownerFlowId] ?? 138) + 22 - 128
+                  )
+                : 0;
 
             return (
-              <g key={edge.id} data-edge-id={edge.id} data-edge-kind={edge.kind}>
+              <g
+                key={edge.id}
+                data-edge-id={edge.id}
+                data-edge-kind={edge.kind}
+                transform={
+                  edgeShiftY > 0 ? `translate(0, ${edgeShiftY})` : undefined
+                }
+              >
                 <path
                   d={edge.svgPath}
                   data-testid="map-edge"
@@ -2466,6 +2555,11 @@ export function WorldMapCanvas({
             scenario.diffStatus === "added" && !changeLayer;
 
           if (expanded) {
+            const isActiveExpanded =
+              !activeFlowId || scenario.id === activeFlowId;
+            if (!isActiveExpanded) {
+              return null;
+            }
             const scopedFlowChangeLayer = effectiveLayers.find(
               (l) =>
                 l.kind === "change" &&
@@ -2477,6 +2571,28 @@ export function WorldMapCanvas({
                 l.kind === "planned" &&
                 l.depthLevel === 1 &&
                 l.scopeId === scenario.id
+            );
+
+            const bannerH = measuredBannerHeights[scenario.id] ?? 138;
+            const minStepRelY = bannerH + 22;
+            const headerShiftY = Math.max(0, minStepRelY - 128);
+            const maxStepBottomRelY =
+              steps.length > 0
+                ? Math.max(
+                    ...steps.map((s) => {
+                      const sh =
+                        measuredStepHeights[s.step.id] ?? s.bounds.height;
+                      return s.bounds.y - bounds.y + headerShiftY + sh;
+                    })
+                  )
+                : minStepRelY;
+            const deckTopRelY = maxStepBottomRelY + 24;
+            const deckH = measuredDeckHeights[scenario.id] ?? 92;
+            const effectiveShellHeight = Math.max(
+              bounds.height,
+              containedSubFlows.length > 0
+                ? deckTopRelY + deckH + 22
+                : maxStepBottomRelY + 24
             );
 
             return (
@@ -2500,7 +2616,7 @@ export function WorldMapCanvas({
                     left: `${bounds.x}px`,
                     top: `${bounds.y}px`,
                     width: `${bounds.width}px`,
-                    height: `${bounds.height}px`
+                    height: `${effectiveShellHeight}px`
                   }}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -2532,6 +2648,7 @@ export function WorldMapCanvas({
                   <div
                     className="fl-flow-region-banner"
                     data-testid="inside-container-banner"
+                    data-banner-flow-id={scenario.id}
                   >
                     <div className="fl-flow-region-banner-copy">
                       <div className="fl-flow-region-banner-left">
@@ -2582,6 +2699,12 @@ export function WorldMapCanvas({
                     <div
                       className="fl-expanded-subflows-strip is-bottom-deck"
                       data-testid="expanded-subflows-strip"
+                      data-deck-flow-id={scenario.id}
+                      style={{
+                        top: `${deckTopRelY}px`,
+                        bottom: "auto",
+                        margin: 0
+                      }}
                     >
                       <div className="fl-expanded-subflows-label">
                         <Layers size={12} />
@@ -2618,9 +2741,21 @@ export function WorldMapCanvas({
                   )}
                 </div>
 
-                {/* Inner Staggered Step Cards */}
+                {/* Inner Staggered Step Cards (shifted cleanly below measured header height!) */}
                 {steps.map((stItem, idx) =>
-                  renderStepCard(stItem, idx, scenario)
+                  renderStepCard(
+                    headerShiftY > 0
+                      ? {
+                          ...stItem,
+                          bounds: {
+                            ...stItem.bounds,
+                            y: stItem.bounds.y + headerShiftY
+                          }
+                        }
+                      : stItem,
+                    idx,
+                    scenario
+                  )
                 )}
               </div>
             );
@@ -2667,8 +2802,9 @@ export function WorldMapCanvas({
           );
         })}
 
-        {/* Coverage / "Possibly dead code" Thematic Region Overlay (0px Base Shift!) */}
-        {coverageLayer &&
+        {/* Coverage / "Possibly dead code" Thematic Region Overlay (L0 only — hidden while dived!) */}
+        {expandedFlowIds.size === 0 &&
+          coverageLayer &&
           isCoverageInViewport &&
           coverageLayer.regionOverlays.map((regOverlay) => (
             <div
