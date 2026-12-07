@@ -37,11 +37,22 @@ function selectPluralForm(forms, count, locale) {
 function isolateBidi(text) {
   return `${FIRST_STRONG_ISOLATE}${text}${POP_DIRECTIONAL_ISOLATE}`;
 }
+var RIGHT_TO_LEFT_LETTER = /[\p{Script=Hebrew}\p{Script=Arabic}]/u;
+var LEFT_TO_RIGHT_RUN = new RegExp("\\p{Script=Latin}[\\p{Script=Latin}\\d]*(?:[\\s.,:;\\/\\\\_\\-&+'#@*\xB7]+[\\p{Script=Latin}\\d]+)*", "gu");
+var ISOLATED_SPAN = /(\u2068[^\u2069]*\u2069)/u;
+var PREFIXED_PLACEHOLDER = /([\p{Script=Hebrew}\p{Script=Arabic}])-\{(\w+)\}/gu;
+function isolateLeftToRightRuns(text) {
+  if (!RIGHT_TO_LEFT_LETTER.test(text)) return text;
+  return text.split(ISOLATED_SPAN).map((part) => part.startsWith(FIRST_STRONG_ISOLATE) ? part : part.replace(LEFT_TO_RIGHT_RUN, (run) => isolateBidi(run))).join("");
+}
 function interpolate(template, params, direction, locale) {
   if (!params) {
-    return template;
+    return direction === "rtl" ? isolateLeftToRightRuns(template) : template;
   }
-  return template.replace(PLACEHOLDER_PATTERN, (placeholder, name) => {
+  const text = template.replace(PREFIXED_PLACEHOLDER, (whole, prefix, name) => {
+    const value = params[name];
+    return typeof value === "string" && RIGHT_TO_LEFT_LETTER.test(value.trimStart().charAt(0)) ? `${prefix}{${name}}` : whole;
+  }).replace(PLACEHOLDER_PATTERN, (placeholder, name) => {
     const value = params[name];
     if (value === void 0) {
       return placeholder;
@@ -49,8 +60,10 @@ function interpolate(template, params, direction, locale) {
     if (typeof value === "number") {
       return new Intl.NumberFormat(locale).format(value);
     }
-    return direction === "rtl" ? isolateBidi(value) : value;
+    if (direction !== "rtl" || RIGHT_TO_LEFT_LETTER.test(value)) return value;
+    return value.includes(FIRST_STRONG_ISOLATE) ? value : isolateBidi(value);
   });
+  return direction === "rtl" ? isolateLeftToRightRuns(text) : text;
 }
 function resolveTemplate(source, key, count) {
   const entry = lookupCatalogEntry(source.catalog, key) ?? (source.fallbackCatalog ? lookupCatalogEntry(source.fallbackCatalog, key) : void 0);
@@ -1239,7 +1252,12 @@ var en = {
       talksAbout: "Talks to {systems} to work with the {topic}.",
       handles: "Handles the {topic}.",
       holdsCode: "Holds the {word} code.",
-      supports: "Supports the rest of {repo}."
+      supports: "Supports the rest of {repo}.",
+      showsObjects: "Shows the {objects} on screen.",
+      looksAfter: "Looks after {objects}.",
+      foundation: "Code the rest of {repo} relies on.",
+      orchestrates: "Runs the main work of {repo} and coordinates the other parts.",
+      compoundName: "{modifier} {head}"
     },
     stages: {
       blueprints: {
@@ -1682,6 +1700,444 @@ var en = {
       structuralContext: "MoleCode structural context for {id} in {repo}.",
       question: "Question",
       synthesizedNote: "Synthesized directly from MoleCode static AST, DI call graph, and Git diff."
+    },
+    decisions: {
+      guardEmptySubject: "Guards against invalid or empty {subject} before continuing",
+      guardEmpty: "Guards against invalid or empty input before continuing",
+      guardAuth: "Guards against unauthorized or unauthenticated access before continuing",
+      guardRangeSubject: "Guards against out-of-range {subject} before continuing",
+      guardRange: "Guards against out-of-range numeric input before continuing",
+      guardRejectsSubject: "Rejects execution early when {subject} validation fails",
+      guardRejects: "Rejects execution early when precondition validation fails",
+      guardReturnsSubject: "Returns early when {subject} precondition is not met",
+      guardState: "Guards against invalid state before continuing",
+      retryRate: "Retries operation when rate-limited or throttled by upstream service",
+      retryBackoff: "Retries transient failure using exponential backoff",
+      retryTransient: "Retries operation on transient failure across bounded attempts",
+      branchSwitchSubject: "Routes workflow across distinct {subject} cases",
+      branchSwitch: "Routes workflow across distinct execution cases",
+      branchValidation: "Branches when fraud or validation condition matches",
+      branchRoute: "Routes incoming request based on endpoint path or HTTP verb",
+      branchCache: "Branches depending on whether cached state is available",
+      branchStatus: "Branches execution based on operation status or outcome",
+      branchWhenSubject: "Branches workflow when {subject} condition matches",
+      branchWhen: "Branches execution path when runtime condition matches",
+      loopWhileSubject: "Repeats processing while {subject} condition holds",
+      loopWhile: "Repeats processing while continuation condition holds",
+      loopEachSubject: "Iterates through each item in {subject}",
+      loopEach: "Iterates through collection items in sequence",
+      tryDatabase: "Wraps execution in error recovery block for database operations",
+      tryNetwork: "Wraps execution in error recovery block for external network calls",
+      tryAny: "Wraps execution in error recovery block",
+      throwValidationSubject: "Raises validation error when {subject} is invalid",
+      throwValidation: "Raises validation error when input violates domain rules",
+      throwAuth: "Raises authorization error when caller lacks required access",
+      throwNotFound: "Raises not-found error when target record is missing",
+      throwFailureSubject: "Raises explicit failure when {subject} operation cannot complete",
+      throwFailure: "Raises explicit error to halt invalid execution"
+    },
+    triggerLabels: {
+      userAction: "User Action \xB7 Interactive UI",
+      mcpTool: "MCP \xB7 Agent Tool Request",
+      cli: "CLI \xB7 Command Invocation",
+      httpServerSse: "HTTP Server \xB7 Local API & SSE",
+      httpServer: "HTTP Server \xB7 API Host",
+      httpApiSubject: "HTTP API \xB7 {subject} Request",
+      httpApi: "HTTP API \xB7 Request Handler",
+      eventSubject: "Event Stream \xB7 {subject} Consumer",
+      event: "Event Stream \xB7 Message Consumer",
+      scheduledSubject: "Scheduled Job \xB7 {subject}",
+      scheduled: "Scheduled Job \xB7 Periodic Task",
+      copilotExtension: "Copilot Extension \xB7 Canvas & Tools",
+      coreWorkflow: "Core Workflow \xB7 Orchestrator",
+      bootstrapUi: "Application Bootstrap \xB7 UI Entry",
+      bootstrap: "Application Bootstrap \xB7 Entry",
+      inferredSubject: "Inferred Entry \xB7 {subject}",
+      inferred: "Inferred Entry \xB7 Module Root"
+    },
+    workflowStep: "Workflow Step",
+    edges: {
+      layerBypass: "Direct layer bypass",
+      implements: "Fulfills contract",
+      userAction: "User action",
+      dispatches: "Dispatches workflow",
+      domainRules: "Applies domain rules",
+      persists: "Persists records",
+      delegates: "Delegates flow",
+      httpRequest: "HTTP API request",
+      external: {
+        "azure-eventhub": "Event stream",
+        "service-bus": "Queue message",
+        "blob-storage": "Blob storage I/O",
+        "sql-database": "SQL read / write",
+        kusto: "Analytics query",
+        "cosmos-nosql": "Document store",
+        "redis-cache": "Cache lookup",
+        "key-vault": "Secret lookup",
+        "ai-provider": "Model inference",
+        github: "PR & repo API",
+        "azure-devops": "PR & repo API",
+        "git-vcs": "Git ref inspection",
+        filesystem: "Disk storage",
+        "http-api": "External call"
+      }
+    },
+    verbs: {
+      load: "loads",
+      save: "saves",
+      read: "reads",
+      write: "writes",
+      parse: "parses",
+      build: "builds",
+      render: "renders",
+      draw: "draws",
+      fetch: "fetches",
+      send: "sends",
+      resolve: "resolves",
+      detect: "detects",
+      compute: "computes",
+      create: "creates",
+      delete: "deletes",
+      remove: "removes",
+      update: "updates",
+      edit: "edits",
+      run: "runs",
+      start: "starts",
+      stop: "stops",
+      validate: "validates",
+      check: "checks",
+      format: "formats",
+      translate: "translates",
+      list: "lists",
+      install: "installs",
+      uninstall: "uninstalls",
+      merge: "merges",
+      apply: "applies",
+      normalize: "normalizes",
+      analyze: "analyzes",
+      open: "opens",
+      close: "closes",
+      watch: "watches",
+      sync: "syncs",
+      stream: "streams",
+      serve: "serves",
+      register: "registers",
+      publish: "publishes",
+      complete: "completes",
+      ask: "asks",
+      tokenize: "tokenizes",
+      highlight: "highlights",
+      route: "routes",
+      test: "tests",
+      mask: "masks",
+      invalidate: "invalidates",
+      collect: "collects",
+      produce: "produces",
+      synthesize: "synthesizes",
+      summarize: "summarizes",
+      describe: "describes",
+      generate: "generates",
+      execute: "executes",
+      extract: "extracts",
+      find: "finds",
+      search: "searches",
+      select: "selects",
+      sort: "sorts",
+      filter: "filters",
+      group: "groups",
+      split: "splits",
+      convert: "converts",
+      emit: "emits",
+      enrich: "enriches",
+      refine: "refines",
+      trim: "trims",
+      place: "places",
+      layout: "lays out",
+      scan: "scans",
+      cache: "caches",
+      store: "stores",
+      encode: "encodes",
+      decode: "decodes",
+      authenticate: "authenticates",
+      download: "downloads",
+      upload: "uploads",
+      import: "imports",
+      export: "exports"
+    },
+    verbsTo: {
+      connect: "connects",
+      subscribe: "subscribes",
+      listen: "listens"
+    },
+    actions: {
+      direct: "{verbs} {object}",
+      to: "{verbs} to {object}",
+      thing: "the {thing}",
+      sentence: "{actions}."
+    },
+    nouns: {
+      setting: { the: "your {repo} settings", to: "your {repo} settings", of: "settings", name: "settings" },
+      preference: { the: "your {repo} preferences", to: "your {repo} preferences", of: "preferences", name: "preferences" },
+      config: { the: "the config", to: "the config", of: "config", name: "config" },
+      configuration: { the: "the configuration", to: "the configuration", of: "configuration", name: "configuration" },
+      map: { the: "the map", to: "the map", of: "map", name: "map" },
+      screen: { the: "the screen", to: "the screen", of: "screen", name: "screen" },
+      file: { the: "the files", to: "the files", of: "files", name: "files" },
+      account: { the: "the accounts", to: "the accounts", of: "accounts", name: "accounts" },
+      token: { the: "the tokens", to: "the tokens", of: "tokens", name: "tokens" },
+      credential: { the: "the credentials", to: "the credentials", of: "credentials", name: "credentials" },
+      password: { the: "the passwords", to: "the passwords", of: "passwords", name: "passwords" },
+      secret: { the: "the secrets", to: "the secrets", of: "secrets", name: "secrets" },
+      permission: { the: "the permissions", to: "the permissions", of: "permissions", name: "permissions" },
+      cache: { the: "the cache", to: "the cache", of: "cache", name: "cache" },
+      layout: { the: "the layout", to: "the layout", of: "layout", name: "layout" },
+      journey: { the: "the journeys", to: "the journeys", of: "journeys", name: "journeys" },
+      flow: { the: "the flows", to: "the flows", of: "flows", name: "flows" },
+      scenario: { the: "the scenarios", to: "the scenarios", of: "scenarios", name: "scenarios" },
+      translator: { the: "the translations", to: "the translations", of: "translations", name: "translations" },
+      translation: { the: "the translations", to: "the translations", of: "translations", name: "translations" },
+      language: { the: "the language", to: "the language", of: "language", name: "language" },
+      text: { the: "the text", to: "the text", of: "text", name: "text" },
+      code: { the: "the code", to: "the code", of: "code", name: "code" },
+      repository: { the: "the repository", to: "the repository", of: "repository", name: "repository" },
+      repo: { the: "the repository", to: "the repository", of: "repository", name: "repository" },
+      branch: { the: "the branches", to: "the branches", of: "branches", name: "branches" },
+      commit: { the: "the commits", to: "the commits", of: "commits", name: "commits" },
+      "pull request": { the: "the pull requests", to: "the pull requests", of: "pull requests", name: "pull requests" },
+      diff: { the: "the diff", to: "the diff", of: "diff", name: "diff" },
+      change: { the: "the changes", to: "the changes", of: "changes", name: "changes" },
+      snapshot: { the: "the snapshot", to: "the snapshot", of: "snapshot", name: "snapshot" },
+      architecture: { the: "the architecture", to: "the architecture", of: "architecture", name: "architecture" },
+      layer: { the: "the layers", to: "the layers", of: "layers", name: "layers" },
+      engine: { the: "the engine", to: "the engine", of: "engine", name: "engine" },
+      server: { the: "the server", to: "the server", of: "server", name: "server" },
+      client: { the: "the clients", to: "the clients", of: "clients", name: "clients" },
+      tool: { the: "the tools", to: "the tools", of: "tools", name: "tools" },
+      integration: { the: "the integrations", to: "the integrations", of: "integrations", name: "integrations" },
+      provider: { the: "the providers", to: "the providers", of: "providers", name: "providers" },
+      model: { the: "the models", to: "the models", of: "models", name: "models" },
+      prompt: { the: "the prompts", to: "the prompts", of: "prompts", name: "prompts" },
+      connection: { the: "the connections", to: "the connections", of: "connections", name: "connections" },
+      session: { the: "the sessions", to: "the sessions", of: "sessions", name: "sessions" },
+      user: { the: "the users", to: "the users", of: "users", name: "users" },
+      event: { the: "the events", to: "the events", of: "events", name: "events" },
+      message: { the: "the messages", to: "the messages", of: "messages", name: "messages" },
+      notification: { the: "the notifications", to: "the notifications", of: "notifications", name: "notifications" },
+      test: { the: "the tests", to: "the tests", of: "tests", name: "tests" },
+      log: { the: "the logs", to: "the logs", of: "logs", name: "logs" },
+      report: { the: "the reports", to: "the reports", of: "reports", name: "reports" },
+      worker: { the: "the workers", to: "the workers", of: "workers", name: "workers" },
+      parser: { the: "the parser", to: "the parser", of: "parser", name: "parser" },
+      analysis: { the: "the analysis", to: "the analysis", of: "analysis", name: "analysis" },
+      graph: { the: "the graph", to: "the graph", of: "graph", name: "graph" },
+      card: { the: "the cards", to: "the cards", of: "cards", name: "cards" },
+      panel: { the: "the panels", to: "the panels", of: "panels", name: "panels" },
+      sheet: { the: "the sheets", to: "the sheets", of: "sheets", name: "sheets" },
+      canvas: { the: "the canvas", to: "the canvas", of: "canvas", name: "canvas" },
+      theme: { the: "the theme", to: "the theme", of: "theme", name: "theme" },
+      icon: { the: "the icons", to: "the icons", of: "icons", name: "icons" },
+      camera: { the: "the camera", to: "the camera", of: "camera", name: "camera" },
+      menu: { the: "the menus", to: "the menus", of: "menus", name: "menus" },
+      button: { the: "the buttons", to: "the buttons", of: "buttons", name: "buttons" },
+      window: { the: "the windows", to: "the windows", of: "windows", name: "windows" },
+      dialog: { the: "the dialogs", to: "the dialogs", of: "dialogs", name: "dialogs" },
+      popup: { the: "the popups", to: "the popups", of: "popups", name: "popups" },
+      command: { the: "the commands", to: "the commands", of: "commands", name: "commands" },
+      request: { the: "the requests", to: "the requests", of: "requests", name: "requests" },
+      response: { the: "the responses", to: "the responses", of: "responses", name: "responses" },
+      query: { the: "the queries", to: "the queries", of: "queries", name: "queries" },
+      question: { the: "the questions", to: "the questions", of: "questions", name: "questions" },
+      answer: { the: "the answers", to: "the answers", of: "answers", name: "answers" },
+      order: { the: "the orders", to: "the orders", of: "orders", name: "orders" },
+      payment: { the: "the payments", to: "the payments", of: "payments", name: "payments" },
+      invoice: { the: "the invoices", to: "the invoices", of: "invoices", name: "invoices" },
+      customer: { the: "the customers", to: "the customers", of: "customers", name: "customers" },
+      product: { the: "the products", to: "the products", of: "products", name: "products" },
+      task: { the: "the tasks", to: "the tasks", of: "tasks", name: "tasks" },
+      job: { the: "the jobs", to: "the jobs", of: "jobs", name: "jobs" },
+      queue: { the: "the queue", to: "the queue", of: "queue", name: "queue" },
+      plugin: { the: "the plugins", to: "the plugins", of: "plugins", name: "plugins" },
+      extension: { the: "the extensions", to: "the extensions", of: "extensions", name: "extensions" },
+      skill: { the: "the skills", to: "the skills", of: "skills", name: "skills" },
+      agent: { the: "the agents", to: "the agents", of: "agents", name: "agents" },
+      operation: { the: "the operations", to: "the operations", of: "operations", name: "operations" },
+      workflow: { the: "the workflows", to: "the workflows", of: "workflows", name: "workflows" },
+      process: { the: "the processes", to: "the processes", of: "processes", name: "processes" },
+      state: { the: "the state", to: "the state", of: "state", name: "state" },
+      database: { the: "the database", to: "the database", of: "database", name: "database" },
+      record: { the: "the records", to: "the records", of: "records", name: "records" },
+      schema: { the: "the schemas", to: "the schemas", of: "schemas", name: "schemas" },
+      data: { the: "the data", to: "the data", of: "data", name: "data" },
+      document: { the: "the documents", to: "the documents", of: "documents", name: "documents" },
+      page: { the: "the pages", to: "the pages", of: "pages", name: "pages" },
+      view: { the: "the views", to: "the views", of: "views", name: "views" },
+      component: { the: "the components", to: "the components", of: "components", name: "components" },
+      module: { the: "the modules", to: "the modules", of: "modules", name: "modules" },
+      package: { the: "the packages", to: "the packages", of: "packages", name: "packages" },
+      dependency: { the: "the dependencies", to: "the dependencies", of: "dependencies", name: "dependencies" },
+      subsystem: { the: "the subsystems", to: "the subsystems", of: "subsystems", name: "subsystems" },
+      route: { the: "the routes", to: "the routes", of: "routes", name: "routes" },
+      path: { the: "the paths", to: "the paths", of: "paths", name: "paths" },
+      service: { the: "the services", to: "the services", of: "services", name: "services" },
+      error: { the: "the errors", to: "the errors", of: "errors", name: "errors" },
+      template: { the: "the templates", to: "the templates", of: "templates", name: "templates" },
+      chart: { the: "the charts", to: "the charts", of: "charts", name: "charts" },
+      table: { the: "the tables", to: "the tables", of: "tables", name: "tables" },
+      form: { the: "the forms", to: "the forms", of: "forms", name: "forms" },
+      result: { the: "the results", to: "the results", of: "results", name: "results" },
+      item: { the: "the items", to: "the items", of: "items", name: "items" },
+      insight: { the: "the insights", to: "the insights", of: "insights", name: "insights" },
+      improvement: { the: "the improvements", to: "the improvements", of: "improvements", name: "improvements" },
+      context: { the: "the context", to: "the context", of: "context", name: "context" },
+      summary: { the: "the summaries", to: "the summaries", of: "summaries", name: "summaries" },
+      concept: { the: "the concepts", to: "the concepts", of: "concepts", name: "concepts" },
+      image: { the: "the images", to: "the images", of: "images", name: "images" },
+      email: { the: "the emails", to: "the emails", of: "emails", name: "emails" },
+      input: { the: "the input", to: "the input", of: "input", name: "input" },
+      output: { the: "the output", to: "the output", of: "output", name: "output" },
+      navigation: { the: "the navigation", to: "the navigation", of: "navigation", name: "navigation" },
+      navigator: { the: "the navigation", to: "the navigation", of: "navigation", name: "navigation" },
+      search: { the: "the search", to: "the search", of: "search", name: "search" },
+      capability: { the: "the capabilities", to: "the capabilities", of: "capabilities", name: "capabilities" },
+      environment: { the: "the environment", to: "the environment", of: "environment", name: "environment" },
+      target: { the: "the targets", to: "the targets", of: "targets", name: "targets" },
+      line: { the: "the lines", to: "the lines", of: "lines", name: "lines" }
+    },
+    externalSystemsTo: {
+      "azure-eventhub": "Event Hubs",
+      "service-bus": "Service Bus",
+      "blob-storage": "blob storage",
+      "sql-database": "the SQL database",
+      kusto: "Kusto",
+      "cosmos-nosql": "Cosmos DB",
+      "redis-cache": "Redis",
+      "key-vault": "Key Vault",
+      "ai-provider": "AI models",
+      github: "GitHub",
+      "azure-devops": "Azure DevOps",
+      "git-vcs": "Git",
+      filesystem: "local files",
+      "http-api": "web services"
+    }
+  },
+  mapLayers: {
+    badges: {
+      added: "+ ADDED",
+      removed: "\u2212 REMOVED",
+      modified: "~ MODIFIED",
+      newFlow: "+ NEW",
+      changedSteps: plural({ one: "~ {count} CHANGED", other: "~ {count} CHANGED" }),
+      inProgress: "\u25CF IN PROGRESS",
+      prOpen: "PR #{number} OPEN",
+      merged: "\u2713 MERGED",
+      planned: "PLANNED",
+      diff: "DIFF",
+      insight: "INSIGHT",
+      journey: "JOURNEY",
+      io: "I/O",
+      deadCode: "DEAD CODE?",
+      fullCoverage: "100%",
+      custom: "CUSTOM",
+      designDiff: "DESIGN DIFF",
+      codeDiff: "CODE DIFF",
+      severity: "\u2726 {severity}"
+    },
+    severity: {
+      high: "HIGH",
+      medium: "MEDIUM",
+      low: "LOW",
+      opportunity: "OPPORTUNITY"
+    },
+    updatedSteps: plural({ one: "Updated {count} step in this flow", other: "Updated {count} steps in this flow" }),
+    updatedStep: "Updated {title}",
+    change: {
+      prTitle: "PR #{number} Changes",
+      title: "Branch / Working Changes",
+      subtitle: plural({
+        zero: "No flow behaves differently in this change",
+        one: "{count} flow behaves differently in this change",
+        other: "{count} flows behave differently in this change"
+      })
+    },
+    planned: {
+      title: "Planned Changes",
+      subtitle: "Pending proposals & autonomous agent runs anchored directly to the flows they touch",
+      agentProposal: "Agent change proposal",
+      agentRun: "Agent run",
+      outsideTitle: "Planned outside any flow ({count})",
+      outsideSubtitle: "Proposals whose target is not part of a detected flow"
+    },
+    improvements: {
+      title: "Improvements",
+      subtitle: "Architectural hotspot suggestions placed at their exact flow & step",
+      outsideTitle: "Hotspots outside any flow ({count})",
+      outsideSubtitle: "Suggestions for code no detected flow reaches"
+    },
+    journeys: {
+      title: "Journey Links",
+      subtitle: "Cross-flow continuation routes bundling how entry flows hand off downstream",
+      manyFlows: "{count} flows \u2192",
+      continuesIn: "continues in \u2192"
+    },
+    external: {
+      title: "External Services",
+      subtitle: "Databases, queues, cloud APIs, and Git forges touched by each flow"
+    },
+    coverage: {
+      title: "Coverage & Dead Code",
+      subtitle: "{covered}/{total} modules covered \xB7 {unreached} possibly dead",
+      subtitleFull: "100% coverage \xB7 All {total} modules reached by flows",
+      regionTitle: "Possibly dead code ({count})",
+      regionSubtitle: "{covered} of {total} modules reached across {flows} flows",
+      regionSubtitleFull: "All {total} non-trivial modules are reached across {flows} flows",
+      notReached: "{name} is not reached by any flow"
+    },
+    custom: {
+      subtitle: "Custom layer from .molecode/layers/{file}"
+    },
+    flow: {
+      changesTitle: "Changes in {flow}",
+      changedSteps: plural({ one: "{count} changed step", other: "{count} changed steps" }),
+      changedCalls: plural({ one: "{count} changed call", other: "{count} changed calls" }),
+      plannedTitle: "Planned in {flow}",
+      plannedSubtitle: "Pending proposals inside this journey",
+      plannedWholeTitle: "Planned for this whole journey",
+      improvementsTitle: "Improvements in {flow}",
+      improvementsSubtitle: "Hotspot suggestions inside this journey",
+      externalTitle: "External I/O in {flow}",
+      externalSubtitle: "External dependencies touched by steps in this journey",
+      bypass: "bypass"
+    },
+    step: {
+      designChangesTitle: "Design changes \xB7 {step}",
+      changedRules: plural({ one: "{count} rule changed", other: "{count} rules changed" }),
+      changedContracts: plural({ one: "{count} contract changed", other: "{count} contracts changed" }),
+      plannedDesignTitle: "Planned design changes \xB7 {step}",
+      plannedDesignSubtitle: "Proposals targeting this step's rules or contracts",
+      designImprovementsTitle: "Design improvements \xB7 {step}",
+      designImprovementsSubtitle: "Hotspot suggestions about how this step is built",
+      designHotspotsTitle: "Design hotspots ({count})",
+      contractChanged: "{name} modified",
+      contractAdded: "{name} added",
+      contractRemoved: "{name} removed",
+      lines: "{name} \xB7 lines {start}-{end}",
+      codeChangesTitle: "Code changes \xB7 {step}",
+      changedBlocks: plural({ one: "{count} changed block in {file}", other: "{count} changed blocks in {file}" }),
+      plannedCodeTitle: "Planned code changes \xB7 {step}",
+      plannedCodeSubtitle: "Proposals targeting lines in {file}"
+    },
+    architecture: {
+      changeTitle: "Changes in {scope}",
+      plannedTitle: "Planned in {scope}",
+      improvementsTitle: "Improvements in {scope}",
+      coverageTitle: "Possibly dead code in {scope}",
+      changeSubtitle: plural({ one: "{count} changed module in this layer", other: "{count} changed modules in this layer" }),
+      plannedSubtitle: plural({ one: "{count} pending proposal touching this layer", other: "{count} pending proposals touching this layer" }),
+      improvementsSubtitle: plural({ one: "{count} hotspot in this layer", other: "{count} hotspots in this layer" }),
+      coverageSubtitle: plural({ one: "{count} module no flow reaches", other: "{count} modules no flow reaches" }),
+      moduleChanged: "{name} was changed",
+      moduleAdded: "{name} was added",
+      moduleRemoved: "{name} was removed"
     }
   }
 };
@@ -2860,7 +3316,7 @@ var he = {
       integrationsNameWithKinds: "\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D5\u05EA ({kinds})",
       uiName: "\u05DE\u05DE\u05E9\u05E7 {name}",
       userInterfaceName: "\u05DE\u05DE\u05E9\u05E7 \u05D4\u05DE\u05E9\u05EA\u05DE\u05E9",
-      accessName: "\u05D2\u05D9\u05E9\u05D4 \u05D0\u05DC {systems}",
+      accessName: "\u05D7\u05D9\u05D1\u05D5\u05E8 {systemsTo}",
       sharedPartsName: "\u05D7\u05DC\u05E7\u05D9\u05DD \u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD",
       integrations: "\u05DE\u05D0\u05E4\u05E9\u05E8\u05EA \u05DC\u05E2\u05D1\u05D5\u05D3 \u05E2\u05DD {repo} \u05D3\u05E8\u05DA {audiences}.",
       drawsTopic: "\u05DE\u05E6\u05D9\u05D2\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA: {terms}.",
@@ -2869,7 +3325,12 @@ var he = {
       talksAbout: "\u05DE\u05EA\u05E7\u05E9\u05E8\u05EA \u05E2\u05DD {systems} \u05DC\u05E6\u05D5\u05E8\u05DA \u05E2\u05D1\u05D5\u05D3\u05D4 \u05E2\u05DD: {terms}.",
       handles: "\u05D0\u05D7\u05E8\u05D0\u05D9\u05EA \u05E2\u05DC: {terms}.",
       holdsCode: "\u05DE\u05DB\u05D9\u05DC\u05D4 \u05E7\u05D5\u05D3: {word}.",
-      supports: "\u05EA\u05D5\u05DE\u05DB\u05EA \u05D1\u05E9\u05D0\u05E8 \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05E9\u05DC {repo}."
+      supports: "\u05EA\u05D5\u05DE\u05DB\u05EA \u05D1\u05E9\u05D0\u05E8 \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05E9\u05DC {repo}.",
+      showsObjects: "\u05DE\u05E6\u05D9\u05D2\u05D4 \u05D0\u05EA {objects}.",
+      looksAfter: "\u05D0\u05D7\u05E8\u05D0\u05D9\u05EA \u05E2\u05DC {objects}.",
+      foundation: "\u05E7\u05D5\u05D3 \u05E9\u05E9\u05D0\u05E8 \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05E9\u05DC {repo} \u05E0\u05E9\u05E2\u05E0\u05D9\u05DD \u05E2\u05DC\u05D9\u05D5.",
+      orchestrates: "\u05DE\u05E8\u05D9\u05E6\u05D4 \u05D0\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05D4\u05DE\u05E8\u05DB\u05D6\u05D9\u05EA \u05E9\u05DC {repo} \u05D5\u05DE\u05EA\u05D0\u05DE\u05EA \u05D1\u05D9\u05DF \u05E9\u05D0\u05E8 \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD.",
+      compoundName: "{head} {modifier}"
     },
     stages: {
       blueprints: {
@@ -3316,6 +3777,469 @@ var he = {
       structuralContext: "\u05D4\u05D4\u05E7\u05E9\u05E8 \u05D4\u05DE\u05D1\u05E0\u05D9 \u05E9\u05DC {id} \u05D1-{repo}, \u05DC\u05E4\u05D9 MoleCode.",
       question: "\u05D4\u05E9\u05D0\u05DC\u05D4",
       synthesizedNote: "\u05E0\u05D1\u05E0\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05DE\u05D4\u05E0\u05D9\u05EA\u05D5\u05D7 \u05D4\u05E1\u05D8\u05D8\u05D9 \u05E9\u05DC MoleCode: \u05D4-AST, \u05D2\u05E8\u05E3 \u05D4\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05D5\u05D4-DI, \u05D5\u05D4-diff \u05D1-Git."
+    },
+    decisions: {
+      guardEmptySubject: "\u05E2\u05D5\u05E6\u05E8 \u05DE\u05D5\u05E7\u05D3\u05DD \u05DB\u05E9-{subject} \u05E8\u05D9\u05E7 \u05D0\u05D5 \u05DC\u05D0 \u05EA\u05E7\u05D9\u05DF",
+      guardEmpty: "\u05E2\u05D5\u05E6\u05E8 \u05DE\u05D5\u05E7\u05D3\u05DD \u05DB\u05E9\u05D4\u05E7\u05DC\u05D8 \u05E8\u05D9\u05E7 \u05D0\u05D5 \u05DC\u05D0 \u05EA\u05E7\u05D9\u05DF",
+      guardAuth: "\u05E2\u05D5\u05E6\u05E8 \u05DE\u05D5\u05E7\u05D3\u05DD \u05DB\u05E9\u05D0\u05D9\u05DF \u05D4\u05E8\u05E9\u05D0\u05D4 \u05D0\u05D5 \u05D4\u05D6\u05D3\u05D4\u05D5\u05EA",
+      guardRangeSubject: "\u05E2\u05D5\u05E6\u05E8 \u05DE\u05D5\u05E7\u05D3\u05DD \u05DB\u05E9-{subject} \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D8\u05D5\u05D5\u05D7",
+      guardRange: "\u05E2\u05D5\u05E6\u05E8 \u05DE\u05D5\u05E7\u05D3\u05DD \u05DB\u05E9\u05E7\u05DC\u05D8 \u05DE\u05E1\u05E4\u05E8\u05D9 \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D8\u05D5\u05D5\u05D7",
+      guardRejectsSubject: "\u05D3\u05D5\u05D7\u05D4 \u05D0\u05EA \u05D4\u05D1\u05D9\u05E6\u05D5\u05E2 \u05DE\u05D5\u05E7\u05D3\u05DD \u05DB\u05E9\u05D4\u05D1\u05D3\u05D9\u05E7\u05D4 \u05E9\u05DC {subject} \u05E0\u05DB\u05E9\u05DC\u05EA",
+      guardRejects: "\u05D3\u05D5\u05D7\u05D4 \u05D0\u05EA \u05D4\u05D1\u05D9\u05E6\u05D5\u05E2 \u05DE\u05D5\u05E7\u05D3\u05DD \u05DB\u05E9\u05D1\u05D3\u05D9\u05E7\u05EA \u05EA\u05E0\u05D0\u05D9 \u05DE\u05E7\u05D3\u05D9\u05DD \u05E0\u05DB\u05E9\u05DC\u05EA",
+      guardReturnsSubject: "\u05D7\u05D5\u05D6\u05E8 \u05DE\u05D5\u05E7\u05D3\u05DD \u05DB\u05E9\u05D4\u05EA\u05E0\u05D0\u05D9 \u05D4\u05DE\u05E7\u05D3\u05D9\u05DD \u05E9\u05DC {subject} \u05DC\u05D0 \u05DE\u05EA\u05E7\u05D9\u05D9\u05DD",
+      guardState: "\u05E2\u05D5\u05E6\u05E8 \u05DE\u05D5\u05E7\u05D3\u05DD \u05DB\u05E9\u05D4\u05DE\u05E6\u05D1 \u05DC\u05D0 \u05EA\u05E7\u05D9\u05DF",
+      retryRate: "\u05DE\u05E0\u05E1\u05D4 \u05E9\u05D5\u05D1 \u05DB\u05E9\u05D4\u05E9\u05D9\u05E8\u05D5\u05EA \u05E9\u05DE\u05E2\u05DC\u05D9\u05D5 \u05DE\u05D2\u05D1\u05D9\u05DC \u05E7\u05E6\u05D1",
+      retryBackoff: "\u05DE\u05E0\u05E1\u05D4 \u05E9\u05D5\u05D1 \u05D0\u05D7\u05E8\u05D9 \u05DB\u05E9\u05DC \u05D6\u05DE\u05E0\u05D9, \u05E2\u05DD \u05D4\u05DE\u05EA\u05E0\u05D4 \u05E9\u05D2\u05D3\u05DC\u05D4 \u05D1\u05DB\u05DC \u05E0\u05D9\u05E1\u05D9\u05D5\u05DF",
+      retryTransient: "\u05DE\u05E0\u05E1\u05D4 \u05E9\u05D5\u05D1 \u05D0\u05D7\u05E8\u05D9 \u05DB\u05E9\u05DC \u05D6\u05DE\u05E0\u05D9, \u05D1\u05DE\u05E1\u05E4\u05E8 \u05E0\u05D9\u05E1\u05D9\u05D5\u05E0\u05D5\u05EA \u05DE\u05D5\u05D2\u05D1\u05DC",
+      branchSwitchSubject: "\u05DE\u05E0\u05EA\u05D1 \u05D0\u05EA \u05D4\u05EA\u05D4\u05DC\u05D9\u05DA \u05DC\u05E4\u05D9 \u05D4\u05E2\u05E8\u05DB\u05D9\u05DD \u05D4\u05E9\u05D5\u05E0\u05D9\u05DD \u05E9\u05DC {subject}",
+      branchSwitch: "\u05DE\u05E0\u05EA\u05D1 \u05D0\u05EA \u05D4\u05EA\u05D4\u05DC\u05D9\u05DA \u05D1\u05D9\u05DF \u05DB\u05DE\u05D4 \u05DE\u05E7\u05E8\u05D9\u05DD \u05E0\u05E4\u05E8\u05D3\u05D9\u05DD",
+      branchValidation: "\u05DE\u05EA\u05E4\u05E6\u05DC \u05DB\u05E9\u05EA\u05E0\u05D0\u05D9 \u05E9\u05DC \u05D4\u05D5\u05E0\u05D0\u05D4 \u05D0\u05D5 \u05E9\u05DC \u05D1\u05D3\u05D9\u05E7\u05EA \u05EA\u05E7\u05D9\u05E0\u05D5\u05EA \u05DE\u05EA\u05E7\u05D9\u05D9\u05DD",
+      branchRoute: "\u05DE\u05E0\u05EA\u05D1 \u05D1\u05E7\u05E9\u05D4 \u05E0\u05DB\u05E0\u05E1\u05EA \u05DC\u05E4\u05D9 \u05D4\u05E0\u05EA\u05D9\u05D1 \u05D0\u05D5 \u05DC\u05E4\u05D9 \u05D4-HTTP verb",
+      branchCache: "\u05DE\u05EA\u05E4\u05E6\u05DC \u05DC\u05E4\u05D9 \u05D4\u05D0\u05DD \u05D9\u05E9 \u05DE\u05E6\u05D1 \u05E9\u05DE\u05D5\u05E8 \u05D1-cache",
+      branchStatus: "\u05DE\u05EA\u05E4\u05E6\u05DC \u05DC\u05E4\u05D9 \u05D4\u05E1\u05D8\u05D8\u05D5\u05E1 \u05D0\u05D5 \u05D4\u05EA\u05D5\u05E6\u05D0\u05D4 \u05E9\u05DC \u05D4\u05E4\u05E2\u05D5\u05DC\u05D4",
+      branchWhenSubject: "\u05DE\u05EA\u05E4\u05E6\u05DC \u05DB\u05E9\u05D4\u05EA\u05E0\u05D0\u05D9 \u05E2\u05DC {subject} \u05DE\u05EA\u05E7\u05D9\u05D9\u05DD",
+      branchWhen: "\u05DE\u05EA\u05E4\u05E6\u05DC \u05DB\u05E9\u05EA\u05E0\u05D0\u05D9 \u05D1\u05D6\u05DE\u05DF \u05E8\u05D9\u05E6\u05D4 \u05DE\u05EA\u05E7\u05D9\u05D9\u05DD",
+      loopWhileSubject: "\u05D7\u05D5\u05D6\u05E8 \u05E2\u05DC \u05D4\u05E2\u05D9\u05D1\u05D5\u05D3 \u05DB\u05DC \u05E2\u05D5\u05D3 \u05D4\u05EA\u05E0\u05D0\u05D9 \u05E2\u05DC {subject} \u05DE\u05EA\u05E7\u05D9\u05D9\u05DD",
+      loopWhile: "\u05D7\u05D5\u05D6\u05E8 \u05E2\u05DC \u05D4\u05E2\u05D9\u05D1\u05D5\u05D3 \u05DB\u05DC \u05E2\u05D5\u05D3 \u05EA\u05E0\u05D0\u05D9 \u05D4\u05D4\u05DE\u05E9\u05DA \u05DE\u05EA\u05E7\u05D9\u05D9\u05DD",
+      loopEachSubject: "\u05E2\u05D5\u05D1\u05E8 \u05E2\u05DC \u05DB\u05DC \u05E4\u05E8\u05D9\u05D8 \u05D1-{subject}",
+      loopEach: "\u05E2\u05D5\u05D1\u05E8 \u05E2\u05DC \u05D4\u05E4\u05E8\u05D9\u05D8\u05D9\u05DD \u05D1\u05D0\u05D5\u05E1\u05E3 \u05D0\u05D7\u05D3 \u05D0\u05D7\u05E8\u05D9 \u05D4\u05E9\u05E0\u05D9",
+      tryDatabase: "\u05E2\u05D5\u05D8\u05E3 \u05D0\u05EA \u05D4\u05D1\u05D9\u05E6\u05D5\u05E2 \u05D1\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05E9\u05D2\u05D9\u05D0\u05D5\u05EA \u05E9\u05DC \u05E4\u05E2\u05D5\u05DC\u05D5\u05EA \u05E2\u05DC \u05DE\u05E1\u05D3 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD",
+      tryNetwork: "\u05E2\u05D5\u05D8\u05E3 \u05D0\u05EA \u05D4\u05D1\u05D9\u05E6\u05D5\u05E2 \u05D1\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05E9\u05D2\u05D9\u05D0\u05D5\u05EA \u05E9\u05DC \u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05E8\u05E9\u05EA \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D5\u05EA",
+      tryAny: "\u05E2\u05D5\u05D8\u05E3 \u05D0\u05EA \u05D4\u05D1\u05D9\u05E6\u05D5\u05E2 \u05D1\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05E9\u05D2\u05D9\u05D0\u05D5\u05EA",
+      throwValidationSubject: "\u05D6\u05D5\u05E8\u05E7 \u05E9\u05D2\u05D9\u05D0\u05EA \u05D5\u05DC\u05D9\u05D3\u05E6\u05D9\u05D4 \u05DB\u05E9-{subject} \u05DC\u05D0 \u05EA\u05E7\u05D9\u05DF",
+      throwValidation: "\u05D6\u05D5\u05E8\u05E7 \u05E9\u05D2\u05D9\u05D0\u05EA \u05D5\u05DC\u05D9\u05D3\u05E6\u05D9\u05D4 \u05DB\u05E9\u05D4\u05E7\u05DC\u05D8 \u05DE\u05E4\u05E8 \u05D0\u05EA \u05D7\u05D5\u05E7\u05D9 \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF",
+      throwAuth: "\u05D6\u05D5\u05E8\u05E7 \u05E9\u05D2\u05D9\u05D0\u05EA \u05D4\u05E8\u05E9\u05D0\u05D4 \u05DB\u05E9\u05DC\u05E7\u05D5\u05E8\u05D0 \u05D0\u05D9\u05DF \u05D0\u05EA \u05D4\u05D2\u05D9\u05E9\u05D4 \u05D4\u05E0\u05D3\u05E8\u05E9\u05EA",
+      throwNotFound: "\u05D6\u05D5\u05E8\u05E7 \u05E9\u05D2\u05D9\u05D0\u05EA not found \u05DB\u05E9\u05D4\u05E8\u05E9\u05D5\u05DE\u05D4 \u05D4\u05DE\u05D1\u05D5\u05E7\u05E9\u05EA \u05D7\u05E1\u05E8\u05D4",
+      throwFailureSubject: "\u05D6\u05D5\u05E8\u05E7 \u05E9\u05D2\u05D9\u05D0\u05D4 \u05DE\u05E4\u05D5\u05E8\u05E9\u05EA \u05DB\u05E9\u05D4\u05E4\u05E2\u05D5\u05DC\u05D4 \u05E2\u05DC {subject} \u05DC\u05D0 \u05D9\u05DB\u05D5\u05DC\u05D4 \u05DC\u05D4\u05E1\u05EA\u05D9\u05D9\u05DD",
+      throwFailure: "\u05D6\u05D5\u05E8\u05E7 \u05E9\u05D2\u05D9\u05D0\u05D4 \u05DE\u05E4\u05D5\u05E8\u05E9\u05EA \u05DB\u05D3\u05D9 \u05DC\u05E2\u05E6\u05D5\u05E8 \u05D1\u05D9\u05E6\u05D5\u05E2 \u05DC\u05D0 \u05EA\u05E7\u05D9\u05DF"
+    },
+    triggerLabels: {
+      userAction: "\u05E4\u05E2\u05D5\u05DC\u05EA \u05DE\u05E9\u05EA\u05DE\u05E9 \xB7 \u05DE\u05DE\u05E9\u05E7 \u05D0\u05D9\u05E0\u05D8\u05E8\u05D0\u05E7\u05D8\u05D9\u05D1\u05D9",
+      mcpTool: "MCP \xB7 \u05D1\u05E7\u05E9\u05D4 \u05DC\u05DB\u05DC\u05D9 \u05E9\u05DC \u05E1\u05D5\u05DB\u05DF",
+      cli: "CLI \xB7 \u05D4\u05E8\u05E6\u05EA \u05E4\u05E7\u05D5\u05D3\u05D4",
+      httpServerSse: "\u05E9\u05E8\u05EA HTTP \xB7 API \u05DE\u05E7\u05D5\u05DE\u05D9 \u05D5-SSE",
+      httpServer: "\u05E9\u05E8\u05EA HTTP \xB7 \u05DE\u05D0\u05E8\u05D7 API",
+      httpApiSubject: "HTTP API \xB7 \u05D1\u05E7\u05E9\u05D5\u05EA {subject}",
+      httpApi: "HTTP API \xB7 \u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05D1\u05E7\u05E9\u05D5\u05EA",
+      eventSubject: "\u05D6\u05E8\u05DD \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD \xB7 \u05E6\u05E8\u05DB\u05DF {subject}",
+      event: "\u05D6\u05E8\u05DD \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD \xB7 \u05E6\u05E8\u05DB\u05DF \u05D4\u05D5\u05D3\u05E2\u05D5\u05EA",
+      scheduledSubject: "\u05DE\u05E9\u05D9\u05DE\u05D4 \u05DE\u05EA\u05D5\u05D6\u05DE\u05E0\u05EA \xB7 {subject}",
+      scheduled: "\u05DE\u05E9\u05D9\u05DE\u05D4 \u05DE\u05EA\u05D5\u05D6\u05DE\u05E0\u05EA \xB7 \u05DE\u05E9\u05D9\u05DE\u05D4 \u05DE\u05D7\u05D6\u05D5\u05E8\u05D9\u05EA",
+      copilotExtension: "Copilot Extension \xB7 \u05E7\u05E0\u05D1\u05E1 \u05D5\u05DB\u05DC\u05D9\u05DD",
+      coreWorkflow: "\u05EA\u05D4\u05DC\u05D9\u05DA \u05DC\u05D9\u05D1\u05D4 \xB7 \u05EA\u05D6\u05DE\u05D5\u05E8",
+      bootstrapUi: "\u05D0\u05EA\u05D7\u05D5\u05DC \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \xB7 \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DE\u05D4-UI",
+      bootstrap: "\u05D0\u05EA\u05D7\u05D5\u05DC \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \xB7 \u05DB\u05E0\u05D9\u05E1\u05D4",
+      inferredSubject: "\u05DB\u05E0\u05D9\u05E1\u05D4 \u05DE\u05E9\u05D5\u05E2\u05E8\u05EA \xB7 {subject}",
+      inferred: "\u05DB\u05E0\u05D9\u05E1\u05D4 \u05DE\u05E9\u05D5\u05E2\u05E8\u05EA \xB7 \u05E9\u05D5\u05E8\u05E9 \u05D4\u05DE\u05D5\u05D3\u05D5\u05DC"
+    },
+    workflowStep: "\u05E9\u05DC\u05D1 \u05D1\u05EA\u05D4\u05DC\u05D9\u05DA",
+    edges: {
+      layerBypass: "\u05E2\u05E7\u05D9\u05E4\u05EA \u05E9\u05DB\u05D1\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D4",
+      implements: "\u05DE\u05DE\u05DE\u05E9 \u05D7\u05D5\u05D6\u05D4",
+      userAction: "\u05E4\u05E2\u05D5\u05DC\u05EA \u05DE\u05E9\u05EA\u05DE\u05E9",
+      dispatches: "\u05DE\u05E4\u05E2\u05D9\u05DC \u05EA\u05D4\u05DC\u05D9\u05DA",
+      domainRules: "\u05DE\u05D7\u05D9\u05DC \u05D7\u05D5\u05E7\u05D9 \u05D3\u05D5\u05DE\u05D9\u05D9\u05DF",
+      persists: "\u05E9\u05D5\u05DE\u05E8 \u05E8\u05E9\u05D5\u05DE\u05D5\u05EA",
+      delegates: "\u05DE\u05E2\u05D1\u05D9\u05E8 \u05D0\u05EA \u05D4\u05D6\u05E8\u05D9\u05DE\u05D4",
+      httpRequest: "\u05D1\u05E7\u05E9\u05EA HTTP API",
+      external: {
+        "azure-eventhub": "\u05D6\u05E8\u05DD \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD",
+        "service-bus": "\u05D4\u05D5\u05D3\u05E2\u05D4 \u05D1\u05EA\u05D5\u05E8",
+        "blob-storage": "I/O \u05DE\u05D5\u05DC blob storage",
+        "sql-database": "\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D5\u05DB\u05EA\u05D9\u05D1\u05D4 \u05D1-SQL",
+        kusto: "\u05E9\u05D0\u05D9\u05DC\u05EA\u05EA \u05D0\u05E0\u05DC\u05D9\u05D8\u05D9\u05E7\u05D4",
+        "cosmos-nosql": "\u05DE\u05D0\u05D2\u05E8 \u05DE\u05E1\u05DE\u05DB\u05D9\u05DD",
+        "redis-cache": "\u05E9\u05DC\u05D9\u05E4\u05D4 \u05DE\u05D4-cache",
+        "key-vault": "\u05E9\u05DC\u05D9\u05E4\u05EA \u05E1\u05D5\u05D3",
+        "ai-provider": "\u05D4\u05E8\u05E6\u05EA \u05DE\u05D5\u05D3\u05DC",
+        github: "API \u05E9\u05DC PR \u05D5-repo",
+        "azure-devops": "API \u05E9\u05DC PR \u05D5-repo",
+        "git-vcs": "\u05E7\u05E8\u05D9\u05D0\u05EA refs \u05D1-Git",
+        filesystem: "\u05D0\u05D7\u05E1\u05D5\u05DF \u05D1\u05D3\u05D9\u05E1\u05E7",
+        "http-api": "\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05EA"
+      }
+    },
+    verbs: {
+      load: "\u05D8\u05D5\u05E2\u05E0\u05EA",
+      save: "\u05E9\u05D5\u05DE\u05E8\u05EA",
+      read: "\u05E7\u05D5\u05E8\u05D0\u05EA",
+      write: "\u05DB\u05D5\u05EA\u05D1\u05EA",
+      parse: "\u05DE\u05E4\u05E8\u05E7\u05EA",
+      build: "\u05D1\u05D5\u05E0\u05D4",
+      render: "\u05DE\u05E6\u05D9\u05D2\u05D4",
+      draw: "\u05DE\u05E6\u05D9\u05D9\u05E8\u05EA",
+      fetch: "\u05DE\u05D1\u05D9\u05D0\u05D4",
+      send: "\u05E9\u05D5\u05DC\u05D7\u05EA",
+      resolve: "\u05DE\u05D0\u05EA\u05E8\u05EA",
+      detect: "\u05DE\u05D6\u05D4\u05D4",
+      compute: "\u05DE\u05D7\u05E9\u05D1\u05EA",
+      create: "\u05D9\u05D5\u05E6\u05E8\u05EA",
+      delete: "\u05DE\u05D5\u05D7\u05E7\u05EA",
+      remove: "\u05DE\u05E1\u05D9\u05E8\u05D4",
+      update: "\u05DE\u05E2\u05D3\u05DB\u05E0\u05EA",
+      edit: "\u05E2\u05D5\u05E8\u05DB\u05EA",
+      run: "\u05DE\u05E8\u05D9\u05E6\u05D4",
+      start: "\u05DE\u05E4\u05E2\u05D9\u05DC\u05D4",
+      stop: "\u05E2\u05D5\u05E6\u05E8\u05EA",
+      validate: "\u05DE\u05D0\u05DE\u05EA\u05EA",
+      check: "\u05D1\u05D5\u05D3\u05E7\u05EA",
+      format: "\u05DE\u05E2\u05E6\u05D1\u05EA",
+      translate: "\u05DE\u05EA\u05E8\u05D2\u05DE\u05EA",
+      list: "\u05DE\u05E4\u05E8\u05D8\u05EA",
+      install: "\u05DE\u05EA\u05E7\u05D9\u05E0\u05D4",
+      uninstall: "\u05DE\u05E1\u05D9\u05E8\u05D4",
+      merge: "\u05DE\u05DE\u05D6\u05D2\u05EA",
+      apply: "\u05DE\u05D7\u05D9\u05DC\u05D4",
+      normalize: "\u05DE\u05E0\u05E8\u05DE\u05DC\u05EA",
+      analyze: "\u05DE\u05E0\u05EA\u05D7\u05EA",
+      open: "\u05E4\u05D5\u05EA\u05D7\u05EA",
+      close: "\u05E1\u05D5\u05D2\u05E8\u05EA",
+      watch: "\u05DE\u05E0\u05D8\u05E8\u05EA",
+      sync: "\u05DE\u05E1\u05E0\u05DB\u05E8\u05E0\u05EA",
+      stream: "\u05DE\u05D6\u05E8\u05D9\u05DE\u05D4",
+      serve: "\u05DE\u05D2\u05D9\u05E9\u05D4",
+      register: "\u05E8\u05D5\u05E9\u05DE\u05EA",
+      publish: "\u05DE\u05E4\u05E8\u05E1\u05DE\u05EA",
+      complete: "\u05DE\u05E9\u05DC\u05D9\u05DE\u05D4",
+      ask: "\u05E9\u05D5\u05D0\u05DC\u05EA",
+      tokenize: "\u05DE\u05E4\u05E8\u05E7\u05EA",
+      highlight: "\u05DE\u05D3\u05D2\u05D9\u05E9\u05D4",
+      route: "\u05DE\u05E0\u05EA\u05D1\u05EA",
+      test: "\u05D1\u05D5\u05D3\u05E7\u05EA",
+      mask: "\u05DE\u05E1\u05EA\u05D9\u05E8\u05D4",
+      invalidate: "\u05DE\u05D1\u05D8\u05DC\u05EA",
+      collect: "\u05D0\u05D5\u05E1\u05E4\u05EA",
+      produce: "\u05DE\u05E4\u05D9\u05E7\u05D4",
+      synthesize: "\u05DE\u05E8\u05DB\u05D9\u05D1\u05D4",
+      summarize: "\u05DE\u05E1\u05DB\u05DE\u05EA",
+      describe: "\u05DE\u05EA\u05D0\u05E8\u05EA",
+      generate: "\u05DE\u05D9\u05D9\u05E6\u05E8\u05EA",
+      execute: "\u05DE\u05D1\u05E6\u05E2\u05EA",
+      extract: "\u05DE\u05D7\u05DC\u05E6\u05EA",
+      find: "\u05DE\u05D5\u05E6\u05D0\u05EA",
+      search: "\u05DE\u05D7\u05E4\u05E9\u05EA",
+      select: "\u05D1\u05D5\u05D7\u05E8\u05EA",
+      sort: "\u05DE\u05DE\u05D9\u05D9\u05E0\u05EA",
+      filter: "\u05DE\u05E1\u05E0\u05E0\u05EA",
+      group: "\u05DE\u05E7\u05D1\u05E6\u05EA",
+      split: "\u05DE\u05E4\u05E6\u05DC\u05EA",
+      convert: "\u05DE\u05DE\u05D9\u05E8\u05D4",
+      emit: "\u05DE\u05E9\u05D3\u05E8\u05EA",
+      enrich: "\u05DE\u05E2\u05E9\u05D9\u05E8\u05D4",
+      refine: "\u05DE\u05E9\u05E4\u05E8\u05EA",
+      trim: "\u05DE\u05E7\u05E6\u05E6\u05EA",
+      place: "\u05DE\u05DE\u05E7\u05DE\u05EA",
+      layout: "\u05E4\u05D5\u05E8\u05E1\u05EA",
+      scan: "\u05E1\u05D5\u05E8\u05E7\u05EA",
+      cache: "\u05E9\u05D5\u05DE\u05E8\u05EA \u05D1-cache",
+      store: "\u05DE\u05D0\u05D7\u05E1\u05E0\u05EA",
+      encode: "\u05DE\u05E7\u05D5\u05D3\u05D3\u05EA",
+      decode: "\u05DE\u05E4\u05E2\u05E0\u05D7\u05EA",
+      authenticate: "\u05DE\u05D0\u05DE\u05EA\u05EA",
+      download: "\u05DE\u05D5\u05E8\u05D9\u05D3\u05D4",
+      upload: "\u05DE\u05E2\u05DC\u05D4",
+      import: "\u05DE\u05D9\u05D9\u05D1\u05D0\u05EA",
+      export: "\u05DE\u05D9\u05D9\u05E6\u05D0\u05EA"
+    },
+    verbsTo: {
+      connect: "\u05DE\u05EA\u05D7\u05D1\u05E8\u05EA",
+      subscribe: "\u05E0\u05E8\u05E9\u05DE\u05EA",
+      listen: "\u05DE\u05D0\u05D6\u05D9\u05E0\u05D4"
+    },
+    actions: {
+      direct: "{verbs} \u05D0\u05EA {object}",
+      to: "{verbs} {objectTo}",
+      thing: "{thing}",
+      sentence: "{actions}."
+    },
+    nouns: {
+      setting: { the: "\u05D4\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA \u05E9\u05DC {repo}", to: "\u05DC\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA \u05E9\u05DC {repo}", of: "\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA", name: "\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA" },
+      preference: { the: "\u05D4\u05D4\u05E2\u05D3\u05E4\u05D5\u05EA \u05E9\u05DC {repo}", to: "\u05DC\u05D4\u05E2\u05D3\u05E4\u05D5\u05EA \u05E9\u05DC {repo}", of: "\u05D4\u05E2\u05D3\u05E4\u05D5\u05EA", name: "\u05D4\u05E2\u05D3\u05E4\u05D5\u05EA" },
+      config: { the: "\u05E7\u05D5\u05D1\u05E6\u05D9 \u05D4\u05EA\u05E6\u05D5\u05E8\u05D4", to: "\u05DC\u05E7\u05D5\u05D1\u05E6\u05D9 \u05D4\u05EA\u05E6\u05D5\u05E8\u05D4", of: "\u05EA\u05E6\u05D5\u05E8\u05EA", name: "\u05E7\u05D5\u05D1\u05E6\u05D9 \u05EA\u05E6\u05D5\u05E8\u05D4" },
+      configuration: { the: "\u05D4\u05EA\u05E6\u05D5\u05E8\u05D4", to: "\u05DC\u05EA\u05E6\u05D5\u05E8\u05D4", of: "\u05EA\u05E6\u05D5\u05E8\u05EA", name: "\u05EA\u05E6\u05D5\u05E8\u05D4" },
+      map: { the: "\u05D4\u05DE\u05E4\u05D4", to: "\u05DC\u05DE\u05E4\u05D4", of: "\u05DE\u05E4\u05EA", name: "\u05DE\u05E4\u05D4" },
+      screen: { the: "\u05D4\u05DE\u05E1\u05DA", to: "\u05DC\u05DE\u05E1\u05DA", of: "\u05DE\u05E1\u05DA", name: "\u05DE\u05E1\u05DA" },
+      file: { the: "\u05D4\u05E7\u05D1\u05E6\u05D9\u05DD", to: "\u05DC\u05E7\u05D1\u05E6\u05D9\u05DD", of: "\u05E7\u05D5\u05D1\u05E5", name: "\u05E7\u05D1\u05E6\u05D9\u05DD" },
+      account: { the: "\u05D4\u05D7\u05E9\u05D1\u05D5\u05E0\u05D5\u05EA", to: "\u05DC\u05D7\u05E9\u05D1\u05D5\u05E0\u05D5\u05EA", of: "\u05D7\u05E9\u05D1\u05D5\u05DF", name: "\u05D7\u05E9\u05D1\u05D5\u05E0\u05D5\u05EA" },
+      token: { the: "\u05D4\u05D8\u05D5\u05E7\u05E0\u05D9\u05DD", to: "\u05DC\u05D8\u05D5\u05E7\u05E0\u05D9\u05DD", of: "\u05D8\u05D5\u05E7\u05DF", name: "\u05D8\u05D5\u05E7\u05E0\u05D9\u05DD" },
+      credential: { the: "\u05E4\u05E8\u05D8\u05D9 \u05D4\u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA", to: "\u05DC\u05E4\u05E8\u05D8\u05D9 \u05D4\u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA", of: "\u05E4\u05E8\u05D8\u05D9 \u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA", name: "\u05E4\u05E8\u05D8\u05D9 \u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA" },
+      password: { the: "\u05D4\u05E1\u05D9\u05E1\u05DE\u05D0\u05D5\u05EA", to: "\u05DC\u05E1\u05D9\u05E1\u05DE\u05D0\u05D5\u05EA", of: "\u05E1\u05D9\u05E1\u05DE\u05EA", name: "\u05E1\u05D9\u05E1\u05DE\u05D0\u05D5\u05EA" },
+      secret: { the: "\u05D4\u05E1\u05D5\u05D3\u05D5\u05EA", to: "\u05DC\u05E1\u05D5\u05D3\u05D5\u05EA", of: "\u05E1\u05D5\u05D3", name: "\u05E1\u05D5\u05D3\u05D5\u05EA" },
+      permission: { the: "\u05D4\u05D4\u05E8\u05E9\u05D0\u05D5\u05EA", to: "\u05DC\u05D4\u05E8\u05E9\u05D0\u05D5\u05EA", of: "\u05D4\u05E8\u05E9\u05D0\u05EA", name: "\u05D4\u05E8\u05E9\u05D0\u05D5\u05EA" },
+      cache: { the: "\u05D4-cache", to: "\u05DC-cache", of: "cache", name: "cache" },
+      layout: { the: "\u05D4\u05E4\u05E8\u05D9\u05E1\u05D4", to: "\u05DC\u05E4\u05E8\u05D9\u05E1\u05D4", of: "\u05E4\u05E8\u05D9\u05E1\u05EA", name: "\u05E4\u05E8\u05D9\u05E1\u05D4" },
+      journey: { the: "\u05D4\u05DE\u05E1\u05E2\u05D5\u05EA", to: "\u05DC\u05DE\u05E1\u05E2\u05D5\u05EA", of: "\u05DE\u05E1\u05E2", name: "\u05DE\u05E1\u05E2\u05D5\u05EA" },
+      flow: { the: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA", to: "\u05DC\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA", of: "\u05D6\u05E8\u05D9\u05DE\u05EA", name: "\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA" },
+      scenario: { the: "\u05D4\u05EA\u05E8\u05D7\u05D9\u05E9\u05D9\u05DD", to: "\u05DC\u05EA\u05E8\u05D7\u05D9\u05E9\u05D9\u05DD", of: "\u05EA\u05E8\u05D7\u05D9\u05E9", name: "\u05EA\u05E8\u05D7\u05D9\u05E9\u05D9\u05DD" },
+      translator: { the: "\u05D4\u05EA\u05E8\u05D2\u05D5\u05DE\u05D9\u05DD", to: "\u05DC\u05EA\u05E8\u05D2\u05D5\u05DE\u05D9\u05DD", of: "\u05EA\u05E8\u05D2\u05D5\u05DD", name: "\u05EA\u05E8\u05D2\u05D5\u05DE\u05D9\u05DD" },
+      translation: { the: "\u05D4\u05EA\u05E8\u05D2\u05D5\u05DE\u05D9\u05DD", to: "\u05DC\u05EA\u05E8\u05D2\u05D5\u05DE\u05D9\u05DD", of: "\u05EA\u05E8\u05D2\u05D5\u05DD", name: "\u05EA\u05E8\u05D2\u05D5\u05DE\u05D9\u05DD" },
+      language: { the: "\u05D4\u05E9\u05E4\u05D4", to: "\u05DC\u05E9\u05E4\u05D4", of: "\u05E9\u05E4\u05EA", name: "\u05E9\u05E4\u05D4" },
+      text: { the: "\u05D4\u05D8\u05E7\u05E1\u05D8", to: "\u05DC\u05D8\u05E7\u05E1\u05D8", of: "\u05D8\u05E7\u05E1\u05D8", name: "\u05D8\u05E7\u05E1\u05D8" },
+      code: { the: "\u05D4\u05E7\u05D5\u05D3", to: "\u05DC\u05E7\u05D5\u05D3", of: "\u05E7\u05D5\u05D3", name: "\u05E7\u05D5\u05D3" },
+      repository: { the: "\u05D4-repository", to: "\u05DC-repository", of: "repository", name: "repository" },
+      repo: { the: "\u05D4-repository", to: "\u05DC-repository", of: "repository", name: "repository" },
+      branch: { the: "\u05D4-branches", to: "\u05DC-branches", of: "branches", name: "branches" },
+      commit: { the: "\u05D4-commits", to: "\u05DC-commits", of: "commits", name: "commits" },
+      "pull request": { the: "\u05D4-pull requests", to: "\u05DC-pull requests", of: "pull requests", name: "pull requests" },
+      diff: { the: "\u05D4-diff", to: "\u05DC-diff", of: "diff", name: "diff" },
+      change: { the: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD", to: "\u05DC\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD", of: "\u05E9\u05D9\u05E0\u05D5\u05D9", name: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD" },
+      snapshot: { the: "\u05D4-snapshot", to: "\u05DC-snapshot", of: "snapshot", name: "snapshot" },
+      architecture: { the: "\u05D4\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4", to: "\u05DC\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4", of: "\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05EA", name: "\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4" },
+      layer: { the: "\u05D4\u05E9\u05DB\u05D1\u05D5\u05EA", to: "\u05DC\u05E9\u05DB\u05D1\u05D5\u05EA", of: "\u05E9\u05DB\u05D1\u05EA", name: "\u05E9\u05DB\u05D1\u05D5\u05EA" },
+      engine: { the: "\u05D4\u05DE\u05E0\u05D5\u05E2", to: "\u05DC\u05DE\u05E0\u05D5\u05E2", of: "\u05DE\u05E0\u05D5\u05E2", name: "\u05DE\u05E0\u05D5\u05E2" },
+      server: { the: "\u05D4\u05E9\u05E8\u05EA", to: "\u05DC\u05E9\u05E8\u05EA", of: "\u05E9\u05E8\u05EA", name: "\u05E9\u05E8\u05EA" },
+      client: { the: "\u05D4\u05DC\u05E7\u05D5\u05D7\u05D5\u05EA", to: "\u05DC\u05DC\u05E7\u05D5\u05D7\u05D5\u05EA", of: "\u05DC\u05E7\u05D5\u05D7", name: "\u05DC\u05E7\u05D5\u05D7\u05D5\u05EA" },
+      tool: { the: "\u05D4\u05DB\u05DC\u05D9\u05DD", to: "\u05DC\u05DB\u05DC\u05D9\u05DD", of: "\u05DB\u05DC\u05D9", name: "\u05DB\u05DC\u05D9\u05DD" },
+      integration: { the: "\u05D4\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D5\u05EA", to: "\u05DC\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D5\u05EA", of: "\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D9\u05EA", name: "\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D5\u05EA" },
+      provider: { the: "\u05D4\u05E1\u05E4\u05E7\u05D9\u05DD", to: "\u05DC\u05E1\u05E4\u05E7\u05D9\u05DD", of: "\u05E1\u05E4\u05E7", name: "\u05E1\u05E4\u05E7\u05D9\u05DD" },
+      model: { the: "\u05D4\u05DE\u05D5\u05D3\u05DC\u05D9\u05DD", to: "\u05DC\u05DE\u05D5\u05D3\u05DC\u05D9\u05DD", of: "\u05DE\u05D5\u05D3\u05DC", name: "\u05DE\u05D5\u05D3\u05DC\u05D9\u05DD" },
+      prompt: { the: "\u05D4\u05E4\u05E8\u05D5\u05DE\u05E4\u05D8\u05D9\u05DD", to: "\u05DC\u05E4\u05E8\u05D5\u05DE\u05E4\u05D8\u05D9\u05DD", of: "\u05E4\u05E8\u05D5\u05DE\u05E4\u05D8", name: "\u05E4\u05E8\u05D5\u05DE\u05E4\u05D8\u05D9\u05DD" },
+      connection: { the: "\u05D4\u05D7\u05D9\u05D1\u05D5\u05E8\u05D9\u05DD", to: "\u05DC\u05D7\u05D9\u05D1\u05D5\u05E8\u05D9\u05DD", of: "\u05D7\u05D9\u05D1\u05D5\u05E8", name: "\u05D7\u05D9\u05D1\u05D5\u05E8\u05D9\u05DD" },
+      session: { the: "\u05D4\u05E1\u05E9\u05E0\u05D9\u05DD", to: "\u05DC\u05E1\u05E9\u05E0\u05D9\u05DD", of: "\u05E1\u05E9\u05DF", name: "\u05E1\u05E9\u05E0\u05D9\u05DD" },
+      user: { the: "\u05D4\u05DE\u05E9\u05EA\u05DE\u05E9\u05D9\u05DD", to: "\u05DC\u05DE\u05E9\u05EA\u05DE\u05E9\u05D9\u05DD", of: "\u05DE\u05E9\u05EA\u05DE\u05E9", name: "\u05DE\u05E9\u05EA\u05DE\u05E9\u05D9\u05DD" },
+      event: { the: "\u05D4\u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD", to: "\u05DC\u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD", of: "\u05D0\u05D9\u05E8\u05D5\u05E2", name: "\u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD" },
+      message: { the: "\u05D4\u05D4\u05D5\u05D3\u05E2\u05D5\u05EA", to: "\u05DC\u05D4\u05D5\u05D3\u05E2\u05D5\u05EA", of: "\u05D4\u05D5\u05D3\u05E2\u05EA", name: "\u05D4\u05D5\u05D3\u05E2\u05D5\u05EA" },
+      notification: { the: "\u05D4\u05D4\u05EA\u05E8\u05D0\u05D5\u05EA", to: "\u05DC\u05D4\u05EA\u05E8\u05D0\u05D5\u05EA", of: "\u05D4\u05EA\u05E8\u05D0\u05EA", name: "\u05D4\u05EA\u05E8\u05D0\u05D5\u05EA" },
+      test: { the: "\u05D4\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA", to: "\u05DC\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA", of: "\u05D1\u05D3\u05D9\u05E7\u05EA", name: "\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA" },
+      log: { the: "\u05D4\u05DC\u05D5\u05D2\u05D9\u05DD", to: "\u05DC\u05DC\u05D5\u05D2\u05D9\u05DD", of: "\u05DC\u05D5\u05D2", name: "\u05DC\u05D5\u05D2\u05D9\u05DD" },
+      report: { the: "\u05D4\u05D3\u05D5\u05D7\u05D5\u05EA", to: "\u05DC\u05D3\u05D5\u05D7\u05D5\u05EA", of: "\u05D3\u05D5\u05D7", name: "\u05D3\u05D5\u05D7\u05D5\u05EA" },
+      worker: { the: "\u05D4-workers", to: "\u05DC-workers", of: "workers", name: "workers" },
+      parser: { the: "\u05D4-parser", to: "\u05DC-parser", of: "parser", name: "parser" },
+      analysis: { the: "\u05D4\u05E0\u05D9\u05EA\u05D5\u05D7", to: "\u05DC\u05E0\u05D9\u05EA\u05D5\u05D7", of: "\u05E0\u05D9\u05EA\u05D5\u05D7", name: "\u05E0\u05D9\u05EA\u05D5\u05D7" },
+      graph: { the: "\u05D4\u05D2\u05E8\u05E3", to: "\u05DC\u05D2\u05E8\u05E3", of: "\u05D2\u05E8\u05E3", name: "\u05D2\u05E8\u05E3" },
+      card: { the: "\u05D4\u05DB\u05E8\u05D8\u05D9\u05E1\u05D9\u05DD", to: "\u05DC\u05DB\u05E8\u05D8\u05D9\u05E1\u05D9\u05DD", of: "\u05DB\u05E8\u05D8\u05D9\u05E1", name: "\u05DB\u05E8\u05D8\u05D9\u05E1\u05D9\u05DD" },
+      panel: { the: "\u05D4\u05E4\u05D0\u05E0\u05DC\u05D9\u05DD", to: "\u05DC\u05E4\u05D0\u05E0\u05DC\u05D9\u05DD", of: "\u05E4\u05D0\u05E0\u05DC", name: "\u05E4\u05D0\u05E0\u05DC\u05D9\u05DD" },
+      sheet: { the: "\u05D4\u05D2\u05D9\u05DC\u05D9\u05D5\u05E0\u05D5\u05EA", to: "\u05DC\u05D2\u05D9\u05DC\u05D9\u05D5\u05E0\u05D5\u05EA", of: "\u05D2\u05D9\u05DC\u05D9\u05D5\u05DF", name: "\u05D2\u05D9\u05DC\u05D9\u05D5\u05E0\u05D5\u05EA" },
+      canvas: { the: "\u05D4\u05E7\u05E0\u05D1\u05E1", to: "\u05DC\u05E7\u05E0\u05D1\u05E1", of: "\u05E7\u05E0\u05D1\u05E1", name: "\u05E7\u05E0\u05D1\u05E1" },
+      theme: { the: "\u05E2\u05E8\u05DB\u05EA \u05D4\u05E0\u05D5\u05E9\u05D0", to: "\u05DC\u05E2\u05E8\u05DB\u05EA \u05D4\u05E0\u05D5\u05E9\u05D0", of: "\u05E2\u05E8\u05DB\u05EA \u05E0\u05D5\u05E9\u05D0", name: "\u05E2\u05E8\u05DB\u05EA \u05E0\u05D5\u05E9\u05D0" },
+      icon: { the: "\u05D4\u05D0\u05D9\u05D9\u05E7\u05D5\u05E0\u05D9\u05DD", to: "\u05DC\u05D0\u05D9\u05D9\u05E7\u05D5\u05E0\u05D9\u05DD", of: "\u05D0\u05D9\u05D9\u05E7\u05D5\u05DF", name: "\u05D0\u05D9\u05D9\u05E7\u05D5\u05E0\u05D9\u05DD" },
+      camera: { the: "\u05D4\u05DE\u05E6\u05DC\u05DE\u05D4", to: "\u05DC\u05DE\u05E6\u05DC\u05DE\u05D4", of: "\u05DE\u05E6\u05DC\u05DE\u05EA", name: "\u05DE\u05E6\u05DC\u05DE\u05D4" },
+      menu: { the: "\u05D4\u05EA\u05E4\u05E8\u05D9\u05D8\u05D9\u05DD", to: "\u05DC\u05EA\u05E4\u05E8\u05D9\u05D8\u05D9\u05DD", of: "\u05EA\u05E4\u05E8\u05D9\u05D8", name: "\u05EA\u05E4\u05E8\u05D9\u05D8\u05D9\u05DD" },
+      button: { the: "\u05D4\u05DB\u05E4\u05EA\u05D5\u05E8\u05D9\u05DD", to: "\u05DC\u05DB\u05E4\u05EA\u05D5\u05E8\u05D9\u05DD", of: "\u05DB\u05E4\u05EA\u05D5\u05E8", name: "\u05DB\u05E4\u05EA\u05D5\u05E8\u05D9\u05DD" },
+      window: { the: "\u05D4\u05D7\u05DC\u05D5\u05E0\u05D5\u05EA", to: "\u05DC\u05D7\u05DC\u05D5\u05E0\u05D5\u05EA", of: "\u05D7\u05DC\u05D5\u05DF", name: "\u05D7\u05DC\u05D5\u05E0\u05D5\u05EA" },
+      dialog: { the: "\u05D4\u05D3\u05D9\u05D0\u05DC\u05D5\u05D2\u05D9\u05DD", to: "\u05DC\u05D3\u05D9\u05D0\u05DC\u05D5\u05D2\u05D9\u05DD", of: "\u05D3\u05D9\u05D0\u05DC\u05D5\u05D2", name: "\u05D3\u05D9\u05D0\u05DC\u05D5\u05D2\u05D9\u05DD" },
+      popup: { the: "\u05D4\u05D7\u05DC\u05D5\u05E0\u05D5\u05EA \u05D4\u05E7\u05D5\u05E4\u05E6\u05D9\u05DD", to: "\u05DC\u05D7\u05DC\u05D5\u05E0\u05D5\u05EA \u05D4\u05E7\u05D5\u05E4\u05E6\u05D9\u05DD", of: "\u05D7\u05DC\u05D5\u05E0\u05D5\u05EA \u05E7\u05D5\u05E4\u05E6\u05D9\u05DD", name: "\u05D7\u05DC\u05D5\u05E0\u05D5\u05EA \u05E7\u05D5\u05E4\u05E6\u05D9\u05DD" },
+      command: { the: "\u05D4\u05E4\u05E7\u05D5\u05D3\u05D5\u05EA", to: "\u05DC\u05E4\u05E7\u05D5\u05D3\u05D5\u05EA", of: "\u05E4\u05E7\u05D5\u05D3\u05EA", name: "\u05E4\u05E7\u05D5\u05D3\u05D5\u05EA" },
+      request: { the: "\u05D4\u05D1\u05E7\u05E9\u05D5\u05EA", to: "\u05DC\u05D1\u05E7\u05E9\u05D5\u05EA", of: "\u05D1\u05E7\u05E9\u05EA", name: "\u05D1\u05E7\u05E9\u05D5\u05EA" },
+      response: { the: "\u05D4\u05EA\u05E9\u05D5\u05D1\u05D5\u05EA", to: "\u05DC\u05EA\u05E9\u05D5\u05D1\u05D5\u05EA", of: "\u05EA\u05E9\u05D5\u05D1\u05EA", name: "\u05EA\u05E9\u05D5\u05D1\u05D5\u05EA" },
+      query: { the: "\u05D4\u05E9\u05D0\u05D9\u05DC\u05EA\u05D5\u05EA", to: "\u05DC\u05E9\u05D0\u05D9\u05DC\u05EA\u05D5\u05EA", of: "\u05E9\u05D0\u05D9\u05DC\u05EA\u05EA", name: "\u05E9\u05D0\u05D9\u05DC\u05EA\u05D5\u05EA" },
+      question: { the: "\u05D4\u05E9\u05D0\u05DC\u05D5\u05EA", to: "\u05DC\u05E9\u05D0\u05DC\u05D5\u05EA", of: "\u05E9\u05D0\u05DC\u05EA", name: "\u05E9\u05D0\u05DC\u05D5\u05EA" },
+      answer: { the: "\u05D4\u05EA\u05E9\u05D5\u05D1\u05D5\u05EA", to: "\u05DC\u05EA\u05E9\u05D5\u05D1\u05D5\u05EA", of: "\u05EA\u05E9\u05D5\u05D1\u05EA", name: "\u05EA\u05E9\u05D5\u05D1\u05D5\u05EA" },
+      order: { the: "\u05D4\u05D4\u05D6\u05DE\u05E0\u05D5\u05EA", to: "\u05DC\u05D4\u05D6\u05DE\u05E0\u05D5\u05EA", of: "\u05D4\u05D6\u05DE\u05E0\u05EA", name: "\u05D4\u05D6\u05DE\u05E0\u05D5\u05EA" },
+      payment: { the: "\u05D4\u05EA\u05E9\u05DC\u05D5\u05DE\u05D9\u05DD", to: "\u05DC\u05EA\u05E9\u05DC\u05D5\u05DE\u05D9\u05DD", of: "\u05EA\u05E9\u05DC\u05D5\u05DD", name: "\u05EA\u05E9\u05DC\u05D5\u05DE\u05D9\u05DD" },
+      invoice: { the: "\u05D4\u05D7\u05E9\u05D1\u05D5\u05E0\u05D9\u05D5\u05EA", to: "\u05DC\u05D7\u05E9\u05D1\u05D5\u05E0\u05D9\u05D5\u05EA", of: "\u05D7\u05E9\u05D1\u05D5\u05E0\u05D9\u05EA", name: "\u05D7\u05E9\u05D1\u05D5\u05E0\u05D9\u05D5\u05EA" },
+      customer: { the: "\u05D4\u05DC\u05E7\u05D5\u05D7\u05D5\u05EA", to: "\u05DC\u05DC\u05E7\u05D5\u05D7\u05D5\u05EA", of: "\u05DC\u05E7\u05D5\u05D7", name: "\u05DC\u05E7\u05D5\u05D7\u05D5\u05EA" },
+      product: { the: "\u05D4\u05DE\u05D5\u05E6\u05E8\u05D9\u05DD", to: "\u05DC\u05DE\u05D5\u05E6\u05E8\u05D9\u05DD", of: "\u05DE\u05D5\u05E6\u05E8", name: "\u05DE\u05D5\u05E6\u05E8\u05D9\u05DD" },
+      task: { the: "\u05D4\u05DE\u05E9\u05D9\u05DE\u05D5\u05EA", to: "\u05DC\u05DE\u05E9\u05D9\u05DE\u05D5\u05EA", of: "\u05DE\u05E9\u05D9\u05DE\u05EA", name: "\u05DE\u05E9\u05D9\u05DE\u05D5\u05EA" },
+      job: { the: "\u05D4\u05DE\u05E9\u05D9\u05DE\u05D5\u05EA", to: "\u05DC\u05DE\u05E9\u05D9\u05DE\u05D5\u05EA", of: "\u05DE\u05E9\u05D9\u05DE\u05EA", name: "\u05DE\u05E9\u05D9\u05DE\u05D5\u05EA" },
+      queue: { the: "\u05D4\u05EA\u05D5\u05E8", to: "\u05DC\u05EA\u05D5\u05E8", of: "\u05EA\u05D5\u05E8", name: "\u05EA\u05D5\u05E8" },
+      plugin: { the: "\u05D4\u05EA\u05D5\u05E1\u05E4\u05D9\u05DD", to: "\u05DC\u05EA\u05D5\u05E1\u05E4\u05D9\u05DD", of: "\u05EA\u05D5\u05E1\u05E3", name: "\u05EA\u05D5\u05E1\u05E4\u05D9\u05DD" },
+      extension: { the: "\u05D4\u05D4\u05E8\u05D7\u05D1\u05D5\u05EA", to: "\u05DC\u05D4\u05E8\u05D7\u05D1\u05D5\u05EA", of: "\u05D4\u05E8\u05D7\u05D1\u05EA", name: "\u05D4\u05E8\u05D7\u05D1\u05D5\u05EA" },
+      skill: { the: "\u05D4-skills", to: "\u05DC-skills", of: "skills", name: "skills" },
+      agent: { the: "\u05D4\u05E1\u05D5\u05DB\u05E0\u05D9\u05DD", to: "\u05DC\u05E1\u05D5\u05DB\u05E0\u05D9\u05DD", of: "\u05E1\u05D5\u05DB\u05DF", name: "\u05E1\u05D5\u05DB\u05E0\u05D9\u05DD" },
+      operation: { the: "\u05D4\u05E4\u05E2\u05D5\u05DC\u05D5\u05EA", to: "\u05DC\u05E4\u05E2\u05D5\u05DC\u05D5\u05EA", of: "\u05E4\u05E2\u05D5\u05DC\u05EA", name: "\u05E4\u05E2\u05D5\u05DC\u05D5\u05EA" },
+      workflow: { the: "\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4", to: "\u05DC\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4", of: "\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05E2\u05D1\u05D5\u05D3\u05D4", name: "\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05E2\u05D1\u05D5\u05D3\u05D4" },
+      process: { the: "\u05D4\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9\u05DD", to: "\u05DC\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9\u05DD", of: "\u05EA\u05D4\u05DC\u05D9\u05DA", name: "\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9\u05DD" },
+      state: { the: "\u05D4-state", to: "\u05DC-state", of: "state", name: "state" },
+      database: { the: "\u05DE\u05E1\u05D3 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD", to: "\u05DC\u05DE\u05E1\u05D3 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD", of: "\u05DE\u05E1\u05D3 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD", name: "\u05DE\u05E1\u05D3 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD" },
+      record: { the: "\u05D4\u05E8\u05E9\u05D5\u05DE\u05D5\u05EA", to: "\u05DC\u05E8\u05E9\u05D5\u05DE\u05D5\u05EA", of: "\u05E8\u05E9\u05D5\u05DE\u05EA", name: "\u05E8\u05E9\u05D5\u05DE\u05D5\u05EA" },
+      schema: { the: "\u05D4\u05E1\u05DB\u05DE\u05D5\u05EA", to: "\u05DC\u05E1\u05DB\u05DE\u05D5\u05EA", of: "\u05E1\u05DB\u05DE\u05EA", name: "\u05E1\u05DB\u05DE\u05D5\u05EA" },
+      data: { the: "\u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD", to: "\u05DC\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD", of: "\u05E0\u05EA\u05D5\u05E0\u05D9", name: "\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD" },
+      document: { the: "\u05D4\u05DE\u05E1\u05DE\u05DB\u05D9\u05DD", to: "\u05DC\u05DE\u05E1\u05DE\u05DB\u05D9\u05DD", of: "\u05DE\u05E1\u05DE\u05DA", name: "\u05DE\u05E1\u05DE\u05DB\u05D9\u05DD" },
+      page: { the: "\u05D4\u05D3\u05E4\u05D9\u05DD", to: "\u05DC\u05D3\u05E4\u05D9\u05DD", of: "\u05D3\u05E3", name: "\u05D3\u05E4\u05D9\u05DD" },
+      view: { the: "\u05D4\u05EA\u05E6\u05D5\u05D2\u05D5\u05EA", to: "\u05DC\u05EA\u05E6\u05D5\u05D2\u05D5\u05EA", of: "\u05EA\u05E6\u05D5\u05D2\u05EA", name: "\u05EA\u05E6\u05D5\u05D2\u05D5\u05EA" },
+      component: { the: "\u05D4\u05E7\u05D5\u05DE\u05E4\u05D5\u05E0\u05E0\u05D8\u05D5\u05EA", to: "\u05DC\u05E7\u05D5\u05DE\u05E4\u05D5\u05E0\u05E0\u05D8\u05D5\u05EA", of: "\u05E7\u05D5\u05DE\u05E4\u05D5\u05E0\u05E0\u05D8\u05EA", name: "\u05E7\u05D5\u05DE\u05E4\u05D5\u05E0\u05E0\u05D8\u05D5\u05EA" },
+      module: { the: "\u05D4\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD", to: "\u05DC\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD", of: "\u05DE\u05D5\u05D3\u05D5\u05DC", name: "\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD" },
+      package: { the: "\u05D4\u05D7\u05D1\u05D9\u05DC\u05D5\u05EA", to: "\u05DC\u05D7\u05D1\u05D9\u05DC\u05D5\u05EA", of: "\u05D7\u05D1\u05D9\u05DC\u05EA", name: "\u05D7\u05D1\u05D9\u05DC\u05D5\u05EA" },
+      dependency: { the: "\u05D4\u05EA\u05DC\u05D5\u05D9\u05D5\u05EA", to: "\u05DC\u05EA\u05DC\u05D5\u05D9\u05D5\u05EA", of: "\u05EA\u05DC\u05D5\u05EA", name: "\u05EA\u05DC\u05D5\u05D9\u05D5\u05EA" },
+      subsystem: { the: "\u05EA\u05EA\u05D9-\u05D4\u05DE\u05E2\u05E8\u05DB\u05D5\u05EA", to: "\u05DC\u05EA\u05EA\u05D9-\u05D4\u05DE\u05E2\u05E8\u05DB\u05D5\u05EA", of: "\u05EA\u05EA-\u05DE\u05E2\u05E8\u05DB\u05EA", name: "\u05EA\u05EA\u05D9-\u05DE\u05E2\u05E8\u05DB\u05D5\u05EA" },
+      route: { the: "\u05D4\u05E0\u05EA\u05D9\u05D1\u05D9\u05DD", to: "\u05DC\u05E0\u05EA\u05D9\u05D1\u05D9\u05DD", of: "\u05E0\u05EA\u05D9\u05D1", name: "\u05E0\u05EA\u05D9\u05D1\u05D9\u05DD" },
+      path: { the: "\u05D4\u05E0\u05EA\u05D9\u05D1\u05D9\u05DD", to: "\u05DC\u05E0\u05EA\u05D9\u05D1\u05D9\u05DD", of: "\u05E0\u05EA\u05D9\u05D1", name: "\u05E0\u05EA\u05D9\u05D1\u05D9\u05DD" },
+      service: { the: "\u05D4\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD", to: "\u05DC\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD", of: "\u05E9\u05D9\u05E8\u05D5\u05EA", name: "\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD" },
+      error: { the: "\u05D4\u05E9\u05D2\u05D9\u05D0\u05D5\u05EA", to: "\u05DC\u05E9\u05D2\u05D9\u05D0\u05D5\u05EA", of: "\u05E9\u05D2\u05D9\u05D0\u05EA", name: "\u05E9\u05D2\u05D9\u05D0\u05D5\u05EA" },
+      template: { the: "\u05D4\u05EA\u05D1\u05E0\u05D9\u05D5\u05EA", to: "\u05DC\u05EA\u05D1\u05E0\u05D9\u05D5\u05EA", of: "\u05EA\u05D1\u05E0\u05D9\u05EA", name: "\u05EA\u05D1\u05E0\u05D9\u05D5\u05EA" },
+      chart: { the: "\u05D4\u05EA\u05E8\u05E9\u05D9\u05DE\u05D9\u05DD", to: "\u05DC\u05EA\u05E8\u05E9\u05D9\u05DE\u05D9\u05DD", of: "\u05EA\u05E8\u05E9\u05D9\u05DD", name: "\u05EA\u05E8\u05E9\u05D9\u05DE\u05D9\u05DD" },
+      table: { the: "\u05D4\u05D8\u05D1\u05DC\u05D0\u05D5\u05EA", to: "\u05DC\u05D8\u05D1\u05DC\u05D0\u05D5\u05EA", of: "\u05D8\u05D1\u05DC\u05EA", name: "\u05D8\u05D1\u05DC\u05D0\u05D5\u05EA" },
+      form: { the: "\u05D4\u05D8\u05E4\u05E1\u05D9\u05DD", to: "\u05DC\u05D8\u05E4\u05E1\u05D9\u05DD", of: "\u05D8\u05D5\u05E4\u05E1", name: "\u05D8\u05E4\u05E1\u05D9\u05DD" },
+      result: { the: "\u05D4\u05EA\u05D5\u05E6\u05D0\u05D5\u05EA", to: "\u05DC\u05EA\u05D5\u05E6\u05D0\u05D5\u05EA", of: "\u05EA\u05D5\u05E6\u05D0\u05EA", name: "\u05EA\u05D5\u05E6\u05D0\u05D5\u05EA" },
+      item: { the: "\u05D4\u05E4\u05E8\u05D9\u05D8\u05D9\u05DD", to: "\u05DC\u05E4\u05E8\u05D9\u05D8\u05D9\u05DD", of: "\u05E4\u05E8\u05D9\u05D8", name: "\u05E4\u05E8\u05D9\u05D8\u05D9\u05DD" },
+      insight: { the: "\u05D4\u05EA\u05D5\u05D1\u05E0\u05D5\u05EA", to: "\u05DC\u05EA\u05D5\u05D1\u05E0\u05D5\u05EA", of: "\u05EA\u05D5\u05D1\u05E0\u05EA", name: "\u05EA\u05D5\u05D1\u05E0\u05D5\u05EA" },
+      improvement: { the: "\u05D4\u05D4\u05E6\u05E2\u05D5\u05EA \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8", to: "\u05DC\u05D4\u05E6\u05E2\u05D5\u05EA \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8", of: "\u05D4\u05E6\u05E2\u05D5\u05EA \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8", name: "\u05D4\u05E6\u05E2\u05D5\u05EA \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8" },
+      context: { the: "\u05D4\u05D4\u05E7\u05E9\u05E8", to: "\u05DC\u05D4\u05E7\u05E9\u05E8", of: "\u05D4\u05E7\u05E9\u05E8", name: "\u05D4\u05E7\u05E9\u05E8" },
+      summary: { the: "\u05D4\u05E1\u05D9\u05DB\u05D5\u05DE\u05D9\u05DD", to: "\u05DC\u05E1\u05D9\u05DB\u05D5\u05DE\u05D9\u05DD", of: "\u05E1\u05D9\u05DB\u05D5\u05DD", name: "\u05E1\u05D9\u05DB\u05D5\u05DE\u05D9\u05DD" },
+      concept: { the: "\u05D4\u05DE\u05D5\u05E9\u05D2\u05D9\u05DD", to: "\u05DC\u05DE\u05D5\u05E9\u05D2\u05D9\u05DD", of: "\u05DE\u05D5\u05E9\u05D2", name: "\u05DE\u05D5\u05E9\u05D2\u05D9\u05DD" },
+      image: { the: "\u05D4\u05EA\u05DE\u05D5\u05E0\u05D5\u05EA", to: "\u05DC\u05EA\u05DE\u05D5\u05E0\u05D5\u05EA", of: "\u05EA\u05DE\u05D5\u05E0\u05EA", name: "\u05EA\u05DE\u05D5\u05E0\u05D5\u05EA" },
+      email: { the: "\u05D4\u05DE\u05D9\u05D9\u05DC\u05D9\u05DD", to: "\u05DC\u05DE\u05D9\u05D9\u05DC\u05D9\u05DD", of: "\u05DE\u05D9\u05D9\u05DC", name: "\u05DE\u05D9\u05D9\u05DC\u05D9\u05DD" },
+      input: { the: "\u05D4\u05E7\u05DC\u05D8", to: "\u05DC\u05E7\u05DC\u05D8", of: "\u05E7\u05DC\u05D8", name: "\u05E7\u05DC\u05D8" },
+      output: { the: "\u05D4\u05E4\u05DC\u05D8", to: "\u05DC\u05E4\u05DC\u05D8", of: "\u05E4\u05DC\u05D8", name: "\u05E4\u05DC\u05D8" },
+      navigation: { the: "\u05D4\u05E0\u05D9\u05D5\u05D5\u05D8", to: "\u05DC\u05E0\u05D9\u05D5\u05D5\u05D8", of: "\u05E0\u05D9\u05D5\u05D5\u05D8", name: "\u05E0\u05D9\u05D5\u05D5\u05D8" },
+      navigator: { the: "\u05D4\u05E0\u05D9\u05D5\u05D5\u05D8", to: "\u05DC\u05E0\u05D9\u05D5\u05D5\u05D8", of: "\u05E0\u05D9\u05D5\u05D5\u05D8", name: "\u05E0\u05D9\u05D5\u05D5\u05D8" },
+      search: { the: "\u05D4\u05D7\u05D9\u05E4\u05D5\u05E9", to: "\u05DC\u05D7\u05D9\u05E4\u05D5\u05E9", of: "\u05D7\u05D9\u05E4\u05D5\u05E9", name: "\u05D7\u05D9\u05E4\u05D5\u05E9" },
+      capability: { the: "\u05D4\u05D9\u05DB\u05D5\u05DC\u05D5\u05EA", to: "\u05DC\u05D9\u05DB\u05D5\u05DC\u05D5\u05EA", of: "\u05D9\u05DB\u05D5\u05DC\u05EA", name: "\u05D9\u05DB\u05D5\u05DC\u05D5\u05EA" },
+      environment: { the: "\u05D4\u05E1\u05D1\u05D9\u05D1\u05D4", to: "\u05DC\u05E1\u05D1\u05D9\u05D1\u05D4", of: "\u05E1\u05D1\u05D9\u05D1\u05EA", name: "\u05E1\u05D1\u05D9\u05D1\u05D4" },
+      target: { the: "\u05D4\u05D9\u05E2\u05D3\u05D9\u05DD", to: "\u05DC\u05D9\u05E2\u05D3\u05D9\u05DD", of: "\u05D9\u05E2\u05D3", name: "\u05D9\u05E2\u05D3\u05D9\u05DD" },
+      line: { the: "\u05D4\u05E9\u05D5\u05E8\u05D5\u05EA", to: "\u05DC\u05E9\u05D5\u05E8\u05D5\u05EA", of: "\u05E9\u05D5\u05E8\u05EA", name: "\u05E9\u05D5\u05E8\u05D5\u05EA" }
+    },
+    externalSystemsTo: {
+      "azure-eventhub": "\u05DC-Event Hubs",
+      "service-bus": "\u05DC-Service Bus",
+      "blob-storage": "\u05DC-blob storage",
+      "sql-database": "\u05DC\u05DE\u05E1\u05D3 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD SQL",
+      kusto: "\u05DC-Kusto",
+      "cosmos-nosql": "\u05DC-Cosmos DB",
+      "redis-cache": "\u05DC-Redis",
+      "key-vault": "\u05DC-Key Vault",
+      "ai-provider": "\u05DC\u05DE\u05D5\u05D3\u05DC\u05D9 AI",
+      github: "\u05DC-GitHub",
+      "azure-devops": "\u05DC-Azure DevOps",
+      "git-vcs": "\u05DC-Git",
+      filesystem: "\u05DC\u05E7\u05D1\u05E6\u05D9\u05DD \u05DE\u05E7\u05D5\u05DE\u05D9\u05D9\u05DD",
+      "http-api": "\u05DC\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9 web"
+    }
+  },
+  mapLayers: {
+    badges: {
+      added: "+ \u05E0\u05D5\u05E1\u05E3",
+      removed: "\u2212 \u05D4\u05D5\u05E1\u05E8",
+      modified: "~ \u05E9\u05D5\u05E0\u05D4",
+      newFlow: "+ \u05D7\u05D3\u05E9",
+      changedSteps: plural({ one: "~ \u05E9\u05DC\u05D1 \u05D0\u05D7\u05D3 \u05E9\u05D5\u05E0\u05D4", two: "~ \u05E9\u05E0\u05D9 \u05E9\u05DC\u05D1\u05D9\u05DD \u05E9\u05D5\u05E0\u05D5", other: "~ {count} \u05E9\u05DC\u05D1\u05D9\u05DD \u05E9\u05D5\u05E0\u05D5" }),
+      inProgress: "\u25CF \u05D1\u05D1\u05D9\u05E6\u05D5\u05E2",
+      prOpen: "PR #{number} \u05E4\u05EA\u05D5\u05D7",
+      merged: "\u2713 \u05DE\u05D5\u05D6\u05D2",
+      planned: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF",
+      diff: "DIFF",
+      insight: "\u05EA\u05D5\u05D1\u05E0\u05D4",
+      journey: "\u05DE\u05E1\u05E2",
+      io: "I/O",
+      deadCode: "\u05E7\u05D5\u05D3 \u05DE\u05EA?",
+      fullCoverage: "100%",
+      custom: "\u05DE\u05D5\u05EA\u05D0\u05DD",
+      designDiff: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E2\u05D9\u05E6\u05D5\u05D1",
+      codeDiff: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E7\u05D5\u05D3",
+      severity: "\u2726 {severity}"
+    },
+    severity: {
+      high: "\u05D2\u05D1\u05D5\u05D4\u05D4",
+      medium: "\u05D1\u05D9\u05E0\u05D5\u05E0\u05D9\u05EA",
+      low: "\u05E0\u05DE\u05D5\u05DB\u05D4",
+      opportunity: "\u05D4\u05D6\u05D3\u05DE\u05E0\u05D5\u05EA"
+    },
+    updatedSteps: plural({
+      one: "\u05E9\u05DC\u05D1 \u05D0\u05D7\u05D3 \u05E2\u05D5\u05D3\u05DB\u05DF \u05D1\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D4\u05D6\u05D5",
+      two: "\u05E9\u05E0\u05D9 \u05E9\u05DC\u05D1\u05D9\u05DD \u05E2\u05D5\u05D3\u05DB\u05E0\u05D5 \u05D1\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D4\u05D6\u05D5",
+      other: "{count} \u05E9\u05DC\u05D1\u05D9\u05DD \u05E2\u05D5\u05D3\u05DB\u05E0\u05D5 \u05D1\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D4\u05D6\u05D5"
+    }),
+    updatedStep: "\u05E2\u05D5\u05D3\u05DB\u05DF: {title}",
+    change: {
+      prTitle: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1-PR #{number}",
+      title: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1-branch \u05D0\u05D5 \u05D1\u05E2\u05D5\u05EA\u05E7 \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4",
+      subtitle: plural({
+        zero: "\u05D0\u05E3 \u05D6\u05E8\u05D9\u05DE\u05D4 \u05DC\u05D0 \u05DE\u05EA\u05E0\u05D4\u05D2\u05EA \u05D0\u05D7\u05E8\u05EA \u05D1\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4",
+        one: "\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D0\u05D7\u05EA \u05DE\u05EA\u05E0\u05D4\u05D2\u05EA \u05D0\u05D7\u05E8\u05EA \u05D1\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4",
+        two: "\u05E9\u05EA\u05D9 \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05DE\u05EA\u05E0\u05D4\u05D2\u05D5\u05EA \u05D0\u05D7\u05E8\u05EA \u05D1\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4",
+        other: "{count} \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05DE\u05EA\u05E0\u05D4\u05D2\u05D5\u05EA \u05D0\u05D7\u05E8\u05EA \u05D1\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4"
+      })
+    },
+    planned: {
+      title: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05DE\u05EA\u05D5\u05DB\u05E0\u05E0\u05D9\u05DD",
+      subtitle: "\u05D4\u05E6\u05E2\u05D5\u05EA \u05E9\u05DE\u05DE\u05EA\u05D9\u05E0\u05D5\u05EA \u05D5\u05D4\u05E8\u05E6\u05D5\u05EA \u05E9\u05DC \u05E1\u05D5\u05DB\u05E0\u05D9\u05DD, \u05DE\u05E2\u05D5\u05D2\u05E0\u05D5\u05EA \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05DC\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05E9\u05D4\u05DF \u05E0\u05D5\u05D2\u05E2\u05D5\u05EA \u05D1\u05D4\u05DF",
+      agentProposal: "\u05D4\u05E6\u05E2\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9 \u05E9\u05DC \u05E1\u05D5\u05DB\u05DF",
+      agentRun: "\u05D4\u05E8\u05E6\u05EA \u05E1\u05D5\u05DB\u05DF",
+      outsideTitle: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF \u05DE\u05D7\u05D5\u05E5 \u05DC\u05DB\u05DC \u05D6\u05E8\u05D9\u05DE\u05D4 ({count})",
+      outsideSubtitle: "\u05D4\u05E6\u05E2\u05D5\u05EA \u05E9\u05D4\u05D9\u05E2\u05D3 \u05E9\u05DC\u05D4\u05DF \u05DC\u05D0 \u05E9\u05D9\u05D9\u05DA \u05DC\u05D0\u05E3 \u05D6\u05E8\u05D9\u05DE\u05D4 \u05E9\u05D6\u05D5\u05D4\u05EA\u05D4"
+    },
+    improvements: {
+      title: "\u05E9\u05D9\u05E4\u05D5\u05E8\u05D9\u05DD",
+      subtitle: "\u05D4\u05E6\u05E2\u05D5\u05EA \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8 \u05D4\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4, \u05D1\u05DE\u05E7\u05D5\u05DD \u05D4\u05DE\u05D3\u05D5\u05D9\u05E7 \u05D1\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D5\u05D1\u05E9\u05DC\u05D1",
+      outsideTitle: "\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA \u05DE\u05D7\u05D5\u05E5 \u05DC\u05DB\u05DC \u05D6\u05E8\u05D9\u05DE\u05D4 ({count})",
+      outsideSubtitle: "\u05D4\u05E6\u05E2\u05D5\u05EA \u05DC\u05E7\u05D5\u05D3 \u05E9\u05D0\u05E3 \u05D6\u05E8\u05D9\u05DE\u05D4 \u05E9\u05D6\u05D5\u05D4\u05EA\u05D4 \u05DC\u05D0 \u05DE\u05D2\u05D9\u05E2\u05D4 \u05D0\u05DC\u05D9\u05D5"
+    },
+    journeys: {
+      title: "\u05E7\u05D9\u05E9\u05D5\u05E8\u05D9\u05DD \u05D1\u05D9\u05DF \u05DE\u05E1\u05E2\u05D5\u05EA",
+      subtitle: "\u05DE\u05E1\u05DC\u05D5\u05DC\u05D9 \u05D4\u05DE\u05E9\u05DA \u05D1\u05D9\u05DF \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA: \u05D0\u05D9\u05DA \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DE\u05E2\u05D1\u05D9\u05E8\u05D5\u05EA \u05D0\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05D4\u05DC\u05D0\u05D4",
+      manyFlows: "{count} \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u2190",
+      continuesIn: "\u05DE\u05DE\u05E9\u05D9\u05DA \u05D0\u05DC \u2190"
+    },
+    external: {
+      title: "\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D9\u05DD",
+      subtitle: "\u05DE\u05E1\u05D3\u05D9 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD, \u05EA\u05D5\u05E8\u05D9\u05DD, APIs \u05D1\u05E2\u05E0\u05DF \u05D5-Git forges \u05E9\u05DB\u05DC \u05D6\u05E8\u05D9\u05DE\u05D4 \u05E0\u05D5\u05D2\u05E2\u05EA \u05D1\u05D4\u05DD"
+    },
+    coverage: {
+      title: "\u05DB\u05D9\u05E1\u05D5\u05D9 \u05D5\u05E7\u05D5\u05D3 \u05DE\u05EA",
+      subtitle: "{covered}/{total} \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05DE\u05DB\u05D5\u05E1\u05D9\u05DD \xB7 {unreached} \u05D0\u05D5\u05DC\u05D9 \u05DE\u05EA\u05D9\u05DD",
+      subtitleFull: "\u05DB\u05D9\u05E1\u05D5\u05D9 100% \xB7 \u05DB\u05DC {total} \u05D4\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05DE\u05D5\u05E9\u05D2\u05D9\u05DD \u05DE\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA",
+      regionTitle: "\u05D0\u05D5\u05DC\u05D9 \u05E7\u05D5\u05D3 \u05DE\u05EA ({count})",
+      regionSubtitle: "{covered} \u05DE\u05EA\u05D5\u05DA {total} \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05DE\u05D5\u05E9\u05D2\u05D9\u05DD \u05D1-{flows} \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA",
+      regionSubtitleFull: "\u05DB\u05DC {total} \u05D4\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05D4\u05DE\u05E9\u05DE\u05E2\u05D5\u05EA\u05D9\u05D9\u05DD \u05DE\u05D5\u05E9\u05D2\u05D9\u05DD \u05D1-{flows} \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA",
+      notReached: "\u05D0\u05E3 \u05D6\u05E8\u05D9\u05DE\u05D4 \u05DC\u05D0 \u05DE\u05D2\u05D9\u05E2\u05D4 \u05D0\u05DC {name}"
+    },
+    custom: {
+      subtitle: "\u05E9\u05DB\u05D1\u05D4 \u05DE\u05D5\u05EA\u05D0\u05DE\u05EA \u05DE\u05EA\u05D5\u05DA .molecode/layers/{file}"
+    },
+    flow: {
+      changesTitle: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \xB7 {flow}",
+      changedSteps: plural({ one: "\u05E9\u05DC\u05D1 \u05D0\u05D7\u05D3 \u05E9\u05D5\u05E0\u05D4", two: "\u05E9\u05E0\u05D9 \u05E9\u05DC\u05D1\u05D9\u05DD \u05E9\u05D5\u05E0\u05D5", other: "{count} \u05E9\u05DC\u05D1\u05D9\u05DD \u05E9\u05D5\u05E0\u05D5" }),
+      changedCalls: plural({ one: "\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D0\u05D7\u05EA \u05E9\u05D5\u05E0\u05EA\u05D4", two: "\u05E9\u05EA\u05D9 \u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05E9\u05D5\u05E0\u05D5", other: "{count} \u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05E9\u05D5\u05E0\u05D5" }),
+      plannedTitle: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF \xB7 {flow}",
+      plannedSubtitle: "\u05D4\u05E6\u05E2\u05D5\u05EA \u05E9\u05DE\u05DE\u05EA\u05D9\u05E0\u05D5\u05EA \u05D1\u05EA\u05D5\u05DA \u05D4\u05DE\u05E1\u05E2 \u05D4\u05D6\u05D4",
+      plannedWholeTitle: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF \u05DC\u05DB\u05DC \u05D4\u05DE\u05E1\u05E2",
+      improvementsTitle: "\u05E9\u05D9\u05E4\u05D5\u05E8\u05D9\u05DD \xB7 {flow}",
+      improvementsSubtitle: "\u05D4\u05E6\u05E2\u05D5\u05EA \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8 \u05D1\u05EA\u05D5\u05DA \u05D4\u05DE\u05E1\u05E2 \u05D4\u05D6\u05D4",
+      externalTitle: "I/O \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9 \xB7 {flow}",
+      externalSubtitle: "\u05EA\u05DC\u05D5\u05D9\u05D5\u05EA \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D5\u05EA \u05E9\u05D4\u05E9\u05DC\u05D1\u05D9\u05DD \u05D1\u05DE\u05E1\u05E2 \u05D4\u05D6\u05D4 \u05E0\u05D5\u05D2\u05E2\u05D9\u05DD \u05D1\u05D4\u05DF",
+      bypass: "\u05E2\u05E7\u05D9\u05E4\u05D4"
+    },
+    step: {
+      designChangesTitle: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9 \u05E2\u05D9\u05E6\u05D5\u05D1 \xB7 {step}",
+      changedRules: plural({ one: "\u05DB\u05DC\u05DC \u05D0\u05D7\u05D3 \u05E9\u05D5\u05E0\u05D4", two: "\u05E9\u05E0\u05D9 \u05DB\u05DC\u05DC\u05D9\u05DD \u05E9\u05D5\u05E0\u05D5", other: "{count} \u05DB\u05DC\u05DC\u05D9\u05DD \u05E9\u05D5\u05E0\u05D5" }),
+      changedContracts: plural({ one: "\u05D7\u05D5\u05D6\u05D4 \u05D0\u05D7\u05D3 \u05E9\u05D5\u05E0\u05D4", two: "\u05E9\u05E0\u05D9 \u05D7\u05D5\u05D6\u05D9\u05DD \u05E9\u05D5\u05E0\u05D5", other: "{count} \u05D7\u05D5\u05D6\u05D9\u05DD \u05E9\u05D5\u05E0\u05D5" }),
+      plannedDesignTitle: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9 \u05E2\u05D9\u05E6\u05D5\u05D1 \u05DE\u05EA\u05D5\u05DB\u05E0\u05E0\u05D9\u05DD \xB7 {step}",
+      plannedDesignSubtitle: "\u05D4\u05E6\u05E2\u05D5\u05EA \u05E9\u05DE\u05DB\u05D5\u05D5\u05E0\u05D5\u05EA \u05DC\u05DB\u05DC\u05DC\u05D9\u05DD \u05D0\u05D5 \u05DC\u05D7\u05D5\u05D6\u05D9\u05DD \u05E9\u05DC \u05D4\u05E9\u05DC\u05D1 \u05D4\u05D6\u05D4",
+      designImprovementsTitle: "\u05E9\u05D9\u05E4\u05D5\u05E8\u05D9 \u05E2\u05D9\u05E6\u05D5\u05D1 \xB7 {step}",
+      designImprovementsSubtitle: "\u05D4\u05E6\u05E2\u05D5\u05EA \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8 \u05D4\u05D0\u05D5\u05E4\u05DF \u05E9\u05D1\u05D5 \u05D4\u05E9\u05DC\u05D1 \u05D4\u05D6\u05D4 \u05D1\u05E0\u05D5\u05D9",
+      designHotspotsTitle: "\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA \u05D1\u05E2\u05D9\u05E6\u05D5\u05D1 ({count})",
+      contractChanged: "\u05D4\u05D7\u05D5\u05D6\u05D4 {name} \u05D4\u05E9\u05EA\u05E0\u05D4",
+      contractAdded: "\u05D4\u05D7\u05D5\u05D6\u05D4 {name} \u05E0\u05D5\u05E1\u05E3",
+      contractRemoved: "\u05D4\u05D7\u05D5\u05D6\u05D4 {name} \u05D4\u05D5\u05E1\u05E8",
+      lines: "{name} \xB7 \u05E9\u05D5\u05E8\u05D5\u05EA {start}-{end}",
+      codeChangesTitle: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9 \u05E7\u05D5\u05D3 \xB7 {step}",
+      changedBlocks: plural({
+        one: "\u05D1\u05DC\u05D5\u05E7 \u05D0\u05D7\u05D3 \u05E9\u05D5\u05E0\u05D4 \u05D1-{file}",
+        two: "\u05E9\u05E0\u05D9 \u05D1\u05DC\u05D5\u05E7\u05D9\u05DD \u05E9\u05D5\u05E0\u05D5 \u05D1-{file}",
+        other: "{count} \u05D1\u05DC\u05D5\u05E7\u05D9\u05DD \u05E9\u05D5\u05E0\u05D5 \u05D1-{file}"
+      }),
+      plannedCodeTitle: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9 \u05E7\u05D5\u05D3 \u05DE\u05EA\u05D5\u05DB\u05E0\u05E0\u05D9\u05DD \xB7 {step}",
+      plannedCodeSubtitle: "\u05D4\u05E6\u05E2\u05D5\u05EA \u05E9\u05DE\u05DB\u05D5\u05D5\u05E0\u05D5\u05EA \u05DC\u05E9\u05D5\u05E8\u05D5\u05EA \u05D1-{file}"
+    },
+    architecture: {
+      changeTitle: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \xB7 {scope}",
+      plannedTitle: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF \xB7 {scope}",
+      improvementsTitle: "\u05E9\u05D9\u05E4\u05D5\u05E8\u05D9\u05DD \xB7 {scope}",
+      coverageTitle: "\u05D0\u05D5\u05DC\u05D9 \u05E7\u05D5\u05D3 \u05DE\u05EA \xB7 {scope}",
+      changeSubtitle: plural({
+        one: "\u05DE\u05D5\u05D3\u05D5\u05DC \u05D0\u05D7\u05D3 \u05E9\u05D5\u05E0\u05D4 \u05D1\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5",
+        two: "\u05E9\u05E0\u05D9 \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05D5\u05E0\u05D5 \u05D1\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5",
+        other: "{count} \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05D5\u05E0\u05D5 \u05D1\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5"
+      }),
+      plannedSubtitle: plural({
+        one: "\u05D4\u05E6\u05E2\u05D4 \u05D0\u05D7\u05EA \u05DE\u05DE\u05EA\u05D9\u05E0\u05D4 \u05E9\u05E0\u05D5\u05D2\u05E2\u05EA \u05D1\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5",
+        two: "\u05E9\u05EA\u05D9 \u05D4\u05E6\u05E2\u05D5\u05EA \u05DE\u05DE\u05EA\u05D9\u05E0\u05D5\u05EA \u05E9\u05E0\u05D5\u05D2\u05E2\u05D5\u05EA \u05D1\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5",
+        other: "{count} \u05D4\u05E6\u05E2\u05D5\u05EA \u05DE\u05DE\u05EA\u05D9\u05E0\u05D5\u05EA \u05E9\u05E0\u05D5\u05D2\u05E2\u05D5\u05EA \u05D1\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5"
+      }),
+      improvementsSubtitle: plural({
+        one: "\u05E0\u05E7\u05D5\u05D3\u05D4 \u05D7\u05DE\u05D4 \u05D0\u05D7\u05EA \u05D1\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5",
+        two: "\u05E9\u05EA\u05D9 \u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA \u05D1\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5",
+        other: "{count} \u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA \u05D1\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5"
+      }),
+      coverageSubtitle: plural({
+        one: "\u05DE\u05D5\u05D3\u05D5\u05DC \u05D0\u05D7\u05D3 \u05E9\u05D0\u05E3 \u05D6\u05E8\u05D9\u05DE\u05D4 \u05DC\u05D0 \u05DE\u05D2\u05D9\u05E2\u05D4 \u05D0\u05DC\u05D9\u05D5",
+        two: "\u05E9\u05E0\u05D9 \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05D0\u05E3 \u05D6\u05E8\u05D9\u05DE\u05D4 \u05DC\u05D0 \u05DE\u05D2\u05D9\u05E2\u05D4 \u05D0\u05DC\u05D9\u05D4\u05DD",
+        other: "{count} \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05D0\u05E3 \u05D6\u05E8\u05D9\u05DE\u05D4 \u05DC\u05D0 \u05DE\u05D2\u05D9\u05E2\u05D4 \u05D0\u05DC\u05D9\u05D4\u05DD"
+      }),
+      moduleChanged: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D1-{name}",
+      moduleAdded: "\u05E0\u05D5\u05E1\u05E3: {name}",
+      moduleRemoved: "\u05D4\u05D5\u05E1\u05E8: {name}"
     }
   }
 };
@@ -4116,86 +5040,69 @@ function isEarlyExitBody(bodyLines, afterCondLineIdx, remainderOnCondLine, langu
   }
   return { isGuard: true, throwsError };
 }
-function describeDecisionPlainLanguage(params) {
+function describeDecision(params) {
   const { kind, predicate, throwsInGuard, isWhileLoop, isSwitch, lookaheadLines } = params;
   const lower = predicate.toLowerCase();
   const subject = extractConditionSubject(predicate);
+  const about = (withSubject, without) => subject ? { key: withSubject, subject } : { key: without };
   if (kind === "guard") {
     const isNullOrEmptyCheck = lower.includes("isnullorempty") || lower.includes("isnullorwhitespace") || lower.includes("== null") || lower.includes("=== null") || lower.includes("!= null") || lower.includes("!== null") || lower.includes("undefined") || lower.includes("is none") || lower.startsWith("!") || lower.startsWith("not ") || lower.includes(".length === 0") || lower.includes(".length == 0");
-    if (isNullOrEmptyCheck) {
-      return subject ? `Guards against invalid or empty ${subject} before continuing` : "Guards against invalid or empty input before continuing";
-    }
+    if (isNullOrEmptyCheck) return about("guardEmptySubject", "guardEmpty");
     if (lower.includes("auth") || lower.includes("token") || lower.includes("permission")) {
-      return "Guards against unauthorized or unauthenticated access before continuing";
+      return { key: "guardAuth" };
     }
-    if (/[<>]=?\s*0\b/.test(lower) || lower.includes("isnan")) {
-      return subject ? `Guards against out-of-range ${subject} before continuing` : "Guards against out-of-range numeric input before continuing";
-    }
-    if (throwsInGuard) {
-      return subject ? `Rejects execution early when ${subject} validation fails` : "Rejects execution early when precondition validation fails";
-    }
-    return subject ? `Returns early when ${subject} precondition is not met` : "Guards against invalid state before continuing";
+    if (/[<>]=?\s*0\b/.test(lower) || lower.includes("isnan")) return about("guardRangeSubject", "guardRange");
+    if (throwsInGuard) return about("guardRejectsSubject", "guardRejects");
+    return about("guardReturnsSubject", "guardState");
   }
   if (kind === "retry") {
-    if (lower.includes("429") || lower.includes("rate") || lower.includes("throttl")) {
-      return "Retries operation when rate-limited or throttled by upstream service";
-    }
-    if (lower.includes("backoff")) {
-      return "Retries transient failure using exponential backoff";
-    }
-    return "Retries operation on transient failure across bounded attempts";
+    if (lower.includes("429") || lower.includes("rate") || lower.includes("throttl")) return { key: "retryRate" };
+    if (lower.includes("backoff")) return { key: "retryBackoff" };
+    return { key: "retryTransient" };
   }
   if (kind === "branch") {
-    if (isSwitch) {
-      return subject ? `Routes workflow across distinct ${subject} cases` : "Routes workflow across distinct execution cases";
-    }
-    if (lower.includes("fraud") || lower.includes("risk") || lower.includes("valid")) {
-      return "Branches when fraud or validation condition matches";
-    }
+    if (isSwitch) return about("branchSwitchSubject", "branchSwitch");
+    if (lower.includes("fraud") || lower.includes("risk") || lower.includes("valid")) return { key: "branchValidation" };
     if (lower.includes("pathname") || lower.includes("route") || lower.includes("method ===")) {
-      return "Routes incoming request based on endpoint path or HTTP verb";
+      return { key: "branchRoute" };
     }
-    if (lower.includes("cache")) {
-      return "Branches depending on whether cached state is available";
-    }
-    if (lower.includes("status") || lower.includes("code")) {
-      return "Branches execution based on operation status or outcome";
-    }
-    return subject ? `Branches workflow when ${subject} condition matches` : "Branches execution path when runtime condition matches";
+    if (lower.includes("cache")) return { key: "branchCache" };
+    if (lower.includes("status") || lower.includes("code")) return { key: "branchStatus" };
+    return about("branchWhenSubject", "branchWhen");
   }
   if (kind === "loop") {
-    if (isWhileLoop) {
-      return subject ? `Repeats processing while ${subject} condition holds` : "Repeats processing while continuation condition holds";
-    }
-    return subject ? `Iterates through each item in ${subject}` : "Iterates through collection items in sequence";
+    return isWhileLoop ? about("loopWhileSubject", "loopWhile") : about("loopEachSubject", "loopEach");
   }
   if (kind === "try_catch") {
     const joinedLookahead = (lookaheadLines ?? []).join("\n").toLowerCase();
-    if (joinedLookahead.includes("sql") || joinedLookahead.includes("db")) {
-      return "Wraps execution in error recovery block for database operations";
-    }
+    if (joinedLookahead.includes("sql") || joinedLookahead.includes("db")) return { key: "tryDatabase" };
     if (joinedLookahead.includes("http") || joinedLookahead.includes("fetch") || joinedLookahead.includes("timeout")) {
-      return "Wraps execution in error recovery block for external network calls";
+      return { key: "tryNetwork" };
     }
-    return "Wraps execution in error recovery block";
+    return { key: "tryAny" };
   }
   if (lower.includes("argument") || lower.includes("valueerror") || lower.includes("typeerror") || lower.includes("validation")) {
-    return subject ? `Raises validation error when ${subject} is invalid` : "Raises validation error when input violates domain rules";
+    return about("throwValidationSubject", "throwValidation");
   }
   if (lower.includes("unauthorized") || lower.includes("forbidden") || lower.includes("permission")) {
-    return "Raises authorization error when caller lacks required access";
+    return { key: "throwAuth" };
   }
-  if (lower.includes("notfound") || lower.includes("keyerror")) {
-    return "Raises not-found error when target record is missing";
-  }
-  return subject ? `Raises explicit failure when ${subject} operation cannot complete` : "Raises explicit error to halt invalid execution";
+  if (lower.includes("notfound") || lower.includes("keyerror")) return { key: "throwNotFound" };
+  return about("throwFailureSubject", "throwFailure");
 }
+function wordDecision(phrase, t) {
+  return t(`fallback.decisions.${phrase.key}`, phrase.subject ? { subject: phrase.subject } : void 0);
+}
+function wordTriggerLabel(phrase, t) {
+  return t(`fallback.triggerLabels.${phrase.key}`, phrase.subject ? { subject: phrase.subject } : void 0);
+}
+var ENGLISH = createTranslator(DEFAULT_LANGUAGE);
 var RETRY_SIGNAL_REGEX = /\b(?:retry|retries|maxRetries|max_retries|retryCount|attempt|attempts|maxAttempts|backoff|TooManyRequests)\b|\bstatus\s*===\s*429\b|\bstatusCode\s*==\s*429\b|\b429\b/i;
 function extractDecisionsFromBody(nodeId, bodyLines, startLine, language, skipSignatureHeader = true) {
   const decisions = [];
   const seenLines = /* @__PURE__ */ new Set();
   const beginIdx = skipSignatureHeader && bodyLines.length > 1 ? 1 : 0;
-  const pushDecision = (absLine, kind, predicateSource, plainLanguage) => {
+  const pushDecision = (absLine, kind, predicateSource, phrase) => {
     if (seenLines.has(absLine) || decisions.length >= 25 || (kind === "guard" || kind === "branch") && isTrivialPlumbingPredicate(predicateSource)) {
       return;
     }
@@ -4204,7 +5111,9 @@ function extractDecisionsFromBody(nodeId, bodyLines, startLine, language, skipSi
       id: `${nodeId}:dec:${absLine}`,
       kind,
       predicateSource: truncatePredicate(predicateSource),
-      plainLanguage,
+      // English for compatibility; the snapshot rewords it from `phrase` in the explanation language.
+      plainLanguage: wordDecision(phrase, ENGLISH),
+      phrase,
       line: absLine,
       diffStatus: "unchanged"
     });
@@ -4227,7 +5136,7 @@ function extractDecisionsFromBody(nodeId, bodyLines, startLine, language, skipSi
         absLine,
         "try_catch",
         `try ... ${catchLabel}`,
-        describeDecisionPlainLanguage({
+        describeDecision({
           kind: "try_catch",
           predicate: catchLabel,
           lookaheadLines: lookahead
@@ -4254,7 +5163,7 @@ function extractDecisionsFromBody(nodeId, bodyLines, startLine, language, skipSi
               absLine,
               "guard",
               cond,
-              describeDecisionPlainLanguage({
+              describeDecision({
                 kind: "guard",
                 predicate: cond,
                 throwsInGuard: guardInfo.throwsError
@@ -4268,7 +5177,7 @@ function extractDecisionsFromBody(nodeId, bodyLines, startLine, language, skipSi
           absLine,
           kind,
           cond,
-          describeDecisionPlainLanguage({ kind, predicate: cond })
+          describeDecision({ kind, predicate: cond })
         );
         continue;
       }
@@ -4282,7 +5191,7 @@ function extractDecisionsFromBody(nodeId, bodyLines, startLine, language, skipSi
           absLine,
           kind,
           `${loopKw} ${loopHeader}`,
-          describeDecisionPlainLanguage({
+          describeDecision({
             kind,
             predicate: loopHeader,
             isWhileLoop: loopKw === "while"
@@ -4297,7 +5206,7 @@ function extractDecisionsFromBody(nodeId, bodyLines, startLine, language, skipSi
           absLine,
           "throw",
           `raise ${expr}`.trim(),
-          describeDecisionPlainLanguage({ kind: "throw", predicate: expr })
+          describeDecision({ kind: "throw", predicate: expr })
         );
         continue;
       }
@@ -4318,7 +5227,7 @@ function extractDecisionsFromBody(nodeId, bodyLines, startLine, language, skipSi
             absLine,
             "guard",
             cond,
-            describeDecisionPlainLanguage({
+            describeDecision({
               kind: "guard",
               predicate: cond,
               throwsInGuard: guardInfo.throwsError
@@ -4332,7 +5241,7 @@ function extractDecisionsFromBody(nodeId, bodyLines, startLine, language, skipSi
         absLine,
         kind,
         cond,
-        describeDecisionPlainLanguage({ kind, predicate: cond })
+        describeDecision({ kind, predicate: cond })
       );
       continue;
     }
@@ -4345,7 +5254,7 @@ function extractDecisionsFromBody(nodeId, bodyLines, startLine, language, skipSi
         absLine,
         "branch",
         `switch (${expr})`,
-        describeDecisionPlainLanguage({
+        describeDecision({
           kind: "branch",
           predicate: expr,
           isSwitch: true
@@ -4366,7 +5275,7 @@ function extractDecisionsFromBody(nodeId, bodyLines, startLine, language, skipSi
         absLine,
         kind,
         `${loopKw} (${header})`,
-        describeDecisionPlainLanguage({
+        describeDecision({
           kind,
           predicate: header,
           isWhileLoop: loopKw === "while"
@@ -4381,7 +5290,7 @@ function extractDecisionsFromBody(nodeId, bodyLines, startLine, language, skipSi
         absLine,
         "throw",
         thrownExpr ? `throw ${thrownExpr}` : "throw",
-        describeDecisionPlainLanguage({
+        describeDecision({
           kind: "throw",
           predicate: thrownExpr || "exception"
         })
@@ -4453,7 +5362,7 @@ function detectNodeTrigger(node, strippedLines, imports = []) {
     if (isReactViewFile && !isChildComponentDir && (/(?:Page|App|Workspace|Dashboard)$/i.test(node.name) || lowerName === "app")) {
       return {
         triggerKind: "ui_action",
-        triggerLabel: "User Action \xB7 Interactive UI"
+        phrase: { key: "userAction" }
       };
     }
     return null;
@@ -4461,7 +5370,7 @@ function detectNodeTrigger(node, strippedLines, imports = []) {
   if (lowerPath.endsWith("mcp-server.ts") || lowerPath.endsWith("mcp-server.js") || lowerPath.includes("/mcp/") || node.layer === "api" && /\bMcpServer\b|["']tools\/call["']/.test(nodeSource)) {
     return {
       triggerKind: "mcp_tool",
-      triggerLabel: "MCP \xB7 Agent Tool Request"
+      phrase: { key: "mcpTool" }
     };
   }
   if (lowerPath.endsWith("/cli.ts") || lowerPath === "cli.ts" || lowerPath.endsWith("/cli.js") || lowerPath.endsWith("/cli.py") || lowerName === "cli" || node.layer === "api" && /\bprocess\.argv\b|\bargparse\.ArgumentParser\b|\bSystem\.CommandLine\b/.test(
@@ -4469,7 +5378,7 @@ function detectNodeTrigger(node, strippedLines, imports = []) {
   )) {
     return {
       triggerKind: "cli_command",
-      triggerLabel: "CLI \xB7 Command Invocation"
+      phrase: { key: "cli" }
     };
   }
   const hasHttpServer = node.layer === "api" && /\bhttp\.createServer\b|\bhttps\.createServer\b/.test(nodeSource) || lowerName === "http-server";
@@ -4484,12 +5393,12 @@ function detectNodeTrigger(node, strippedLines, imports = []) {
       const hasSse = /\bwriteHead\b|\bsseClients\b|\bsse\b/i.test(nodeSource);
       return {
         triggerKind: "http_route",
-        triggerLabel: hasSse ? "HTTP Server \xB7 Local API & SSE" : "HTTP Server \xB7 API Host"
+        phrase: { key: hasSse ? "httpServerSse" : "httpServer" }
       };
     }
     return {
       triggerKind: "http_route",
-      triggerLabel: subject ? `HTTP API \xB7 ${subject} Request` : "HTTP API \xB7 Request Handler"
+      phrase: subject ? { key: "httpApiSubject", subject } : { key: "httpApi" }
     };
   }
   if (/\b(?:EventHubConsumer\w*|ServiceBusProcessor\w*|KafkaConsumer\w*|BackgroundService)\b/.test(
@@ -4498,7 +5407,7 @@ function detectNodeTrigger(node, strippedLines, imports = []) {
     if (node.language === "csharp" || node.language === "python" || /(?:Consumer|Worker|Subscriber|Listener)$/i.test(node.name)) {
       return {
         triggerKind: "event_consumer",
-        triggerLabel: subject ? `Event Stream \xB7 ${subject} Consumer` : "Event Stream \xB7 Message Consumer"
+        phrase: subject ? { key: "eventSubject", subject } : { key: "event" }
       };
     }
   }
@@ -4507,7 +5416,7 @@ function detectNodeTrigger(node, strippedLines, imports = []) {
   ) || /(?:Scheduler|CronJob|NightlyJob|PeriodicSync)$/i.test(node.name)) {
     return {
       triggerKind: "scheduled_job",
-      triggerLabel: subject ? `Scheduled Job \xB7 ${subject}` : "Scheduled Job \xB7 Periodic Task"
+      phrase: subject ? { key: "scheduledSubject", subject } : { key: "scheduled" }
     };
   }
   const hasCopilotOrExtImport = imports.some(
@@ -4516,7 +5425,7 @@ function detectNodeTrigger(node, strippedLines, imports = []) {
   if (hasCopilotOrExtImport || (lowerPath.endsWith("/extension.ts") || lowerPath === "extension.ts" || lowerPath.endsWith("/extension.js") || lowerPath.includes(".github/extensions/")) && /\b(?:joinSession|createCanvas|activate)\s*\(/.test(nodeSource)) {
     return {
       triggerKind: "mcp_tool",
-      triggerLabel: "Copilot Extension \xB7 Canvas & Tools"
+      phrase: { key: "copilotExtension" }
     };
   }
   return null;
@@ -5586,7 +6495,8 @@ function parseSourceFile(filePath, content) {
     const trigger = detectNodeTrigger(node, strippedLines, res.imports);
     if (trigger) {
       node.triggerKind = trigger.triggerKind;
-      node.triggerLabel = trigger.triggerLabel;
+      node.triggerPhrase = trigger.phrase;
+      node.triggerLabel = wordTriggerLabel(trigger.phrase, ENGLISH);
     }
     if (node.summarySource !== "doc") {
       const doc = findDocEvidenceForNode(node, fileHeaderDoc);
