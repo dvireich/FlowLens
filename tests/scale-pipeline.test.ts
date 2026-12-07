@@ -754,6 +754,7 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
     let maxConcurrency = 0;
     let shardCallCount = 0;
     let reduceCallCount = 0;
+    let journeysCallCount = 0;
     const partialSnapshots: FlowLensSnapshot[] = [];
 
     const mockCompleteFn = async (prompt: string): Promise<{ text: string }> => {
@@ -765,7 +766,7 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
       try {
         const jsonLine = prompt.slice(prompt.lastIndexOf("\n") + 1);
         const payload = JSON.parse(jsonLine) as {
-          phase: "shard" | "reduce";
+          phase: "journeys" | "shard" | "reduce";
           shardIndex?: number;
           stages?: Array<{ id: string }>;
           nodes?: Array<{ id: string; name: string; diffStatus: string; diffExcerpt?: string }>;
@@ -774,6 +775,19 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
             steps: Array<{ id: string; nodeId: string }>;
           }>;
         };
+
+        if (payload.phase === "journeys") {
+          journeysCallCount += 1;
+          const journeys: Record<string, { title: string; story: string; outcome: string }> = {};
+          for (const sc of payload.scenarios ?? []) {
+            journeys[sc.id] = {
+              title: "Place an order",
+              story: "Lets a shopper send an order and get it saved.",
+              outcome: "The shopper gets a confirmation."
+            };
+          }
+          return { text: JSON.stringify({ narrative: "Takes orders from shoppers.", scenarios: journeys }) };
+        }
 
         if (payload.phase === "reduce") {
           reduceCallCount += 1;
@@ -888,7 +902,8 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
     expect(enrichedResult).not.toBeNull();
     expect(shardCallCount).toBe(6);
     expect(reduceCallCount).toBe(1);
-    expect(maxConcurrency).toBe(2);
+    expect(journeysCallCount).toBe(1);
+    expect(maxConcurrency).toBe(3);
     expect(partialSnapshots.length).toBeGreaterThanOrEqual(6);
 
     const finalSnap = applySemanticEnrichmentToSnapshot(snap55, enrichedResult!);
@@ -976,6 +991,7 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
     expect(partialShardReRun).not.toBeNull();
     expect(shardCallCount).toBe(1);
     expect(reduceCallCount).toBe(1);
+    expect(journeysCallCount).toBe(2);
     expect(Object.keys(partialShardReRun!.nodes).length).toBe(55);
 
     // Part B: Verify bounded concurrency <= 4 when 12 shards (132 nodes) run with explicit concurrency: 4

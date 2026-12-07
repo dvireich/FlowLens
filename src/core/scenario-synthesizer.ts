@@ -7,6 +7,7 @@ import type {
   DecisionFact,
   DiffStatus,
   ExternalDependencyBadgeInfo,
+  ExternalServiceKind,
   FlowCoverageSummary,
   FlowScenario,
   MemberField,
@@ -152,45 +153,42 @@ function extractDomainSubjectTitle(node: ArchNode): string {
   return toTitleCaseWords(stripped || node.name);
 }
 
+/**
+ * Pre-AI journey title: what someone does with the product, said from their side ("Use FlowLens
+ * from the terminal"), not the name of the function that happens to start it.
+ */
 function buildScenarioTitle(params: {
+  repoName: string;
+  triggerLabel: string;
   triggerNode: ArchNode;
   triggerKind: TriggerKind;
   focusMethod?: MemberMethod;
   activeSteps: ArchNode[];
   externalDeps: ExternalDependencyBadgeInfo[];
 }): string {
-  const { triggerNode, triggerKind, focusMethod, activeSteps, externalDeps } = params;
+  const { repoName, triggerLabel, triggerNode, triggerKind, focusMethod, activeSteps, externalDeps } =
+    params;
+  const product = repoName.trim() || "the app";
+  const channel = triggerLabel.split("·")[0]?.trim() ?? "";
+  const domainSubject = extractDomainSubjectTitle(triggerNode);
 
   let leadPhrase = "";
   if (focusMethod && isMeaningfulEntryMethod(focusMethod.name)) {
     leadPhrase = humanizeMethodAction(focusMethod.name);
+  } else if (triggerKind === "http_route") {
+    leadPhrase = `Use ${product} over HTTP`;
+  } else if (triggerKind === "cli_command") {
+    leadPhrase = `Use ${product} from the terminal`;
+  } else if (triggerKind === "mcp_tool") {
+    leadPhrase = channel ? `Let AI agents use ${product} via ${channel}` : `Let AI agents use ${product}`;
+  } else if (triggerKind === "event_consumer") {
+    leadPhrase = `Process ${domainSubject} work in the background`;
+  } else if (triggerKind === "scheduled_job") {
+    leadPhrase = `Run scheduled ${domainSubject} work`;
+  } else if (triggerKind === "ui_action") {
+    leadPhrase = `Use ${product} on screen`;
   } else {
-    const primaryMethod = triggerNode.methods.find(
-      (m) =>
-        m.diffStatus !== "removed" &&
-        m.visibility !== "private" &&
-        m.visibility !== "protected" &&
-        isMeaningfulEntryMethod(m.name)
-    );
-    const domainSubject = extractDomainSubjectTitle(triggerNode);
-
-    if (primaryMethod && triggerNode.methods.length <= 3) {
-      leadPhrase = humanizeMethodAction(primaryMethod.name);
-    } else if (triggerKind === "http_route") {
-      leadPhrase = `Handle ${domainSubject} Requests`;
-    } else if (triggerKind === "cli_command") {
-      leadPhrase = `Run the ${domainSubject} Command`;
-    } else if (triggerKind === "mcp_tool") {
-      leadPhrase = `Answer ${domainSubject} Tool Calls`;
-    } else if (triggerKind === "event_consumer") {
-      leadPhrase = `Process ${domainSubject} Events`;
-    } else if (triggerKind === "scheduled_job") {
-      leadPhrase = `Run Scheduled ${domainSubject}`;
-    } else if (triggerKind === "ui_action") {
-      leadPhrase = `Use the ${domainSubject} Screen`;
-    } else {
-      leadPhrase = `Run the ${domainSubject} Workflow`;
-    }
+    leadPhrase = `Run the core ${domainSubject} work`;
   }
 
   const lastStep = activeSteps[activeSteps.length - 1];
@@ -474,30 +472,48 @@ function buildStepBehavioralChange(params: {
   return `Refines the request and data handling inside ${getCleanNodeTitle(node)}`;
 }
 
-function describeTriggerMoment(triggerKind: TriggerKind, routeDetail: string): string {
-  switch (triggerKind) {
-    case "ui_action":
-      return "Starts when the user does something on screen.";
-    case "http_route":
-      return routeDetail
-        ? `Starts when a request arrives at ${routeDetail}.`
-        : "Starts when an HTTP request arrives.";
-    case "cli_command":
-      return "Starts when someone runs the command line.";
-    case "mcp_tool":
-      return "Starts when an AI agent calls one of its tools.";
-    case "event_consumer":
-      return "Starts when a new event or message arrives.";
-    case "scheduled_job":
-      return "Starts on a schedule, without anyone asking.";
-    default:
-      return "Starts when another part of the system asks for this work.";
-  }
-}
+const TRIGGER_MOMENT: Record<TriggerKind, string> = {
+  ui_action: "Starts when you click or type in the app.",
+  http_route: "Starts when a request arrives over HTTP.",
+  cli_command: "Starts when you run a command in the terminal.",
+  mcp_tool: "Starts when an AI agent calls one of its tools.",
+  event_consumer: "Starts when new work arrives in the background.",
+  scheduled_job: "Starts on a schedule, without anyone asking.",
+  orchestrator: "Starts when another part of the app asks for this work."
+};
+
+const TRIGGER_OUTCOME: Record<TriggerKind, string> = {
+  ui_action: "The screen updates to show you the result.",
+  http_route: "The caller gets the answer back.",
+  cli_command: "You get the result in the terminal or in your browser.",
+  mcp_tool: "The agent gets the answer back to use in its work.",
+  event_consumer: "The result is handed back to the part that sent the work.",
+  scheduled_job: "The work is done and saved for later.",
+  orchestrator: "The result goes back to the part that asked for it."
+};
+
+/** What touching an outside system means for the person, keyed by the kind of system. */
+const EXTERNAL_EFFECT: Partial<Record<ExternalServiceKind, string>> = {
+  filesystem: "reads and saves files on this computer",
+  "git-vcs": "reads your Git history",
+  github: "talks to GitHub",
+  "azure-devops": "talks to Azure DevOps",
+  "ai-provider": "asks an AI model",
+  "http-api": "calls web services",
+  "sql-database": "reads and writes the database",
+  "cosmos-nosql": "reads and writes the document store",
+  "redis-cache": "uses a fast cache",
+  "blob-storage": "stores and fetches files in cloud storage",
+  "service-bus": "sends and receives queue messages",
+  "azure-eventhub": "streams events",
+  kusto: "queries the analytics store",
+  "key-vault": "fetches secrets"
+};
 
 /**
- * Pre-AI flow story: what starts the journey, the author's own description of its entry point when
- * the code has one, and how far the work travels (steps and the outside systems it reaches).
+ * Pre-AI journey story, told from the person's side: what starts it, the author's own words for
+ * the entry point when the code has them, what it touches in the outside world, and what they get.
+ * Internal component names are left to the step cards.
  */
 function buildScenarioStoryAndOutcome(params: {
   triggerKind: TriggerKind;
@@ -507,44 +523,36 @@ function buildScenarioStoryAndOutcome(params: {
   externalDeps: ExternalDependencyBadgeInfo[];
   decisionsCount: number;
 }): { story: string; outcome: string } {
-  const { triggerKind, triggerLabel, steps, orderedNodes, externalDeps } = params;
-
-  const activeSteps = steps.filter((s) => s.diffStatus !== "removed");
-  const firstStep = activeSteps[0] ?? steps[0];
-  const lastStep = activeSteps[activeSteps.length - 1] ?? steps[0];
-  const entryNode = orderedNodes[0];
-
+  const { triggerKind, triggerLabel, orderedNodes, externalDeps } = params;
   const routeDetail = triggerLabel.includes("·")
     ? triggerLabel.split("·").slice(1).join("·").trim()
     : "";
   const routeLooksLikePath = /^(?:GET|POST|PUT|PATCH|DELETE)?\s*\//i.test(routeDetail);
+
   const sentences: string[] = [
-    describeTriggerMoment(triggerKind, routeLooksLikePath ? routeDetail : "")
+    triggerKind === "http_route" && routeLooksLikePath
+      ? `Starts when a request arrives at ${routeDetail}.`
+      : TRIGGER_MOMENT[triggerKind]
   ];
 
+  const entryNode = orderedNodes[0];
   if (entryNode?.summarySource === "doc") {
     sentences.push(extractFirstCleanSentence(entryNode.summary));
   }
 
-  const extLabels = externalDeps.slice(0, 3).map((d) => d.label);
-  const reach = extLabels.length > 0 ? `, reaching ${joinHumanList(extLabels)}` : "";
-  const remaining = activeSteps.length - 1;
-  if (firstStep && remaining > 0 && lastStep && lastStep.id !== firstStep.id) {
-    sentences.push(
-      `${firstStep.title} picks it up and the work travels through ${remaining} more step${remaining === 1 ? "" : "s"} to ${lastStep.title}${reach}.`
-    );
-  } else if (firstStep) {
-    sentences.push(`${firstStep.title} handles it from start to finish${reach}.`);
+  const effects = Array.from(
+    new Set(externalDeps.map((d) => EXTERNAL_EFFECT[d.kind]).filter((e): e is string => Boolean(e)))
+  ).slice(0, 3);
+  if (effects.length > 0) {
+    sentences.push(`Along the way it ${joinHumanList(effects)}.`);
   }
 
-  const outcome =
-    extLabels.length > 0
-      ? `Finishes after working with ${joinHumanList(extLabels)}, and the result goes back to whoever started it.`
-      : `The result from ${lastStep?.title ?? "the last step"} goes back to whoever started it.`;
-
+  if (sentences.length === 1) {
+    sentences.push(TRIGGER_OUTCOME[triggerKind]);
+  }
   return {
     story: sentences.join(" "),
-    outcome
+    outcome: TRIGGER_OUTCOME[triggerKind]
   };
 }
 function buildScenarioBehavioralDiffSummary(
@@ -648,7 +656,7 @@ export function synthesizeScenarios(
 }
 
 export function synthesizeScenariosWithCoverage(
-  _repoName: string,
+  repoName: string,
   nodes: ArchNode[],
   edges: ArchEdge[]
 ): {
@@ -1476,6 +1484,8 @@ export function synthesizeScenariosWithCoverage(
           : "unchanged";
 
     const title = buildScenarioTitle({
+      repoName,
+      triggerLabel,
       triggerNode,
       triggerKind,
       focusMethod,

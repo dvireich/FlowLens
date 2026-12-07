@@ -14,8 +14,12 @@ export type OperationPromptRunner = (
  * Every field carries clear semantics for the agentic operation.
  */
 export interface ComprehensionOperationInput {
-  /** Execution phase: `"shard"` enriches a bounded set of nodes/stages; `"reduce"` merges shard highlights. */
-  phase: "shard" | "reduce";
+  /**
+   * Execution phase: `"journeys"` writes flow titles and stories first (one fast call, so the map's
+   * top level reads well within a minute); `"shard"` enriches a bounded set of nodes/stages;
+   * `"reduce"` merges shard highlights.
+   */
+  phase: "journeys" | "shard" | "reduce";
   /** Repository display name. */
   repoName: string;
   /** Optional Pull Request title & description providing author intent ("Why"). */
@@ -84,6 +88,12 @@ export interface ComprehensionOperationInput {
     currentOutcome?: string;
     currentDiffSummary?: string;
     currentChangeRationale?: string;
+    /** The entry point's own doc comment, when the code has one. */
+    entryAuthorDoc?: string;
+    /** Compact excerpt of the entry point's real code. */
+    entryCodeExcerpt?: string;
+    /** Outside systems this journey reaches. */
+    externalSystems?: string[];
     steps: Array<{
       id: string;
       nodeId: string;
@@ -665,11 +675,17 @@ function renderOperationPrompt(
     ? ', "scenarios": { [scenarioId]: { "title"?: string, "story": string, "outcome"?: string, "diffSummary"?: string, "changeRationale"?: string } }, "scenarioSteps": { [stepId]: { "title"?: string, "role"?: string, "story": string, "diffSummary"?: string, "changeRationale"?: string } }'
     : "";
 
+  const mission =
+    input.phase === "journeys"
+      ? "Write the title, story and outcome of every journey (flow) for someone deciding whether it matters to them: what it does for a person and why they would care. Also write the one-line system narrative."
+      : input.phase === "reduce"
+        ? "Synthesize shard summaries into one clear end-to-end system narrative, unified stage descriptions, and crystal-clear end-to-end scenario & step stories."
+        : "Produce clear plain-English explanations of what each part does, what changed, why it changed, and helpful concept definitions.";
+  const journeysSchema =
+    '3. Submit ONLY valid JSON: { "narrative": string, "scenarios": { [scenarioId]: { "title": string, "story": string, "outcome": string, "diffSummary"?: string, "changeRationale"?: string } } } with an entry for EVERY input scenario id. Use entryAuthorDoc, entryCodeExcerpt, triggerLabel, externalSystems and the steps to learn what each journey does; never name internal components in the story.';
   const headerLines = [
     "# Mission",
-    input.phase === "reduce"
-      ? "Synthesize shard summaries into one clear end-to-end system narrative, unified stage descriptions, and crystal-clear end-to-end scenario & step stories."
-      : "Produce clear plain-English explanations of what each part does, what changed, why it changed, and helpful concept definitions.",
+    mission,
     "",
     "# Skill: flowlens-comprehension",
     skillMarkdown,
@@ -677,10 +693,12 @@ function renderOperationPrompt(
     "# Instructions",
     `1. Read the structured JSON input at the end of this prompt (Attempt ${attempt} of ${MAX_ATTEMPTS}).`,
     "2. Apply the flowlens-comprehension principles to write concrete, everyday whiteboard English. Ground every claim in the evidence fields (authorDoc, codeExcerpt, calledBy, calls, externalSystems, decisions, diffExcerpt, commitNotes, prContext, shardHighlights). Fields named current* are machine drafts: use them only to know what exists, never copy their wording. You may read files in the repository (paths are given) when the excerpt is not enough to tell what a part does.",
-    input.phase === "reduce"
+    input.phase === "journeys"
+      ? journeysSchema
+      : input.phase === "reduce"
       ? `3. Submit ONLY valid JSON matching exact IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }${scenarioSchemaNote} }.`
       : '3. For changed items (diffStatus !== "unchanged"), include both "diffSummary" (what changed behaviorally) and "changeRationale" (why it changed, grounded in commitNotes, prContext, and diffExcerpt). Also include up to 4 domain/technical "concepts" worth hover-defining.',
-    input.phase === "reduce"
+    input.phase !== "shard"
       ? "4. Do not wrap JSON in commentary."
       : `4. Submit ONLY valid JSON matching exact input IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }, "subFlows": { [subFlowId]: { "title": string, "role": string, "description": string } }, "nodes": { [nodeId]: { "title": string, "role": string, "summary": string, "diffSummary"?: string, "changeRationale"?: string } }${scenarioSchemaNote}, "concepts"?: [{ "term": string, "fullName": string, "category": string, "shortTip": string, "detailedExplanation": string, "concreteExample": string }] }.`
   ];
@@ -752,8 +770,10 @@ function mergeAcceptedFields(
 export async function runSemanticComprehensionOperation(
   input: ComprehensionOperationInput,
   runner: OperationPromptRunner,
-  options?: { timeoutMs?: number }
+  options?: { timeoutMs?: number; log?: (message: string) => void; label?: string }
 ): Promise<ComprehensionOperationResult> {
+  const log = options?.log ?? (() => undefined);
+  const label = options?.label ?? input.phase;
   const skillMarkdown = loadComprehensionSkillMarkdown();
   let lastSubmission: ComprehensionOperationOutput | null = null;
   let lastIssues: string[] = [];
@@ -769,11 +789,17 @@ export async function runSemanticComprehensionOperation(
         attempt,
         lastIssues
       );
+      const startedAt = Date.now();
+      log(`${label} attempt ${attempt}: sending ${prompt.length} chars`);
       const completion = await runner(prompt, {
         timeoutMs: options?.timeoutMs ?? 180_000
       });
       const parsed = parseJsonObjectFromText(completion.text);
       const verdict = validateComprehensionSubmission(input, parsed);
+      log(
+        `${label} attempt ${attempt}: ${verdict.approved ? "approved" : "rejected"} after ${Date.now() - startedAt}ms via ${completion.provider ?? "provider"}` +
+          (verdict.issues.length > 0 ? ` (${verdict.issues.slice(0, 3).join(" | ")})` : "")
+      );
       if (verdict.normalized) {
         mergeAcceptedFields(accepted, verdict.normalized);
         lastSubmission = accepted;
@@ -791,6 +817,7 @@ export async function runSemanticComprehensionOperation(
       lastIssues = [
         err instanceof Error ? err.message : "Model completion failed."
       ];
+      log(`${label} attempt ${attempt}: failed (${lastIssues[0]})`);
     }
   }
 
