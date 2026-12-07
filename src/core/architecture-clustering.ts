@@ -384,18 +384,6 @@ function orderTopDown(dependsOn: boolean[][], sizes: number[]): number[] {
   return Array.from({ length: n }, (_, i) => i).sort((a, b) => rank[a]! - rank[b]! || sizes[b]! - sizes[a]!);
 }
 
-function describeRelations(callers: string[], callees: string[]): string {
-  const mutual = callers.filter((c) => callees.includes(c));
-  const onlyCallers = callers.filter((c) => !mutual.includes(c));
-  const onlyCallees = callees.filter((c) => !mutual.includes(c));
-  const clauses: string[] = [];
-  if (mutual.length > 0) clauses.push(`works hand in hand with ${joinLayerNames(mutual)}`);
-  if (onlyCallers.length > 0) clauses.push(`serves ${joinLayerNames(onlyCallers)}`);
-  if (onlyCallees.length > 0) clauses.push(`builds on ${joinLayerNames(onlyCallees)}`);
-  if (clauses.length === 0) return "";
-  return clauses.length === 1 ? clauses[0]! : `${clauses.slice(0, -1).join(", ")} and ${clauses[clauses.length - 1]}`;
-}
-
 /** Ways in that make a layer an integration surface (a screen is the UI's, an orchestrator is internal). */
 const INTEGRATION_ENTRY_KINDS: ReadonlySet<TriggerKind> = new Set([
   "cli_command",
@@ -423,6 +411,8 @@ class ResponsibilityNamer {
   /** How many modules use each word: words most modules use (get, build) say nothing. */
   private readonly moduleFrequency = new Map<string, number>();
   private readonly surfaceForms = new Map<string, Map<string, number>>();
+  /** How many action names across the repository start with each word. */
+  private readonly leadingWordCount = new Map<string, number>();
 
   constructor(private readonly evidence: ArchitectureEvidence) {
     this.moduleByPath = new Map(evidence.modules.map((m) => [m.path, m]));
@@ -438,6 +428,10 @@ class ResponsibilityNamer {
           this.surfaceForms.set(key, forms);
         }
       };
+      for (const action of m.actions) {
+        const lead = splitWords(action.name)[0];
+        if (lead) this.leadingWordCount.set(lead, (this.leadingWordCount.get(lead) ?? 0) + 1);
+      }
       add(m.title, 3);
       m.symbols.forEach((s) => add(s, 2));
       m.operations.forEach((o) => add(o, 0.5));
@@ -518,6 +512,11 @@ class ResponsibilityNamer {
       const second = best && runnerUp && runnerUp[1] >= 0.6 * best[1] ? this.surfaceOf(runnerUp[0]) : undefined;
       const phrase = first && second ? this.phraseFromTitle(ms, first, second) : undefined;
       if (presentationShare[i]! >= 0.6 && !allPresentation) {
+        // A UI is named after the main screen it is organised around.
+        const mainScreen = rankByCentrality(ms.filter((m) => m.drawsScreen).map((m) => m.path), dependencies)
+          .map((p) => this.moduleByPath.get(p)!.title.split(" "))
+          .find((words) => words.length >= 2);
+        if (mainScreen) return `${capitalize(mainScreen.slice(0, 2).join(" ").toLowerCase())} UI`;
         return phrase ? `${capitalize(phrase.span)} UI` : first ? `${capitalize(first)} UI` : "User interface";
       }
       const systems = new Map<ExternalServiceKind, number>();
@@ -567,24 +566,133 @@ class ResponsibilityNamer {
     return undefined;
   }
 
-  /** One sentence naming what the layer's main modules are and how it relates to its siblings. */
-  describe(files: readonly string[], dependencies: Map<string, Set<string>>, callers: string[], callees: string[]): string {
-    const central = rankByCentrality(
-      files.filter((f) => !this.moduleByPath.get(f)?.sharedKernel),
-      dependencies
-    );
-    const leadDoc = central.map((f) => this.moduleByPath.get(f)?.doc).find(Boolean);
-    const titles = central.map((f) => inSentence(this.moduleByPath.get(f)?.title ?? f));
-    const relations = describeRelations(callers, callees);
-    if (leadDoc && files.length === 1) return relations ? `${leadDoc.replace(/[.!?]$/, "")}; ${relations}.` : leadDoc;
-    const what =
-      titles.length <= 2
-        ? `Holds the ${joinPlain(titles)}`
-        : `Holds the ${titles.slice(0, 2).join(", ")} and ${titles.length - 2} more ${titles.length - 2 === 1 ? "part" : "parts"}`;
-    return relations ? `${what}; ${relations}.` : `${what}.`;
+  /**
+   * What a group does, as `[verb, ...object words]` phrases best first: at most one per module, led
+   * by the functions other parts call (from outside the group first), with rarer words breaking ties.
+   * A leading word counts as a verb when it starts several action names across the repository.
+   */
+  private distinctiveActions(modules: readonly ArchitectureModuleEvidence[], dependencies: Map<string, Set<string>>): string[][] {
+    const total = Math.max(1, this.evidence.modules.length);
+    const group = new Set(modules.map((m) => m.path));
+    const central = rankByCentrality(modules.map((m) => m.path), dependencies);
+    const rankOf = new Map(central.map((p, i) => [p, i]));
+    const best: Array<{ words: string[]; score: number }> = [];
+    for (const m of modules) {
+      let top: { words: string[]; score: number } | undefined;
+      for (const action of m.actions) {
+        const words = splitWords(action.name);
+        if (words.length < 2 || !this.isVerb(words[0]!)) continue;
+        const outside = action.callerFiles.filter((f) => !group.has(f)).length;
+        const inside = action.callerFiles.length - outside;
+        const rarity = words.reduce((sum, w) => sum + Math.log(total / (this.moduleFrequency.get(this.familyKey(w)) ?? 1)), 0);
+        const score = outside * 10 + inside * 3 + rarity / words.length + 1 / (1 + (rankOf.get(m.path) ?? 0));
+        if (!top || score > top.score) top = { words, score };
+      }
+      if (top) best.push(top);
+    }
+    const seenVerbs = new Set<string>();
+    return best
+      .sort((a, b) => b.score - a.score || a.words.join(" ").localeCompare(b.words.join(" ")))
+      .filter((s) => (seenVerbs.has(s.words[0]!) ? false : (seenVerbs.add(s.words[0]!), true)))
+      .map((s) => s.words);
+  }
+
+  private isVerb(word: string): boolean {
+    return word.length >= 3 && (this.leadingWordCount.get(word) ?? 0) >= 2;
+  }
+  /**
+   * One sentence saying what the layer does for someone, from what its modules show: the ways in it
+   * offers, the screens it draws, the outside systems it talks to, or what its functions do.
+   */
+  describe(files: readonly string[], dependencies: Map<string, Set<string>>): string {
+    const all = files.map((f) => this.moduleByPath.get(f)).filter((m): m is ArchitectureModuleEvidence => Boolean(m));
+    const ms = all.some((m) => !m.sharedKernel) ? all.filter((m) => !m.sharedKernel) : all;
+    const repo = this.evidence.repoName;
+    // A doc speaks for the whole module only when the module is that one documented part.
+    const docs = ms.filter((m) => m.nodeIds.length === 1).map((m) => m.doc).filter((d): d is string => Boolean(d));
+    if (ms.length === 1 && docs[0]) return docs[0];
+
+    const audiences = integrationAudiences(ms);
+    if (audiences.length > 0) return `Lets you use ${repo} from ${joinPlain(audiences)}.`;
+
+    const actions = this.distinctiveActions(ms, dependencies);
+    const doing = actions.slice(0, 3).map(([verb, ...rest]) => `${thirdPerson(verb!)} the ${rest.join(" ")}`);
+    const screens = ms.filter((m) => m.drawsScreen);
+    if (ms.length === 1 && screens.length === 1) {
+      // A single screen that assembles others is best described by what it puts together.
+      const parts = Array.from(dependencies.get(ms[0]!.path) ?? [])
+        .map((p) => this.moduleByPath.get(p))
+        .filter((m): m is ArchitectureModuleEvidence => Boolean(m?.drawsScreen))
+        .map((m) => `the ${inSentence(m.title)}`);
+      if (parts.length >= 2) {
+        const named = parts.slice(0, 3);
+        const more = parts.length - named.length;
+        return `Puts the ${inSentence(ms[0]!.title)} together from ${named.join(", ")}${more > 0 ? ` and ${more} more ${more === 1 ? "part" : "parts"}` : ""}.`;
+      }
+    }
+    if (screens.length / Math.max(1, ms.length) >= 0.5) {
+      const parts = rankByCentrality(screens.map((m) => m.path), dependencies)
+        .slice(0, 3)
+        .map((p) => `the ${inSentence(this.moduleByPath.get(p)?.title ?? p)}`);
+      return `Shows you ${joinPlain(parts)}.`;
+    }
+    const systems = accessedSystems(ms);
+    if (systems.length > 0) {
+      const can = actions.slice(0, 2).map(([verb, ...rest]) => `${verb} the ${rest.join(" ")}`);
+      return can.length > 0
+        ? `Talks to ${joinPlain(systems)} for the rest of ${repo}, so it can ${joinPlain(can)}.`
+        : `Talks to ${joinPlain(systems)} for the rest of ${repo}.`;
+    }
+    if (doing.length > 0) return `${capitalize(joinPlain(doing))}.`;
+    if (docs[0]) return docs[0];
+    const titles = ms.map((m) => `the ${inSentence(m.title)}`);
+    return `Holds ${joinPlain(titles.slice(0, 3))}${titles.length > 3 ? ` and ${titles.length - 3} more` : ""}.`;
   }
 }
 
+/** "parse" -> "parses", "apply" -> "applies", "push" -> "pushes": the verb as said of one thing. */
+function thirdPerson(verb: string): string {
+  if (/[^aeiou]y$/.test(verb)) return `${verb.slice(0, -1)}ies`;
+  if (/(?:s|x|z|ch|sh)$/.test(verb)) return `${verb}es`;
+  return `${verb}s`;
+}
+
+/** Who reaches a group through its entry points, when the group is an integration surface. */
+function integrationAudiences(modules: readonly ArchitectureModuleEvidence[]): string[] {
+  const kinds = new Map<TriggerKind, number>();
+  for (const m of modules) {
+    if (m.triggerKind && INTEGRATION_ENTRY_KINDS.has(m.triggerKind)) kinds.set(m.triggerKind, (kinds.get(m.triggerKind) ?? 0) + 1);
+  }
+  const entries = Array.from(kinds.values()).reduce((a, b) => a + b, 0);
+  if (kinds.size < 2 || entries / Math.max(1, modules.length) < 0.4) return [];
+  return Array.from(kinds.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([k]) => ENTRY_KIND_AUDIENCE[k]);
+}
+
+/** The specific outside systems a group talks to, when most of its modules talk to one. */
+function accessedSystems(modules: readonly ArchitectureModuleEvidence[]): string[] {
+  const systems = new Map<ExternalServiceKind, number>();
+  for (const m of modules) {
+    for (const k of m.externalSystems) if (k !== "filesystem") systems.set(k, (systems.get(k) ?? 0) + 1);
+  }
+  const touching = modules.filter((m) => m.externalSystems.some((k) => k !== "filesystem")).length;
+  if (systems.size === 0 || touching / Math.max(1, modules.length) < 0.5) return [];
+  const specific = Array.from(systems.entries()).filter(([k]) => !GENERIC_TRANSPORTS.has(k));
+  const ranked = (specific.length > 0 ? specific : Array.from(systems.entries())).sort((a, b) => b[1] - a[1]);
+  return ranked.filter(([, n]) => n * 2 >= ranked[0]![1]).slice(0, 3).map(([k]) => EXTERNAL_SYSTEM_LABELS[k]);
+}
+
+/** How each way in reaches the product, said from the user's side. */
+const ENTRY_KIND_AUDIENCE: Record<TriggerKind, string> = {
+  cli_command: "the terminal",
+  http_route: "a browser or any HTTP client",
+  mcp_tool: "AI agents over MCP",
+  event_consumer: "background workers",
+  scheduled_job: "a schedule",
+  ui_action: "the screen",
+  orchestrator: "other code"
+};
 class DeterministicArchitectureBuilder {
   private readonly titleByPath: Map<string, string>;
   private readonly kernel: Set<string>;
@@ -602,6 +710,11 @@ class DeterministicArchitectureBuilder {
     const files = this.evidence.modules.filter((m) => !m.tooling).map((m) => m.path);
     if (files.length === 0) return [];
     return this.buildLevel(files, compressScope(files, ""), 0, undefined, new Set());
+  }
+
+  /** Sub-layers for one group of files, as if it were a layer of this builder's own tree. */
+  buildSubLayers(files: string[], parentId: string, parentName: string): ArchitectureDraftLayer[] {
+    return this.buildLevel(files, commonDir(files), 1, parentId, new Set([parentName]));
   }
 
   /** The group that owns a shared-kernel module: the one whose modules use it most. */
@@ -668,9 +781,7 @@ class DeterministicArchitectureBuilder {
       while (usedIds.has(id)) id = `${id}-${i + 1}`;
       usedIds.add(id);
 
-      const callers = order.filter((j) => dependsOn[j]![i]).map((j) => names[j]!);
-      const callees = order.filter((j) => dependsOn[i]![j]).map((j) => names[j]!);
-      const purpose = this.namer.describe(group.files, this.evidence.dependencies, callers, callees);
+      const purpose = this.namer.describe(group.files, this.evidence.dependencies);
 
       const canSplit =
         group.files.length > ARCHITECTURE_LIMITS.leafTargetFiles && depth + 1 < ARCHITECTURE_LIMITS.maxDepth;
@@ -686,6 +797,17 @@ class DeterministicArchitectureBuilder {
 /** The layer tree drafted from folders, subsystems and the dependency graph alone (units are files). */
 export function buildDeterministicArchitectureDraft(evidence: ArchitectureEvidence): ArchitectureDraftLayer[] {
   return new DeterministicArchitectureBuilder(evidence).build();
+}
+
+/** Splits a too-large leaf into sub-layers from folders and the dependency graph; empty when it cannot. */
+export function buildDeterministicSubLayers(
+  evidence: ArchitectureEvidence,
+  files: string[],
+  parentId: string,
+  parentName: string
+): ArchitectureDraftLayer[] {
+  const children = new DeterministicArchitectureBuilder(evidence).buildSubLayers(files, parentId, parentName);
+  return children.length >= 2 ? children : [];
 }
 
 /** The fallback model used immediately and whenever no AI is available. */

@@ -13318,6 +13318,8 @@ function collectArchitectureEvidence(snapshot) {
         symbols: [],
         diffStatus: node.diffStatus,
         operations: [],
+        actions: [],
+        drawsScreen: false,
         externalSystems: [],
         presentation: false,
         sharedKernel: false,
@@ -13327,12 +13329,21 @@ function collectArchitectureEvidence(snapshot) {
     }
     mod.nodeIds.push(node.id);
     if (node.kind !== "module" && !mod.symbols.includes(node.name)) mod.symbols.push(node.name);
-    if (!mod.doc && node.summarySource === "doc" && node.summary) mod.doc = firstSentence(node.summary, 240);
+    if (node.summarySource === "doc" && node.summary && (!mod.doc || node.kind === "module")) {
+      mod.doc = firstSentence(node.summary, 240);
+    }
+    if (node.kind === "component") mod.drawsScreen = true;
+    if (node.isBarrel) mod.reExportsOnly = true;
     if (!mod.triggerKind && node.triggerKind) mod.triggerKind = node.triggerKind;
     if (mod.diffStatus === "unchanged" && node.diffStatus !== "unchanged") mod.diffStatus = node.diffStatus;
     for (const m of node.methods) {
       const offered = m.visibility === "export" || m.visibility === "public";
       if (offered && m.name.length >= 3 && !mod.operations.includes(m.name)) mod.operations.push(m.name);
+      const isCheck = m.returnType === "boolean" || /\bis\b/.test(m.returnType ?? "");
+      const doesSomething = /^[a-z][a-z0-9]*[A-Z]/.test(m.name) && !isCheck && !/^use[A-Z]/.test(m.name);
+      if (offered && doesSomething && !mod.actions.some((a) => a.name === m.name)) {
+        mod.actions.push({ name: m.name, callerFiles: [] });
+      }
     }
     typeOnlyByPath.set(filePath, (typeOnlyByPath.get(filePath) ?? true) && declaresOnlyTypes(node));
     presentationVotes.set(filePath, (presentationVotes.get(filePath) ?? 0) + (node.layer === "presentation" ? 1 : -1));
@@ -13350,6 +13361,10 @@ function collectArchitectureEvidence(snapshot) {
     const from = fileOfNode.get(edge.source);
     const to = fileOfNode.get(edge.target);
     if (!from || !to || from === to) continue;
+    if (edge.kind === "calls" && edge.targetMethod) {
+      const action = byPath.get(to)?.actions.find((a) => a.name === edge.targetMethod);
+      if (action && !action.callerFiles.includes(from)) action.callerFiles.push(from);
+    }
     const set = dependencies.get(from) ?? /* @__PURE__ */ new Set();
     set.add(to);
     dependencies.set(from, set);
@@ -13450,7 +13465,7 @@ function toolingDraft(evidence) {
 }
 function finalizeArchitecture(productDraft, evidence, productUnitFiles, source) {
   const tooling = toolingDraft(evidence);
-  const draft = tooling ? [...productDraft, tooling] : productDraft;
+  const draft = productDraft;
   const unitFiles = new Map(productUnitFiles);
   for (const u of tooling?.units ?? []) unitFiles.set(u, [u]);
   const kernel = new Set(evidence.modules.filter((m) => m.sharedKernel).map((m) => m.path));
@@ -13501,7 +13516,14 @@ function finalizeArchitecture(productDraft, evidence, productUnitFiles, source) 
       };
     });
   };
-  return { source, signature: evidence.signature, layers: build(draft, 0, void 0) };
+  if (tooling) collect(tooling);
+  const toolingNode = tooling ? build([tooling], 0, void 0)[0] : void 0;
+  return {
+    source,
+    signature: evidence.signature,
+    layers: build(draft, 0, void 0),
+    ...toolingNode ? { tooling: toolingNode } : {}
+  };
 }
 function* walkArchitecture(layers) {
   for (const layer of layers) {
@@ -13511,7 +13533,7 @@ function* walkArchitecture(layers) {
 }
 function findArchitectureLayer(model, layerId) {
   if (!model) return void 0;
-  for (const layer of walkArchitecture(model.layers)) {
+  for (const layer of walkArchitecture(model.tooling ? [...model.layers, model.tooling] : model.layers)) {
     if (layer.id === layerId) return layer;
   }
   return void 0;
@@ -13527,7 +13549,11 @@ function trimArchitectureLayers(layers, levels) {
   }));
 }
 function trimArchitecture(model, levels) {
-  return model ? { ...model, layers: trimArchitectureLayers(model.layers, levels) } : void 0;
+  return model ? {
+    ...model,
+    layers: trimArchitectureLayers(model.layers, levels),
+    ...model.tooling ? { tooling: trimArchitectureLayers([model.tooling], levels)[0] } : {}
+  } : void 0;
 }
 function buildArchitectureLayerDetail(snapshot, layerId, overlays) {
   const model = snapshot.architecture;
@@ -13816,10 +13842,6 @@ function rankByCentrality(files, dependencies) {
   }
   return [...files].sort((a, b) => score.get(b) - score.get(a) || (a < b ? -1 : 1));
 }
-function joinLayerNames(names) {
-  if (names.length <= 2) return names.join(" and ");
-  return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
-}
 function joinPlain(items) {
   if (items.length <= 1) return items[0] ?? "";
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
@@ -13846,17 +13868,6 @@ function orderTopDown(dependsOn, sizes) {
     }
   }
   return Array.from({ length: n }, (_, i) => i).sort((a, b) => rank[a] - rank[b] || sizes[b] - sizes[a]);
-}
-function describeRelations(callers, callees) {
-  const mutual = callers.filter((c) => callees.includes(c));
-  const onlyCallers = callers.filter((c) => !mutual.includes(c));
-  const onlyCallees = callees.filter((c) => !mutual.includes(c));
-  const clauses = [];
-  if (mutual.length > 0) clauses.push(`works hand in hand with ${joinLayerNames(mutual)}`);
-  if (onlyCallers.length > 0) clauses.push(`serves ${joinLayerNames(onlyCallers)}`);
-  if (onlyCallees.length > 0) clauses.push(`builds on ${joinLayerNames(onlyCallees)}`);
-  if (clauses.length === 0) return "";
-  return clauses.length === 1 ? clauses[0] : `${clauses.slice(0, -1).join(", ")} and ${clauses[clauses.length - 1]}`;
 }
 var INTEGRATION_ENTRY_KINDS = /* @__PURE__ */ new Set([
   "cli_command",
@@ -13885,6 +13896,10 @@ var ResponsibilityNamer = class {
           this.surfaceForms.set(key, forms);
         }
       };
+      for (const action of m.actions) {
+        const lead = splitWords(action.name)[0];
+        if (lead) this.leadingWordCount.set(lead, (this.leadingWordCount.get(lead) ?? 0) + 1);
+      }
       add(m.title, 3);
       m.symbols.forEach((s) => add(s, 2));
       m.operations.forEach((o) => add(o, 0.5));
@@ -13898,6 +13913,8 @@ var ResponsibilityNamer = class {
   /** How many modules use each word: words most modules use (get, build) say nothing. */
   moduleFrequency = /* @__PURE__ */ new Map();
   surfaceForms = /* @__PURE__ */ new Map();
+  /** How many action names across the repository start with each word. */
+  leadingWordCount = /* @__PURE__ */ new Map();
   familyKey(word) {
     return word.length > 5 ? word.slice(0, 5) : word;
   }
@@ -13956,6 +13973,8 @@ var ResponsibilityNamer = class {
       const second = best && runnerUp && runnerUp[1] >= 0.6 * best[1] ? this.surfaceOf(runnerUp[0]) : void 0;
       const phrase = first && second ? this.phraseFromTitle(ms, first, second) : void 0;
       if (presentationShare[i] >= 0.6 && !allPresentation) {
+        const mainScreen = rankByCentrality(ms.filter((m) => m.drawsScreen).map((m) => m.path), dependencies).map((p) => this.moduleByPath.get(p).title.split(" ")).find((words) => words.length >= 2);
+        if (mainScreen) return `${capitalize(mainScreen.slice(0, 2).join(" ").toLowerCase())} UI`;
         return phrase ? `${capitalize(phrase.span)} UI` : first ? `${capitalize(first)} UI` : "User interface";
       }
       const systems = /* @__PURE__ */ new Map();
@@ -13997,19 +14016,107 @@ var ResponsibilityNamer = class {
     }
     return void 0;
   }
-  /** One sentence naming what the layer's main modules are and how it relates to its siblings. */
-  describe(files, dependencies, callers, callees) {
-    const central = rankByCentrality(
-      files.filter((f) => !this.moduleByPath.get(f)?.sharedKernel),
-      dependencies
-    );
-    const leadDoc = central.map((f) => this.moduleByPath.get(f)?.doc).find(Boolean);
-    const titles = central.map((f) => inSentence(this.moduleByPath.get(f)?.title ?? f));
-    const relations = describeRelations(callers, callees);
-    if (leadDoc && files.length === 1) return relations ? `${leadDoc.replace(/[.!?]$/, "")}; ${relations}.` : leadDoc;
-    const what = titles.length <= 2 ? `Holds the ${joinPlain(titles)}` : `Holds the ${titles.slice(0, 2).join(", ")} and ${titles.length - 2} more ${titles.length - 2 === 1 ? "part" : "parts"}`;
-    return relations ? `${what}; ${relations}.` : `${what}.`;
+  /**
+   * What a group does, as `[verb, ...object words]` phrases best first: at most one per module, led
+   * by the functions other parts call (from outside the group first), with rarer words breaking ties.
+   * A leading word counts as a verb when it starts several action names across the repository.
+   */
+  distinctiveActions(modules, dependencies) {
+    const total = Math.max(1, this.evidence.modules.length);
+    const group = new Set(modules.map((m) => m.path));
+    const central = rankByCentrality(modules.map((m) => m.path), dependencies);
+    const rankOf = new Map(central.map((p, i) => [p, i]));
+    const best = [];
+    for (const m of modules) {
+      let top;
+      for (const action of m.actions) {
+        const words = splitWords(action.name);
+        if (words.length < 2 || !this.isVerb(words[0])) continue;
+        const outside = action.callerFiles.filter((f) => !group.has(f)).length;
+        const inside = action.callerFiles.length - outside;
+        const rarity = words.reduce((sum, w) => sum + Math.log(total / (this.moduleFrequency.get(this.familyKey(w)) ?? 1)), 0);
+        const score = outside * 10 + inside * 3 + rarity / words.length + 1 / (1 + (rankOf.get(m.path) ?? 0));
+        if (!top || score > top.score) top = { words, score };
+      }
+      if (top) best.push(top);
+    }
+    const seenVerbs = /* @__PURE__ */ new Set();
+    return best.sort((a, b) => b.score - a.score || a.words.join(" ").localeCompare(b.words.join(" "))).filter((s) => seenVerbs.has(s.words[0]) ? false : (seenVerbs.add(s.words[0]), true)).map((s) => s.words);
   }
+  isVerb(word) {
+    return word.length >= 3 && (this.leadingWordCount.get(word) ?? 0) >= 2;
+  }
+  /**
+   * One sentence saying what the layer does for someone, from what its modules show: the ways in it
+   * offers, the screens it draws, the outside systems it talks to, or what its functions do.
+   */
+  describe(files, dependencies) {
+    const all = files.map((f) => this.moduleByPath.get(f)).filter((m) => Boolean(m));
+    const ms = all.some((m) => !m.sharedKernel) ? all.filter((m) => !m.sharedKernel) : all;
+    const repo = this.evidence.repoName;
+    const docs = ms.filter((m) => m.nodeIds.length === 1).map((m) => m.doc).filter((d) => Boolean(d));
+    if (ms.length === 1 && docs[0]) return docs[0];
+    const audiences = integrationAudiences(ms);
+    if (audiences.length > 0) return `Lets you use ${repo} from ${joinPlain(audiences)}.`;
+    const actions = this.distinctiveActions(ms, dependencies);
+    const doing = actions.slice(0, 3).map(([verb, ...rest]) => `${thirdPerson(verb)} the ${rest.join(" ")}`);
+    const screens = ms.filter((m) => m.drawsScreen);
+    if (ms.length === 1 && screens.length === 1) {
+      const parts = Array.from(dependencies.get(ms[0].path) ?? []).map((p) => this.moduleByPath.get(p)).filter((m) => Boolean(m?.drawsScreen)).map((m) => `the ${inSentence(m.title)}`);
+      if (parts.length >= 2) {
+        const named = parts.slice(0, 3);
+        const more = parts.length - named.length;
+        return `Puts the ${inSentence(ms[0].title)} together from ${named.join(", ")}${more > 0 ? ` and ${more} more ${more === 1 ? "part" : "parts"}` : ""}.`;
+      }
+    }
+    if (screens.length / Math.max(1, ms.length) >= 0.5) {
+      const parts = rankByCentrality(screens.map((m) => m.path), dependencies).slice(0, 3).map((p) => `the ${inSentence(this.moduleByPath.get(p)?.title ?? p)}`);
+      return `Shows you ${joinPlain(parts)}.`;
+    }
+    const systems = accessedSystems(ms);
+    if (systems.length > 0) {
+      const can = actions.slice(0, 2).map(([verb, ...rest]) => `${verb} the ${rest.join(" ")}`);
+      return can.length > 0 ? `Talks to ${joinPlain(systems)} for the rest of ${repo}, so it can ${joinPlain(can)}.` : `Talks to ${joinPlain(systems)} for the rest of ${repo}.`;
+    }
+    if (doing.length > 0) return `${capitalize(joinPlain(doing))}.`;
+    if (docs[0]) return docs[0];
+    const titles = ms.map((m) => `the ${inSentence(m.title)}`);
+    return `Holds ${joinPlain(titles.slice(0, 3))}${titles.length > 3 ? ` and ${titles.length - 3} more` : ""}.`;
+  }
+};
+function thirdPerson(verb) {
+  if (/[^aeiou]y$/.test(verb)) return `${verb.slice(0, -1)}ies`;
+  if (/(?:s|x|z|ch|sh)$/.test(verb)) return `${verb}es`;
+  return `${verb}s`;
+}
+function integrationAudiences(modules) {
+  const kinds = /* @__PURE__ */ new Map();
+  for (const m of modules) {
+    if (m.triggerKind && INTEGRATION_ENTRY_KINDS.has(m.triggerKind)) kinds.set(m.triggerKind, (kinds.get(m.triggerKind) ?? 0) + 1);
+  }
+  const entries = Array.from(kinds.values()).reduce((a, b) => a + b, 0);
+  if (kinds.size < 2 || entries / Math.max(1, modules.length) < 0.4) return [];
+  return Array.from(kinds.entries()).sort((a, b) => b[1] - a[1]).map(([k]) => ENTRY_KIND_AUDIENCE[k]);
+}
+function accessedSystems(modules) {
+  const systems = /* @__PURE__ */ new Map();
+  for (const m of modules) {
+    for (const k of m.externalSystems) if (k !== "filesystem") systems.set(k, (systems.get(k) ?? 0) + 1);
+  }
+  const touching = modules.filter((m) => m.externalSystems.some((k) => k !== "filesystem")).length;
+  if (systems.size === 0 || touching / Math.max(1, modules.length) < 0.5) return [];
+  const specific = Array.from(systems.entries()).filter(([k]) => !GENERIC_TRANSPORTS.has(k));
+  const ranked = (specific.length > 0 ? specific : Array.from(systems.entries())).sort((a, b) => b[1] - a[1]);
+  return ranked.filter(([, n]) => n * 2 >= ranked[0][1]).slice(0, 3).map(([k]) => EXTERNAL_SYSTEM_LABELS[k]);
+}
+var ENTRY_KIND_AUDIENCE = {
+  cli_command: "the terminal",
+  http_route: "a browser or any HTTP client",
+  mcp_tool: "AI agents over MCP",
+  event_consumer: "background workers",
+  scheduled_job: "a schedule",
+  ui_action: "the screen",
+  orchestrator: "other code"
 };
 var DeterministicArchitectureBuilder = class {
   constructor(evidence) {
@@ -14026,6 +14133,10 @@ var DeterministicArchitectureBuilder = class {
     const files = this.evidence.modules.filter((m) => !m.tooling).map((m) => m.path);
     if (files.length === 0) return [];
     return this.buildLevel(files, compressScope(files, ""), 0, void 0, /* @__PURE__ */ new Set());
+  }
+  /** Sub-layers for one group of files, as if it were a layer of this builder's own tree. */
+  buildSubLayers(files, parentId, parentName) {
+    return this.buildLevel(files, commonDir(files), 1, parentId, /* @__PURE__ */ new Set([parentName]));
   }
   /** The group that owns a shared-kernel module: the one whose modules use it most. */
   ownerOf(kernelFile, groups) {
@@ -14076,9 +14187,7 @@ var DeterministicArchitectureBuilder = class {
       if (id === ARCHITECTURE_ROOT_ID || id === TOOLING_LAYER_ID) id = `${id}-layer`;
       while (usedIds.has(id)) id = `${id}-${i + 1}`;
       usedIds.add(id);
-      const callers = order.filter((j) => dependsOn[j][i]).map((j) => names[j]);
-      const callees = order.filter((j) => dependsOn[i][j]).map((j) => names[j]);
-      const purpose = this.namer.describe(group.files, this.evidence.dependencies, callers, callees);
+      const purpose = this.namer.describe(group.files, this.evidence.dependencies);
       const canSplit = group.files.length > ARCHITECTURE_LIMITS.leafTargetFiles && depth + 1 < ARCHITECTURE_LIMITS.maxDepth;
       const children = canSplit ? this.buildLevel(group.files, commonDir(group.files), depth + 1, id, /* @__PURE__ */ new Set([...ancestorNames, name])) : [];
       return children.length >= 2 ? { id, name, purpose, children } : { id, name, purpose, units: group.files };
@@ -14087,6 +14196,10 @@ var DeterministicArchitectureBuilder = class {
 };
 function buildDeterministicArchitectureDraft(evidence) {
   return new DeterministicArchitectureBuilder(evidence).build();
+}
+function buildDeterministicSubLayers(evidence, files, parentId, parentName) {
+  const children = new DeterministicArchitectureBuilder(evidence).buildSubLayers(files, parentId, parentName);
+  return children.length >= 2 ? children : [];
 }
 function buildDeterministicArchitecture(evidence) {
   const unitFiles = new Map(evidence.modules.map((m) => [m.path, [m.path]]));
@@ -14102,7 +14215,7 @@ var MAX_NAME_LENGTH = 40;
 var MAX_PURPOSE_LENGTH = 240;
 var MAX_WHY_LENGTH = 160;
 var MAX_IDENTIFIERS_IN_PROSE2 = 2;
-var AI_CALL_TIMEOUT_MS2 = 24e4;
+var AI_CALL_TIMEOUT_MS2 = 48e4;
 function loadArchitectureSkillMarkdown() {
   return loadSkillMarkdown(
     "flowlens-architecture",
@@ -14177,6 +14290,7 @@ function buildArchitectureOperationInput(evidence, deterministicDraft) {
     }
     const members = files.map((f) => moduleByPath.get(f)).filter((m) => Boolean(m));
     const single = members.length === 1 ? members[0] : void 0;
+    const usedBy = kernelUnits.has(id) ? Array.from(unitFiles.entries()).filter(([other, otherFiles]) => other !== id && otherFiles.some((f) => files.some((k) => evidence.dependencies.get(f)?.has(k)))).map(([other]) => other).sort() : [];
     const externalSystems = Array.from(new Set(members.flatMap((m) => m.externalSystems))).map(
       (k) => EXTERNAL_SYSTEM_LABELS[k]
     );
@@ -14190,7 +14304,8 @@ function buildArchitectureOperationInput(evidence, deterministicDraft) {
       ...single?.triggerKind ? { entryKind: single.triggerKind } : {},
       ...single && single.operations.length > 0 ? { operations: single.operations } : {},
       ...externalSystems.length > 0 ? { externalSystems } : {},
-      ...kernelUnits.has(id) ? { sharedKernel: true } : {},
+      ...kernelUnits.has(id) ? { sharedKernel: true, usedBy } : {},
+      ...single?.reExportsOnly ? { reExportsOnly: true } : {},
       uses: Array.from(uses).sort()
     };
   });
@@ -14279,173 +14394,192 @@ var CodeNameEvidence = class {
     return this.patterns.filter((p) => p.test(text)).length;
   }
 };
+function withoutBehaviour(unit) {
+  return Boolean(unit?.sharedKernel || unit?.reExportsOnly);
+}
+function slugifyId2(text) {
+  return text.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9.]+/g, "-").replace(/^[-.]+|[-.]+$/g, "") || "layer";
+}
+function parseSubmittedTree(rawLayers) {
+  const parse = (raw) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const l = raw;
+    const calls = Array.isArray(l.calls) ? l.calls.filter((c) => Boolean(c) && typeof c === "object").map((c) => ({ toLayerId: readTrimmed2(c.toLayerId), why: readTrimmed2(c.why) })).filter((c) => c.toLayerId) : [];
+    const children = Array.isArray(l.children) ? l.children.map(parse).filter((x) => x !== null) : [];
+    const units = Array.isArray(l.units) ? l.units.map(readTrimmed2).filter(Boolean) : [];
+    return {
+      id: readTrimmed2(l.id),
+      name: readTrimmed2(l.name),
+      purpose: readTrimmed2(l.purpose),
+      calls,
+      ...children.length > 0 ? { children } : {},
+      ...units.length > 0 ? { units } : {}
+    };
+  };
+  return rawLayers.map(parse).filter((x) => x !== null);
+}
+function repairSubmittedTree(input, layers) {
+  const repairs = [];
+  const unitById = new Map(input.units.map((u) => [u.id, u]));
+  const codeNames = new CodeNameEvidence(input);
+  const seen = /* @__PURE__ */ new Set();
+  const renamed = /* @__PURE__ */ new Map();
+  const fixIds = (ls) => {
+    for (const l of ls) {
+      let id = /^[a-z0-9][a-z0-9.-]*$/.test(l.id) ? l.id : slugifyId2(l.id || l.name);
+      if (id === ARCHITECTURE_ROOT_ID || id === TOOLING_LAYER_ID) id = `${id}-layer`;
+      let unique = id;
+      for (let n = 2; seen.has(unique); n += 1) unique = `${id}-${n}`;
+      if (unique !== l.id) {
+        if (!renamed.has(l.id)) renamed.set(l.id, unique);
+        repairs.push(`renamed id '${l.id}' to '${unique}'`);
+        l.id = unique;
+      }
+      seen.add(unique);
+      fixIds(l.children ?? []);
+    }
+  };
+  fixIds(layers);
+  const placed = /* @__PURE__ */ new Set();
+  const waiting = [];
+  const known = (u) => {
+    if (unitById.has(u)) return true;
+    repairs.push(`dropped unknown unit '${u}'`);
+    return false;
+  };
+  const placeLeaves = (ls) => {
+    for (const l of ls) {
+      const own = (l.units ?? []).filter(known);
+      if (l.children && l.children.length > 0) {
+        waiting.push(...own);
+        delete l.units;
+        placeLeaves(l.children);
+        continue;
+      }
+      if (own.length > 0 && own.every((u) => withoutBehaviour(unitById.get(u)))) {
+        waiting.push(...own);
+        repairs.push(`folded layer '${l.id}' of shared types or re-exports into its owners`);
+        delete l.units;
+        continue;
+      }
+      l.units = own.filter((u) => {
+        if (placed.has(u)) {
+          repairs.push(`dropped repeated unit '${u}' from '${l.id}'`);
+          return false;
+        }
+        placed.add(u);
+        return true;
+      });
+    }
+  };
+  placeLeaves(layers);
+  const homeless = Array.from(new Set(waiting.filter((u) => !placed.has(u))));
+  const missing = input.units.filter((u) => !placed.has(u.id) && !homeless.includes(u.id)).map((u) => u.id);
+  if (missing.length > 0) repairs.push(`placed ${missing.length} missing unit(s)`);
+  homeless.push(...missing);
+  const tidy = (ls) => ls.map((l) => {
+    if (!l.children) return l;
+    const children = tidy(l.children);
+    if (children.length === 0) return { ...l, children: void 0 };
+    if (children.length === 1) {
+      const only = children[0];
+      return { ...l, children: only.children, units: only.children ? void 0 : only.units };
+    }
+    return { ...l, children };
+  }).filter((l) => l.children && l.children.length > 0 || l.units && l.units.length > 0);
+  let tidied = tidy(layers);
+  if (homeless.length > 0) {
+    const leaves = [];
+    const collect = (ls) => ls.forEach((l) => l.children && l.children.length > 0 ? collect(l.children) : leaves.push(l));
+    collect(tidied);
+    const behaviourLeaves = leaves.filter((l) => (l.units ?? []).some((u) => !withoutBehaviour(unitById.get(u))));
+    const candidates = behaviourLeaves.length > 0 ? behaviourLeaves : leaves;
+    const folderOf = (unitId) => path17.posix.dirname(unitById.get(unitId)?.files[0] ?? unitId);
+    for (const u of homeless) {
+      const unit = unitById.get(u);
+      const related = /* @__PURE__ */ new Set([...unit.uses, ...unit.usedBy ?? []]);
+      for (const other of input.units) if (other.uses.includes(u)) related.add(other.id);
+      const score = (leaf) => [
+        (leaf.units ?? []).filter((x) => related.has(x)).length,
+        (leaf.units ?? []).filter((x) => folderOf(x) === folderOf(u)).length,
+        (leaf.units ?? []).length
+      ];
+      const best = [...candidates].sort((a, b) => {
+        const [sa, sb] = [score(a), score(b)];
+        return sb[0] - sa[0] || sb[1] - sa[1] || sb[2] - sa[2];
+      })[0];
+      if (best) best.units = [...best.units ?? [], u];
+    }
+    tidied = tidy(tidied);
+  }
+  layers.splice(0, layers.length, ...tidied);
+  const unitsUnder = (layer) => layer.children && layer.children.length > 0 ? layer.children.flatMap(unitsUnder) : layer.units ?? [];
+  const fixCalls = (siblings) => {
+    const unitsOf = new Map(siblings.map((l) => [l.id, new Set(unitsUnder(l))]));
+    for (const layer of siblings) {
+      const mine = unitsOf.get(layer.id);
+      layer.calls = (layer.calls ?? []).map((c) => ({ ...c, toLayerId: renamed.get(c.toLayerId) ?? c.toLayerId })).filter((c) => {
+        const target = unitsOf.get(c.toLayerId);
+        const keep = target !== void 0 && c.toLayerId !== layer.id && Array.from(mine).some((u) => unitById.get(u)?.uses.some((t) => target.has(t)));
+        if (!keep) repairs.push(`dropped call '${layer.id}' -> '${c.toLayerId}'`);
+        return keep;
+      }).map(
+        (c) => c.why.length >= 3 && c.why.length <= MAX_WHY_LENGTH && codeNames.count(c.why) <= MAX_IDENTIFIERS_IN_PROSE2 ? c : { ...c, why: "" }
+      );
+      if (layer.children) fixCalls(layer.children);
+    }
+  };
+  fixCalls(layers);
+  return repairs;
+}
 function validateArchitectureSubmission(input, raw) {
   if (!raw || !Array.isArray(raw.layers) || raw.layers.length === 0) {
     return {
       approved: false,
       issues: ['Response must be a JSON object with a non-empty "layers" array.'],
-      normalized: null
+      normalized: null,
+      repairs: []
     };
   }
+  const layers = parseSubmittedTree(raw.layers);
+  const repairs = repairSubmittedTree(input, layers);
   const issues = [];
-  const unitById = new Map(input.units.map((u) => [u.id, u]));
-  const placements = /* @__PURE__ */ new Map();
-  const seenIds = /* @__PURE__ */ new Set();
   const codeNames = new CodeNameEvidence(input);
-  const parseLayer = (rawLayer, depth, where) => {
-    if (!rawLayer || typeof rawLayer !== "object" || Array.isArray(rawLayer)) {
-      issues.push(`${where} is not an object.`);
-      return null;
-    }
-    const l = rawLayer;
-    const id = readTrimmed2(l.id);
-    const label = `Layer '${id || where}'`;
-    if (!/^[a-z0-9][a-z0-9.-]*$/.test(id) || id === ARCHITECTURE_ROOT_ID || id === TOOLING_LAYER_ID) {
-      issues.push(
-        `${label} needs a lowercase kebab-case id (dots allowed, not "${ARCHITECTURE_ROOT_ID}" or "${TOOLING_LAYER_ID}", which are reserved).`
-      );
-    } else if (seenIds.has(id)) {
-      issues.push(`${label} id is used twice; ids must be unique across the whole tree.`);
-    }
-    seenIds.add(id);
-    const name = readTrimmed2(l.name);
-    if (name.length < 2 || name.length > MAX_NAME_LENGTH) {
-      issues.push(`${label} name must be 2..${MAX_NAME_LENGTH} characters.`);
-    } else if (/[\\/]|\.(?:[cm]?[jt]sx?|py|cs|go|rs|java)\b/i.test(name)) {
-      issues.push(`${label} name '${name}' is a path or file name; name the layer by its responsibility.`);
-    }
-    const purpose = readTrimmed2(l.purpose);
-    if (purpose.length < 10 || purpose.length > MAX_PURPOSE_LENGTH) {
-      issues.push(`${label} purpose must be one sentence of 10..${MAX_PURPOSE_LENGTH} characters.`);
-    } else if (codeNames.count(purpose) > MAX_IDENTIFIERS_IN_PROSE2) {
-      issues.push(`${label} purpose lists code names; say what the layer is responsible for in plain words.`);
-    }
-    if (depth >= ARCHITECTURE_LIMITS.maxDepth) {
-      issues.push(`${label} is nested deeper than ${ARCHITECTURE_LIMITS.maxDepth} levels.`);
-    }
-    const calls = [];
-    if (Array.isArray(l.calls)) {
-      for (const c of l.calls) {
-        if (!c || typeof c !== "object") continue;
-        const toLayerId = readTrimmed2(c.toLayerId);
-        const why = readTrimmed2(c.why);
-        if (!toLayerId) continue;
-        if (why.length < 3 || why.length > MAX_WHY_LENGTH) {
-          issues.push(`${label} call to '${toLayerId}' needs a short why (3..${MAX_WHY_LENGTH} characters).`);
-        } else if (codeNames.count(why) > MAX_IDENTIFIERS_IN_PROSE2) {
-          issues.push(`${label} call to '${toLayerId}' lists code names in its why; give the plain reason.`);
-        }
-        calls.push({ toLayerId, why });
-      }
-    }
-    const rawChildren = Array.isArray(l.children) ? l.children : [];
-    const rawUnits = Array.isArray(l.units) ? l.units.map((u) => readTrimmed2(u)).filter(Boolean) : [];
-    if (rawChildren.length > 0) {
-      if (rawUnits.length > 0) {
-        issues.push(`${label} has both children and units; only leaves hold units, move them into a child.`);
-      }
-      const children = parseLevel(rawChildren, depth + 1, label);
-      return { id, name, purpose, children, calls };
-    }
-    if (rawUnits.length === 0) {
-      issues.push(`${label} is a leaf without units; every leaf must own at least one unit.`);
-    }
-    let fileCount = 0;
-    for (const u of rawUnits) {
-      const unit = unitById.get(u);
-      if (!unit) {
-        issues.push(`${label} lists unknown unit '${u}'.`);
-        continue;
-      }
-      fileCount += unit.fileCount;
-      placements.set(u, [...placements.get(u) ?? [], id]);
-    }
-    if (rawUnits.length > 0 && rawUnits.every((u) => unitById.get(u)?.sharedKernel)) {
-      issues.push(
-        `${label} holds only shared type modules (${rawUnits.slice(0, 4).join(", ")}); they are not a layer of their own, so put each in a leaf of the layer whose modules use it most.`
-      );
-    }
-    if (rawUnits.length > 1 && fileCount > input.limits.maxFilesPerLeaf) {
-      issues.push(
-        `${label} holds ${fileCount} files; a leaf is a small cohesive group of at most ${input.limits.maxFilesPerLeaf}, so split it into sub-layers.`
-      );
-    }
-    return { id, name, purpose, units: rawUnits, calls };
-  };
-  const unitsUnder = (layer) => layer.children && layer.children.length > 0 ? layer.children.flatMap(unitsUnder) : layer.units ?? [];
-  const parseLevel = (rawLayers, depth, where) => {
+  const judge = (siblings, depth, parent) => {
     const [min, max] = depth === 0 ? input.limits.topLevelLayers : input.limits.childrenPerLayer;
-    if (rawLayers.length < min || rawLayers.length > max) {
-      issues.push(
-        depth === 0 ? `The top level has ${rawLayers.length} layers; it must have ${min}..${max}.` : `${where} has ${rawLayers.length} children; a layer splits into ${min}..${max} sub-layers.`
-      );
+    if (depth === 0 && (siblings.length < min || siblings.length > max)) {
+      issues.push(`The top level has ${siblings.length} layers; it must have ${min}..${max}.`);
+    } else if (depth > 0 && siblings.length > max) {
+      issues.push(`${parent} has ${siblings.length} children; a layer splits into at most ${max} sub-layers, so group them.`);
     }
-    const layers2 = rawLayers.map((r, i) => parseLayer(r, depth, `${where} child ${i + 1}`)).filter((l) => l !== null);
-    const siblingUnits = new Map(layers2.map((l) => [l.id, new Set(unitsUnder(l))]));
-    for (const layer of layers2) {
-      const mine = siblingUnits.get(layer.id);
-      const kept = [];
-      for (const call of layer.calls ?? []) {
-        const target = siblingUnits.get(call.toLayerId);
-        if (!target || call.toLayerId === layer.id) {
-          strayCalls.push({
-            from: layer.id,
-            to: call.toLayerId,
-            siblings: layers2.map((l) => l.id).filter((id) => id !== layer.id)
-          });
-          continue;
-        }
-        if (Array.from(mine).some((u) => unitById.get(u)?.uses.some((t) => target.has(t)))) kept.push(call);
+    for (const l of siblings) {
+      const label = `Layer '${l.id}'`;
+      if (l.name.length < 2 || l.name.length > MAX_NAME_LENGTH) {
+        issues.push(`${label} name must be 2..${MAX_NAME_LENGTH} characters.`);
+      } else if (/[\\/]|\.(?:[cm]?[jt]sx?|py|cs|go|rs|java)\b/i.test(l.name)) {
+        issues.push(`${label} name '${l.name}' is a path or file name; name the layer by its responsibility.`);
       }
-      layer.calls = kept;
+      if (l.purpose.length < 10 || l.purpose.length > MAX_PURPOSE_LENGTH) {
+        issues.push(`${label} purpose must be one sentence of 10..${MAX_PURPOSE_LENGTH} characters.`);
+      } else if (codeNames.count(l.purpose) > MAX_IDENTIFIERS_IN_PROSE2) {
+        issues.push(`${label} purpose lists code names; say what the layer is responsible for in plain words.`);
+      }
+      if (depth >= ARCHITECTURE_LIMITS.maxDepth) {
+        issues.push(`${label} is nested deeper than ${ARCHITECTURE_LIMITS.maxDepth} levels.`);
+      }
+      if (l.children) judge(l.children, depth + 1, label);
     }
-    return layers2;
   };
-  const strayCalls = [];
-  const layers = parseLevel(raw.layers, 0, "The top level");
+  judge(layers, 0, "The top level");
+  const placed = /* @__PURE__ */ new Set();
+  const collectPlaced = (ls) => ls.forEach((l) => l.children && l.children.length > 0 ? collectPlaced(l.children) : l.units?.forEach((u) => placed.add(u)));
+  collectPlaced(layers);
+  const unplaced = input.units.filter((u) => !placed.has(u.id)).map((u) => u.id);
+  if (unplaced.length > 0) {
+    issues.push(`No leaf with behaviour is left to hold ${unplaced.length} unit(s); give every unit a leaf: ${unplaced.slice(0, 8).join(", ")}.`);
+  }
   issues.push(...findUngroundedProse(input, layers));
-  const parentOf = /* @__PURE__ */ new Map();
-  const recordParents = (ls, parent) => {
-    for (const l of ls) {
-      parentOf.set(l.id, parent);
-      if (l.children) recordParents(l.children, l.id);
-    }
-  };
-  recordParents(layers, void 0);
-  const chainOf = (id) => {
-    const chain = [];
-    for (let cur = id; cur !== void 0 && parentOf.has(cur); cur = parentOf.get(cur)) chain.push(cur);
-    return chain;
-  };
-  for (const stray of strayCalls) {
-    const siblings = stray.siblings.length > 0 ? stray.siblings.join(", ") : "none";
-    const base = `Layer '${stray.from}' calls '${stray.to}', which is not one of its siblings (its siblings: ${siblings}). Calls only connect layers that share the same parent`;
-    let drawnAt;
-    if (parentOf.has(stray.to)) {
-      const targetChain = chainOf(stray.to);
-      for (const a of chainOf(stray.from)) {
-        const t = targetChain.find((x) => parentOf.get(x) === parentOf.get(a));
-        if (t) {
-          if (t !== a) drawnAt = [a, t];
-          break;
-        }
-      }
-    }
-    issues.push(
-      drawnAt ? `${base}; that dependency belongs on '${drawnAt[0]}' -> '${drawnAt[1]}', so remove it from '${stray.from}'.` : `${base}; remove it.`
-    );
-  }
-  const missing = input.units.filter((u) => !placements.has(u.id)).map((u) => u.id);
-  if (missing.length > 0) {
-    issues.push(`${missing.length} unit(s) are in no leaf; place every unit exactly once: ${missing.slice(0, 12).join(", ")}.`);
-  }
-  const duplicated = Array.from(placements.entries()).filter(([, at]) => at.length > 1);
-  if (duplicated.length > 0) {
-    issues.push(
-      `${duplicated.length} unit(s) are in more than one leaf: ${duplicated.slice(0, 8).map(([u, at]) => `${u} (${at.join(", ")})`).join("; ")}.`
-    );
-  }
-  return { approved: issues.length === 0, issues, normalized: { layers } };
+  return { approved: issues.length === 0, issues, normalized: { layers }, repairs };
 }
 function renderPrompt(input, skillMarkdown, attempt, priorIssues, priorSubmission) {
   const [topMin, topMax] = input.limits.topLevelLayers;
@@ -14463,7 +14597,7 @@ function renderPrompt(input, skillMarkdown, attempt, priorIssues, priorSubmissio
     `3. Split every layer that holds more than ${input.limits.maxFilesPerLeaf} files into ${childMin} to ${childMax} sub-layers, and keep going until each leaf is a small cohesive group. Let the code decide the depth of each branch. Units marked \`sharedKernel\` are shared types: put each in a leaf of the layer whose modules use it most, never in a layer of their own.`,
     "4. Give each layer a short name for its responsibility and a one-sentence purpose, following the skill, in plain words rather than identifiers. A name or purpose that shares no word with what the layer's own units do (their files, types, functions, docs, entry kinds or outside systems) is rejected as not grounded in this code.",
     "5. For each layer list `calls` to the sibling layers it really depends on (one of its units uses one of theirs), each with a short plain `why`. Siblings are the layers with the same parent (for top-level layers, the other top-level layers): a sub-layer never lists a call to a layer outside its parent, because that dependency is already drawn one level up between their ancestors. Calls the graph does not back are dropped, and real ones you leave out are added for you, so spend your care on the why.",
-    `6. Submit ONLY valid JSON: { "layers": [Layer] } where Layer = { "id": unique kebab-case string, "name": string, "purpose": string, "calls": [{ "toLayerId": sibling id, "why": string }], and either "children": [Layer] or "units": [unit id] }. Every unit id goes in exactly one leaf. The host checks the submission and either accepts it or rejects it with reasons. On a rejection you get your previous tree back: fix every reason in it, keep everything the reasons do not mention exactly as it was, and submit the whole tree again. You have ${MAX_ATTEMPTS2} attempts in total.`
+    `6. Submit ONLY valid JSON: { "layers": [Layer] } where Layer = { "id": unique kebab-case string, "name": string, "purpose": string, "calls": [{ "toLayerId": sibling id, "why": string }], and either "children": [Layer] or "units": [unit id] }. Every unit id goes in exactly one leaf. The host repairs mechanical slips itself (a missing or repeated unit, an invalid id, a call that is not between siblings, a leaf that is too large), so spend your attempts on the structure and the words. It then either accepts the tree or rejects it with reasons. On a rejection you get your previous tree back: fix every reason in it, keep everything the reasons do not mention exactly as it was, and submit the whole tree again. You have ${MAX_ATTEMPTS2} attempts in total.`
   ];
   if (priorIssues.length > 0) {
     const remaining = MAX_ATTEMPTS2 - attempt + 1;
@@ -14492,7 +14626,7 @@ async function runArchitectureOperation(input, runner, options) {
       });
       const verdict = validateArchitectureSubmission(input, parseJsonObjectFromText(completion.text));
       log(
-        `architecture attempt ${attempt}: ${verdict.approved ? "accepted" : "rejected"} after ${Date.now() - startedAt}ms` + (verdict.issues.length > 0 ? ` (${verdict.issues.slice(0, 3).join(" | ")})` : "")
+        `architecture attempt ${attempt}: ${verdict.approved ? "accepted" : "rejected"} after ${Date.now() - startedAt}ms` + (verdict.repairs.length > 0 ? `, ${verdict.repairs.length} repair(s) made in code` : "") + (verdict.issues.length > 0 ? ` (${verdict.issues.slice(0, 3).join(" | ")})` : "")
       );
       if (verdict.normalized) lastSubmission = verdict.normalized;
       if (verdict.approved) {
@@ -14505,6 +14639,16 @@ async function runArchitectureOperation(input, runner, options) {
     }
   }
   return { approved: false, attempts: MAX_ATTEMPTS2, output: lastSubmission, issues };
+}
+function splitOversizedLeaves(layers, evidence, unitFiles) {
+  return layers.map((l) => {
+    if (l.children && l.children.length > 0) return { ...l, children: splitOversizedLeaves(l.children, evidence, unitFiles) };
+    const units = l.units ?? [];
+    const singleFileUnits = units.every((u) => (unitFiles.get(u)?.length ?? 0) === 1);
+    if (units.length <= ARCHITECTURE_LIMITS.leafMaxFiles || !singleFileUnits) return l;
+    const children = buildDeterministicSubLayers(evidence, units.flatMap((u) => [...unitFiles.get(u) ?? []]), l.id, l.name);
+    return children.length >= 2 ? { id: l.id, name: l.name, purpose: l.purpose, calls: l.calls, children } : l;
+  });
 }
 function cacheFileFor(signature) {
   return path17.join(getCacheDir(), `architecture-${signature}.json`);
@@ -14541,14 +14685,15 @@ async function refineArchitectureWithAi(evidence, runner, options) {
     { log: options?.log }
   );
   if (!result.approved || !result.output) return null;
+  const layers = splitOversizedLeaves(result.output.layers, evidence, unitFiles);
   const payload = {
     signature: evidence.signature,
     unitFiles: Array.from(unitFiles.entries()),
-    layers: result.output.layers
+    layers
   };
   acceptedInMemory.set(evidence.signature, payload);
   writeJsonCacheAtomic(cacheFileFor(evidence.signature), payload);
-  return finalizeArchitecture(result.output.layers, evidence, unitFiles, "ai");
+  return finalizeArchitecture(layers, evidence, unitFiles, "ai");
 }
 
 // src/core/map-layers.ts
@@ -15543,7 +15688,11 @@ function withArchitectureOverlayCounts(snapshot) {
     for (const kind of ARCHITECTURE_OVERLAY_KINDS) overlayCounts[kind] = ids[kind].size;
     return { ...layer, children: layer.children.map(annotate), overlayCounts };
   };
-  return { ...model, layers: model.layers.map(annotate) };
+  return {
+    ...model,
+    layers: model.layers.map(annotate),
+    ...model.tooling ? { tooling: annotate(model.tooling) } : {}
+  };
 }
 var ARCHITECTURE_OVERLAY_STYLES = {
   change: CHANGE_STYLE,

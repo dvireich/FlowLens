@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getCacheDir, type PromptCompletionFn, writeJsonCacheAtomic } from "./ai-enricher.js";
-import { ARCHITECTURE_LIMITS, buildDeterministicArchitectureDraft } from "./architecture-clustering.js";
+import {
+  ARCHITECTURE_LIMITS,
+  buildDeterministicArchitectureDraft,
+  buildDeterministicSubLayers
+} from "./architecture-clustering.js";
 import {
   ARCHITECTURE_ROOT_ID,
   type ArchitectureDraftLayer,
@@ -24,7 +28,8 @@ const MAX_NAME_LENGTH = 40;
 const MAX_PURPOSE_LENGTH = 240;
 const MAX_WHY_LENGTH = 160;
 const MAX_IDENTIFIERS_IN_PROSE = 2;
-const AI_CALL_TIMEOUT_MS = 240_000;
+// The whole tree is one large answer; slow providers have needed just over four minutes for it.
+const AI_CALL_TIMEOUT_MS = 480_000;
 
 /** Typed input of the architecture operation: the deterministic evidence about the codebase. */
 export interface ArchitectureOperationInput {
@@ -58,6 +63,10 @@ export interface ArchitectureOperationInput {
      * the layer that owns it (whose modules use it most), and using it is not a call.
      */
     sharedKernel?: true;
+    /** Only re-exports other modules (a package index): no behaviour, so never a layer of its own. */
+    reExportsOnly?: true;
+    /** For shared-kernel units: the units that use these types, so their owner is clear. */
+    usedBy?: string[];
     /** Ids of the units it imports or calls: the real dependency graph (shared-kernel units are left out). */
     uses: string[];
   }>;
@@ -189,6 +198,12 @@ export function buildArchitectureOperationInput(
     }
     const members = files.map((f) => moduleByPath.get(f)).filter((m): m is NonNullable<typeof m> => Boolean(m));
     const single = members.length === 1 ? members[0] : undefined;
+    const usedBy = kernelUnits.has(id)
+      ? Array.from(unitFiles.entries())
+          .filter(([other, otherFiles]) => other !== id && otherFiles.some((f) => files.some((k) => evidence.dependencies.get(f)?.has(k))))
+          .map(([other]) => other)
+          .sort()
+      : [];
     const externalSystems = Array.from(new Set(members.flatMap((m) => m.externalSystems))).map(
       (k) => EXTERNAL_SYSTEM_LABELS[k]
     );
@@ -202,7 +217,8 @@ export function buildArchitectureOperationInput(
       ...(single?.triggerKind ? { entryKind: single.triggerKind } : {}),
       ...(single && single.operations.length > 0 ? { operations: single.operations } : {}),
       ...(externalSystems.length > 0 ? { externalSystems } : {}),
-      ...(kernelUnits.has(id) ? { sharedKernel: true as const } : {}),
+      ...(kernelUnits.has(id) ? { sharedKernel: true as const, usedBy } : {}),
+      ...(single?.reExportsOnly ? { reExportsOnly: true as const } : {}),
       uses: Array.from(uses).sort()
     };
   });
@@ -312,209 +328,255 @@ class CodeNameEvidence {
   }
 }
 
+/** Shared types and re-export indexes do nothing themselves, so they never make a layer alone. */
+function withoutBehaviour(unit: ArchitectureOperationInput["units"][number] | undefined): boolean {
+  return Boolean(unit?.sharedKernel || unit?.reExportsOnly);
+}
+
+function slugifyId(text: string): string {
+  return (
+    text
+      .toLowerCase()
+      .replace(/&/g, " and ")
+      .replace(/[^a-z0-9.]+/g, "-")
+      .replace(/^[-.]+|[-.]+$/g, "") || "layer"
+  );
+}
+
+/** Reads the submitted tree as given; nothing is judged here. */
+function parseSubmittedTree(rawLayers: unknown[]): ArchitectureDraftLayer[] {
+  const parse = (raw: unknown): ArchitectureDraftLayer | null => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const l = raw as Record<string, unknown>;
+    const calls = Array.isArray(l.calls)
+      ? l.calls
+          .filter((c): c is Record<string, unknown> => Boolean(c) && typeof c === "object")
+          .map((c) => ({ toLayerId: readTrimmed(c.toLayerId), why: readTrimmed(c.why) }))
+          .filter((c) => c.toLayerId)
+      : [];
+    const children = Array.isArray(l.children)
+      ? l.children.map(parse).filter((x): x is ArchitectureDraftLayer => x !== null)
+      : [];
+    const units = Array.isArray(l.units) ? l.units.map(readTrimmed).filter(Boolean) : [];
+    return {
+      id: readTrimmed(l.id),
+      name: readTrimmed(l.name),
+      purpose: readTrimmed(l.purpose),
+      calls,
+      ...(children.length > 0 ? { children } : {}),
+      ...(units.length > 0 ? { units } : {})
+    };
+  };
+  return rawLayers.map(parse).filter((x): x is ArchitectureDraftLayer => x !== null);
+}
+
 /**
- * The submit check: objective facts only. Every unit sits in exactly one leaf, ids are unique,
- * child counts and leaf sizes are within bounds, every call points at a sibling (calls the graph does
- * not back are dropped), names and purposes are grounded in the layer's own modules, and sentences are
- * within length and do not list code names.
+ * Fixes everything mechanical in code instead of spending a model attempt on it: ids are made valid
+ * and unique; unknown and repeated units are dropped; units outside any leaf (missing, sitting next
+ * to children, or in a leaf of only shared types) go to the leaf whose units they work with most;
+ * empty layers are removed and single-child layers collapsed; calls that are not between siblings or
+ * that the graph does not back are dropped, and a why that is not a short plain sentence is left for
+ * the host to write. Returns what it changed, for the log.
+ */
+function repairSubmittedTree(input: ArchitectureOperationInput, layers: ArchitectureDraftLayer[]): string[] {
+  const repairs: string[] = [];
+  const unitById = new Map(input.units.map((u) => [u.id, u]));
+  const codeNames = new CodeNameEvidence(input);
+
+  // Ids: valid, unreserved and unique, with calls following any renamed id.
+  const seen = new Set<string>();
+  const renamed = new Map<string, string>();
+  const fixIds = (ls: ArchitectureDraftLayer[]): void => {
+    for (const l of ls) {
+      let id = /^[a-z0-9][a-z0-9.-]*$/.test(l.id) ? l.id : slugifyId(l.id || l.name);
+      if (id === ARCHITECTURE_ROOT_ID || id === TOOLING_LAYER_ID) id = `${id}-layer`;
+      let unique = id;
+      for (let n = 2; seen.has(unique); n += 1) unique = `${id}-${n}`;
+      if (unique !== l.id) {
+        if (!renamed.has(l.id)) renamed.set(l.id, unique);
+        repairs.push(`renamed id '${l.id}' to '${unique}'`);
+        l.id = unique;
+      }
+      seen.add(unique);
+      fixIds(l.children ?? []);
+    }
+  };
+  fixIds(layers);
+
+  // Units: each known unit in exactly one leaf, leaves first; units on a layer that also has
+  // children, or in a leaf of only shared types, wait to be placed with the rest.
+  const placed = new Set<string>();
+  const waiting: string[] = [];
+  const known = (u: string): boolean => {
+    if (unitById.has(u)) return true;
+    repairs.push(`dropped unknown unit '${u}'`);
+    return false;
+  };
+  const placeLeaves = (ls: ArchitectureDraftLayer[]): void => {
+    for (const l of ls) {
+      const own = (l.units ?? []).filter(known);
+      if (l.children && l.children.length > 0) {
+        waiting.push(...own);
+        delete l.units;
+        placeLeaves(l.children);
+        continue;
+      }
+      if (own.length > 0 && own.every((u) => withoutBehaviour(unitById.get(u)))) {
+        waiting.push(...own);
+        repairs.push(`folded layer '${l.id}' of shared types or re-exports into its owners`);
+        delete l.units;
+        continue;
+      }
+      l.units = own.filter((u) => {
+        if (placed.has(u)) {
+          repairs.push(`dropped repeated unit '${u}' from '${l.id}'`);
+          return false;
+        }
+        placed.add(u);
+        return true;
+      });
+    }
+  };
+  placeLeaves(layers);
+  const homeless = Array.from(new Set(waiting.filter((u) => !placed.has(u))));
+  const missing = input.units.filter((u) => !placed.has(u.id) && !homeless.includes(u.id)).map((u) => u.id);
+  if (missing.length > 0) repairs.push(`placed ${missing.length} missing unit(s)`);
+  homeless.push(...missing);
+
+  // Empty layers go; a layer with one child becomes that child's content.
+  const tidy = (ls: ArchitectureDraftLayer[]): ArchitectureDraftLayer[] =>
+    ls
+      .map((l) => {
+        if (!l.children) return l;
+        const children = tidy(l.children);
+        if (children.length === 0) return { ...l, children: undefined };
+        if (children.length === 1) {
+          const only = children[0]!;
+          return { ...l, children: only.children, units: only.children ? undefined : only.units };
+        }
+        return { ...l, children };
+      })
+      .filter((l) => (l.children && l.children.length > 0) || (l.units && l.units.length > 0));
+  let tidied = tidy(layers);
+
+  // Homeless units join the leaf whose units they use or are used by most (same folder breaks ties).
+  if (homeless.length > 0) {
+    const leaves: ArchitectureDraftLayer[] = [];
+    const collect = (ls: ArchitectureDraftLayer[]): void =>
+      ls.forEach((l) => (l.children && l.children.length > 0 ? collect(l.children) : leaves.push(l)));
+    collect(tidied);
+    const behaviourLeaves = leaves.filter((l) => (l.units ?? []).some((u) => !withoutBehaviour(unitById.get(u))));
+    const candidates = behaviourLeaves.length > 0 ? behaviourLeaves : leaves;
+    const folderOf = (unitId: string): string => path.posix.dirname(unitById.get(unitId)?.files[0] ?? unitId);
+    for (const u of homeless) {
+      const unit = unitById.get(u)!;
+      const related = new Set([...unit.uses, ...(unit.usedBy ?? [])]);
+      for (const other of input.units) if (other.uses.includes(u)) related.add(other.id);
+      const score = (leaf: ArchitectureDraftLayer): number[] => [
+        (leaf.units ?? []).filter((x) => related.has(x)).length,
+        (leaf.units ?? []).filter((x) => folderOf(x) === folderOf(u)).length,
+        (leaf.units ?? []).length
+      ];
+      const best = [...candidates].sort((a, b) => {
+        const [sa, sb] = [score(a), score(b)];
+        return sb[0]! - sa[0]! || sb[1]! - sa[1]! || sb[2]! - sa[2]!;
+      })[0];
+      if (best) best.units = [...(best.units ?? []), u];
+    }
+    tidied = tidy(tidied);
+  }
+  layers.splice(0, layers.length, ...tidied);
+
+  // Calls: only between siblings, only when the graph backs them, with a plain why or none.
+  const unitsUnder = (layer: ArchitectureDraftLayer): string[] =>
+    layer.children && layer.children.length > 0 ? layer.children.flatMap(unitsUnder) : layer.units ?? [];
+  const fixCalls = (siblings: ArchitectureDraftLayer[]): void => {
+    const unitsOf = new Map(siblings.map((l) => [l.id, new Set(unitsUnder(l))]));
+    for (const layer of siblings) {
+      const mine = unitsOf.get(layer.id)!;
+      layer.calls = (layer.calls ?? [])
+        .map((c) => ({ ...c, toLayerId: renamed.get(c.toLayerId) ?? c.toLayerId }))
+        .filter((c) => {
+          const target = unitsOf.get(c.toLayerId);
+          const keep =
+            target !== undefined &&
+            c.toLayerId !== layer.id &&
+            Array.from(mine).some((u) => unitById.get(u)?.uses.some((t) => target.has(t)));
+          if (!keep) repairs.push(`dropped call '${layer.id}' -> '${c.toLayerId}'`);
+          return keep;
+        })
+        .map((c) =>
+          c.why.length >= 3 && c.why.length <= MAX_WHY_LENGTH && codeNames.count(c.why) <= MAX_IDENTIFIERS_IN_PROSE
+            ? c
+            : { ...c, why: "" }
+        );
+      if (layer.children) fixCalls(layer.children);
+    }
+  };
+  fixCalls(layers);
+  return repairs;
+}
+
+/**
+ * The submit check. Mechanical problems are repaired in code first (see `repairSubmittedTree`);
+ * what remains are the decisions only the model can make, all objective: the top level has 3..7
+ * layers, no layer splits into more than 7, nesting stays within bounds, and every name and purpose
+ * is the right length, grounded in the layer's own modules and free of lists of code names.
  */
 export function validateArchitectureSubmission(
   input: ArchitectureOperationInput,
   raw: Record<string, unknown> | null
-): { approved: boolean; issues: string[]; normalized: ArchitectureOperationOutput | null } {
+): { approved: boolean; issues: string[]; normalized: ArchitectureOperationOutput | null; repairs: string[] } {
   if (!raw || !Array.isArray(raw.layers) || raw.layers.length === 0) {
     return {
       approved: false,
       issues: ['Response must be a JSON object with a non-empty "layers" array.'],
-      normalized: null
+      normalized: null,
+      repairs: []
     };
   }
+  const layers = parseSubmittedTree(raw.layers as unknown[]);
+  const repairs = repairSubmittedTree(input, layers);
   const issues: string[] = [];
-  const unitById = new Map(input.units.map((u) => [u.id, u]));
-  const placements = new Map<string, string[]>();
-  const seenIds = new Set<string>();
   const codeNames = new CodeNameEvidence(input);
 
-  const parseLayer = (rawLayer: unknown, depth: number, where: string): ArchitectureDraftLayer | null => {
-    if (!rawLayer || typeof rawLayer !== "object" || Array.isArray(rawLayer)) {
-      issues.push(`${where} is not an object.`);
-      return null;
-    }
-    const l = rawLayer as Record<string, unknown>;
-    const id = readTrimmed(l.id);
-    const label = `Layer '${id || where}'`;
-    if (!/^[a-z0-9][a-z0-9.-]*$/.test(id) || id === ARCHITECTURE_ROOT_ID || id === TOOLING_LAYER_ID) {
-      issues.push(
-        `${label} needs a lowercase kebab-case id (dots allowed, not "${ARCHITECTURE_ROOT_ID}" or "${TOOLING_LAYER_ID}", which are reserved).`
-      );
-    } else if (seenIds.has(id)) {
-      issues.push(`${label} id is used twice; ids must be unique across the whole tree.`);
-    }
-    seenIds.add(id);
-
-    const name = readTrimmed(l.name);
-    if (name.length < 2 || name.length > MAX_NAME_LENGTH) {
-      issues.push(`${label} name must be 2..${MAX_NAME_LENGTH} characters.`);
-    } else if (/[\\/]|\.(?:[cm]?[jt]sx?|py|cs|go|rs|java)\b/i.test(name)) {
-      issues.push(`${label} name '${name}' is a path or file name; name the layer by its responsibility.`);
-    }
-    const purpose = readTrimmed(l.purpose);
-    if (purpose.length < 10 || purpose.length > MAX_PURPOSE_LENGTH) {
-      issues.push(`${label} purpose must be one sentence of 10..${MAX_PURPOSE_LENGTH} characters.`);
-    } else if (codeNames.count(purpose) > MAX_IDENTIFIERS_IN_PROSE) {
-      issues.push(`${label} purpose lists code names; say what the layer is responsible for in plain words.`);
-    }
-    if (depth >= ARCHITECTURE_LIMITS.maxDepth) {
-      issues.push(`${label} is nested deeper than ${ARCHITECTURE_LIMITS.maxDepth} levels.`);
-    }
-
-    const calls: Array<{ toLayerId: string; why: string }> = [];
-    if (Array.isArray(l.calls)) {
-      for (const c of l.calls) {
-        if (!c || typeof c !== "object") continue;
-        const toLayerId = readTrimmed((c as Record<string, unknown>).toLayerId);
-        const why = readTrimmed((c as Record<string, unknown>).why);
-        if (!toLayerId) continue;
-        if (why.length < 3 || why.length > MAX_WHY_LENGTH) {
-          issues.push(`${label} call to '${toLayerId}' needs a short why (3..${MAX_WHY_LENGTH} characters).`);
-        } else if (codeNames.count(why) > MAX_IDENTIFIERS_IN_PROSE) {
-          issues.push(`${label} call to '${toLayerId}' lists code names in its why; give the plain reason.`);
-        }
-        calls.push({ toLayerId, why });
-      }
-    }
-
-    const rawChildren = Array.isArray(l.children) ? l.children : [];
-    const rawUnits = Array.isArray(l.units) ? l.units.map((u) => readTrimmed(u)).filter(Boolean) : [];
-    if (rawChildren.length > 0) {
-      if (rawUnits.length > 0) {
-        issues.push(`${label} has both children and units; only leaves hold units, move them into a child.`);
-      }
-      const children = parseLevel(rawChildren, depth + 1, label);
-      return { id, name, purpose, children, calls };
-    }
-    if (rawUnits.length === 0) {
-      issues.push(`${label} is a leaf without units; every leaf must own at least one unit.`);
-    }
-    let fileCount = 0;
-    for (const u of rawUnits) {
-      const unit = unitById.get(u);
-      if (!unit) {
-        issues.push(`${label} lists unknown unit '${u}'.`);
-        continue;
-      }
-      fileCount += unit.fileCount;
-      placements.set(u, [...(placements.get(u) ?? []), id]);
-    }
-    if (rawUnits.length > 0 && rawUnits.every((u) => unitById.get(u)?.sharedKernel)) {
-      issues.push(
-        `${label} holds only shared type modules (${rawUnits.slice(0, 4).join(", ")}); they are not a layer of their own, so put each in a leaf of the layer whose modules use it most.`
-      );
-    }
-    if (rawUnits.length > 1 && fileCount > input.limits.maxFilesPerLeaf) {
-      issues.push(
-        `${label} holds ${fileCount} files; a leaf is a small cohesive group of at most ${input.limits.maxFilesPerLeaf}, so split it into sub-layers.`
-      );
-    }
-    return { id, name, purpose, units: rawUnits, calls };
-  };
-
-  const unitsUnder = (layer: ArchitectureDraftLayer): string[] =>
-    layer.children && layer.children.length > 0 ? layer.children.flatMap(unitsUnder) : layer.units ?? [];
-
-  const parseLevel = (rawLayers: unknown[], depth: number, where: string): ArchitectureDraftLayer[] => {
+  const judge = (siblings: ArchitectureDraftLayer[], depth: number, parent: string): void => {
     const [min, max] = depth === 0 ? input.limits.topLevelLayers : input.limits.childrenPerLayer;
-    if (rawLayers.length < min || rawLayers.length > max) {
-      issues.push(
-        depth === 0
-          ? `The top level has ${rawLayers.length} layers; it must have ${min}..${max}.`
-          : `${where} has ${rawLayers.length} children; a layer splits into ${min}..${max} sub-layers.`
-      );
+    if (depth === 0 && (siblings.length < min || siblings.length > max)) {
+      issues.push(`The top level has ${siblings.length} layers; it must have ${min}..${max}.`);
+    } else if (depth > 0 && siblings.length > max) {
+      issues.push(`${parent} has ${siblings.length} children; a layer splits into at most ${max} sub-layers, so group them.`);
     }
-    const layers = rawLayers
-      .map((r, i) => parseLayer(r, depth, `${where} child ${i + 1}`))
-      .filter((l): l is ArchitectureDraftLayer => l !== null);
-
-    // A call is a fact about the graph: some unit in this layer must use some unit in the sibling.
-    // Calls the graph does not back are dropped rather than rejected: the host draws every call from
-    // the graph anyway, so they only cost the model an attempt.
-    const siblingUnits = new Map(layers.map((l) => [l.id, new Set(unitsUnder(l))]));
-    for (const layer of layers) {
-      const mine = siblingUnits.get(layer.id)!;
-      const kept: Array<{ toLayerId: string; why: string }> = [];
-      for (const call of layer.calls ?? []) {
-        const target = siblingUnits.get(call.toLayerId);
-        if (!target || call.toLayerId === layer.id) {
-          strayCalls.push({
-            from: layer.id,
-            to: call.toLayerId,
-            siblings: layers.map((l) => l.id).filter((id) => id !== layer.id)
-          });
-          continue;
-        }
-        if (Array.from(mine).some((u) => unitById.get(u)?.uses.some((t) => target.has(t)))) kept.push(call);
+    for (const l of siblings) {
+      const label = `Layer '${l.id}'`;
+      if (l.name.length < 2 || l.name.length > MAX_NAME_LENGTH) {
+        issues.push(`${label} name must be 2..${MAX_NAME_LENGTH} characters.`);
+      } else if (/[\\/]|\.(?:[cm]?[jt]sx?|py|cs|go|rs|java)\b/i.test(l.name)) {
+        issues.push(`${label} name '${l.name}' is a path or file name; name the layer by its responsibility.`);
       }
-      layer.calls = kept;
+      if (l.purpose.length < 10 || l.purpose.length > MAX_PURPOSE_LENGTH) {
+        issues.push(`${label} purpose must be one sentence of 10..${MAX_PURPOSE_LENGTH} characters.`);
+      } else if (codeNames.count(l.purpose) > MAX_IDENTIFIERS_IN_PROSE) {
+        issues.push(`${label} purpose lists code names; say what the layer is responsible for in plain words.`);
+      }
+      if (depth >= ARCHITECTURE_LIMITS.maxDepth) {
+        issues.push(`${label} is nested deeper than ${ARCHITECTURE_LIMITS.maxDepth} levels.`);
+      }
+      if (l.children) judge(l.children, depth + 1, label);
     }
-    return layers;
   };
-
-  const strayCalls: Array<{ from: string; to: string; siblings: string[] }> = [];
-  const layers = parseLevel(raw.layers as unknown[], 0, "The top level");
+  judge(layers, 0, "The top level");
+  const placed = new Set<string>();
+  const collectPlaced = (ls: ArchitectureDraftLayer[]): void =>
+    ls.forEach((l) => (l.children && l.children.length > 0 ? collectPlaced(l.children) : l.units?.forEach((u) => placed.add(u))));
+  collectPlaced(layers);
+  const unplaced = input.units.filter((u) => !placed.has(u.id)).map((u) => u.id);
+  if (unplaced.length > 0) {
+    issues.push(`No leaf with behaviour is left to hold ${unplaced.length} unit(s); give every unit a leaf: ${unplaced.slice(0, 8).join(", ")}.`);
+  }
   issues.push(...findUngroundedProse(input, layers));
-
-  // Explain where a call between layers of different parents is drawn, so the fix is obvious.
-  const parentOf = new Map<string, string | undefined>();
-  const recordParents = (ls: ArchitectureDraftLayer[], parent: string | undefined): void => {
-    for (const l of ls) {
-      parentOf.set(l.id, parent);
-      if (l.children) recordParents(l.children, l.id);
-    }
-  };
-  recordParents(layers, undefined);
-  const chainOf = (id: string): string[] => {
-    const chain: string[] = [];
-    for (let cur: string | undefined = id; cur !== undefined && parentOf.has(cur); cur = parentOf.get(cur)) chain.push(cur);
-    return chain;
-  };
-  for (const stray of strayCalls) {
-    const siblings = stray.siblings.length > 0 ? stray.siblings.join(", ") : "none";
-    const base = `Layer '${stray.from}' calls '${stray.to}', which is not one of its siblings (its siblings: ${siblings}). Calls only connect layers that share the same parent`;
-    let drawnAt: [string, string] | undefined;
-    if (parentOf.has(stray.to)) {
-      const targetChain = chainOf(stray.to);
-      for (const a of chainOf(stray.from)) {
-        const t = targetChain.find((x) => parentOf.get(x) === parentOf.get(a));
-        if (t) {
-          if (t !== a) drawnAt = [a, t];
-          break;
-        }
-      }
-    }
-    issues.push(
-      drawnAt
-        ? `${base}; that dependency belongs on '${drawnAt[0]}' -> '${drawnAt[1]}', so remove it from '${stray.from}'.`
-        : `${base}; remove it.`
-    );
-  }
-
-  const missing = input.units.filter((u) => !placements.has(u.id)).map((u) => u.id);
-  if (missing.length > 0) {
-    issues.push(`${missing.length} unit(s) are in no leaf; place every unit exactly once: ${missing.slice(0, 12).join(", ")}.`);
-  }
-  const duplicated = Array.from(placements.entries()).filter(([, at]) => at.length > 1);
-  if (duplicated.length > 0) {
-    issues.push(
-      `${duplicated.length} unit(s) are in more than one leaf: ${duplicated
-        .slice(0, 8)
-        .map(([u, at]) => `${u} (${at.join(", ")})`)
-        .join("; ")}.`
-    );
-  }
-
-  return { approved: issues.length === 0, issues, normalized: { layers } };
+  return { approved: issues.length === 0, issues, normalized: { layers }, repairs };
 }
-
 function renderPrompt(
   input: ArchitectureOperationInput,
   skillMarkdown: string,
@@ -537,7 +599,7 @@ function renderPrompt(
     `3. Split every layer that holds more than ${input.limits.maxFilesPerLeaf} files into ${childMin} to ${childMax} sub-layers, and keep going until each leaf is a small cohesive group. Let the code decide the depth of each branch. Units marked \`sharedKernel\` are shared types: put each in a leaf of the layer whose modules use it most, never in a layer of their own.`,
     "4. Give each layer a short name for its responsibility and a one-sentence purpose, following the skill, in plain words rather than identifiers. A name or purpose that shares no word with what the layer's own units do (their files, types, functions, docs, entry kinds or outside systems) is rejected as not grounded in this code.",
     "5. For each layer list `calls` to the sibling layers it really depends on (one of its units uses one of theirs), each with a short plain `why`. Siblings are the layers with the same parent (for top-level layers, the other top-level layers): a sub-layer never lists a call to a layer outside its parent, because that dependency is already drawn one level up between their ancestors. Calls the graph does not back are dropped, and real ones you leave out are added for you, so spend your care on the why.",
-    `6. Submit ONLY valid JSON: { "layers": [Layer] } where Layer = { "id": unique kebab-case string, "name": string, "purpose": string, "calls": [{ "toLayerId": sibling id, "why": string }], and either "children": [Layer] or "units": [unit id] }. Every unit id goes in exactly one leaf. The host checks the submission and either accepts it or rejects it with reasons. On a rejection you get your previous tree back: fix every reason in it, keep everything the reasons do not mention exactly as it was, and submit the whole tree again. You have ${MAX_ATTEMPTS} attempts in total.`
+    `6. Submit ONLY valid JSON: { "layers": [Layer] } where Layer = { "id": unique kebab-case string, "name": string, "purpose": string, "calls": [{ "toLayerId": sibling id, "why": string }], and either "children": [Layer] or "units": [unit id] }. Every unit id goes in exactly one leaf. The host repairs mechanical slips itself (a missing or repeated unit, an invalid id, a call that is not between siblings, a leaf that is too large), so spend your attempts on the structure and the words. It then either accepts the tree or rejects it with reasons. On a rejection you get your previous tree back: fix every reason in it, keep everything the reasons do not mention exactly as it was, and submit the whole tree again. You have ${MAX_ATTEMPTS} attempts in total.`
   ];
   if (priorIssues.length > 0) {
     const remaining = MAX_ATTEMPTS - attempt + 1;
@@ -577,6 +639,7 @@ export async function runArchitectureOperation(
       const verdict = validateArchitectureSubmission(input, parseJsonObjectFromText(completion.text));
       log(
         `architecture attempt ${attempt}: ${verdict.approved ? "accepted" : "rejected"} after ${Date.now() - startedAt}ms` +
+          (verdict.repairs.length > 0 ? `, ${verdict.repairs.length} repair(s) made in code` : "") +
           (verdict.issues.length > 0 ? ` (${verdict.issues.slice(0, 3).join(" | ")})` : "")
       );
       if (verdict.normalized) lastSubmission = verdict.normalized;
@@ -590,6 +653,25 @@ export async function runArchitectureOperation(
     }
   }
   return { approved: false, attempts: MAX_ATTEMPTS, output: lastSubmission, issues };
+}
+
+/**
+ * A leaf above the size limit is split in code from folders and the dependency graph, keeping the
+ * model's name and purpose for the parent. Only file-level units can be split this way.
+ */
+function splitOversizedLeaves(
+  layers: ArchitectureDraftLayer[],
+  evidence: ArchitectureEvidence,
+  unitFiles: ReadonlyMap<string, readonly string[]>
+): ArchitectureDraftLayer[] {
+  return layers.map((l) => {
+    if (l.children && l.children.length > 0) return { ...l, children: splitOversizedLeaves(l.children, evidence, unitFiles) };
+    const units = l.units ?? [];
+    const singleFileUnits = units.every((u) => (unitFiles.get(u)?.length ?? 0) === 1);
+    if (units.length <= ARCHITECTURE_LIMITS.leafMaxFiles || !singleFileUnits) return l;
+    const children = buildDeterministicSubLayers(evidence, units.flatMap((u) => [...(unitFiles.get(u) ?? [])]), l.id, l.name);
+    return children.length >= 2 ? { id: l.id, name: l.name, purpose: l.purpose, calls: l.calls, children } : l;
+  });
 }
 
 interface CachedArchitecture {
@@ -649,12 +731,13 @@ export async function refineArchitectureWithAi(
     { log: options?.log }
   );
   if (!result.approved || !result.output) return null;
+  const layers = splitOversizedLeaves(result.output.layers, evidence, unitFiles);
   const payload: CachedArchitecture = {
     signature: evidence.signature,
     unitFiles: Array.from(unitFiles.entries()),
-    layers: result.output.layers
+    layers
   };
   acceptedInMemory.set(evidence.signature, payload);
   writeJsonCacheAtomic(cacheFileFor(evidence.signature), payload);
-  return finalizeArchitecture(result.output.layers, evidence, unitFiles, "ai");
+  return finalizeArchitecture(layers, evidence, unitFiles, "ai");
 }

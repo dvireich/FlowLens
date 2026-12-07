@@ -13,7 +13,7 @@ import type {
   TriggerKind
 } from "./types.js";
 
-/** Id of the quiet top-level layer that holds tooling (scripts, assets) the product does not depend on. */
+/** Id of the quiet node, beside the layers, that holds tooling (scripts, assets) the product does not depend on. */
 export const TOOLING_LAYER_ID = "tooling";
 
 /** Plain names for the outside systems the analyzer recognises. */
@@ -76,6 +76,14 @@ export interface ArchitectureModuleEvidence {
   diffStatus: DiffStatus;
   /** Names of the functions it offers to other modules: what it does, in the code's own words. */
   operations: string[];
+  /**
+   * The offered functions that do something (verb-first camelCase names that are neither checks
+   * returning a boolean nor React hooks), with how many calls other modules make to each: the ones
+   * others call are what the module does for the rest of the system.
+   */
+  actions: Array<{ name: string; callerFiles: string[] }>;
+  /** It declares components that draw part of the screen. */
+  drawsScreen: boolean;
   /** Outside systems it reads from or writes to. */
   externalSystems: ExternalServiceKind[];
   /** Most of its parts draw the screen. */
@@ -87,6 +95,8 @@ export interface ArchitectureModuleEvidence {
   sharedKernel: boolean;
   /** Tooling outside the product (scripts, assets) that no product module depends on. */
   tooling: boolean;
+  /** Only re-exports other modules (a package index); like shared types, it is never a layer of its own. */
+  reExportsOnly?: boolean;
 }
 
 export interface ArchitectureFlowEvidence {
@@ -274,6 +284,8 @@ export function collectArchitectureEvidence(snapshot: FlowLensSnapshot): Archite
         symbols: [],
         diffStatus: node.diffStatus,
         operations: [],
+        actions: [],
+        drawsScreen: false,
         externalSystems: [],
         presentation: false,
         sharedKernel: false,
@@ -283,12 +295,22 @@ export function collectArchitectureEvidence(snapshot: FlowLensSnapshot): Archite
     }
     mod.nodeIds.push(node.id);
     if (node.kind !== "module" && !mod.symbols.includes(node.name)) mod.symbols.push(node.name);
-    if (!mod.doc && node.summarySource === "doc" && node.summary) mod.doc = firstSentence(node.summary, 240);
+    // The module's own doc says what the file is for; a class doc only speaks for that class.
+    if (node.summarySource === "doc" && node.summary && (!mod.doc || node.kind === "module")) {
+      mod.doc = firstSentence(node.summary, 240);
+    }
+    if (node.kind === "component") mod.drawsScreen = true;
+    if (node.isBarrel) mod.reExportsOnly = true;
     if (!mod.triggerKind && node.triggerKind) mod.triggerKind = node.triggerKind;
     if (mod.diffStatus === "unchanged" && node.diffStatus !== "unchanged") mod.diffStatus = node.diffStatus;
     for (const m of node.methods) {
       const offered = m.visibility === "export" || m.visibility === "public";
       if (offered && m.name.length >= 3 && !mod.operations.includes(m.name)) mod.operations.push(m.name);
+      const isCheck = m.returnType === "boolean" || /\bis\b/.test(m.returnType ?? "");
+      const doesSomething = /^[a-z][a-z0-9]*[A-Z]/.test(m.name) && !isCheck && !/^use[A-Z]/.test(m.name);
+      if (offered && doesSomething && !mod.actions.some((a) => a.name === m.name)) {
+        mod.actions.push({ name: m.name, callerFiles: [] });
+      }
     }
     typeOnlyByPath.set(filePath, (typeOnlyByPath.get(filePath) ?? true) && declaresOnlyTypes(node));
     presentationVotes.set(filePath, (presentationVotes.get(filePath) ?? 0) + (node.layer === "presentation" ? 1 : -1));
@@ -307,6 +329,10 @@ export function collectArchitectureEvidence(snapshot: FlowLensSnapshot): Archite
     const from = fileOfNode.get(edge.source);
     const to = fileOfNode.get(edge.target);
     if (!from || !to || from === to) continue;
+    if (edge.kind === "calls" && edge.targetMethod) {
+      const action = byPath.get(to)?.actions.find((a) => a.name === edge.targetMethod);
+      if (action && !action.callerFiles.includes(from)) action.callerFiles.push(from);
+    }
     const set = dependencies.get(from) ?? new Set<string>();
     set.add(to);
     dependencies.set(from, set);
@@ -389,6 +415,7 @@ export function moduleVocabulary(m: ArchitectureModuleEvidence): string[] {
       m.title,
       ...m.symbols,
       ...m.operations,
+      ...m.actions.map((a) => a.name),
       m.doc ?? "",
       m.triggerKind ? ENTRY_KIND_LABELS[m.triggerKind] : "",
       ...m.externalSystems.map((k) => EXTERNAL_SYSTEM_LABELS[k])
@@ -436,8 +463,8 @@ function describeCall(evidence: ArchitectureEvidence, usedTargets: Map<string, n
 }
 
 /**
- * The quiet layer for tooling: hidden by default, never part of the big-picture count, and only
- * present when the repository has tooling at all.
+ * The quiet tooling node: hidden by default, kept beside the product's layers rather than among them,
+ * and only present when the repository has tooling at all.
  */
 function toolingDraft(evidence: ArchitectureEvidence): ArchitectureDraftLayer | null {
   const tooling = evidence.modules.filter((m) => m.tooling);
@@ -458,7 +485,7 @@ function toolingDraft(evidence: ArchitectureEvidence): ArchitectureDraftLayer | 
  * Turns a drafted tree into the model: resolves units to files, derives every "calls" edge between
  * siblings from the real dependency graph (keeping a drafted reason when one is backed), and
  * attaches the journeys that run through each layer. Using a shared-kernel module is not a call,
- * and tooling is added as a quiet last layer.
+ * and tooling is returned beside the layers as 	ooling.
  */
 export function finalizeArchitecture(
   productDraft: ArchitectureDraftLayer[],
@@ -467,7 +494,7 @@ export function finalizeArchitecture(
   source: ArchitectureModel["source"]
 ): ArchitectureModel {
   const tooling = toolingDraft(evidence);
-  const draft = tooling ? [...productDraft, tooling] : productDraft;
+  const draft = productDraft;
   const unitFiles = new Map(productUnitFiles);
   for (const u of tooling?.units ?? []) unitFiles.set(u, [u]);
   const kernel = new Set(evidence.modules.filter((m) => m.sharedKernel).map((m) => m.path));
@@ -529,7 +556,15 @@ export function finalizeArchitecture(
     });
   };
 
-  return { source, signature: evidence.signature, layers: build(draft, 0, undefined) };
+  if (tooling) collect(tooling);
+  // Tooling sits beside the product's layers, never among them: it is not part of the big picture.
+  const toolingNode = tooling ? build([tooling], 0, undefined)[0] : undefined;
+  return {
+    source,
+    signature: evidence.signature,
+    layers: build(draft, 0, undefined),
+    ...(toolingNode ? { tooling: toolingNode } : {})
+  };
 }
 
 export function* walkArchitecture(layers: readonly ArchitectureLayerNode[]): Generator<ArchitectureLayerNode> {
@@ -544,7 +579,7 @@ export function findArchitectureLayer(
   layerId: string
 ): ArchitectureLayerNode | undefined {
   if (!model) return undefined;
-  for (const layer of walkArchitecture(model.layers)) {
+  for (const layer of walkArchitecture(model.tooling ? [...model.layers, model.tooling] : model.layers)) {
     if (layer.id === layerId) return layer;
   }
   return undefined;
@@ -568,7 +603,13 @@ export function trimArchitectureLayers(
 }
 
 export function trimArchitecture(model: ArchitectureModel | undefined, levels: number): ArchitectureModel | undefined {
-  return model ? { ...model, layers: trimArchitectureLayers(model.layers, levels) } : undefined;
+  return model
+    ? {
+        ...model,
+        layers: trimArchitectureLayers(model.layers, levels),
+        ...(model.tooling ? { tooling: trimArchitectureLayers([model.tooling], levels)[0] } : {})
+      }
+    : undefined;
 }
 
 export interface ArchitectureLayerDetail {

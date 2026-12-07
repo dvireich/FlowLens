@@ -1289,7 +1289,11 @@ export function withArchitectureOverlayCounts(snapshot: FlowLensSnapshot): Archi
     for (const kind of ARCHITECTURE_OVERLAY_KINDS) overlayCounts[kind] = ids[kind].size;
     return { ...layer, children: layer.children.map(annotate), overlayCounts };
   };
-  return { ...model, layers: model.layers.map(annotate) };
+  return {
+    ...model,
+    layers: model.layers.map(annotate),
+    ...(model.tooling ? { tooling: annotate(model.tooling) } : {})
+  };
 }
 
 const ARCHITECTURE_OVERLAY_STYLES: Record<ArchitectureOverlayKind, MapLayer["style"]> = {

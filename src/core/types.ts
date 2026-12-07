@@ -642,7 +642,13 @@ export interface ArchitectureModel {
   source: "deterministic" | "ai";
   /** Identity of the module set the tree was built for. */
   signature: string;
+  /** The product's layers, big picture first. */
   layers: ArchitectureLayerNode[];
+  /**
+   * Scripts, assets and other tooling the product does not depend on: kept beside the layers (not
+   * part of the big picture) and hidden unless a reader asks for it.
+   */
+  tooling?: ArchitectureLayerNode;
 }
 
 export interface FlowLensSnapshot {
