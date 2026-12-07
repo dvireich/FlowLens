@@ -45,24 +45,24 @@ Pull requests on **GitHub** and **Azure DevOps**. One command adds MoleCode to e
       <br><sub><b>The big picture.</b> Your system's top-level layers, and which layer calls which.</sub>
     </td>
     <td width="50%" valign="top">
-      <img alt="One layer opened in place, showing its sub-layers and their calls, with the rest of the system blurred around it." src="docs/media/molecode-dived-layer.png">
-      <br><sub><b>Dive into any layer.</b> Its sub-layers open in place while the rest of the system blurs around it.</sub>
+      <img alt="One layer opened in place with its sub-layers, and the compact Where you are navigator showing the path and the glass layers you can turn on." src="docs/media/molecode-where-you-are.png">
+      <br><sub><b>Dive in, never get lost.</b> A layer opens in place; <i>Where you are</i> keeps your path and glass layers at hand.</sub>
     </td>
   </tr>
   <tr>
-    <td width="50%" valign="top">
-      <img alt="The Where you are panel: the path of layers you dived through, and the glass layers you can turn on here." src="docs/media/molecode-where-you-are.png">
-      <br><sub><b>Where you are.</b> The path you dived through, and the glass layers you can turn on at this level.</sub>
-    </td>
     <td width="50%" valign="top">
       <img alt="The Changes glass layer floating beside the layer a branch changed, saying what was added." src="docs/media/molecode-glass-changes.png">
       <br><sub><b>Changes as glass.</b> What a branch or pull request changed, right on the layers it touched.</sub>
     </td>
   </tr>
   <tr>
-    <td colspan="2" valign="top">
+    <td width="50%" valign="top">
       <img alt="A selected layer with its card: what it does, what it calls, what changed, and buttons to dive in, view code, ask about it or change it." src="docs/media/molecode-context-card.png">
       <br><sub><b>Select anything.</b> Its card says what it does, what it calls and what changed. Ask about it, or change it with a click.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img alt="The same map in Hebrew: the interface mirrored right to left, with the layer names, purposes and card written in Hebrew." src="docs/media/molecode-hebrew-rtl.png">
+      <br><sub><b>In your language.</b> The whole map in Hebrew, right to left. Code and paths stay as written.</sub>
     </td>
   </tr>
 </table>
@@ -78,10 +78,9 @@ Pull requests on **GitHub** and **Azure DevOps**. One command adds MoleCode to e
 | 🧊 | **Changes as a layer** | A pull request, branch or working tree floats over the map as glass, showing what changed and why. Works with GitHub and Azure DevOps. |
 | ✨ | **Improvement suggestions** | Another glass layer marks where the design could be better, and says what to change and why it matters. |
 | 💬 | **Ask anything in context** | Select a layer, flow or file and ask about it. Answers are grounded in the real code. |
-| 🌐 | **In your language** | The whole interface, every explanation on the map and every answer switch instantly to the language you choose (English or Hebrew today, right-to-left included); code names and paths stay as written. |
 | 🛠️ | **Change by click** | Describe a change on the map. An agent makes it in an isolated copy of the repo and opens a pull request, which comes back as a layer. |
-| 🔌 | **Works with your tools** | GitHub Copilot, Claude Code, Codex, Cursor, Windsurf, VS Code, Gemini CLI, Claude Desktop and Aider ([how](docs/integrations.md)). |
-| 💻 | **Cross-platform, bring your own AI** | Runs on macOS, Linux and Windows with the AI you already use. The map itself needs no AI at all. |
+| 🌐 | **In your language** | Explanations and the whole UI in your language, Hebrew included, right-to-left. Code names and paths stay as written. |
+| 💻 | **Your tools, your AI, any OS** | Runs on macOS, Linux and Windows inside the tools above, with the AI you already use. The map itself needs no AI at all. |
 
 ---
 
@@ -106,10 +105,9 @@ copilot plugin install dvireich/MoleCode            # or as a GitHub Copilot plu
 
 `--tool` takes `copilot`, `claude-code`, `codex`, `cursor`, `windsurf`, `vscode`, `gemini` or `claude-desktop`. Then ask your agent: *"Open MoleCode on this repo"* or *"Open MoleCode for PR #42"*.
 
-In GitHub Copilot the map opens as a canvas beside the chat (tools `molecode_open`, `molecode_summary`, `molecode_pending_feedback`).
-Config locations, and how each tool can run as MoleCode's coding agent: [docs/integrations.md](docs/integrations.md).
+In GitHub Copilot the map opens as a canvas beside the chat. Config locations: [docs/integrations.md](docs/integrations.md).
 
----
+**Languages:** English and Hebrew (עברית). Pick one in **Settings → Explanation language**; the map switches at once, without re-analysis.
 
 ## 🗺️ How the map works
 
@@ -125,16 +123,7 @@ Config locations, and how each tool can run as MoleCode's coding agent: [docs/in
 - **Glass layers** float over it at any depth, each marking the layers it is about with what and why.
 - **Diving** opens a layer beneath you: its sub-layers, then the flows through it, then the code.
 
-| Concept | What it means for you |
-|---|---|
-| **Layer** | A part of the system with one job, named from what its code does. |
-| **Call arrow** | This layer calls that one. Hover it to see why. |
-| **Dive** | Zoom, double-click or press *Dive in* to open a layer in place. Esc goes back up. |
-| **Where you are** | The path you dived through, and the glass layers you can turn on here. |
-| **Glass layer** | A sheet over the map: changes, plans, improvements or possibly dead code. |
-| **Card** | Select anything to see what it does and calls, then ask about it or change it. |
-
-Under the hood: [architecture](docs/architecture.md) (layer model, API, overlays, custom layers) and [motion](docs/motion.md) (camera and transitions).
+**Learn more:** [features](docs/features.md) (map concepts, navigator, right-click menu, glass layers, languages, settings) · [integrations](docs/integrations.md) · [architecture](docs/architecture.md) · [motion](docs/motion.md)
 
 ---
 
@@ -147,7 +136,7 @@ npm test
 npm run test:e2e
 ```
 
-The README's GIF, MP4 and screenshots come from `node scripts/capture-readme-media.mjs` (after `npm run build`). It films this repository with a small demo branch on top, using your AI provider for the layer names (`--no-ai` skips it); rerun it after UI changes. The *How the map works* illustration is drawn by `node scripts/draw-how-the-map-works.mjs`.
+The README's GIF, MP4 and screenshots (the Hebrew one included) come from `node scripts/capture-readme-media.mjs` (after `npm run build`; `--only stills` or `--only gif`). It films this repository with a small demo branch on top, using your AI provider for the layer names (`--no-ai` skips it). The *How the map works* illustration is drawn by `node scripts/draw-how-the-map-works.mjs`. User-facing changes update docs and media: see [CONTRIBUTING](CONTRIBUTING.md).
 
 Building MoleCode with an AI agent? It starts from [AGENTS.md](AGENTS.md).
 

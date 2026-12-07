@@ -2,7 +2,7 @@
 
 MoleCode works with the AI coding tools you already use, in both directions:
 
-1. **MoleCode inside your tool.** GitHub Copilot gets the MoleCode Canvas extension; every other tool gets the MoleCode **MCP server**, so its agent can open the map and read the summary, the flows and your pending review notes (`molecode_*` tools).
+1. **MoleCode inside your tool.** GitHub Copilot gets the MoleCode Canvas extension, which opens the map as a canvas beside the chat (tools `molecode_open`, `molecode_summary`, `molecode_pending_feedback`); every other tool gets the MoleCode **MCP server**, so its agent can open the map and read the summary, the flows and your pending review notes (`molecode_*` tools).
 2. **Your tool as MoleCode's agent.** When you ask a question or press *Build → agent → PR*, MoleCode can hand the work to Copilot CLI, Claude Code, **Codex CLI**, **Gemini CLI**, **Cursor's agent CLI** or **Aider**. Changes always run in an isolated `git worktree` and come back as a pull request.
 
 ## One command

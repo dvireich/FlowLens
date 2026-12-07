@@ -508,7 +508,6 @@ async function runStory(page, url, { hold, shot }) {
   await pointer.glide(await centerOf(layer(dive.id).locator(".fl-arch-layer-purpose")), 550);
   await pinch(page, -24, focusIs(page, dive.id));
   await cameraStill(page);
-  await shot("molecode-dived-layer");
   if (sub) {
     await pointer.glide(await centerOf(layer(sub.id).locator(".fl-arch-layer-purpose")), 450);
     await pinch(page, -24, focusIs(page, sub.id));
@@ -573,6 +572,53 @@ async function runStory(page, url, { hold, shot }) {
   await pinch(page, 24, focusIs(page, "root"));
   await cameraStill(page);
   await hold(700);
+}
+
+/** Switches the explanation language and waits until the map's prose is in it (AI text when used). */
+async function switchLanguage(request, url, language) {
+  await request.put(`${url}api/settings`, { data: { preferences: { language } } });
+  const deadline = Date.now() + 25 * 60_000;
+  while (Date.now() < deadline) {
+    const snap = await request
+      .get(`${url}api/snapshot`, { timeout: 60_000 })
+      .then((res) => res.json())
+      .catch(() => null);
+    if (snap?.language === language) {
+      if (useAi) await waitForAiSnapshot(request, url);
+      return;
+    }
+    await sleep(2000);
+  }
+  throw new Error(`the map did not switch to ${language} within 25 minutes`);
+}
+
+/**
+ * The Hebrew still: the same map in Hebrew, right to left, dived into the story's layer with a
+ * sub-layer's card open, so the mirrored chrome, the card and the translated explanations all show.
+ */
+async function hebrewStill(page, url) {
+  await page.locator("html[dir='rtl']").waitFor();
+  const { dive } = await pickStory(page, url);
+  const layer = (id) => page.locator(`[data-testid='arch-layer'][data-layer-id="${id}"]`);
+  const children =
+    dive.children.length > 0
+      ? dive.children
+      : (await (await page.request.get(`${url}api/layer/${encodeURIComponent(dive.id)}`)).json()).children;
+  const select = [...children].sort(
+    (a, b) => (b.overlayCounts?.change ?? 0) - (a.overlayCounts?.change ?? 0) || b.childCount - a.childCount
+  )[0];
+  const pointer = createPointer(page, { x: VIEWPORT.width * 0.5, y: VIEWPORT.height * 0.5 });
+  await pointer.glide(await centerOf(layer(dive.id).locator(".fl-arch-layer-purpose")), 1);
+  await pinch(page, -24, focusIs(page, dive.id));
+  await cameraStill(page);
+  const target = layer(select.id);
+  await pointer.click(await centerOf(target.locator(".fl-arch-layer-name")), 1);
+  const card = page.getByTestId("context-card");
+  if (!(await card.waitFor({ timeout: 3000 }).then(() => true, () => false))) {
+    await target.click();
+  }
+  await card.waitFor();
+  await cameraStill(page);
 }
 
 /** Types at a steady on-screen pace, whatever each key event costs. */
@@ -695,12 +741,12 @@ async function main() {
   log(`server at ${server.url}`);
   const browser = await chromium.launch();
   try {
-    const newContext = async (deviceScaleFactor = DEVICE_SCALE) => {
+    const newContext = async (deviceScaleFactor = DEVICE_SCALE, locale = "en-US") => {
       const context = await browser.newContext({
         viewport: VIEWPORT,
         deviceScaleFactor,
         colorScheme: "dark",
-        locale: "en-US",
+        locale,
         reducedMotion: "no-preference"
       });
       await context.addInitScript(installDemoCursor);
@@ -749,6 +795,20 @@ async function main() {
       log(`recorded ${recording.frames.length} frames over ${seconds.toFixed(1)}s of story`);
       encode(listFile, path.join(temp, "master.mp4"));
       if (keepFrames) log(`frames kept in ${framesDir}`);
+    }
+
+    // Last, because the server stays in Hebrew afterwards.
+    if (only === "all" || only === "stills") {
+      const hebrew = await newContext(DEVICE_SCALE, "he-IL");
+      log("switching the map to Hebrew...");
+      await switchLanguage(hebrew.request, server.url, "he");
+      const page = await openMap(hebrew, server.url);
+      await hebrewStill(page, server.url);
+      await settle(page, 250);
+      const file = path.join(OUT_DIR, "molecode-hebrew-rtl.png");
+      await page.screenshot({ path: file });
+      log(`still: ${path.relative(ROOT, file)}`);
+      await hebrew.close();
     }
   } finally {
     await browser.close();
