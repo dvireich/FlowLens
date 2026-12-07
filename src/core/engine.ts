@@ -16,7 +16,13 @@ import {
   type PromptCompletionFn,
   runBackgroundSemanticEnrichment
 } from "./ai-enricher.js";
-import { analyzeRepositoryGraph } from "./analyzer/diff-engine.js";
+import {
+  type AnalyzedGraphResult,
+  analyzeRepositoryGraph,
+  type GraphProseContext,
+  localizeGraphProse
+} from "./analyzer/diff-engine.js";
+import type { ParsedFileResult } from "./analyzer/polyglot-parser.js";
 import { buildDeterministicArchitecture } from "./architecture-clustering.js";
 import { type ArchitectureEvidence, collectArchitectureEvidence } from "./architecture-model.js";
 import { loadCachedArchitecture, refineArchitectureWithAi } from "./architecture-operation.js";
@@ -32,13 +38,21 @@ import type {
   ArchitectureModel,
   DeepQuestionRequest,
   DeepQuestionResponse,
+  EnvironmentCapabilities,
   MoleCodeSnapshot,
-  PinnedChangeItem
+  PinnedChangeItem,
+  ResolvedTarget
 } from "./types.js";
 import { resolvePreferredLanguage } from "./language.js";
 import { completePrompt } from "../providers/ai-provider.js";
 import { loadSettings as loadStoreSettings } from "../providers/settings-store.js";
-import { createTranslator, isLanguageCode, type LanguageCode, type Translator } from "../i18n/index.js";
+import {
+  createTranslator,
+  isLanguageCode,
+  LANGUAGE_CODES,
+  type LanguageCode,
+  type Translator
+} from "../i18n/index.js";
 
 export interface MoleCodeEngineOptions {
   initialTarget?: ResolveTargetOptions;
@@ -52,6 +66,38 @@ export interface MoleCodeEngineOptions {
    * (`preferences.language`, where "auto" follows the system locale).
    */
   language?: LanguageCode;
+  /**
+   * Explain the other languages in the background once the current one is done, so switching
+   * language is a cache swap. Defaults to on unless MOLECODE_DISABLE_LANGUAGE_PREFETCH=1; it never
+   * runs without an AI.
+   */
+  prefetchLanguages?: boolean;
+}
+
+/** What reading the code produced: everything the prose is derived from, in no language. */
+interface EngineAnalysis {
+  target: ResolvedTarget;
+  capabilities: EnvironmentCapabilities;
+  /** Never handed out: every view works on its own copy. */
+  graph: AnalyzedGraphResult;
+  parsedHeadFiles: ParsedFileResult[];
+  proseContext: GraphProseContext;
+  productNames: string[];
+  prefetchScheduled: boolean;
+}
+
+/** The map written in one language from one analysis, before it is shown. */
+interface LanguageView {
+  analysis: EngineAnalysis;
+  language: LanguageCode;
+  /** The snapshot without AI explanations, which the enrichment is run on. */
+  plain: MoleCodeSnapshot;
+  /** The snapshot with the cached AI explanations for this language, when there are any. */
+  snapshot: MoleCodeSnapshot;
+  evidence: ArchitectureEvidence;
+  architecture: ArchitectureModel;
+  semanticSignature: string;
+  enriched: boolean;
 }
 
 function cleanHumanSentence(raw: string): string {
@@ -153,11 +199,17 @@ export class MoleCodeEngine extends EventEmitter {
   private readonly questionRunner?: CustomQuestionRunner;
   private readonly changeApplier?: CustomChangeApplier;
   private readonly aiCompleteFn?: PromptCompletionFn;
-  private readonly fixedLanguage?: LanguageCode;
+  private fixedLanguage?: LanguageCode;
+  private readonly prefetchOption?: boolean;
+  private analysis?: EngineAnalysis;
   private architecture?: ArchitectureModel;
   private latestArchitectureEvidence?: ArchitectureEvidence;
-  private readonly architectureRuns = new Set<string>();
+  /** Signature (with language) of the semantic explanations the snapshot on screen should carry. */
+  private currentSemanticSignature = "";
+  private readonly architectureRuns = new Map<string, Promise<void>>();
   private readonly architectureFailures = new Set<string>();
+  private readonly semanticRuns = new Map<string, Promise<unknown>>();
+  private disposed = false;
   constructor(options: MoleCodeEngineOptions = {}) {
     super();
     this.currentTargetOpts = options.initialTarget ?? { cwd: process.cwd() };
@@ -167,6 +219,7 @@ export class MoleCodeEngine extends EventEmitter {
     this.changeApplier = options.changeApplier;
     this.aiCompleteFn = options.aiCompleteFn;
     this.fixedLanguage = options.language;
+    this.prefetchOption = options.prefetchLanguages;
   }
 
   /** The language explanations are written in now: the fixed option, else the settings. */
@@ -202,18 +255,57 @@ export class MoleCodeEngine extends EventEmitter {
   }
 
   async refresh(): Promise<MoleCodeSnapshot> {
-    const language = this.getLanguage();
-    const t = createTranslator(language);
+    const analysis = await this.analyze();
+    const view = this.buildView(analysis, this.getLanguage());
+    return this.present(view, { skipIfUnchanged: true });
+  }
+
+  /**
+   * Shows the explanations in another language without analysing the code again: the prose is
+   * re-derived from the current analysis, taken from that language's caches when it was explained
+   * before, else written by the localized fallback and published at once while the AI text in
+   * that language streams in over later snapshots. Without a language it follows the settings.
+   */
+  async switchLanguage(language?: LanguageCode): Promise<MoleCodeSnapshot> {
+    if (language && this.fixedLanguage) this.fixedLanguage = language;
+    const target = language ?? this.getLanguage();
+    if (!this.analysis) return this.refresh();
+    if (this.snapshot && this.snapshot.language === target) return this.snapshot;
+    return this.present(this.buildView(this.analysis, target), { skipIfUnchanged: false });
+  }
+
+  /** Reads the code: resolves the target, parses and builds the graph. Language-free. */
+  private async analyze(): Promise<EngineAnalysis> {
     const resolvedTarget = await resolveTarget(this.currentTargetOpts);
     const [analysis, capabilities] = await Promise.all([
       analyzeRepositoryGraph(resolvedTarget, {
-        forceWorkers: this.forceWorkers,
-        language
+        forceWorkers: this.forceWorkers
       }),
       detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge)
     ]);
+    this.analysis = {
+      target: resolvedTarget,
+      capabilities,
+      graph: analysis.graph,
+      parsedHeadFiles: analysis.parsedHeadFiles,
+      proseContext: analysis.proseContext,
+      productNames: readProductNames(resolvedTarget.repoPath),
+      prefetchScheduled: false
+    };
+    this.emit("analysis", { target: resolvedTarget });
+    return this.analysis;
+  }
 
-    const { graph, parsedHeadFiles } = analysis;
+  /**
+   * Everything the map says, in one language, derived from an analysis without touching it: the
+   * graph is copied, its prose written in that language, and the flows, improvements, architecture
+   * and cached AI explanations for that language are laid over it. Nothing is published here.
+   */
+  private buildView(analysis: EngineAnalysis, language: LanguageCode): LanguageView {
+    const t = createTranslator(language);
+    const resolvedTarget = analysis.target;
+    const graph = structuredClone(analysis.graph);
+    localizeGraphProse(graph, analysis.proseContext, language);
     const mainFlow = synthesizeMainSystemFlow(
       resolvedTarget.repoName,
       graph.nodes,
@@ -224,7 +316,7 @@ export class MoleCodeEngine extends EventEmitter {
       graph.nodes,
       graph.edges,
       mainFlow.stages,
-      parsedHeadFiles,
+      analysis.parsedHeadFiles,
       graph.allFilePaths,
       language
     );
@@ -245,7 +337,7 @@ export class MoleCodeEngine extends EventEmitter {
       resolvedTarget.repoName,
       graph.nodes,
       graph.edges,
-      { productNames: readProductNames(resolvedTarget.repoPath), language }
+      { productNames: analysis.productNames, language }
     );
 
     // Ground initial system one-line purpose in real project metadata / natural journey summary before AI finishes!
@@ -264,11 +356,11 @@ export class MoleCodeEngine extends EventEmitter {
     const removedNodes = graph.nodes.filter((n) => n.diffStatus === "removed").length;
     const blastRadiusNodes = graph.nodes.filter((n) => n.inBlastRadius).length;
 
-    let nextSnapshot: MoleCodeSnapshot = {
+    let snapshot: MoleCodeSnapshot = {
       generatedAt: new Date().toISOString(),
       language,
       target: resolvedTarget,
-      capabilities,
+      capabilities: analysis.capabilities,
       stats: {
         totalFiles: graph.totalFiles,
         totalNodes: graph.nodes.length,
@@ -290,47 +382,43 @@ export class MoleCodeEngine extends EventEmitter {
       activeAgentRun: this.activeAgentRun
     };
 
-    const evidence = collectArchitectureEvidence(nextSnapshot);
-    this.latestArchitectureEvidence = evidence;
-    this.architecture = loadCachedArchitecture(evidence) ?? buildDeterministicArchitecture(evidence);
+    const evidence = collectArchitectureEvidence(snapshot);
+    const architecture = loadCachedArchitecture(evidence) ?? buildDeterministicArchitecture(evidence);
+    const semanticSignature = computeSemanticSignature(snapshot);
+    const enrichment = loadCachedSemanticEnrichment(semanticSignature);
+    // The AI explanations are laid over the snapshot they were written for; the enrichment run
+    // needs the snapshot without them.
+    const plain = snapshot;
+    if (enrichment) snapshot = applySemanticEnrichmentToSnapshot(snapshot, enrichment);
+    return { analysis, language, plain, snapshot, evidence, architecture, semanticSignature, enriched: Boolean(enrichment) };
+  }
 
-    const aiAvailable =
-      Boolean(this.aiCompleteFn) ||
-      (this.watchEnabled && capabilities.agents.preferredProvider !== "deterministic-structural");
+  /**
+   * Makes a view the one on screen: its architecture and snapshot are published at once, and the
+   * AI explanations it does not have yet start in the background and stream in when they land.
+   */
+  private present(view: LanguageView, options: { skipIfUnchanged: boolean }): MoleCodeSnapshot {
+    this.latestArchitectureEvidence = view.evidence;
+    this.architecture = view.architecture;
+    this.currentSemanticSignature = view.semanticSignature;
 
-    // The architecture call is the slowest one and the map is drawn from its tree, so it starts
-    // first; the semantic enrichment runs alongside it.
-    if (this.architecture.source === "deterministic" && aiAvailable) {
-      this.refineArchitectureInBackground(evidence, resolvedTarget.repoPath);
+    const primary: Array<Promise<unknown>> = [];
+    if (this.aiAvailable(view.analysis)) {
+      // The architecture call is the slowest one and the map is drawn from its tree, so it starts
+      // first; the semantic enrichment runs alongside it.
+      if (view.architecture.source === "deterministic") {
+        primary.push(this.refineArchitectureInBackground(view.evidence, view.analysis.target.repoPath));
+      }
+      if (!view.enriched) primary.push(this.enrichInBackground(view.plain, view.semanticSignature));
     }
-
-    const sig = computeSemanticSignature(nextSnapshot);
-    const cachedAi = loadCachedSemanticEnrichment(sig);
-    if (cachedAi) {
-      nextSnapshot = applySemanticEnrichmentToSnapshot(nextSnapshot, cachedAi);
-    } else if (aiAvailable) {
-      void runBackgroundSemanticEnrichment(nextSnapshot, sig, {
-        completeFn: this.aiCompleteFn,
-        onPartialSnapshot: (partialSnap) => {
-          if (this.snapshot && computeSemanticSignature(this.snapshot) === sig) {
-            this.publish(partialSnap);
-          }
-        }
-      }).then((enriched) => {
-        if (enriched && this.snapshot) {
-          const curSig = computeSemanticSignature(this.snapshot);
-          if (curSig === sig) {
-            this.publish(applySemanticEnrichmentToSnapshot(this.snapshot, enriched));
-          }
-        }
-      });
-    }
+    this.schedulePrefetch(view.analysis, primary);
 
     // A refresh that changes nothing (a save without edits, a file the analysis ignores)
     // must not push a snapshot: every push re-renders the whole map in the browser.
-    const composed = this.compose(nextSnapshot);
+    const composed = this.compose(view.snapshot);
     const contentKey = JSON.stringify({ ...composed, generatedAt: undefined });
     if (
+      options.skipIfUnchanged &&
       this.snapshot !== null &&
       this.snapshot === this.lastRefreshSnapshot &&
       contentKey === this.lastRefreshContentKey
@@ -342,6 +430,73 @@ export class MoleCodeEngine extends EventEmitter {
     this.lastRefreshContentKey = contentKey;
     this.emit("snapshot", composed);
     return composed;
+  }
+
+  private aiAvailable(analysis: EngineAnalysis): boolean {
+    return (
+      Boolean(this.aiCompleteFn) ||
+      (this.watchEnabled && analysis.capabilities.agents.preferredProvider !== "deterministic-structural")
+    );
+  }
+
+  /**
+   * One semantic enrichment per snapshot signature (which includes the language), shared by
+   * whoever asks for it: what it writes is published only while that signature is on screen.
+   */
+  private enrichInBackground(
+    snapshot: MoleCodeSnapshot,
+    signature: string,
+    concurrency?: number
+  ): Promise<unknown> {
+    const running = this.semanticRuns.get(signature);
+    if (running) return running;
+    const run = runBackgroundSemanticEnrichment(snapshot, signature, {
+      completeFn: this.aiCompleteFn,
+      concurrency,
+      onPartialSnapshot: (partialSnap) => {
+        if (this.currentSemanticSignature === signature) this.publish(partialSnap);
+      }
+    })
+      .catch(() => null)
+      .then((enriched) => {
+        this.semanticRuns.delete(signature);
+        if (enriched && this.snapshot && this.currentSemanticSignature === signature) {
+          this.publish(applySemanticEnrichmentToSnapshot(this.snapshot, enriched));
+        }
+      });
+    this.semanticRuns.set(signature, run);
+    return run;
+  }
+
+  /**
+   * Explains the other languages in advance, once the language on screen is done: one language at
+   * a time with a single AI call in flight, each result cached for its language, so switching later
+   * is a cache swap. Skipped when no AI is available or prefetching is turned off.
+   */
+  private schedulePrefetch(analysis: EngineAnalysis, primary: Array<Promise<unknown>>): void {
+    if (analysis.prefetchScheduled || !this.prefetchEnabled(analysis)) return;
+    analysis.prefetchScheduled = true;
+    void Promise.allSettled(primary).then(() => this.prefetchOtherLanguages(analysis));
+  }
+
+  private prefetchEnabled(analysis: EngineAnalysis): boolean {
+    if (!this.aiAvailable(analysis)) return false;
+    if (process.env.MOLECODE_DISABLE_BG_AI === "1" && !this.aiCompleteFn) return false;
+    return this.prefetchOption ?? process.env.MOLECODE_DISABLE_LANGUAGE_PREFETCH !== "1";
+  }
+
+  private async prefetchOtherLanguages(analysis: EngineAnalysis): Promise<void> {
+    for (const language of LANGUAGE_CODES) {
+      if (this.disposed || this.analysis !== analysis) return;
+      if (language === this.snapshot?.language) continue;
+      const view = this.buildView(analysis, language);
+      const work: Array<Promise<unknown>> = [];
+      if (view.architecture.source === "deterministic") {
+        work.push(this.refineArchitectureInBackground(view.evidence, analysis.target.repoPath));
+      }
+      if (!view.enriched) work.push(this.enrichInBackground(view.plain, view.semanticSignature, 1));
+      await Promise.allSettled(work);
+    }
   }
 
   /** Stores and broadcasts a snapshot carrying the engine's live state (pins, agent run, architecture). */
@@ -364,20 +519,20 @@ export class MoleCodeEngine extends EventEmitter {
 
   /**
    * Runs the AI architecture operation once per module set and language, and swaps the refined
-   * tree in when it lands, as long as the repository still has the same modules and the language
-   * has not changed in the meantime.
+   * tree in when it lands, as long as the repository still has the same modules and that language
+   * is the one on screen.
    */
-  private refineArchitectureInBackground(evidence: ArchitectureEvidence, repoPath: string): void {
+  private refineArchitectureInBackground(evidence: ArchitectureEvidence, repoPath: string): Promise<void> {
     const runKey = `${evidence.signature}:${evidence.language ?? ""}`;
+    const running = this.architectureRuns.get(runKey);
+    if (running) return running;
     if (
       (process.env.MOLECODE_DISABLE_BG_AI === "1" && !this.aiCompleteFn) ||
-      this.architectureRuns.has(runKey) ||
       this.architectureFailures.has(runKey)
     ) {
-      return;
+      return Promise.resolve();
     }
-    this.architectureRuns.add(runKey);
-    void refineArchitectureWithAi(evidence, this.aiCompleteFn ?? completePrompt, {
+    const run = refineArchitectureWithAi(evidence, this.aiCompleteFn ?? completePrompt, {
       cwd: repoPath,
       log: (message) => {
         if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode:ai] ${message}\n`);
@@ -402,6 +557,8 @@ export class MoleCodeEngine extends EventEmitter {
         this.architecture = loadCachedArchitecture(latest) ?? model;
         this.publish(this.snapshot);
       });
+    this.architectureRuns.set(runKey, run);
+    return run;
   }
 
   addPinnedChange(
@@ -538,6 +695,7 @@ export class MoleCodeEngine extends EventEmitter {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.stopWatcher();
     this.removeAllListeners();
   }

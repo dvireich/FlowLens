@@ -1121,6 +1121,53 @@ function synthesizeNodeChangeRationale(params: {
   };
 }
 
+/** What the graph's prose is written from besides the graph itself: the target and its commit notes. */
+export interface GraphProseContext {
+  target: ResolvedTarget;
+  commitNotesByFile: Map<string, FileCommitNote[]>;
+}
+
+/**
+ * Writes every language-dependent text of an analysed graph (structural roles and purposes, the
+ * outside-system summaries, what changed and why) in the given language, from facts the analysis
+ * already holds. Changing the language calls this on a copy of the graph instead of analysing again.
+ */
+export function localizeGraphProse(
+  graph: { nodes: ArchNode[]; edges: ArchEdge[] },
+  context: GraphProseContext,
+  language: LanguageCode
+): void {
+  const t = createTranslator(language);
+  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+  for (const node of graph.nodes) {
+    if (node.kind === "external") {
+      node.summary = t("fallback.changes.node.externalBoundary", { system: node.name });
+      continue;
+    }
+    // Parsing (and the parse cache) is language-free: structural roles and purposes are said here,
+    // from the same facts the parser used.
+    const facts = {
+      kind: node.kind,
+      layer: node.layer,
+      triggerKind: node.triggerKind,
+      touchesExternalSystems: node.methods.some((m) => (m.callsExternal?.length ?? 0) > 0)
+    };
+    node.role = describeStructuralRole(facts, t);
+    if (node.summarySource === "structural") node.summary = describeStructuralPurpose(facts, t);
+    if (node.diffStatus === "unchanged") continue;
+    node.diffSummary = synthesizeConcreteNodeDiffSummary(node, graph.edges, nodeById, t);
+    const why = synthesizeNodeChangeRationale({
+      node,
+      target: context.target,
+      commitNotes: context.commitNotesByFile.get(node.filePath) ?? [],
+      allEdges: graph.edges,
+      t
+    });
+    node.changeRationale = why.rationale;
+    node.changeRationaleSource = why.source;
+  }
+}
+
 export async function analyzeRepositoryGraph(
   target: ResolvedTarget,
   options?: ParallelAnalyzeOptions & { language?: LanguageCode }
@@ -1128,6 +1175,8 @@ export async function analyzeRepositoryGraph(
   graph: AnalyzedGraphResult;
   parsedHeadFiles: ParsedFileResult[];
   diffRecords: Map<string, FileDiffRecord>;
+  /** Pass to `localizeGraphProse` to say the graph's prose in another language. */
+  proseContext: GraphProseContext;
 }> {
   const t = createTranslator(options?.language ?? DEFAULT_LANGUAGE);
   const manifestPaths: string[] = [];
@@ -1431,40 +1480,8 @@ export async function analyzeRepositoryGraph(
     }
   }
 
-  // Parsing (and the parse cache) is language-free: structural roles and purposes are said in the
-  // requested language here, from the same facts the parser used.
-  for (const node of headGraph.nodes) {
-    if (node.kind === "external") continue;
-    const facts = {
-      kind: node.kind,
-      layer: node.layer,
-      triggerKind: node.triggerKind,
-      touchesExternalSystems: node.methods.some((m) => (m.callsExternal?.length ?? 0) > 0)
-    };
-    node.role = describeStructuralRole(facts, t);
-    if (node.summarySource === "structural") node.summary = describeStructuralPurpose(facts, t);
-  }
-
-  // Synthesize concrete, plain-English diff summaries & "Why" rationale for every changed node
-  for (const node of headGraph.nodes) {
-    if (node.kind !== "external" && node.diffStatus !== "unchanged") {
-      node.diffSummary = synthesizeConcreteNodeDiffSummary(
-        node,
-        headGraph.edges,
-        finalNodeMap,
-        t
-      );
-      const why = synthesizeNodeChangeRationale({
-        node,
-        target,
-        commitNotes: commitNotesByFile.get(node.filePath) ?? [],
-        allEdges: headGraph.edges,
-        t
-      });
-      node.changeRationale = why.rationale;
-      node.changeRationaleSource = why.source;
-    }
-  }
+  const proseContext: GraphProseContext = { target, commitNotesByFile };
+  localizeGraphProse(headGraph, proseContext, options?.language ?? DEFAULT_LANGUAGE);
 
   // Compute Blast Radius (direct diff nodes + 1-hop callers/callees)
   const directChangedIds = new Set(
@@ -1504,6 +1521,7 @@ export async function analyzeRepositoryGraph(
       subsystems
     },
     parsedHeadFiles,
-    diffRecords
+    diffRecords,
+    proseContext
   };
 }
