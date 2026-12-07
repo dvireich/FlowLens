@@ -8039,6 +8039,8 @@ button.fl-crumb-btn:hover {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  /* Never scrollable, not even by focus or scrollIntoView: the camera is the only thing that moves the map. */
+  overflow: clip;
   background: var(--fl-bg-canvas);
   cursor: grab;
   user-select: none;

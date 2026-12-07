@@ -144,6 +144,14 @@
     0 0 0 2px rgba(var(--sheet-rgb), 0.9),
     0 0 22px 2px rgba(var(--sheet-rgb), 0.38);
 }
+/* Outline-only marks (the card stays readable underneath): added dashed, removed dimmer. */
+.fl-sheet-anchor.is-outlined.is-state-added {
+  border: 1.5px dashed rgba(var(--sheet-rgb), 0.95);
+}
+.fl-sheet-anchor.is-outlined.is-state-removed {
+  border: 1.5px dashed rgba(var(--sheet-rgb), 0.6);
+  box-shadow: 0 0 0 2px rgba(var(--sheet-rgb), 0.45);
+}
 
 .fl-sheet-anchor.is-added {
   display: flex;

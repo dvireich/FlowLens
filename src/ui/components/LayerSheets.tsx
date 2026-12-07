@@ -316,8 +316,12 @@ function stateOf(items: LayerNodeAnnotationItem[]): string {
   return items[0]?.state ?? "modified";
 }
 
-/** Added and removed cards carry their own marking on the sheet; every other anchor gets a callout. */
+/**
+ * On the flow map added and removed cards carry their own marking on the sheet; every other
+ * anchor, and every anchor on a map whose cards stay drawn, gets a callout.
+ */
 function hasCallout(sheet: LayerSheetModel, anchor: SheetAnchor): boolean {
+  if (sheet.cardsOnBase) return true;
   const state = stateOf(anchor.items);
   return !(sheet.kind === "change" && (state === "added" || state === "removed"));
 }
@@ -336,6 +340,12 @@ function SheetAnchorMark({ sheet, anchor }: { sheet: LayerSheetModel; anchor: Sh
     "data-anchor-id": anchor.id,
     "data-anchor-state": state
   };
+
+  if (sheet.cardsOnBase) {
+    return (
+      <div {...common} className={`fl-sheet-anchor is-outlined is-state-${state}`} style={box} />
+    );
+  }
 
   if (sheet.kind === "change" && state === "added") {
     return (
@@ -365,6 +375,8 @@ function SheetAnchorMark({ sheet, anchor }: { sheet: LayerSheetModel; anchor: Sh
  */
 function SheetCallout({ sheet, anchor }: { sheet: LayerSheetModel; anchor: SheetAnchor }) {
   const lead = anchor.items[0]!;
+  const state = stateOf(anchor.items);
+  const whatLabel = state === "added" ? "+ Added" : state === "removed" ? "− Removed" : "What";
   return (
     <>
       <div
@@ -375,7 +387,7 @@ function SheetCallout({ sheet, anchor }: { sheet: LayerSheetModel; anchor: Sheet
         {sheet.kind === "change" ? (
           <>
             <span className="fl-sheet-callout-line">
-              <b>What</b> {lead.headline}
+              <b>{whatLabel}</b> {lead.headline}
             </span>
             {lead.rationale && (
               <span className="fl-sheet-callout-line is-why">

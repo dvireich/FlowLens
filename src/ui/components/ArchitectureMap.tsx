@@ -55,9 +55,8 @@ const REVEAL_MARGIN = 16;
 const MIN_REVEAL_ZOOM = 0.3;
 /** How long a click waits to see whether it becomes a double-click (dive). */
 const DOUBLE_CLICK_MS = 220;
-/** The dived backdrop's bitmap width, its blur in screen pixels and its CSS opacity. */
+/** The dived backdrop's bitmap width and its CSS opacity. */
 const BACKDROP_WIDTH = 160;
-const BACKDROP_BLUR_PX = 6;
 const BACKDROP_OPACITY = 0.5;
 /** The dive vignette (formerly .fl-dive-vignette) per theme. */
 const VIGNETTE_DARK = { rgb: "4, 7, 14", clearUntil: 0.52, edgeAlpha: 0.34 };
@@ -336,6 +335,29 @@ function diffClass(status: DiffStatus | undefined): string {
 /** True when the call starts or ends at `layerId`. */
 function callTouches(call: PositionedCall, layerId: string | null): boolean {
   return Boolean(layerId) && (call.fromId === layerId || call.toId === layerId);
+}
+
+const SECTION_CAPTION_WIDTH = 110;
+const SECTION_CAPTION_HEIGHT = 24;
+/** Notes stay this far inside an open layer's frame. */
+const FRAME_INSET = 8;
+/** At the top level, notes may sit this far outside the cards' union (still within the fit). */
+const TOP_LEVEL_NOTE_MARGIN = 48;
+const WALL = 100_000;
+
+function insetBox(b: Box, by: number): Box {
+  return { x: b.x + by, y: b.y + by, width: b.width - by * 2, height: b.height - by * 2 };
+}
+
+/** Four obstacles that fence everything outside `region`. */
+function wallsAround(region: Box): MapObstacle[] {
+  const { x, y, width, height } = region;
+  return [
+    { id: "wall:top", bounds: { x: x - WALL, y: y - WALL, width: width + WALL * 2, height: WALL } },
+    { id: "wall:bottom", bounds: { x: x - WALL, y: y + height, width: width + WALL * 2, height: WALL } },
+    { id: "wall:left", bounds: { x: x - WALL, y, width: WALL, height } },
+    { id: "wall:right", bounds: { x: x + width, y, width: WALL, height } }
+  ];
 }
 
 /** The part of an open layer the call labels must not cover: its title and purpose. */
@@ -855,6 +877,19 @@ export function ArchitectureMap({
       if (focusId && c.layerId !== focusId) continue;
       obstacles.push({ id: `flow:${c.layerId}:${c.flowId ?? "more"}`, bounds: c.bounds });
     }
+    for (const s of layout.sections) {
+      if (focusId && s.layerId !== focusId) continue;
+      obstacles.push({
+        id: `caption:${s.layerId}:${s.kind}`,
+        bounds: { x: s.bounds.x, y: s.bounds.y, width: SECTION_CAPTION_WIDTH, height: SECTION_CAPTION_HEIGHT }
+      });
+    }
+    // Walls around the level you are in, so notes stay where the camera looks instead of
+    // drifting off past the layer's frame (or past the big picture at the top level).
+    const region = focusId
+      ? insetBox(layout.focusBounds, FRAME_INSET)
+      : insetBox(layout.focusBounds, -TOP_LEVEL_NOTE_MARGIN);
+    obstacles.push(...wallsAround(region));
     return { anchorBoxes, obstacles };
   }, [layout, focusId]);
   const openLayers = visibleLayers.filter((l) => l.open);
@@ -902,9 +937,8 @@ export function ArchitectureMap({
       }));
   }, [focusId, layout]);
 
-  // The outer level, drawn once per dive as blurred silhouettes behind the layer you are in, with
-  // the dive vignette. Both are baked into one static image painted into the root layer: a live
-  // canvas is always its own compositor layer (a CSS blur on it is re-applied every frame), and a
+  // While dived the outer level recedes behind the dive vignette; the neighbour pills stand for
+  // its layers. The vignette is baked into one small static image painted into the root layer: a
   // full-screen CSS gradient costs tens of ms to raster right when the dive's tiles are needed.
   const [backdropUrl, setBackdropUrl] = useState<string | null>(null);
   const theme = useDocumentTheme();
@@ -921,26 +955,9 @@ export function ArchitectureMap({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     const { width: w, height: h } = canvas;
-    const world = layout.worldBounds;
-    const scale = Math.min(w / Math.max(1, world.width), h / Math.max(1, world.height));
-    const ox = (w - world.width * scale) / 2;
-    const oy = (h - world.height * scale) / 2;
-    // The screen-space blur, scaled down to the bitmap's resolution.
-    ctx.filter = `blur(${((BACKDROP_BLUR_PX * w) / vw).toFixed(2)}px)`;
-    for (const l of layout.layers) {
-      if (l.id === focusId || l.parentId === focusId) continue;
-      ctx.fillStyle = l.open ? "rgba(99, 102, 241, 0.08)" : "rgba(129, 140, 248, 0.22)";
-      ctx.fillRect(
-        ox + l.bounds.x * scale,
-        oy + l.bounds.y * scale,
-        Math.max(3, l.bounds.width * scale),
-        Math.max(2, l.bounds.height * scale)
-      );
-    }
     // The vignette: radial-gradient(ellipse farthest-corner at 50% 50%), as an ellipse squashed
     // from a circle. Its alpha is doubled because the whole backdrop shows at 50% opacity.
     const vignette = theme === "light" ? VIGNETTE_LIGHT : VIGNETTE_DARK;
-    ctx.filter = "none";
     ctx.setTransform(1, 0, 0, h / w, 0, 0);
     const gradient = ctx.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, (w / 2) * Math.SQRT2);
     gradient.addColorStop(vignette.clearUntil, `rgba(${vignette.rgb}, 0)`);
@@ -948,7 +965,7 @@ export function ArchitectureMap({
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, w, w);
     setBackdropUrl(canvas.toDataURL());
-  }, [focusId, layout, theme, viewportWidth, viewportHeight]);
+  }, [focusId, theme, viewportWidth, viewportHeight]);
 
   const zoomControls = (
     <div

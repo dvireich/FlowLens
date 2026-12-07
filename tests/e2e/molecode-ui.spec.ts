@@ -24,6 +24,7 @@ import {
   expectCallLabelClear,
   expectDivedFocus,
   expectLegibleCards,
+  expectSheetTextClearOfCards,
   type ArchLayerJson
 } from "./archMapHelpers.js";
 
@@ -770,6 +771,7 @@ test("Glass layer sheets per architecture layer: toggles with the layer's counts
   await expect(
     page.locator("[data-testid='layer-sheet-callout'][data-placed='1'], .fl-sheet-callout-badge[data-placed='1']").first()
   ).toBeVisible();
+  await expectSheetTextClearOfCards(page, "root change sheet");
   await page.screenshot({ path: path.join(ARTIFACT_DIR, `24-architecture-sheets-root.png`) });
 
   // Holding "Compare vs Base" peeks at the base: the change glass lifts away until you let go.
@@ -797,6 +799,7 @@ test("Glass layer sheets per architecture layer: toggles with the layer's counts
   const inner = report.find((r) => r.kind === "change")!;
   expect(inner.anchors.sort()).toEqual(Object.keys(innerChange!.nodeAnnotations).sort());
   expect(inner.covers, "dived change sheet over unannotated cards").toEqual([]);
+  await expectSheetTextClearOfCards(page, "dived change sheet");
   await page.screenshot({ path: path.join(ARTIFACT_DIR, `25-architecture-sheets-dived.png`) });
   await context.close();
 });
@@ -1068,6 +1071,14 @@ test("MoleCode maps its own codebase cleanly: every top-level layer opens with z
     await expectArchInvariants(page, "self L0");
     await expectLegibleCards(page, "root", "self L0");
 
+    // Switch every glass sheet on, so each dive below also checks that no sheet text covers a card.
+    await page.getByTestId("layers-button").click();
+    for (const toggle of await page.locator("[data-testid^='layer-toggle-']").all()) {
+      if ((await toggle.getAttribute("aria-checked")) !== "true") await toggle.click();
+    }
+    await page.getByRole("button", { name: "Close navigation panel" }).click();
+    await settle(page, 600);
+    let divedSheetChecks = 0;
     for (const layer of top) {
       await page
         .locator(`[data-testid='arch-layer'][data-layer-id="${layer.id}"]`)
@@ -1092,6 +1103,11 @@ test("MoleCode maps its own codebase cleanly: every top-level layer opens with z
         top.filter((l) => l.id !== layer.id).map((l) => l.id),
         `self ${layer.name}`
       );
+      if ((await page.getByTestId("layer-sheet").count()) > 0) {
+        await page.waitForTimeout(400);
+        await expectSheetTextClearOfCards(page, `self ${layer.name} sheets`);
+        divedSheetChecks += 1;
+      }
       if (layer.childCount > 0) {
         await expectLegibleCards(page, layer.id, `self ${layer.name}`);
         for (const pair of expectedCallPairs(layer.children)) {
@@ -1105,6 +1121,8 @@ test("MoleCode maps its own codebase cleanly: every top-level layer opens with z
       await expect(page.getByTestId("world-map")).toHaveAttribute("data-focus-layer", "root");
       await settle(page, 500);
     }
+    // MoleCode's own code always has improvement hotspots, so at least one dived level was checked.
+    expect(divedSheetChecks, "dived levels with glass sheets checked").toBeGreaterThan(0);
     await context.close();
   } finally {
     await selfServer.close();
