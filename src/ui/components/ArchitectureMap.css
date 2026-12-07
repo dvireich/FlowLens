@@ -481,8 +481,8 @@ html.fl-map-interacting .fl-arch-plane * {
 }
 
 /*
- * The outer level while dived: low-res silhouettes and the dive vignette, baked into one static
- * image (see ArchitectureMap.tsx). No CSS filter, gradient or animation here: each one is either
+ * The outer level while dived: the dive vignette baked into one static image (see
+ * ArchitectureMap.tsx); the neighbour pills stand for the outer layers. No CSS filter, gradient or animation here: each one is either
  * redone by the compositor on every frame or rastered full-screen in the middle of the dive.
  * The opacity matches BACKDROP_OPACITY.
  */

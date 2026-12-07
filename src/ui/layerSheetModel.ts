@@ -58,6 +58,11 @@ export interface LayerSheetModel {
   lift: number;
   bounds: RectBox;
   anchors: SheetAnchor[];
+  /**
+   * Every annotated card stays drawn on the base map (the architecture map), so the sheet only
+   * outlines it and every note goes in a callout beside it; nothing is written over the card.
+   */
+  cardsOnBase?: boolean;
 }
 
 const SHEET_PADDING: Record<SheetDepth, number> = { 0: 22, 1: 16, 2: 12, 3: 12 };
@@ -306,5 +311,5 @@ export function buildArchitectureSheets(params: {
   })
     .map((layer) => buildLayerSheet(layer, level, params.scopeId, params.anchorBoxes))
     .filter((sheet): sheet is LayerSheetModel => sheet !== null)
-    .map((sheet, idx) => settleSheet(sheet, idx, params.obstacles));
+    .map((sheet, idx) => ({ ...settleSheet(sheet, idx, params.obstacles), cardsOnBase: true }));
 }

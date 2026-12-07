@@ -98,6 +98,10 @@ export function collectArchViolations(): string[] {
     })
   );
   const bad: string[] = [];
+  const viewport = document.querySelector<HTMLElement>("[data-testid='world-map']");
+  if (viewport && (viewport.scrollLeft !== 0 || viewport.scrollTop !== 0)) {
+    bad.push(`map viewport scrolled by ${viewport.scrollLeft},${viewport.scrollTop}`);
+  }
   const overlap = (a: (typeof cards)[number], b: (typeof cards)[number]) =>
     a.x < b.x + b.w - 1 && a.x + a.w - 1 > b.x && a.y < b.y + b.h - 1 && a.y + a.h - 1 > b.y;
   for (let i = 0; i < cards.length; i += 1) {
@@ -417,4 +421,44 @@ export async function expectCallLabelClear(page: Page, from: string, to: string,
   });
   expect(report.lines, `${label}: label lines`).toBeLessThanOrEqual(2);
   if (report.placed) expect(report.covered, `${label}: label covers`).toEqual([]);
+}
+
+/**
+ * Glass never writes over a card: no anchor mark carries text, and every placed callout, badge
+ * and sheet label is clear of every card, module row and flow chip on screen.
+ */
+export async function expectSheetTextClearOfCards(page: Page, label: string): Promise<void> {
+  const report = await page.evaluate(() => {
+    const cards = Array.from(
+      document.querySelectorAll(
+        "[data-testid='arch-layer'][data-open='false'], [data-testid='arch-module'], [data-testid='arch-flow-chip'], .fl-arch-open-head, .fl-arch-section-caption"
+      )
+    ).map((el) => ({
+      id: el.getAttribute("data-layer-id") ?? el.getAttribute("data-module-path") ?? el.getAttribute("data-flow-id") ?? "header",
+      r: el.getBoundingClientRect()
+    }));
+    const hit = (a: DOMRect, b: DOMRect) =>
+      a.width > 0 && a.height > 0 && a.left < b.right - 1 && a.right - 1 > b.left && a.top < b.bottom - 1 && a.bottom - 1 > b.top;
+    const textMarks = Array.from(document.querySelectorAll<HTMLElement>("[data-testid='layer-sheet-anchor']"))
+      .filter((a) => (a.textContent ?? "").trim().length > 0)
+      .map((a) => `${a.dataset.anchorId}: "${(a.textContent ?? "").trim().slice(0, 40)}"`);
+    const floaters = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        "[data-testid='layer-sheet-callout'][data-placed='1'], [data-testid='layer-sheet-callout-badge'][data-placed='1'], [data-testid='layer-sheet-label'][data-placed='1']"
+      )
+    ).filter((el) => el.dataset.underChrome !== "1");
+    const overlaps = floaters.flatMap((f) => {
+      const r = f.getBoundingClientRect();
+      return cards.filter((c) => hit(r, c.r)).map((c) => `${f.dataset.testid} ${f.dataset.anchorId ?? ""} over ${c.id}`);
+    });
+    const offscreen = floaters
+      .map((f) => ({ f, r: f.getBoundingClientRect() }))
+      .filter(({ r }) => r.left < 0 || r.top < 0 || r.right > window.innerWidth || r.bottom > window.innerHeight)
+      .map(({ f }) => `${f.dataset.testid} ${f.dataset.anchorId ?? ""}`);
+    return { textMarks, overlaps, offscreen, placed: floaters.length };
+  });
+  expect(report.textMarks, `${label}: text written on cards`).toEqual([]);
+  expect(report.overlaps, `${label}: sheet text over cards`).toEqual([]);
+  expect(report.offscreen, `${label}: notes cut off by the screen edge`).toEqual([]);
+  expect(report.placed, `${label}: placed callouts or labels`).toBeGreaterThan(0);
 }
