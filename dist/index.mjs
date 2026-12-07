@@ -1090,7 +1090,24 @@ var en = {
     closePanel: "Close navigation panel",
     data: "Data",
     repositoryFallback: "Repository",
-    pathSeparator: " \u203A "
+    pathSeparator: " \u203A ",
+    close: "Close",
+    foldLevel: "Show only your path at this level",
+    unfoldLevel: plural({
+      one: "Show the {count} layer at this level",
+      other: "Show all {count} layers at this level"
+    }),
+    collapse: "Collapse",
+    layersHere: plural({ one: "{count} layer here", other: "{count} layers here" }),
+    glassStrength: "{name} glass: {percent}%",
+    peekHint: "Hold to peek at the base; click to keep it",
+    compare: "Compare",
+    peekShort: "Base",
+    runPlannedShort: plural({ one: "Run {count} \u2192 PR", other: "Run {count} \u2192 PR" }),
+    runPlannedHint: plural({
+      one: "Run {count} planned change and open a PR",
+      other: "Run {count} planned changes and open a PR"
+    })
   },
   api: {
     errors: {
@@ -2700,7 +2717,24 @@ var he = {
     closePanel: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D7\u05DC\u05D5\u05E0\u05D9\u05EA \u05D4\u05E0\u05D9\u05D5\u05D5\u05D8",
     data: "\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD",
     repositoryFallback: "\u05D4\u05E8\u05D9\u05E4\u05D5",
-    pathSeparator: " \u2039 "
+    pathSeparator: " \u2039 ",
+    close: "\u05E1\u05D2\u05D9\u05E8\u05D4",
+    foldLevel: "\u05D4\u05E6\u05D2\u05EA \u05D4\u05E0\u05EA\u05D9\u05D1 \u05D1\u05DC\u05D1\u05D3 \u05D1\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5",
+    unfoldLevel: plural({
+      one: "\u05D4\u05E6\u05D2\u05EA \u05D4\u05E9\u05DB\u05D1\u05D4 \u05D1\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5",
+      other: "\u05D4\u05E6\u05D2\u05EA \u05DB\u05DC {count} \u05D4\u05E9\u05DB\u05D1\u05D5\u05EA \u05D1\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5"
+    }),
+    collapse: "\u05E6\u05DE\u05E6\u05D5\u05DD",
+    layersHere: plural({ one: "\u05E9\u05DB\u05D1\u05D4 \u05D0\u05D7\u05EA \u05DB\u05D0\u05DF", other: "{count} \u05E9\u05DB\u05D1\u05D5\u05EA \u05DB\u05D0\u05DF" }),
+    glassStrength: "\u05D6\u05DB\u05D5\u05DB\u05D9\u05EA {name}: {percent}%",
+    peekHint: "\u05DC\u05D7\u05D9\u05E6\u05D4 \u05DE\u05DE\u05D5\u05E9\u05DB\u05EA \u05DC\u05D4\u05E6\u05E6\u05D4 \u05D1\u05D1\u05E1\u05D9\u05E1; \u05DC\u05D7\u05D9\u05E6\u05D4 \u05E7\u05E6\u05E8\u05D4 \u05DC\u05D4\u05E9\u05D0\u05E8\u05EA\u05D5",
+    compare: "\u05D4\u05E9\u05D5\u05D5\u05D0\u05D4",
+    peekShort: "\u05D1\u05E1\u05D9\u05E1",
+    runPlannedShort: plural({ one: "\u05D4\u05E8\u05E6\u05D4 \u2190 PR", other: "\u05D4\u05E8\u05E6\u05EA {count} \u2190 PR" }),
+    runPlannedHint: plural({
+      one: "\u05D4\u05E8\u05E6\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF \u05D5\u05E4\u05EA\u05D9\u05D7\u05EA PR",
+      other: "\u05D4\u05E8\u05E6\u05EA {count} \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D4\u05DE\u05EA\u05D5\u05DB\u05E0\u05E0\u05D9\u05DD \u05D5\u05E4\u05EA\u05D9\u05D7\u05EA PR"
+    })
   },
   api: {
     errors: {
