@@ -220,7 +220,8 @@ html.fl-map-interacting .fl-arch-plane * {
 .fl-arch-layer-open {
   border-radius: 26px;
   border: 1.5px solid var(--fl-violet-border);
-  background: linear-gradient(170deg, rgba(99, 102, 241, 0.08) 0%, rgba(99, 102, 241, 0.03) 100%);
+  /* A flat tint: a gradient this size costs tens of ms to raster at a dive's zoom. */
+  background: rgba(99, 102, 241, 0.055);
   z-index: 1;
 }
 .fl-arch-layer-open.is-ancestor {
@@ -480,14 +481,11 @@ html.fl-map-interacting .fl-arch-plane * {
 }
 
 /*
- * The dive vignette appears without a fade: animating it makes it a full-screen layer that the
- * compositor blends on every frame of the dive's camera flight.
+ * The outer level while dived: low-res silhouettes and the dive vignette, baked into one static
+ * image (see ArchitectureMap.tsx). No CSS filter, gradient or animation here: each one is either
+ * redone by the compositor on every frame or rastered full-screen in the middle of the dive.
+ * The opacity matches BACKDROP_OPACITY.
  */
-.fl-arch-viewport .fl-dive-vignette {
-  animation: none;
-}
-
-/* The outer level while dived: low-res silhouettes with the blur baked into the image. */
 .fl-arch-backdrop {
   background-size: cover;
   background-position: center;
