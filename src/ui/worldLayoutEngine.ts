@@ -1,7 +1,7 @@
 import type {
   DiffStatus,
   FlowCoverageSummary,
-  FlowLensSnapshot,
+  MoleCodeSnapshot,
   FlowScenario,
   MapLayer,
   ScenarioStep,
@@ -80,8 +80,8 @@ export interface WorldMapLayoutResult {
 
 export interface WorldLayoutInput {
   scenarios: FlowScenario[];
-  nodes: FlowLensSnapshot["nodes"];
-  edges: FlowLensSnapshot["edges"];
+  nodes: MoleCodeSnapshot["nodes"];
+  edges: MoleCodeSnapshot["edges"];
   coverageItemCount: number;
   expandedFlowIds: string[];
   expandedDesignStepIds: string[];
@@ -116,8 +116,8 @@ function humanizeNodeName(name: string, displayName?: string): string {
 
 function resolveCollaboratorsForStep(
   step: ScenarioStep,
-  nodesById: Map<string, FlowLensSnapshot["nodes"][number]>,
-  allEdges: FlowLensSnapshot["edges"]
+  nodesById: Map<string, MoleCodeSnapshot["nodes"][number]>,
+  allEdges: MoleCodeSnapshot["edges"]
 ): PositionedStepItem["collaborators"] {
   const ids = Array.from(
     new Set([step.nodeId, ...(step.collaboratorNodeIds ?? [])].filter(Boolean))
@@ -989,7 +989,7 @@ export function computeWorldMapLayout(
 }
 
 export function resolveFallbackLayersFromSnapshot(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   coverage: FlowCoverageSummary
 ): MapLayer[] {
   if (snapshot.layers && snapshot.layers.length > 0) {

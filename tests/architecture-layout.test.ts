@@ -10,7 +10,7 @@ import {
   type ArchitectureLayoutResult
 } from "../src/ui/architectureLayout.js";
 import { resolveContextCard } from "../src/ui/contextCard.js";
-import type { ArchitectureLayerNode, ArchitectureModel, FlowLensSnapshot } from "../src/ui/types.js";
+import type { ArchitectureLayerNode, ArchitectureModel, MoleCodeSnapshot } from "../src/ui/types.js";
 
 function layer(
   id: string,
@@ -233,7 +233,7 @@ describe("context card for a layer", () => {
       improvements: [],
       scenarios: [],
       architecture: { source: "deterministic", signature: "s", layers: [ui, api, store] }
-    } as unknown as FlowLensSnapshot;
+    } as unknown as MoleCodeSnapshot;
     const model = resolveContextCard(snapshot, { kind: "layer", id: "api" }, [])!;
     expect(model.title).toBe("api");
     expect(model.sentence).toBe("Serves requests.");

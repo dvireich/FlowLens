@@ -8,7 +8,7 @@ export type AiProviderKind =
   | "ollama"
   | "custom-cli";
 
-export interface FlowLensSettings {
+export interface MoleCodeSettings {
   ai: {
     understandingProvider: AiProviderKind; // default "auto"
     agentProvider: AiProviderKind;         // default "auto"
@@ -31,7 +31,7 @@ export interface FlowLensSettings {
     azureDevOpsDefaultOrgUrl?: string;
     disconnectedProviders?: { github?: boolean; azdo?: boolean };
     createPrAsDraft: boolean;
-    branchPrefix: string; // default "flowlens/"
+    branchPrefix: string; // default "molecode/"
     enableAzureDevOpsMcp: boolean; // default true
   };
   preferences: {
@@ -90,7 +90,7 @@ export interface CompletePromptOptions {
   cwd?: string;
   jsonMode?: boolean;
   timeoutMs?: number;
-  settings?: FlowLensSettings;
+  settings?: MoleCodeSettings;
   providerOverride?: AiProviderKind;
   env?: NodeJS.ProcessEnv;
 }
@@ -105,7 +105,7 @@ export interface ExecuteCodeChangesParams {
   prompt: string;
   azureDevOpsOrg?: string;
   onLog?: (line: string) => void;
-  settings?: FlowLensSettings;
+  settings?: MoleCodeSettings;
   providerOverride?: AiProviderKind;
   timeoutMs?: number;
   env?: NodeJS.ProcessEnv;

@@ -17,7 +17,7 @@ import { useFittingPlaceholder } from "../useFittingPlaceholder";
 import type {
   ApplyChangesRequest,
   DeepQuestionRequest,
-  FlowLensSnapshot,
+  MoleCodeSnapshot,
   PinnedChangeItem,
   UiLanguage
 } from "../types";
@@ -80,7 +80,7 @@ export interface ComposerModeTrigger {
 }
 
 export interface CommandComposerProps {
-  snapshot: FlowLensSnapshot;
+  snapshot: MoleCodeSnapshot;
   codeSheetOpen?: boolean;
   language: UiLanguage;
   applyingAgent: boolean;
@@ -282,7 +282,7 @@ export function CommandComposer({
     setPrompt("");
     await onBuildFeature({
       mode: effectiveTarget,
-      title: `FlowLens: ${(scope ? `${scope.label}: ${instruction}` : instruction).slice(0, 56)}`,
+      title: `MoleCode: ${(scope ? `${scope.label}: ${instruction}` : instruction).slice(0, 56)}`,
       directInstruction: scope
         ? {
             targetType: scope.targetType,

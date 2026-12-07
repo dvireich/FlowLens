@@ -21,8 +21,8 @@ import type {
   DeepQuestionResponse,
   DiffStatus,
   ExternalDependencyBadgeInfo,
-  FlowLensSettings,
-  FlowLensSnapshot,
+  MoleCodeSettings,
+  MoleCodeSnapshot,
   FlowScenario,
   ImprovementRecommendation,
   IntegrationInstallResult,
@@ -864,7 +864,7 @@ export function normalizeArchitecture(raw: unknown): ArchitectureModel | undefin
   };
 }
 
-export function normalizeSnapshot(payload: unknown): FlowLensSnapshot {
+export function normalizeSnapshot(payload: unknown): MoleCodeSnapshot {
   const unwrapped =
     isRecord(payload) && isRecord(payload.snapshot)
       ? payload.snapshot
@@ -967,14 +967,14 @@ export function normalizeSnapshot(payload: unknown): FlowLensSnapshot {
     generatedAt: asString(root.generatedAt, new Date().toISOString()),
     target: {
       rawInput: asString(targetObj.rawInput, ""),
-      kind: (asString(targetObj.kind, "working") as FlowLensSnapshot["target"]["kind"]),
+      kind: (asString(targetObj.kind, "working") as MoleCodeSnapshot["target"]["kind"]),
       repoPath: asString(targetObj.repoPath, "."),
       repoName,
       forge: {
         provider: (asString(
           forgeObj.provider,
           "github"
-        ) as FlowLensSnapshot["target"]["forge"]["provider"]),
+        ) as MoleCodeSnapshot["target"]["forge"]["provider"]),
         host: asString(forgeObj.host, "github.com"),
         fullName: asString(forgeObj.fullName, repoName),
         repoName: asString(forgeObj.repoName, repoName),
@@ -1105,10 +1105,10 @@ export function normalizeSnapshot(payload: unknown): FlowLensSnapshot {
     scenarios,
     architecture: normalizeArchitecture(root.architecture),
     subsystems: Array.isArray(root.subsystems)
-      ? (root.subsystems as FlowLensSnapshot["subsystems"])
+      ? (root.subsystems as MoleCodeSnapshot["subsystems"])
       : undefined,
     concepts: Array.isArray(root.concepts)
-      ? (root.concepts as FlowLensSnapshot["concepts"])
+      ? (root.concepts as MoleCodeSnapshot["concepts"])
       : undefined,
     flowCoverage: isRecord(root.flowCoverage)
       ? {
@@ -1132,17 +1132,17 @@ export function normalizeSnapshot(payload: unknown): FlowLensSnapshot {
                   layer: (asString(
                     item.layer,
                     "shared"
-                  ) as FlowLensSnapshot["nodes"][number]["layer"]),
+                  ) as MoleCodeSnapshot["nodes"][number]["layer"]),
                   kind: (asString(
                     item.kind,
                     "module"
-                  ) as FlowLensSnapshot["nodes"][number]["kind"]),
+                  ) as MoleCodeSnapshot["nodes"][number]["kind"]),
                   diffStatus: normalizeDiffStatus(item.diffStatus),
                   reason: (asString(
                     item.reason,
                     "isolated_module"
                   ) as NonNullable<
-                    FlowLensSnapshot["flowCoverage"]
+                    MoleCodeSnapshot["flowCoverage"]
                   >["unreachedModules"][number]["reason"]),
                   evidence: item.evidence ? asString(item.evidence) : undefined
                 };
@@ -1159,7 +1159,7 @@ export function normalizeSnapshot(payload: unknown): FlowLensSnapshot {
         }
       : undefined,
     layers: Array.isArray(root.layers)
-      ? (root.layers as FlowLensSnapshot["layers"])
+      ? (root.layers as MoleCodeSnapshot["layers"])
       : undefined,
     improvements,
     pinnedChanges,
@@ -1169,8 +1169,8 @@ export function normalizeSnapshot(payload: unknown): FlowLensSnapshot {
 
 export function normalizeSettings(
   payload: unknown,
-  snapshot?: FlowLensSnapshot | null
-): FlowLensSettings {
+  snapshot?: MoleCodeSnapshot | null
+): MoleCodeSettings {
   const unwrapped =
     isRecord(payload) && isRecord(payload.settings)
       ? payload.settings
@@ -1188,11 +1188,11 @@ export function normalizeSettings(
       understandingProvider: (asString(
         ai.understandingProvider ?? ai.questionProvider,
         DEFAULT_SETTINGS.ai.understandingProvider
-      ) as FlowLensSettings["ai"]["understandingProvider"]),
+      ) as MoleCodeSettings["ai"]["understandingProvider"]),
       agentProvider: (asString(
         ai.agentProvider ?? ai.changeProvider,
         DEFAULT_SETTINGS.ai.agentProvider
-      ) as FlowLensSettings["ai"]["agentProvider"]),
+      ) as MoleCodeSettings["ai"]["agentProvider"]),
       openAiApiKey: asString(ai.openAiApiKey, ""),
       openAiBaseUrl: asString(
         ai.openAiBaseUrl,
@@ -1255,11 +1255,11 @@ export function normalizeSettings(
       language: (asString(
         preferences.language,
         DEFAULT_SETTINGS.preferences.language
-      ) as FlowLensSettings["preferences"]["language"]),
+      ) as MoleCodeSettings["preferences"]["language"]),
       theme: (asString(
         preferences.theme,
         DEFAULT_SETTINGS.preferences.theme
-      ) as FlowLensSettings["preferences"]["theme"]),
+      ) as MoleCodeSettings["preferences"]["theme"]),
       autoRefreshWatcher: asBoolean(preferences.autoRefreshWatcher, true)
     },
     status: {
@@ -1452,7 +1452,7 @@ export async function fetchLayerDetail(layerId: string): Promise<ArchitectureLay
 export async function fetchSnapshot(options?: {
   lod?: 0 | "full";
 }): Promise<{
-  snapshot: FlowLensSnapshot;
+  snapshot: MoleCodeSnapshot;
   isDemo: boolean;
 }> {
   if (isDemoModeRequested()) {
@@ -1472,11 +1472,11 @@ export async function fetchSnapshot(options?: {
 
 export async function switchTarget(payload: {
   input?: string;
-  kind?: FlowLensSnapshot["target"]["kind"];
+  kind?: MoleCodeSnapshot["target"]["kind"];
   branch?: string;
   base?: string;
   pr?: number | string;
-}): Promise<FlowLensSnapshot> {
+}): Promise<MoleCodeSnapshot> {
   if (isDemoModeRequested()) {
     const demo = createDemoSnapshot();
     const label =
@@ -1498,7 +1498,7 @@ export async function switchTarget(payload: {
   return normalizeSnapshot(data);
 }
 
-export async function refreshSnapshot(): Promise<FlowLensSnapshot> {
+export async function refreshSnapshot(): Promise<MoleCodeSnapshot> {
   if (isDemoModeRequested()) {
     return createDemoSnapshot();
   }
@@ -1532,7 +1532,7 @@ export async function askDeepQuestion(
   const obj = isRecord(data) ? data : {};
   return {
     answer: asString(obj.answer, "No response returned by provider."),
-    provider: asString(obj.provider, "flowlens"),
+    provider: asString(obj.provider, "molecode"),
     referencedFiles: asStringArray(obj.referencedFiles)
   };
 }
@@ -1543,7 +1543,7 @@ function containsHebrewText(value: string): boolean {
 
 export async function addPinnedChange(
   input: Omit<PinnedChangeItem, "id" | "createdAt">
-): Promise<{ item?: PinnedChangeItem; snapshot?: FlowLensSnapshot }> {
+): Promise<{ item?: PinnedChangeItem; snapshot?: MoleCodeSnapshot }> {
   if (isDemoModeRequested()) {
     return {
       item: {
@@ -1586,7 +1586,7 @@ export async function addPinnedChange(
 
 export async function removePinnedChange(
   id: string
-): Promise<{ snapshot?: FlowLensSnapshot }> {
+): Promise<{ snapshot?: MoleCodeSnapshot }> {
   if (isDemoModeRequested()) {
     return {};
   }
@@ -1609,7 +1609,7 @@ export async function clearAllPinnedChanges(): Promise<void> {
 
 export async function applyChanges(
   req: ApplyChangesRequest
-): Promise<{ run?: AgentRunState; snapshot?: FlowLensSnapshot }> {
+): Promise<{ run?: AgentRunState; snapshot?: MoleCodeSnapshot }> {
   if (isDemoModeRequested()) {
     return {
       run: {
@@ -1622,14 +1622,14 @@ export async function applyChanges(
           req.mode === "pr"
             ? "Opened PR #43 and switched live graph to PR diff"
             : "Applied changes cleanly to working tree",
-        branchName: "flowlens/decouple-ledger-idempotency",
+        branchName: "molecode/decouple-ledger-idempotency",
         prNumber: req.mode === "pr" ? 43 : undefined,
         prUrl:
           req.mode === "pr"
-            ? "https://github.com/dvireich/FlowLens/pull/43"
+            ? "https://github.com/dvireich/MoleCode/pull/43"
             : undefined,
         logs: [
-          "Created isolated worktree branch flowlens/decouple-ledger-idempotency",
+          "Created isolated worktree branch molecode/decouple-ledger-idempotency",
           "Executed agent changes across 3 files",
           "Verified build & unit tests passed",
           req.mode === "pr"
@@ -1657,7 +1657,7 @@ export async function mergePullRequest(params: {
 }): Promise<{
   merged: boolean;
   message: string;
-  snapshot?: FlowLensSnapshot;
+  snapshot?: MoleCodeSnapshot;
 }> {
   if (isDemoModeRequested()) {
     const demo = createDemoSnapshot();
@@ -1683,8 +1683,8 @@ export async function mergePullRequest(params: {
 }
 
 export async function fetchSettings(
-  snapshot?: FlowLensSnapshot | null
-): Promise<FlowLensSettings> {
+  snapshot?: MoleCodeSnapshot | null
+): Promise<MoleCodeSettings> {
   if (isDemoModeRequested()) {
     return DEFAULT_SETTINGS;
   }
@@ -1697,9 +1697,9 @@ export async function fetchSettings(
 }
 
 export async function saveSettings(
-  settings: FlowLensSettings,
-  snapshot?: FlowLensSnapshot | null
-): Promise<FlowLensSettings> {
+  settings: MoleCodeSettings,
+  snapshot?: MoleCodeSnapshot | null
+): Promise<MoleCodeSettings> {
   if (isDemoModeRequested()) {
     return {
       ...settings,
@@ -1717,7 +1717,7 @@ export async function saveSettings(
 }
 
 export async function testAiConnection(
-  settings: FlowLensSettings
+  settings: MoleCodeSettings
 ): Promise<ConnectionTestResult> {
   const started = performance.now();
   if (isDemoModeRequested()) {
@@ -1773,7 +1773,7 @@ export async function testAiConnection(
 
 export async function testForgeConnection(
   forge: "github" | "azdo",
-  settings: FlowLensSettings
+  settings: MoleCodeSettings
 ): Promise<ConnectionTestResult> {
   const started = performance.now();
   if (isDemoModeRequested()) {
@@ -1841,12 +1841,12 @@ export async function installIntegration(
       target,
       installedPath:
         target === "copilot"
-          ? ".github/extensions/flowlens/extension.mjs"
+          ? ".github/extensions/molecode/extension.mjs"
           : "~/.claude/claude_desktop_config.json",
       message:
         target === "copilot"
-          ? "Installed FlowLens extension into GitHub Copilot."
-          : "Registered FlowLens MCP server in Claude Code.",
+          ? "Installed MoleCode extension into GitHub Copilot."
+          : "Registered MoleCode MCP server in Claude Code.",
       snippet: DEFAULT_MCP_SNIPPET
     };
   }
@@ -1861,7 +1861,7 @@ export async function installIntegration(
     installedPath: obj.installedPath ? asString(obj.installedPath) : undefined,
     message: asString(
       obj.message,
-      `Installed FlowLens integration for ${target}.`
+      `Installed MoleCode integration for ${target}.`
     ),
     snippet: obj.snippet ? asString(obj.snippet) : undefined
   };
@@ -1899,7 +1899,7 @@ function normalizeAuthStatus(raw: unknown): AuthStatusPayload {
 }
 
 export async function fetchAuthStatus(
-  snapshot?: FlowLensSnapshot | null
+  snapshot?: MoleCodeSnapshot | null
 ): Promise<AuthStatusPayload> {
   if (isDemoModeRequested()) {
     return {
@@ -1985,7 +1985,7 @@ export async function connectAccount(params: {
 }
 
 export interface LiveEventHandlers {
-  onSnapshot: (snapshot: FlowLensSnapshot) => void;
+  onSnapshot: (snapshot: MoleCodeSnapshot) => void;
   onAgentRun: (run: AgentRunState) => void;
   onStatus?: (message: string) => void;
   onConnectionChange: (connected: boolean) => void;

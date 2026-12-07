@@ -73,7 +73,7 @@ jobs:
       - name: Run build
         run: npm run build
 
-      # The spec measures two maps (a 210-flow synthetic repo and FlowLens itself), runs the
+      # The spec measures two maps (a 210-flow synthetic repo and MoleCode itself), runs the
       # interaction sequence twice per map (PERF_RUNS) and judges the best run, which absorbs
       # runner noise without hiding real regressions.
       - name: Run performance budget harness

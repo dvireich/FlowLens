@@ -40,7 +40,7 @@ import {
   tokenizeCodeLines,
   tokenizeUnifiedDiffRows
 } from "../src/ui/syntaxHighlight";
-import type { ArchNode, FlowLensSnapshot, FlowScenario } from "../src/ui/types";
+import type { ArchNode, MoleCodeSnapshot, FlowScenario } from "../src/ui/types";
 import { getChromeBarGeometry, getChromeSafeInsets } from "../src/ui/chromeSafeZone";
 import { groupJourneys } from "../src/ui/systemOutline";
 
@@ -48,7 +48,7 @@ import { createSpringCameraController } from "../src/ui/springCamera";
 import { computeWorldMapLayout } from "../src/ui/worldLayoutEngine";
 import { createLayoutWorkerSession } from "../src/ui/layoutWorker";
 
-describe("FlowLens UI Layout, Filtering & Badge Contracts", () => {
+describe("MoleCode UI Layout, Filtering & Badge Contracts", () => {
   it("lays out Main Flow stages in non-overlapping left-to-right order with improvement and pin metadata", () => {
     const snapshot = createDemoSnapshot();
     const { nodes, edges } = buildMainFlowGraph(snapshot, {
@@ -339,11 +339,11 @@ describe("FlowLens UI Layout, Filtering & Badge Contracts", () => {
 
   it("parses GitHub PRs, Azure DevOps PRs, compare ranges, local paths, and branches in the Omnibox", () => {
     expect(
-      parseOmniboxPreview("https://github.com/dvireich/FlowLens/pull/128")
+      parseOmniboxPreview("https://github.com/dvireich/MoleCode/pull/128")
     ).toEqual({
       kind: "github-pr",
       badge: "GitHub PR #128",
-      detail: "dvireich/FlowLens on github.com"
+      detail: "dvireich/MoleCode on github.com"
     });
 
     expect(
@@ -368,14 +368,14 @@ describe("FlowLens UI Layout, Filtering & Badge Contracts", () => {
       detail: "main → feat/violet-cards"
     });
 
-    expect(parseOmniboxPreview("C:\\Repositories\\FlowLens").kind).toBe(
+    expect(parseOmniboxPreview("C:\\Repositories\\MoleCode").kind).toBe(
       "local-path"
     );
     expect(parseOmniboxPreview("feat/new-ui").kind).toBe("branch");
   });
 
   it("normalizes partial or empty API responses gracefully without throwing", () => {
-    const normalized: FlowLensSnapshot = normalizeSnapshot({});
+    const normalized: MoleCodeSnapshot = normalizeSnapshot({});
     expect(normalized.nodes).toEqual([]);
     expect(normalized.edges).toEqual([]);
     expect(normalized.mainFlow.stages).toEqual([]);

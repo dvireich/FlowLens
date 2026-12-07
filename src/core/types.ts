@@ -651,7 +651,7 @@ export interface ArchitectureModel {
   tooling?: ArchitectureLayerNode;
 }
 
-export interface FlowLensSnapshot {
+export interface MoleCodeSnapshot {
   generatedAt: string;
   target: ResolvedTarget;
   capabilities: EnvironmentCapabilities;

@@ -16,7 +16,7 @@ import type {
   DeepPartial,
   ExecuteCodeChangesParams,
   ExecuteCodeChangesResult,
-  FlowLensSettings,
+  MoleCodeSettings,
   StructuredEditPlan,
   StructuredFileEdit,
 } from "./types.js";
@@ -43,7 +43,7 @@ const IGNORED_WORKTREE_DIRS = new Set([
   ".venv",
   "venv",
   "__pycache__",
-  ".flowlens",
+  ".molecode",
 ]);
 
 const BINARY_EXTENSIONS = new Set([
@@ -300,7 +300,7 @@ function normalizeBaseUrl(url: string): string {
 }
 
 function resolveOpenAiApiKey(
-  settings: FlowLensSettings,
+  settings: MoleCodeSettings,
   env: NodeJS.ProcessEnv = process.env
 ): string | undefined {
   return (
@@ -311,7 +311,7 @@ function resolveOpenAiApiKey(
 }
 
 function resolveAnthropicApiKey(
-  settings: FlowLensSettings,
+  settings: MoleCodeSettings,
   env: NodeJS.ProcessEnv = process.env
 ): string | undefined {
   return (
@@ -322,7 +322,7 @@ function resolveAnthropicApiKey(
 }
 
 function resolveGeminiApiKey(
-  settings: FlowLensSettings,
+  settings: MoleCodeSettings,
   env: NodeJS.ProcessEnv = process.env
 ): string | undefined {
   return (
@@ -334,7 +334,7 @@ function resolveGeminiApiKey(
 }
 
 function buildAutoCandidates(
-  settings: FlowLensSettings,
+  settings: MoleCodeSettings,
   mode: "understanding" | "agent",
   env: NodeJS.ProcessEnv = process.env
 ): Exclude<AiProviderKind, "auto">[] {
@@ -402,7 +402,7 @@ function buildAutoCandidates(
 async function completeWithOpenAiCompatible(
   providerKind: "openai" | "ollama",
   prompt: string,
-  settings: FlowLensSettings,
+  settings: MoleCodeSettings,
   options?: CompletePromptOptions
 ): Promise<string> {
   const config =
@@ -421,7 +421,7 @@ async function completeWithOpenAiCompatible(
     baseUrl.includes("api.openai.com")
   ) {
     throw new Error(
-      "OpenAI API key is not configured in FlowLens settings or OPENAI_API_KEY."
+      "OpenAI API key is not configured in MoleCode settings or OPENAI_API_KEY."
     );
   }
 
@@ -473,14 +473,14 @@ async function completeWithOpenAiCompatible(
 
 async function completeWithAnthropic(
   prompt: string,
-  settings: FlowLensSettings,
+  settings: MoleCodeSettings,
   options?: CompletePromptOptions
 ): Promise<string> {
   const env = options?.env ?? process.env;
   const apiKey = resolveAnthropicApiKey(settings, env);
   if (!apiKey) {
     throw new Error(
-      "Anthropic API key is not configured in FlowLens settings or ANTHROPIC_API_KEY."
+      "Anthropic API key is not configured in MoleCode settings or ANTHROPIC_API_KEY."
     );
   }
 
@@ -543,14 +543,14 @@ async function completeWithAnthropic(
 
 async function completeWithGemini(
   prompt: string,
-  settings: FlowLensSettings,
+  settings: MoleCodeSettings,
   options?: CompletePromptOptions
 ): Promise<string> {
   const env = options?.env ?? process.env;
   const apiKey = resolveGeminiApiKey(settings, env);
   if (!apiKey) {
     throw new Error(
-      "Gemini API key is not configured in FlowLens settings or GEMINI_API_KEY."
+      "Gemini API key is not configured in MoleCode settings or GEMINI_API_KEY."
     );
   }
 
@@ -662,7 +662,7 @@ async function executeCustomCliTemplate(
   if (usesPromptFile) {
     tempPromptFilePath = path.join(
       os.tmpdir(),
-      `flowlens-prompt-${process.pid}-${crypto.randomUUID()}.txt`
+      `molecode-prompt-${process.pid}-${crypto.randomUUID()}.txt`
     );
     fs.writeFileSync(tempPromptFilePath, fullPrompt, {
       encoding: "utf8",
@@ -767,7 +767,7 @@ async function withCliSafePrompt(
   }
   const promptFile = path.join(
     os.tmpdir(),
-    `flowlens-prompt-${crypto.randomBytes(6).toString("hex")}.md`
+    `molecode-prompt-${crypto.randomBytes(6).toString("hex")}.md`
   );
   fs.writeFileSync(promptFile, reflowLongLines(fullPrompt), "utf8");
   try {
@@ -786,7 +786,7 @@ async function withCliSafePrompt(
 async function completeWithSingleProvider(
   provider: Exclude<AiProviderKind, "auto">,
   prompt: string,
-  settings: FlowLensSettings,
+  settings: MoleCodeSettings,
   options?: CompletePromptOptions
 ): Promise<string> {
   switch (provider) {
@@ -921,7 +921,7 @@ export function extractAzureDevOpsOrgSlug(orgOrUrl: string): string {
 
 export function buildCopilotWorktreeArgs(params: {
   prompt: string;
-  settings: FlowLensSettings;
+  settings: MoleCodeSettings;
   azureDevOpsOrg?: string;
 }): string[] {
   const args = ["-p", params.prompt, "--allow-all-tools"];
@@ -1369,7 +1369,7 @@ function collectWorktreeContext(worktreePath: string, prompt: string): string {
 async function executeWithSingleAgentProvider(
   provider: Exclude<AiProviderKind, "auto">,
   params: ExecuteCodeChangesParams,
-  settings: FlowLensSettings
+  settings: MoleCodeSettings
 ): Promise<ExecuteCodeChangesResult> {
   const { worktreePath, prompt, onLog } = params;
   const timeoutMs = params.timeoutMs ?? DEFAULT_AGENT_TIMEOUT_MS;
@@ -1452,7 +1452,7 @@ async function executeWithSingleAgentProvider(
   const contextText = collectWorktreeContext(worktreePath, prompt);
 
   const systemPrompt = [
-    "You are FlowLens's deterministic coding agent.",
+    "You are MoleCode's deterministic coding agent.",
     "Inspect the provided workspace files and produce a precise file edit plan as a strict JSON object with the exact schema:",
     '{ "summary": "concise summary of changes", "edits": [ { "filePath": "relative/path/inside/worktree.ts", "operation": "modify" | "create" | "delete", "search": "exact substring to replace (for modify)", "replace": "replacement substring (for modify)", "fullContent": "complete file contents (for create, or full-file modify)" } ] }',
     "Rules:",
@@ -1512,7 +1512,7 @@ export async function executeCodeChangesInWorktree(
 }
 
 export async function testAiConnection(
-  overrideSettings?: DeepPartial<FlowLensSettings>
+  overrideSettings?: DeepPartial<MoleCodeSettings>
 ): Promise<AiConnectionTestResult> {
   const baseSettings = loadSettings();
   const effectiveSettings = mergeSettings(baseSettings, overrideSettings);

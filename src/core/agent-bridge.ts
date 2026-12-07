@@ -19,7 +19,7 @@ import type {
   DeepQuestionRequest,
   DeepQuestionResponse,
   EnvironmentCapabilities,
-  FlowLensSnapshot,
+  MoleCodeSnapshot,
   FlowScenario,
   ForgeRepoRef,
   PinnedChangeItem
@@ -27,7 +27,7 @@ import type {
 
 export type CustomQuestionRunner = (
   prompt: string,
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   req: DeepQuestionRequest
 ) => Promise<string>;
 
@@ -35,7 +35,7 @@ export type CustomChangeApplier = (ctx: {
   worktreePath: string;
   prompt: string;
   items: PinnedChangeItem[];
-  snapshot: FlowLensSnapshot;
+  snapshot: MoleCodeSnapshot;
 }) => Promise<void>;
 
 const cliProbeCache = new Map<string, boolean>();
@@ -94,7 +94,7 @@ export async function detectEnvironmentCapabilities(
       forge.provider === "azdo"
         ? resolveAzdoAuth(forge.host, forge.ownerOrOrg, cwd)
         : Promise.resolve({
-            source: (process.env.FLOWLENS_AZDO_TOKEN ||
+            source: (process.env.MOLECODE_AZDO_TOKEN ||
             process.env.AZURE_DEVOPS_EXT_PAT ||
             process.env.AZDO_PAT ||
             process.env.SYSTEM_ACCESSTOKEN
@@ -170,7 +170,7 @@ function codeFenceLanguage(filePath: string): string {
 
 /** Grounds a question about one flow (journey) in its steps' code locations, snippets, and diffs. */
 function buildScenarioContext(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   scenario: FlowScenario
 ): {
   contextMarkdown: string;
@@ -251,7 +251,7 @@ function buildScenarioContext(
 }
 
 function buildElementContext(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   req: DeepQuestionRequest
 ): {
   contextMarkdown: string;
@@ -467,7 +467,7 @@ function buildElementContext(
     referencedFiles: Array.from(referencedFiles),
     deterministicFallback:
       deterministicSummary ||
-      `FlowLens structural context for \`${req.elementId}\` in ${snapshot.target.repoName}.`
+      `MoleCode structural context for \`${req.elementId}\` in ${snapshot.target.repoName}.`
   };
 }
 
@@ -483,7 +483,7 @@ async function queryDirectLlmApi(prompt: string): Promise<{ text: string; provid
           "content-type": "application/json"
         },
         body: JSON.stringify({
-          model: process.env.FLOWLENS_ANTHROPIC_MODEL || "claude-3-7-sonnet-latest",
+          model: process.env.MOLECODE_ANTHROPIC_MODEL || "claude-3-7-sonnet-latest",
           max_tokens: 900,
           messages: [{ role: "user", content: prompt }]
         }),
@@ -511,7 +511,7 @@ async function queryDirectLlmApi(prompt: string): Promise<{ text: string; provid
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          model: process.env.FLOWLENS_OPENAI_MODEL || "gpt-4o-mini",
+          model: process.env.MOLECODE_OPENAI_MODEL || "gpt-4o-mini",
           messages: [{ role: "user", content: prompt }],
           max_tokens: 900
         }),
@@ -533,7 +533,7 @@ async function queryDirectLlmApi(prompt: string): Promise<{ text: string; provid
 }
 
 export async function answerDeepQuestion(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   req: DeepQuestionRequest,
   customRunner?: CustomQuestionRunner
 ): Promise<DeepQuestionResponse> {
@@ -541,7 +541,7 @@ export async function answerDeepQuestion(
     buildElementContext(snapshot, req);
 
   const fullPrompt = [
-    "You are FlowLens, an architectural intelligence assistant.",
+    "You are MoleCode, an architectural intelligence assistant.",
     "Answer the developer's question concisely and accurately using ONLY the grounded repository code, call graph, and Git diff context below.",
     "Reply in the same language as the developer's question (e.g., Hebrew if asked in Hebrew, English if asked in English).",
     "Cite exact symbol names and file:line locations where relevant.",
@@ -559,7 +559,7 @@ export async function answerDeepQuestion(
   }
 
   // Unified BYO-AI provider pipeline (Auto / Copilot / Claude / OpenAI / Ollama / Anthropic / Gemini / Custom CLI)
-  if (process.env.FLOWLENS_DISABLE_CLI_AGENT !== "1") {
+  if (process.env.MOLECODE_DISABLE_CLI_AGENT !== "1") {
     try {
       const result = await completePrompt(fullPrompt, {
         cwd: snapshot.target.repoPath,
@@ -579,7 +579,7 @@ export async function answerDeepQuestion(
 
   // Deterministic structural fallback (zero-setup / offline guarantee)
   return {
-    answer: `${deterministicFallback}\n\n> **Question:** ${req.question}\n> *Synthesized directly from FlowLens static AST, DI call graph, and Git diff.*`,
+    answer: `${deterministicFallback}\n\n> **Question:** ${req.question}\n> *Synthesized directly from MoleCode static AST, DI call graph, and Git diff.*`,
     provider: "deterministic-structural",
     referencedFiles
   };
@@ -602,7 +602,7 @@ function buildPrDescriptionWithAssessment(
   if (forge.provider !== "github") {
     return [
       "## Summary",
-      "Automated architectural update generated from interactive **FlowLens** graph review.",
+      "Automated architectural update generated from interactive **MoleCode** graph review.",
       "",
       "### Applied Graph Instructions",
       bulletSummary
@@ -619,10 +619,10 @@ function buildPrDescriptionWithAssessment(
     "",
     "| Dimension | Assessment | Rationale |",
     "|---|---|---|",
-    "| Change confidence | 8/10 | ↑ Changes were generated against grounded FlowLens call-graph and file-span context in an isolated Git worktree.<br>↓ Downstream runtime integration and CI checks remain pending review. |",
+    "| Change confidence | 8/10 | ↑ Changes were generated against grounded MoleCode call-graph and file-span context in an isolated Git worktree.<br>↓ Downstream runtime integration and CI checks remain pending review. |",
     "<!-- /copilot-assessment -->",
     "",
-    "## FlowLens Visual Architecture Update",
+    "## MoleCode Visual Architecture Update",
     "",
     bulletSummary
   ].join("\n");
@@ -638,7 +638,7 @@ function slugifyBranchSegment(text: string): string {
 }
 
 export async function executeAgentChanges(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   req: ApplyChangesRequest,
   onProgress: (state: AgentRunState) => void,
   customApplier?: CustomChangeApplier
@@ -749,10 +749,10 @@ export async function executeAgentChanges(
   const repoPath = snapshot.target.repoPath;
   const baseBranch =
     snapshot.target.prMetadata?.baseRefName ?? snapshot.target.defaultBranch;
-  const branchName = `flowlens/${slugifyBranchSegment(
+  const branchName = `molecode/${slugifyBranchSegment(
     req.title ?? items[0].targetLabel
   )}-${runId}`;
-  const worktreeDir = path.join(os.tmpdir(), "flowlens-worktrees", `wt-${runId}`);
+  const worktreeDir = path.join(os.tmpdir(), "molecode-worktrees", `wt-${runId}`);
 
   fs.mkdirSync(path.dirname(worktreeDir), { recursive: true });
 
@@ -791,16 +791,16 @@ export async function executeAgentChanges(
     await runCmd("git", ["add", "-A"], worktreeDir);
 
     const commitTitle =
-      req.title?.trim() || `FlowLens: ${items[0].targetLabel}`.slice(0, 72);
+      req.title?.trim() || `MoleCode: ${items[0].targetLabel}`.slice(0, 72);
     const commitMsg = `${commitTitle}\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
 
     const commitRes = await runCmd(
       "git",
       [
         "-c",
-        "user.name=FlowLens Agent",
+        "user.name=MoleCode Agent",
         "-c",
-        "user.email=flowlens@users.noreply.github.com",
+        "user.email=molecode@users.noreply.github.com",
         "commit",
         "-m",
         commitMsg

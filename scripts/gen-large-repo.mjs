@@ -341,14 +341,14 @@ function git(root, args) {
  */
 export function generateLargeRepo(options = {}) {
   const seed = options.seed ?? 20261207;
-  const repoDir = options.outDir ?? fs.mkdtempSync(path.join(os.tmpdir(), "flowlens-perf-repo-"));
+  const repoDir = options.outDir ?? fs.mkdtempSync(path.join(os.tmpdir(), "molecode-perf-repo-"));
   fs.mkdirSync(repoDir, { recursive: true });
 
   const { modules, byKind, pickN } = buildModel(seed);
 
   git(repoDir, ["init", "-q", "-b", BASE_BRANCH]);
-  git(repoDir, ["config", "user.name", "FlowLens Perf"]);
-  git(repoDir, ["config", "user.email", "perf@flowlens.dev"]);
+  git(repoDir, ["config", "user.name", "MoleCode Perf"]);
+  git(repoDir, ["config", "user.email", "perf@molecode.dev"]);
   git(repoDir, ["config", "commit.gpgsign", "false"]);
   git(repoDir, ["config", "core.autocrlf", "false"]);
 

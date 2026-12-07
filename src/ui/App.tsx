@@ -73,8 +73,8 @@ import type {
   ArchitectureLayerDetail,
   AuthStatusPayload,
   CodeSheetState,
-  FlowLensSettings,
-  FlowLensSnapshot,
+  MoleCodeSettings,
+  MoleCodeSnapshot,
   MapLayer,
   PinnedChangeItem,
   SelectedElement,
@@ -101,16 +101,16 @@ function applyDocumentTheme(theme: UiTheme): void {
       : theme;
   document.documentElement.setAttribute("data-theme", resolved);
   try {
-    localStorage.setItem("flowlens.theme", theme);
+    localStorage.setItem("molecode.theme", theme);
   } catch {
     // Ignore storage quota errors
   }
 }
 
 export function App() {
-  const [snapshot, setSnapshot] = useState<FlowLensSnapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<MoleCodeSnapshot | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatusPayload | null>(null);
-  const [settings, setSettings] = useState<FlowLensSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<MoleCodeSettings>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toastError, setToastError] = useState<string | null>(null);
@@ -189,9 +189,9 @@ export function App() {
       setAuthStatus(loadedAuth);
       const savedTheme =
         (typeof localStorage !== "undefined" &&
-          (localStorage.getItem("flowlens.theme") as UiTheme | null)) ||
+          (localStorage.getItem("molecode.theme") as UiTheme | null)) ||
         loadedSettings.preferences.theme;
-      const mergedSettings: FlowLensSettings = {
+      const mergedSettings: MoleCodeSettings = {
         ...loadedSettings,
         preferences: {
           ...loadedSettings.preferences,
@@ -204,7 +204,7 @@ export function App() {
       setLoadError(
         err instanceof Error
           ? err.message
-          : "Unable to reach FlowLens local server (/api/snapshot)."
+          : "Unable to reach MoleCode local server (/api/snapshot)."
       );
     } finally {
       setLoading(false);
@@ -745,7 +745,7 @@ export function App() {
   const handleSwitchTarget = useCallback(
     async (payload: {
       input?: string;
-      kind?: FlowLensSnapshot["target"]["kind"];
+      kind?: MoleCodeSnapshot["target"]["kind"];
       branch?: string;
       base?: string;
       pr?: number | string;
@@ -883,7 +883,7 @@ export function App() {
   }, []);
 
   const handleSaveSettings = useCallback(
-    async (next: FlowLensSettings) => {
+    async (next: MoleCodeSettings) => {
       const saved = await saveSettings(next, snapshot);
       setSettings(saved);
       applyDocumentTheme(saved.preferences.theme);
@@ -1043,8 +1043,8 @@ export function App() {
       <div className="fl-fullscreen-state">
         <div className="fl-loader-card is-error">
           <AlertCircle size={26} className="is-rose-icon" />
-          <h2>FlowLens Backend Unreachable</h2>
-          <p>{loadError || "Start the FlowLens server and retry."}</p>
+          <h2>MoleCode Backend Unreachable</h2>
+          <p>{loadError || "Start the MoleCode server and retry."}</p>
           <div className="fl-error-actions">
             <button
               type="button"

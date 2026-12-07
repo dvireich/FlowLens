@@ -49,7 +49,7 @@ function resolveWorkerScriptPath(): string | null {
     }
     const extFromSrc = path.resolve(
       hereDir,
-      "../../.github/extensions/flowlens/parse-worker.mjs"
+      "../../.github/extensions/molecode/parse-worker.mjs"
     );
     if (fs.existsSync(extFromSrc)) {
       return extFromSrc;

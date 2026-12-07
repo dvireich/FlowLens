@@ -1,5 +1,5 @@
 {
-  "name": "flowlens",
+  "name": "molecode",
   "version": "1.0.0",
   "description": "Turns any repository, branch, or pull request into an interactive map of end-to-end journeys, glass diff overlays, and one-click AI changes.",
   "type": "module",
@@ -7,10 +7,10 @@
   "author": "Dvir Reich",
   "repository": {
     "type": "git",
-    "url": "https://github.com/dvireich/FlowLens.git"
+    "url": "https://github.com/dvireich/MoleCode.git"
   },
   "bin": {
-    "flowlens": "./dist/cli.mjs"
+    "molecode": "./dist/cli.mjs"
   },
   "main": "./dist/index.mjs",
   "exports": {
@@ -19,7 +19,7 @@
   },
   "files": [
     "dist",
-    ".github/extensions/flowlens",
+    ".github/extensions/molecode",
     "skills",
     "plugin.json",
     "mcp.json",

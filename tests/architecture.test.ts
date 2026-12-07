@@ -19,27 +19,27 @@ import {
   splitWords,
   walkArchitecture
 } from "../src/core/architecture-model.js";
-import { FlowLensEngine } from "../src/core/engine.js";
+import { MoleCodeEngine } from "../src/core/engine.js";
 import { runCmd } from "../src/core/git-utils.js";
 import { produceArchitectureLayerOverlays, withArchitectureOverlayCounts } from "../src/core/map-layers.js";
 import type { ArchitectureDraftLayer } from "../src/core/architecture-model.js";
-import type { ArchitectureLayerNode, FlowLensSnapshot } from "../src/core/types.js";
-import { startFlowLensServer } from "../src/server/http-server.js";
+import type { ArchitectureLayerNode, MoleCodeSnapshot } from "../src/core/types.js";
+import { startMoleCodeServer } from "../src/server/http-server.js";
 
-process.env.FLOWLENS_DISABLE_BG_AI = "1";
-process.env.FLOWLENS_AI_LOG = "0";
+process.env.MOLECODE_DISABLE_BG_AI = "1";
+process.env.MOLECODE_AI_LOG = "0";
 
-const originalHome = process.env.FLOWLENS_HOME;
+const originalHome = process.env.MOLECODE_HOME;
 const tempDirs: string[] = [];
 function createTempDir(prefix: string): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `flowlens-arch-${prefix}-`));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `molecode-arch-${prefix}-`));
   tempDirs.push(dir);
   return dir;
 }
 
 const DEPENDENCY_KINDS = new Set(["calls", "imports", "injects", "implements", "layer_bypass"]);
 
-function codeFiles(snap: FlowLensSnapshot): Set<string> {
+function codeFiles(snap: MoleCodeSnapshot): Set<string> {
   return new Set(snap.nodes.filter((n) => n.kind !== "external").map((n) => n.filePath.replace(/\\/g, "/")));
 }
 
@@ -51,18 +51,18 @@ function filesOf(layer: ArchitectureLayerNode): string[] {
   return layer.children.length === 0 ? layer.modules : layer.children.flatMap(filesOf);
 }
 
-let realSnapshot: FlowLensSnapshot;
+let realSnapshot: MoleCodeSnapshot;
 
 beforeAll(async () => {
-  process.env.FLOWLENS_HOME = createTempDir("home");
-  const engine = new FlowLensEngine({ watch: false, initialTarget: { cwd: process.cwd() } });
+  process.env.MOLECODE_HOME = createTempDir("home");
+  const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: process.cwd() } });
   realSnapshot = await engine.initialize();
   engine.dispose();
 }, 120_000);
 
 afterAll(() => {
-  if (originalHome === undefined) delete process.env.FLOWLENS_HOME;
-  else process.env.FLOWLENS_HOME = originalHome;
+  if (originalHome === undefined) delete process.env.MOLECODE_HOME;
+  else process.env.MOLECODE_HOME = originalHome;
   for (const d of tempDirs.splice(0)) {
     try {
       fs.rmSync(d, { recursive: true, force: true });
@@ -72,7 +72,7 @@ afterAll(() => {
   }
 });
 
-describe("Architecture layers of the real FlowLens repository (no AI)", () => {
+describe("Architecture layers of the real MoleCode repository (no AI)", () => {
   it("places every module in exactly one leaf, with 3-7 top-level layers and bounded splits", () => {
     const model = realSnapshot.architecture!;
     expect(model.source).toBe("deterministic");
@@ -190,10 +190,10 @@ describe("Architecture layers of the real FlowLens repository (no AI)", () => {
 });
 
 describe("Architecture-scoped overlays", () => {
-  function snapshotWithChangeAndPin(): { snap: FlowLensSnapshot; changedFile: string; pinnedFile: string } {
+  function snapshotWithChangeAndPin(): { snap: MoleCodeSnapshot; changedFile: string; pinnedFile: string } {
     const changedFile = "src/core/engine.ts";
     const pinnedFile = "src/providers/settings-store.ts";
-    const snap: FlowLensSnapshot = structuredClone(realSnapshot);
+    const snap: MoleCodeSnapshot = structuredClone(realSnapshot);
     for (const n of snap.nodes) {
       n.diffStatus = n.filePath.replace(/\\/g, "/") === changedFile ? "modified" : "unchanged";
     }
@@ -442,7 +442,7 @@ describe("Architecture operation with a scripted model", () => {
     expect(result.approved).toBe(true);
     expect(result.attempts).toBe(1);
     expect(result.output?.layers.map((l) => l.id)).toEqual(["integrations", "ordering", "storage"]);
-    expect(prompts[0]).toContain("# Skill: flowlens-architecture");
+    expect(prompts[0]).toContain("# Skill: molecode-architecture");
     expect(prompts[0]).toContain("You have 4 attempts in total");
   });
 
@@ -486,7 +486,7 @@ async function createLayeredRepo(): Promise<string> {
   const dir = createTempDir("repo");
   await runCmd("git", ["init", "-b", "main"], dir);
   await runCmd("git", ["config", "user.name", "Arch Test"], dir);
-  await runCmd("git", ["config", "user.email", "arch@flowlens.dev"], dir);
+  await runCmd("git", ["config", "user.email", "arch@molecode.dev"], dir);
   const write = (rel: string, body: string) => {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     fs.writeFileSync(path.join(dir, rel), body);
@@ -506,7 +506,7 @@ async function createLayeredRepo(): Promise<string> {
 function draftRenamingModel(): { fn: (prompt: string) => Promise<{ text: string }>; architectureCalls: () => number } {
   let architectureCalls = 0;
   const fn = async (prompt: string) => {
-    if (!prompt.includes("# Skill: flowlens-architecture")) return { text: "{}" };
+    if (!prompt.includes("# Skill: molecode-architecture")) return { text: "{}" };
     architectureCalls += 1;
     const input = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1)) as ArchitectureOperationInput;
     const rename = (layers: ArchitectureOperationInput["draft"]): ArchitectureOperationInput["draft"] =>
@@ -523,7 +523,7 @@ function draftRenamingModel(): { fn: (prompt: string) => Promise<{ text: string 
 describe("Shared types and tooling in a small layered repository", () => {
   it("folds the shared types into their owner, draws no call to them, and keeps tooling beside the layers", async () => {
     const repo = await createLayeredRepo();
-    const engine = new FlowLensEngine({ watch: false, initialTarget: { cwd: repo } });
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo } });
     const snap = await engine.initialize();
     engine.dispose();
     const layers = snap.architecture!.layers;
@@ -553,9 +553,9 @@ describe("Engine: deterministic tree first, AI tree progressively, then from cac
   it("publishes the deterministic tree immediately and the AI tree when it lands", async () => {
     const repo = await createLayeredRepo();
     const model = draftRenamingModel();
-    const engine = new FlowLensEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: model.fn });
-    const refined = new Promise<FlowLensSnapshot>((resolve) => {
-      engine.on("snapshot", (s: FlowLensSnapshot) => {
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: model.fn });
+    const refined = new Promise<MoleCodeSnapshot>((resolve) => {
+      engine.on("snapshot", (s: MoleCodeSnapshot) => {
         if (s.architecture?.source === "ai") resolve(s);
       });
     });
@@ -573,7 +573,7 @@ describe("Engine: deterministic tree first, AI tree progressively, then from cac
 
     // A new session on the same modules reads the accepted tree from the cache without asking the model.
     const again = draftRenamingModel();
-    const engine2 = new FlowLensEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: again.fn });
+    const engine2 = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: again.fn });
     const cachedSnap = await engine2.initialize();
     engine2.dispose();
     expect(cachedSnap.architecture?.source).toBe("ai");
@@ -584,13 +584,13 @@ describe("Engine: deterministic tree first, AI tree progressively, then from cac
     const repo = await createLayeredRepo();
     const blockedHome = path.join(createTempDir("blocked"), "not-a-dir");
     fs.writeFileSync(blockedHome, "a file where the cache folder would go");
-    const previousHome = process.env.FLOWLENS_HOME;
-    process.env.FLOWLENS_HOME = blockedHome;
+    const previousHome = process.env.MOLECODE_HOME;
+    process.env.MOLECODE_HOME = blockedHome;
     try {
       const model = draftRenamingModel();
-      const engine = new FlowLensEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: model.fn });
+      const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: model.fn });
       const refined = new Promise<void>((resolve) => {
-        engine.on("snapshot", (s: FlowLensSnapshot) => {
+        engine.on("snapshot", (s: MoleCodeSnapshot) => {
           if (s.architecture?.source === "ai") resolve();
         });
       });
@@ -601,16 +601,16 @@ describe("Engine: deterministic tree first, AI tree progressively, then from cac
       expect(afterRefresh.architecture?.source).toBe("ai");
       expect(model.architectureCalls()).toBe(1);
     } finally {
-      process.env.FLOWLENS_HOME = previousHome;
+      process.env.MOLECODE_HOME = previousHome;
     }
   });
 });
 
 describe("HTTP API: top two levels in the snapshot, deeper levels lazily", () => {
   it("serves a trimmed tree in /api/snapshot and a layer's details from /api/layer/:id", async () => {
-    const srv = await startFlowLensServer({ port: 0, watch: false, initialTarget: { cwd: process.cwd() } });
+    const srv = await startMoleCodeServer({ port: 0, watch: false, initialTarget: { cwd: process.cwd() } });
     try {
-      const snap = (await (await fetch(`${srv.url}api/snapshot`)).json()) as FlowLensSnapshot;
+      const snap = (await (await fetch(`${srv.url}api/snapshot`)).json()) as MoleCodeSnapshot;
       const top = snap.architecture!.layers;
       expect(top.length).toBeGreaterThanOrEqual(3);
       const deep = top.flatMap((l) => l.children).find((c) => c.childCount > 0);

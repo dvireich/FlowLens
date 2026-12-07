@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { FlowLensEngine } from "../src/core/engine.js";
+import { MoleCodeEngine } from "../src/core/engine.js";
 import { answerDeepQuestion } from "../src/core/agent-bridge.js";
 import {
   produceAllMapLayers,
@@ -12,7 +12,7 @@ import {
 import type {
   ArchNode,
   DiffStatus,
-  FlowLensSnapshot,
+  MoleCodeSnapshot,
   FlowScenario,
   MemberMethod,
   ScenarioStep
@@ -29,12 +29,12 @@ import { parseSourceFile } from "../src/core/analyzer/polyglot-parser.js";
 import { parseTargetInput } from "../src/core/target-resolver.js";
 import { reflowLongLines } from "../src/providers/ai-provider.js";
 
-process.env.FLOWLENS_DISABLE_BG_AI = "1";
+process.env.MOLECODE_DISABLE_BG_AI = "1";
 
 const tempDirs: string[] = [];
 
 function createTempDir(prefix: string): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `flowlens-test-${prefix}-`));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `molecode-test-${prefix}-`));
   tempDirs.push(dir);
   return dir;
 }
@@ -268,10 +268,10 @@ public class OrdersController
     await runCmd("git", ["add", "-A"], repoDir);
     await runCmd("git", ["commit", "-m", "Add fraud validator and direct repo call"], repoDir);
 
-    // Switch back to `main` to prove FlowLens inspects `feature/fraud-and-bypass` WITHOUT checking it out!
+    // Switch back to `main` to prove MoleCode inspects `feature/fraud-and-bypass` WITHOUT checking it out!
     await runCmd("git", ["checkout", "main"], repoDir);
 
-    const engine = new FlowLensEngine({
+    const engine = new MoleCodeEngine({
       watch: false,
       initialTarget: {
         cwd: repoDir,
@@ -598,7 +598,7 @@ public class OrdersController
     await runCmd("git", ["add", "-A"], repoDir);
     await runCmd("git", ["commit", "-m", "Introduce fraud validator and direct SQL bypass"], repoDir);
 
-    const engine = new FlowLensEngine({
+    const engine = new MoleCodeEngine({
       watch: false,
       initialTarget: {
         cwd: repoDir,
@@ -686,9 +686,9 @@ public class OrdersController
     engine.dispose();
   });
 
-  it("loads flowlens-comprehension SKILL.md and retries rejected unknown IDs inside SemanticComprehensionOperation", async () => {
+  it("loads molecode-comprehension SKILL.md and retries rejected unknown IDs inside SemanticComprehensionOperation", async () => {
     const skillMd = loadComprehensionSkillMarkdown();
-    expect(skillMd).toContain("flowlens-comprehension");
+    expect(skillMd).toContain("molecode-comprehension");
     expect(skillMd).toContain("Pair every change with both What Changed and Why It Changed");
 
     let callIdx = 0;
@@ -779,7 +779,7 @@ public class OrdersController
     await runCmd("git", ["add", "-A"], repoDir);
     await runCmd("git", ["commit", "-m", "init"], repoDir);
 
-    const engine = new FlowLensEngine({ watch: false, initialTarget: { cwd: repoDir } });
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repoDir } });
     let pushes = 0;
     engine.on("snapshot", () => pushes++);
     const first = await engine.initialize();
@@ -800,8 +800,8 @@ public class OrdersController
     expect(pushes).toBe(2);
   });
 
-  it("analyzes FlowLens itself with zero SQL/EventHub/Kusto false positives and true App -> api -> http-server -> engine edges", async () => {
-    const engine = new FlowLensEngine({
+  it("analyzes MoleCode itself with zero SQL/EventHub/Kusto false positives and true App -> api -> http-server -> engine edges", async () => {
+    const engine = new MoleCodeEngine({
       watch: false,
       initialTarget: {
         cwd: process.cwd()
@@ -828,7 +828,7 @@ public class OrdersController
       (n) => n.filePath === "src/server/http-server.ts"
     );
     const engineNode = snap.nodes.find(
-      (n) => n.filePath === "src/core/engine.ts" && n.name === "FlowLensEngine"
+      (n) => n.filePath === "src/core/engine.ts" && n.name === "MoleCodeEngine"
     );
     const cliNode = snap.nodes.find((n) => n.filePath === "src/cli.ts");
 
@@ -882,7 +882,7 @@ public class OrdersController
       }
     }
 
-    // 5. Provable Flow Completeness, Journey Linking & Coverage Proof on FlowLens itself
+    // 5. Provable Flow Completeness, Journey Linking & Coverage Proof on MoleCode itself
     const scenarios = snap.scenarios ?? [];
     const coverage = snap.flowCoverage!;
     expect(coverage).toBeDefined();
@@ -1117,7 +1117,7 @@ export class NightlyReconciliationScheduler {
     await runCmd("git", ["add", "-A"], repoDir);
     await runCmd("git", ["commit", "-m", "Multi-entrypoint + orphan fixture"], repoDir);
 
-    const engine = new FlowLensEngine({
+    const engine = new MoleCodeEngine({
       watch: false,
       initialTarget: { cwd: repoDir }
     });
@@ -1140,7 +1140,7 @@ export class NightlyReconciliationScheduler {
   });
 });
 
-function buildLayerFixture(): FlowLensSnapshot {
+function buildLayerFixture(): MoleCodeSnapshot {
   const step = (
     id: string,
     nodeId: string,
@@ -1230,8 +1230,8 @@ function buildLayerFixture(): FlowLensSnapshot {
 
   return {
     generatedAt: "",
-    target: { kind: "pr", repoPath: path.join(os.tmpdir(), "flowlens-no-such-repo") } as FlowLensSnapshot["target"],
-    capabilities: {} as FlowLensSnapshot["capabilities"],
+    target: { kind: "pr", repoPath: path.join(os.tmpdir(), "molecode-no-such-repo") } as MoleCodeSnapshot["target"],
+    capabilities: {} as MoleCodeSnapshot["capabilities"],
     stats: { totalFiles: 3, totalNodes: 3, totalEdges: 1, addedNodes: 0, modifiedNodes: 7, removedNodes: 0, blastRadiusNodes: 0, improvementsCount: 1 },
     mainFlow: { narrative: "", source: "deterministic", stages: [], edges: [] },
     nodes: [
@@ -1366,7 +1366,7 @@ describe("Per-level, region-scoped map overlays", () => {
 });
 
 describe("Deep questions about a selected flow", () => {
-  function fixtureWithCode(): FlowLensSnapshot {
+  function fixtureWithCode(): MoleCodeSnapshot {
     const snap = buildLayerFixture();
     snap.target = { ...snap.target, repoName: "shop", displayLabel: "shop" };
     snap.nodes = snap.nodes.map((n) =>
@@ -1397,8 +1397,8 @@ describe("Deep questions about a selected flow", () => {
   });
 
   it("answers offline with the flow's steps and code evidence instead of an empty stub", async () => {
-    const prev = process.env.FLOWLENS_DISABLE_CLI_AGENT;
-    process.env.FLOWLENS_DISABLE_CLI_AGENT = "1";
+    const prev = process.env.MOLECODE_DISABLE_CLI_AGENT;
+    process.env.MOLECODE_DISABLE_CLI_AGENT = "1";
     try {
       const res = await answerDeepQuestion(fixtureWithCode(), {
         question: "Where is the entry written?",
@@ -1409,8 +1409,8 @@ describe("Deep questions about a selected flow", () => {
       expect(res.answer).toContain("**flow-a:step:2** (`ledger.ts:1-40`)");
       expect(res.answer).toContain("```ts\nexport function recordEntry(sku: string) {");
     } finally {
-      if (prev === undefined) delete process.env.FLOWLENS_DISABLE_CLI_AGENT;
-      else process.env.FLOWLENS_DISABLE_CLI_AGENT = prev;
+      if (prev === undefined) delete process.env.MOLECODE_DISABLE_CLI_AGENT;
+      else process.env.MOLECODE_DISABLE_CLI_AGENT = prev;
     }
   });
 });

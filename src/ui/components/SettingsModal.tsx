@@ -29,8 +29,8 @@ import type {
   AiProviderId,
   CheckHealthState,
   ConnectionTestResult,
-  FlowLensSettings,
-  FlowLensSnapshot,
+  MoleCodeSettings,
+  MoleCodeSnapshot,
   UiLanguage,
   UiTheme
 } from "../types";
@@ -38,9 +38,9 @@ import { ExternalServiceEmblem } from "./ExternalServiceIcon";
 import { HighlightedCodeBlock } from "./HighlightedCode";
 
 interface SettingsModalProps {
-  snapshot: FlowLensSnapshot;
-  initialSettings: FlowLensSettings;
-  onSaveSettings: (next: FlowLensSettings) => Promise<void>;
+  snapshot: MoleCodeSnapshot;
+  initialSettings: MoleCodeSettings;
+  onSaveSettings: (next: MoleCodeSettings) => Promise<void>;
   onClose: () => void;
 }
 
@@ -228,7 +228,7 @@ export function SettingsModal({
   onClose
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>("ai");
-  const [draft, setDraft] = useState<FlowLensSettings>(initialSettings);
+  const [draft, setDraft] = useState<MoleCodeSettings>(initialSettings);
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [showSecrets, setShowSecrets] = useState(false);
@@ -492,7 +492,7 @@ export function SettingsModal({
         className="fl-settings-modal fl-lux-settings"
         role="dialog"
         aria-modal="true"
-        aria-label="FlowLens Settings"
+        aria-label="MoleCode Settings"
       >
         <header className="fl-lux-settings-header">
           <div className="fl-lux-settings-title-group">
@@ -1117,7 +1117,7 @@ export function SettingsModal({
                           }
                         }))
                       }
-                      placeholder="flowlens/"
+                      placeholder="molecode/"
                       className="fl-lux-input is-mono"
                     />
                   </label>
@@ -1152,8 +1152,8 @@ export function SettingsModal({
                           />
                         </div>
                         <p>
-                          Embeds FlowLens directly inside the GitHub Copilot side-panel
-                          Canvas and contributes <code>flowlens_*</code> tools.
+                          Embeds MoleCode directly inside the GitHub Copilot side-panel
+                          Canvas and contributes <code>molecode_*</code> tools.
                         </p>
                       </div>
                     </div>
@@ -1198,7 +1198,7 @@ export function SettingsModal({
                           />
                         </div>
                         <p>
-                          Connects FlowLens system flow summaries, blast-radius diffs,
+                          Connects MoleCode system flow summaries, blast-radius diffs,
                           and pinned review notes to Claude Code.
                         </p>
                       </div>
@@ -1230,7 +1230,7 @@ export function SettingsModal({
                         MCP Configuration for Cursor / Windsurf
                       </h5>
                       <p className="fl-muted-note">
-                        Add to your editor&apos;s <code>mcp.json</code> to expose FlowLens
+                        Add to your editor&apos;s <code>mcp.json</code> to expose MoleCode
                         tools to any MCP host.
                       </p>
                     </div>

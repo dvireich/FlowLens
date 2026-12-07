@@ -1,11 +1,11 @@
-import type { FlowLensSettings, FlowLensSnapshot } from "./types";
+import type { MoleCodeSettings, MoleCodeSnapshot } from "./types";
 
 export const DEFAULT_MCP_SNIPPET = JSON.stringify(
   {
     mcpServers: {
-      flowlens: {
+      molecode: {
         command: "npx",
-        args: ["-y", "github:dvireich/FlowLens", "mcp"]
+        args: ["-y", "github:dvireich/MoleCode", "mcp"]
       }
     }
   },
@@ -13,7 +13,7 @@ export const DEFAULT_MCP_SNIPPET = JSON.stringify(
   2
 );
 
-export const DEFAULT_SETTINGS: FlowLensSettings = {
+export const DEFAULT_SETTINGS: MoleCodeSettings = {
   ai: {
     understandingProvider: "auto",
     agentProvider: "auto",
@@ -34,7 +34,7 @@ export const DEFAULT_SETTINGS: FlowLensSettings = {
     azdoPat: "",
     azdoOrgUrl: "https://dev.azure.com/contoso",
     createPrAsDraft: false,
-    branchPrefix: "flowlens/",
+    branchPrefix: "molecode/",
     enableAzdoMcp: true
   },
   integrations: {
@@ -56,11 +56,11 @@ export const DEFAULT_SETTINGS: FlowLensSettings = {
   }
 };
 
-export function createDemoSnapshot(): FlowLensSnapshot {
+export function createDemoSnapshot(): MoleCodeSnapshot {
   return {
     generatedAt: new Date().toISOString(),
     target: {
-      rawInput: "https://github.com/dvireich/FlowLens/pull/42",
+      rawInput: "https://github.com/dvireich/MoleCode/pull/42",
       kind: "pr",
       repoPath: "/workspace/OrderPulse",
       repoName: "OrderPulse",
@@ -88,7 +88,7 @@ export function createDemoSnapshot(): FlowLensSnapshot {
         state: "OPEN",
         headRefName: "feat/realtime-settlement-pipeline",
         baseRefName: "main",
-        url: "https://github.com/dvireich/FlowLens/pull/42",
+        url: "https://github.com/dvireich/MoleCode/pull/42",
         additions: 418,
         deletions: 74
       },
@@ -121,7 +121,7 @@ export function createDemoSnapshot(): FlowLensSnapshot {
           state: "OPEN",
           headRefName: "feat/realtime-settlement-pipeline",
           baseRefName: "main",
-          url: "https://github.com/dvireich/FlowLens/pull/42",
+          url: "https://github.com/dvireich/MoleCode/pull/42",
           additions: 418,
           deletions: 74
         },
@@ -132,7 +132,7 @@ export function createDemoSnapshot(): FlowLensSnapshot {
           state: "OPEN",
           headRefName: "perf/ledger-read-pool",
           baseRefName: "main",
-          url: "https://github.com/dvireich/FlowLens/pull/39",
+          url: "https://github.com/dvireich/MoleCode/pull/39",
           additions: 126,
           deletions: 41
         }

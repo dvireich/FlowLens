@@ -21,9 +21,6 @@ Engineers explain software in layers: this layer calls that one, and you go deep
   <img alt="A base map of layers with a change, a plan and a proposal floating over it as glass layers, and a dig into one layer that opens its own map." src="docs/layer-driven-design.svg" width="880">
 </p>
 
-> [!NOTE]
-> MoleCode is the new name for FlowLens. The CLI, the Copilot extension and the MCP ids below still say `flowlens`; their rename is coming in a later release.
-
 Works with **GitHub Copilot**, **Claude Code**, **GitHub** and **Azure DevOps**.
 
 ---
@@ -59,56 +56,56 @@ Works with **GitHub Copilot**, **Claude Code**, **GitHub** and **Azure DevOps**.
 
 ```bash
 # Visualize current repository (Working Tree vs HEAD)
-npx github:dvireich/FlowLens
+npx github:dvireich/MoleCode
 
 # Visualize any branch vs main without checking it out
-npx github:dvireich/FlowLens --branch feature/payments --base main
+npx github:dvireich/MoleCode --branch feature/payments --base main
 
 # Visualize any GitHub Pull Request (local or remote — auto-cached!)
-npx github:dvireich/FlowLens https://github.com/owner/repo/pull/123
+npx github:dvireich/MoleCode https://github.com/owner/repo/pull/123
 
 # Visualize any Azure DevOps Pull Request
-npx github:dvireich/FlowLens https://dev.azure.com/org/project/_git/repo/pullrequest/42
+npx github:dvireich/MoleCode https://dev.azure.com/org/project/_git/repo/pullrequest/42
 ```
 
 ### 2. GitHub Copilot App & CLI (Native Canvas + Extension)
 
-Install globally into `~/.copilot/extensions/flowlens`:
+Install globally into `~/.copilot/extensions/molecode`:
 
 ```bash
-npx github:dvireich/FlowLens install --copilot
+npx github:dvireich/MoleCode install --copilot
 ```
 
 Or install as a Copilot plugin:
 
 ```bash
-copilot plugin install dvireich/FlowLens
+copilot plugin install dvireich/MoleCode
 ```
 
 Inside **GitHub Copilot**, ask:
-> *"Open FlowLens on this repo"* or *"Open FlowLens for PR #42"*
+> *"Open MoleCode on this repo"* or *"Open MoleCode for PR #42"*
 
-Copilot opens the interactive **FlowLens Canvas** directly in the side panel and exposes `flowlens_open`, `flowlens_summary`, and `flowlens_pending_feedback`.
+Copilot opens the interactive **MoleCode Canvas** directly in the side panel and exposes `molecode_open`, `molecode_summary`, and `molecode_pending_feedback`.
 
 ### 3. Claude Code & MCP Hosts (Cursor, Windsurf, Copilot MCP)
 
 Register the stdio MCP server in one command:
 
 ```bash
-npx github:dvireich/FlowLens install --claude
+npx github:dvireich/MoleCode install --claude
 # Or via Claude CLI:
-claude mcp add flowlens -- npx -y github:dvireich/FlowLens mcp
+claude mcp add molecode -- npx -y github:dvireich/MoleCode mcp
 ```
 
 ---
 
 ## 🗺️ Spatial Architecture, Pluggable Layers & Motion Spec
 
-FlowLens separates **Zoom Depth (LOD)** from **Thematic Map Layers** over a single GPU-accelerated coordinate space:
+MoleCode separates **Zoom Depth (LOD)** from **Thematic Map Layers** over a single GPU-accelerated coordinate space:
 
 - **Architecture layer model (`snapshot.architecture`):** the codebase cut into its real layers the way an engineer explains a design: a few top-level layers (3–7) for the big picture, each split into sub-layers until small cohesive groups of modules. Depth varies per branch and is decided by the code.
   - Each layer node has an `id`, a short `name` grounded in what its modules do (e.g. "Integrations (MCP, CLI, HTTP)", "Git & GitHub access"), a one-sentence `purpose`, `children`, `modules` (the files a leaf owns; every module sits in exactly one leaf), `flows` (journeys that run through it) and `calls: [{ toLayerId, why, weight }]` to its siblings, derived from the real import and call graph aggregated to that level. Shared type modules (type-only files that depend only on other such files) are folded into the layer that uses them most, listed in the leaf's `sharedKernel`, and are never the target of a call. Tooling (top-level folders outside the main source that no other module depends on and no journey from outside reaches, e.g. scripts and assets) is kept beside the layers in `architecture.tooling` (`kind: "tooling"`, `hiddenByDefault: true`), never among them. `overlayCounts` gives the `change`, `planned`, `improvements` and `coverage` (possibly dead code) items in the layer and its descendants.
-  - **Built in two steps.** A deterministic tree comes first (folders and subsystems as seeds, greedy modularity clustering over the dependency graph, merges that keep dependencies pointing one way); layers are named and described by responsibility from the code's own evidence: the ways in a layer offers, the outside systems it talks to, the screens it draws, otherwise the words that set its files apart and the functions other parts call it for. Purposes say what the layer does, never how it relates to its siblings. It is what you get without AI and it is published immediately. Then an agentic operation (`src/core/architecture-operation.ts`, principles in `skills/flowlens-architecture/SKILL.md`) reads that evidence and submits a refined tree; mechanical slips are repaired in code rather than costing an attempt: missing or repeated modules, invalid ids, calls that are not between siblings or not backed by the graph, layers of only shared types or re-exports, and leaves that are too large (split from folders and the graph). The check then rejects only what the model must decide: a top level outside 3–7 layers, more than 7 children, and names or purposes that share no word with what the layer's own modules do (so textbook names the code never uses are rejected). A rejection comes back with the reasons and the previous tree to edit. The accepted tree is cached per module set and replaces the deterministic one over SSE.
+  - **Built in two steps.** A deterministic tree comes first (folders and subsystems as seeds, greedy modularity clustering over the dependency graph, merges that keep dependencies pointing one way); layers are named and described by responsibility from the code's own evidence: the ways in a layer offers, the outside systems it talks to, the screens it draws, otherwise the words that set its files apart and the functions other parts call it for. Purposes say what the layer does, never how it relates to its siblings. It is what you get without AI and it is published immediately. Then an agentic operation (`src/core/architecture-operation.ts`, principles in `skills/molecode-architecture/SKILL.md`) reads that evidence and submits a refined tree; mechanical slips are repaired in code rather than costing an attempt: missing or repeated modules, invalid ids, calls that are not between siblings or not backed by the graph, layers of only shared types or re-exports, and leaves that are too large (split from folders and the graph). The check then rejects only what the model must decide: a top level outside 3–7 layers, more than 7 children, and names or purposes that share no word with what the layer's own modules do (so textbook names the code never uses are rejected). A rejection comes back with the reasons and the previous tree to edit. The accepted tree is cached per module set and replaces the deterministic one over SSE.
   - **API:** `GET /api/snapshot` (and the SSE `snapshot` event) carries the top two levels; nodes keep `childCount` so deeper levels load with `GET /api/layer/:id` (or `root`), which returns the layer, its children with their calls, its flows, its modules and its overlays.
   - **Per-layer overlays:** `change`, `planned`, `improvements` and `coverage` can be scoped to a layer, keyed `kind:layer:<layerId>`; they annotate the layer's sub-layers (or a leaf's files) and count the layer plus its descendants.
 - **The map is the layer tree (`src/ui/components/ArchitectureMap.tsx`, layout in `src/ui/architectureLayout.ts`):**
@@ -124,7 +121,7 @@ FlowLens separates **Zoom Depth (LOD)** from **Thematic Map Layers** over a sing
 - **Extensible Thematic `MapLayer` Stack (`snapshot.layers`):**
   - Built-in layers: `change` (PR/branch diff tracing-paper sheet with opacity & base-map peek), `planned` (pending proposals & live agent runs anchored to target nodes), `improvements` (violet hotspot insights), `journeys` (bundled cross-flow routes), `external-services`, and `coverage` (`Possibly dead code` with structural reachability evidence).
   - **Per-level, region-scoped overlays:** `change`, `planned` and `improvements` exist once per depth and scope, keyed `kind:L<level>:<scopeId>` (`key`) with an `extent` (the card ids they annotate, plus the file span at `L3`). `L0` (`scopeId: "system"`) annotates flows only and ships in `snapshot.layers`; `L1` (a flow id) annotates steps; `L2` (a step id) annotates rules and contracts; `L3` (a step id) annotates changed methods with line spans. `L1`–`L3` load lazily with `GET /api/flow/:id/detail`, or one scope at a time with `GET /api/layers?level=<0-3>&scope=<id>`. A region with nothing to show has no overlay, and `count` is the number of distinct items the overlay shows at that level.
-  - **Custom & Pattern Layers (Planned Extension Point):** `MapLayer` is a plain serializable JSON spec (`kind`, `style`, `nodeAnnotations`, `edgeOverlays`, `regionOverlays`, `proposedNodes` with `fit`/`conflict`/`proposed` status). Custom layers can be registered via `registerMapLayerProducer` (`src/core/map-layers.ts`) or dropped into `.flowlens/layers/*.json` and render automatically without UI changes.
+  - **Custom & Pattern Layers (Planned Extension Point):** `MapLayer` is a plain serializable JSON spec (`kind`, `style`, `nodeAnnotations`, `edgeOverlays`, `regionOverlays`, `proposedNodes` with `fit`/`conflict`/`proposed` status). Custom layers can be registered via `registerMapLayerProducer` (`src/core/map-layers.ts`) or dropped into `.molecode/layers/*.json` and render automatically without UI changes.
 - **Unified Motion System:**
   - **Camera:** Critically damped 2nd-order spring (`ω₀ = 15.5 rad/s`, `ζ = 1.0`) carrying live wheel/trackpad velocity across pan, focal-point `Ctrl/⌘`+scroll zoom, and `flyTo` transitions (`0` React state re-renders per frame).
   - **Transitions:** Container dive morph (`340ms cubic-bezier(0.22, 1, 0.36, 1)`), inner step rise stagger (`24ms` per step), orthogonal edge path draw-in (`320ms`), micro-interactions (`140ms`), and full `prefers-reduced-motion: reduce` support.

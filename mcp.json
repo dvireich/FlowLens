@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "flowlens": {
+    "molecode": {
       "command": "npx",
-      "args": ["-y", "github:dvireich/FlowLens", "mcp"]
+      "args": ["-y", "github:dvireich/MoleCode", "mcp"]
     }
   }
 }

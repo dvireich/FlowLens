@@ -4,8 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { runCmd } from "../../src/core/git-utils.js";
 import {
-  startFlowLensServer,
-  type RunningFlowLensServer
+  startMoleCodeServer,
+  type RunningMoleCodeServer
 } from "../../src/server/http-server.js";
 import { sanitizePlainTextLabel } from "../../src/ui/layout.js";
 import {
@@ -24,18 +24,18 @@ import {
   type ArchLayerJson
 } from "./archMapHelpers.js";
 
-const ARTIFACT_DIR = path.join(os.tmpdir(), "flowlens-visual-audit");
+const ARTIFACT_DIR = path.join(os.tmpdir(), "molecode-visual-audit");
 
-let server: RunningFlowLensServer | null = null;
+let server: RunningMoleCodeServer | null = null;
 let sampleRepoDir: string | null = null;
 
 test.beforeAll(async () => {
   fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
-  sampleRepoDir = fs.mkdtempSync(path.join(os.tmpdir(), "flowlens-e2e-repo-"));
+  sampleRepoDir = fs.mkdtempSync(path.join(os.tmpdir(), "molecode-e2e-repo-"));
 
   await runCmd("git", ["init", "-b", "main"], sampleRepoDir);
-  await runCmd("git", ["config", "user.name", "FlowLens E2E"], sampleRepoDir);
-  await runCmd("git", ["config", "user.email", "e2e@flowlens.dev"], sampleRepoDir);
+  await runCmd("git", ["config", "user.name", "MoleCode E2E"], sampleRepoDir);
+  await runCmd("git", ["config", "user.email", "e2e@molecode.dev"], sampleRepoDir);
   await runCmd(
     "git",
     ["remote", "add", "origin", "https://github.com/acme/checkout-platform.git"],
@@ -211,7 +211,7 @@ public class CheckoutController
   await runCmd("git", ["add", "-A"], sampleRepoDir);
   await runCmd("git", ["commit", "-m", "Add FraudRiskEngine and checkout update"], sampleRepoDir);
 
-  server = await startFlowLensServer({
+  server = await startMoleCodeServer({
     port: 0,
     watch: false,
     initialTarget: {
@@ -493,7 +493,7 @@ test("Architecture map, big picture first: one card per top-level layer, one arr
     const size = `${viewport.width}x${viewport.height}`;
     const context = await browser.newContext({ viewport });
     await context.addInitScript(() =>
-      window.localStorage.setItem("flowlens.coach.dismissed.v1", "1")
+      window.localStorage.setItem("molecode.coach.dismissed.v1", "1")
     );
     const page = await context.newPage();
     const snap = await fetchArchSnapshot(page, server!.url);
@@ -550,7 +550,7 @@ test("Architecture map, big picture first: one card per top-level layer, one arr
 test("Diving into a layer opens it in place with its sub-layers, their calls and its flows; leaves list modules and open code; the navigator path follows; zoom and Esc go back up", async ({
   browser
 }) => {
-  const selfServer = await startFlowLensServer({
+  const selfServer = await startMoleCodeServer({
     port: 0,
     watch: false,
     initialTarget: { cwd: process.cwd() }
@@ -563,13 +563,13 @@ test("Diving into a layer opens it in place with its sub-layers, their calls and
       const size = `${viewport.width}x${viewport.height}`;
       const context = await browser.newContext({ viewport });
       await context.addInitScript(() =>
-        window.localStorage.setItem("flowlens.coach.dismissed.v1", "1")
+        window.localStorage.setItem("molecode.coach.dismissed.v1", "1")
       );
       const page = await context.newPage();
       const snap = await fetchArchSnapshot(page, selfServer.url);
       const top = snap.architecture!.layers;
       const parent = top.find((l) => l.childCount > 0)!;
-      expect(parent, "FlowLens has a top-level layer with sub-layers").toBeTruthy();
+      expect(parent, "MoleCode has a top-level layer with sub-layers").toBeTruthy();
 
       await page.goto(selfServer.url, { waitUntil: "networkidle" });
       await waitForArchMap(page);
@@ -699,7 +699,7 @@ test("Context card for a layer: name, purpose, calls in and out, Dive / View cod
     const size = `${viewport.width}x${viewport.height}`;
     const context = await browser.newContext({ viewport });
     await context.addInitScript(() =>
-      window.localStorage.setItem("flowlens.coach.dismissed.v1", "1")
+      window.localStorage.setItem("molecode.coach.dismissed.v1", "1")
     );
     const page = await context.newPage();
     const snap = await fetchArchSnapshot(page, server!.url);
@@ -833,7 +833,7 @@ test("Context card for a layer: name, purpose, calls in and out, Dive / View cod
 test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chrome text, zero overlaps with each other or the default-fit map (1520 and 820)", async ({
   browser
 }) => {
-  const selfServer = await startFlowLensServer({
+  const selfServer = await startMoleCodeServer({
     port: 0,
     watch: false,
     initialTarget: { cwd: process.cwd() }
@@ -924,10 +924,10 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
   }
 });
 
-test("FlowLens maps its own codebase cleanly: every top-level layer opens with zero overlaps and zero arrows through cards", async ({
+test("MoleCode maps its own codebase cleanly: every top-level layer opens with zero overlaps and zero arrows through cards", async ({
   browser
 }) => {
-  const selfServer = await startFlowLensServer({
+  const selfServer = await startMoleCodeServer({
     port: 0,
     watch: false,
     initialTarget: { cwd: process.cwd() }
@@ -935,7 +935,7 @@ test("FlowLens maps its own codebase cleanly: every top-level layer opens with z
   try {
     const context = await browser.newContext({ viewport: { width: 1520, height: 920 } });
     await context.addInitScript(() =>
-      window.localStorage.setItem("flowlens.coach.dismissed.v1", "1")
+      window.localStorage.setItem("molecode.coach.dismissed.v1", "1")
     );
     const page = await context.newPage();
     const snap = await fetchArchSnapshot(page, selfServer.url);
@@ -978,10 +978,10 @@ test("FlowLens maps its own codebase cleanly: every top-level layer opens with z
 test("Performance CI Gate: 200-endpoint repository pans, zooms and dives through layers with ZERO Long Tasks > 50ms", async ({
   page
 }) => {
-  const largeDir = fs.mkdtempSync(path.join(os.tmpdir(), "flowlens-200flows-"));
+  const largeDir = fs.mkdtempSync(path.join(os.tmpdir(), "molecode-200flows-"));
   await runCmd("git", ["init", "-b", "main"], largeDir);
   await runCmd("git", ["config", "user.name", "Perf Bot"], largeDir);
-  await runCmd("git", ["config", "user.email", "perf@flowlens.dev"], largeDir);
+  await runCmd("git", ["config", "user.email", "perf@molecode.dev"], largeDir);
   fs.mkdirSync(path.join(largeDir, "src", "controllers"), { recursive: true });
   fs.mkdirSync(path.join(largeDir, "src", "services"), { recursive: true });
   fs.writeFileSync(
@@ -1006,7 +1006,7 @@ export class Endpoint${i}Controller {
   await runCmd("git", ["add", "-A"], largeDir);
   await runCmd("git", ["commit", "-m", "200-flow synthetic repo"], largeDir);
 
-  const perfServer = await startFlowLensServer({
+  const perfServer = await startMoleCodeServer({
     port: 0,
     watch: false,
     initialTarget: { cwd: largeDir }

@@ -3,7 +3,7 @@ import { loadSettings, resolveExecutableInPath } from "./settings-store.js";
 import type {
   AzureDevOpsRepoInfo,
   CreatePullRequestParams,
-  FlowLensSettings,
+  MoleCodeSettings,
   ForgeConnectionTestResult,
   ForgeKind,
   ForgePullRequest,
@@ -18,7 +18,7 @@ const CREDENTIAL_TIMEOUT_MS = 5_000;
 const FORGE_HTTP_TIMEOUT_MS = 30_000;
 
 export interface ForgeRequestOptions {
-  settings?: FlowLensSettings;
+  settings?: MoleCodeSettings;
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
   skipGitCredentialFill?: boolean;
@@ -111,7 +111,7 @@ export function parseForgeTarget(
   rawInput: string,
   contextOrOptions?:
     | ForgeRepoInfo
-    | { contextRepo?: ForgeRepoInfo; settings?: FlowLensSettings }
+    | { contextRepo?: ForgeRepoInfo; settings?: MoleCodeSettings }
 ): ParsedForgeTarget {
   const options = isForgeRepoInfo(contextOrOptions)
     ? { contextRepo: contextOrOptions }
@@ -408,7 +408,7 @@ export const parseForgeUrl = parseForgeTarget;
 
 export function detectForgeFromRemoteUrl(
   remoteUrl: string,
-  options?: { settings?: FlowLensSettings }
+  options?: { settings?: MoleCodeSettings }
 ): ForgeRepoInfo | null {
   const trimmed = remoteUrl.trim();
   if (!trimmed) {
@@ -859,7 +859,7 @@ async function buildForgeHeaders(
   );
 
   const headers: Record<string, string> = {
-    "user-agent": "FlowLens/1.0",
+    "user-agent": "MoleCode/1.0",
     accept:
       repoInfo.kind === "github"
         ? "application/vnd.github+json"
@@ -1021,7 +1021,7 @@ export async function createPullRequest(
 
 function resolveAzDoOrgTarget(
   targetUrlOrOrg: string | undefined,
-  settings: FlowLensSettings
+  settings: MoleCodeSettings
 ): { protocol: "http" | "https"; host: string; org: string; orgUrl: string } | null {
   const raw =
     targetUrlOrOrg?.trim() ||
@@ -1141,7 +1141,7 @@ export async function testForgeConnection(
       const response = await fetchFn(`${apiBaseUrl}/user`, {
         method: "GET",
         headers: {
-          "user-agent": "FlowLens/1.0",
+          "user-agent": "MoleCode/1.0",
           accept: "application/vnd.github+json",
           "x-github-api-version": "2022-11-28",
           authorization: cred.authorizationHeader,
@@ -1208,7 +1208,7 @@ export async function testForgeConnection(
       {
         method: "GET",
         headers: {
-          "user-agent": "FlowLens/1.0",
+          "user-agent": "MoleCode/1.0",
           accept: "application/json",
           authorization: cred.authorizationHeader,
         },
@@ -1222,7 +1222,7 @@ export async function testForgeConnection(
         {
           method: "GET",
           headers: {
-            "user-agent": "FlowLens/1.0",
+            "user-agent": "MoleCode/1.0",
             accept: "application/json",
             authorization: cred.authorizationHeader,
           },

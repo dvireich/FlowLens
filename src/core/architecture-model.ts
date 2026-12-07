@@ -8,7 +8,7 @@ import type {
   ArchitectureModel,
   DiffStatus,
   ExternalServiceKind,
-  FlowLensSnapshot,
+  MoleCodeSnapshot,
   MapLayer,
   TriggerKind
 } from "./types.js";
@@ -265,7 +265,7 @@ function findTooling(
 }
 
 /** Collects modules (one per source file), their dependency graph and journeys from a snapshot. */
-export function collectArchitectureEvidence(snapshot: FlowLensSnapshot): ArchitectureEvidence {
+export function collectArchitectureEvidence(snapshot: MoleCodeSnapshot): ArchitectureEvidence {
   const fileOfNode = new Map<string, string>();
   const byPath = new Map<string, ArchitectureModuleEvidence>();
   const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
@@ -627,7 +627,7 @@ export interface ArchitectureLayerDetail {
 
 /** Assembles what `/api/layer/:id` returns for one layer (or the root), or null if it is unknown. */
 export function buildArchitectureLayerDetail(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   layerId: string,
   overlays: MapLayer[]
 ): ArchitectureLayerDetail | null {

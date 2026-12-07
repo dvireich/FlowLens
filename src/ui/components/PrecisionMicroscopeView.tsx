@@ -26,7 +26,7 @@ import type {
   DecisionFact,
   DiffStatus,
   ExternalDependencyBadgeInfo,
-  FlowLensSnapshot,
+  MoleCodeSnapshot,
   FlowScenario,
   MemberMethod,
   ScenarioStep,
@@ -46,7 +46,7 @@ import {
 export { parseTrueDiffLines, type ParsedDiffLine };
 
 export interface PrecisionMicroscopeViewProps {
-  snapshot: FlowLensSnapshot;
+  snapshot: MoleCodeSnapshot;
   lens: WorkspaceLens;
   activeScenario: FlowScenario | null;
   activeStep: ScenarioStep | null;

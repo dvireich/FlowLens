@@ -104,7 +104,7 @@ export type ArchitecturePromptRunner = (
 
 export function loadArchitectureSkillMarkdown(): string {
   return loadSkillMarkdown(
-    "flowlens-architecture",
+    "molecode-architecture",
     "Explain the codebase like an engineer's design doc: big picture first, each layer has one clear responsibility, dependencies mostly point one way, name layers by responsibility and not by folder, 3 to 7 children per level."
   );
 }
@@ -590,7 +590,7 @@ function renderPrompt(
     "# Mission",
     "Cut this codebase into its real architecture layers the way an engineer explains a design: the big picture first, then each layer split into the sub-layers it is made of, down to small cohesive groups of modules. Success: a newcomer reading only the layer names, purposes and calls understands how the code is structured and which part calls which.",
     "",
-    "# Skill: flowlens-architecture",
+    "# Skill: molecode-architecture",
     skillMarkdown,
     "",
     "# Instructions",

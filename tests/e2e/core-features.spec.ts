@@ -4,8 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { runCmd } from "../../src/core/git-utils.js";
 import {
-  startFlowLensServer,
-  type RunningFlowLensServer
+  startMoleCodeServer,
+  type RunningMoleCodeServer
 } from "../../src/server/http-server.js";
 import { diveToModules, settle, waitForArchMap } from "./archMapHelpers.js";
 
@@ -14,11 +14,11 @@ import { diveToModules, settle, waitForArchMap } from "./archMapHelpers.js";
  * ask a deep question about a flow, open code, build a change through the agent and see it on the map.
  */
 
-let server: RunningFlowLensServer | null = null;
+let server: RunningMoleCodeServer | null = null;
 const tempDirs: string[] = [];
 
 function tempDir(prefix: string): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `flowlens-core-${prefix}-`));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `molecode-core-${prefix}-`));
   tempDirs.push(dir);
   return dir;
 }
@@ -35,8 +35,8 @@ test.beforeAll(async () => {
   const repo = tempDir("repo");
   await runCmd("git", ["init", "--bare", "-b", "main"], origin);
   await runCmd("git", ["init", "-b", "main"], repo);
-  await runCmd("git", ["config", "user.name", "FlowLens E2E"], repo);
-  await runCmd("git", ["config", "user.email", "e2e@flowlens.dev"], repo);
+  await runCmd("git", ["config", "user.name", "MoleCode E2E"], repo);
+  await runCmd("git", ["config", "user.email", "e2e@molecode.dev"], repo);
   await runCmd("git", ["remote", "add", "origin", origin], repo);
 
   write(
@@ -79,7 +79,7 @@ public class OrderOrchestrator : IOrderOrchestrator
   await runCmd("git", ["commit", "-m", "Initial checkout"], repo);
   await runCmd("git", ["push", "-u", "origin", "main"], repo);
 
-  server = await startFlowLensServer({
+  server = await startMoleCodeServer({
     port: 0,
     watch: false,
     initialTarget: { cwd: repo },
@@ -189,11 +189,11 @@ test("Build runs the agent in an isolated worktree and the new change shows on t
   const banner = page.locator(".fl-agent-banner");
   await expect(banner).toHaveClass(/status-succeeded/, { timeout: 60_000 });
   await expect(banner.locator(".fl-agent-branch-chip")).toContainText(
-    "flowlens/"
+    "molecode/"
   );
   await expect(page.locator(".fl-map-target-chip")).toHaveAttribute(
     "title",
-    /flowlens\/[\w-]*reject-empty-skus/
+    /molecode\/[\w-]*reject-empty-skus/
   );
 
   // The change shows on the map: a layer now counts a changed module.

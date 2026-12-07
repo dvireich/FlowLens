@@ -23,7 +23,7 @@ import type {
   ArchitectureModel,
   ArchitectureOverlayKind,
   DiffStatus,
-  FlowLensSnapshot,
+  MoleCodeSnapshot,
   FlowScenario,
   SelectedElement
 } from "../types";
@@ -55,7 +55,7 @@ const OVERLAY_BADGES: Array<{
 ];
 
 export interface ArchitectureMapProps {
-  snapshot: FlowLensSnapshot;
+  snapshot: MoleCodeSnapshot;
   model: ArchitectureModel;
   scenarios: FlowScenario[];
   /** Layers you dived through, top level first; empty for the whole system. */

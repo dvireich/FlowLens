@@ -629,7 +629,7 @@ export interface ArchitectureLayerDetail {
   overlays: MapLayer[];
 }
 
-export interface FlowLensSnapshot {
+export interface MoleCodeSnapshot {
   generatedAt: string;
   target: ResolvedTarget;
   capabilities: EnvironmentCapabilities;
@@ -722,7 +722,7 @@ export type AiProviderId =
   | "gemini"
   | "custom";
 
-export interface FlowLensSettings {
+export interface MoleCodeSettings {
   ai: {
     understandingProvider: AiProviderId;
     agentProvider: AiProviderId;

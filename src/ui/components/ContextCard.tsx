@@ -10,14 +10,14 @@ import {
 } from "../contextCard";
 import { resolveTextDir } from "../i18n";
 import type {
-  FlowLensSnapshot,
+  MoleCodeSnapshot,
   FlowScenario,
   SelectedElement,
   UiLanguage
 } from "../types";
 
 export interface ContextCardProps {
-  snapshot: FlowLensSnapshot;
+  snapshot: MoleCodeSnapshot;
   scenarios: FlowScenario[];
   selected: SelectedElement;
   language: UiLanguage;

@@ -110,26 +110,26 @@ function createLocalRoutingFetch(localBaseUrl: string): typeof fetch {
 
 describe("Track A — Settings Store & Environment Capabilities", () => {
   let tempDir: string;
-  let originalFlowlensHome: string | undefined;
+  let originalMolecodeHome: string | undefined;
 
   beforeEach(() => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "flowlens-settings-test-"));
-    originalFlowlensHome = process.env.FLOWLENS_HOME;
-    process.env.FLOWLENS_HOME = tempDir;
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "molecode-settings-test-"));
+    originalMolecodeHome = process.env.MOLECODE_HOME;
+    process.env.MOLECODE_HOME = tempDir;
   });
 
   afterEach(() => {
-    if (originalFlowlensHome === undefined) {
-      delete process.env.FLOWLENS_HOME;
+    if (originalMolecodeHome === undefined) {
+      delete process.env.MOLECODE_HOME;
     } else {
-      process.env.FLOWLENS_HOME = originalFlowlensHome;
+      process.env.MOLECODE_HOME = originalMolecodeHome;
     }
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it("returns universal cross-platform defaults and stores settings in ~/.flowlens/settings.json", () => {
+  it("returns universal cross-platform defaults and stores settings in ~/.molecode/settings.json", () => {
     const settingsPath = getSettingsFilePath({ homeDir: tempDir });
-    expect(settingsPath).toBe(path.join(tempDir, ".flowlens", "settings.json"));
+    expect(settingsPath).toBe(path.join(tempDir, ".molecode", "settings.json"));
 
     const loaded = loadSettings({ homeDir: tempDir });
     expect(loaded.ai.understandingProvider).toBe("auto");
@@ -149,7 +149,7 @@ describe("Track A — Settings Store & Environment Capabilities", () => {
     expect(loaded.ai.gemini).toEqual({
       model: "gemini-2.5-pro",
     });
-    expect(loaded.forges.branchPrefix).toBe("flowlens/");
+    expect(loaded.forges.branchPrefix).toBe("molecode/");
     expect(loaded.forges.enableAzureDevOpsMcp).toBe(true);
     expect(loaded.preferences).toEqual({
       language: "auto",
@@ -264,7 +264,7 @@ describe("Track A — Settings Store & Environment Capabilities", () => {
       tempDir,
       ".copilot",
       "extensions",
-      "flowlens",
+      "molecode",
       "extension.mjs"
     );
     fs.mkdirSync(path.dirname(extPath), { recursive: true });
@@ -277,7 +277,7 @@ describe("Track A — Settings Store & Environment Capabilities", () => {
         projects: {
           "/workspace/demo": {
             mcpServers: {
-              "flowlens-mcp": { command: "npx", args: ["flowlens"] },
+              "molecode-mcp": { command: "npx", args: ["molecode"] },
             },
           },
         },
@@ -309,15 +309,15 @@ describe("Track A — Settings Store & Environment Capabilities", () => {
 describe("Track A — Universal Forge URL Parsing & Multi-Strategy Auth", () => {
   it("parses GitHub, GitHub Enterprise, and shorthand URLs/references", () => {
     const ghRepo = detectForgeFromRemoteUrl(
-      "https://github.com/dvireich/FlowLens.git"
+      "https://github.com/dvireich/MoleCode.git"
     );
     expect(ghRepo).toEqual({
       kind: "github",
       host: "github.com",
       protocol: "https",
       owner: "dvireich",
-      repo: "FlowLens",
-      webUrl: "https://github.com/dvireich/FlowLens",
+      repo: "MoleCode",
+      webUrl: "https://github.com/dvireich/MoleCode",
       apiBaseUrl: "https://api.github.com",
     });
 
@@ -335,25 +335,25 @@ describe("Track A — Universal Forge URL Parsing & Multi-Strategy Auth", () => 
     });
 
     const prTarget = parseForgeTarget(
-      "https://github.com/dvireich/FlowLens/pull/128/files"
+      "https://github.com/dvireich/MoleCode/pull/128/files"
     );
     expect(prTarget.prNumber).toBe(128);
     expect(prTarget.repo?.kind).toBe("github");
 
     const treeTarget = parseForgeTarget(
-      "https://github.com/dvireich/FlowLens/tree/feature/nested/branch"
+      "https://github.com/dvireich/MoleCode/tree/feature/nested/branch"
     );
     expect(treeTarget.branch).toBe("feature/nested/branch");
 
     const compareTarget = parseForgeTarget(
-      "https://github.com/dvireich/FlowLens/compare/main...dvreich/new-flow"
+      "https://github.com/dvireich/MoleCode/compare/main...dvreich/new-flow"
     );
     expect(compareTarget.baseBranch).toBe("main");
     expect(compareTarget.headBranch).toBe("dvreich/new-flow");
 
-    const shorthand = parseForgeTarget("dvireich/FlowLens#42");
+    const shorthand = parseForgeTarget("dvireich/MoleCode#42");
     expect(shorthand.prNumber).toBe(42);
-    expect(shorthand.repo?.webUrl).toBe("https://github.com/dvireich/FlowLens");
+    expect(shorthand.repo?.webUrl).toBe("https://github.com/dvireich/MoleCode");
 
     const barePr = parseForgeTarget("#99", ghRepo!);
     expect(barePr.prNumber).toBe(99);
@@ -471,7 +471,7 @@ describe("Track A — Universal Forge URL Parsing & Multi-Strategy Auth", () => 
     expect(adoCred?.authorizationHeader).toBe(`Basic ${expectedBasic}`);
 
     // Real spawned git subprocess test verifying GCM_INTERACTIVE=never & GIT_TERMINAL_PROMPT=0
-    const tempBin = fs.mkdtempSync(path.join(os.tmpdir(), "flowlens-git-bin-"));
+    const tempBin = fs.mkdtempSync(path.join(os.tmpdir(), "molecode-git-bin-"));
     try {
       const helperScript = path.join(tempBin, "fake-git.mjs");
       fs.writeFileSync(
@@ -547,7 +547,7 @@ describe("Track A — Forge REST API v7.1 & GitHub REST Integration (Ephemeral H
 
       if (
         req.method === "GET" &&
-        req.url === "/repos/dvireich/FlowLens/pulls?state=open"
+        req.url === "/repos/dvireich/MoleCode/pulls?state=open"
       ) {
         res.end(
           JSON.stringify([
@@ -557,7 +557,7 @@ describe("Track A — Forge REST API v7.1 & GitHub REST Integration (Ephemeral H
               body: "Summary body",
               state: "open",
               draft: false,
-              html_url: "https://github.com/dvireich/FlowLens/pull/11",
+              html_url: "https://github.com/dvireich/MoleCode/pull/11",
               user: { login: "dvireich" },
               head: { ref: "refs/heads/dvreich/visual-diff" },
               base: { ref: "main" },
@@ -569,7 +569,7 @@ describe("Track A — Forge REST API v7.1 & GitHub REST Integration (Ephemeral H
 
       if (
         req.method === "GET" &&
-        req.url === "/repos/dvireich/FlowLens/pulls/11"
+        req.url === "/repos/dvireich/MoleCode/pulls/11"
       ) {
         res.end(
           JSON.stringify({
@@ -578,7 +578,7 @@ describe("Track A — Forge REST API v7.1 & GitHub REST Integration (Ephemeral H
             body: "Detailed PR body",
             state: "open",
             draft: false,
-            html_url: "https://github.com/dvireich/FlowLens/pull/11",
+            html_url: "https://github.com/dvireich/MoleCode/pull/11",
             user: { login: "dvireich" },
             head: { ref: "dvreich/visual-diff" },
             base: { ref: "main" },
@@ -589,7 +589,7 @@ describe("Track A — Forge REST API v7.1 & GitHub REST Integration (Ephemeral H
 
       if (
         req.method === "POST" &&
-        req.url === "/repos/dvireich/FlowLens/pulls"
+        req.url === "/repos/dvireich/MoleCode/pulls"
       ) {
         const parsed = JSON.parse(bodyText) as {
           title: string;
@@ -606,7 +606,7 @@ describe("Track A — Forge REST API v7.1 & GitHub REST Integration (Ephemeral H
             body: parsed.body,
             state: "open",
             draft: parsed.draft,
-            html_url: "https://github.com/dvireich/FlowLens/pull/45",
+            html_url: "https://github.com/dvireich/MoleCode/pull/45",
             head: { ref: parsed.head },
             base: { ref: parsed.base },
           })
@@ -624,7 +624,7 @@ describe("Track A — Forge REST API v7.1 & GitHub REST Integration (Ephemeral H
       settings.forges.githubToken = "ghp_test_123";
 
       const repoInfo = detectForgeFromRemoteUrl(
-        "https://github.com/dvireich/FlowLens"
+        "https://github.com/dvireich/MoleCode"
       )!;
 
       const conn = await testForgeConnection("github", "github.com", {
@@ -668,7 +668,7 @@ describe("Track A — Forge REST API v7.1 & GitHub REST Integration (Ephemeral H
       expect(createdPr.draft).toBe(true);
       expect(createdPr.headBranch).toBe("dvreich/track-a");
       expect(createdPr.webUrl).toBe(
-        "https://github.com/dvireich/FlowLens/pull/45"
+        "https://github.com/dvireich/MoleCode/pull/45"
       );
     } finally {
       await server.close();
@@ -714,7 +714,7 @@ describe("Track A — Forge REST API v7.1 & GitHub REST Integration (Ephemeral H
                 description: "From dev.azure.com",
                 status: "active",
                 isDraft: true,
-                sourceRefName: "refs/heads/flowlens/fix-auth",
+                sourceRefName: "refs/heads/molecode/fix-auth",
                 targetRefName: "refs/heads/main",
                 createdBy: { displayName: "Dvir" },
               },
@@ -804,7 +804,7 @@ describe("Track A — Forge REST API v7.1 & GitHub REST Integration (Ephemeral H
         id: 301,
         number: 301,
         draft: true,
-        headBranch: "flowlens/fix-auth",
+        headBranch: "molecode/fix-auth",
         baseBranch: "main",
         webUrl:
           "https://dev.azure.com/contoso/FlowProject/_git/FlowRepo/pullrequest/301",
@@ -824,9 +824,9 @@ describe("Track A — Forge REST API v7.1 & GitHub REST Integration (Ephemeral H
       const createdClassic = await createPullRequest(
         classicRepo,
         {
-          title: "Automated FlowLens Fix",
+          title: "Automated MoleCode Fix",
           body: "Generated from worktree",
-          headBranch: "flowlens/patch-1",
+          headBranch: "molecode/patch-1",
           baseBranch: "master",
           draft: true,
         },
@@ -834,16 +834,16 @@ describe("Track A — Forge REST API v7.1 & GitHub REST Integration (Ephemeral H
       );
       expect(createdClassic.id).toBe(902);
       expect(createdClassic.draft).toBe(true);
-      expect(createdClassic.headBranch).toBe("flowlens/patch-1");
+      expect(createdClassic.headBranch).toBe("molecode/patch-1");
       expect(createdClassic.webUrl).toBe(
         "https://fabrikam.visualstudio.com/DefaultCollection/LegacyProj/_git/LegacyRepo/pullrequest/902"
       );
 
       const postReq = server.requests.find((r) => r.method === "POST")!;
       expect(JSON.parse(postReq.bodyText)).toEqual({
-        title: "Automated FlowLens Fix",
+        title: "Automated MoleCode Fix",
         description: "Generated from worktree",
-        sourceRefName: "refs/heads/flowlens/patch-1",
+        sourceRefName: "refs/heads/molecode/patch-1",
         targetRefName: "refs/heads/master",
         isDraft: true,
       });
@@ -857,7 +857,7 @@ describe("Track A — Pluggable AI Providers, Safe Custom CLI & Structured Workt
   let tempDir: string;
 
   beforeEach(() => {
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "flowlens-ai-test-"));
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "molecode-ai-test-"));
   });
 
   afterEach(() => {
@@ -987,8 +987,8 @@ describe("Track A — Pluggable AI Providers, Safe Custom CLI & Structured Workt
       });
 
       // Test testAiConnection preserving stored secret when UI sends masked secret
-      const prevHome = process.env.FLOWLENS_HOME;
-      process.env.FLOWLENS_HOME = tempDir;
+      const prevHome = process.env.MOLECODE_HOME;
+      process.env.MOLECODE_HOME = tempDir;
       try {
         saveSettings(settings, { homeDir: tempDir });
         const connTest = await testAiConnection({
@@ -1006,9 +1006,9 @@ describe("Track A — Pluggable AI Providers, Safe Custom CLI & Structured Workt
         expect(connTest.latencyMs).toBeGreaterThanOrEqual(1);
       } finally {
         if (prevHome === undefined) {
-          delete process.env.FLOWLENS_HOME;
+          delete process.env.MOLECODE_HOME;
         } else {
-          process.env.FLOWLENS_HOME = prevHome;
+          process.env.MOLECODE_HOME = prevHome;
         }
       }
     } finally {

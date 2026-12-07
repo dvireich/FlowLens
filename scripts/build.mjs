@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = path.join(rootDir, "dist");
-const extDir = path.join(rootDir, ".github", "extensions", "flowlens");
+const extDir = path.join(rootDir, ".github", "extensions", "molecode");
 
 fs.mkdirSync(distDir, { recursive: true });
 fs.mkdirSync(extDir, { recursive: true });

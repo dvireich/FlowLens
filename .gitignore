@@ -1,5 +1,5 @@
 node_modules/
-.flowlens/
+.molecode/
 coverage/
 test-results/
 playwright-report/

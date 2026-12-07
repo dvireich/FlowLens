@@ -31,7 +31,7 @@ export const CONCEPT_CATALOG: ConceptDefinition[] = [
     detailedExplanation:
       "An API is the front desk between two parts of software. Instead of reaching directly into another module's internal files or database, one part sends a structured request (like 'get the current snapshot' or 'submit an order') and receives a structured answer back.",
     concreteExample:
-      "When FlowLens opens in your browser, the UI calls GET /api/snapshot to fetch the flow diagram and POST /api/ask when you ask a question.",
+      "When MoleCode opens in your browser, the UI calls GET /api/snapshot to fetch the flow diagram and POST /api/ask when you ask a question.",
     exampleSnippet: `// UI asks the server API for the current flow snapshot\nconst response = await fetch("/api/snapshot");\nconst data = await response.json();`,
     exampleLang: "ts"
   },
@@ -47,7 +47,7 @@ export const CONCEPT_CATALOG: ConceptDefinition[] = [
     detailedExplanation:
       "Normally a browser has to keep asking the server 'did anything change yet?'. With Server-Sent Events (SSE), the browser opens one lightweight HTTP connection and keeps listening — whenever a file changes on disk or an AI agent finishes a step, the server pushes the update immediately.",
     concreteExample:
-      "FlowLens opens /api/events via EventSource so the moment you edit a file or an AI agent creates a branch, your flow diagram refreshes live with zero manual reload.",
+      "MoleCode opens /api/events via EventSource so the moment you edit a file or an AI agent creates a branch, your flow diagram refreshes live with zero manual reload.",
     exampleSnippet: `const stream = new EventSource("/api/events");\nstream.addEventListener("snapshot", (event) => {\n  updateDiagram(JSON.parse(event.data));\n});`,
     exampleLang: "ts"
   },
@@ -63,8 +63,8 @@ export const CONCEPT_CATALOG: ConceptDefinition[] = [
     detailedExplanation:
       "Model Context Protocol (MCP) gives AI coding assistants a standard way to discover and run external tools safely over local messages. Instead of building a custom plugin for every AI assistant, one MCP server lets any compatible AI read your architecture and pinned review notes.",
     concreteExample:
-      "Running `npx flowlens mcp` exposes tools like `flowlens_summary` and `flowlens_pending_feedback` so Claude Code or Copilot can inspect your system flow directly.",
-    exampleSnippet: `{\n  "mcpServers": {\n    "flowlens": { "command": "npx", "args": ["flowlens", "mcp"] }\n  }\n}`,
+      "Running `npx molecode mcp` exposes tools like `molecode_summary` and `molecode_pending_feedback` so Claude Code or Copilot can inspect your system flow directly.",
+    exampleSnippet: `{\n  "mcpServers": {\n    "molecode": { "command": "npx", "args": ["molecode", "mcp"] }\n  }\n}`,
     exampleLang: "json"
   },
   {
@@ -110,7 +110,7 @@ export const CONCEPT_CATALOG: ConceptDefinition[] = [
     detailedExplanation:
       "When a parser reads code, it turns raw text into a structured tree of declarations, methods, imports, and control-flow branches. Analyzing code structurally avoids false matches inside comments or strings.",
     concreteExample:
-      "FlowLens extracts classes, methods, `if` guards, and `SqlConnection` calls from real code structure while ignoring text inside comments or string quotes.",
+      "MoleCode extracts classes, methods, `if` guards, and `SqlConnection` calls from real code structure while ignoring text inside comments or string quotes.",
     exampleSnippet: `ClassDeclaration(CheckoutController)\n  └─ Method(SubmitCheckout)\n       └─ Guard(sku == "blocked")`,
     exampleLang: "ts"
   },
@@ -126,7 +126,7 @@ export const CONCEPT_CATALOG: ConceptDefinition[] = [
     detailedExplanation:
       "With Dependency Injection, a service asks for an interface contract (such as `ILedgerRepository`) in its constructor, and the app wires the real implementation (`SqlLedgerRepository`) at startup. That keeps business logic easy to test and swap.",
     concreteExample:
-      "`OrderOrchestrator` calls `_ledger.RecordEntry()`, and FlowLens traces that interface call straight to `SqlLedgerRepository` (`ILedgerRepository → SqlLedgerRepository`).",
+      "`OrderOrchestrator` calls `_ledger.RecordEntry()`, and MoleCode traces that interface call straight to `SqlLedgerRepository` (`ILedgerRepository → SqlLedgerRepository`).",
     exampleSnippet: `public class OrderOrchestrator(ILedgerRepository ledger)\n{\n    public Task Process(string sku) => ledger.RecordEntry(sku);\n}`,
     exampleLang: "cs"
   },
@@ -141,7 +141,7 @@ export const CONCEPT_CATALOG: ConceptDefinition[] = [
     detailedExplanation:
       "Clean architectures separate HTTP/UI handling from business rules and database storage. When a controller bypasses the orchestration layer to touch storage directly, validation rules, retries, and audit logs get skipped.",
     concreteExample:
-      "If `CheckoutController` calls `SqlLedgerRepository` directly instead of going through `OrderOrchestrator`, FlowLens flags it as a Violet Improvement Hotspot.",
+      "If `CheckoutController` calls `SqlLedgerRepository` directly instead of going through `OrderOrchestrator`, MoleCode flags it as a Violet Improvement Hotspot.",
     exampleSnippet: `// Shortcut that skips OrderOrchestrator rules:\nawait _directLedger.RecordEntry(sku);`,
     exampleLang: "cs"
   },
@@ -169,8 +169,8 @@ export const CONCEPT_CATALOG: ConceptDefinition[] = [
     detailedExplanation:
       "Normally switching branches in Git changes all the files in your working folder. `git worktree` creates a clean side-folder on its own branch sharing the same Git history, so an AI coding agent can build a PR in parallel while your main folder stays untouched.",
     concreteExample:
-      "When you click 'Build' (with PR selected) in FlowLens, the agent edits and runs tests inside a temporary worktree, pushes a new branch, opens the PR, and cleans up the temp folder.",
-    exampleSnippet: `git worktree add ../temp-run -b flowlens/fix-retry main`,
+      "When you click 'Build' (with PR selected) in MoleCode, the agent edits and runs tests inside a temporary worktree, pushes a new branch, opens the PR, and cleans up the temp folder.",
+    exampleSnippet: `git worktree add ../temp-run -b molecode/fix-retry main`,
     exampleLang: "sh"
   },
   {
@@ -185,7 +185,7 @@ export const CONCEPT_CATALOG: ConceptDefinition[] = [
     detailedExplanation:
       "A Pull Request (PR) packages commits on a feature branch so teammates (or you reviewing an AI agent's work) can inspect what changed behaviorally before merging it into the main codebase.",
     concreteExample:
-      "Paste any GitHub or Azure DevOps PR link into FlowLens (`⌘K`) to review its behavioral changes flow-by-flow and merge it right from the sidebar."
+      "Paste any GitHub or Azure DevOps PR link into MoleCode (`⌘K`) to review its behavioral changes flow-by-flow and merge it right from the sidebar."
   },
   {
     id: "dto",
@@ -228,7 +228,7 @@ export const CONCEPT_CATALOG: ConceptDefinition[] = [
     detailedExplanation:
       "SQL databases organize data into rows and tables with schemas, indexes, and atomic transactions — ideal for financial ledgers, orders, and user accounts where data must stay consistent.",
     concreteExample:
-      "FlowLens detects `SqlConnection`, `DbContext`, `PrismaClient`, or `Npgsql` and marks the step with a SQL Database emblem.",
+      "MoleCode detects `SqlConnection`, `DbContext`, `PrismaClient`, or `Npgsql` and marks the step with a SQL Database emblem.",
     exampleSnippet: `SELECT id, amount, status FROM orders WHERE customer_id = @id;`,
     exampleLang: "sql"
   },
@@ -357,11 +357,11 @@ export const CONCEPT_CATALOG: ConceptDefinition[] = [
     aliases: ["CLI", "CLIs"],
     caseSensitive: true,
     shortTip:
-      "A terminal command (`npx flowlens`, `git`, `gh`) that runs directly from the shell or can be invoked by automation and AI agents.",
+      "A terminal command (`npx molecode`, `git`, `gh`) that runs directly from the shell or can be invoked by automation and AI agents.",
     detailedExplanation:
-      "CLIs take text flags and arguments (`flowlens --port 4200`) and return exit codes and structured output, making them fast for both developers and AI agents to compose.",
+      "CLIs take text flags and arguments (`molecode --port 4200`) and return exit codes and structured output, making them fast for both developers and AI agents to compose.",
     concreteExample:
-      "Running `npx flowlens` in any Git repository launches the local server and opens the interactive visual workspace."
+      "Running `npx molecode` in any Git repository launches the local server and opens the interactive visual workspace."
   },
   {
     id: "sdk",
@@ -375,7 +375,7 @@ export const CONCEPT_CATALOG: ConceptDefinition[] = [
     detailedExplanation:
       "Rather than hand-crafting raw HTTP headers, retries, or JSON-RPC frames, an SDK gives you ready-made functions (`joinSession()`, `createCanvas()`) with TypeScript types.",
     concreteExample:
-      "FlowLens uses `@microsoft/copilot-sdk/extension` to register its side-panel Canvas inside GitHub Copilot."
+      "MoleCode uses `@microsoft/copilot-sdk/extension` to register its side-panel Canvas inside GitHub Copilot."
   },
   {
     id: "pat",
@@ -389,7 +389,7 @@ export const CONCEPT_CATALOG: ConceptDefinition[] = [
     detailedExplanation:
       "Unlike a full account password, a PAT can be restricted to specific permissions (such as `repo` or `Code Read & Write`) and revoked anytime.",
     concreteExample:
-      "FlowLens automatically reuses your existing `gh` CLI or Git Credential Manager login so you rarely even need to paste a PAT manually."
+      "MoleCode automatically reuses your existing `gh` CLI or Git Credential Manager login so you rarely even need to paste a PAT manually."
   },
   {
     id: "oauth",

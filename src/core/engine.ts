@@ -32,12 +32,12 @@ import type {
   ArchitectureModel,
   DeepQuestionRequest,
   DeepQuestionResponse,
-  FlowLensSnapshot,
+  MoleCodeSnapshot,
   PinnedChangeItem
 } from "./types.js";
 import { completePrompt } from "../providers/ai-provider.js";
 
-export interface FlowLensEngineOptions {
+export interface MoleCodeEngineOptions {
   initialTarget?: ResolveTargetOptions;
   watch?: boolean;
   forceWorkers?: boolean;
@@ -68,7 +68,7 @@ function cleanHumanSentence(raw: string): string {
 function extractHumanProjectPurpose(
   repoPath: string,
   repoName: string,
-  scenarios: NonNullable<FlowLensSnapshot["scenarios"]>
+  scenarios: NonNullable<MoleCodeSnapshot["scenarios"]>
 ): string {
   try {
     const pkgPath = path.join(repoPath, "package.json");
@@ -129,11 +129,11 @@ function extractHumanProjectPurpose(
   return "";
 }
 
-export class FlowLensEngine extends EventEmitter {
+export class MoleCodeEngine extends EventEmitter {
   private currentTargetOpts: ResolveTargetOptions;
-  private snapshot: FlowLensSnapshot | null = null;
+  private snapshot: MoleCodeSnapshot | null = null;
   /** Last snapshot `refresh` emitted and its content, to skip emitting identical ones. */
-  private lastRefreshSnapshot: FlowLensSnapshot | null = null;
+  private lastRefreshSnapshot: MoleCodeSnapshot | null = null;
   private lastRefreshContentKey = "";
   private pinnedChanges: PinnedChangeItem[] = [];
   private activeAgentRun?: AgentRunState;
@@ -148,7 +148,7 @@ export class FlowLensEngine extends EventEmitter {
   private latestArchitectureEvidence?: ArchitectureEvidence;
   private readonly architectureRuns = new Set<string>();
   private readonly architectureFailures = new Set<string>();
-  constructor(options: FlowLensEngineOptions = {}) {
+  constructor(options: MoleCodeEngineOptions = {}) {
     super();
     this.currentTargetOpts = options.initialTarget ?? { cwd: process.cwd() };
     this.watchEnabled = options.watch ?? true;
@@ -158,7 +158,7 @@ export class FlowLensEngine extends EventEmitter {
     this.aiCompleteFn = options.aiCompleteFn;
   }
 
-  async initialize(): Promise<FlowLensSnapshot> {
+  async initialize(): Promise<MoleCodeSnapshot> {
     const snap = await this.refresh();
     if (this.watchEnabled) {
       this.setupWatcher(snap.target.repoPath);
@@ -166,7 +166,7 @@ export class FlowLensEngine extends EventEmitter {
     return snap;
   }
 
-  async loadTarget(opts: ResolveTargetOptions): Promise<FlowLensSnapshot> {
+  async loadTarget(opts: ResolveTargetOptions): Promise<MoleCodeSnapshot> {
     this.currentTargetOpts = {
       ...this.currentTargetOpts,
       ...opts
@@ -178,14 +178,14 @@ export class FlowLensEngine extends EventEmitter {
     return snap;
   }
 
-  async getSnapshot(): Promise<FlowLensSnapshot> {
+  async getSnapshot(): Promise<MoleCodeSnapshot> {
     if (!this.snapshot) {
       return this.initialize();
     }
     return this.snapshot;
   }
 
-  async refresh(): Promise<FlowLensSnapshot> {
+  async refresh(): Promise<MoleCodeSnapshot> {
     const resolvedTarget = await resolveTarget(this.currentTargetOpts);
     const [analysis, capabilities] = await Promise.all([
       analyzeRepositoryGraph(resolvedTarget, {
@@ -241,7 +241,7 @@ export class FlowLensEngine extends EventEmitter {
     const removedNodes = graph.nodes.filter((n) => n.diffStatus === "removed").length;
     const blastRadiusNodes = graph.nodes.filter((n) => n.inBlastRadius).length;
 
-    let nextSnapshot: FlowLensSnapshot = {
+    let nextSnapshot: MoleCodeSnapshot = {
       generatedAt: new Date().toISOString(),
       target: resolvedTarget,
       capabilities,
@@ -319,13 +319,13 @@ export class FlowLensEngine extends EventEmitter {
   }
 
   /** Stores and broadcasts a snapshot carrying the engine's live state (pins, agent run, architecture). */
-  private publish(base: FlowLensSnapshot): void {
+  private publish(base: MoleCodeSnapshot): void {
     this.snapshot = this.compose(base);
     this.emit("snapshot", this.snapshot);
   }
 
-  private compose(base: FlowLensSnapshot): FlowLensSnapshot {
-    const composed: FlowLensSnapshot = {
+  private compose(base: MoleCodeSnapshot): MoleCodeSnapshot {
+    const composed: MoleCodeSnapshot = {
       ...base,
       pinnedChanges: [...this.pinnedChanges],
       activeAgentRun: this.activeAgentRun,
@@ -342,7 +342,7 @@ export class FlowLensEngine extends EventEmitter {
    */
   private refineArchitectureInBackground(evidence: ArchitectureEvidence, repoPath: string): void {
     if (
-      (process.env.FLOWLENS_DISABLE_BG_AI === "1" && !this.aiCompleteFn) ||
+      (process.env.MOLECODE_DISABLE_BG_AI === "1" && !this.aiCompleteFn) ||
       this.architectureRuns.has(evidence.signature) ||
       this.architectureFailures.has(evidence.signature)
     ) {
@@ -352,7 +352,7 @@ export class FlowLensEngine extends EventEmitter {
     void refineArchitectureWithAi(evidence, this.aiCompleteFn ?? completePrompt, {
       cwd: repoPath,
       log: (message) => {
-        if (process.env.FLOWLENS_AI_LOG !== "0") process.stderr.write(`[flowlens:ai] ${message}\n`);
+        if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode:ai] ${message}\n`);
       }
     })
       .catch(() => null)
@@ -396,7 +396,7 @@ export class FlowLensEngine extends EventEmitter {
     target: string;
     repoPath: string;
     pinnedChanges: PinnedChangeItem[];
-    improvements: FlowLensSnapshot["improvements"];
+    improvements: MoleCodeSnapshot["improvements"];
   } {
     return {
       target: this.snapshot?.target.displayLabel ?? "",

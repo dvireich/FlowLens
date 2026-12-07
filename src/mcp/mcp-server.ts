@@ -1,5 +1,5 @@
-import { startFlowLensServer, type RunningFlowLensServer } from "../server/http-server.js";
-import type { DeepQuestionRequest, FlowLensSnapshot } from "../core/types.js";
+import { startMoleCodeServer, type RunningMoleCodeServer } from "../server/http-server.js";
+import type { DeepQuestionRequest, MoleCodeSnapshot } from "../core/types.js";
 
 interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -10,9 +10,9 @@ interface JsonRpcRequest {
 
 const MCP_TOOLS = [
   {
-    name: "flowlens_open",
+    name: "molecode_open",
     description:
-      "Start or update the interactive FlowLens visual server for a repository path, branch, branch comparison, GitHub PR URL, or Azure DevOps PR URL, returning the live loopback URL and Main System Flow summary.",
+      "Start or update the interactive MoleCode visual server for a repository path, branch, branch comparison, GitHub PR URL, or Azure DevOps PR URL, returning the live loopback URL and Main System Flow summary.",
     inputSchema: {
       type: "object",
       properties: {
@@ -29,7 +29,7 @@ const MCP_TOOLS = [
     }
   },
   {
-    name: "flowlens_summary",
+    name: "molecode_summary",
     description:
       "Analyze a repository, branch, or Pull Request (GitHub or Azure DevOps) and return its Main System Flow stages, architectural diff blast radius (+added / ~modified / -removed), and Violet Improvement Recommendations.",
     inputSchema: {
@@ -48,9 +48,9 @@ const MCP_TOOLS = [
     }
   },
   {
-    name: "flowlens_pending_feedback",
+    name: "molecode_pending_feedback",
     description:
-      "Retrieve user-pinned change instructions and Improvement Hotspot recommendations from the active FlowLens visual graph so the coding agent can implement them.",
+      "Retrieve user-pinned change instructions and Improvement Hotspot recommendations from the active MoleCode visual graph so the coding agent can implement them.",
     inputSchema: {
       type: "object",
       properties: {
@@ -62,9 +62,9 @@ const MCP_TOOLS = [
     }
   },
   {
-    name: "flowlens_ask",
+    name: "molecode_ask",
     description:
-      "Ask a grounded deep architectural question about a specific stage, class/module node, method, dependency arrow, or improvement hotspot in FlowLens.",
+      "Ask a grounded deep architectural question about a specific stage, class/module node, method, dependency arrow, or improvement hotspot in MoleCode.",
     inputSchema: {
       type: "object",
       properties: {
@@ -85,9 +85,9 @@ const MCP_TOOLS = [
     }
   },
   {
-    name: "flowlens_refresh",
+    name: "molecode_refresh",
     description:
-      "Refresh the live FlowLens architectural graph and broadcast the updated diff over SSE to all connected browser/Canvas viewers.",
+      "Refresh the live MoleCode architectural graph and broadcast the updated diff over SSE to all connected browser/Canvas viewers.",
     inputSchema: {
       type: "object",
       properties: {}
@@ -95,9 +95,9 @@ const MCP_TOOLS = [
   }
 ];
 
-function formatSnapshotSummaryMarkdown(snap: FlowLensSnapshot, url?: string): string {
+function formatSnapshotSummaryMarkdown(snap: MoleCodeSnapshot, url?: string): string {
   const lines: string[] = [
-    `# FlowLens: ${snap.target.displayLabel}`,
+    `# MoleCode: ${snap.target.displayLabel}`,
     url ? `Live Interactive Graph: ${url}` : "",
     `Forge: ${snap.target.forge.provider.toUpperCase()} (${snap.target.forge.fullName})`,
     `Stats: ${snap.stats.totalNodes} components, ${snap.stats.totalEdges} edges | Diff: +${snap.stats.addedNodes} added, ~${snap.stats.modifiedNodes} modified, -${snap.stats.removedNodes} removed | ✨ ${snap.stats.improvementsCount} improvements`,
@@ -123,15 +123,15 @@ function formatSnapshotSummaryMarkdown(snap: FlowLensSnapshot, url?: string): st
 }
 
 export async function runMcpStdioServer(initialCwd = process.cwd()): Promise<void> {
-  let activeServer: RunningFlowLensServer | null = null;
+  let activeServer: RunningMoleCodeServer | null = null;
   let framingMode: "line" | "content-length" | null = null;
 
   const ensureServer = async (
     target?: string,
     baseRef?: string
-  ): Promise<RunningFlowLensServer> => {
+  ): Promise<RunningMoleCodeServer> => {
     if (!activeServer) {
-      activeServer = await startFlowLensServer({
+      activeServer = await startMoleCodeServer({
         initialTarget: {
           cwd: initialCwd,
           input: target,
@@ -177,7 +177,7 @@ export async function runMcpStdioServer(initialCwd = process.cwd()): Promise<voi
               tools: {}
             },
             serverInfo: {
-              name: "flowlens",
+              name: "molecode",
               version: "1.0.0"
             }
           }
@@ -203,7 +203,7 @@ export async function runMcpStdioServer(initialCwd = process.cwd()): Promise<voi
         const toolName = String(req.params?.name ?? "");
         const args = (req.params?.arguments ?? {}) as Record<string, unknown>;
 
-        if (toolName === "flowlens_open") {
+        if (toolName === "molecode_open") {
           const srv = await ensureServer(
             args.target as string | undefined,
             args.baseRef as string | undefined
@@ -224,7 +224,7 @@ export async function runMcpStdioServer(initialCwd = process.cwd()): Promise<voi
           return;
         }
 
-        if (toolName === "flowlens_summary") {
+        if (toolName === "molecode_summary") {
           const srv = await ensureServer(
             args.target as string | undefined,
             args.baseRef as string | undefined
@@ -245,7 +245,7 @@ export async function runMcpStdioServer(initialCwd = process.cwd()): Promise<voi
           return;
         }
 
-        if (toolName === "flowlens_pending_feedback") {
+        if (toolName === "molecode_pending_feedback") {
           const srv = await ensureServer();
           const feedback = srv.engine.getPendingFeedback();
           if (args.clearAfterRead === true) {
@@ -266,7 +266,7 @@ export async function runMcpStdioServer(initialCwd = process.cwd()): Promise<voi
           return;
         }
 
-        if (toolName === "flowlens_ask") {
+        if (toolName === "molecode_ask") {
           const srv = await ensureServer();
           const answer = await srv.engine.askQuestion({
             elementType: args.elementType as DeepQuestionRequest["elementType"],
@@ -288,7 +288,7 @@ export async function runMcpStdioServer(initialCwd = process.cwd()): Promise<voi
           return;
         }
 
-        if (toolName === "flowlens_refresh") {
+        if (toolName === "molecode_refresh") {
           const srv = await ensureServer();
           const snap = await srv.engine.refresh();
           writeResponse({
