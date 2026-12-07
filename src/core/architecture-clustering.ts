@@ -7,8 +7,9 @@ import {
   ENTRY_KIND_LABELS,
   EXTERNAL_SYSTEM_LABELS,
   finalizeArchitecture,
+  GroundingVocabulary,
   humanizeName,
-  inSentence,
+  moduleVocabulary,
   sameWordFamily,
   splitWords,
   TOOLING_LAYER_ID
@@ -353,7 +354,7 @@ function joinLayerNames(names: string[]): string {
   return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
 }
 
-function joinPlain(items: string[]): string {
+function joinPlain(items: readonly string[]): string {
   if (items.length <= 1) return items[0] ?? "";
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
@@ -411,11 +412,31 @@ class ResponsibilityNamer {
   /** How many modules use each word: words most modules use (get, build) say nothing. */
   private readonly moduleFrequency = new Map<string, number>();
   private readonly surfaceForms = new Map<string, Map<string, number>>();
-  /** How many action names across the repository start with each word. */
+  /** How many function names across the repository start with each word. */
   private readonly leadingWordCount = new Map<string, number>();
+  /** Every module, type and function name of the repository as plain words ("world map canvas"). */
+  private readonly codeNames = new Set<string>();
+  /** Names of the project and of the outside systems: proper nouns, not code. */
+  private readonly properNames: ReadonlySet<string>;
 
   constructor(private readonly evidence: ArchitectureEvidence) {
     this.moduleByPath = new Map(evidence.modules.map((m) => [m.path, m]));
+    this.properNames = new Set(
+      [evidence.repoName, ...Object.values(EXTERNAL_SYSTEM_LABELS)].flatMap((n) => n.toLowerCase().split(/\s+/))
+    );
+    for (const m of evidence.modules) {
+      const functionNames = new Set([...m.operations, ...m.actions.map((a) => a.name)]);
+      for (const name of [m.title, path.posix.basename(m.path).replace(/\.[^.]+$/, ""), ...m.symbols, ...functionNames]) {
+        const words = splitWords(name);
+        if (words.length >= 2) this.codeNames.add(words.join(" "));
+      }
+      for (const name of functionNames) {
+        const words = splitWords(name);
+        if (/^[a-z]/.test(name) && words.length >= 2) {
+          this.leadingWordCount.set(words[0]!, (this.leadingWordCount.get(words[0]!) ?? 0) + 1);
+        }
+      }
+    }
     for (const m of evidence.modules) {
       const weights = new Map<string, number>();
       const add = (text: string, weight: number): void => {
@@ -428,10 +449,6 @@ class ResponsibilityNamer {
           this.surfaceForms.set(key, forms);
         }
       };
-      for (const action of m.actions) {
-        const lead = splitWords(action.name)[0];
-        if (lead) this.leadingWordCount.set(lead, (this.leadingWordCount.get(lead) ?? 0) + 1);
-      }
       add(m.title, 3);
       m.symbols.forEach((s) => add(s, 2));
       m.operations.forEach((o) => add(o, 0.5));
@@ -566,95 +583,273 @@ class ResponsibilityNamer {
     return undefined;
   }
 
-  /**
-   * What a group does, as `[verb, ...object words]` phrases best first: at most one per module, led
-   * by the functions other parts call (from outside the group first), with rarer words breaking ties.
-   * A leading word counts as a verb when it starts several action names across the repository.
-   */
-  private distinctiveActions(modules: readonly ArchitectureModuleEvidence[], dependencies: Map<string, Set<string>>): string[][] {
-    const total = Math.max(1, this.evidence.modules.length);
-    const group = new Set(modules.map((m) => m.path));
-    const central = rankByCentrality(modules.map((m) => m.path), dependencies);
-    const rankOf = new Map(central.map((p, i) => [p, i]));
-    const best: Array<{ words: string[]; score: number }> = [];
-    for (const m of modules) {
-      let top: { words: string[]; score: number } | undefined;
-      for (const action of m.actions) {
-        const words = splitWords(action.name);
-        if (words.length < 2 || !this.isVerb(words[0]!)) continue;
-        const outside = action.callerFiles.filter((f) => !group.has(f)).length;
-        const inside = action.callerFiles.length - outside;
-        const rarity = words.reduce((sum, w) => sum + Math.log(total / (this.moduleFrequency.get(this.familyKey(w)) ?? 1)), 0);
-        const score = outside * 10 + inside * 3 + rarity / words.length + 1 / (1 + (rankOf.get(m.path) ?? 0));
-        if (!top || score > top.score) top = { words, score };
-      }
-      if (top) best.push(top);
-    }
-    const seenVerbs = new Set<string>();
-    return best
-      .sort((a, b) => b.score - a.score || a.words.join(" ").localeCompare(b.words.join(" ")))
-      .filter((s) => (seenVerbs.has(s.words[0]!) ? false : (seenVerbs.add(s.words[0]!), true)))
-      .map((s) => s.words);
+  /** A function's leading word is a verb when several of the repository's function names start with it. */
+  private isVerb(word: string): boolean {
+    return (this.leadingWordCount.get(word) ?? 0) >= 2;
   }
 
-  private isVerb(word: string): boolean {
-    return word.length >= 3 && (this.leadingWordCount.get(word) ?? 0) >= 2;
-  }
   /**
-   * One sentence saying what the layer does for someone, from what its modules show: the ways in it
-   * offers, the screens it draws, the outside systems it talks to, or what its functions do.
+   * The things a module's API is about, as noun phrases: each offered function without its leading
+   * verb and cut before a joining word ("getCachedParsedFile" -> cached parsed file,
+   * "resolveLayersFromSnapshot" -> layers), and the types and components it declares.
    */
-  describe(files: readonly string[], dependencies: Map<string, Set<string>>): string {
+  private apiNouns(m: ArchitectureModuleEvidence): Array<{ name: string; words: string[] }> {
+    const names = new Set<string>([...m.operations, ...m.actions.map((a) => a.name)]);
+    for (const s of m.symbols) if (/[A-Z]/.test(s)) names.add(s);
+    const phrases: Array<{ name: string; words: string[] }> = [];
+    for (const name of names) {
+      let words = splitWords(name);
+      if (/^use[A-Z]/.test(name)) {
+        words = words.slice(1);
+      } else if (/^[a-z]/.test(name)) {
+        // A bare verb ("describe", "refresh") names no thing.
+        if (words.length < 2) continue;
+        if (this.isVerb(words[0]!)) words = words.slice(1);
+      }
+      const joint = words.findIndex((w) => JOINING_WORDS.has(w));
+      if (joint >= 0) words = words.slice(0, joint);
+      words = words.filter((w) => w.length >= 3);
+      if (words.length > 0) phrases.push({ name, words });
+    }
+    return phrases;
+  }
+
+  /**
+   * What each sibling group's API is about, best first: the nouns its offered functions and types
+   * share, weighted by how often other parts call the functions they come from, and said with the
+   * modifier the code keeps using with them ("parsed file") or the one the project's own description
+   * uses ("interactive map"). In a group of three or more modules a noun must recur in two of them,
+   * so one module's inner workings never speak for the whole layer; only when no noun recurs does
+   * the module the group is organised around speak for it. Nouns the siblings share, or that most of
+   * the repository uses, say little and rank low.
+   */
+  private topicsOf(
+    groups: ReadonlyArray<readonly ArchitectureModuleEvidence[]>,
+    dependencies: Map<string, Set<string>>,
+    depth: number
+  ): string[][] {
+    const total = Math.max(1, this.evidence.modules.length);
+    const perGroup = groups.map((ms) => {
+      const inGroup = new Set(ms.map((m) => m.path));
+      const nouns = new Map<string, TopicEvidence>();
+      for (const m of ms) {
+        for (const { words, name } of this.apiNouns(m)) {
+          const callers = m.actions.find((a) => a.name === name)?.callerFiles.filter((f) => !inGroup.has(f)).length ?? 0;
+          words.forEach((word, at) => {
+            const isHead = at === words.length - 1;
+            const key = this.familyKey(word);
+            const entry = nouns.get(key) ?? { modules: new Set<string>(), uses: 0, heads: 0, forms: new Map(), tails: new Map() };
+            entry.modules.add(m.path);
+            entry.uses += (isHead ? 1 : 0.5) * (1 + callers);
+            entry.forms.set(word, (entry.forms.get(word) ?? 0) + 1);
+            if (isHead) {
+              entry.heads += 1;
+              for (let n = 2; n <= Math.min(3, words.length); n += 1) {
+                const tail = words.slice(-n).join(" ");
+                entry.tails.set(tail, (entry.tails.get(tail) ?? 0) + 1);
+              }
+            }
+            nouns.set(key, entry);
+          });
+        }
+      }
+      return nouns;
+    });
+    return perGroup.map((nouns, i) => {
+      const ms = groups[i]!;
+      const central = rankByCentrality(ms.map((m) => m.path), dependencies)[0];
+      const rank = (keep: "all" | "recurring" | "central"): Array<{ text: string; head: string; score: number; described: boolean }> => {
+        const scored: Array<{ text: string; head: string; score: number; described: boolean }> = [];
+        for (const [key, entry] of nouns) {
+          const spread = entry.modules.size;
+          // A word that only ever describes another ("chrome" in chrome layout mode) names no thing.
+          if (entry.heads === 0) continue;
+          if (keep === "recurring" ? spread < 2 : keep === "central" && !entry.modules.has(central ?? "")) continue;
+          const repoWide = Math.log(1 + total / (this.moduleFrequency.get(key) ?? 1));
+          const siblingsWithIt = perGroup.filter((other) => other.has(key)).length;
+          const amongSiblings = Math.log(1 + groups.length / siblingsWithIt);
+          // At the big picture, the project's own description says which things matter to its users.
+          const described = depth === 0 && Array.from(entry.forms.keys()).some((w) => this.describedAs(w));
+          const head = Array.from(entry.forms.entries()).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]![0];
+          scored.push({ text: this.sayTopic(entry), head, described, score: spread * (1 + Math.log(1 + entry.uses)) * repoWide * amongSiblings });
+        }
+        return scored.sort(
+          (a, b) => Number(b.described) - Number(a.described) || b.score - a.score || (a.text < b.text ? -1 : 1)
+        );
+      };
+      const recurring = ms.length >= 3 ? rank("recurring") : [];
+      const scored = ms.length < 3 ? rank("all") : recurring.length > 0 ? recurring : rank("central");
+      const [best, ...rest] = scored;
+      if (!best) return [];
+      const bestWords = best.text.split(" ");
+      const distinct = (t: { text: string }): boolean =>
+        !t.text.split(" ").some((w) => bestWords.some((b) => sameWordFamily(w, b)));
+      // A second thing is named only when it matters nearly as much; otherwise one says it better.
+      // A short word alone ("map") is too thin to tie the sentence to the code, so then the next
+      // thing whose name is a fuller word joins it.
+      const runnerUp =
+        rest.find((t) => t.described === best.described && t.score >= 0.8 * best.score && distinct(t)) ??
+        (best.head.length < MIN_GROUNDING_WORD ? rest.find((t) => t.head.length >= MIN_GROUNDING_WORD && distinct(t)) : undefined);
+      return runnerUp ? [best.text, runnerUp.text] : [best.text];
+    });
+  }
+
+  /**
+   * A noun with the modifier the project's own description gives it, or else the one the code keeps
+   * using with it, unless that phrase is itself a code name.
+   */
+  private sayTopic(entry: TopicEvidence): string {
+    const forms = Array.from(entry.forms.keys());
+    const word = Array.from(entry.forms.entries()).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]![0];
+    const described = this.describedAs(word);
+    if (described) return described;
+    // Said of the whole layer, a thing the code also names in the plural ("pull requests") reads better so.
+    const plural = forms.find((f) => f === `${word}s` || f === `${word}es`) ?? word;
+    const tail = Array.from(entry.tails.entries())
+      .filter(([text, n]) => n >= 2 && !this.containsCodeName(text))
+      .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]?.[0];
+    return tail ? tail.replace(new RegExp(`${word}$`), plural) : plural;
+  }
+
+  /** "map" -> "interactive map" when the project's description says "an interactive map". */
+  private describedAs(word: string): string | undefined {
+    const words = (this.evidence.projectPurpose ?? "").toLowerCase().split(/[^a-z-]+/).filter(Boolean);
+    const at = words.findIndex((w, i) => i > 0 && sameWordFamily(w, word) && w.length - word.length <= 2);
+    if (at < 1) return undefined;
+    const modifier = words[at - 1]!;
+    return modifier.length >= 4 && !DETERMINERS.has(modifier) && !JOINING_WORDS.has(modifier) ? `${modifier} ${words[at]}` : undefined;
+  }
+
+  /** Describes every group of one level; siblings are compared so each says what sets it apart. */
+  describeAll(
+    groups: readonly string[][],
+    dependencies: Map<string, Set<string>>,
+    depth: number
+  ): string[] {
+    const modules = groups.map((files) => this.behaviourModules(files));
+    const topics = this.topicsOf(modules, dependencies, depth);
+    return modules.map((ms, i) => this.describe(ms, topics[i]!, dependencies, depth));
+  }
+
+  private behaviourModules(files: readonly string[]): ArchitectureModuleEvidence[] {
     const all = files.map((f) => this.moduleByPath.get(f)).filter((m): m is ArchitectureModuleEvidence => Boolean(m));
-    const ms = all.some((m) => !m.sharedKernel) ? all.filter((m) => !m.sharedKernel) : all;
+    return all.some((m) => !m.sharedKernel) ? all.filter((m) => !m.sharedKernel) : all;
+  }
+
+  /**
+   * One short sentence saying what the layer is responsible for, from evidence that describes
+   * behaviour rather than code names: the author's own doc, the ways in it offers, the screens it
+   * draws, the system's own description for the layer that runs its main work, the outside systems
+   * it talks to, otherwise the things its API is about. When the evidence is thin it says less.
+   */
+  private describe(
+    ms: readonly ArchitectureModuleEvidence[],
+    topics: readonly string[],
+    dependencies: Map<string, Set<string>>,
+    depth: number
+  ): string {
     const repo = this.evidence.repoName;
     // A doc speaks for the whole module only when the module is that one documented part.
-    const docs = ms.filter((m) => m.nodeIds.length === 1).map((m) => m.doc).filter((d): d is string => Boolean(d));
-    if (ms.length === 1 && docs[0]) return docs[0];
+    const ownDoc = (m: ArchitectureModuleEvidence | undefined): string | undefined =>
+      m && m.nodeIds.length === 1 && m.doc && this.readsAsProse(m.doc) ? m.doc : undefined;
+    if (ms.length === 1 && ownDoc(ms[0])) return ownDoc(ms[0])!;
 
     const audiences = integrationAudiences(ms);
     if (audiences.length > 0) return `Lets you use ${repo} from ${joinPlain(audiences)}.`;
 
-    const actions = this.distinctiveActions(ms, dependencies);
-    const doing = actions.slice(0, 3).map(([verb, ...rest]) => `${thirdPerson(verb!)} the ${rest.join(" ")}`);
-    const screens = ms.filter((m) => m.drawsScreen);
-    if (ms.length === 1 && screens.length === 1) {
-      // A single screen that assembles others is best described by what it puts together.
-      const parts = Array.from(dependencies.get(ms[0]!.path) ?? [])
-        .map((p) => this.moduleByPath.get(p))
-        .filter((m): m is ArchitectureModuleEvidence => Boolean(m?.drawsScreen))
-        .map((m) => `the ${inSentence(m.title)}`);
-      if (parts.length >= 2) {
-        const named = parts.slice(0, 3);
-        const more = parts.length - named.length;
-        return `Puts the ${inSentence(ms[0]!.title)} together from ${named.join(", ")}${more > 0 ? ` and ${more} more ${more === 1 ? "part" : "parts"}` : ""}.`;
-      }
+    const topic = joinPlain(topics);
+    const screens = ms.filter((m) => m.drawsScreen).length;
+    const presentation = ms.filter((m) => m.presentation || m.drawsScreen).length;
+    if (screens / ms.length >= 0.5 || (screens > 0 && presentation / ms.length >= 0.6)) {
+      return topic ? `Draws the ${topic} on screen.` : "Draws what you see on screen.";
     }
-    if (screens.length / Math.max(1, ms.length) >= 0.5) {
-      const parts = rankByCentrality(screens.map((m) => m.path), dependencies)
-        .slice(0, 3)
-        .map((p) => `the ${inSentence(this.moduleByPath.get(p)?.title ?? p)}`);
-      return `Shows you ${joinPlain(parts)}.`;
-    }
+
+    // The layer that runs the system's main work does what the system does.
+    const systemPurpose = this.systemPurpose();
+    if (depth === 0 && systemPurpose && ms.some((m) => m.triggerKind === "orchestrator")) return systemPurpose;
+
     const systems = accessedSystems(ms);
     if (systems.length > 0) {
-      const can = actions.slice(0, 2).map(([verb, ...rest]) => `${verb} the ${rest.join(" ")}`);
-      return can.length > 0
-        ? `Talks to ${joinPlain(systems)} for the rest of ${repo}, so it can ${joinPlain(can)}.`
-        : `Talks to ${joinPlain(systems)} for the rest of ${repo}.`;
+      const talks = `Talks to ${joinPlain(systems)} for the rest of ${repo}.`;
+      return this.grounded(talks, ms) || !topic ? talks : `Talks to ${joinPlain(systems)} to work with the ${topic}.`;
     }
-    if (doing.length > 0) return `${capitalize(joinPlain(doing))}.`;
-    if (docs[0]) return docs[0];
-    const titles = ms.map((m) => `the ${inSentence(m.title)}`);
-    return `Holds ${joinPlain(titles.slice(0, 3))}${titles.length > 3 ? ` and ${titles.length - 3} more` : ""}.`;
+
+    // The doc of the module the layer is organised around speaks for the layer.
+    const centralDoc = ownDoc(this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? ""));
+    if (centralDoc) return centralDoc;
+    if (topic) return `Handles the ${topic}.`;
+    // Nothing else to go on: say which code it holds, by the last word of its main module's name.
+    const central = this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? "");
+    const word = central ? splitWords(central.title).pop() : undefined;
+    return word ? `Holds the ${word} code.` : `Supports the rest of ${repo}.`;
+  }
+
+  /** The project's own one-line description, without the leading project name, when it is short prose. */
+  private systemPurpose(): string | undefined {
+    const repo = this.evidence.repoName;
+    const raw = (this.evidence.projectPurpose ?? "").trim();
+    const withoutName = raw.toLowerCase().startsWith(repo.toLowerCase())
+      ? raw.slice(repo.length).replace(/^\s*[—–:-]\s*/, "")
+      : raw;
+    const sentence = capitalize(withoutName.match(/^(.+?[.!?])(?:\s|$)/)?.[1] ?? withoutName);
+    return sentence.length >= 12 && this.readsAsProse(sentence) ? sentence : undefined;
+  }
+
+  /**
+   * Prose a newcomer can read: short, and free of code names (a camelCase or PascalCase word, a
+   * snake_case or dotted name, or any of this repository's own module or function names).
+   */
+  private readsAsProse(text: string): boolean {
+    if (text.length > MAX_PURPOSE_CHARS || /[`_(){}<>]|\w\.\w/.test(text)) return false;
+    return !text.split(/[^A-Za-z0-9-]+/).some((token) => this.isCodeToken(token));
+  }
+
+  /**
+   * Whether a sentence uses a word (of four letters or more, in any inflection) that the modules
+   * themselves use: the same floor the architecture operation holds the AI's purposes to.
+   */
+  private grounded(text: string, ms: readonly ArchitectureModuleEvidence[]): boolean {
+    const vocabulary = new GroundingVocabulary(ms.flatMap((m) => moduleVocabulary(m)));
+    return splitWords(text).some((w) => w.length >= MIN_GROUNDING_WORD && vocabulary.has(w));
+  }
+
+  /** Whether any run of two or more of the words is one of the repository's module, type or function names. */
+  private containsCodeName(text: string): boolean {
+    const words = splitWords(text);
+    for (let from = 0; from < words.length; from += 1) {
+      for (let to = from + 2; to <= words.length; to += 1) {
+        if (this.codeNames.has(words.slice(from, to).join(" "))) return true;
+      }
+    }
+    return false;
+  }
+
+  private isCodeToken(token: string): boolean {
+    if (!token || this.properNames.has(token.toLowerCase())) return false;
+    if (/[a-z][A-Z]/.test(token)) return true;
+    return /-/.test(token) && this.codeNames.has(splitWords(token).join(" "));
   }
 }
 
-/** "parse" -> "parses", "apply" -> "applies", "push" -> "pushes": the verb as said of one thing. */
-function thirdPerson(verb: string): string {
-  if (/[^aeiou]y$/.test(verb)) return `${verb.slice(0, -1)}ies`;
-  if (/(?:s|x|z|ch|sh)$/.test(verb)) return `${verb}es`;
-  return `${verb}s`;
+/** Words that join a function's object to its context ("layers from snapshot"): the object ends before them. */
+const JOINING_WORDS: ReadonlySet<string> = new Set(["from", "to", "for", "with", "in", "into", "on", "of", "by", "at", "as", "and", "or", "if"]);
+
+/** Words that only point at a noun ("an", "any"): never a noun's description. */
+const DETERMINERS: ReadonlySet<string> = new Set(["the", "a", "an", "any", "every", "each", "all", "some", "this", "that", "its", "your", "our", "their"]);
+
+/** Shorter words ("map", "git") are too common to tie a sentence to the code; the architecture operation uses the same floor. */
+const MIN_GROUNDING_WORD = 4;
+
+/** A layer's purpose is one short sentence. */
+const MAX_PURPOSE_CHARS = 140;
+
+interface TopicEvidence {
+  modules: Set<string>;
+  uses: number;
+  /** How often it is the thing a name is about (its last word), not a word describing that thing. */
+  heads: number;
+  forms: Map<string, number>;
+  tails: Map<string, number>;
 }
 
 /** Who reaches a group through its entry points, when the group is an integration surface. */
@@ -664,7 +859,7 @@ function integrationAudiences(modules: readonly ArchitectureModuleEvidence[]): s
     if (m.triggerKind && INTEGRATION_ENTRY_KINDS.has(m.triggerKind)) kinds.set(m.triggerKind, (kinds.get(m.triggerKind) ?? 0) + 1);
   }
   const entries = Array.from(kinds.values()).reduce((a, b) => a + b, 0);
-  if (kinds.size < 2 || entries / Math.max(1, modules.length) < 0.4) return [];
+  if (kinds.size === 0 || entries / Math.max(1, modules.length) < 0.4) return [];
   return Array.from(kinds.entries())
     .sort((a, b) => b[1] - a[1])
     .map(([k]) => ENTRY_KIND_AUDIENCE[k]);
@@ -763,6 +958,7 @@ class DeterministicArchitectureBuilder {
     }
 
     const names = this.namer.nameAll(ownGroups, ancestorNames, this.evidence.dependencies);
+    const purposes = this.namer.describeAll(groups.map((g) => g.files), this.evidence.dependencies, depth);
     const callable = groups.map((g) => new Set(g.files.filter((f) => !this.kernel.has(f))));
     const dependsOn = groups.map((g, i) =>
       callable.map(
@@ -781,7 +977,7 @@ class DeterministicArchitectureBuilder {
       while (usedIds.has(id)) id = `${id}-${i + 1}`;
       usedIds.add(id);
 
-      const purpose = this.namer.describe(group.files, this.evidence.dependencies);
+      const purpose = purposes[i]!;
 
       const canSplit =
         group.files.length > ARCHITECTURE_LIMITS.leafTargetFiles && depth + 1 < ARCHITECTURE_LIMITS.maxDepth;

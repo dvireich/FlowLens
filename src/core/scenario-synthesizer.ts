@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { formatArchitecturalTitle } from "./analyzer/polyglot-parser.js";
 import type {
   ArchitectureLayer,
@@ -103,6 +105,47 @@ function getCleanNodeTitle(node: ArchNode): string {
       .trim();
   }
   return sanitizeHumanText(raw) || toTitleCaseWords(node.name);
+}
+
+/**
+ * Splitting identifiers into words ("MoleCodeEngine" -> "Mole Code") breaks the product's own name
+ * apart; this joins any product name back into the form the project spells it in.
+ */
+export function keepProductNames(text: string, names: readonly string[]): string {
+  const spellings = new Map<string, string>();
+  for (const name of names) {
+    const trimmed = name.trim();
+    const key = trimmed.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (!key) continue;
+    // The spelling with capitals inside it ("MoleCode") says how the parts join; prefer it.
+    const known = spellings.get(key);
+    if (!known || (!/[a-z][A-Z]/.test(known) && /[a-z][A-Z]/.test(trimmed))) spellings.set(key, trimmed);
+  }
+  let result = text;
+  for (const spelling of spellings.values()) {
+    const parts = spelling.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean);
+    if (parts.length < 2) continue;
+    result = result.replace(new RegExp(`\\b${parts.join("[\\s_-]+")}\\b`, "gi"), spelling);
+  }
+  return result;
+}
+
+/** The product's names as the project writes them: package.json `name` and the README's first heading. */
+export function readProductNames(repoPath: string): string[] {
+  const names: string[] = [];
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(repoPath, "package.json"), "utf8")) as { name?: unknown };
+    if (typeof pkg.name === "string") names.push(pkg.name.replace(/^@[^/]+\//, ""));
+  } catch {
+    // No readable package.json.
+  }
+  try {
+    const heading = fs.readFileSync(path.join(repoPath, "README.md"), "utf8").match(/^#\s+(.+)$/m)?.[1];
+    if (heading) names.push(heading.replace(/[*_`[\]]/g, "").trim());
+  } catch {
+    // No readable README.
+  }
+  return names;
 }
 
 function joinHumanList(items: string[]): string {
@@ -658,7 +701,8 @@ export function synthesizeScenarios(
 export function synthesizeScenariosWithCoverage(
   repoName: string,
   nodes: ArchNode[],
-  edges: ArchEdge[]
+  edges: ArchEdge[],
+  options?: { productNames?: readonly string[] }
 ): {
   scenarios: FlowScenario[];
   flowCoverage: FlowCoverageSummary;
@@ -1483,7 +1527,7 @@ export function synthesizeScenariosWithCoverage(
           ? "modified"
           : "unchanged";
 
-    const title = buildScenarioTitle({
+    const title = keepProductNames(buildScenarioTitle({
       repoName,
       triggerLabel,
       triggerNode,
@@ -1491,7 +1535,7 @@ export function synthesizeScenariosWithCoverage(
       focusMethod,
       activeSteps: orderedActiveNodes,
       externalDeps: scenarioExternals
-    });
+    }), [repoName, ...(options?.productNames ?? [])]);
 
     const { story, outcome } = buildScenarioStoryAndOutcome({
       triggerKind,

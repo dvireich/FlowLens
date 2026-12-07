@@ -4217,6 +4217,20 @@ function joinNames(names, maxNamed = 2) {
 function splitWords(text) {
   return text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 2);
 }
+function moduleVocabulary(m) {
+  return splitWords(
+    [
+      m.path,
+      m.title,
+      ...m.symbols,
+      ...m.operations,
+      ...m.actions.map((a) => a.name),
+      m.doc ?? "",
+      m.triggerKind ? ENTRY_KIND_LABELS[m.triggerKind] : "",
+      ...m.externalSystems.map((k) => EXTERNAL_SYSTEM_LABELS[k])
+    ].join(" ")
+  );
+}
 function commonPrefixLength(a, b) {
   let i = 0;
   while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
@@ -10357,18 +10371,13 @@ function orderTopDown(dependsOn, sizes) {
 function systemNoun(kind) {
   return EXTERNAL_SYSTEM_LABELS[kind].replace(/s$/, "");
 }
-function thirdPerson(verb) {
-  if (/[^aeiou]y$/.test(verb)) return `${verb.slice(0, -1)}ies`;
-  if (/(?:s|x|z|ch|sh)$/.test(verb)) return `${verb}es`;
-  return `${verb}s`;
-}
 function integrationAudiences(modules) {
   const kinds = /* @__PURE__ */ new Map();
   for (const m of modules) {
     if (m.triggerKind && INTEGRATION_ENTRY_KINDS.has(m.triggerKind)) kinds.set(m.triggerKind, (kinds.get(m.triggerKind) ?? 0) + 1);
   }
   const entries = Array.from(kinds.values()).reduce((a, b) => a + b, 0);
-  if (kinds.size < 2 || entries / Math.max(1, modules.length) < 0.4) return [];
+  if (kinds.size === 0 || entries / Math.max(1, modules.length) < 0.4) return [];
   return Array.from(kinds.entries()).sort((a, b) => b[1] - a[1]).map(([k]) => ENTRY_KIND_AUDIENCE[k]);
 }
 function accessedSystems(modules) {
@@ -10393,7 +10402,7 @@ function buildDeterministicArchitecture(evidence) {
   const unitFiles = new Map(evidence.modules.map((m) => [m.path, [m.path]]));
   return finalizeArchitecture(buildDeterministicArchitectureDraft(evidence), evidence, unitFiles, "deterministic");
 }
-var ARCHITECTURE_LIMITS, INTEGRATION_ENTRY_KINDS, GENERIC_TRANSPORTS, ResponsibilityNamer, ENTRY_KIND_AUDIENCE, DeterministicArchitectureBuilder;
+var ARCHITECTURE_LIMITS, INTEGRATION_ENTRY_KINDS, GENERIC_TRANSPORTS, ResponsibilityNamer, JOINING_WORDS, DETERMINERS, MIN_GROUNDING_WORD, MAX_PURPOSE_CHARS, ENTRY_KIND_AUDIENCE, DeterministicArchitectureBuilder;
 var init_architecture_clustering = __esm({
   "src/core/architecture-clustering.ts"() {
     "use strict";
@@ -10421,6 +10430,22 @@ var init_architecture_clustering = __esm({
       constructor(evidence) {
         this.evidence = evidence;
         this.moduleByPath = new Map(evidence.modules.map((m) => [m.path, m]));
+        this.properNames = new Set(
+          [evidence.repoName, ...Object.values(EXTERNAL_SYSTEM_LABELS)].flatMap((n) => n.toLowerCase().split(/\s+/))
+        );
+        for (const m of evidence.modules) {
+          const functionNames = /* @__PURE__ */ new Set([...m.operations, ...m.actions.map((a) => a.name)]);
+          for (const name of [m.title, path14.posix.basename(m.path).replace(/\.[^.]+$/, ""), ...m.symbols, ...functionNames]) {
+            const words = splitWords(name);
+            if (words.length >= 2) this.codeNames.add(words.join(" "));
+          }
+          for (const name of functionNames) {
+            const words = splitWords(name);
+            if (/^[a-z]/.test(name) && words.length >= 2) {
+              this.leadingWordCount.set(words[0], (this.leadingWordCount.get(words[0]) ?? 0) + 1);
+            }
+          }
+        }
         for (const m of evidence.modules) {
           const weights = /* @__PURE__ */ new Map();
           const add = (text, weight) => {
@@ -10433,10 +10458,6 @@ var init_architecture_clustering = __esm({
               this.surfaceForms.set(key, forms);
             }
           };
-          for (const action of m.actions) {
-            const lead = splitWords(action.name)[0];
-            if (lead) this.leadingWordCount.set(lead, (this.leadingWordCount.get(lead) ?? 0) + 1);
-          }
           add(m.title, 3);
           m.symbols.forEach((s) => add(s, 2));
           m.operations.forEach((o) => add(o, 0.5));
@@ -10450,8 +10471,12 @@ var init_architecture_clustering = __esm({
       /** How many modules use each word: words most modules use (get, build) say nothing. */
       moduleFrequency = /* @__PURE__ */ new Map();
       surfaceForms = /* @__PURE__ */ new Map();
-      /** How many action names across the repository start with each word. */
+      /** How many function names across the repository start with each word. */
       leadingWordCount = /* @__PURE__ */ new Map();
+      /** Every module, type and function name of the repository as plain words ("world map canvas"). */
+      codeNames = /* @__PURE__ */ new Set();
+      /** Names of the project and of the outside systems: proper nouns, not code. */
+      properNames;
       familyKey(word) {
         return word.length > 5 ? word.slice(0, 5) : word;
       }
@@ -10553,74 +10578,208 @@ var init_architecture_clustering = __esm({
         }
         return void 0;
       }
-      /**
-       * What a group does, as `[verb, ...object words]` phrases best first: at most one per module, led
-       * by the functions other parts call (from outside the group first), with rarer words breaking ties.
-       * A leading word counts as a verb when it starts several action names across the repository.
-       */
-      distinctiveActions(modules, dependencies) {
-        const total = Math.max(1, this.evidence.modules.length);
-        const group = new Set(modules.map((m) => m.path));
-        const central = rankByCentrality(modules.map((m) => m.path), dependencies);
-        const rankOf = new Map(central.map((p, i) => [p, i]));
-        const best = [];
-        for (const m of modules) {
-          let top;
-          for (const action of m.actions) {
-            const words = splitWords(action.name);
-            if (words.length < 2 || !this.isVerb(words[0])) continue;
-            const outside = action.callerFiles.filter((f) => !group.has(f)).length;
-            const inside = action.callerFiles.length - outside;
-            const rarity = words.reduce((sum, w) => sum + Math.log(total / (this.moduleFrequency.get(this.familyKey(w)) ?? 1)), 0);
-            const score = outside * 10 + inside * 3 + rarity / words.length + 1 / (1 + (rankOf.get(m.path) ?? 0));
-            if (!top || score > top.score) top = { words, score };
-          }
-          if (top) best.push(top);
-        }
-        const seenVerbs = /* @__PURE__ */ new Set();
-        return best.sort((a, b) => b.score - a.score || a.words.join(" ").localeCompare(b.words.join(" "))).filter((s) => seenVerbs.has(s.words[0]) ? false : (seenVerbs.add(s.words[0]), true)).map((s) => s.words);
-      }
+      /** A function's leading word is a verb when several of the repository's function names start with it. */
       isVerb(word) {
-        return word.length >= 3 && (this.leadingWordCount.get(word) ?? 0) >= 2;
+        return (this.leadingWordCount.get(word) ?? 0) >= 2;
       }
       /**
-       * One sentence saying what the layer does for someone, from what its modules show: the ways in it
-       * offers, the screens it draws, the outside systems it talks to, or what its functions do.
+       * The things a module's API is about, as noun phrases: each offered function without its leading
+       * verb and cut before a joining word ("getCachedParsedFile" -> cached parsed file,
+       * "resolveLayersFromSnapshot" -> layers), and the types and components it declares.
        */
-      describe(files, dependencies) {
+      apiNouns(m) {
+        const names = /* @__PURE__ */ new Set([...m.operations, ...m.actions.map((a) => a.name)]);
+        for (const s of m.symbols) if (/[A-Z]/.test(s)) names.add(s);
+        const phrases = [];
+        for (const name of names) {
+          let words = splitWords(name);
+          if (/^use[A-Z]/.test(name)) {
+            words = words.slice(1);
+          } else if (/^[a-z]/.test(name)) {
+            if (words.length < 2) continue;
+            if (this.isVerb(words[0])) words = words.slice(1);
+          }
+          const joint = words.findIndex((w) => JOINING_WORDS.has(w));
+          if (joint >= 0) words = words.slice(0, joint);
+          words = words.filter((w) => w.length >= 3);
+          if (words.length > 0) phrases.push({ name, words });
+        }
+        return phrases;
+      }
+      /**
+       * What each sibling group's API is about, best first: the nouns its offered functions and types
+       * share, weighted by how often other parts call the functions they come from, and said with the
+       * modifier the code keeps using with them ("parsed file") or the one the project's own description
+       * uses ("interactive map"). In a group of three or more modules a noun must recur in two of them,
+       * so one module's inner workings never speak for the whole layer; only when no noun recurs does
+       * the module the group is organised around speak for it. Nouns the siblings share, or that most of
+       * the repository uses, say little and rank low.
+       */
+      topicsOf(groups, dependencies, depth) {
+        const total = Math.max(1, this.evidence.modules.length);
+        const perGroup = groups.map((ms) => {
+          const inGroup = new Set(ms.map((m) => m.path));
+          const nouns = /* @__PURE__ */ new Map();
+          for (const m of ms) {
+            for (const { words, name } of this.apiNouns(m)) {
+              const callers = m.actions.find((a) => a.name === name)?.callerFiles.filter((f) => !inGroup.has(f)).length ?? 0;
+              words.forEach((word, at) => {
+                const isHead = at === words.length - 1;
+                const key = this.familyKey(word);
+                const entry = nouns.get(key) ?? { modules: /* @__PURE__ */ new Set(), uses: 0, heads: 0, forms: /* @__PURE__ */ new Map(), tails: /* @__PURE__ */ new Map() };
+                entry.modules.add(m.path);
+                entry.uses += (isHead ? 1 : 0.5) * (1 + callers);
+                entry.forms.set(word, (entry.forms.get(word) ?? 0) + 1);
+                if (isHead) {
+                  entry.heads += 1;
+                  for (let n = 2; n <= Math.min(3, words.length); n += 1) {
+                    const tail = words.slice(-n).join(" ");
+                    entry.tails.set(tail, (entry.tails.get(tail) ?? 0) + 1);
+                  }
+                }
+                nouns.set(key, entry);
+              });
+            }
+          }
+          return nouns;
+        });
+        return perGroup.map((nouns, i) => {
+          const ms = groups[i];
+          const central = rankByCentrality(ms.map((m) => m.path), dependencies)[0];
+          const rank = (keep) => {
+            const scored2 = [];
+            for (const [key, entry] of nouns) {
+              const spread = entry.modules.size;
+              if (entry.heads === 0) continue;
+              if (keep === "recurring" ? spread < 2 : keep === "central" && !entry.modules.has(central ?? "")) continue;
+              const repoWide = Math.log(1 + total / (this.moduleFrequency.get(key) ?? 1));
+              const siblingsWithIt = perGroup.filter((other) => other.has(key)).length;
+              const amongSiblings = Math.log(1 + groups.length / siblingsWithIt);
+              const described = depth === 0 && Array.from(entry.forms.keys()).some((w) => this.describedAs(w));
+              const head = Array.from(entry.forms.entries()).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0][0];
+              scored2.push({ text: this.sayTopic(entry), head, described, score: spread * (1 + Math.log(1 + entry.uses)) * repoWide * amongSiblings });
+            }
+            return scored2.sort(
+              (a, b) => Number(b.described) - Number(a.described) || b.score - a.score || (a.text < b.text ? -1 : 1)
+            );
+          };
+          const recurring = ms.length >= 3 ? rank("recurring") : [];
+          const scored = ms.length < 3 ? rank("all") : recurring.length > 0 ? recurring : rank("central");
+          const [best, ...rest] = scored;
+          if (!best) return [];
+          const bestWords = best.text.split(" ");
+          const distinct = (t) => !t.text.split(" ").some((w) => bestWords.some((b) => sameWordFamily(w, b)));
+          const runnerUp = rest.find((t) => t.described === best.described && t.score >= 0.8 * best.score && distinct(t)) ?? (best.head.length < MIN_GROUNDING_WORD ? rest.find((t) => t.head.length >= MIN_GROUNDING_WORD && distinct(t)) : void 0);
+          return runnerUp ? [best.text, runnerUp.text] : [best.text];
+        });
+      }
+      /**
+       * A noun with the modifier the project's own description gives it, or else the one the code keeps
+       * using with it, unless that phrase is itself a code name.
+       */
+      sayTopic(entry) {
+        const forms = Array.from(entry.forms.keys());
+        const word = Array.from(entry.forms.entries()).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0][0];
+        const described = this.describedAs(word);
+        if (described) return described;
+        const plural2 = forms.find((f) => f === `${word}s` || f === `${word}es`) ?? word;
+        const tail = Array.from(entry.tails.entries()).filter(([text, n]) => n >= 2 && !this.containsCodeName(text)).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]?.[0];
+        return tail ? tail.replace(new RegExp(`${word}$`), plural2) : plural2;
+      }
+      /** "map" -> "interactive map" when the project's description says "an interactive map". */
+      describedAs(word) {
+        const words = (this.evidence.projectPurpose ?? "").toLowerCase().split(/[^a-z-]+/).filter(Boolean);
+        const at = words.findIndex((w, i) => i > 0 && sameWordFamily(w, word) && w.length - word.length <= 2);
+        if (at < 1) return void 0;
+        const modifier = words[at - 1];
+        return modifier.length >= 4 && !DETERMINERS.has(modifier) && !JOINING_WORDS.has(modifier) ? `${modifier} ${words[at]}` : void 0;
+      }
+      /** Describes every group of one level; siblings are compared so each says what sets it apart. */
+      describeAll(groups, dependencies, depth) {
+        const modules = groups.map((files) => this.behaviourModules(files));
+        const topics = this.topicsOf(modules, dependencies, depth);
+        return modules.map((ms, i) => this.describe(ms, topics[i], dependencies, depth));
+      }
+      behaviourModules(files) {
         const all = files.map((f) => this.moduleByPath.get(f)).filter((m) => Boolean(m));
-        const ms = all.some((m) => !m.sharedKernel) ? all.filter((m) => !m.sharedKernel) : all;
+        return all.some((m) => !m.sharedKernel) ? all.filter((m) => !m.sharedKernel) : all;
+      }
+      /**
+       * One short sentence saying what the layer is responsible for, from evidence that describes
+       * behaviour rather than code names: the author's own doc, the ways in it offers, the screens it
+       * draws, the system's own description for the layer that runs its main work, the outside systems
+       * it talks to, otherwise the things its API is about. When the evidence is thin it says less.
+       */
+      describe(ms, topics, dependencies, depth) {
         const repo = this.evidence.repoName;
-        const docs = ms.filter((m) => m.nodeIds.length === 1).map((m) => m.doc).filter((d) => Boolean(d));
-        if (ms.length === 1 && docs[0]) return docs[0];
+        const ownDoc = (m) => m && m.nodeIds.length === 1 && m.doc && this.readsAsProse(m.doc) ? m.doc : void 0;
+        if (ms.length === 1 && ownDoc(ms[0])) return ownDoc(ms[0]);
         const audiences = integrationAudiences(ms);
         if (audiences.length > 0) return `Lets you use ${repo} from ${joinPlain(audiences)}.`;
-        const actions = this.distinctiveActions(ms, dependencies);
-        const doing = actions.slice(0, 3).map(([verb, ...rest]) => `${thirdPerson(verb)} the ${rest.join(" ")}`);
-        const screens = ms.filter((m) => m.drawsScreen);
-        if (ms.length === 1 && screens.length === 1) {
-          const parts = Array.from(dependencies.get(ms[0].path) ?? []).map((p) => this.moduleByPath.get(p)).filter((m) => Boolean(m?.drawsScreen)).map((m) => `the ${inSentence(m.title)}`);
-          if (parts.length >= 2) {
-            const named = parts.slice(0, 3);
-            const more = parts.length - named.length;
-            return `Puts the ${inSentence(ms[0].title)} together from ${named.join(", ")}${more > 0 ? ` and ${more} more ${more === 1 ? "part" : "parts"}` : ""}.`;
-          }
+        const topic = joinPlain(topics);
+        const screens = ms.filter((m) => m.drawsScreen).length;
+        const presentation = ms.filter((m) => m.presentation || m.drawsScreen).length;
+        if (screens / ms.length >= 0.5 || screens > 0 && presentation / ms.length >= 0.6) {
+          return topic ? `Draws the ${topic} on screen.` : "Draws what you see on screen.";
         }
-        if (screens.length / Math.max(1, ms.length) >= 0.5) {
-          const parts = rankByCentrality(screens.map((m) => m.path), dependencies).slice(0, 3).map((p) => `the ${inSentence(this.moduleByPath.get(p)?.title ?? p)}`);
-          return `Shows you ${joinPlain(parts)}.`;
-        }
+        const systemPurpose = this.systemPurpose();
+        if (depth === 0 && systemPurpose && ms.some((m) => m.triggerKind === "orchestrator")) return systemPurpose;
         const systems = accessedSystems(ms);
         if (systems.length > 0) {
-          const can = actions.slice(0, 2).map(([verb, ...rest]) => `${verb} the ${rest.join(" ")}`);
-          return can.length > 0 ? `Talks to ${joinPlain(systems)} for the rest of ${repo}, so it can ${joinPlain(can)}.` : `Talks to ${joinPlain(systems)} for the rest of ${repo}.`;
+          const talks = `Talks to ${joinPlain(systems)} for the rest of ${repo}.`;
+          return this.grounded(talks, ms) || !topic ? talks : `Talks to ${joinPlain(systems)} to work with the ${topic}.`;
         }
-        if (doing.length > 0) return `${capitalize(joinPlain(doing))}.`;
-        if (docs[0]) return docs[0];
-        const titles = ms.map((m) => `the ${inSentence(m.title)}`);
-        return `Holds ${joinPlain(titles.slice(0, 3))}${titles.length > 3 ? ` and ${titles.length - 3} more` : ""}.`;
+        const centralDoc = ownDoc(this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? ""));
+        if (centralDoc) return centralDoc;
+        if (topic) return `Handles the ${topic}.`;
+        const central = this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? "");
+        const word = central ? splitWords(central.title).pop() : void 0;
+        return word ? `Holds the ${word} code.` : `Supports the rest of ${repo}.`;
+      }
+      /** The project's own one-line description, without the leading project name, when it is short prose. */
+      systemPurpose() {
+        const repo = this.evidence.repoName;
+        const raw = (this.evidence.projectPurpose ?? "").trim();
+        const withoutName = raw.toLowerCase().startsWith(repo.toLowerCase()) ? raw.slice(repo.length).replace(/^\s*[—–:-]\s*/, "") : raw;
+        const sentence = capitalize(withoutName.match(/^(.+?[.!?])(?:\s|$)/)?.[1] ?? withoutName);
+        return sentence.length >= 12 && this.readsAsProse(sentence) ? sentence : void 0;
+      }
+      /**
+       * Prose a newcomer can read: short, and free of code names (a camelCase or PascalCase word, a
+       * snake_case or dotted name, or any of this repository's own module or function names).
+       */
+      readsAsProse(text) {
+        if (text.length > MAX_PURPOSE_CHARS || /[`_(){}<>]|\w\.\w/.test(text)) return false;
+        return !text.split(/[^A-Za-z0-9-]+/).some((token) => this.isCodeToken(token));
+      }
+      /**
+       * Whether a sentence uses a word (of four letters or more, in any inflection) that the modules
+       * themselves use: the same floor the architecture operation holds the AI's purposes to.
+       */
+      grounded(text, ms) {
+        const vocabulary = new GroundingVocabulary(ms.flatMap((m) => moduleVocabulary(m)));
+        return splitWords(text).some((w) => w.length >= MIN_GROUNDING_WORD && vocabulary.has(w));
+      }
+      /** Whether any run of two or more of the words is one of the repository's module, type or function names. */
+      containsCodeName(text) {
+        const words = splitWords(text);
+        for (let from = 0; from < words.length; from += 1) {
+          for (let to = from + 2; to <= words.length; to += 1) {
+            if (this.codeNames.has(words.slice(from, to).join(" "))) return true;
+          }
+        }
+        return false;
+      }
+      isCodeToken(token) {
+        if (!token || this.properNames.has(token.toLowerCase())) return false;
+        if (/[a-z][A-Z]/.test(token)) return true;
+        return /-/.test(token) && this.codeNames.has(splitWords(token).join(" "));
       }
     };
+    JOINING_WORDS = /* @__PURE__ */ new Set(["from", "to", "for", "with", "in", "into", "on", "of", "by", "at", "as", "and", "or", "if"]);
+    DETERMINERS = /* @__PURE__ */ new Set(["the", "a", "an", "any", "every", "each", "all", "some", "this", "that", "its", "your", "our", "their"]);
+    MIN_GROUNDING_WORD = 4;
+    MAX_PURPOSE_CHARS = 140;
     ENTRY_KIND_AUDIENCE = {
       cli_command: "the terminal",
       http_route: "a browser or any HTTP client",
@@ -10684,6 +10843,7 @@ var init_architecture_clustering = __esm({
           groups.forEach((g) => g.files.sort());
         }
         const names = this.namer.nameAll(ownGroups, ancestorNames, this.evidence.dependencies);
+        const purposes = this.namer.describeAll(groups.map((g) => g.files), this.evidence.dependencies, depth);
         const callable = groups.map((g) => new Set(g.files.filter((f) => !this.kernel.has(f))));
         const dependsOn = groups.map(
           (g, i) => callable.map(
@@ -10699,7 +10859,7 @@ var init_architecture_clustering = __esm({
           if (id === ARCHITECTURE_ROOT_ID || id === TOOLING_LAYER_ID) id = `${id}-layer`;
           while (usedIds.has(id)) id = `${id}-${i + 1}`;
           usedIds.add(id);
-          const purpose = this.namer.describe(group.files, this.evidence.dependencies);
+          const purpose = purposes[i];
           const canSplit = group.files.length > ARCHITECTURE_LIMITS.leafTargetFiles && depth + 1 < ARCHITECTURE_LIMITS.maxDepth;
           const children = canSplit ? this.buildLevel(group.files, commonDir(group.files), depth + 1, id, /* @__PURE__ */ new Set([...ancestorNames, name])) : [];
           return children.length >= 2 ? { id, name, purpose, children } : { id, name, purpose, units: group.files };
@@ -11076,7 +11236,8 @@ function renderPrompt(input, skillMarkdown, attempt, priorIssues, priorSubmissio
     `3. Split every layer that holds more than ${input.limits.maxFilesPerLeaf} files into ${childMin} to ${childMax} sub-layers, and keep going until each leaf is a small cohesive group. Let the code decide the depth of each branch. Units marked \`sharedKernel\` are shared types: put each in a leaf of the layer whose modules use it most, never in a layer of their own.`,
     "4. Give each layer a short name for its responsibility and a one-sentence purpose, following the skill, in plain words rather than identifiers. A name or purpose that shares no word with what the layer's own units do (their files, types, functions, docs, entry kinds or outside systems) is rejected as not grounded in this code.",
     "5. For each layer list `calls` to the sibling layers it really depends on (one of its units uses one of theirs), each with a short plain `why`. Siblings are the layers with the same parent (for top-level layers, the other top-level layers): a sub-layer never lists a call to a layer outside its parent, because that dependency is already drawn one level up between their ancestors. Calls the graph does not back are dropped, and real ones you leave out are added for you, so spend your care on the why.",
-    `6. Submit ONLY valid JSON: { "layers": [Layer] } where Layer = { "id": unique kebab-case string, "name": string, "purpose": string, "calls": [{ "toLayerId": sibling id, "why": string }], and either "children": [Layer] or "units": [unit id] }. Every unit id goes in exactly one leaf. The host repairs mechanical slips itself (a missing or repeated unit, an invalid id, a call that is not between siblings, a leaf that is too large), so spend your attempts on the structure and the words. It then either accepts the tree or rejects it with reasons. On a rejection you get your previous tree back: fix every reason in it, keep everything the reasons do not mention exactly as it was, and submit the whole tree again. You have ${MAX_ATTEMPTS2} attempts in total.`
+    `6. Submit ONLY valid JSON: { "layers": [Layer] } where Layer = { "id": unique kebab-case string, "name": string, "purpose": string, "calls": [{ "toLayerId": sibling id, "why": string }], and either "children": [Layer] or "units": [unit id] }. Every unit id goes in exactly one leaf. The host repairs mechanical slips itself (a missing or repeated unit, an invalid id, a call that is not between siblings, a leaf that is too large), so spend your attempts on the structure and the words. It then either accepts the tree or rejects it with reasons. On a rejection you get your previous tree back: fix every reason in it, keep everything the reasons do not mention exactly as it was, and submit the whole tree again. You have ${MAX_ATTEMPTS2} attempts in total.`,
+    "7. Reply with the JSON itself as your answer, written once. Do not save it to a file, run scripts or tools to check it, or print it again after checking: the host does all the checking, faster, and sends back any reasons."
   ];
   if (priorIssues.length > 0) {
     const remaining = MAX_ATTEMPTS2 - attempt + 1;
@@ -13121,6 +13282,8 @@ var init_map_layers = __esm({
 });
 
 // src/core/scenario-synthesizer.ts
+import fs12 from "node:fs";
+import path17 from "node:path";
 function sanitizeHumanText(raw) {
   return raw.replace(/\.[A-Za-z0-9]{1,4}\b/g, "").replace(/[\\/]+/g, " ").replace(/::|#/g, " ").replace(/\(\)/g, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -13142,6 +13305,37 @@ function getCleanNodeTitle(node) {
     return raw.replace(/\(\)/g, "").replace(/\.[A-Za-z0-9]{1,4}\b/g, "").trim();
   }
   return sanitizeHumanText(raw) || toTitleCaseWords(node.name);
+}
+function keepProductNames(text, names) {
+  const spellings = /* @__PURE__ */ new Map();
+  for (const name of names) {
+    const trimmed = name.trim();
+    const key = trimmed.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (!key) continue;
+    const known = spellings.get(key);
+    if (!known || !/[a-z][A-Z]/.test(known) && /[a-z][A-Z]/.test(trimmed)) spellings.set(key, trimmed);
+  }
+  let result = text;
+  for (const spelling of spellings.values()) {
+    const parts = spelling.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean);
+    if (parts.length < 2) continue;
+    result = result.replace(new RegExp(`\\b${parts.join("[\\s_-]+")}\\b`, "gi"), spelling);
+  }
+  return result;
+}
+function readProductNames(repoPath) {
+  const names = [];
+  try {
+    const pkg = JSON.parse(fs12.readFileSync(path17.join(repoPath, "package.json"), "utf8"));
+    if (typeof pkg.name === "string") names.push(pkg.name.replace(/^@[^/]+\//, ""));
+  } catch {
+  }
+  try {
+    const heading = fs12.readFileSync(path17.join(repoPath, "README.md"), "utf8").match(/^#\s+(.+)$/m)?.[1];
+    if (heading) names.push(heading.replace(/[*_`[\]]/g, "").trim());
+  } catch {
+  }
+  return names;
 }
 function joinHumanList(items) {
   const unique = Array.from(new Set(items.filter(Boolean)));
@@ -13471,7 +13665,7 @@ function buildScenarioBehavioralDiffSummary(steps, scenarioEdges, nodeById) {
   }
   return summary || void 0;
 }
-function synthesizeScenariosWithCoverage(repoName, nodes, edges) {
+function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
   const codeNodes = nodes.filter((n) => n.kind !== "external");
   if (codeNodes.length === 0) {
     return {
@@ -14052,7 +14246,7 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges) {
       (s) => s.diffStatus !== "unchanged"
     ).length;
     const scenarioDiffStatus = steps[0]?.diffStatus === "added" || steps.every((s) => s.diffStatus === "added") ? "added" : changedStepsCount > 0 || scenarioEdges.some((e) => e.diffStatus !== "unchanged") ? "modified" : "unchanged";
-    const title = buildScenarioTitle({
+    const title = keepProductNames(buildScenarioTitle({
       repoName,
       triggerLabel,
       triggerNode,
@@ -14060,7 +14254,7 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges) {
       focusMethod,
       activeSteps: orderedActiveNodes,
       externalDeps: scenarioExternals
-    });
+    }), [repoName, ...options?.productNames ?? []]);
     const { story, outcome } = buildScenarioStoryAndOutcome({
       triggerKind,
       triggerLabel,
@@ -14526,9 +14720,9 @@ var init_scenario_synthesizer = __esm({
 });
 
 // src/core/target-resolver.ts
-import fs12 from "node:fs";
+import fs13 from "node:fs";
 import os7 from "node:os";
-import path17 from "node:path";
+import path18 from "node:path";
 function parseTargetInput(rawInput) {
   const trimmed = rawInput.trim();
   if (!trimmed || trimmed === ".") {
@@ -14584,7 +14778,7 @@ function parseTargetInput(rawInput) {
       prNumber: Number.parseInt(localPrMatch[1], 10)
     };
   }
-  if (!fs12.existsSync(trimmed) && /^[^\s\\]+?\.\.\.[^\s\\]+$/.test(trimmed)) {
+  if (!fs13.existsSync(trimmed) && /^[^\s\\]+?\.\.\.[^\s\\]+$/.test(trimmed)) {
     const [baseRef, headRef] = trimmed.split("...");
     return {
       kind: "compare",
@@ -14608,9 +14802,9 @@ async function ensureCachedRemoteRepo(forge, cacheRoot) {
     /[^A-Za-z0-9_.-]/g,
     "__"
   );
-  const targetDir = path17.join(cacheRoot, safeSlug);
-  fs12.mkdirSync(cacheRoot, { recursive: true });
-  if (!fs12.existsSync(path17.join(targetDir, ".git"))) {
+  const targetDir = path18.join(cacheRoot, safeSlug);
+  fs13.mkdirSync(cacheRoot, { recursive: true });
+  if (!fs13.existsSync(path18.join(targetDir, ".git"))) {
     const gitClone = await runCmd(
       "git",
       ["clone", "--filter=blob:none", forge.cloneUrl, targetDir],
@@ -14740,8 +14934,8 @@ async function resolveGitRef(repoPath, refName) {
   throw new Error(`Git ref '${refName}' not found in ${repoPath}`);
 }
 async function resolveTarget(options) {
-  const cwd = path17.resolve(options.cwd ?? process.cwd());
-  const cacheDir = options.cacheDir ?? path17.join(os7.homedir(), ".molecode", "repos");
+  const cwd = path18.resolve(options.cwd ?? process.cwd());
+  const cacheDir = options.cacheDir ?? path18.join(os7.homedir(), ".molecode", "repos");
   let rawInput = options.input?.trim() ?? "";
   if (!rawInput && options.pr !== void 0) {
     rawInput = `#${String(options.pr).replace(/^#/, "")}`;
@@ -14752,8 +14946,8 @@ async function resolveTarget(options) {
   if (parsed.localPath) {
     repoPath = await resolveGitRoot(parsed.localPath);
     if (!repoPath) {
-      const candidate = path17.resolve(cwd, parsed.localPath);
-      if (fs12.existsSync(candidate) && fs12.statSync(candidate).isDirectory()) {
+      const candidate = path18.resolve(cwd, parsed.localPath);
+      if (fs13.existsSync(candidate) && fs13.statSync(candidate).isDirectory()) {
         repoPath = await resolveGitRoot(candidate) ?? candidate;
       } else if (cwdGitRoot) {
         const checkBranch = await runCmd(
@@ -14789,7 +14983,7 @@ async function resolveTarget(options) {
   const forge = parsed.forge ?? (detectedForge.provider !== "local" ? detectedForge : buildLocalForgeRef(repoPath));
   const githubHost = forge.provider === "github" ? forge.host : "github.com";
   const repoFullName = forge.provider !== "local" ? forge.fullName : void 0;
-  const repoName = forge.repoName || path17.basename(repoPath);
+  const repoName = forge.repoName || path18.basename(repoPath);
   const defaultBranch = await detectDefaultBranch(repoPath);
   const currentBranch = await getCurrentBranch(repoPath);
   const availableBranches = await listBranches(repoPath, defaultBranch, currentBranch);
@@ -14905,8 +15099,8 @@ __export(engine_exports, {
 });
 import { randomUUID as randomUUID4 } from "node:crypto";
 import { EventEmitter } from "node:events";
-import fs13 from "node:fs";
-import path18 from "node:path";
+import fs14 from "node:fs";
+import path19 from "node:path";
 function cleanHumanSentence(raw) {
   const stripped = raw.replace(/!\[[^\]]*]\([^)]*\)/g, "").replace(/\[([^\]]+)]\([^)]*\)/g, "$1").replace(/<[^>]+>/g, "").replace(/`+/g, "").replace(/\*\*|__/g, "").replace(/\s+/g, " ").trim();
   if (!stripped) return "";
@@ -14915,9 +15109,9 @@ function cleanHumanSentence(raw) {
 }
 function extractHumanProjectPurpose(repoPath, repoName, scenarios) {
   try {
-    const pkgPath = path18.join(repoPath, "package.json");
-    if (fs13.existsSync(pkgPath)) {
-      const pkg = JSON.parse(fs13.readFileSync(pkgPath, "utf8"));
+    const pkgPath = path19.join(repoPath, "package.json");
+    if (fs14.existsSync(pkgPath)) {
+      const pkg = JSON.parse(fs14.readFileSync(pkgPath, "utf8"));
       if (typeof pkg.description === "string" && pkg.description.trim().length >= 16) {
         return `${repoName} \u2014 ${cleanHumanSentence(pkg.description)}`;
       }
@@ -14927,9 +15121,9 @@ function extractHumanProjectPurpose(repoPath, repoName, scenarios) {
   try {
     const readmeCandidates = ["README.md", "readme.md", "Readme.md"];
     for (const name of readmeCandidates) {
-      const p = path18.join(repoPath, name);
-      if (!fs13.existsSync(p)) continue;
-      const lines = fs13.readFileSync(p, "utf8").split(/\r?\n/);
+      const p = path19.join(repoPath, name);
+      if (!fs14.existsSync(p)) continue;
+      const lines = fs14.readFileSync(p, "utf8").split(/\r?\n/);
       for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("![") || trimmed.startsWith("[![") || trimmed.startsWith(">") || trimmed.startsWith("```") || trimmed.startsWith("|") || trimmed.startsWith("-")) {
@@ -15055,7 +15249,8 @@ var init_engine = __esm({
         const { scenarios, flowCoverage } = synthesizeScenariosWithCoverage(
           resolvedTarget.repoName,
           graph.nodes,
-          graph.edges
+          graph.edges,
+          { productNames: readProductNames(resolvedTarget.repoPath) }
         );
         const groundedPurpose = extractHumanProjectPurpose(
           resolvedTarget.repoPath,
@@ -15097,6 +15292,9 @@ var init_engine = __esm({
         this.latestArchitectureEvidence = evidence;
         this.architecture = loadCachedArchitecture(evidence) ?? buildDeterministicArchitecture(evidence);
         const aiAvailable = Boolean(this.aiCompleteFn) || this.watchEnabled && capabilities.agents.preferredProvider !== "deterministic-structural";
+        if (this.architecture.source === "deterministic" && aiAvailable) {
+          this.refineArchitectureInBackground(evidence, resolvedTarget.repoPath);
+        }
         const sig = computeSemanticSignature(nextSnapshot);
         const cachedAi = loadCachedSemanticEnrichment(sig);
         if (cachedAi) {
@@ -15117,9 +15315,6 @@ var init_engine = __esm({
               }
             }
           });
-        }
-        if (this.architecture.source === "deterministic" && aiAvailable) {
-          this.refineArchitectureInBackground(evidence, resolvedTarget.repoPath);
         }
         const composed = this.compose(nextSnapshot);
         const contentKey = JSON.stringify({ ...composed, generatedAt: void 0 });
@@ -15242,11 +15437,11 @@ var init_engine = __esm({
       }
       setupWatcher(repoPath) {
         this.stopWatcher();
-        if (!fs13.existsSync(repoPath)) {
+        if (!fs14.existsSync(repoPath)) {
           return;
         }
         try {
-          this.watcher = fs13.watch(
+          this.watcher = fs14.watch(
             repoPath,
             { recursive: true },
             (_eventType, filename) => {
@@ -15300,16 +15495,16 @@ init_engine();
 init_architecture_model();
 init_map_layers();
 init_forge();
-import fs16 from "node:fs";
+import fs17 from "node:fs";
 import http from "node:http";
-import path21 from "node:path";
+import path22 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/core/settings.ts
 init_ai_provider();
-import fs14 from "node:fs";
+import fs15 from "node:fs";
 import os8 from "node:os";
-import path19 from "node:path";
+import path20 from "node:path";
 
 // src/providers/forge-provider.ts
 init_settings_store();
@@ -16143,15 +16338,15 @@ function toProviderPartial(input) {
   return partial;
 }
 function isCopilotExtensionInstalled() {
-  const copilotHome = process.env.COPILOT_HOME || path19.join(os8.homedir(), ".copilot");
-  const extEntry = path19.join(copilotHome, "extensions", "molecode", "extension.mjs");
-  return fs14.existsSync(extEntry);
+  const copilotHome = process.env.COPILOT_HOME || path20.join(os8.homedir(), ".copilot");
+  const extEntry = path20.join(copilotHome, "extensions", "molecode", "extension.mjs");
+  return fs15.existsSync(extEntry);
 }
 function isClaudeMcpInstalled() {
-  const claudeJson = path19.join(os8.homedir(), ".claude.json");
-  if (fs14.existsSync(claudeJson)) {
+  const claudeJson = path20.join(os8.homedir(), ".claude.json");
+  if (fs15.existsSync(claudeJson)) {
     try {
-      const parsed = JSON.parse(fs14.readFileSync(claudeJson, "utf8"));
+      const parsed = JSON.parse(fs15.readFileSync(claudeJson, "utf8"));
       if (parsed.mcpServers && "molecode" in parsed.mcpServers) {
         return true;
       }
@@ -16275,17 +16470,17 @@ async function testForgeProviderConnection(_cwd, targetProvider = "github", over
 init_settings_store();
 
 // src/server/integrations.ts
-import fs15 from "node:fs";
+import fs16 from "node:fs";
 import os9 from "node:os";
-import path20 from "node:path";
+import path21 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 function findPackageRoot() {
-  let dir = path20.dirname(fileURLToPath3(import.meta.url));
+  let dir = path21.dirname(fileURLToPath3(import.meta.url));
   for (let i = 0; i < 5; i++) {
-    if (fs15.existsSync(path20.join(dir, "package.json"))) {
+    if (fs16.existsSync(path21.join(dir, "package.json"))) {
       return dir;
     }
-    const parent = path20.dirname(dir);
+    const parent = path21.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -16293,25 +16488,25 @@ function findPackageRoot() {
 }
 function installCopilotExtension(customDestRoot) {
   const pkgRoot = findPackageRoot();
-  const srcExtDir = path20.join(pkgRoot, ".github", "extensions", "molecode");
-  const srcExtFile = path20.join(srcExtDir, "extension.mjs");
-  if (!fs15.existsSync(srcExtFile)) {
+  const srcExtDir = path21.join(pkgRoot, ".github", "extensions", "molecode");
+  const srcExtFile = path21.join(srcExtDir, "extension.mjs");
+  if (!fs16.existsSync(srcExtFile)) {
     throw new Error(
       `Built Copilot extension not found at ${srcExtFile}. Run 'npm run build' first.`
     );
   }
-  const copilotHome = customDestRoot || process.env.COPILOT_HOME || path20.join(os9.homedir(), ".copilot");
-  const destExtDir = path20.join(copilotHome, "extensions", "molecode");
-  if (path20.resolve(srcExtDir) !== path20.resolve(destExtDir)) {
-    fs15.mkdirSync(path20.dirname(destExtDir), { recursive: true });
-    fs15.rmSync(destExtDir, { recursive: true, force: true });
-    fs15.cpSync(srcExtDir, destExtDir, { recursive: true });
+  const copilotHome = customDestRoot || process.env.COPILOT_HOME || path21.join(os9.homedir(), ".copilot");
+  const destExtDir = path21.join(copilotHome, "extensions", "molecode");
+  if (path21.resolve(srcExtDir) !== path21.resolve(destExtDir)) {
+    fs16.mkdirSync(path21.dirname(destExtDir), { recursive: true });
+    fs16.rmSync(destExtDir, { recursive: true, force: true });
+    fs16.cpSync(srcExtDir, destExtDir, { recursive: true });
   }
   const countFiles = (d) => {
     let count = 0;
-    for (const ent of fs15.readdirSync(d, { withFileTypes: true })) {
+    for (const ent of fs16.readdirSync(d, { withFileTypes: true })) {
       if (ent.isDirectory()) {
-        count += countFiles(path20.join(d, ent.name));
+        count += countFiles(path21.join(d, ent.name));
       } else {
         count += 1;
       }
@@ -16325,18 +16520,18 @@ function installCopilotExtension(customDestRoot) {
 }
 function installClaudeMcpConfig(customClaudeJsonPath) {
   const pkgRoot = findPackageRoot();
-  const cliPath = path20.join(pkgRoot, "dist", "cli.mjs");
-  const configPath = customClaudeJsonPath || path20.join(os9.homedir(), ".claude.json");
+  const cliPath = path21.join(pkgRoot, "dist", "cli.mjs");
+  const configPath = customClaudeJsonPath || path21.join(os9.homedir(), ".claude.json");
   let existing = {};
-  if (fs15.existsSync(configPath)) {
+  if (fs16.existsSync(configPath)) {
     try {
-      existing = JSON.parse(fs15.readFileSync(configPath, "utf8"));
+      existing = JSON.parse(fs16.readFileSync(configPath, "utf8"));
     } catch {
       existing = {};
     }
   }
   const mcpServers = existing.mcpServers ?? {};
-  mcpServers.molecode = fs15.existsSync(cliPath) ? {
+  mcpServers.molecode = fs16.existsSync(cliPath) ? {
     command: process.execPath,
     args: [cliPath, "mcp"]
   } : {
@@ -16344,8 +16539,8 @@ function installClaudeMcpConfig(customClaudeJsonPath) {
     args: ["-y", "github:dvireich/MoleCode", "mcp"]
   };
   existing.mcpServers = mcpServers;
-  fs15.mkdirSync(path20.dirname(configPath), { recursive: true });
-  fs15.writeFileSync(configPath, JSON.stringify(existing, null, 2), "utf8");
+  fs16.mkdirSync(path21.dirname(configPath), { recursive: true });
+  fs16.writeFileSync(configPath, JSON.stringify(existing, null, 2), "utf8");
   return { configPath };
 }
 function installIntegrations(target) {
@@ -16383,15 +16578,15 @@ var MIME_TYPES = {
   ".woff2": "font/woff2"
 };
 function resolveDefaultStaticDir() {
-  const here = path21.dirname(fileURLToPath4(import.meta.url));
+  const here = path22.dirname(fileURLToPath4(import.meta.url));
   const candidates = [
-    path21.join(here, "public"),
-    path21.join(here, "..", "dist", "public"),
-    path21.join(here, "..", "..", "dist", "public"),
-    path21.join(process.cwd(), "dist", "public")
+    path22.join(here, "public"),
+    path22.join(here, "..", "dist", "public"),
+    path22.join(here, "..", "..", "dist", "public"),
+    path22.join(process.cwd(), "dist", "public")
   ];
   for (const dir of candidates) {
-    if (fs16.existsSync(path21.join(dir, "index.html"))) {
+    if (fs17.existsSync(path22.join(dir, "index.html"))) {
       return dir;
     }
   }
@@ -16877,24 +17072,24 @@ data: ${JSON.stringify(toClientSnapshot(currentSnap))}
       const staticDir = options.staticDir ?? resolveDefaultStaticDir();
       if (staticDir) {
         const relReq = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-        const resolvedAsset = path21.resolve(staticDir, relReq);
-        if (resolvedAsset.startsWith(path21.resolve(staticDir)) && fs16.existsSync(resolvedAsset) && fs16.statSync(resolvedAsset).isFile()) {
-          const ext = path21.extname(resolvedAsset).toLowerCase();
+        const resolvedAsset = path22.resolve(staticDir, relReq);
+        if (resolvedAsset.startsWith(path22.resolve(staticDir)) && fs17.existsSync(resolvedAsset) && fs17.statSync(resolvedAsset).isFile()) {
+          const ext = path22.extname(resolvedAsset).toLowerCase();
           res.writeHead(200, {
             "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
             "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600"
           });
-          fs16.createReadStream(resolvedAsset).pipe(res);
+          fs17.createReadStream(resolvedAsset).pipe(res);
           return;
         }
         if (!pathname.startsWith("/api/")) {
-          const indexFile = path21.join(staticDir, "index.html");
-          if (fs16.existsSync(indexFile)) {
+          const indexFile = path22.join(staticDir, "index.html");
+          if (fs17.existsSync(indexFile)) {
             res.writeHead(200, {
               "Content-Type": "text/html; charset=utf-8",
               "Cache-Control": "no-cache"
             });
-            fs16.createReadStream(indexFile).pipe(res);
+            fs17.createReadStream(indexFile).pipe(res);
             return;
           }
         }
