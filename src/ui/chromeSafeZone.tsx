@@ -20,8 +20,8 @@ import { useI18n } from "./i18n";
  *
  * The first-run coach is a strip under the top row. Opening the outline (a click,
  * never hover) drops it under the pill and reserves a left band; while it is open
- * the coach moves into that band too. An open contextual card docks at the right edge
- * and reserves a right band the same way (`setRightPanelWidth`).
+ * the coach moves into that band too. An open contextual card docks at the inline-end edge
+ * (right, or left in right-to-left) and reserves that band the same way (`setRightPanelWidth`).
  */
 
 export const CHROME_EDGE = 16;

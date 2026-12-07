@@ -18,6 +18,7 @@ import {
   expectInsideSafeArea,
   expectNoOldDepthLabels,
   fetchArchSnapshot,
+  findBareMapPoint,
   layerCards,
   settle,
   waitForArchMap,
@@ -356,27 +357,6 @@ async function assertContextCardClear(
     if (!box || box.width === 0 || box.height === 0) continue;
     expect(boxesIntersect(card, box), `${label}: card intersects ${sel}`).toBe(false);
   }
-}
-
-/** A point on the bare map (no node, no chrome) so a click there means "click the map". */
-function findBareMapPoint(): { x: number; y: number } | null {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  for (let y = 100; y < h - 100; y += 24) {
-    for (let x = 40; x < w - 40; x += 24) {
-      const el = document.elementFromPoint(x, y);
-      if (
-        el &&
-        el.closest("[data-testid='world-map']") &&
-        !el.closest(
-          "[data-testid='map-node'], [data-testid='arch-layer'], [data-testid='arch-module'], .fl-arch-call, button, a, input, [data-testid='context-card'], [data-testid^='chrome'], [data-testid='strata-navigator']"
-        )
-      ) {
-        return { x, y };
-      }
-    }
-  }
-  return null;
 }
 
 
@@ -812,6 +792,10 @@ test("Context card for a layer: name, purpose, calls in and out, Dive / View cod
       l.calls.length + top.filter((o) => o.calls.some((c) => c.toLayerId === l.id)).length;
     const layer = [...top].sort((a, b) => degree(b) - degree(a))[0]!;
     const cardEl = page.locator(`[data-testid='arch-layer'][data-layer-id="${layer.id}"]`);
+    await settle(page, 300);
+    const planeBeforeCard = await page.evaluate(
+      () => document.querySelector<HTMLElement>(".fl-world-plane")?.style.transform
+    );
     await cardEl.locator(".fl-arch-layer-purpose").click();
 
     const card = page.getByTestId("context-card");
@@ -885,18 +869,16 @@ test("Context card for a layer: name, purpose, calls in and out, Dive / View cod
     await expect(page.getByTestId("composer-scope-chip")).toHaveAttribute("title", layer.name);
     await page.getByRole("tab", { name: "Ask" }).click();
 
-    // Esc closes the card and releases the band; the camera stays where it was.
-    const planeBefore = await page.evaluate(
-      () => document.querySelector<HTMLElement>(".fl-world-plane")?.style.transform
-    );
+    // Esc closes the card and releases the band; the camera flies back to where it was before
+    // the card opened.
     await page.keyboard.press("Escape");
     await expect(card).toHaveCount(0);
     expect(await safeRight(), `${size}: band released`).toBe(16);
-    await page.waitForTimeout(400);
+    await settle(page, 600);
     expect(
       await page.evaluate(() => document.querySelector<HTMLElement>(".fl-world-plane")?.style.transform),
-      `${size}: closing the card leaves the camera`
-    ).toBe(planeBefore);
+      `${size}: closing the card restores the camera`
+    ).toBe(planeBeforeCard);
     // Dive in from the card dives into the layer.
     await cardEl.locator(".fl-arch-layer-purpose").click();
     await expect(card).toHaveCount(1);

@@ -241,6 +241,27 @@ export async function expectCentered(page: Page, selector: string, label: string
   expect(dy, `${label}: vertical center offset`).toBeLessThanOrEqual(24);
 }
 
+/** A point on the bare map (no node, no chrome) so a click there means "click the map". */
+export function findBareMapPoint(): { x: number; y: number } | null {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  for (let y = 100; y < h - 100; y += 24) {
+    for (let x = 40; x < w - 40; x += 24) {
+      const el = document.elementFromPoint(x, y);
+      if (
+        el &&
+        el.closest("[data-testid='world-map']") &&
+        !el.closest(
+          "[data-testid='map-node'], [data-testid='arch-layer'], [data-testid='arch-module'], .fl-arch-call, button, a, input, [data-testid='context-card'], [data-testid^='chrome'], [data-testid='strata-navigator']"
+        )
+      ) {
+        return { x, y };
+      }
+    }
+  }
+  return null;
+}
+
 /** The whole of `selector` is on screen inside the safe area (not under chrome, not cut). */
 export async function expectInsideSafeArea(page: Page, selector: string, label: string): Promise<void> {
   const report = await page.evaluate((sel) => {
