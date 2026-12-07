@@ -34,9 +34,14 @@ export interface ContextCardProps {
 const CARD_WIDTH = 360;
 const CARD_VIEWPORT_SHARE = 0.46;
 
-/** Flows, steps and rules are kept clear by the map, which pans them out of the card's band. */
+/** Layers, flows, steps and rules are kept clear by the map, which pans them out of the card's band. */
 function isRevealedByMap(selected: SelectedElement): boolean {
-  return selected.kind === "scenario" || selected.kind === "step" || selected.kind === "rule";
+  return (
+    selected.kind === "layer" ||
+    selected.kind === "scenario" ||
+    selected.kind === "step" ||
+    selected.kind === "rule"
+  );
 }
 
 /** Where a selected item the map does not move is on screen, so the card never sits on it. */
@@ -177,6 +182,28 @@ export function ContextCard({
           >
             {model.sentence}
           </p>
+        )}
+
+        {model.calls && (model.calls.out.length > 0 || model.calls.in.length > 0) && (
+          <section className="fl-context-card-section" data-testid="context-card-calls">
+            <h3>Calls</h3>
+            <ul className="fl-context-card-calls">
+              {model.calls.out.map((c) => (
+                <li key={`out:${c.layerId}`} data-testid="context-card-call-out" data-layer-id={c.layerId}>
+                  <span className="fl-context-card-call-dir" aria-label="Calls">→</span>
+                  <b dir={resolveTextDir(c.name, language)}>{c.name}</b>
+                  {c.why && <span dir={resolveTextDir(c.why, language)}>{c.why}</span>}
+                </li>
+              ))}
+              {model.calls.in.map((c) => (
+                <li key={`in:${c.layerId}`} data-testid="context-card-call-in" data-layer-id={c.layerId}>
+                  <span className="fl-context-card-call-dir" aria-label="Called by">←</span>
+                  <b dir={resolveTextDir(c.name, language)}>{c.name}</b>
+                  {c.why && <span dir={resolveTextDir(c.why, language)}>{c.why}</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
         {model.whatChanged && (

@@ -1107,7 +1107,12 @@ describe("Single contextual card", () => {
     if (flow.behavioralDiffSummary) expect(model.whatChanged).toBe(flow.behavioralDiffSummary);
     if (flow.changeRationale) expect(model.why).toBe(flow.changeRationale);
     expect(model.scope).toMatchObject({ targetType: "stage", targetId: flow.id, label: model.title });
-    expect(model.canDive).toBe(true);
+    // On the architecture map a flow opens as code; only the flow map dives into it.
+    expect(model.canDive).toBe(false);
+    expect(
+      resolveContextCard({ ...snapshot, architecture: undefined }, { kind: "scenario", id: flow.id })!
+        .canDive
+    ).toBe(true);
   });
 
   it("an open card reserves its width plus a gap as a right inset, and releases it when closed", () => {

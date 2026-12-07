@@ -9,9 +9,16 @@ import {
   X
 } from "lucide-react";
 import { isCompactCoachStrip, useChromeSafeZone } from "../chromeSafeZone";
+import { indexArchitecture } from "../architecture";
 import { sanitizePlainTextLabel } from "../layout";
 import { groupJourneys } from "../systemOutline";
-import type { FlowScenario, MapLayer, ScenarioStep } from "../types";
+import type {
+  ArchitectureLayerNode,
+  ArchitectureModel,
+  FlowScenario,
+  MapLayer,
+  ScenarioStep
+} from "../types";
 
 export type StrataDepthLevel = 0 | 1 | 2 | 3;
 
@@ -21,8 +28,18 @@ export interface LayerVisibilityState {
   peekingBase: boolean;
 }
 
+export interface StrataArchitecture {
+  model: ArchitectureModel;
+  /** Layers you dived through, top level first; empty for the whole system. */
+  focusPath: string[];
+  /** Flies the map to a layer (or the whole system for null) and centers it. */
+  onGoTo: (layerId: string | null) => void;
+}
+
 export interface StrataNavigatorProps {
   repoName: string;
+  /** When set, the outline is the real layer path instead of journeys and steps. */
+  architecture?: StrataArchitecture;
   scenarios: FlowScenario[];
   currentDepth: StrataDepthLevel;
   activeFlow: FlowScenario | null;
@@ -49,13 +66,6 @@ const SHORT_OVERLAY_LABELS: Record<string, string> = {
   coverage: "Dead code",
   journeys: "Journeys",
   "external-services": "External"
-};
-
-const LEVEL_CAPTIONS: Record<StrataDepthLevel, string> = {
-  0: "System",
-  1: "Flow",
-  2: "Step",
-  3: "Code"
 };
 
 const FLOWS_SHOWN_PER_GROUP = 5;
@@ -200,14 +210,14 @@ function CoachGuide({ onDismiss }: { onDismiss: () => void }) {
         <li>
           <span className="fl-coach-num">1</span>
           <span className="fl-coach-text">
-            <strong>Each card is one journey</strong> through your code.
+            <strong>Each card is one layer</strong> of your code; arrows show
+            which layer calls which.
           </span>
         </li>
         <li>
           <span className="fl-coach-num">2</span>
           <span className="fl-coach-text">
-            <strong>See the layers:</strong> open <em>Where you are</em>, or
-            zoom in.
+            <strong>Dive in:</strong> double-click a layer or zoom into it.
           </span>
         </li>
         <li>
@@ -252,7 +262,7 @@ function Stratum({
   onJump,
   children
 }: {
-  depth: StrataDepthLevel;
+  depth: number;
   state: StratumState;
   name?: string;
   reachable: boolean;
@@ -262,11 +272,12 @@ function Stratum({
   children?: ReactNode;
 }) {
   const isHere = state === "here";
+  const tone = Math.min(depth, 3);
   return (
     <li
       className={[
         "fl-iso-stair-group",
-        `is-depth-${depth}`,
+        `is-depth-${tone}`,
         isHere ? "is-here" : "",
         state === "ahead" ? "is-deeper" : ""
       ]
@@ -277,7 +288,7 @@ function Stratum({
       <div
         className={[
           "fl-iso-glass-step",
-          `is-stratum-${depth}`,
+          `is-stratum-${tone}`,
           isHere ? "is-here" : "",
           state === "ahead" ? "is-deeper" : "is-above"
         ]
@@ -317,7 +328,7 @@ function Stratum({
           onClick={onJump}
         >
           <span className="fl-strata-slab-top">
-            <span className="fl-strata-role">{LEVEL_CAPTIONS[depth]}</span>
+            {name && <OneLine className="fl-strata-place" text={name} />}
             {!isHere && hasChanges && (
               <span
                 className="fl-stair-change-dot"
@@ -326,7 +337,6 @@ function Stratum({
               />
             )}
           </span>
-          {name && <OneLine className="fl-strata-place" text={name} />}
         </button>
 
         {children}
@@ -339,6 +349,7 @@ function Stratum({
 
 function OutlineRow({
   testId,
+  layerId,
   title,
   badge,
   icon,
@@ -348,6 +359,7 @@ function OutlineRow({
   onClick
 }: {
   testId: string;
+  layerId?: string;
   title: string;
   badge?: string;
   icon?: ReactNode;
@@ -360,6 +372,7 @@ function OutlineRow({
     <button
       type="button"
       data-testid={testId}
+      data-layer-id={layerId}
       className={[
         "fl-outline-row",
         onPath ? "is-on-path" : "",
@@ -409,8 +422,110 @@ function visibleSlice<T extends { id: string }>(
   return pinned && !head.includes(pinned) ? [...head.slice(0, -1), pinned] : head;
 }
 
+function layerChanged(layer: ArchitectureLayerNode): boolean {
+  return (layer.overlayCounts?.change ?? 0) > 0;
+}
+
+const LAYER_ROWS_SHOWN = 8;
+
+/**
+ * The real layer path as nested glass strata: the whole system, then each layer you dived
+ * through, each listing its sub-layers by name. The row you are in is lit; any row flies there.
+ */
+function LayerStaircase({
+  systemName,
+  architecture,
+  sheets,
+  toggles
+}: {
+  systemName: string;
+  architecture: StrataArchitecture;
+  sheets: MapLayer[];
+  toggles: ReactNode;
+}) {
+  const { model, focusPath, onGoTo } = architecture;
+  const [showAll, setShowAll] = useState<Record<string, boolean>>({});
+  const index = useMemo(() => indexArchitecture(model.layers), [model]);
+  const levels: Array<{
+    id: string | null;
+    name: string;
+    rows: ArchitectureLayerNode[];
+    changed: boolean;
+  }> = [
+    {
+      id: null,
+      name: systemName,
+      rows: model.layers,
+      changed: model.layers.some(layerChanged)
+    },
+    ...focusPath.flatMap((id) => {
+      const layer = index.byId.get(id);
+      return layer
+        ? [{ id: layer.id, name: layer.name, rows: layer.children, changed: layerChanged(layer) }]
+        : [];
+    })
+  ];
+  const hereIndex = levels.length - 1;
+
+  return (
+    <ol
+      className="fl-strata-staircase is-iso-3d is-layer-path"
+      aria-label="Architecture layers"
+      data-testid="layer-path"
+    >
+      {levels.map((level, depth) => {
+        const onPathId = focusPath[depth] ?? null;
+        const key = level.id ?? "root";
+        const expanded = Boolean(showAll[key]);
+        const shown = visibleSlice(level.rows, LAYER_ROWS_SHOWN, expanded, onPathId ?? undefined);
+        return (
+          <Stratum
+            key={key}
+            depth={depth}
+            state={depth === hereIndex ? "here" : "above"}
+            name={level.name}
+            reachable
+            hasChanges={level.changed}
+            sheets={sheets}
+            onJump={() => onGoTo(level.id)}
+          >
+            {depth === hereIndex && toggles}
+            {level.rows.length > 0 && (
+              <div
+                className="fl-outline-list"
+                data-testid="layer-path-rows"
+                data-level-id={key}
+              >
+                {shown.map((row) => (
+                  <OutlineRow
+                    key={row.id}
+                    testId="layer-path-row"
+                    layerId={row.id}
+                    title={row.name}
+                    onPath={row.id === onPathId}
+                    quiet={depth < hereIndex}
+                    changed={layerChanged(row)}
+                    onClick={() => onGoTo(row.id)}
+                  />
+                ))}
+                <ShowAllToggle
+                  total={level.rows.length}
+                  shown={LAYER_ROWS_SHOWN}
+                  expanded={expanded}
+                  onToggle={() => setShowAll((prev) => ({ ...prev, [key]: !prev[key] }))}
+                />
+              </div>
+            )}
+          </Stratum>
+        );
+      })}
+    </ol>
+  );
+}
+
 export function StrataNavigator({
   repoName,
+  architecture,
   scenarios,
   currentDepth,
   activeFlow,
@@ -474,7 +589,7 @@ export function StrataNavigator({
     } else if (top < panel.scrollTop) {
       panel.scrollTop = top;
     }
-  }, [isExpanded, effectiveDepth, flow?.id, step?.id]);
+  }, [isExpanded, effectiveDepth, flow?.id, step?.id, architecture?.focusPath.join("/")]);
 
   const flowHasChanges = Boolean(
     activeFlow &&
@@ -528,6 +643,19 @@ export function StrataNavigator({
 
   const stateFor = (depth: StrataDepthLevel): StratumState =>
     depth === effectiveDepth ? "here" : depth < effectiveDepth ? "above" : "ahead";
+
+  const archIndex = useMemo(
+    () => (architecture ? indexArchitecture(architecture.model.layers) : null),
+    [architecture?.model]
+  );
+  const archPathNames = architecture && archIndex
+    ? architecture.focusPath.map((id) => archIndex.byId.get(id)?.name ?? id)
+    : [];
+  const pillDepth = architecture ? architecture.focusPath.length : effectiveDepth;
+  const pillPlace = architecture
+    ? archPathNames[archPathNames.length - 1] ?? systemName
+    : placeName;
+  const pillPath = architecture ? [systemName, ...archPathNames].join(" › ") : placeName;
 
   const toggleShowAll = (key: string) =>
     setShowAll((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -654,26 +782,24 @@ export function StrataNavigator({
         data-testid="layers-button"
         onClick={() => setIsExpanded((open) => !open)}
         aria-expanded={isExpanded}
-        aria-label={`Where you are: ${LEVEL_CAPTIONS[effectiveDepth]}, ${placeName}`}
+        aria-label={`Where you are: ${pillPath}`}
       >
         <MiniIsometricGlassStairs
-          activeDepth={effectiveDepth}
+          activeDepth={Math.min(pillDepth, 3) as StrataDepthLevel}
           hasActiveOverlay={activeOverlays.length > 0}
         />
 
         <span className="fl-strata-mini-copy">
           <span className="fl-strata-mini-eyebrow">
-            <span>Where you are</span>
             <span
               className="fl-strata-mole-inline"
               data-testid={!isExpanded ? "strata-here-marker" : undefined}
-              data-current-depth={!isExpanded ? effectiveDepth : undefined}
+              data-current-depth={!isExpanded ? pillDepth : undefined}
             >
-              {" "}
-              · {LEVEL_CAPTIONS[effectiveDepth]}
+              Where you are
             </span>
           </span>
-          <OneLine className="fl-strata-mini-place" text={placeName} />
+          <OneLine className="fl-strata-mini-place" text={pillPlace} />
         </span>
 
         <span className="fl-strata-mini-chevron" aria-hidden="true">
@@ -714,6 +840,14 @@ export function StrataNavigator({
             </div>
           </div>
 
+          {architecture ? (
+            <LayerStaircase
+              systemName={systemName}
+              architecture={architecture}
+              sheets={activeOverlays}
+              toggles={layerToggles}
+            />
+          ) : (
           <ol className="fl-strata-staircase is-iso-3d" aria-label="System layers">
             <Stratum
               depth={0}
@@ -846,6 +980,7 @@ export function StrataNavigator({
               {flow && step && togglesFor(3)}
             </Stratum>
           </ol>
+          )}
         </div>
       )}
     </div>

@@ -55,8 +55,9 @@ const FEATURE_BRANCH = "feature/perf-diff";
 
 const SELECTORS = {
   map: ['[data-testid="world-map"]', ".react-flow"],
-  node: ['[data-testid="map-node"]', ".react-flow__node"],
+  node: ['[data-testid="arch-layer"][data-open="false"]', '[data-testid="map-node"]', ".react-flow__node"],
   diveTarget: [
+    '[data-testid="arch-layer"][data-open="false"]',
     '[data-testid="map-node"][data-flow-region-id]',
     '[data-testid="map-node"]',
     ".fl-scenario-card .fl-scenario-title",

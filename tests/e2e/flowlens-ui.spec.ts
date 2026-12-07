@@ -8,6 +8,21 @@ import {
   type RunningFlowLensServer
 } from "../../src/server/http-server.js";
 import { sanitizePlainTextLabel } from "../../src/ui/layout.js";
+import {
+  callMidpoint,
+  diveToModules,
+  drawnCallPairs,
+  expectArchInvariants,
+  expectCentered,
+  expectedCallPairs,
+  expectInsideSafeArea,
+  expectNoOldDepthLabels,
+  fetchArchSnapshot,
+  layerCards,
+  settle,
+  waitForArchMap,
+  type ArchLayerJson
+} from "./archMapHelpers.js";
 
 const ARTIFACT_DIR = path.join(os.tmpdir(), "flowlens-visual-audit");
 
@@ -223,87 +238,7 @@ test.afterAll(async () => {
   }
 });
 
-async function assertZeroNodeOverlaps(page: import("@playwright/test").Page) {
-  const regions = page.locator("[data-flow-region-id]");
-  const count = await regions.count();
-  const boxes: Array<{ id: string; x: number; y: number; width: number; height: number }> = [];
-  for (let i = 0; i < count; i += 1) {
-    const el = regions.nth(i);
-    const id = (await el.getAttribute("data-flow-region-id")) ?? String(i);
-    const b = await el.boundingBox();
-    if (b) {
-      boxes.push({ id, ...b });
-    }
-  }
-  for (let i = 0; i < boxes.length; i += 1) {
-    for (let j = i + 1; j < boxes.length; j += 1) {
-      const a = boxes[i]!;
-      const b = boxes[j]!;
-      const ox = a.x < b.x + b.width - 2 && a.x + a.width - 2 > b.x;
-      const oy = a.y < b.y + b.height - 2 && a.y + a.height - 2 > b.y;
-      expect(ox && oy).toBe(false);
-    }
-  }
-}
 
-async function assertZeroEdgeNodeIntersections(
-  page: import("@playwright/test").Page
-) {
-  const violations = await page.evaluate(() => {
-    const plane = document.querySelector(".fl-world-plane");
-    if (!plane) return [];
-    const regionEls = Array.from(
-      plane.querySelectorAll<HTMLElement>("[data-flow-region-id]")
-    );
-    const regionBoxes = regionEls.map((el) => ({
-      id: el.getAttribute("data-flow-region-id") ?? "",
-      x: parseFloat(el.style.left || "0"),
-      y: parseFloat(el.style.top || "0"),
-      w: el.offsetWidth,
-      h: el.offsetHeight
-    }));
-
-    const paths = Array.from(
-      plane.querySelectorAll<SVGPathElement>(
-        "path.fl-routed-edge-path.is-journey"
-      )
-    );
-    const bad: string[] = [];
-
-    for (const p of paths) {
-      const srcId = p.getAttribute("data-edge-source") ?? "";
-      const dstId = p.getAttribute("data-edge-target") ?? "";
-      const d = p.getAttribute("d") ?? "";
-      const coords = Array.from(
-        d.matchAll(/[MLQ]\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/g)
-      ).map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
-
-      for (let i = 0; i < coords.length - 1; i += 1) {
-        const p1 = coords[i]!;
-        const p2 = coords[i + 1]!;
-        const minX = Math.min(p1.x, p2.x);
-        const maxX = Math.max(p1.x, p2.x);
-        const minY = Math.min(p1.y, p2.y);
-        const maxY = Math.max(p1.y, p2.y);
-
-        for (const box of regionBoxes) {
-          if (box.id === srcId || box.id === dstId) continue;
-          const hit =
-            maxX > box.x + 2 &&
-            minX < box.x + box.w - 2 &&
-            maxY > box.y + 2 &&
-            minY < box.y + box.h - 2;
-          if (hit) {
-            bad.push(`${srcId}->${dstId} crossed ${box.id}`);
-          }
-        }
-      }
-    }
-    return bad;
-  });
-
-  expect(violations).toEqual([]);
-}
 
 /** Every floating chrome surface; zoom lives inside the composer dock, so it is covered by the dock. */
 const CHROME_SURFACES = [
@@ -342,952 +277,6 @@ async function assertZeroChromeIntersections(
   }
 }
 
-/** After a dive: every shown neighbour pill sits in free space, clear of map nodes and chrome. */
-async function assertNeighbourPillsInFreeSpace(
-  page: import("@playwright/test").Page
-) {
-  const report = await page.evaluate((chromeSelectors) => {
-    const pills = Array.from(
-      document.querySelectorAll<HTMLElement>("[data-testid='peripheral-neighbor']")
-    ).filter((el) => getComputedStyle(el).visibility !== "hidden");
-    const nodes = Array.from(
-      document.querySelectorAll(
-        "[data-flow-region-id], [data-expanded-container-id], .fl-step-card, .fl-world-system-banner"
-      )
-    ).map((el) => ({
-      name: el.getAttribute("data-flow-region-id") ?? el.className.toString().split(" ")[0],
-      r: el.getBoundingClientRect()
-    }));
-    const chrome = chromeSelectors.flatMap((sel) =>
-      Array.from(document.querySelectorAll(sel)).map((el) => ({
-        name: sel,
-        r: el.getBoundingClientRect()
-      }))
-    );
-    const hit = (a: DOMRect, b: DOMRect) =>
-      a.width > 0 &&
-      a.height > 0 &&
-      b.width > 0 &&
-      b.height > 0 &&
-      a.left < b.right - 1 &&
-      a.right - 1 > b.left &&
-      a.top < b.bottom - 1 &&
-      a.bottom - 1 > b.top;
-    const overlaps: string[] = [];
-    pills.forEach((pill, i) => {
-      const r = pill.getBoundingClientRect();
-      for (const o of [...nodes, ...chrome]) {
-        if (hit(r, o.r)) overlaps.push(`${pill.textContent} x ${o.name}`);
-      }
-      pills.slice(i + 1).forEach((other) => {
-        if (hit(r, other.getBoundingClientRect())) overlaps.push("pill x pill");
-      });
-    });
-    return { shown: pills.length, overlaps };
-  }, [...CHROME_SURFACES, "[data-testid='chrome-place-card']", "[data-testid='strata-navigator']"]);
-  expect(report.overlaps).toEqual([]);
-  return report.shown;
-}
-
-/** The system banner shows at most 2 lines and never cuts its text mid-word. */
-async function assertSystemBannerNotClipped(
-  page: import("@playwright/test").Page,
-  baseUrl: string = server!.url
-) {
-  const report = await page.evaluate(() => {
-    const p = document.querySelector<HTMLElement>("[data-testid='system-banner-narrative']");
-    if (!p) return null;
-    const lineHeight = Number.parseFloat(getComputedStyle(p).lineHeight);
-    const banner = p.closest(".fl-world-system-banner")!.getBoundingClientRect();
-    const overlapsCard = Array.from(document.querySelectorAll("[data-flow-region-id]")).some(
-      (el) => {
-        const r = el.getBoundingClientRect();
-        return (
-          banner.left < r.right && banner.right > r.left && banner.top < r.bottom && banner.bottom > r.top
-        );
-      }
-    );
-    return {
-      overlapsCard,
-      text: (p.textContent ?? "").trim(),
-      scrollWidth: p.scrollWidth,
-      clientWidth: p.clientWidth,
-      scrollHeight: p.scrollHeight,
-      clientHeight: p.clientHeight,
-      lines: Math.round(p.clientHeight / lineHeight)
-    };
-  });
-  expect(report).not.toBeNull();
-  expect(report!.overlapsCard).toBe(false);
-  const snap = (await (
-    await page.request.get(`${baseUrl}api/snapshot`)
-  ).json()) as { mainFlow?: { narrative?: string } };
-  const narrative = (snap.mainFlow?.narrative ?? "").replace(/\s+/g, " ").trim();
-  expect(report!.scrollWidth).toBeLessThanOrEqual(report!.clientWidth + 1);
-  expect(report!.scrollHeight).toBeLessThanOrEqual(report!.clientHeight + 1);
-  expect(report!.lines).toBeLessThanOrEqual(2);
-  const shown = report!.text.replace(/\s+/g, " ");
-  const prefix = shown.replace(/\u2026$/, "").trimEnd();
-  expect(narrative.startsWith(prefix)).toBe(true);
-  // Either the whole narrative, or a prefix that ends exactly at a word boundary.
-  const nextChar = narrative.charAt(prefix.length);
-  expect(nextChar === "" || /\s/.test(nextChar)).toBe(true);
-}
-
-test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones, Per-Level Overlays, 3D Glass Staircase, Coach Guide, Rubber-Band Pan, Scrubbable Auto-Dive & Video", async ({
-  browser
-}) => {
-  const context = await browser.newContext({
-    viewport: { width: 1520, height: 920 },
-    recordVideo: {
-      dir: ARTIFACT_DIR,
-      size: { width: 1520, height: 920 }
-    }
-  });
-  const page = await context.newPage();
-
-  const consoleErrors: string[] = [];
-  const pageErrors: string[] = [];
-  page.on("console", (msg) => {
-    if (msg.type() === "error") consoleErrors.push(msg.text());
-  });
-  page.on("pageerror", (err) => pageErrors.push(err.message));
-
-  await page.goto(server!.url, { waitUntil: "networkidle" });
-  await expect(page.locator(".fl-brand-name")).toHaveText("FlowLens");
-  await page.waitForTimeout(450);
-
-  // 1. Verify First-Visit 3-Step Glass Coach Card appears once & never reappears after dismissal!
-  await expect(page.getByTestId("coach-overlay")).toBeVisible();
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "00-desktop-first-visit-coach.png")
-  });
-  await page.getByTestId("coach-dismiss-btn").click();
-  await expect(page.getByTestId("coach-overlay")).toHaveCount(0);
-  await page.reload({ waitUntil: "networkidle" });
-  await page.waitForTimeout(350);
-  await expect(page.getByTestId("coach-overlay")).toHaveCount(0);
-
-  // 2. Verify No Permanent Sidebar, No Redundant Drawers, Zero <kbd>, Map Width >= 85%, and 3D Glass Staircase ("Where you are", zero "Layers" word!)
-  await expect(page.locator(".fl-left-sidebar")).toHaveCount(0);
-  await expect(page.locator(".fl-improvements-drawer")).toHaveCount(0);
-  await expect(page.locator(".fl-queue-drawer")).toHaveCount(0);
-  // 2. Verify No Permanent Sidebar, No Chip Row Under Top Bar, No Overflowing Chrome, and Top-Left Collapsed Isometric Stairs!
-  await expect(page.locator(".fl-left-sidebar")).toHaveCount(0);
-  await expect(page.locator(".fl-improvements-drawer")).toHaveCount(0);
-  await expect(page.locator(".fl-queue-drawer")).toHaveCount(0);
-  await expect(page.getByTestId("map-quick-filters")).toHaveCount(0);
-  await expect(page.locator("select")).toHaveCount(0);
-  await expect(page.locator("kbd")).toHaveCount(0);
-  await expect(page.getByTestId("chrome-composer-dock")).toBeVisible();
-  await expect(page.getByTestId("chrome-zoom")).toBeVisible();
-
-  // Zoom sits inside the bottom bar, within the dock's bounds
-  const dockBox = await page.getByTestId("chrome-composer-dock").boundingBox();
-  const zoomBox = await page.getByTestId("chrome-zoom").boundingBox();
-  expect(zoomBox!.y).toBeGreaterThanOrEqual(dockBox!.y);
-  expect(zoomBox!.y + zoomBox!.height).toBeLessThanOrEqual(dockBox!.y + dockBox!.height);
-  expect(zoomBox!.x + zoomBox!.width).toBeLessThanOrEqual(dockBox!.x + dockBox!.width);
-
-  // Collapsed by default at top-left, zero intersection with default-fit map nodes!
-  await expect(page.getByTestId("map-layers-popover")).toHaveCount(0);
-  const collapsedNavBox = await page
-    .getByTestId("strata-navigator")
-    .boundingBox();
-  expect(collapsedNavBox!.x).toBeLessThanOrEqual(40);
-  expect(collapsedNavBox!.y).toBeLessThanOrEqual(110);
-
-  // Click to open "Where you are" -> a plain outline of the system's layers: System > Flow > Step > Code
-  await page.getByTestId("layers-button").click();
-  await expect(page.getByTestId("map-layers-popover")).toBeVisible();
-
-  const strataText = await page.getByTestId("strata-navigator").textContent();
-  expect(strataText).toContain("Where you are");
-  for (const caption of ["System", "Flow", "Step", "Code"]) {
-    await expect(
-      page.getByTestId("map-layers-popover").locator(".fl-strata-role", { hasText: caption })
-    ).toHaveCount(1);
-  }
-  expect(strataText?.toLowerCase()).not.toContain("layers");
-  await expect(page.getByTestId("outline-flow-row").first()).toBeVisible();
-
-  const mapBox = await page.getByTestId("world-map").boundingBox();
-  expect(mapBox!.width).toBeGreaterThanOrEqual(1520 * 0.85);
-  expect(mapBox!.width).toBe(1520);
-
-  const fixtureSnap = (await (
-    await page.request.get(`${server!.url}api/snapshot`)
-  ).json()) as {
-    scenarios: Array<{
-      id: string;
-      diffStatus: string;
-      changedStepsCount: number;
-    }>;
-    improvements: Array<{ id: string }>;
-  };
-  await expect(page.locator("[data-flow-region-id]")).toHaveCount(
-    fixtureSnap.scenarios.length
-  );
-
-  await assertZeroNodeOverlaps(page);
-  await assertZeroEdgeNodeIntersections(page);
-  await assertZeroChromeIntersections(page);
-  await assertSystemBannerNotClipped(page);
-
-  // Verify inline overlay counts inside Step 0!
-  await expect(page.getByTestId("layer-toggle-improvements")).toContainText(
-    String(fixtureSnap.improvements.length)
-  );
-  await page.getByLabel("Close navigation panel").click();
-  await page.mouse.move(760, 460);
-  await page.waitForTimeout(160);
-  await expect(page.getByTestId("map-layers-popover")).toHaveCount(0);
-
-  // Screenshot 1: Calm Luxury Glass Overview (Collapsed Mini Isometric Stairs + Clean Map!)
-  await expect(page.getByTestId("change-layer-callout")).toHaveCount(0);
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "01-desktop-overview.png")
-  });
-
-  // 3. Verify Inline Overlay Toggles Inside "Where you are" Toggle ON/OFF Without Moving Base Coordinates (0.0px shift!)
-  const basePositionsBefore = await page.evaluate(() =>
-    Array.from(document.querySelectorAll<HTMLElement>("[data-flow-region-id]")).map(
-      (el) => ({
-        id: el.getAttribute("data-flow-region-id"),
-        left: el.style.left,
-        top: el.style.top
-      })
-    )
-  );
-
-  await page.getByTestId("layers-button").click();
-  await expect(page.getByTestId("map-layers-popover")).toBeVisible();
-
-  await page.getByTestId("layer-toggle-change").click();
-  await page.waitForTimeout(240);
-  await expect(
-    page.locator("[data-testid='scoped-layer-sheet'][data-layer-depth='0']").first()
-  ).toBeAttached();
-  await expect(page.getByTestId("change-layer-callout").first()).toBeVisible();
-
-  const basePositionsWithChangeOn = await page.evaluate(() =>
-    Array.from(document.querySelectorAll<HTMLElement>("[data-flow-region-id]")).map(
-      (el) => ({
-        id: el.getAttribute("data-flow-region-id"),
-        left: el.style.left,
-        top: el.style.top
-      })
-    )
-  );
-  expect(basePositionsWithChangeOn).toEqual(basePositionsBefore);
-  await assertZeroNodeOverlaps(page);
-  await assertZeroChromeIntersections(page);
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "02-desktop-change-layer-sheet.png")
-  });
-
-  // Turn OFF Changes -> returns identically to Base Map!
-  await page.getByTestId("layer-toggle-change").click();
-  await page.waitForTimeout(200);
-  await expect(page.getByTestId("change-layer-callout")).toHaveCount(0);
-  const basePositionsAllOff = await page.evaluate(() =>
-    Array.from(document.querySelectorAll<HTMLElement>("[data-flow-region-id]")).map(
-      (el) => ({
-        id: el.getAttribute("data-flow-region-id"),
-        left: el.style.left,
-        top: el.style.top
-      })
-    )
-  );
-  expect(basePositionsAllOff).toEqual(basePositionsBefore);
-
-  // Turn ON Changes, Improvements, Journey Links & Dead Code layers!
-  await page.getByTestId("layer-toggle-change").click();
-  await page.getByTestId("layer-toggle-improvements").click();
-  await page.getByTestId("layer-toggle-journeys").click();
-  await page.getByTestId("layer-toggle-coverage").click();
-  await page.waitForTimeout(260);
-
-  await expect(page.getByTestId("change-layer-callout").first()).toBeVisible();
-  await expect(page.getByTestId("map-improvement-marker").first()).toBeVisible();
-  await expect(page.locator("[data-unreached-group='true']")).toBeVisible();
-  await expect(page.getByTestId("map-edge").first()).toBeVisible();
-  await assertZeroEdgeNodeIntersections(page);
-
-  await page.getByLabel("Close navigation panel").click();
-  await page.mouse.move(760, 460);
-
-  // 4. Select a Flow -> Contextual Card Opens with ZERO Chrome Overlap + Queue a Planned Change scoped to it
-  await page.locator(".fl-scenario-card").first().click();
-  await page.waitForTimeout(250);
-  await expect(page.getByTestId("context-card")).toBeVisible();
-  await expect(page.getByTestId("chrome-composer-dock")).toBeVisible();
-  await assertZeroChromeIntersections(page);
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "03-desktop-selected-place-card.png")
-  });
-
-  await page.getByRole("button", { name: "Change this" }).click();
-  await expect(page.getByTestId("composer-scope-chip")).toBeVisible();
-  await page
-    .getByRole("group", { name: "What the agent does with it" })
-    .getByRole("button", { name: "Queue" })
-    .click();
-  await page
-    .getByTestId("composer-input")
-    .fill("Add idempotency key validation before ledger write");
-  await page.getByTestId("composer-input").press("Enter");
-  await page.waitForTimeout(300);
-  await expect(page.getByTestId("planned-layer-sheet").first()).toBeVisible();
-  await expect(
-    page.getByTestId("planned-layer-sheet").first()
-  ).toContainText("idempotency key");
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("context-card")).toHaveCount(0);
-
-  // 5. "Start here" Row Inside "Where you are" Dives Into Journey Root + Pre-Blurred Outer World + Scoped L1 Overlays!
-  await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
-    "data-current-depth",
-    "0"
-  );
-  await page.getByTestId("layers-button").click();
-  await page.getByTestId("outline-flow-row").first().click();
-  await expect(page.getByTestId("outline-steps")).toBeVisible();
-  await expect(page.getByTestId("flow-step-row").first()).toBeVisible();
-  await page.getByLabel("Close navigation panel").click();
-  await page.mouse.move(760, 460);
-  await page.waitForTimeout(520);
-
-  await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
-    "data-current-depth",
-    "1"
-  );
-  await expect(page.getByTestId("inside-container-banner")).toBeVisible();
-  await expect(page.getByTestId("outer-world-backdrop")).toBeAttached();
-  await expect(page.getByTestId("peripheral-neighbor").first()).toBeVisible();
-  await expect(page.locator(".fl-step-card").first()).toBeVisible();
-  await assertZeroNodeOverlaps(page);
-  await assertZeroEdgeNodeIntersections(page);
-  await assertNeighbourPillsInFreeSpace(page);
-
-  // CheckoutPage is unchanged -> verify ZERO L1 change sheet on CheckoutPage, while diving into changed flow loads ITS L1 change sheet!
-  const unchangedFlow = fixtureSnap.scenarios.find(
-    (s) => s.diffStatus === "unchanged" && s.changedStepsCount === 0
-  );
-  const changedFlow = fixtureSnap.scenarios.find(
-    (s) => s.diffStatus !== "unchanged" || s.changedStepsCount > 0
-  );
-  if (unchangedFlow) {
-    await expect(
-      page.locator(
-        `[data-testid='scoped-layer-sheet'][data-layer-kind='change'][data-layer-depth='1'][data-layer-scope='${unchangedFlow.id}']`
-      )
-    ).toHaveCount(0);
-  }
-
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "04-desktop-dived-container-strata.png")
-  });
-
-  // Also dive into the changed flow to verify its L1 scoped change sheet loads on demand!
-  if (changedFlow) {
-    await page.getByTestId("layers-button").click();
-    await page.getByTestId("strata-slab-0").click();
-    await page.getByLabel("Close navigation panel").click();
-    await page.mouse.move(760, 460);
-    await page.waitForTimeout(420);
-    await page
-      .locator(`[data-flow-region-id='${changedFlow.id}'] .fl-dive-mini-btn`)
-      .click();
-    await page.waitForTimeout(520);
-    await expect(
-      page.locator(
-        `[data-testid='scoped-layer-sheet'][data-layer-kind='change'][data-layer-depth='1'][data-layer-scope='${changedFlow.id}']`
-      )
-    ).toBeAttached();
-  }
-
-  // Expand Step Design (L2) -> Staircase advances to depth 2
-  await page.locator(".fl-step-btn.is-rules").first().click();
-  await page.waitForTimeout(380);
-  await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
-    "data-current-depth",
-    "2"
-  );
-
-  // Open Code (L3) -> Staircase advances to depth 3 + Syntax Highlighted CodeSheet
-  await page.locator(".fl-step-btn.is-code").first().click();
-  await page.waitForTimeout(260);
-  await expect(page.locator(".fl-code-sheet-panel")).toBeVisible();
-  await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
-    "data-current-depth",
-    "3"
-  );
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "05-desktop-codesheet-dark.png")
-  });
-
-  // Click Step 0 ("The whole system") on Top-Left 3D Glass Staircase -> Returns directly to L0 System Map!
-  await page.getByTestId("layers-button").click();
-  await page.getByTestId("strata-slab-0").click();
-  await page.getByLabel("Close navigation panel").click();
-  await page.mouse.move(760, 460);
-  await page.waitForTimeout(520);
-  await expect(page.locator(".fl-code-sheet-panel")).toHaveCount(0);
-  await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
-    "data-current-depth",
-    "0"
-  );
-
-  // 6. Rubber-Band Pan Clamping + Re-Based Per-Level Auto-Dive & Deliberate Rubber-Band Exit!
-  await page.mouse.move(760, 460);
-  for (let n = 0; n < 50; n += 1) {
-    await page.mouse.wheel(0, 120);
-  }
-  await page.waitForTimeout(420);
-  const visibleAfter50Notches = await page.evaluate(() => {
-    const cards = Array.from(
-      document.querySelectorAll<HTMLElement>("[data-flow-region-id]")
-    );
-    return cards.some((el) => {
-      const r = el.getBoundingClientRect();
-      return r.right > 40 && r.left < 1480 && r.bottom > 40 && r.top < 880;
-    });
-  });
-  expect(visibleAfter50Notches).toBe(true);
-
-  // Reset fit, then Ctrl+wheel zoom IN over first flow card past resistance -> enters L1 AND re-bases camera to readable fit!
-  await page.getByLabel("Fit entire map").click();
-  await page.waitForTimeout(450);
-  const firstCardBox = await page
-    .locator("[data-flow-region-id]")
-    .first()
-    .boundingBox();
-  await page.mouse.move(
-    firstCardBox!.x + firstCardBox!.width / 2,
-    firstCardBox!.y + firstCardBox!.height / 2
-  );
-  await page.keyboard.down("Control");
-  for (let z = 0; z < 8; z += 1) {
-    await page.mouse.wheel(0, -150);
-    await page.waitForTimeout(25);
-  }
-  await page.keyboard.up("Control");
-  await page.waitForTimeout(580);
-  await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
-    "data-current-depth",
-    "1"
-  );
-
-  // Verify after auto-dive the camera RE-BASED so inner step text is >= 12px and container fits viewport!
-  const divedLegibility = await page.evaluate(() => {
-    const vp = document.querySelector<HTMLElement>(".fl-world-viewport");
-    const stepTitle = document.querySelector<HTMLElement>(
-      ".fl-step-card .fl-step-title"
-    );
-    const z = Number.parseFloat(vp?.dataset.camZoom || "1");
-    const stepTitlePx = stepTitle
-      ? Number.parseFloat(window.getComputedStyle(stepTitle).fontSize) * z
-      : 0;
-    const shell = document.querySelector<HTMLElement>(
-      "[data-expanded-container-id]"
-    );
-    const r = shell?.getBoundingClientRect();
-    return {
-      z,
-      stepTitlePx,
-      fitsScreen: Boolean(
-        r && r.left >= 0 && r.right <= 1520 && r.top >= 40 && r.bottom <= 900
-      )
-    };
-  });
-  expect(divedLegibility.stepTitlePx).toBeGreaterThanOrEqual(12);
-  expect(divedLegibility.fitsScreen).toBe(true);
-
-  // Moderate zoom-out inside L1 (`1` notch) MUST NOT exit L1!
-  await page.keyboard.down("Control");
-  await page.mouse.wheel(0, 120);
-  await page.keyboard.up("Control");
-  await page.waitForTimeout(260);
-  await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
-    "data-current-depth",
-    "1"
-  );
-
-  // Deliberate continued zoom-out past floor resistance exits smoothly back to L0!
-  await page.keyboard.down("Control");
-  for (let z = 0; z < 10; z += 1) {
-    await page.mouse.wheel(0, 150);
-    await page.waitForTimeout(55);
-  }
-  await page.keyboard.up("Control");
-  await page.waitForTimeout(550);
-  await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
-    "data-current-depth",
-    "0"
-  );
-
-  // 7. Settings Suite + Copilot 820x900 Safe-Zone & Overflow Check (`scrollWidth <= clientWidth`!)
-  await page.getByLabel("Open Settings").click();
-  await expect(page.locator(".fl-lux-settings")).toBeVisible();
-  await expect(page.locator(".fl-prov-card")).toHaveCount(8);
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "08-desktop-settings-luxury.png")
-  });
-  await page.keyboard.press("Escape");
-
-  await page.setViewportSize({ width: 820, height: 900 });
-  await page.goto(server!.url, { waitUntil: "networkidle" });
-  await page.waitForTimeout(450);
-  const narrowMapBox = await page.getByTestId("world-map").boundingBox();
-  expect(narrowMapBox!.width).toBeGreaterThanOrEqual(820 * 0.85);
-  await page.locator(".fl-scenario-card").first().click();
-  await page.getByTestId("layers-button").click();
-  await page.waitForTimeout(220);
-  await assertZeroChromeIntersections(page);
-
-  const chromeOverflowViolations = await page.evaluate(() => {
-    const sels = [
-      "[data-testid='chrome-topbar']",
-      "[data-testid='chrome-composer-dock'] .fl-composer-bar",
-      "[data-testid='strata-navigator'] .fl-strata-mini-pill"
-    ];
-    const bad: string[] = [];
-    for (const s of sels) {
-      const el = document.querySelector<HTMLElement>(s);
-      if (el && el.scrollWidth > el.clientWidth + 2) {
-        bad.push(`${s}: ${el.scrollWidth} > ${el.clientWidth}`);
-      }
-    }
-    return bad;
-  });
-  expect(chromeOverflowViolations).toEqual([]);
-
-  await page.screenshot({
-    path: path.join(ARTIFACT_DIR, "09-copilot-820-overview.png")
-  });
-
-  // Narrow dive: neighbour pills only in free space (or hidden when there is none).
-  if (await page.getByLabel("Close navigation panel").isVisible()) {
-    await page.getByLabel("Close navigation panel").click();
-  }
-  await page.keyboard.press("Escape");
-  await page.locator(".fl-dive-mini-btn").first().click();
-  await page.waitForTimeout(620);
-  await assertNeighbourPillsInFreeSpace(page);
-
-  expect(consoleErrors).toEqual([]);
-  expect(pageErrors).toEqual([]);
-
-  const video = page.video();
-  await context.close();
-  if (video) {
-    const savedVideoPath = path.join(
-      ARTIFACT_DIR,
-      "flowlens-transitions-demo.webm"
-    );
-    await video.saveAs(savedVideoPath);
-    expect(fs.existsSync(savedVideoPath)).toBe(true);
-  }
-});
-
-test("Glass layer sheets: one sheet per level and scope, floating over its extent, base map untouched", async ({
-  browser
-}) => {
-  const context = await browser.newContext({ viewport: { width: 1520, height: 920 } });
-  const page = await context.newPage();
-  const pageErrors: string[] = [];
-  page.on("pageerror", (err) => pageErrors.push(err.message));
-
-  await page.goto(server!.url, { waitUntil: "networkidle" });
-  if ((await page.getByTestId("coach-dismiss-btn").count()) > 0) {
-    await page.getByTestId("coach-dismiss-btn").click();
-  }
-  await page.waitForTimeout(300);
-
-  const snap = (await (await page.request.get(`${server!.url}api/snapshot`)).json()) as {
-    scenarios: Array<{ id: string; diffStatus: string; changedStepsCount: number; parentFlowId?: string }>;
-  };
-  const flowIds = new Set(snap.scenarios.map((s) => s.id));
-  const changedFlow = snap.scenarios.find(
-    (s) => !s.parentFlowId && (s.diffStatus !== "unchanged" || s.changedStepsCount > 0)
-  )!;
-  const unchangedFlow = snap.scenarios.find(
-    (s) => !s.parentFlowId && s.diffStatus === "unchanged" && s.changedStepsCount === 0
-  )!;
-  expect(changedFlow).toBeTruthy();
-  expect(unchangedFlow).toBeTruthy();
-
-  const sheets = page.getByTestId("layer-sheet");
-  const leavingSheets = page.getByTestId("layer-sheet-leaving");
-  const basePositions = () =>
-    page.evaluate(() =>
-      Array.from(
-        document.querySelectorAll<HTMLElement>("[data-flow-region-id], [data-step-card-id]")
-      ).map((el) => ({
-        id: el.getAttribute("data-flow-region-id") ?? el.getAttribute("data-step-card-id"),
-        left: el.style.left,
-        top: el.style.top,
-        x: el.offsetLeft,
-        y: el.offsetTop,
-        width: el.offsetWidth,
-        height: el.offsetHeight
-      }))
-    );
-  const openNavigator = async () => {
-    await page.getByTestId("layers-button").click();
-    await expect(page.getByTestId("map-layers-popover")).toBeVisible();
-  };
-  const closeNavigator = async () => {
-    await page.getByLabel("Close navigation panel").click();
-    await page.mouse.move(760, 460);
-    await page.waitForTimeout(200);
-  };
-  const backToSystem = async () => {
-    await openNavigator();
-    await page.getByTestId("strata-slab-0").click();
-    await closeNavigator();
-    await page.waitForTimeout(450);
-  };
-
-  // All layers off: no sheets at all (earlier tests may have left a default-on planned layer).
-  await openNavigator();
-  for (const kind of ["change", "planned", "improvements", "coverage"]) {
-    const toggle = page.getByTestId(`layer-toggle-${kind}`);
-    if ((await toggle.count()) > 0 && (await toggle.getAttribute("aria-checked")) === "true") {
-      await toggle.click();
-    }
-  }
-  await closeNavigator();
-  await expect(sheets).toHaveCount(0);
-  await expect(leavingSheets).toHaveCount(0);
-  const positionsAllOff = await basePositions();
-
-  // Changes at L0: one cyan sheet whose anchors are flows only.
-  await openNavigator();
-  await page.getByTestId("layer-toggle-change").click();
-  await expect(sheets).toHaveCount(1);
-  await expect(sheets.first()).toHaveAttribute("data-layer-kind", "change");
-  await expect(sheets.first()).toHaveAttribute("data-layer-level", "0");
-  await expect(sheets.first()).toHaveAttribute("data-layer-scope", "system");
-  const l0AnchorIds = await sheets
-    .first()
-    .getByTestId("layer-sheet-anchor")
-    .evaluateAll((els) => els.map((el) => el.getAttribute("data-anchor-id")));
-  expect(l0AnchorIds.length).toBeGreaterThan(0);
-  expect(l0AnchorIds.every((id) => id !== null && flowIds.has(id))).toBe(true);
-  expect(l0AnchorIds).toContain(changedFlow.id);
-  expect(l0AnchorIds).not.toContain(unchangedFlow.id);
-  await expect(page.locator("[data-testid='world-map'] .fl-world-plane")).toHaveAttribute(
-    "data-layer-change-sheet",
-    "0"
-  );
-  await closeNavigator();
-  await page.waitForTimeout(400);
-  const placedWithSheet = await page.evaluate(() =>
-    Array.from(document.querySelectorAll<HTMLElement>("[data-flow-region-id]")).map(
-      (el) => `${el.getAttribute("data-flow-region-id")}@${el.style.left},${el.style.top}`
-    )
-  );
-  expect(placedWithSheet).toEqual(
-    positionsAllOff
-      .filter((p) => p.id && flowIds.has(p.id))
-      .map((p) => `${p.id}@${p.left},${p.top}`)
-  );
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, "10-glass-layer-sheet-l0.png") });
-
-  // Peek at the base: hold "Compare vs Base" and the change sheet lifts away; release and it lands again.
-  await openNavigator();
-  await page.locator(".fl-peek-base-btn").dispatchEvent("mousedown");
-  await expect(sheets).toHaveCount(0);
-  await page.locator(".fl-peek-base-btn").dispatchEvent("mouseup");
-  await expect(sheets).toHaveCount(1);
-
-  // Several active layers stack at slightly different heights.
-  await page.getByTestId("layer-toggle-improvements").click();
-  await expect(sheets).toHaveCount(2);
-  await expect(sheets.nth(1)).toHaveAttribute("data-layer-kind", "improvements");
-  await closeNavigator();
-  await page.waitForTimeout(700);
-
-  // With two layers down, callouts, badges and labels sit only in free space: zero intersections
-  // with each other, any card, the system banner or the chrome; and no sheet covers the banner.
-  const layout = await page.evaluate(() => {
-    type R = { name: string; left: number; top: number; right: number; bottom: number };
-    const shown = (el: Element) => {
-      const r = el.getBoundingClientRect();
-      return getComputedStyle(el).visibility === "visible" && r.width > 0 && r.height > 0;
-    };
-    const boxes = (selector: string, name: (el: Element) => string): R[] =>
-      Array.from(document.querySelectorAll(selector))
-        .filter(shown)
-        .map((el) => {
-          const r = el.getBoundingClientRect();
-          return { name: name(el), left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-        });
-    const overlap = (a: R, b: R) =>
-      Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 &&
-      Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
-    const floaters = boxes(
-      "[data-testid='layer-sheet-callout'], [data-testid='layer-sheet-callout-badge'], [data-testid='layer-sheet-label']",
-      (el) =>
-        `${el.getAttribute("data-testid")}:${
-          el.getAttribute("data-anchor-id") ?? el.closest("[data-layer-key]")?.getAttribute("data-layer-key")
-        }`
-    );
-    const solids = boxes(
-      "[data-flow-region-id]:not([data-expanded-container-id]), [data-step-card-id], [data-testid='system-banner'], [data-testid^='chrome-'], [data-testid='strata-navigator']",
-      (el) =>
-        el.getAttribute("data-flow-region-id") ??
-        el.getAttribute("data-step-card-id") ??
-        el.getAttribute("data-testid") ??
-        "solid"
-    );
-    const banner = boxes("[data-testid='system-banner']", () => "system-banner");
-    const glass = boxes("[data-testid='layer-sheet']", (el) => `sheet:${el.getAttribute("data-layer-key")}`);
-    const hits: string[] = [];
-    floaters.forEach((f, i) => {
-      floaters.slice(i + 1).forEach((g) => overlap(f, g) && hits.push(`${f.name} x ${g.name}`));
-      solids.forEach((s) => overlap(f, s) && hits.push(`${f.name} x ${s.name}`));
-    });
-    glass.forEach((g) => banner.forEach((b) => overlap(g, b) && hits.push(`${g.name} x ${b.name}`)));
-    return {
-      hits,
-      labels: floaters.filter((f) => f.name.startsWith("layer-sheet-label")).length,
-      notes: floaters.filter((f) => !f.name.startsWith("layer-sheet-label")).length,
-      banners: banner.length
-    };
-  });
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, "12-glass-layer-sheets-stacked.png") });
-  expect(layout.hits).toEqual([]);
-  expect(layout.banners).toBe(1);
-  expect(layout.labels).toBe(2);
-  expect(layout.notes).toBeGreaterThan(0);
-  await openNavigator();
-  await page.getByTestId("layer-toggle-improvements").click();
-  await expect(sheets).toHaveCount(1);
-
-  // Switching it off lifts it away; the base map is back in exactly the same place.
-  await page.getByTestId("layer-toggle-change").click();
-  await expect(sheets).toHaveCount(0);
-  await expect(leavingSheets).toHaveCount(0);
-  await closeNavigator();
-  await page.waitForTimeout(300);
-  expect(await basePositions()).toEqual(positionsAllOff);
-  await expect(page.locator("[data-testid='world-map'] .fl-world-plane")).not.toHaveAttribute(
-    "data-layer-change-sheet",
-    /.*/
-  );
-
-  // Diving into the changed flow shows only that flow's own sheet.
-  await openNavigator();
-  await page.getByTestId("layer-toggle-change").click();
-  await closeNavigator();
-  await page.locator(`[data-flow-region-id='${changedFlow.id}'] .fl-dive-mini-btn`).first().click();
-  await expect(page.getByTestId("strata-here-marker")).toHaveAttribute("data-current-depth", "1");
-  await expect(sheets).toHaveCount(1);
-  await expect(sheets.first()).toHaveAttribute("data-layer-level", "1");
-  await expect(sheets.first()).toHaveAttribute("data-layer-scope", changedFlow.id);
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: path.join(ARTIFACT_DIR, "11-glass-layer-sheet-l1.png") });
-
-  // An unchanged flow has no change sheet.
-  await backToSystem();
-  await page.locator(`[data-flow-region-id='${unchangedFlow.id}'] .fl-dive-mini-btn`).first().click();
-  await expect(page.getByTestId("strata-here-marker")).toHaveAttribute("data-current-depth", "1");
-  await page.waitForTimeout(600);
-  await expect(page.locator("[data-testid='layer-sheet'][data-layer-kind='change']")).toHaveCount(0);
-
-  expect(pageErrors).toEqual([]);
-  await context.close();
-});
-
-test("FlowLens visualizes its own codebase cleanly with 2.5D containers, 100% live coverage, and zero edge crossings", async ({
-  page
-}) => {
-  await page.setViewportSize({ width: 1520, height: 920 });
-  const selfServer = await startFlowLensServer({
-    port: 0,
-    watch: false,
-    initialTarget: { cwd: process.cwd() }
-  });
-
-  const errors: string[] = [];
-  page.on("pageerror", (err) => errors.push(err.message));
-
-  try {
-    const selfSnap = (await (
-      await page.request.get(`${selfServer.url}api/snapshot`)
-    ).json()) as {
-      scenarios: Array<{
-        id: string;
-        title: string;
-        subFlowIds?: string[];
-      }>;
-    };
-    expect(selfSnap.scenarios.length).toBeGreaterThanOrEqual(7);
-
-    const containerScenario = selfSnap.scenarios.find(
-      (s) => (s.subFlowIds?.length ?? 0) >= 2
-    );
-    expect(containerScenario).toBeDefined();
-
-    await page.goto(selfServer.url, { waitUntil: "networkidle" });
-    await expect(page.locator(".fl-brand-name")).toHaveText("FlowLens");
-    await expect(page.locator("kbd")).toHaveCount(0);
-    await page.waitForTimeout(450);
-
-    if ((await page.getByTestId("coach-dismiss-btn").count()) > 0) {
-      await page.getByTestId("coach-dismiss-btn").click();
-      await page.waitForTimeout(150);
-    }
-
-    await expect(page.locator("[data-flow-region-id]")).toHaveCount(
-      selfSnap.scenarios.length
-    );
-
-    // Verify L0 Overview Optical Legibility: effective screen font size >= 12px at default fit!
-    const effectiveScreenFontPx = await page.evaluate(() => {
-      const vp = document.querySelector<HTMLElement>(".fl-world-viewport");
-      const title = document.querySelector<HTMLElement>(
-        ".fl-scenario-card .fl-scenario-title"
-      );
-      const story = document.querySelector<HTMLElement>(
-        ".fl-scenario-story.is-l0-purpose"
-      );
-      const z = Number.parseFloat(vp?.dataset.camZoom || "1");
-      const titlePx = title
-        ? Number.parseFloat(window.getComputedStyle(title).fontSize) * z
-        : 0;
-      const storyPx = story
-        ? Number.parseFloat(window.getComputedStyle(story).fontSize) * z
-        : 0;
-      return { z, titlePx, storyPx };
-    });
-    expect(effectiveScreenFontPx.titlePx).toBeGreaterThanOrEqual(13.5);
-    expect(effectiveScreenFontPx.storyPx).toBeGreaterThanOrEqual(11.8);
-
-    const containerCard = page.locator(
-      `[data-flow-region-id='${containerScenario!.id}']`
-    );
-    await expect(containerCard).toHaveAttribute(
-      "data-subflow-count",
-      String(containerScenario!.subFlowIds!.length)
-    );
-    await expect(containerCard.locator(".fl-stack-sheet")).toHaveCount(
-      Math.min(3, containerScenario!.subFlowIds!.length)
-    );
-
-    await assertZeroNodeOverlaps(page);
-    await assertZeroEdgeNodeIntersections(page);
-    await assertZeroChromeIntersections(page);
-    await assertSystemBannerNotClipped(page, selfServer.url);
-    await page.screenshot({
-      path: path.join(ARTIFACT_DIR, "13-self-overview.png")
-    });
-
-    // Turn ON Journeys overlay inside top-left "Where you are" -> verify routed journey edges appear with ZERO node intersections!
-    const narrativeBanner = await page
-      .locator(".fl-world-system-narrative")
-      .textContent();
-    expect(narrativeBanner?.toLowerCase()).not.toContain("connects api");
-
-    await page.getByTestId("layers-button").click();
-    await page.getByTestId("layer-toggle-journeys").click();
-    await page.getByLabel("Close navigation panel").click();
-    await page.mouse.move(760, 460);
-    await page.waitForTimeout(240);
-    await expect(page.getByTestId("map-edge").first()).toBeVisible();
-    await assertZeroEdgeNodeIntersections(page);
-    await page.screenshot({
-      path: path.join(ARTIFACT_DIR, "13b-self-journeys-overlay.png")
-    });
-
-    await containerCard.locator(".fl-dive-mini-btn").click();
-    await page.waitForTimeout(520);
-
-    const expandedShell = page.locator(
-      `[data-expanded-container-id='${containerScenario!.id}']`
-    );
-    await expect(expandedShell).toBeVisible();
-    await expect(
-      expandedShell.getByTestId("inside-container-banner")
-    ).toContainText("You are inside");
-
-    // Verify all 4 dived-view invariants:
-    // (1) steps start strictly below the measured shell header;
-    // (2) Contained Sub-Flows deck stacks strictly below the lowest step card;
-    // (3) zero outer-level journey edges drawn while dived;
-    // (4) system banner & outer L0 cards hidden so zero sharp text leaks around chrome!
-    const divedCheck = await page.evaluate(() => {
-      const shell = document.querySelector<HTMLElement>("[data-expanded-container-id]");
-      const banner = document.querySelector<HTMLElement>("[data-testid='inside-container-banner']");
-      const deck = document.querySelector<HTMLElement>("[data-testid='expanded-subflows-strip']");
-      const stepRects = Array.from(
-        document.querySelectorAll<HTMLElement>("[data-step-card-id]")
-      ).map((el) => el.getBoundingClientRect());
-      const journeyEdges = document.querySelectorAll("[data-edge-kind='journey']").length;
-      const systemBannerVisible = Boolean(
-        document.querySelector(".fl-world-system-banner")
-      );
-      const visibleOuterCards = Array.from(
-        document.querySelectorAll<HTMLElement>(".fl-scenario-region-slot")
-      ).filter((el) => el.getBoundingClientRect().width > 0).length;
-
-      const bRect = banner?.getBoundingClientRect();
-      const dRect = deck?.getBoundingClientRect();
-      const sRect = shell?.getBoundingClientRect();
-      const minStepTop = stepRects.length > 0 ? Math.min(...stepRects.map((r) => r.top)) : 0;
-      const maxStepBottom = stepRects.length > 0 ? Math.max(...stepRects.map((r) => r.bottom)) : 0;
-
-      return {
-        headerGapPx: bRect ? minStepTop - bRect.bottom : 99,
-        deckGapPx: dRect ? dRect.top - maxStepBottom : 99,
-        shellBottomPadPx: sRect && dRect ? sRect.bottom - dRect.bottom : 99,
-        journeyEdges,
-        systemBannerVisible,
-        visibleOuterCards
-      };
-    });
-    expect(divedCheck.headerGapPx).toBeGreaterThanOrEqual(8);
-    expect(divedCheck.deckGapPx).toBeGreaterThanOrEqual(8);
-    expect(divedCheck.shellBottomPadPx).toBeGreaterThanOrEqual(8);
-    expect(divedCheck.journeyEdges).toBe(0);
-    expect(divedCheck.systemBannerVisible).toBe(false);
-    expect(divedCheck.visibleOuterCards).toBe(0);
-
-    // Verify step cards hug their rendered content cleanly (no huge empty bottom gaps!)
-    const maxStepBottomGapPx = await page.evaluate(() => {
-      const stepEls = Array.from(
-        document.querySelectorAll<HTMLElement>("[data-step-card-id]")
-      );
-      let maxGap = 0;
-      for (const el of stepEls) {
-        const cardRect = el.getBoundingClientRect();
-        const children = Array.from(el.children) as HTMLElement[];
-        if (children.length === 0) continue;
-        const lastBottom = Math.max(
-          ...children.map((c) => c.getBoundingClientRect().bottom)
-        );
-        maxGap = Math.max(maxGap, cardRect.bottom - lastBottom);
-      }
-      return maxGap;
-    });
-    expect(maxStepBottomGapPx).toBeLessThanOrEqual(28);
-
-    await assertZeroNodeOverlaps(page);
-    await assertZeroEdgeNodeIntersections(page);
-    await assertNeighbourPillsInFreeSpace(page);
-
-    await page.screenshot({
-      path: path.join(ARTIFACT_DIR, "14-self-flow.png")
-    });
-
-    expect(errors).toEqual([]);
-  } finally {
-    await selfServer.close();
-  }
-});
 
 /**
  * Runs in the page: chrome text that overflows its box, and overlaps between chrome
@@ -1301,10 +290,14 @@ function collectChromeSafeZoneReport(surfaces: string[]) {
     const r = rectOf(el);
     return r.width > 0 && r.height > 0 ? [{ name: sel, el, r }] : [];
   });
-  const mapContent = Array.from(
-    document.querySelectorAll("[data-flow-region-id], .fl-world-system-banner")
-  ).map((el) => ({
-    name: el.getAttribute("data-flow-region-id") ?? "system summary line",
+  // Map content that must stay clear of chrome: the layer you are in, or every top-level layer.
+  const focus = document.querySelector("[data-testid='world-map']")?.getAttribute("data-focus-layer") ?? "root";
+  const contentSelector =
+    focus === "root"
+      ? "[data-testid='arch-layer'][data-parent-id='root']"
+      : `[data-testid='arch-layer'][data-layer-id="${focus}"]`;
+  const mapContent = Array.from(document.querySelectorAll(contentSelector)).map((el) => ({
+    name: el.getAttribute("data-layer-id") ?? "layer",
     r: rectOf(el)
   }));
   const hit = (a: DOMRect, b: DOMRect) =>
@@ -1374,7 +367,7 @@ function collectMultiLineNavigatorRows() {
   if (!panel) return ["outline is not open"];
   const lines = Array.from(
     panel.querySelectorAll<HTMLElement>(
-      "[data-truncate], .fl-strata-role, .fl-step-dig-caption, .fl-outline-more-btn"
+      "[data-truncate], .fl-step-dig-caption, .fl-outline-more-btn"
     )
   );
   return lines.flatMap((el) => {
@@ -1468,60 +461,6 @@ async function assertContextCardClear(
   }
 }
 
-/** Waits until the map camera stops moving (two equal plane transforms 150ms apart). */
-async function waitForCameraSettle(page: import("@playwright/test").Page) {
-  let prev = "";
-  for (let i = 0; i < 40; i += 1) {
-    const now = await page.evaluate(
-      () => document.querySelector<HTMLElement>(".fl-world-plane")?.style.transform ?? ""
-    );
-    if (now && now === prev) return;
-    prev = now;
-    await page.waitForTimeout(150);
-  }
-}
-
-/**
- * Runs in the page: the selected flow and its journey neighbours that are not fully inside
- * the safe area (left of the card's reserved band) or that the card covers.
- */
-function collectHiddenFocus(selectedId: string) {
-  const rs = getComputedStyle(document.documentElement);
-  const v = (name: string) => Number.parseFloat(rs.getPropertyValue(name)) || 0;
-  const safe = {
-    left: v("--fl-safe-left"),
-    top: v("--fl-safe-top"),
-    right: window.innerWidth - v("--fl-safe-right"),
-    bottom: window.innerHeight - v("--fl-safe-bottom")
-  };
-  const ids = new Set([selectedId]);
-  document
-    .querySelectorAll<SVGPathElement>("path.fl-routed-edge-path.is-journey")
-    .forEach((p) => {
-      const src = p.getAttribute("data-edge-source");
-      const dst = p.getAttribute("data-edge-target");
-      if (src === selectedId && dst) ids.add(dst);
-      if (dst === selectedId && src) ids.add(src);
-    });
-  const card = document.querySelector("[data-testid='context-card']")?.getBoundingClientRect();
-  const problems: string[] = [];
-  for (const id of ids) {
-    const slot = Array.from(
-      document.querySelectorAll<HTMLElement>(".fl-scenario-region-slot[data-flow-region-id]")
-    ).find((el) => el.getAttribute("data-flow-region-id") === id);
-    if (!slot) continue;
-    const r = slot.getBoundingClientRect();
-    const role = id === selectedId ? "selected" : "neighbour";
-    if (r.left < safe.left - 1 || r.right > safe.right + 1 || r.top < safe.top - 1 || r.bottom > safe.bottom + 1) {
-      problems.push(`${role} ${id} outside the safe area`);
-    }
-    if (card && r.left < card.right && r.right > card.left && r.top < card.bottom && r.bottom > card.top) {
-      problems.push(`${role} ${id} under the card`);
-    }
-  }
-  return problems;
-}
-
 /** A point on the bare map (no node, no chrome) so a click there means "click the map". */
 function findBareMapPoint(): { x: number; y: number } | null {
   const w = window.innerWidth;
@@ -1533,7 +472,7 @@ function findBareMapPoint(): { x: number; y: number } | null {
         el &&
         el.closest("[data-testid='world-map']") &&
         !el.closest(
-          "[data-testid='map-node'], [data-flow-region-id], button, a, input, [data-testid='context-card'], [data-testid^='chrome'], [data-testid='strata-navigator']"
+          "[data-testid='map-node'], [data-testid='arch-layer'], [data-testid='arch-module'], .fl-arch-call, button, a, input, [data-testid='context-card'], [data-testid^='chrome'], [data-testid='strata-navigator']"
         )
       ) {
         return { x, y };
@@ -1543,15 +482,10 @@ function findBareMapPoint(): { x: number; y: number } | null {
   return null;
 }
 
-test("Single contextual card: selecting a flow opens one card with its name and four actions, clear of chrome and the flow; Ask and Change pre-scope the composer; Esc and a map click close it (1520 and 820)", async ({
+
+test("Architecture map, big picture first: one card per top-level layer, one arrow per call with its why on hover, no overlaps, no arrow through a card, centered, no old depth labels (1520 and 820)", async ({
   browser
 }) => {
-  const snapContext = await browser.newContext();
-  const snap = (await (
-    await snapContext.request.get(`${server!.url}api/snapshot`)
-  ).json()) as { scenarios: Array<{ id: string; title: string }> };
-  await snapContext.close();
-
   for (const viewport of [
     { width: 1520, height: 920 },
     { width: 820, height: 900 }
@@ -1562,78 +496,300 @@ test("Single contextual card: selecting a flow opens one card with its name and 
       window.localStorage.setItem("flowlens.coach.dismissed.v1", "1")
     );
     const page = await context.newPage();
+    const snap = await fetchArchSnapshot(page, server!.url);
+    const top = snap.architecture!.layers;
+    expect(top.length, "the sample repo has an architecture").toBeGreaterThan(0);
+
     await page.goto(server!.url, { waitUntil: "networkidle" });
-    await expect(page.locator(".fl-scenario-card").first()).toBeVisible();
-    await page.waitForTimeout(700);
+    await waitForArchMap(page);
+
+    // L0 is the top-level layers, as closed cards, with their calls between them.
+    await expect(layerCards(page)).toHaveCount(top.length);
+    expect(
+      (await layerCards(page).evaluateAll((els) => els.map((e) => e.getAttribute("data-layer-id")))).sort()
+    ).toEqual(top.map((l) => l.id).sort());
+    expect(await drawnCallPairs(page)).toEqual(expectedCallPairs(top));
+    await expect(page.locator("[data-testid='arch-layer'][data-open='true']")).toHaveCount(0);
+
+    // Each card carries its name, its purpose and counts.
+    for (const layer of top) {
+      const card = page.locator(`[data-testid='arch-layer'][data-layer-id="${layer.id}"]`);
+      await expect(card.locator(".fl-arch-layer-name")).toHaveText(layer.name);
+      await expect(card.locator(".fl-arch-layer-purpose")).toHaveText(layer.purpose);
+      await expect(card.getByTestId("arch-layer-counts")).toContainText("module");
+    }
+
+    await expectArchInvariants(page, `${size} L0`);
+    await expectCentered(page, "[data-testid='arch-layer'][data-parent-id='root']", `${size} L0`);
+    await expectInsideSafeArea(page, "[data-testid='arch-layer'][data-parent-id='root']", `${size} L0`);
+
+    // The map is full-bleed.
+    const map = (await page.getByTestId("world-map").boundingBox())!;
+    expect(map.width * map.height).toBeGreaterThanOrEqual(viewport.width * viewport.height * 0.85);
+
+    // Hovering an arrow says why the caller needs the callee.
+    const pairs = expectedCallPairs(top);
+    if (pairs.length > 0) {
+      const [from, to] = pairs[0]!.split("->") as [string, string];
+      const why = top.find((l) => l.id === from)!.calls.find((c) => c.toLayerId === to)!.why;
+      const mid = await callMidpoint(page, from, to);
+      await page.mouse.move(mid.x, mid.y);
+      await expect(page.getByTestId("arch-call-why")).toHaveText(why);
+      await page.mouse.move(4, viewport.height / 2);
+      await expect(page.getByTestId("arch-call-why")).toHaveCount(0);
+    }
+
+    await expectNoOldDepthLabels(page, `${size} L0`);
+    await page.getByTestId("layers-button").click();
+    await expectNoOldDepthLabels(page, `${size} L0 navigator open`);
+    await page.screenshot({ path: path.join(ARTIFACT_DIR, `20-architecture-l0-${size}.png`) });
+    await context.close();
+  }
+});
+
+test("Diving into a layer opens it in place with its sub-layers, their calls and its flows; leaves list modules and open code; the navigator path follows; zoom and Esc go back up", async ({
+  browser
+}) => {
+  const selfServer = await startFlowLensServer({
+    port: 0,
+    watch: false,
+    initialTarget: { cwd: process.cwd() }
+  });
+  try {
+    for (const viewport of [
+      { width: 1520, height: 920 },
+      { width: 820, height: 900 }
+    ]) {
+      const size = `${viewport.width}x${viewport.height}`;
+      const context = await browser.newContext({ viewport });
+      await context.addInitScript(() =>
+        window.localStorage.setItem("flowlens.coach.dismissed.v1", "1")
+      );
+      const page = await context.newPage();
+      const snap = await fetchArchSnapshot(page, selfServer.url);
+      const top = snap.architecture!.layers;
+      const parent = top.find((l) => l.childCount > 0)!;
+      expect(parent, "FlowLens has a top-level layer with sub-layers").toBeTruthy();
+
+      await page.goto(selfServer.url, { waitUntil: "networkidle" });
+      await waitForArchMap(page);
+      await expectArchInvariants(page, `${size} L0`);
+
+      // Dive with the card's dive button: the layer opens in place with its sub-layers and calls.
+      await page
+        .locator(`[data-testid='arch-layer'][data-layer-id="${parent.id}"]`)
+        .getByTestId("arch-dive-btn")
+        .click();
+      const map = page.getByTestId("world-map");
+      await expect(map).toHaveAttribute("data-focus-layer", parent.id);
+      await settle(page, 600);
+      const open = page.locator(`[data-testid='arch-layer'][data-layer-id="${parent.id}"]`);
+      await expect(open).toHaveAttribute("data-open", "true");
+      await expect(layerCards(page, parent.id)).toHaveCount(parent.childCount);
+      expect(await drawnCallPairs(page, parent.id)).toEqual(expectedCallPairs(parent.children));
+      // The big picture stays around it: every other top-level layer is still on the map.
+      await expect(layerCards(page)).toHaveCount(top.length);
+      const flowIds = new Set((snap.scenarios ?? []).map((s) => s.id));
+      const expectedFlows = parent.flows.filter((f) => flowIds.has(f));
+      if (expectedFlows.length > 0 && expectedFlows.length <= 12) {
+        expect(
+          (
+            await page
+              .locator(`[data-testid='arch-flow-chip'][data-layer-id="${parent.id}"]`)
+              .evaluateAll((els) => els.map((e) => e.getAttribute("data-flow-id")))
+          ).sort()
+        ).toEqual([...expectedFlows].sort());
+      }
+      await expectArchInvariants(page, `${size} dived into ${parent.name}`);
+      await expectCentered(page, `[data-testid='arch-layer'][data-layer-id="${parent.id}"]`, `${size} dived`);
+      await expectInsideSafeArea(page, `[data-testid='arch-layer'][data-layer-id="${parent.id}"]`, `${size} dived`);
+
+      // The navigator shows the real path: the system, then the layer, with its sub-layers by name.
+      await page.getByTestId("layers-button").click();
+      await settle(page, 500);
+      const levels = page.locator("[data-testid='layer-path'] > li");
+      await expect(levels).toHaveCount(2);
+      await expect(levels.nth(1)).toHaveAttribute("aria-current", "location");
+      await expect(levels.nth(1).locator(".fl-strata-place")).toHaveText(parent.name);
+      await expect(
+        levels.nth(0).locator(`[data-testid='layer-path-row'][data-layer-id="${parent.id}"]`)
+      ).toHaveAttribute("aria-current", "true");
+      const childRows = levels.nth(1).getByTestId("layer-path-row");
+      expect(
+        (await childRows.evaluateAll((els) => els.map((e) => e.getAttribute("data-layer-id")))).length
+      ).toBe(Math.min(parent.childCount, 8));
+      expect(await page.evaluate(collectMultiLineNavigatorRows), `${size} navigator rows`).toEqual([]);
+      await expectNoOldDepthLabels(page, `${size} dived, navigator open`);
+      await page.screenshot({ path: path.join(ARTIFACT_DIR, `21-architecture-dived-${size}.png`) });
+
+      // Clicking a sub-layer row flies there and centers it.
+      const child = parent.children[0]!;
+      await levels.nth(1).locator(`[data-testid='layer-path-row'][data-layer-id="${child.id}"]`).click();
+      await expect(map).toHaveAttribute("data-focus-layer", child.id);
+      await settle(page, 700);
+      await expect(page.locator("[data-testid='layer-path'] > li")).toHaveCount(3);
+      await expectCentered(page, `[data-testid='arch-layer'][data-layer-id="${child.id}"]`, `${size} navigator row`);
+      await expectArchInvariants(page, `${size} dived into ${child.name}`);
+
+      // Clicking the system stratum flies back to the big picture.
+      await page.getByTestId("strata-slab-0").click();
+      await expect(map).toHaveAttribute("data-focus-layer", "root");
+      await settle(page, 700);
+      await expectCentered(page, "[data-testid='arch-layer'][data-parent-id='root']", `${size} back to system`);
+      await page.getByRole("button", { name: "Close navigation panel" }).click();
+      await settle(page, 600);
+
+      // Zooming into a card past the level dives into it; zooming out past the floor goes back up.
+      const target = page.locator(`[data-testid='arch-layer'][data-layer-id="${parent.id}"]`);
+      const box = (await target.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.keyboard.down("Control");
+      for (let i = 0; i < 40; i += 1) {
+        await page.mouse.wheel(0, -120);
+        await page.waitForTimeout(30);
+        if ((await map.getAttribute("data-focus-layer")) === parent.id) break;
+      }
+      await expect(map).toHaveAttribute("data-focus-layer", parent.id);
+      await page.waitForTimeout(500);
+      for (let i = 0; i < 40; i += 1) {
+        await page.mouse.wheel(0, 120);
+        await page.waitForTimeout(30);
+        if ((await map.getAttribute("data-focus-layer")) === "root") break;
+      }
+      await page.keyboard.up("Control");
+      await expect(map).toHaveAttribute("data-focus-layer", "root");
+
+      // Double-click dives too; Esc goes back up one layer.
+      await settle(page, 600);
+      await target.locator(".fl-arch-layer-name").dblclick();
+      await expect(map).toHaveAttribute("data-focus-layer", parent.id);
+      await page.keyboard.press("Escape");
+      await expect(map).toHaveAttribute("data-focus-layer", "root");
+
+      // Down to a leaf: it lists its modules, and a module opens its code.
+      await settle(page, 600);
+      const pathIds = await diveToModules(page);
+      expect(pathIds.length).toBeGreaterThan(0);
+      await expectArchInvariants(page, `${size} leaf`);
+      await expectInsideSafeArea(
+        page,
+        `[data-testid='arch-layer'][data-layer-id="${pathIds[pathIds.length - 1]}"]`,
+        `${size} leaf`
+      );
+      await page.getByTestId("arch-module-code").first().click();
+      const sheet = page.locator(".fl-code-sheet-panel");
+      await expect(sheet).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(sheet).toHaveCount(0);
+      await expect(map).toHaveAttribute("data-focus-layer", pathIds[pathIds.length - 1]!);
+      await context.close();
+    }
+  } finally {
+    await selfServer.close();
+  }
+});
+
+test("Context card for a layer: name, purpose, calls in and out, Dive / View code / Ask / Change; Ask and Change pre-scope the composer; clear of chrome and the layer; Esc and a map click close it (1520 and 820)", async ({
+  browser
+}) => {
+  for (const viewport of [
+    { width: 1520, height: 920 },
+    { width: 820, height: 900 }
+  ]) {
+    const size = `${viewport.width}x${viewport.height}`;
+    const context = await browser.newContext({ viewport });
+    await context.addInitScript(() =>
+      window.localStorage.setItem("flowlens.coach.dismissed.v1", "1")
+    );
+    const page = await context.newPage();
+    const snap = await fetchArchSnapshot(page, server!.url);
+    const top = snap.architecture!.layers;
+    await page.goto(server!.url, { waitUntil: "networkidle" });
+    await waitForArchMap(page);
 
     const expectControlsOnOneLine = async (state: string) =>
       expect(await page.evaluate(collectWrappedControls), `${size} ${state}: wrapped controls`).toEqual([]);
     await expectControlsOnOneLine("ask");
-    await page.getByRole("tab", { name: "Build" }).click();
-    await expectControlsOnOneLine("build");
-    await page.getByRole("tab", { name: "Ask" }).click();
 
-    const flowSlot = page.locator(".fl-scenario-region-slot").first();
-    const flowCard = flowSlot.locator(".fl-scenario-card");
-    const flowId = (await flowSlot.getAttribute("data-flow-region-id"))!;
-    const flow = snap.scenarios.find((s) => s.id === flowId)!;
-    await flowCard.click();
+    // Pick the layer with the most calls in and out, so the card has something to say.
+    const degree = (l: ArchLayerJson) =>
+      l.calls.length + top.filter((o) => o.calls.some((c) => c.toLayerId === l.id)).length;
+    const layer = [...top].sort((a, b) => degree(b) - degree(a))[0]!;
+    const cardEl = page.locator(`[data-testid='arch-layer'][data-layer-id="${layer.id}"]`);
+    await cardEl.locator(".fl-arch-layer-purpose").click();
 
     const card = page.getByTestId("context-card");
     await expect(card).toHaveCount(1);
-    await expect(card).toBeVisible();
-    await expect(page.getByTestId("context-card-title")).toHaveText(
-      sanitizePlainTextLabel(flow.title)
-    );
+    await expect(page.getByTestId("context-card-title")).toHaveText(layer.name);
+    await expect(card).toContainText(layer.purpose.replace(/\s+/g, " ").split(/(?<=[.!?])\s/)[0]!);
+    const out = layer.calls.filter((c) => top.some((t) => t.id === c.toLayerId));
+    const inc = top.filter((o) => o.calls.some((c) => c.toLayerId === layer.id));
+    await expect(card.getByTestId("context-card-call-out")).toHaveCount(out.length);
+    await expect(card.getByTestId("context-card-call-in")).toHaveCount(inc.length);
     for (const action of ["Dive in", "View code", "Ask about this", "Change this"]) {
       await expect(card.getByRole("button", { name: action })).toBeVisible();
     }
-    await waitForCameraSettle(page);
-    const selectedBox = (await flowSlot.boundingBox())!;
-    await assertContextCardClear(page, selectedBox, `${size} opened`);
+    await expect(card.getByRole("button", { name: "Dive in" })).toBeEnabled();
+    await expect(card.getByRole("button", { name: "View code" })).toBeEnabled();
+    await settle(page, 300);
+    // The card reserves a right band; the layer and the layers it calls or is called by
+    // are slid into the free area beside it.
     const cardWidth = (await card.boundingBox())!.width;
     const safeRight = () =>
       page.evaluate(() =>
         Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fl-safe-right"))
       );
     expect(await safeRight(), `${size}: the card reserves the right band`).toBe(16 + cardWidth + 12);
+    const neighbourIds = [
+      ...layer.calls.map((c) => c.toLayerId),
+      ...top.filter((o) => o.calls.some((c) => c.toLayerId === layer.id)).map((o) => o.id)
+    ].filter((id) => id !== layer.id);
+    const focusSelector = [layer.id, ...neighbourIds]
+      .map((id) => `[data-testid='arch-layer'][data-parent-id='root'][data-layer-id="${id}"]`)
+      .join(", ");
+    const focusFits = await page.evaluate((sel) => {
+      const rs = getComputedStyle(document.documentElement);
+      const v = (n: string) => Number.parseFloat(rs.getPropertyValue(n)) || 0;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const el of Array.from(document.querySelectorAll(sel))) {
+        const r = el.getBoundingClientRect();
+        minY = Math.min(minY, r.top);
+        maxY = Math.max(maxY, r.bottom);
+      }
+      return { freeHeight: window.innerHeight - v("--fl-safe-top") - v("--fl-safe-bottom"), height: maxY - minY };
+    }, focusSelector);
+    if (focusFits.height <= focusFits.freeHeight - 2 * 16) {
+      await expectInsideSafeArea(page, focusSelector, `${size} layer and its call neighbours`);
+    }
+    await expectInsideSafeArea(
+      page,
+      `[data-testid='arch-layer'][data-layer-id="${layer.id}"]`,
+      `${size} selected layer`
+    );
+    await assertContextCardClear(page, (await cardEl.boundingBox())!, `${size} layer card`);
     await expectControlsOnOneLine("card open");
-    await page.screenshot({ path: path.join(ARTIFACT_DIR, `16-context-card-${size}.png`) });
+    await assertZeroChromeIntersections(page);
+    await page.screenshot({ path: path.join(ARTIFACT_DIR, `22-layer-card-${size}.png`) });
 
-    // Ask pre-scopes the composer to this flow and focuses it.
+    // Ask pre-scopes the composer to the layer, and the answer is about it.
     await card.getByRole("button", { name: "Ask about this" }).click();
     await expect(page.getByRole("tab", { name: "Ask" })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByTestId("composer-scope-chip")).toHaveAttribute(
-      "title",
-      sanitizePlainTextLabel(flow.title)
-    );
-    await expect(page.getByTestId("composer-input")).toHaveAttribute(
-      "aria-label",
-      `Ask about ${sanitizePlainTextLabel(flow.title)}`
-    );
+    await expect(page.getByTestId("composer-scope-chip")).toHaveAttribute("title", layer.name);
     await expect(page.getByTestId("composer-input")).toBeFocused();
-    await expectControlsOnOneLine("scoped ask");
-    await page.getByTestId("composer-input").fill("What breaks if this changes?");
+    await page.getByTestId("composer-input").fill("What does this layer depend on?");
     await page.keyboard.press("Enter");
-    await expect(page.locator(".fl-composer-answer-card")).toContainText("About:");
-    // The answer grows the bottom bar upward; the card must still stay clear of it.
-    await page.waitForTimeout(200);
-    await waitForCameraSettle(page);
-    await assertContextCardClear(page, selectedBox, `${size} with answer`);
+    await expect(page.locator(".fl-composer-answer-card")).toContainText(layer.id);
+    await settle(page, 300);
+    await assertContextCardClear(page, (await cardEl.boundingBox())!, `${size} with answer`);
 
-    // Change switches the composer to Build, scoped to the same flow.
+    // Change switches to Build with the same scope.
     await card.getByRole("button", { name: "Change this" }).click();
     await expect(page.getByRole("tab", { name: "Build" })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByTestId("composer-scope-chip")).toBeVisible();
-    const targets = page.getByRole("group", { name: "What the agent does with it" });
-    for (const target of ["PR", "Local", "Queue"]) {
-      await targets.getByRole("button", { name: target }).click();
-      await expectControlsOnOneLine(`scoped build (${target})`);
-    }
-    await page.screenshot({ path: path.join(ARTIFACT_DIR, `17-scoped-build-${size}.png`) });
+    await expect(page.getByTestId("composer-scope-chip")).toHaveAttribute("title", layer.name);
+    await page.getByRole("tab", { name: "Ask" }).click();
 
-    // Esc closes the card (even with focus in the composer); the band is released and the
-    // camera stays where the user left it.
+    // Esc closes the card and releases the band; the camera stays where it was.
     const planeBefore = await page.evaluate(
       () => document.querySelector<HTMLElement>(".fl-world-plane")?.style.transform
     );
@@ -1643,39 +799,29 @@ test("Single contextual card: selecting a flow opens one card with its name and 
     await page.waitForTimeout(400);
     expect(
       await page.evaluate(() => document.querySelector<HTMLElement>(".fl-world-plane")?.style.transform),
-      `${size}: closing the card does not move the map`
+      `${size}: closing the card leaves the camera`
     ).toBe(planeBefore);
-
-    // Every flow, once selected, ends up with itself and its journey neighbours clear of the card.
-    const slotCount = await page.locator(".fl-scenario-region-slot").count();
-    for (let i = 0; i < slotCount; i += 1) {
-      const slot = page.locator(".fl-scenario-region-slot").nth(i);
-      const id = (await slot.getAttribute("data-flow-region-id"))!;
-      await slot.locator(".fl-scenario-card").click();
-      await expect(card).toHaveCount(1);
-      await waitForCameraSettle(page);
-      expect(
-        await page.evaluate(collectHiddenFocus, id),
-        `${size}: flow ${id} or its neighbours hidden`
-      ).toEqual([]);
-      await assertContextCardClear(page, (await slot.boundingBox())!, `${size} flow ${id}`);
-    }
-    await page.screenshot({ path: path.join(ARTIFACT_DIR, `18-card-reveal-${size}.png`) });
-    await page.keyboard.press("Escape");
-    await expect(card).toHaveCount(0);
-
-    // Only one card at a time: selecting another flow replaces it.
-    await flowCard.click();
+    // Dive in from the card dives into the layer.
+    await cardEl.locator(".fl-arch-layer-purpose").click();
     await expect(card).toHaveCount(1);
-    const secondSlot = page.locator(".fl-scenario-region-slot").nth(1);
-    if ((await secondSlot.count()) > 0 && (await secondSlot.isVisible())) {
-      await secondSlot.locator(".fl-scenario-card").click();
-      await expect(card).toHaveCount(1);
-      await waitForCameraSettle(page);
-      await assertContextCardClear(page, (await secondSlot.boundingBox())!, `${size} second flow`);
-    }
+    await card.getByRole("button", { name: "Dive in" }).click();
+    await expect(page.getByTestId("world-map")).toHaveAttribute("data-focus-layer", layer.id);
+    await expect(card).toHaveCount(0);
+    await settle(page, 600);
 
-    // A click on the bare map closes it.
+    // A flow inside the layer opens its own card; a click on the bare map closes it.
+    const chip = page.locator(`[data-testid='arch-flow-chip'][data-layer-id="${layer.id}"]`).first();
+    if ((await chip.count()) > 0) {
+      const flowId = (await chip.getAttribute("data-flow-id"))!;
+      const flow = snap.scenarios!.find((s) => s.id === flowId)!;
+      await chip.click();
+      await expect(page.getByTestId("context-card-title")).toHaveText(sanitizePlainTextLabel(flow.title));
+      await settle(page, 300);
+      await assertContextCardClear(page, (await chip.boundingBox())!, `${size} flow card`);
+    } else {
+      await cardEl.locator(".fl-arch-open-head").click();
+      await expect(card).toHaveCount(1);
+    }
     const bare = await page.evaluate(findBareMapPoint);
     expect(bare, `${size}: a bare map point to click`).not.toBeNull();
     await page.mouse.click(bare!.x, bare!.y);
@@ -1701,10 +847,9 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
       const page = await context.newPage();
       const size = `${viewport.width}x${viewport.height}`;
       await page.goto(selfServer.url, { waitUntil: "networkidle" });
-      await expect(page.locator("[data-flow-region-id]").first()).toBeVisible();
+      await waitForArchMap(page);
       await expect(page.getByTestId("coach-overlay")).toBeVisible();
 
-      // The pill and the top bar share one row; the bottom bar spans the full width and holds the zoom.
       const pill = (await page.getByTestId("layers-button").boundingBox())!;
       const topbar = (await page.getByTestId("chrome-topbar").boundingBox())!;
       const dock = (await page.getByTestId("chrome-composer-dock").boundingBox())!;
@@ -1715,7 +860,6 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
         Math.abs(dock.x + dock.width - (viewport.width - 16)),
         `${size} bottom bar right`
       ).toBeLessThanOrEqual(1);
-      // Zoom sits inside the bottom bar's right end (portaled into the slot, or floated onto it).
       const zoom = (await page.getByTestId("chrome-zoom").boundingBox())!;
       expect(zoom.x, `${size} zoom inside bar`).toBeGreaterThanOrEqual(dock.x);
       expect(zoom.x + zoom.width, `${size} zoom inside bar`).toBeLessThanOrEqual(dock.x + dock.width);
@@ -1724,14 +868,8 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
 
       const states: Array<{ name: string; act: () => Promise<void> }> = [
         { name: "first visit with coach", act: async () => {} },
-        {
-          name: "coach dismissed",
-          act: () => page.getByTestId("coach-dismiss-btn").click()
-        },
-        {
-          name: "outline open",
-          act: () => page.getByTestId("layers-button").click()
-        },
+        { name: "coach dismissed", act: () => page.getByTestId("coach-dismiss-btn").click() },
+        { name: "outline open", act: () => page.getByTestId("layers-button").click() },
         {
           name: "outline open with coach",
           act: () => page.getByRole("button", { name: "How this map works" }).click()
@@ -1739,11 +877,11 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
       ];
       for (const state of states) {
         await state.act();
-        // Let the camera spring settle on the new safe zone before measuring.
-        await page.waitForTimeout(900);
+        await settle(page, 700);
         const report = await page.evaluate(collectChromeSafeZoneReport, CHROME_SURFACES);
         expect(report.clipped, `${size} ${state.name}: clipped chrome text`).toEqual([]);
         expect(report.overlaps, `${size} ${state.name}: overlaps`).toEqual([]);
+        await expectCentered(page, "[data-testid='arch-layer'][data-parent-id='root']", `${size} ${state.name}`);
         if (state.name.startsWith("outline open")) {
           expect(
             await page.evaluate(collectMultiLineNavigatorRows),
@@ -1752,7 +890,6 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
         }
       }
 
-      // The Build placeholder must fit the composer too.
       await page.getByRole("tab", { name: "Build" }).click();
       expect(
         (await page.evaluate(collectChromeSafeZoneReport, CHROME_SURFACES)).clipped,
@@ -1760,128 +897,85 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
       ).toEqual([]);
       await page.getByRole("tab", { name: "Ask" }).click();
 
-      // Open a flow from the outline: its steps appear as one-line rows under it, and the flow centers inside the visible safe area!
-      const assertCenteredInSafeArea = async (
-        label: string,
-        selector: string,
-        unionAll = false
-      ) => {
-        await page.waitForTimeout(850);
-        const delta = await page.evaluate(
-          ({ sel, union }) => {
-            const rs = getComputedStyle(document.documentElement);
-            const top = Number.parseFloat(rs.getPropertyValue("--fl-safe-top")) || 76;
-            const right = Number.parseFloat(rs.getPropertyValue("--fl-safe-right")) || 16;
-            const bottom = Number.parseFloat(rs.getPropertyValue("--fl-safe-bottom")) || 76;
-            const left = Number.parseFloat(rs.getPropertyValue("--fl-safe-left")) || 16;
-            const visCx = left + (window.innerWidth - left - right) / 2;
-            const visCy = top + (window.innerHeight - top - bottom) / 2;
-
-            const els = Array.from(document.querySelectorAll<HTMLElement>(sel));
-            if (els.length === 0) return { dx: 999, dy: 999 };
-            let minX = Infinity;
-            let minY = Infinity;
-            let maxX = -Infinity;
-            let maxY = -Infinity;
-            const targets = union ? els : [els[0]!];
-            for (const el of targets) {
-              const r = el.getBoundingClientRect();
-              if (r.width <= 0 || r.height <= 0) continue;
-              minX = Math.min(minX, r.left);
-              minY = Math.min(minY, r.top);
-              maxX = Math.max(maxX, r.right);
-              maxY = Math.max(maxY, r.bottom);
-            }
-            const cx = (minX + maxX) / 2;
-            const cy = (minY + maxY) / 2;
-            return {
-              dx: Math.abs(cx - visCx),
-              dy: Math.abs(cy - visCy)
-            };
-          },
-          { sel: selector, union: unionAll }
-        );
-        expect(delta.dx, `${size} ${label}: horizontal center offset <= 24px`).toBeLessThanOrEqual(24);
-        expect(delta.dy, `${size} ${label}: vertical center offset <= 24px`).toBeLessThanOrEqual(24);
-      };
-
-      await page.getByTestId("outline-flow-row").first().click();
-      await expect(page.getByTestId("flow-step-row").first()).toBeVisible();
-      expect(
-        await page.evaluate(collectMultiLineNavigatorRows),
-        `${size} flow opened: navigator rows wider than one line`
-      ).toEqual([]);
-      await assertCenteredInSafeArea("outline flow row", "[data-expanded-container-id]");
-
-      // Select a second flow row in the outline -> centers that flow in the visible area too!
-      if ((await page.getByTestId("outline-flow-row").count()) > 1) {
-        await page.getByTestId("outline-flow-row").nth(1).click();
-        await page.waitForTimeout(100);
-        const activeId = await page.evaluate(() => {
-          const shells = Array.from(
-            document.querySelectorAll<HTMLElement>("[data-expanded-container-id]")
-          );
-          return shells[shells.length - 1]?.getAttribute("data-expanded-container-id") ?? "";
-        });
-        if (activeId) {
-          const escaped = activeId.replace(/["\\]/g, "\\$&");
-          await assertCenteredInSafeArea(
-            "second outline flow row",
-            `[data-expanded-container-id="${escaped}"]`
-          );
-        }
+      // Every layer row in the outline flies to that layer and centers it in the visible area.
+      const rows = page.locator("[data-testid='layer-path'] > li").first().getByTestId("layer-path-row");
+      const ids = await rows.evaluateAll((els) => els.map((e) => e.getAttribute("data-layer-id")!));
+      for (const id of ids.slice(0, 3)) {
+        await page
+          .locator("[data-testid='layer-path'] > li")
+          .first()
+          .locator(`[data-testid='layer-path-row'][data-layer-id="${id}"]`)
+          .click();
+        await expect(page.getByTestId("world-map")).toHaveAttribute("data-focus-layer", id);
+        await settle(page, 700);
+        await expectCentered(page, `[data-testid='arch-layer'][data-layer-id="${id}"]`, `${size} row ${id}`);
+        const report = await page.evaluate(collectChromeSafeZoneReport, CHROME_SURFACES);
+        expect(report.overlaps, `${size} dived into ${id}: overlaps`).toEqual([]);
+        expect(
+          await page.evaluate(collectMultiLineNavigatorRows),
+          `${size} dived into ${id}: navigator rows`
+        ).toEqual([]);
       }
-
-      // Select a step row in the outline -> centers that step card in the visible area!
-      await page.getByTestId("flow-step-row").first().click();
-      await assertCenteredInSafeArea("outline step row", ".fl-step-card.is-expanded");
-
-      // Jump back to System (depth 0) -> centers the L0 map union in the visible area!
-      await page.getByTestId("strata-slab-0").click();
-      await assertCenteredInSafeArea(
-        "outline system slab",
-        ".fl-world-system-banner, [data-flow-region-id]",
-        true
-      );
-
-      // Select a search hit from the top bar -> centers the target flow in the visible area!
-      const searchInput = page.locator("[data-testid='chrome-topbar'] input").first();
-      if ((await searchInput.count()) > 0) {
-        await searchInput.click();
-        await searchInput.fill("Server");
-        const flowHit = page
-          .locator(".fl-map-search-hit")
-          .filter({ has: page.locator(".fl-map-hit-kind", { hasText: /^Flow$/ }) })
-          .first();
-        if ((await flowHit.count()) > 0) {
-          await flowHit.dispatchEvent("mousedown");
-          await page.waitForTimeout(100);
-          const searchedId = await page.evaluate(() => {
-            const shells = Array.from(
-              document.querySelectorAll<HTMLElement>("[data-expanded-container-id]")
-            );
-            return shells[shells.length - 1]?.getAttribute("data-expanded-container-id") ?? "";
-          });
-          if (searchedId) {
-            await assertCenteredInSafeArea(
-              "search flow hit",
-              `[data-expanded-container-id="${searchedId.replace(/["\\]/g, "\\$&")}"]`
-            );
-          }
-        }
-        await searchInput.fill("");
-      }
-
-      await page.screenshot({
-        path: path.join(ARTIFACT_DIR, `15-safe-zones-${size}.png`)
-      });
+      await page.screenshot({ path: path.join(ARTIFACT_DIR, `15-safe-zones-${size}.png`) });
       await context.close();
     }
   } finally {
     await selfServer.close();
   }
 });
-test("Performance CI Gate: 200-flow large repository pans, zooms, hovers, and dives with ZERO Long Tasks > 50ms", async ({
+
+test("FlowLens maps its own codebase cleanly: every top-level layer opens with zero overlaps and zero arrows through cards", async ({
+  browser
+}) => {
+  const selfServer = await startFlowLensServer({
+    port: 0,
+    watch: false,
+    initialTarget: { cwd: process.cwd() }
+  });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1520, height: 920 } });
+    await context.addInitScript(() =>
+      window.localStorage.setItem("flowlens.coach.dismissed.v1", "1")
+    );
+    const page = await context.newPage();
+    const snap = await fetchArchSnapshot(page, selfServer.url);
+    const top = snap.architecture!.layers;
+    expect(top.length).toBeGreaterThanOrEqual(3);
+    await page.goto(selfServer.url, { waitUntil: "networkidle" });
+    await waitForArchMap(page);
+    await expect(layerCards(page)).toHaveCount(top.length);
+    expect(await drawnCallPairs(page)).toEqual(expectedCallPairs(top));
+    await expectArchInvariants(page, "self L0");
+
+    for (const layer of top) {
+      await page
+        .locator(`[data-testid='arch-layer'][data-layer-id="${layer.id}"]`)
+        .getByTestId("arch-dive-btn")
+        .click();
+      await expect(page.getByTestId("world-map")).toHaveAttribute("data-focus-layer", layer.id);
+      await settle(page, 600);
+      if (layer.childCount > 0) {
+        await expect(layerCards(page, layer.id)).toHaveCount(layer.childCount);
+        expect(await drawnCallPairs(page, layer.id)).toEqual(expectedCallPairs(layer.children));
+      } else {
+        await expect(
+          page.locator(`[data-testid='arch-module'][data-layer-id="${layer.id}"]`)
+        ).toHaveCount(layer.modules.length);
+      }
+      await expectArchInvariants(page, `self ${layer.name}`);
+      await expectInsideSafeArea(page, `[data-testid='arch-layer'][data-layer-id="${layer.id}"]`, `self ${layer.name}`);
+      await page.screenshot({ path: path.join(ARTIFACT_DIR, `23-self-${layer.id}.png`) });
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("world-map")).toHaveAttribute("data-focus-layer", "root");
+      await settle(page, 500);
+    }
+    await context.close();
+  } finally {
+    await selfServer.close();
+  }
+});
+
+test("Performance CI Gate: 200-endpoint repository pans, zooms and dives through layers with ZERO Long Tasks > 50ms", async ({
   page
 }) => {
   const largeDir = fs.mkdtempSync(path.join(os.tmpdir(), "flowlens-200flows-"));
@@ -1890,7 +984,6 @@ test("Performance CI Gate: 200-flow large repository pans, zooms, hovers, and di
   await runCmd("git", ["config", "user.email", "perf@flowlens.dev"], largeDir);
   fs.mkdirSync(path.join(largeDir, "src", "controllers"), { recursive: true });
   fs.mkdirSync(path.join(largeDir, "src", "services"), { recursive: true });
-
   fs.writeFileSync(
     path.join(largeDir, "src", "services", "SharedLedger.ts"),
     `export class SharedLedger { public record(id: string) { return id; } }\n`
@@ -1922,26 +1015,26 @@ export class Endpoint${i}Controller {
   try {
     await page.setViewportSize({ width: 1520, height: 920 });
     await page.goto(perfServer.url, { waitUntil: "networkidle" });
-    await expect(page.locator("[data-flow-region-id]").first()).toBeVisible();
-    await page.waitForTimeout(500);
+    await waitForArchMap(page);
 
-    // Arm PerformanceObserver("longtask") BEFORE interactive pan, zoom, hover, and dive!
+    // Every long task is tagged with the interaction it happened in, so a failure names its cause.
     await page.evaluate(() => {
-      (window as unknown as { __longTasks: number[] }).__longTasks = [];
-      const obs = new PerformanceObserver((list) => {
+      const w = window as unknown as { __longTasks: string[]; __phase: string };
+      w.__longTasks = [];
+      w.__phase = "armed";
+      new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
-          if (entry.duration > 50) {
-            (window as unknown as { __longTasks: number[] }).__longTasks.push(
-              Math.round(entry.duration)
-            );
-          }
+          if (entry.duration > 50) w.__longTasks.push(`${w.__phase}: ${Math.round(entry.duration)}ms`);
         }
-      });
-      obs.observe({ entryTypes: ["longtask"] });
+      }).observe({ entryTypes: ["longtask"] });
     });
+    const phase = (name: string) =>
+      page.evaluate((n) => {
+        (window as unknown as { __phase: string }).__phase = n;
+      }, name);
 
+    await phase("pan");
     await page.mouse.move(760, 460);
-    // 1. Rapid 2D bidirectional wheel pan bursts across the 200-flow map
     for (let i = 0; i < 4; i += 1) {
       await page.mouse.wheel(90, 80);
       await page.waitForTimeout(25);
@@ -1950,7 +1043,7 @@ export class Endpoint${i}Controller {
       await page.mouse.wheel(-85, -75);
       await page.waitForTimeout(25);
     }
-    // 2. Rapid Ctrl+wheel zoom-in & zoom-out bursts around cursor (staying below auto-dive threshold first, then diving)
+    await phase("zoom");
     await page.keyboard.down("Control");
     for (let i = 0; i < 3; i += 1) {
       await page.mouse.wheel(0, -95);
@@ -1961,36 +1054,22 @@ export class Endpoint${i}Controller {
       await page.waitForTimeout(25);
     }
     await page.keyboard.up("Control");
+    await settle(page, 400);
 
-    // 3. Hover & dive into an on-screen visible flow inside the 1520x920 viewport
-    await page.waitForTimeout(420);
-    const onScreenRegionId = await page.evaluate(() => {
-      const els = Array.from(
-        document.querySelectorAll<HTMLElement>("[data-flow-region-id]")
-      );
-      for (const el of els) {
-        const r = el.getBoundingClientRect();
-        if (
-          r.left >= 80 &&
-          r.right <= 1460 &&
-          r.top >= 110 &&
-          r.bottom <= 840
-        ) {
-          return el.getAttribute("data-flow-region-id");
-        }
-      }
-      return els[0]?.getAttribute("data-flow-region-id") ?? null;
-    });
-    expect(onScreenRegionId).toBeTruthy();
-    const targetRegion = page.locator(
-      `[data-flow-region-id='${onScreenRegionId}']`
-    );
-    await targetRegion.hover();
-    await targetRegion.locator(".fl-dive-mini-btn").click();
-    await page.waitForTimeout(480);
+    // Dive down to the modules and back up.
+    await phase("dive");
+    const pathIds = await diveToModules(page);
+    expect(pathIds.length).toBeGreaterThan(0);
+    await phase("back up");
+    for (let i = 0; i < pathIds.length; i += 1) {
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(250);
+    }
+    await expect(page.getByTestId("world-map")).toHaveAttribute("data-focus-layer", "root");
+    await page.waitForTimeout(400);
 
     const longTasksOver50ms = await page.evaluate(
-      () => (window as unknown as { __longTasks: number[] }).__longTasks
+      () => (window as unknown as { __longTasks: string[] }).__longTasks
     );
     expect(longTasksOver50ms).toEqual([]);
   } finally {

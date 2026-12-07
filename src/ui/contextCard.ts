@@ -1,4 +1,10 @@
 import {
+  hasArchitecture,
+  incomingCalls,
+  indexArchitecture,
+  siblingLayers
+} from "./architecture";
+import {
   humanizeArchTitle,
   resolveSnapshotScenarios,
   sanitizePlainTextLabel,
@@ -6,6 +12,7 @@ import {
 } from "./layout";
 import type { ChromeSafeInsets } from "./chromeSafeZone";
 import type {
+  ArchitectureLayerNode,
   FlowLensSnapshot,
   FlowScenario,
   ImprovementRecommendation,
@@ -24,10 +31,21 @@ export interface ContextCardModel {
   sentence: string;
   whatChanged?: string;
   why?: string;
+  /** For an architecture layer: the sibling layers it calls and is called by. */
+  calls?: {
+    out: LayerCallSummary[];
+    in: LayerCallSummary[];
+  };
   improvements: Array<Pick<ImprovementRecommendation, "id" | "title">>;
   canDive: boolean;
   canViewCode: boolean;
   scope: ComposerScope;
+}
+
+export interface LayerCallSummary {
+  layerId: string;
+  name: string;
+  why: string;
 }
 
 /** The place an Ask or Change from the composer is about. */
@@ -72,12 +90,71 @@ function findStep(scenarios: FlowScenario[], scenarioId: string, stepId: string)
   return { scenario, step };
 }
 
+/** Files of a layer as far as its tree is loaded (deeper levels arrive lazily). */
+export function loadedFilesInLayer(layer: ArchitectureLayerNode): string[] {
+  if (layer.children.length === 0) return layer.modules;
+  return layer.children.flatMap(loadedFilesInLayer);
+}
+
+/** The map node that represents a source file, if the file is on the map. */
+export function findNodeForFile(snapshot: FlowLensSnapshot, filePath: string) {
+  const want = filePath.replace(/\\/g, "/");
+  return snapshot.nodes.find(
+    (n) => n.kind !== "external" && n.filePath && n.filePath.replace(/\\/g, "/") === want
+  );
+}
+
 export function resolveContextCard(
   snapshot: FlowLensSnapshot,
   selected: SelectedElement,
   scenarios: FlowScenario[] = resolveSnapshotScenarios(snapshot)
 ): ContextCardModel | null {
+  // On the architecture map flows and steps are opened as code, not dived into.
+  const flowMap = !hasArchitecture(snapshot.architecture);
   switch (selected.kind) {
+    case "layer": {
+      const model = snapshot.architecture;
+      if (!model) return null;
+      const index = indexArchitecture(model.layers);
+      const layer = index.byId.get(selected.id);
+      if (!layer) return null;
+      const siblings = siblingLayers(model, index, layer.id);
+      const nameOf = (id: string) => siblings.find((s) => s.id === id)?.name ?? id;
+      const files = loadedFilesInLayer(layer);
+      const fileSet = new Set(files);
+      const changed = layer.overlayCounts?.change ?? 0;
+      return {
+        kindLabel: "Layer",
+        title: layer.name,
+        sentence: firstSentence(layer.purpose) || layer.purpose,
+        whatChanged:
+          changed > 0
+            ? `${changed} module${changed === 1 ? "" : "s"} changed in this layer.`
+            : undefined,
+        calls: {
+          out: layer.calls
+            .filter((c) => c.toLayerId !== layer.id)
+            .map((c) => ({ layerId: c.toLayerId, name: nameOf(c.toLayerId), why: c.why })),
+          in: incomingCalls(siblings, layer.id).map((c) => ({
+            layerId: c.from.id,
+            name: c.from.name,
+            why: c.why
+          }))
+        },
+        improvements: pickImprovements(snapshot, (imp) =>
+          imp.affectedFiles.some((f) => fileSet.has(f.replace(/\\/g, "/")))
+        ),
+        canDive: true,
+        canViewCode: files.some((f) => findNodeForFile(snapshot, f)),
+        scope: {
+          targetType: "stage",
+          targetId: layer.id,
+          label: layer.name,
+          filePath: files[0]
+        }
+      };
+    }
+
     case "scenario": {
       const scenario = scenarios.find((s) => s.id === selected.id);
       if (!scenario) return null;
@@ -92,7 +169,7 @@ export function resolveContextCard(
         improvements: pickImprovements(snapshot, (imp) =>
           scenario.improvementIds.includes(imp.id)
         ),
-        canDive: true,
+        canDive: flowMap,
         canViewCode: Boolean(firstStep),
         scope: {
           targetType: "stage",
@@ -121,7 +198,7 @@ export function resolveContextCard(
             step.improvementIds.includes(imp.id) ||
             (node ? imp.affectedNodeIds.includes(node.id) : false)
         ),
-        canDive: true,
+        canDive: flowMap,
         canViewCode: Boolean(step.filePath),
         scope: {
           targetType: step.methodId ? "method" : "node",
@@ -150,7 +227,7 @@ export function resolveContextCard(
         improvements: pickImprovements(snapshot, (imp) =>
           step.improvementIds.includes(imp.id)
         ),
-        canDive: true,
+        canDive: flowMap,
         canViewCode: Boolean(step.filePath),
         scope: {
           targetType: step.methodId ? "method" : "node",

@@ -1,0 +1,317 @@
+import { expect, type Page } from "@playwright/test";
+
+/** Shared checks for the architecture map: geometry invariants, centering and navigation. */
+
+export interface ArchLayerJson {
+  id: string;
+  name: string;
+  purpose: string;
+  childCount: number;
+  children: ArchLayerJson[];
+  calls: Array<{ toLayerId: string; why: string; weight: number }>;
+  flows: string[];
+  modules: string[];
+}
+
+export interface ArchSnapshotJson {
+  architecture?: { layers: ArchLayerJson[] };
+  scenarios?: Array<{ id: string; title: string }>;
+}
+
+export async function fetchArchSnapshot(page: Page, baseUrl: string): Promise<ArchSnapshotJson> {
+  return (await (await page.request.get(`${baseUrl}api/snapshot`)).json()) as ArchSnapshotJson;
+}
+
+export async function fetchLayerDetail(
+  page: Page,
+  baseUrl: string,
+  layerId: string
+): Promise<{ children: ArchLayerJson[]; flows: Array<{ id: string }> }> {
+  return (await (
+    await page.request.get(`${baseUrl}api/layer/${encodeURIComponent(layerId)}`)
+  ).json()) as { children: ArchLayerJson[]; flows: Array<{ id: string }> };
+}
+
+/** The `from->to` pairs drawn for a sibling group, as the server reports them. */
+export function expectedCallPairs(siblings: ArchLayerJson[]): string[] {
+  const ids = new Set(siblings.map((s) => s.id));
+  const pairs = new Set<string>();
+  for (const s of siblings) {
+    for (const c of s.calls) {
+      if (c.toLayerId !== s.id && ids.has(c.toLayerId)) pairs.add(`${s.id}->${c.toLayerId}`);
+    }
+  }
+  return [...pairs].sort();
+}
+
+export async function waitForArchMap(page: Page): Promise<void> {
+  await expect(page.locator("[data-testid='world-map'][data-map-kind='architecture']")).toBeVisible();
+  await expect(page.locator("[data-testid='arch-layer']").first()).toBeVisible();
+  await settle(page);
+}
+
+/** Waits until the camera spring has settled (the map drops `is-interacting`). */
+export async function settle(page: Page, minMs = 350): Promise<void> {
+  await page.waitForTimeout(minMs);
+  await page.waitForFunction(
+    () => !document.querySelector("[data-testid='world-map']")?.classList.contains("is-interacting"),
+    undefined,
+    { timeout: 5000 }
+  );
+  await page.waitForTimeout(80);
+}
+
+/** Cards drawn for a sibling group (`root` for the top level). */
+export function layerCards(page: Page, parentId = "root") {
+  return page.locator(`[data-testid='arch-layer'][data-parent-id="${parentId}"]`);
+}
+
+export async function drawnCallPairs(page: Page, parentId = "root"): Promise<string[]> {
+  return (
+    await page
+      .locator(`[data-testid='arch-call'][data-parent-id="${parentId}"]`)
+      .evaluateAll((els) =>
+        els.map((el) => `${el.getAttribute("data-from")}->${el.getAttribute("data-to")}`)
+      )
+  ).sort();
+}
+
+/**
+ * Runs in the page. World-space geometry of every drawn layer and call: siblings never overlap,
+ * sub-layers sit inside the layer they belong to, no call crosses a card other than its two ends,
+ * and no card's text spills out of it.
+ */
+export function collectArchViolations(): string[] {
+  const plane = document.querySelector(".fl-arch-plane");
+  if (!plane) return ["no architecture plane"];
+  const px = (v: string) => Number.parseFloat(v || "0");
+  const cards = Array.from(plane.querySelectorAll<HTMLElement>("[data-testid='arch-layer']")).map(
+    (el) => ({
+      el,
+      id: el.dataset.layerId ?? "",
+      parent: el.dataset.parentId ?? "root",
+      open: el.dataset.open === "true",
+      x: px(el.style.left),
+      y: px(el.style.top),
+      w: px(el.style.width),
+      h: px(el.style.height)
+    })
+  );
+  const bad: string[] = [];
+  const overlap = (a: (typeof cards)[number], b: (typeof cards)[number]) =>
+    a.x < b.x + b.w - 1 && a.x + a.w - 1 > b.x && a.y < b.y + b.h - 1 && a.y + a.h - 1 > b.y;
+  for (let i = 0; i < cards.length; i += 1) {
+    for (let j = i + 1; j < cards.length; j += 1) {
+      const a = cards[i]!;
+      const b = cards[j]!;
+      if (a.parent === b.parent && overlap(a, b)) bad.push(`${a.id} overlaps ${b.id}`);
+    }
+    const c = cards[i]!;
+    if (c.parent !== "root") {
+      const p = cards.find((x) => x.id === c.parent);
+      if (!p) bad.push(`${c.id}: parent ${c.parent} not drawn`);
+      else if (c.x < p.x || c.y < p.y || c.x + c.w > p.x + p.w || c.y + c.h > p.y + p.h) {
+        bad.push(`${c.id} sticks out of ${c.parent}`);
+      }
+    }
+  }
+
+  const hits = (
+    a: { x: number; y: number },
+    b: { x: number; y: number },
+    box: { x: number; y: number; w: number; h: number }
+  ) => {
+    const minX = box.x + 2;
+    const maxX = box.x + box.w - 2;
+    const minY = box.y + 2;
+    const maxY = box.y + box.h - 2;
+    let t0 = 0;
+    let t1 = 1;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const clip = (p: number, q: number) => {
+      if (p === 0) return q > 0;
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+      return true;
+    };
+    return (
+      clip(-dx, a.x - minX) &&
+      clip(dx, maxX - a.x) &&
+      clip(-dy, a.y - minY) &&
+      clip(dy, maxY - a.y) &&
+      t0 < t1
+    );
+  };
+  for (const g of Array.from(plane.querySelectorAll<SVGGElement>("[data-testid='arch-call']"))) {
+    const from = g.getAttribute("data-from") ?? "";
+    const to = g.getAttribute("data-to") ?? "";
+    const parent = g.getAttribute("data-parent-id") ?? "root";
+    const pts = (g.getAttribute("data-points") ?? "")
+      .split(" ")
+      .filter(Boolean)
+      .map((p) => {
+        const [x, y] = p.split(",").map(Number);
+        return { x: x!, y: y! };
+      });
+    for (const card of cards) {
+      if (card.parent !== parent || card.id === from || card.id === to) continue;
+      for (let i = 0; i < pts.length - 1; i += 1) {
+        if (hits(pts[i]!, pts[i + 1]!, card)) {
+          bad.push(`call ${from}->${to} crosses ${card.id}`);
+          break;
+        }
+      }
+    }
+  }
+
+  for (const card of cards.filter((c) => !c.open)) {
+    const face = card.el.querySelector<HTMLElement>(".fl-arch-card-face");
+    if (face && face.scrollHeight > face.clientHeight + 1) {
+      bad.push(`${card.id}: content taller than its card`);
+    }
+    const counts = card.el.querySelector<HTMLElement>("[data-testid='arch-layer-counts']");
+    if (counts && face) {
+      const cr = counts.getBoundingClientRect();
+      const fr = face.getBoundingClientRect();
+      if (cr.bottom > fr.bottom + 1 || cr.right > fr.right + 1) bad.push(`${card.id}: counts clipped`);
+    }
+    for (const t of Array.from(
+      card.el.querySelectorAll<HTMLElement>(".fl-arch-layer-name, .fl-arch-layer-purpose")
+    )) {
+      const cut = t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1;
+      if (cut && t.title.trim() !== (t.textContent ?? "").trim()) {
+        bad.push(`${card.id}: "${t.textContent}" cut without a tooltip`);
+      }
+    }
+  }
+  return bad;
+}
+
+export async function expectArchInvariants(page: Page, label: string): Promise<void> {
+  expect(await page.evaluate(collectArchViolations), `${label}: map invariants`).toEqual([]);
+}
+
+/** Center of the union of `selector` vs. the center of the visible safe area, in px. */
+export async function centerOffset(
+  page: Page,
+  selector: string
+): Promise<{ dx: number; dy: number }> {
+  return page.evaluate((sel) => {
+    const rs = getComputedStyle(document.documentElement);
+    const top = Number.parseFloat(rs.getPropertyValue("--fl-safe-top")) || 76;
+    const right = Number.parseFloat(rs.getPropertyValue("--fl-safe-right")) || 16;
+    const bottom = Number.parseFloat(rs.getPropertyValue("--fl-safe-bottom")) || 76;
+    const left = Number.parseFloat(rs.getPropertyValue("--fl-safe-left")) || 16;
+    const visCx = left + (window.innerWidth - left - right) / 2;
+    const visCy = top + (window.innerHeight - top - bottom) / 2;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>(sel))) {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      minX = Math.min(minX, r.left);
+      minY = Math.min(minY, r.top);
+      maxX = Math.max(maxX, r.right);
+      maxY = Math.max(maxY, r.bottom);
+    }
+    if (!Number.isFinite(minX)) return { dx: 999, dy: 999 };
+    return {
+      dx: Math.abs((minX + maxX) / 2 - visCx),
+      dy: Math.abs((minY + maxY) / 2 - visCy)
+    };
+  }, selector);
+}
+
+export async function expectCentered(page: Page, selector: string, label: string): Promise<void> {
+  const { dx, dy } = await centerOffset(page, selector);
+  expect(dx, `${label}: horizontal center offset`).toBeLessThanOrEqual(24);
+  expect(dy, `${label}: vertical center offset`).toBeLessThanOrEqual(24);
+}
+
+/** The whole of `selector` is on screen inside the safe area (not under chrome, not cut). */
+export async function expectInsideSafeArea(page: Page, selector: string, label: string): Promise<void> {
+  const report = await page.evaluate((sel) => {
+    const rs = getComputedStyle(document.documentElement);
+    const top = Number.parseFloat(rs.getPropertyValue("--fl-safe-top"));
+    const right = Number.parseFloat(rs.getPropertyValue("--fl-safe-right"));
+    const bottom = Number.parseFloat(rs.getPropertyValue("--fl-safe-bottom"));
+    const left = Number.parseFloat(rs.getPropertyValue("--fl-safe-left"));
+    const out: string[] = [];
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>(sel))) {
+      const r = el.getBoundingClientRect();
+      if (
+        r.left < left - 1 ||
+        r.top < top - 1 ||
+        r.right > window.innerWidth - right + 1 ||
+        r.bottom > window.innerHeight - bottom + 1
+      ) {
+        out.push(`${el.dataset.layerId ?? el.className}: ${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.right)},${Math.round(r.bottom)}`);
+      }
+    }
+    return out;
+  }, selector);
+  expect(report, `${label}: outside the safe area`).toEqual([]);
+}
+
+/** Screen point in the middle of a drawn call, for hovering it. */
+export async function callMidpoint(page: Page, from: string, to: string): Promise<{ x: number; y: number }> {
+  return page.evaluate(
+    ({ f, t }) => {
+      const path = document.querySelector<SVGPathElement>(
+        `[data-testid='arch-call'][data-from="${f}"][data-to="${t}"] .fl-arch-call-hit`
+      )!;
+      const p = path.getPointAtLength(path.getTotalLength() / 2);
+      const m = path.getScreenCTM()!;
+      return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
+    },
+    { f: from, t: to }
+  );
+}
+
+/** Text the old System / Flow / Step / Code depth model put on screen. */
+export const OLD_DEPTH_LABELS = [
+  "The whole system",
+  "One journey through it",
+  "How one step is built",
+  "The actual code"
+];
+
+export async function expectNoOldDepthLabels(page: Page, label: string): Promise<void> {
+  const found = await page.evaluate((phrases) => {
+    const text = document.body.innerText;
+    const hits = phrases.filter((p) => text.includes(p));
+    if (document.querySelector(".fl-strata-role")) hits.push(".fl-strata-role caption");
+    const nav = document.querySelector("[data-testid='strata-navigator']");
+    for (const line of (nav as HTMLElement | null)?.innerText.split("\n") ?? []) {
+      const clean = line.replace(/[·\s]/g, "");
+      if (["System", "Flow", "Step", "Code"].includes(clean)) hits.push(`navigator caption "${clean}"`);
+    }
+    return hits;
+  }, OLD_DEPTH_LABELS);
+  expect(found, `${label}: old depth labels`).toEqual([]);
+}
+
+/** Dives from the top until it reaches a layer that lists its modules. */
+export async function diveToModules(page: Page): Promise<string[]> {
+  const path: string[] = [];
+  for (let depth = 0; depth < 8; depth += 1) {
+    if ((await page.getByTestId("arch-module").count()) > 0) return path;
+    const parent = path[path.length - 1] ?? "root";
+    const card = layerCards(page, parent).filter({ has: page.getByTestId("arch-dive-btn") }).first();
+    const id = (await card.getAttribute("data-layer-id"))!;
+    await card.getByTestId("arch-dive-btn").click();
+    await expect(page.locator("[data-testid='world-map']")).toHaveAttribute("data-focus-layer", id);
+    path.push(id);
+    await settle(page);
+  }
+  return path;
+}

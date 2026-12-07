@@ -14,7 +14,7 @@ import { fileURLToPath as fileURLToPath4 } from "node:url";
 import { randomUUID as randomUUID3 } from "node:crypto";
 import fs6 from "node:fs";
 import os4 from "node:os";
-import path7 from "node:path";
+import path8 from "node:path";
 
 // src/providers/ai-provider.ts
 import { spawn } from "node:child_process";
@@ -3986,6 +3986,456 @@ function startForgeWebLogin(params) {
   }
 }
 
+// src/core/architecture-model.ts
+import crypto5 from "node:crypto";
+import path7 from "node:path";
+var TOOLING_LAYER_ID = "tooling";
+var EXTERNAL_SYSTEM_LABELS = {
+  "azure-eventhub": "Event Hubs",
+  "service-bus": "Service Bus",
+  "blob-storage": "blob storage",
+  "sql-database": "SQL database",
+  kusto: "Kusto",
+  "cosmos-nosql": "Cosmos DB",
+  "redis-cache": "Redis",
+  "key-vault": "Key Vault",
+  "ai-provider": "AI models",
+  github: "GitHub",
+  "azure-devops": "Azure DevOps",
+  "git-vcs": "Git",
+  filesystem: "local files",
+  "http-api": "web services"
+};
+var ENTRY_KIND_LABELS = {
+  http_route: "HTTP",
+  cli_command: "CLI",
+  mcp_tool: "MCP",
+  event_consumer: "background worker",
+  scheduled_job: "scheduled jobs",
+  ui_action: "UI",
+  orchestrator: "orchestrator"
+};
+var ARCHITECTURE_ROOT_ID = "root";
+var DEPENDENCY_EDGE_KINDS = /* @__PURE__ */ new Set([
+  "calls",
+  "imports",
+  "injects",
+  "implements",
+  "layer_bypass"
+]);
+var ACRONYMS2 = /* @__PURE__ */ new Set([
+  "api",
+  "ui",
+  "cli",
+  "sdk",
+  "mcp",
+  "db",
+  "sql",
+  "http",
+  "https",
+  "jwt",
+  "sso",
+  "ai",
+  "ml",
+  "io",
+  "url",
+  "json",
+  "xml",
+  "html",
+  "css",
+  "dto",
+  "id",
+  "pr",
+  "ci",
+  "ssh"
+]);
+function normalizePath(p) {
+  return p.replace(/\\/g, "/");
+}
+function humanizeName(raw) {
+  const words = raw.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean);
+  if (words.length === 0) return raw;
+  return words.map((w, i) => {
+    const low = w.toLowerCase();
+    if (ACRONYMS2.has(low)) return low.toUpperCase();
+    return i === 0 ? low.charAt(0).toUpperCase() + low.slice(1) : low;
+  }).join(" ");
+}
+function inSentence(name) {
+  const first = name.split(" ")[0] ?? "";
+  return first.length > 1 && first === first.toUpperCase() ? name : name.charAt(0).toLowerCase() + name.slice(1);
+}
+var SOURCE_ROOT_DIRS = /* @__PURE__ */ new Set(["", ".", "src", "lib", "source", "app", "pkg"]);
+function moduleTitle(filePath) {
+  const stem = path7.posix.basename(filePath).replace(/\.[^.]+$/, "");
+  if (/^(index|main|mod|__init__|program)$/i.test(stem)) {
+    const dir = path7.posix.basename(path7.posix.dirname(filePath));
+    return SOURCE_ROOT_DIRS.has(dir.toLowerCase()) ? `Package ${stem.toLowerCase()}` : `${humanizeName(dir)} ${stem.toLowerCase()}`;
+  }
+  return humanizeName(stem);
+}
+function firstSentence(text, maxChars = 200) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  const sentence = clean.match(/^(.{12,}?[.!?])(?:\s|$)/)?.[1] ?? clean;
+  return sentence.length > maxChars ? `${sentence.slice(0, maxChars - 1).trimEnd()}\u2026` : sentence;
+}
+function computeArchitectureSignature(repoName, modules) {
+  const hash = crypto5.createHash("sha256");
+  hash.update("architecture-v2:");
+  hash.update(repoName);
+  for (const m of [...modules].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) {
+    hash.update(`|${m.path}:${m.tooling ? "t" : ""}${m.sharedKernel ? "k" : ""}`);
+  }
+  return hash.digest("hex").slice(0, 24);
+}
+var DECLARATION_ONLY_FIELD_TYPES = /* @__PURE__ */ new Set(["interface", "type", "enum"]);
+function declaresOnlyTypes(node) {
+  return !node.isBarrel && node.methods.length === 0 && node.fields.length > 0 && node.fields.every((f) => DECLARATION_ONLY_FIELD_TYPES.has(f.typeName));
+}
+function findSharedKernel(candidates, dependencies) {
+  const kernel = new Set(candidates);
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const f of Array.from(kernel)) {
+      if (Array.from(dependencies.get(f) ?? []).some((g) => !kernel.has(g))) {
+        kernel.delete(f);
+        changed = true;
+      }
+    }
+  }
+  return kernel;
+}
+function topFolderOf(filePath) {
+  const slash = filePath.indexOf("/");
+  return slash < 0 ? "" : filePath.slice(0, slash);
+}
+var MAX_TOOLING_SHARE = 0.2;
+function findTooling(paths, dependencies, flows, subsystemRoots) {
+  const byFolder = /* @__PURE__ */ new Map();
+  for (const p of paths) byFolder.set(topFolderOf(p), [...byFolder.get(topFolderOf(p)) ?? [], p]);
+  const mainFolder = Array.from(byFolder.entries()).sort((a, b) => b[1].length - a[1].length)[0]?.[0];
+  const tooling = /* @__PURE__ */ new Set();
+  for (const [folder, files] of byFolder) {
+    if (folder === "" || folder === mainFolder || files.length > paths.length * MAX_TOOLING_SHARE) continue;
+    const inFolder = new Set(files);
+    const usedFromOutside = Array.from(dependencies.entries()).some(
+      ([from, targets]) => !inFolder.has(from) && Array.from(targets).some((t) => inFolder.has(t))
+    );
+    const reachedFromOutside = flows.some(
+      (f) => f.modules.some((m) => inFolder.has(m)) && f.modules.some((m) => !inFolder.has(m))
+    );
+    const inSubsystem = files.some((f) => subsystemRoots.some((root) => f.startsWith(`${root}/`)));
+    if (usedFromOutside || reachedFromOutside || inSubsystem) continue;
+    files.forEach((f) => tooling.add(f));
+  }
+  return tooling;
+}
+function collectArchitectureEvidence(snapshot) {
+  const fileOfNode = /* @__PURE__ */ new Map();
+  const byPath = /* @__PURE__ */ new Map();
+  const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
+  const typeOnlyByPath = /* @__PURE__ */ new Map();
+  const presentationVotes = /* @__PURE__ */ new Map();
+  for (const node of snapshot.nodes) {
+    if (node.kind === "external" || !node.filePath) continue;
+    const filePath = normalizePath(node.filePath);
+    fileOfNode.set(node.id, filePath);
+    let mod = byPath.get(filePath);
+    if (!mod) {
+      mod = {
+        path: filePath,
+        nodeIds: [],
+        title: moduleTitle(filePath),
+        symbols: [],
+        diffStatus: node.diffStatus,
+        operations: [],
+        actions: [],
+        drawsScreen: false,
+        externalSystems: [],
+        presentation: false,
+        sharedKernel: false,
+        tooling: false
+      };
+      byPath.set(filePath, mod);
+    }
+    mod.nodeIds.push(node.id);
+    if (node.kind !== "module" && !mod.symbols.includes(node.name)) mod.symbols.push(node.name);
+    if (node.summarySource === "doc" && node.summary && (!mod.doc || node.kind === "module")) {
+      mod.doc = firstSentence(node.summary, 240);
+    }
+    if (node.kind === "component") mod.drawsScreen = true;
+    if (node.isBarrel) mod.reExportsOnly = true;
+    if (!mod.triggerKind && node.triggerKind) mod.triggerKind = node.triggerKind;
+    if (mod.diffStatus === "unchanged" && node.diffStatus !== "unchanged") mod.diffStatus = node.diffStatus;
+    for (const m of node.methods) {
+      const offered = m.visibility === "export" || m.visibility === "public";
+      if (offered && m.name.length >= 3 && !mod.operations.includes(m.name)) mod.operations.push(m.name);
+      const isCheck = m.returnType === "boolean" || /\bis\b/.test(m.returnType ?? "");
+      const doesSomething = /^[a-z][a-z0-9]*[A-Z]/.test(m.name) && !isCheck && !/^use[A-Z]/.test(m.name);
+      if (offered && doesSomething && !mod.actions.some((a) => a.name === m.name)) {
+        mod.actions.push({ name: m.name, callerFiles: [] });
+      }
+    }
+    typeOnlyByPath.set(filePath, (typeOnlyByPath.get(filePath) ?? true) && declaresOnlyTypes(node));
+    presentationVotes.set(filePath, (presentationVotes.get(filePath) ?? 0) + (node.layer === "presentation" ? 1 : -1));
+  }
+  const dependencies = /* @__PURE__ */ new Map();
+  for (const edge of snapshot.edges) {
+    if (edge.diffStatus === "removed") continue;
+    if (edge.kind === "external_io") {
+      const mod = byPath.get(fileOfNode.get(edge.source) ?? "");
+      const kind = nodeById.get(edge.target)?.externalServiceKind;
+      if (mod && kind && !mod.externalSystems.includes(kind)) mod.externalSystems.push(kind);
+      continue;
+    }
+    if (!DEPENDENCY_EDGE_KINDS.has(edge.kind)) continue;
+    const from = fileOfNode.get(edge.source);
+    const to = fileOfNode.get(edge.target);
+    if (!from || !to || from === to) continue;
+    if (edge.kind === "calls" && edge.targetMethod) {
+      const action = byPath.get(to)?.actions.find((a) => a.name === edge.targetMethod);
+      if (action && !action.callerFiles.includes(from)) action.callerFiles.push(from);
+    }
+    const set = dependencies.get(from) ?? /* @__PURE__ */ new Set();
+    set.add(to);
+    dependencies.set(from, set);
+  }
+  const flows = (snapshot.scenarios ?? []).map((sc) => {
+    const files = /* @__PURE__ */ new Set();
+    for (const st of sc.steps) {
+      for (const nodeId of [st.nodeId, ...st.collaboratorNodeIds]) {
+        const f = fileOfNode.get(nodeId);
+        if (f) files.add(f);
+      }
+    }
+    return { id: sc.id, title: sc.title, story: sc.story, modules: Array.from(files) };
+  });
+  const kernel = findSharedKernel(
+    new Set(Array.from(typeOnlyByPath.entries()).filter(([, only]) => only).map(([p]) => p)),
+    dependencies
+  );
+  const subsystems = (snapshot.subsystems ?? []).map((s) => ({ id: s.id, name: s.name, rootPath: s.rootPath }));
+  const tooling = findTooling(Array.from(byPath.keys()), dependencies, flows, subsystems.map((s) => s.rootPath));
+  for (const mod of byPath.values()) {
+    mod.presentation = (presentationVotes.get(mod.path) ?? 0) > 0;
+    mod.sharedKernel = kernel.has(mod.path);
+    mod.tooling = tooling.has(mod.path);
+    mod.operations = mod.operations.slice(0, 8);
+  }
+  const modules = Array.from(byPath.values()).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  return {
+    repoName: snapshot.target.repoName,
+    projectPurpose: snapshot.mainFlow.narrative || void 0,
+    modules,
+    dependencies,
+    flows,
+    subsystems,
+    signature: computeArchitectureSignature(snapshot.target.repoName, modules)
+  };
+}
+function countDependencies(dependencies, fromFiles, toFiles) {
+  const usedTargets = /* @__PURE__ */ new Map();
+  for (const f of fromFiles) {
+    for (const g of dependencies.get(f) ?? []) {
+      if (toFiles.has(g)) usedTargets.set(g, (usedTargets.get(g) ?? 0) + 1);
+    }
+  }
+  return usedTargets;
+}
+function joinNames(names, maxNamed = 2) {
+  if (names.length === 0) return "";
+  if (names.length === 1) return names[0];
+  if (names.length <= maxNamed) return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  const rest = names.length - maxNamed;
+  return `${names.slice(0, maxNamed).join(", ")} and ${rest} more`;
+}
+function splitWords(text) {
+  return text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 2);
+}
+function commonPrefixLength(a, b) {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+  return i;
+}
+function sameWordFamily(a, b) {
+  if (a === b) return true;
+  const shorter = Math.min(a.length, b.length);
+  const common = commonPrefixLength(a, b);
+  if (shorter >= 3 && common === shorter) return true;
+  return shorter >= 5 && common >= Math.max(4, shorter - 2);
+}
+var GroundingVocabulary = class {
+  words;
+  constructor(words) {
+    this.words = new Set(words);
+  }
+  has(word) {
+    if (this.words.has(word)) return true;
+    for (const w of this.words) if (sameWordFamily(w, word)) return true;
+    return false;
+  }
+};
+function describeCall(evidence, usedTargets) {
+  const titleByPath = new Map(evidence.modules.map((m) => [m.path, m.title]));
+  const names = Array.from(usedTargets.entries()).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([p]) => inSentence(titleByPath.get(p) ?? p));
+  return `Uses its ${joinNames(names)}.`;
+}
+function toolingDraft(evidence) {
+  const tooling = evidence.modules.filter((m) => m.tooling);
+  if (tooling.length === 0) return null;
+  return {
+    id: TOOLING_LAYER_ID,
+    name: "Tooling",
+    purpose: `Support files outside the product that nothing in it depends on: ${joinNames(
+      tooling.map((m) => path7.posix.basename(m.path)),
+      3
+    )}.`,
+    kind: "tooling",
+    units: tooling.map((m) => m.path)
+  };
+}
+function finalizeArchitecture(productDraft, evidence, productUnitFiles, source) {
+  const tooling = toolingDraft(evidence);
+  const draft = productDraft;
+  const unitFiles = new Map(productUnitFiles);
+  for (const u of tooling?.units ?? []) unitFiles.set(u, [u]);
+  const kernel = new Set(evidence.modules.filter((m) => m.sharedKernel).map((m) => m.path));
+  const callTargets = (files) => new Set(Array.from(files).filter((f) => !kernel.has(f)));
+  const filesOf = /* @__PURE__ */ new Map();
+  const collect = (layer) => {
+    const files = layer.children && layer.children.length > 0 ? layer.children.flatMap(collect) : (layer.units ?? []).flatMap((u) => unitFiles.get(u) ?? []);
+    filesOf.set(layer, files);
+    return files;
+  };
+  draft.forEach(collect);
+  const build = (siblings, depth, parentId) => {
+    const siblingFiles = siblings.map((s) => new Set(filesOf.get(s) ?? []));
+    return siblings.map((layer, i) => {
+      const files = filesOf.get(layer) ?? [];
+      const fileSet = siblingFiles[i];
+      const draftedWhy = new Map((layer.calls ?? []).map((c) => [c.toLayerId, c.why]));
+      const calls = [];
+      siblings.forEach((other, j) => {
+        if (j === i) return;
+        const used = countDependencies(evidence.dependencies, fileSet, callTargets(siblingFiles[j]));
+        if (used.size === 0) return;
+        let weight = 0;
+        for (const n of used.values()) weight += n;
+        calls.push({
+          toLayerId: other.id,
+          why: draftedWhy.get(other.id) || describeCall(evidence, used),
+          weight
+        });
+      });
+      const children = layer.children && layer.children.length > 0 ? build(layer.children, depth + 1, layer.id) : [];
+      const leafModules = children.length > 0 ? [] : [...files].sort();
+      const sharedKernel = leafModules.filter((f) => kernel.has(f));
+      return {
+        id: layer.id,
+        name: layer.name,
+        purpose: layer.purpose,
+        depth,
+        ...parentId ? { parentId } : {},
+        ...layer.kind === "tooling" ? { kind: "tooling", hiddenByDefault: true } : {},
+        children,
+        childCount: children.length,
+        modules: leafModules,
+        ...sharedKernel.length > 0 ? { sharedKernel } : {},
+        moduleCount: files.length,
+        flows: evidence.flows.filter((f) => f.modules.some((m) => fileSet.has(m))).map((f) => f.id),
+        calls
+      };
+    });
+  };
+  if (tooling) collect(tooling);
+  const toolingNode = tooling ? build([tooling], 0, void 0)[0] : void 0;
+  return {
+    source,
+    signature: evidence.signature,
+    layers: build(draft, 0, void 0),
+    ...toolingNode ? { tooling: toolingNode } : {}
+  };
+}
+function* walkArchitecture(layers) {
+  for (const layer of layers) {
+    yield layer;
+    yield* walkArchitecture(layer.children);
+  }
+}
+function findArchitectureLayer(model, layerId) {
+  if (!model) return void 0;
+  for (const layer of walkArchitecture(model.tooling ? [...model.layers, model.tooling] : model.layers)) {
+    if (layer.id === layerId) return layer;
+  }
+  return void 0;
+}
+function filesInLayer(layer) {
+  if (layer.children.length === 0) return layer.modules;
+  return layer.children.flatMap(filesInLayer);
+}
+function trimArchitectureLayers(layers, levels) {
+  return layers.map((layer) => ({
+    ...layer,
+    children: levels > 1 ? trimArchitectureLayers(layer.children, levels - 1) : []
+  }));
+}
+function trimArchitecture(model, levels) {
+  return model ? {
+    ...model,
+    layers: trimArchitectureLayers(model.layers, levels),
+    ...model.tooling ? { tooling: trimArchitectureLayers([model.tooling], levels)[0] } : {}
+  } : void 0;
+}
+function buildArchitectureLayerDetail(snapshot, layerId, overlays) {
+  const model = snapshot.architecture;
+  if (!model) return null;
+  const isRoot = layerId === ARCHITECTURE_ROOT_ID;
+  const layer = isRoot ? void 0 : findArchitectureLayer(model, layerId);
+  if (!isRoot && !layer) return null;
+  const scopeLayers = isRoot ? model.layers : layer.children;
+  const scopeRoots = isRoot ? model.layers : [layer];
+  const nodesByFile = /* @__PURE__ */ new Map();
+  for (const n of snapshot.nodes) {
+    if (n.kind === "external" || !n.filePath) continue;
+    const p = normalizePath(n.filePath);
+    const list = nodesByFile.get(p) ?? [];
+    list.push({ id: n.id, diffStatus: n.diffStatus });
+    nodesByFile.set(p, list);
+  }
+  const modules = [];
+  const flowIds = /* @__PURE__ */ new Set();
+  for (const top of scopeRoots) {
+    for (const l of walkArchitecture([top])) {
+      l.flows.forEach((f) => flowIds.add(f));
+      if (l.children.length > 0) continue;
+      for (const p of l.modules) {
+        const fileNodes = nodesByFile.get(p) ?? [];
+        modules.push({
+          path: p,
+          title: moduleTitle(p),
+          nodeIds: fileNodes.map((n) => n.id),
+          diffStatus: fileNodes.find((n) => n.diffStatus !== "unchanged")?.diffStatus ?? "unchanged",
+          leafId: l.id
+        });
+      }
+    }
+  }
+  const flows = (snapshot.scenarios ?? []).filter((sc) => flowIds.has(sc.id)).map((sc) => ({ id: sc.id, title: sc.title, triggerKind: sc.triggerKind }));
+  let layerSummary = null;
+  if (layer) {
+    const { children: _children, ...rest } = layer;
+    layerSummary = rest;
+  }
+  return {
+    layer: layerSummary,
+    children: trimArchitectureLayers(scopeLayers, 1),
+    calls: layer?.calls ?? [],
+    flows,
+    modules,
+    overlays
+  };
+}
+
 // src/core/agent-bridge.ts
 var cliProbeCache = /* @__PURE__ */ new Map();
 var authProbeCache = null;
@@ -4084,7 +4534,7 @@ function firstLines(text, maxLines) {
 \u2026` : text;
 }
 function codeFenceLanguage(filePath) {
-  return path7.extname(filePath).replace(/^\./, "") || "text";
+  return path8.extname(filePath).replace(/^\./, "") || "text";
 }
 function buildScenarioContext(snapshot, scenario) {
   const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
@@ -4150,11 +4600,39 @@ function buildElementContext(snapshot, req) {
   ];
   let deterministicSummary = "";
   const scenario = (snapshot.scenarios ?? []).find((sc) => sc.id === req.elementId);
+  const archLayer = scenario ? void 0 : findArchitectureLayer(snapshot.architecture, req.elementId);
   if (scenario) {
     const flowContext = buildScenarioContext(snapshot, scenario);
     flowContext.referencedFiles.forEach((f) => referencedFiles.add(f));
     sections.push(flowContext.contextMarkdown);
     deterministicSummary = flowContext.deterministicSummary;
+  } else if (archLayer) {
+    const files = filesInLayer(archLayer);
+    files.slice(0, 24).forEach((f) => referencedFiles.add(f));
+    const siblings = (archLayer.parentId ? findArchitectureLayer(snapshot.architecture, archLayer.parentId)?.children : snapshot.architecture?.layers) ?? [];
+    const nameOf = (id) => siblings.find((s) => s.id === id)?.name ?? id;
+    const callsOut = archLayer.calls.map((c) => `- calls ${nameOf(c.toLayerId)}: ${c.why}`);
+    const callsIn = siblings.flatMap(
+      (s) => s.calls.filter((c) => c.toLayerId === archLayer.id).map((c) => `- called by ${s.name}: ${c.why}`)
+    );
+    const flows = (snapshot.scenarios ?? []).filter((sc) => archLayer.flows.includes(sc.id));
+    sections.push(
+      `Selected Architecture Layer: ${archLayer.name}`,
+      `Purpose: ${archLayer.purpose}`,
+      `Calls:
+${[...callsOut, ...callsIn].join("\n") || "- none"}`,
+      `Modules (${files.length}): ${files.slice(0, 40).join(", ")}`,
+      `Flows through it (${flows.length}):
+` + flows.slice(0, 8).map((sc) => `- ${sc.title}: ${sc.story}`).join("\n")
+    );
+    deterministicSummary = `### ${archLayer.name}
+
+${archLayer.purpose}
+
+` + (callsOut.length + callsIn.length > 0 ? `**Calls:**
+${[...callsOut, ...callsIn].join("\n")}
+
+` : "") + `**Modules (${files.length}):** ${files.slice(0, 12).map((f) => `\`${f}\``).join(", ")}`;
   } else if (req.elementId === "system") {
     const scenarios = snapshot.scenarios ?? [];
     for (const sc of scenarios.slice(0, 5)) {
@@ -4457,8 +4935,8 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier) {
   const branchName = `flowlens/${slugifyBranchSegment(
     req.title ?? items[0].targetLabel
   )}-${runId}`;
-  const worktreeDir = path7.join(os4.tmpdir(), "flowlens-worktrees", `wt-${runId}`);
-  fs6.mkdirSync(path7.dirname(worktreeDir), { recursive: true });
+  const worktreeDir = path8.join(os4.tmpdir(), "flowlens-worktrees", `wt-${runId}`);
+  fs6.mkdirSync(path8.dirname(worktreeDir), { recursive: true });
   try {
     emit(
       `Creating isolated Git worktree (${branchName})...`,
@@ -4572,25 +5050,25 @@ import fs13 from "node:fs";
 import path18 from "node:path";
 
 // src/core/ai-enricher.ts
-import crypto5 from "node:crypto";
+import crypto6 from "node:crypto";
 import fs8 from "node:fs";
 import os5 from "node:os";
-import path9 from "node:path";
+import path10 from "node:path";
 
 // src/core/skill-loader.ts
 import fs7 from "node:fs";
-import path8 from "node:path";
+import path9 from "node:path";
 import { fileURLToPath } from "node:url";
 var cache = /* @__PURE__ */ new Map();
 function loadSkillMarkdown(skillName, fallback) {
   const cached = cache.get(skillName);
   if (cached !== void 0) return cached;
-  const here = path8.dirname(fileURLToPath(import.meta.url));
+  const here = path9.dirname(fileURLToPath(import.meta.url));
   const candidates = [
-    path8.resolve(here, "skills", skillName, "SKILL.md"),
-    path8.resolve(here, "..", "skills", skillName, "SKILL.md"),
-    path8.resolve(here, "..", "..", "skills", skillName, "SKILL.md"),
-    path8.resolve(process.cwd(), "skills", skillName, "SKILL.md")
+    path9.resolve(here, "skills", skillName, "SKILL.md"),
+    path9.resolve(here, "..", "skills", skillName, "SKILL.md"),
+    path9.resolve(here, "..", "..", "skills", skillName, "SKILL.md"),
+    path9.resolve(process.cwd(), "skills", skillName, "SKILL.md")
   ];
   for (const candidate of candidates) {
     try {
@@ -5104,11 +5582,11 @@ var DEFAULT_SHARD_CONCURRENCY = 3;
 var AI_CALL_TIMEOUT_MS = 18e4;
 function getCacheDir() {
   const home = process.env.FLOWLENS_HOME?.trim() || os5.homedir();
-  return path9.join(home, ".flowlens", "cache");
+  return path10.join(home, ".flowlens", "cache");
 }
 function writeJsonCacheAtomic(filePath, payload) {
-  const dir = path9.dirname(filePath);
-  const tmpFile = `${filePath}.${process.pid}.${crypto5.randomBytes(5).toString("hex")}.tmp`;
+  const dir = path10.dirname(filePath);
+  const tmpFile = `${filePath}.${process.pid}.${crypto6.randomBytes(5).toString("hex")}.tmp`;
   try {
     fs8.mkdirSync(dir, { recursive: true });
     fs8.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), "utf8");
@@ -5143,7 +5621,7 @@ async function mapWithConcurrency(items, concurrency, worker) {
   return results;
 }
 function computeSemanticSignature(snapshot) {
-  const hash = crypto5.createHash("sha256");
+  const hash = crypto6.createHash("sha256");
   hash.update("v7-evidence-grounded:");
   hash.update(snapshot.target.repoName);
   hash.update("|");
@@ -5160,7 +5638,7 @@ function computeSemanticSignature(snapshot) {
     );
   }
   for (const node of snapshot.nodes) {
-    const hunkDigest = node.diffStatus !== "unchanged" && node.diffHunk ? crypto5.createHash("sha1").update(node.diffHunk).digest("hex").slice(0, 10) : "";
+    const hunkDigest = node.diffStatus !== "unchanged" && node.diffHunk ? crypto6.createHash("sha1").update(node.diffHunk).digest("hex").slice(0, 10) : "";
     hash.update(
       `${node.id}:${node.diffStatus}:${hunkDigest}:${node.methods.map((m) => `${m.name}:${m.diffStatus}`).join(",")};`
     );
@@ -5168,7 +5646,7 @@ function computeSemanticSignature(snapshot) {
   return hash.digest("hex").slice(0, 24);
 }
 function computeShardSignature(snapshot, shardNodes) {
-  const hash = crypto5.createHash("sha256");
+  const hash = crypto6.createHash("sha256");
   hash.update("v6-evidence-shard:");
   hash.update(snapshot.target.repoName);
   hash.update("|");
@@ -5176,7 +5654,7 @@ function computeShardSignature(snapshot, shardNodes) {
     (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0
   );
   for (const node of sorted) {
-    const hunkDigest = node.diffStatus !== "unchanged" && node.diffHunk ? crypto5.createHash("sha1").update(node.diffHunk).digest("hex").slice(0, 12) : "";
+    const hunkDigest = node.diffStatus !== "unchanged" && node.diffHunk ? crypto6.createHash("sha1").update(node.diffHunk).digest("hex").slice(0, 12) : "";
     hash.update(
       `${node.id}|${node.layer}|${node.subsystemId ?? ""}|${node.diffStatus}|${hunkDigest}|${node.methods.map((m) => `${m.name}:${m.diffStatus}`).join(",")};`
     );
@@ -5277,7 +5755,7 @@ function logAi(message) {
 `);
 }
 function computeJourneysSignature(snapshot) {
-  const hash = crypto5.createHash("sha256");
+  const hash = crypto6.createHash("sha256");
   hash.update("v1-journeys:");
   hash.update(snapshot.target.repoName);
   for (const sc of snapshot.scenarios ?? []) {
@@ -5316,7 +5794,7 @@ function buildJourneysOperationInput(snapshot) {
 async function runJourneysPass(snapshot, runner) {
   if ((snapshot.scenarios ?? []).length === 0) return null;
   const signature = computeJourneysSignature(snapshot);
-  const cacheFile = path9.join(getCacheDir(), `semantic-journeys-${signature}.json`);
+  const cacheFile = path10.join(getCacheDir(), `semantic-journeys-${signature}.json`);
   try {
     if (fs8.existsSync(cacheFile)) {
       logAi("journeys: cache hit");
@@ -5346,7 +5824,7 @@ async function runJourneysPass(snapshot, runner) {
 }
 function loadCachedSemanticEnrichment(signature) {
   try {
-    const file = path9.join(getCacheDir(), `semantic-${signature}.json`);
+    const file = path10.join(getCacheDir(), `semantic-${signature}.json`);
     if (!fs8.existsSync(file)) return null;
     return JSON.parse(fs8.readFileSync(file, "utf8"));
   } catch {
@@ -5355,7 +5833,7 @@ function loadCachedSemanticEnrichment(signature) {
 }
 function loadCachedSemanticShard(shardHash) {
   try {
-    const file = path9.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
+    const file = path10.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
     if (!fs8.existsSync(file)) return null;
     return JSON.parse(fs8.readFileSync(file, "utf8"));
   } catch {
@@ -5363,11 +5841,11 @@ function loadCachedSemanticShard(shardHash) {
   }
 }
 function saveCachedSemanticEnrichment(signature, data) {
-  const file = path9.join(getCacheDir(), `semantic-${signature}.json`);
+  const file = path10.join(getCacheDir(), `semantic-${signature}.json`);
   writeJsonCacheAtomic(file, data);
 }
 function saveCachedSemanticShard(shardHash, data) {
-  const file = path9.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
+  const file = path10.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
   writeJsonCacheAtomic(file, data);
 }
 function isValidTextBounds(text, minLen = 10, maxLen = 480) {
@@ -5920,19 +6398,19 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
 }
 
 // src/core/analyzer/diff-engine.ts
-import path12 from "node:path";
+import path13 from "node:path";
 
 // src/core/parallel-analyzer.ts
 import fs9 from "node:fs";
 import os6 from "node:os";
-import path11 from "node:path";
+import path12 from "node:path";
 import { fileURLToPath as fileURLToPath2, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 
 // src/core/analyzer/polyglot-parser.ts
-import path10 from "node:path";
+import path11 from "node:path";
 function detectLanguage(filePath) {
-  const ext = path10.posix.extname(filePath.replace(/\\/g, "/")).toLowerCase();
+  const ext = path11.posix.extname(filePath.replace(/\\/g, "/")).toLowerCase();
   if (ext === ".cs") return "csharp";
   if (ext === ".ts" || ext === ".tsx") return "typescript";
   if (ext === ".js" || ext === ".jsx" || ext === ".mjs" || ext === ".cjs") {
@@ -7597,8 +8075,8 @@ function parseTsJsFile(filePath, content, language) {
       improvementIds: []
     });
   }
-  const baseFileName = path10.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
-  const moduleDisplayName = baseFileName === "index" ? `${path10.posix.basename(path10.posix.dirname(filePath.replace(/\\/g, "/")))}/index` : baseFileName;
+  const baseFileName = path11.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
+  const moduleDisplayName = baseFileName === "index" ? `${path11.posix.basename(path11.posix.dirname(filePath.replace(/\\/g, "/")))}/index` : baseFileName;
   const moduleMethods = [];
   const moduleFields = [];
   const moduleNodeId = `${filePath}::${moduleDisplayName}`;
@@ -7839,7 +8317,7 @@ function parsePythonFile(filePath, content) {
     }
     return lines.length;
   };
-  const moduleName = path10.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.py$/, "");
+  const moduleName = path11.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.py$/, "");
   const moduleNodeId = `${filePath}::${moduleName}`;
   const moduleMethods = [];
   for (let i = 0; i < lines.length; i++) {
@@ -8019,7 +8497,7 @@ function parsePythonFile(filePath, content) {
 }
 function parseGenericFile(filePath, content) {
   const lines = content.split(/\r?\n/);
-  const baseName = path10.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
+  const baseName = path11.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
   const nodeId = `${filePath}::${baseName}`;
   const layer = classifyLayer(filePath, baseName, "module", content);
   const calls = [];
@@ -8236,12 +8714,12 @@ function resolveWorkerScriptPath() {
   } catch {
   }
   try {
-    const hereDir = path11.dirname(fileURLToPath2(import.meta.url));
-    const distFromSrc = path11.resolve(hereDir, "../../dist/parse-worker.mjs");
+    const hereDir = path12.dirname(fileURLToPath2(import.meta.url));
+    const distFromSrc = path12.resolve(hereDir, "../../dist/parse-worker.mjs");
     if (fs9.existsSync(distFromSrc)) {
       return distFromSrc;
     }
-    const extFromSrc = path11.resolve(
+    const extFromSrc = path12.resolve(
       hereDir,
       "../../.github/extensions/flowlens/parse-worker.mjs"
     );
@@ -8250,7 +8728,7 @@ function resolveWorkerScriptPath() {
     }
   } catch {
   }
-  const cwdDist = path11.resolve(process.cwd(), "dist/parse-worker.mjs");
+  const cwdDist = path12.resolve(process.cwd(), "dist/parse-worker.mjs");
   if (fs9.existsSync(cwdDist)) {
     return cwdDist;
   }
@@ -8397,7 +8875,7 @@ async function analyzeIndexedFiles(repoPath, ref, entries, options) {
       let content = entry.content;
       if (content === void 0) {
         try {
-          const absPath = path11.join(repoPath, ...entry.path.split("/"));
+          const absPath = path12.join(repoPath, ...entry.path.split("/"));
           content = fs9.readFileSync(absPath, "utf8");
         } catch {
           continue;
@@ -8498,8 +8976,8 @@ function buildIntentEdgeLabel(srcNode, targetNode, kind) {
 }
 function resolveImportToFilePath(fromFile, importSpec, knownFiles, language) {
   if (importSpec.startsWith(".")) {
-    const fromDir = path12.posix.dirname(fromFile);
-    const rawTarget = path12.posix.normalize(path12.posix.join(fromDir, importSpec)).replace(/\.(?:js|mjs|cjs)$/, "");
+    const fromDir = path13.posix.dirname(fromFile);
+    const rawTarget = path13.posix.normalize(path13.posix.join(fromDir, importSpec)).replace(/\.(?:js|mjs|cjs)$/, "");
     const candidates = [
       rawTarget,
       `${rawTarget}.ts`,
@@ -9542,458 +10020,6 @@ async function analyzeRepositoryGraph(target, options) {
 
 // src/core/architecture-clustering.ts
 import path14 from "node:path";
-
-// src/core/architecture-model.ts
-import crypto6 from "node:crypto";
-import path13 from "node:path";
-var TOOLING_LAYER_ID = "tooling";
-var EXTERNAL_SYSTEM_LABELS = {
-  "azure-eventhub": "Event Hubs",
-  "service-bus": "Service Bus",
-  "blob-storage": "blob storage",
-  "sql-database": "SQL database",
-  kusto: "Kusto",
-  "cosmos-nosql": "Cosmos DB",
-  "redis-cache": "Redis",
-  "key-vault": "Key Vault",
-  "ai-provider": "AI models",
-  github: "GitHub",
-  "azure-devops": "Azure DevOps",
-  "git-vcs": "Git",
-  filesystem: "local files",
-  "http-api": "web services"
-};
-var ENTRY_KIND_LABELS = {
-  http_route: "HTTP",
-  cli_command: "CLI",
-  mcp_tool: "MCP",
-  event_consumer: "background worker",
-  scheduled_job: "scheduled jobs",
-  ui_action: "UI",
-  orchestrator: "orchestrator"
-};
-var ARCHITECTURE_ROOT_ID = "root";
-var DEPENDENCY_EDGE_KINDS = /* @__PURE__ */ new Set([
-  "calls",
-  "imports",
-  "injects",
-  "implements",
-  "layer_bypass"
-]);
-var ACRONYMS2 = /* @__PURE__ */ new Set([
-  "api",
-  "ui",
-  "cli",
-  "sdk",
-  "mcp",
-  "db",
-  "sql",
-  "http",
-  "https",
-  "jwt",
-  "sso",
-  "ai",
-  "ml",
-  "io",
-  "url",
-  "json",
-  "xml",
-  "html",
-  "css",
-  "dto",
-  "id",
-  "pr",
-  "ci",
-  "ssh"
-]);
-function normalizePath(p) {
-  return p.replace(/\\/g, "/");
-}
-function humanizeName(raw) {
-  const words = raw.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean);
-  if (words.length === 0) return raw;
-  return words.map((w, i) => {
-    const low = w.toLowerCase();
-    if (ACRONYMS2.has(low)) return low.toUpperCase();
-    return i === 0 ? low.charAt(0).toUpperCase() + low.slice(1) : low;
-  }).join(" ");
-}
-function inSentence(name) {
-  const first = name.split(" ")[0] ?? "";
-  return first.length > 1 && first === first.toUpperCase() ? name : name.charAt(0).toLowerCase() + name.slice(1);
-}
-var SOURCE_ROOT_DIRS = /* @__PURE__ */ new Set(["", ".", "src", "lib", "source", "app", "pkg"]);
-function moduleTitle(filePath) {
-  const stem = path13.posix.basename(filePath).replace(/\.[^.]+$/, "");
-  if (/^(index|main|mod|__init__|program)$/i.test(stem)) {
-    const dir = path13.posix.basename(path13.posix.dirname(filePath));
-    return SOURCE_ROOT_DIRS.has(dir.toLowerCase()) ? `Package ${stem.toLowerCase()}` : `${humanizeName(dir)} ${stem.toLowerCase()}`;
-  }
-  return humanizeName(stem);
-}
-function firstSentence(text, maxChars = 200) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  const sentence = clean.match(/^(.{12,}?[.!?])(?:\s|$)/)?.[1] ?? clean;
-  return sentence.length > maxChars ? `${sentence.slice(0, maxChars - 1).trimEnd()}\u2026` : sentence;
-}
-function computeArchitectureSignature(repoName, modules) {
-  const hash = crypto6.createHash("sha256");
-  hash.update("architecture-v2:");
-  hash.update(repoName);
-  for (const m of [...modules].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) {
-    hash.update(`|${m.path}:${m.tooling ? "t" : ""}${m.sharedKernel ? "k" : ""}`);
-  }
-  return hash.digest("hex").slice(0, 24);
-}
-var DECLARATION_ONLY_FIELD_TYPES = /* @__PURE__ */ new Set(["interface", "type", "enum"]);
-function declaresOnlyTypes(node) {
-  return !node.isBarrel && node.methods.length === 0 && node.fields.length > 0 && node.fields.every((f) => DECLARATION_ONLY_FIELD_TYPES.has(f.typeName));
-}
-function findSharedKernel(candidates, dependencies) {
-  const kernel = new Set(candidates);
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const f of Array.from(kernel)) {
-      if (Array.from(dependencies.get(f) ?? []).some((g) => !kernel.has(g))) {
-        kernel.delete(f);
-        changed = true;
-      }
-    }
-  }
-  return kernel;
-}
-function topFolderOf(filePath) {
-  const slash = filePath.indexOf("/");
-  return slash < 0 ? "" : filePath.slice(0, slash);
-}
-var MAX_TOOLING_SHARE = 0.2;
-function findTooling(paths, dependencies, flows, subsystemRoots) {
-  const byFolder = /* @__PURE__ */ new Map();
-  for (const p of paths) byFolder.set(topFolderOf(p), [...byFolder.get(topFolderOf(p)) ?? [], p]);
-  const mainFolder = Array.from(byFolder.entries()).sort((a, b) => b[1].length - a[1].length)[0]?.[0];
-  const tooling = /* @__PURE__ */ new Set();
-  for (const [folder, files] of byFolder) {
-    if (folder === "" || folder === mainFolder || files.length > paths.length * MAX_TOOLING_SHARE) continue;
-    const inFolder = new Set(files);
-    const usedFromOutside = Array.from(dependencies.entries()).some(
-      ([from, targets]) => !inFolder.has(from) && Array.from(targets).some((t) => inFolder.has(t))
-    );
-    const reachedFromOutside = flows.some(
-      (f) => f.modules.some((m) => inFolder.has(m)) && f.modules.some((m) => !inFolder.has(m))
-    );
-    const inSubsystem = files.some((f) => subsystemRoots.some((root) => f.startsWith(`${root}/`)));
-    if (usedFromOutside || reachedFromOutside || inSubsystem) continue;
-    files.forEach((f) => tooling.add(f));
-  }
-  return tooling;
-}
-function collectArchitectureEvidence(snapshot) {
-  const fileOfNode = /* @__PURE__ */ new Map();
-  const byPath = /* @__PURE__ */ new Map();
-  const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
-  const typeOnlyByPath = /* @__PURE__ */ new Map();
-  const presentationVotes = /* @__PURE__ */ new Map();
-  for (const node of snapshot.nodes) {
-    if (node.kind === "external" || !node.filePath) continue;
-    const filePath = normalizePath(node.filePath);
-    fileOfNode.set(node.id, filePath);
-    let mod = byPath.get(filePath);
-    if (!mod) {
-      mod = {
-        path: filePath,
-        nodeIds: [],
-        title: moduleTitle(filePath),
-        symbols: [],
-        diffStatus: node.diffStatus,
-        operations: [],
-        actions: [],
-        drawsScreen: false,
-        externalSystems: [],
-        presentation: false,
-        sharedKernel: false,
-        tooling: false
-      };
-      byPath.set(filePath, mod);
-    }
-    mod.nodeIds.push(node.id);
-    if (node.kind !== "module" && !mod.symbols.includes(node.name)) mod.symbols.push(node.name);
-    if (node.summarySource === "doc" && node.summary && (!mod.doc || node.kind === "module")) {
-      mod.doc = firstSentence(node.summary, 240);
-    }
-    if (node.kind === "component") mod.drawsScreen = true;
-    if (node.isBarrel) mod.reExportsOnly = true;
-    if (!mod.triggerKind && node.triggerKind) mod.triggerKind = node.triggerKind;
-    if (mod.diffStatus === "unchanged" && node.diffStatus !== "unchanged") mod.diffStatus = node.diffStatus;
-    for (const m of node.methods) {
-      const offered = m.visibility === "export" || m.visibility === "public";
-      if (offered && m.name.length >= 3 && !mod.operations.includes(m.name)) mod.operations.push(m.name);
-      const isCheck = m.returnType === "boolean" || /\bis\b/.test(m.returnType ?? "");
-      const doesSomething = /^[a-z][a-z0-9]*[A-Z]/.test(m.name) && !isCheck && !/^use[A-Z]/.test(m.name);
-      if (offered && doesSomething && !mod.actions.some((a) => a.name === m.name)) {
-        mod.actions.push({ name: m.name, callerFiles: [] });
-      }
-    }
-    typeOnlyByPath.set(filePath, (typeOnlyByPath.get(filePath) ?? true) && declaresOnlyTypes(node));
-    presentationVotes.set(filePath, (presentationVotes.get(filePath) ?? 0) + (node.layer === "presentation" ? 1 : -1));
-  }
-  const dependencies = /* @__PURE__ */ new Map();
-  for (const edge of snapshot.edges) {
-    if (edge.diffStatus === "removed") continue;
-    if (edge.kind === "external_io") {
-      const mod = byPath.get(fileOfNode.get(edge.source) ?? "");
-      const kind = nodeById.get(edge.target)?.externalServiceKind;
-      if (mod && kind && !mod.externalSystems.includes(kind)) mod.externalSystems.push(kind);
-      continue;
-    }
-    if (!DEPENDENCY_EDGE_KINDS.has(edge.kind)) continue;
-    const from = fileOfNode.get(edge.source);
-    const to = fileOfNode.get(edge.target);
-    if (!from || !to || from === to) continue;
-    if (edge.kind === "calls" && edge.targetMethod) {
-      const action = byPath.get(to)?.actions.find((a) => a.name === edge.targetMethod);
-      if (action && !action.callerFiles.includes(from)) action.callerFiles.push(from);
-    }
-    const set = dependencies.get(from) ?? /* @__PURE__ */ new Set();
-    set.add(to);
-    dependencies.set(from, set);
-  }
-  const flows = (snapshot.scenarios ?? []).map((sc) => {
-    const files = /* @__PURE__ */ new Set();
-    for (const st of sc.steps) {
-      for (const nodeId of [st.nodeId, ...st.collaboratorNodeIds]) {
-        const f = fileOfNode.get(nodeId);
-        if (f) files.add(f);
-      }
-    }
-    return { id: sc.id, title: sc.title, story: sc.story, modules: Array.from(files) };
-  });
-  const kernel = findSharedKernel(
-    new Set(Array.from(typeOnlyByPath.entries()).filter(([, only]) => only).map(([p]) => p)),
-    dependencies
-  );
-  const subsystems = (snapshot.subsystems ?? []).map((s) => ({ id: s.id, name: s.name, rootPath: s.rootPath }));
-  const tooling = findTooling(Array.from(byPath.keys()), dependencies, flows, subsystems.map((s) => s.rootPath));
-  for (const mod of byPath.values()) {
-    mod.presentation = (presentationVotes.get(mod.path) ?? 0) > 0;
-    mod.sharedKernel = kernel.has(mod.path);
-    mod.tooling = tooling.has(mod.path);
-    mod.operations = mod.operations.slice(0, 8);
-  }
-  const modules = Array.from(byPath.values()).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-  return {
-    repoName: snapshot.target.repoName,
-    projectPurpose: snapshot.mainFlow.narrative || void 0,
-    modules,
-    dependencies,
-    flows,
-    subsystems,
-    signature: computeArchitectureSignature(snapshot.target.repoName, modules)
-  };
-}
-function countDependencies(dependencies, fromFiles, toFiles) {
-  const usedTargets = /* @__PURE__ */ new Map();
-  for (const f of fromFiles) {
-    for (const g of dependencies.get(f) ?? []) {
-      if (toFiles.has(g)) usedTargets.set(g, (usedTargets.get(g) ?? 0) + 1);
-    }
-  }
-  return usedTargets;
-}
-function joinNames(names, maxNamed = 2) {
-  if (names.length === 0) return "";
-  if (names.length === 1) return names[0];
-  if (names.length <= maxNamed) return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  const rest = names.length - maxNamed;
-  return `${names.slice(0, maxNamed).join(", ")} and ${rest} more`;
-}
-function splitWords(text) {
-  return text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 2);
-}
-function commonPrefixLength(a, b) {
-  let i = 0;
-  while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
-  return i;
-}
-function sameWordFamily(a, b) {
-  if (a === b) return true;
-  const shorter = Math.min(a.length, b.length);
-  const common = commonPrefixLength(a, b);
-  if (shorter >= 3 && common === shorter) return true;
-  return shorter >= 5 && common >= Math.max(4, shorter - 2);
-}
-var GroundingVocabulary = class {
-  words;
-  constructor(words) {
-    this.words = new Set(words);
-  }
-  has(word) {
-    if (this.words.has(word)) return true;
-    for (const w of this.words) if (sameWordFamily(w, word)) return true;
-    return false;
-  }
-};
-function describeCall(evidence, usedTargets) {
-  const titleByPath = new Map(evidence.modules.map((m) => [m.path, m.title]));
-  const names = Array.from(usedTargets.entries()).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([p]) => inSentence(titleByPath.get(p) ?? p));
-  return `Uses its ${joinNames(names)}.`;
-}
-function toolingDraft(evidence) {
-  const tooling = evidence.modules.filter((m) => m.tooling);
-  if (tooling.length === 0) return null;
-  return {
-    id: TOOLING_LAYER_ID,
-    name: "Tooling",
-    purpose: `Support files outside the product that nothing in it depends on: ${joinNames(
-      tooling.map((m) => path13.posix.basename(m.path)),
-      3
-    )}.`,
-    kind: "tooling",
-    units: tooling.map((m) => m.path)
-  };
-}
-function finalizeArchitecture(productDraft, evidence, productUnitFiles, source) {
-  const tooling = toolingDraft(evidence);
-  const draft = productDraft;
-  const unitFiles = new Map(productUnitFiles);
-  for (const u of tooling?.units ?? []) unitFiles.set(u, [u]);
-  const kernel = new Set(evidence.modules.filter((m) => m.sharedKernel).map((m) => m.path));
-  const callTargets = (files) => new Set(Array.from(files).filter((f) => !kernel.has(f)));
-  const filesOf = /* @__PURE__ */ new Map();
-  const collect = (layer) => {
-    const files = layer.children && layer.children.length > 0 ? layer.children.flatMap(collect) : (layer.units ?? []).flatMap((u) => unitFiles.get(u) ?? []);
-    filesOf.set(layer, files);
-    return files;
-  };
-  draft.forEach(collect);
-  const build = (siblings, depth, parentId) => {
-    const siblingFiles = siblings.map((s) => new Set(filesOf.get(s) ?? []));
-    return siblings.map((layer, i) => {
-      const files = filesOf.get(layer) ?? [];
-      const fileSet = siblingFiles[i];
-      const draftedWhy = new Map((layer.calls ?? []).map((c) => [c.toLayerId, c.why]));
-      const calls = [];
-      siblings.forEach((other, j) => {
-        if (j === i) return;
-        const used = countDependencies(evidence.dependencies, fileSet, callTargets(siblingFiles[j]));
-        if (used.size === 0) return;
-        let weight = 0;
-        for (const n of used.values()) weight += n;
-        calls.push({
-          toLayerId: other.id,
-          why: draftedWhy.get(other.id) || describeCall(evidence, used),
-          weight
-        });
-      });
-      const children = layer.children && layer.children.length > 0 ? build(layer.children, depth + 1, layer.id) : [];
-      const leafModules = children.length > 0 ? [] : [...files].sort();
-      const sharedKernel = leafModules.filter((f) => kernel.has(f));
-      return {
-        id: layer.id,
-        name: layer.name,
-        purpose: layer.purpose,
-        depth,
-        ...parentId ? { parentId } : {},
-        ...layer.kind === "tooling" ? { kind: "tooling", hiddenByDefault: true } : {},
-        children,
-        childCount: children.length,
-        modules: leafModules,
-        ...sharedKernel.length > 0 ? { sharedKernel } : {},
-        moduleCount: files.length,
-        flows: evidence.flows.filter((f) => f.modules.some((m) => fileSet.has(m))).map((f) => f.id),
-        calls
-      };
-    });
-  };
-  if (tooling) collect(tooling);
-  const toolingNode = tooling ? build([tooling], 0, void 0)[0] : void 0;
-  return {
-    source,
-    signature: evidence.signature,
-    layers: build(draft, 0, void 0),
-    ...toolingNode ? { tooling: toolingNode } : {}
-  };
-}
-function* walkArchitecture(layers) {
-  for (const layer of layers) {
-    yield layer;
-    yield* walkArchitecture(layer.children);
-  }
-}
-function findArchitectureLayer(model, layerId) {
-  if (!model) return void 0;
-  for (const layer of walkArchitecture(model.tooling ? [...model.layers, model.tooling] : model.layers)) {
-    if (layer.id === layerId) return layer;
-  }
-  return void 0;
-}
-function filesInLayer(layer) {
-  if (layer.children.length === 0) return layer.modules;
-  return layer.children.flatMap(filesInLayer);
-}
-function trimArchitectureLayers(layers, levels) {
-  return layers.map((layer) => ({
-    ...layer,
-    children: levels > 1 ? trimArchitectureLayers(layer.children, levels - 1) : []
-  }));
-}
-function trimArchitecture(model, levels) {
-  return model ? {
-    ...model,
-    layers: trimArchitectureLayers(model.layers, levels),
-    ...model.tooling ? { tooling: trimArchitectureLayers([model.tooling], levels)[0] } : {}
-  } : void 0;
-}
-function buildArchitectureLayerDetail(snapshot, layerId, overlays) {
-  const model = snapshot.architecture;
-  if (!model) return null;
-  const isRoot = layerId === ARCHITECTURE_ROOT_ID;
-  const layer = isRoot ? void 0 : findArchitectureLayer(model, layerId);
-  if (!isRoot && !layer) return null;
-  const scopeLayers = isRoot ? model.layers : layer.children;
-  const scopeRoots = isRoot ? model.layers : [layer];
-  const nodesByFile = /* @__PURE__ */ new Map();
-  for (const n of snapshot.nodes) {
-    if (n.kind === "external" || !n.filePath) continue;
-    const p = normalizePath(n.filePath);
-    const list = nodesByFile.get(p) ?? [];
-    list.push({ id: n.id, diffStatus: n.diffStatus });
-    nodesByFile.set(p, list);
-  }
-  const modules = [];
-  const flowIds = /* @__PURE__ */ new Set();
-  for (const top of scopeRoots) {
-    for (const l of walkArchitecture([top])) {
-      l.flows.forEach((f) => flowIds.add(f));
-      if (l.children.length > 0) continue;
-      for (const p of l.modules) {
-        const fileNodes = nodesByFile.get(p) ?? [];
-        modules.push({
-          path: p,
-          title: moduleTitle(p),
-          nodeIds: fileNodes.map((n) => n.id),
-          diffStatus: fileNodes.find((n) => n.diffStatus !== "unchanged")?.diffStatus ?? "unchanged",
-          leafId: l.id
-        });
-      }
-    }
-  }
-  const flows = (snapshot.scenarios ?? []).filter((sc) => flowIds.has(sc.id)).map((sc) => ({ id: sc.id, title: sc.title, triggerKind: sc.triggerKind }));
-  let layerSummary = null;
-  if (layer) {
-    const { children: _children, ...rest } = layer;
-    layerSummary = rest;
-  }
-  return {
-    layer: layerSummary,
-    children: trimArchitectureLayers(scopeLayers, 1),
-    calls: layer?.calls ?? [],
-    flows,
-    modules,
-    overlays
-  };
-}
-
-// src/core/architecture-clustering.ts
 var ARCHITECTURE_LIMITS = {
   /** The top level is the big picture: 3 to 7 layers. */
   topMinChildren: 3,

@@ -14,10 +14,12 @@ import {
   applyChanges,
   askDeepQuestion,
   clearClientFlowDetailCache,
+  clearClientLayerDetailCache,
   connectAccount,
   disconnectAccount,
   fetchAuthStatus,
   fetchFlowDetail,
+  fetchLayerDetail,
   fetchSettings,
   fetchSnapshot,
   mergePullRequest,
@@ -26,7 +28,15 @@ import {
   subscribeToLiveEvents,
   switchTarget
 } from "./api";
+import {
+  hasArchitecture,
+  indexArchitecture,
+  layerPathIds,
+  mergeLayerDetails,
+  needsChildren
+} from "./architecture";
 import { AgentRunBanner } from "./components/AgentRunBanner";
+import { ArchitectureMap } from "./components/ArchitectureMap";
 import { CodeSheet } from "./components/CodeSheet";
 import {
   CommandComposer,
@@ -46,7 +56,12 @@ import {
 } from "./components/StrataNavigator";
 import { WorldMapCanvas } from "./components/WorldMapCanvas";
 import { registerDynamicConcepts } from "./concepts";
-import { resolveContextCard, type ComposerScope } from "./contextCard";
+import {
+  findNodeForFile,
+  loadedFilesInLayer,
+  resolveContextCard,
+  type ComposerScope
+} from "./contextCard";
 import { createDemoSnapshot, DEFAULT_SETTINGS } from "./demoData";
 import {
   computeEffectiveFlowCoverage,
@@ -55,6 +70,7 @@ import {
 import type {
   AgentRunState,
   ApplyChangesRequest,
+  ArchitectureLayerDetail,
   AuthStatusPayload,
   CodeSheetState,
   FlowLensSettings,
@@ -100,7 +116,14 @@ export function App() {
   const [toastError, setToastError] = useState<string | null>(null);
 
   // Two Orthogonal Axes:
-  // 1. Progressive Zoom / Depth (`L0` System -> `L1` Flow -> `L2` Design -> `L3` Code)
+  // 1. Depth: the architecture layers you dived through (or, without an architecture, the flow map's levels)
+  const [focusPath, setFocusPath] = useState<string[]>([]);
+  // Read by key handlers, which must see the latest path even before their effect re-subscribes.
+  const focusPathRef = useRef(focusPath);
+  focusPathRef.current = focusPath;
+  const [layerDetails, setLayerDetails] = useState<
+    Record<string, ArchitectureLayerDetail>
+  >({});
   const [currentDepth, setCurrentDepth] = useState<StrataDepthLevel>(0);
   const [expandedFlowIds, setExpandedFlowIds] = useState<Set<string>>(
     () => new Set()
@@ -196,7 +219,9 @@ export function App() {
     const unsubscribe = subscribeToLiveEvents({
       onSnapshot: (nextSnap) => {
         clearClientFlowDetailCache();
+        clearClientLayerDetailCache();
         setScopedLayersByFlowId({});
+        setLayerDetails({});
         setSnapshot(nextSnap);
         if (nextSnap.activeAgentRun) {
           setAgentRun(nextSnap.activeAgentRun);
@@ -244,6 +269,77 @@ export function App() {
 
   const scenariosRef = useRef(scenarios);
   scenariosRef.current = scenarios;
+
+  const archModel = useMemo(
+    () =>
+      snapshot && hasArchitecture(snapshot.architecture)
+        ? mergeLayerDetails(snapshot.architecture, layerDetails)
+        : undefined,
+    [snapshot, layerDetails]
+  );
+  const archIndex = useMemo(
+    () => (archModel ? indexArchitecture(archModel.layers) : null),
+    [archModel]
+  );
+  /** The snapshot as the card and composer see it: with every loaded architecture level. */
+  const viewSnapshot = useMemo(
+    () => (snapshot && archModel ? { ...snapshot, architecture: archModel } : snapshot),
+    [snapshot, archModel]
+  );
+
+  const loadLayer = useCallback(async (layerId: string) => {
+    const detail = await fetchLayerDetail(layerId);
+    if (!detail) return;
+    startTransition(() => {
+      setLayerDetails((prev) =>
+        prev[layerId] === detail ? prev : { ...prev, [layerId]: detail }
+      );
+    });
+  }, []);
+
+  // Keep the dive path valid as the tree loads or changes, and load the levels it needs.
+  useEffect(() => {
+    if (!archModel || !archIndex) return;
+    for (let i = 0; i < focusPath.length; i += 1) {
+      if (archIndex.byId.has(focusPath[i]!)) continue;
+      const parent = i > 0 ? archIndex.byId.get(focusPath[i - 1]!) : undefined;
+      if (parent && needsChildren(parent)) {
+        void loadLayer(parent.id);
+      } else {
+        setFocusPath(focusPath.slice(0, i));
+      }
+      return;
+    }
+    const focus = focusPath.length > 0 ? archIndex.byId.get(focusPath[focusPath.length - 1]!) : undefined;
+    const shown = focus ? focus.children : archModel.layers;
+    if (focus && needsChildren(focus)) void loadLayer(focus.id);
+    // Prefetch one level ahead so the next dive opens instantly.
+    for (const child of shown) {
+      if (needsChildren(child)) void loadLayer(child.id);
+    }
+  }, [archModel, archIndex, focusPath, loadLayer]);
+
+  // Diving re-renders the whole map; as a transition it never blocks the click that asked for it.
+  const goToLayer = useCallback(
+    (layerId: string | null) => {
+      const path = layerId && archIndex ? layerPathIds(archIndex, layerId) : [];
+      startTransition(() => {
+        setFocusPath(path);
+        setSelected(null);
+        setCodeSheet(null);
+        setNavigationSeq((s) => s + 1);
+      });
+    },
+    [archIndex]
+  );
+
+  const goUpLayer = useCallback(() => {
+    startTransition(() => {
+      setFocusPath((prev) => prev.slice(0, -1));
+      setSelected(null);
+      setNavigationSeq((s) => s + 1);
+    });
+  }, []);
 
   useEffect(() => {
     if (!snapshot?.concepts) return;
@@ -405,7 +501,16 @@ export function App() {
 
   const handleOpenCodeFromElement = useCallback(
     (el: SelectedElement) => {
-      if (el.kind === "step") {
+      if (el.kind === "layer") {
+        const layer = archIndex?.byId.get(el.id);
+        const node =
+          layer && snapshot
+            ? loadedFilesInLayer(layer)
+                .map((f) => findNodeForFile(snapshot, f))
+                .find((n) => n !== undefined)
+            : undefined;
+        if (node) handleOpenNodeCode(node.id);
+      } else if (el.kind === "step") {
         handleOpenStepCode(el.scenarioId, el.stepId);
       } else if (el.kind === "rule") {
         const rule = scenarios
@@ -429,7 +534,7 @@ export function App() {
         }
       }
     },
-    [handleOpenNodeCode, handleOpenStepCode, scenarios, snapshot]
+    [archIndex, handleOpenNodeCode, handleOpenStepCode, scenarios, snapshot]
   );
 
   const handleJumpToDepth = useCallback(
@@ -502,6 +607,10 @@ export function App() {
         setSelected(null);
         return;
       }
+      if (archModel) {
+       if (focusPathRef.current.length > 0) goUpLayer();
+        return;
+      }
       if (expandedDesignStepIds.size > 0) {
         handleAutoFoldDepth(1);
         return;
@@ -518,7 +627,9 @@ export function App() {
     selected,
     expandedDesignStepIds.size,
     expandedFlowIds.size,
-    handleAutoFoldDepth
+    handleAutoFoldDepth,
+    archModel,
+    goUpLayer
   ]);
 
   // The card keeps clear of what was clicked, even for items without a map id.
@@ -561,28 +672,30 @@ export function App() {
   /** Ask or Change from the code view: back to the map with the item selected and the composer scoped. */
   const handleScopedComposerFromCode = useCallback(
     (el: SelectedElement, mode: "ask" | "build") => {
-      if (!snapshot) return;
-      const model = resolveContextCard(snapshot, el, scenarios);
+      if (!viewSnapshot) return;
+      const model = resolveContextCard(viewSnapshot, el, scenarios);
       setCodeSheet(null);
       handleSelectElement(el);
       if (model) {
         openScopedComposer(mode, model.scope);
       }
     },
-    [handleSelectElement, openScopedComposer, scenarios, snapshot]
+    [handleSelectElement, openScopedComposer, scenarios, viewSnapshot]
   );
 
   const handleCardDiveIn = useCallback(
     (el: SelectedElement) => {
       setSelected(null);
-      if (el.kind === "scenario") {
+      if (el.kind === "layer") {
+        goToLayer(el.id);
+      } else if (el.kind === "scenario") {
         handleDiveIntoFlow(el.id);
       } else if (el.kind === "step" || el.kind === "rule") {
         setExpandedFlowIds((prev) => new Set(prev).add(el.scenarioId));
         handleToggleStepDesign(el.scenarioId, el.stepId, { forceOpen: true });
       }
     },
-    [handleDiveIntoFlow, handleToggleStepDesign]
+    [goToLayer, handleDiveIntoFlow, handleToggleStepDesign]
   );
 
   const handleToggleLayerKind = useCallback(
@@ -640,8 +753,11 @@ export function App() {
       setSwitchingTarget(true);
       try {
         clearClientFlowDetailCache();
+        clearClientLayerDetailCache();
         const nextSnap = await switchTarget(payload);
         setSnapshot(nextSnap);
+        setLayerDetails({});
+        setFocusPath([]);
         setSelected(null);
         setCodeSheet(null);
         setExpandedFlowIds(new Set());
@@ -664,11 +780,13 @@ export function App() {
     setRefreshing(true);
     try {
       clearClientFlowDetailCache();
+      clearClientLayerDetailCache();
       const [nextSnap, nextAuth] = await Promise.all([
         refreshSnapshot(),
         fetchAuthStatus()
       ]);
       setSnapshot(nextSnap);
+      setLayerDetails({});
       setAuthStatus(nextAuth);
     } catch (err) {
       showTransientError(
@@ -859,13 +977,19 @@ export function App() {
         : selected?.kind === "step"
           ? selected.scenarioId
           : null;
+    if (archIndex) {
+      const flow = selectedFlowId ? scenarios.find((s) => s.id === selectedFlowId) : undefined;
+      if (flow) return { flowId: flow.id, title: flow.title };
+      const focus = archIndex.byId.get(focusPath[focusPath.length - 1] ?? "");
+      return focus ? { flowId: focus.id, title: focus.name } : null;
+    }
     const scopedFlow = selectedFlowId
       ? scenarios.find((s) => s.id === selectedFlowId)
       : currentDepth >= 1
         ? activeFlowObj
         : null;
     return scopedFlow ? { flowId: scopedFlow.id, title: scopedFlow.title } : null;
-  }, [selected, scenarios, currentDepth, activeFlowObj]);
+  }, [selected, scenarios, currentDepth, activeFlowObj, archIndex, focusPath]);
 
   const allLoadedLayers = useMemo(() => {
     const out: MapLayer[] = [...layers];
@@ -976,7 +1100,21 @@ export function App() {
       )}
 
       <main className="fl-workspace is-fullbleed-map">
-        {/* 100%-Width GPU World Map */}
+        {/* 100%-Width GPU World Map: the architecture layers, or the flow map when there is no architecture */}
+        {archModel ? (
+          <ArchitectureMap
+            snapshot={snapshot}
+            model={archModel}
+            scenarios={scenarios}
+            focusPath={focusPath}
+            selected={selected}
+            navigationSeq={navigationSeq}
+            onDive={goToLayer}
+            onGoUp={goUpLayer}
+            onSelectElement={handleSelectElement}
+            onOpenNodeCode={handleOpenNodeCode}
+          />
+        ) : (
         <WorldMapCanvas
           snapshot={snapshot}
           scenarios={scenarios}
@@ -1002,6 +1140,7 @@ export function App() {
           onOpenNodeCode={handleOpenNodeCode}
           onPrefetchFlowDetail={(flowId) => void hydrateFlowDetail(flowId)}
         />
+        )}
 
         {/* Floating Surface 1: Top Centered Glass Command Bar */}
         <MapOmnibar
@@ -1013,8 +1152,16 @@ export function App() {
           sseConnected={sseConnected}
           refreshing={refreshing}
           switchingTarget={switchingTarget}
-          onSelectFlow={(fid) => handleDiveIntoFlow(fid)}
+          onSelectFlow={(fid) =>
+            archModel
+              ? handleSelectElement({ kind: "scenario", id: fid })
+              : handleDiveIntoFlow(fid)
+          }
           onSelectStep={(fid, sid) => {
+            if (archModel) {
+              handleOpenStepCode(fid, sid);
+              return;
+            }
             handleDiveIntoFlow(fid);
             setActiveStepId(sid);
           }}
@@ -1029,13 +1176,18 @@ export function App() {
         {/* Floating Surface 2: Top-Left 3D Isometric Glass Staircase ("Where you are" + Inline Overlays + Start Here) */}
         <StrataNavigator
           repoName={snapshot.target.repoName}
+          architecture={
+            archModel
+              ? { model: archModel, focusPath, onGoTo: goToLayer }
+              : undefined
+          }
           scenarios={scenarios}
           currentDepth={currentDepth}
           activeFlow={activeFlowObj}
           activeStep={activeStepObj}
           codeOpen={Boolean(codeSheet)}
           systemHasChanges={systemHasChanges}
-          activeDepthLayers={activeDepthLayers}
+          activeDepthLayers={archModel ? [] : activeDepthLayers}
           layerState={layerState}
           applyingAgent={applyingAgent}
           onJumpToDepth={handleJumpToDepth}
@@ -1065,6 +1217,10 @@ export function App() {
           externalModeTrigger={composerTrigger}
           onAskSystem={askDeepQuestion}
           onFocusMatchedScenario={(fid, sid) => {
+            if (archModel) {
+              handleSelectElement({ kind: "scenario", id: fid });
+              return;
+            }
             handleDiveIntoFlow(fid);
             if (sid) setActiveStepId(sid);
           }}
@@ -1099,7 +1255,7 @@ export function App() {
         {selected && !codeSheet && (
           <ContextCard
             key={JSON.stringify(selected)}
-            snapshot={snapshot}
+            snapshot={viewSnapshot ?? snapshot}
             scenarios={scenarios}
             selected={selected}
             language={language}
