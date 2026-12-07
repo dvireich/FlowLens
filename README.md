@@ -1,10 +1,28 @@
-# FlowLens
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/molecode-logo.svg">
+    <img alt="MoleCode" src="assets/brand/molecode-logo-light.svg" width="360">
+  </picture>
+</p>
 
-**Interactive System Flow, Visual Architecture Diff, Improvement Hotspots & Agent Control Plane** for **GitHub Copilot**, **Claude Code**, **GitHub**, and **Azure DevOps**.
+<h3 align="center">The tool for Layer-Driven Design</h3>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-violet.svg)](./LICENSE)
+<p align="center">
+  <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-violet.svg"></a>
+</p>
 
-AI coding agents write thousands of lines of code in seconds—leaving developers with **Comprehension Debt**. Instead of scrolling through endless text diffs, **FlowLens** turns any repository, branch comparison, or Pull Request into an interactive, living map you can understand at a glance, question deeply, and reshape with one click.
+Engineers explain software in layers: this layer calls that one, and you go deeper only where it matters. **MoleCode** turns any repository into that map, from the big picture down to the code, and draws every pull request, plan and improvement as a layer over it. Dig to any depth, ask about anything you see, and change the design with a click: an agent writes the code and opens a pull request that arrives as a new layer.
+
+<p align="center"><b><a href="docs/layer-driven-design.md">Read the Layer-Driven Design manifesto →</a></b></p>
+
+<p align="center">
+  <img alt="A base map of layers with a change, a plan and a proposal floating over it as glass layers, and a dig into one layer that opens its own map." src="docs/layer-driven-design.svg" width="880">
+</p>
+
+> [!NOTE]
+> MoleCode is the new name for FlowLens. The CLI, the Copilot extension and the MCP ids below still say `flowlens`; their rename is coming in a later release.
+
+Works with **GitHub Copilot**, **Claude Code**, **GitHub** and **Azure DevOps**.
 
 ---
 
@@ -25,7 +43,7 @@ AI coding agents write thousands of lines of code in seconds—leaving developer
 4. **Deep Contextual Q&A Anywhere on the Graph**
    - Click any Flow Stage, Class/Service, Method, Arrow, or Improvement Hotspot and ask deep architectural questions in English or Hebrew, grounded in exact source code, inbound callers, outbound callees, and diff hunks.
 5. **Click-to-Change → Isolated Worktree Agent → Pull Request → Live Graph Refresh**
-   - Pin change instructions across multiple nodes/edges, click **Run Agent & Create PR**, and FlowLens runs your coding agent inside an isolated `git worktree`, creates a Pull Request on **GitHub** or **Azure DevOps**, and **live-switches the graph via SSE** to display the newly created PR's architectural diff!
+   - Pin change instructions across multiple nodes/edges, click **Run Agent & Create PR**, and MoleCode runs your coding agent inside an isolated `git worktree`, creates a Pull Request on **GitHub** or **Azure DevOps**, and **live-switches the graph via SSE** to display the newly created PR's architectural diff!
 6. **Universal Cross-Platform & Bring-Your-Own-AI**
    - Runs identically on **macOS, Linux, and Windows** with **zero mandatory CLI prerequisites**.
    - Authenticates to **GitHub** and **Azure DevOps** (`dev.azure.com` & `*.visualstudio.com`) automatically via environment tokens, `git credential fill` (reusing your existing Git Credential Manager / macOS Keychain login), or `gh`/`az` fallbacks, plus optional `@azure-devops/mcp` integration.

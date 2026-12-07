@@ -1,8 +1,12 @@
-# CodeMole brand assets
+# MoleCode brand assets
 
-CodeMole turns a codebase into a map you dig into. The mark shows a mole diving head-first
-through four strata: **System → Flow → Design → Code**, from top to bottom. The layers float
-apart slightly, like the sheets of tracing paper that hold the thematic overlays.
+MoleCode is the tool for [Layer-Driven Design](../../docs/layer-driven-design.md): it turns a
+codebase into a map of layers you dig into. The mark is that idea in one picture. A mole dives
+head-first through four strata, **System → Flow → Design → Code**, from the big picture at the
+top to the code at the bottom. The layers float apart slightly, like the sheets of tracing paper
+that carry the change, plan and proposal layers over the map.
+
+The wordmark reads **MoleCode**, with a capital M and C and no space.
 
 ![Preview sheet](preview.png)
 
@@ -10,12 +14,12 @@ apart slightly, like the sheets of tracing paper that hold the thematic overlays
 
 | File | Use it for |
 |---|---|
-| `codemole-mark.svg` | App icon, avatars, social cards, anywhere the symbol appears at 48px or larger. |
+| `molecode-mark.svg` | App icon, avatars, social cards, anywhere the symbol appears at 48px or larger. |
 | `favicon.svg` | Browser tab icon and anything shown at 32px or smaller. |
-| `codemole-logo.svg` | Mark plus wordmark on dark backgrounds (headers, README banners in dark mode). |
-| `codemole-logo-light.svg` | Mark plus wordmark on light backgrounds. |
-| `png/codemole-mark-{16,32,128,256,512}.png` | Raster exports of the mark. 16 and 32 come from `favicon.svg`. |
-| `png/codemole-logo.png`, `png/codemole-logo-light.png` | Raster logos, 960px wide. |
+| `molecode-logo.svg` | Mark plus wordmark on dark backgrounds (headers, README banners in dark mode). |
+| `molecode-logo-light.svg` | Mark plus wordmark on light backgrounds. |
+| `png/molecode-mark-{16,32,128,256,512}.png` | Raster exports of the mark. 16 and 32 come from `favicon.svg`. |
+| `png/molecode-logo.png`, `png/molecode-logo-light.png` | Raster logos, 960px wide. |
 | `preview.png` | Every size on dark and on light, plus a 16px zoom and a browser-tab mock. |
 | `render.mjs` | Regenerates the PNGs and the preview sheet from the SVGs. |
 
@@ -24,7 +28,7 @@ apart slightly, like the sheets of tracing paper that hold the thematic overlays
 `favicon.svg` is a small-size optical variant, not a different logo. It keeps the same mole and
 burrow but uses three thicker strata with wider gaps, a lighter coat and no eye, rim light or
 edge highlight. Those details turn to mush below 32px, while the simpler version stays crisp at
-16px. Use `codemole-mark.svg` everywhere else.
+16px. Use `molecode-mark.svg` everywhere else.
 
 ## Usage
 
@@ -33,7 +37,7 @@ edge highlight. Those details turn to mush below 32px, while the simpler version
 - Give the mark clear space of at least a quarter of its width on every side.
 - Don't recolor, rotate, stretch or add effects. Don't re-type the wordmark: it's already
   outlined, so the logo renders the same everywhere with no font loading.
-- Minimum sizes: 16px for `favicon.svg`, 48px for `codemole-mark.svg`, 120px wide for the logos.
+- Minimum sizes: 16px for `favicon.svg`, 48px for `molecode-mark.svg`, 120px wide for the logos.
 
 ## Palette
 
