@@ -36,6 +36,7 @@ export type TriggerKind =
   | "cli_command"
   | "mcp_tool"
   | "event_consumer"
+  | "scheduled_job"
   | "ui_action"
   | "orchestrator";
 
@@ -54,6 +55,8 @@ export interface ScenarioStep {
   changeRationaleSource?: ChangeRationaleSource;
   nodeId: string;
   collaboratorNodeIds: string[];
+  /** Downstream FlowScenario IDs whose entrypoint this step calls or routes into. */
+  continuesInto?: string[];
   methodId?: string;
   filePath: string;
   startLine: number;
@@ -72,6 +75,24 @@ export interface FlowScenario {
   title: string;
   triggerKind: TriggerKind;
   triggerLabel: string;
+  /** Exact nodeId (or nodeId::methodName) of the entrypoint that produced this flow. */
+  entrypointId?: string;
+  /** True only when no explicit trigger existed and an entrypoint root was inferred. */
+  inferred?: boolean;
+  /** Parent FlowScenario ID when this flow is a method/route variant of a broader entrypoint. */
+  parentFlowId?: string;
+  /** Short discriminator label when grouped as a variant under parentFlowId. */
+  variantLabel?: string;
+  /** Child variant FlowScenario IDs grouped under this flow. */
+  variantIds?: string[];
+  /** Upstream FlowScenario IDs that continue into this flow. */
+  calledFrom?: string[];
+  /** Downstream FlowScenario IDs that steps in this flow continue into. */
+  continuesInto?: string[];
+  /** Top-level Journey root FlowScenario ID where this end-to-end chain begins. */
+  journeyRootId?: string;
+  /** Total unique non-external modules reached directly or transitively by this flow. */
+  reachedModuleCount?: number;
   story: string;
   outcome: string;
   diffStatus: DiffStatus;
@@ -408,6 +429,26 @@ export interface DiscoveredConcept {
   concreteExample: string;
 }
 
+export interface UnreachedModuleItem {
+  nodeId: string;
+  name: string;
+  displayName: string;
+  filePath: string;
+  layer: ArchitectureLayer;
+  kind: ArchNodeKind;
+  diffStatus: DiffStatus;
+  reason: "isolated_module" | "utility_or_config" | "unwired_component";
+}
+
+export interface FlowCoverageSummary {
+  totalNonTrivialModules: number;
+  coveredModuleIds: string[];
+  coveredCount: number;
+  unreachedModules: UnreachedModuleItem[];
+  detectedEntrypointCount: number;
+  synthesizedFlowCount: number;
+}
+
 export interface FlowLensSnapshot {
   generatedAt: string;
   target: ResolvedTarget;
@@ -434,6 +475,7 @@ export interface FlowLensSnapshot {
   edges: ArchEdge[];
   subsystems?: SubsystemInfo[];
   scenarios?: FlowScenario[];
+  flowCoverage?: FlowCoverageSummary;
   concepts?: DiscoveredConcept[];
   improvements: ImprovementRecommendation[];
   pinnedChanges: PinnedChangeItem[];

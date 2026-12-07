@@ -98,14 +98,18 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toastError, setToastError] = useState<string | null>(null);
 
-  // Clean Self-Evident Explorer State (`overview` | `flow` | `components`) + Non-Destructive `CodeSheet`
+  // Clean Self-Evident Explorer State (`overview` = Complete World Map with in-place flow expansion | `components`)
   const [view, setView] = useState<ExplorerView>("overview");
+  const [expandedFlowIds, setExpandedFlowIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
   const [activeStepId, setActiveStepId] = useState<string | null>(null);
   const [selectedSubsystemId, setSelectedSubsystemId] = useState<string | null>(
     null
   );
   const [navigationSeq, setNavigationSeq] = useState<number>(0);
+  const [unreachedFocusSeq, setUnreachedFocusSeq] = useState<number>(0);
   const [walkthroughTriggerSeq, setWalkthroughTriggerSeq] = useState<number>(0);
   const [codeSheet, setCodeSheet] = useState<CodeSheetState | null>(null);
 
@@ -226,13 +230,19 @@ export function App() {
     });
   }, [snapshot]);
 
-  const getReturnLabel = useCallback((v: ExplorerView): string => {
-    if (v === "flow") return "Back to Flow";
-    if (v === "components") return "Back to Components";
-    return "Back to All Flows";
-  }, []);
+  const getReturnLabel = useCallback(
+    (v: ExplorerView): string => {
+      if (v === "components") return "Back to Components";
+      if (expandedFlowIds.size > 0) return "Back to Flow";
+      return "Back to All Flows";
+    },
+    [expandedFlowIds.size]
+  );
 
   const handleChangeView = useCallback((nextView: ExplorerView) => {
+    if (nextView === "overview") {
+      setExpandedFlowIds(new Set());
+    }
     setView(nextView);
     setCodeSheet(null);
     setNavigationSeq((s) => s + 1);
@@ -241,6 +251,11 @@ export function App() {
   const handleSelectScenario = useCallback(
     (scenarioId: string) => {
       setActiveScenarioId(scenarioId);
+      setExpandedFlowIds((prev) => {
+        const next = new Set(prev);
+        next.add(scenarioId);
+        return next;
+      });
       if (snapshot) {
         const scen = resolveSnapshotScenarios(snapshot).find(
           (s) => s.id === scenarioId
@@ -255,24 +270,46 @@ export function App() {
       if (typeof window !== "undefined" && window.innerWidth < 920) {
         setSidebarCollapsed(true);
       }
-      setView("flow");
+      setView("overview");
       setCodeSheet(null);
       setNavigationSeq((s) => s + 1);
     },
     [snapshot]
   );
 
+  const handleCollapseFlowRegion = useCallback((scenarioId: string) => {
+    setExpandedFlowIds((prev) => {
+      const next = new Set(prev);
+      next.delete(scenarioId);
+      return next;
+    });
+    setNavigationSeq((s) => s + 1);
+  }, []);
+
   const handleSelectStepFromSidebar = useCallback(
     (scenarioId: string, stepId: string) => {
       setActiveScenarioId(scenarioId);
       setActiveStepId(stepId);
-      if (view !== "flow") {
-        setView("flow");
-        setNavigationSeq((s) => s + 1);
+      setExpandedFlowIds((prev) => {
+        const next = new Set(prev);
+        next.add(scenarioId);
+        return next;
+      });
+      if (view !== "overview") {
+        setView("overview");
       }
+      setNavigationSeq((s) => s + 1);
     },
     [view]
   );
+
+  const handleFocusUnreached = useCallback(() => {
+    if (view !== "overview") {
+      setView("overview");
+    }
+    setCodeSheet(null);
+    setUnreachedFocusSeq((s) => s + 1);
+  }, [view]);
 
   const handleOpenStepCode = useCallback(
     (scenarioId: string, stepId: string, line?: number | null) => {
@@ -699,10 +736,15 @@ export function App() {
   const handleFocusMatchedScenario = useCallback(
     (scenarioId: string, stepId?: string) => {
       setActiveScenarioId(scenarioId);
+      setExpandedFlowIds((prev) => {
+        const next = new Set(prev);
+        next.add(scenarioId);
+        return next;
+      });
       if (stepId) {
         setActiveStepId(stepId);
       }
-      setView("flow");
+      setView("overview");
       setCodeSheet(null);
       setNavigationSeq((s) => s + 1);
     },
@@ -789,12 +831,18 @@ export function App() {
           collapsed={sidebarCollapsed}
           onToggleCollapsed={() => setSidebarCollapsed((v) => !v)}
           view={view}
+          expandedFlowIds={expandedFlowIds}
           onChangeView={handleChangeView}
           activeScenarioId={activeScenarioId}
           activeStepId={activeStepId}
           onSelectScenario={handleSelectScenario}
           onSelectStep={handleSelectStepFromSidebar}
           onOpenStepCode={handleOpenStepCode}
+          onFocusUnreached={handleFocusUnreached}
+          onSelectNode={(nodeId) =>
+            handleSelectElement({ kind: "node", id: nodeId })
+          }
+          onOpenNodeCode={handleOpenNodeCode}
           selectedSubsystemId={selectedSubsystemId}
           onSelectSubsystem={setSelectedSubsystemId}
           onlyChanged={onlyChanged}
@@ -837,17 +885,20 @@ export function App() {
             <UnifiedFlowCanvas
               snapshot={snapshot}
               view={view}
+              expandedFlowIds={expandedFlowIds}
               activeScenarioId={activeScenarioId}
               activeStepId={activeStepId}
               selectedSubsystemId={selectedSubsystemId}
               selected={selected}
               navigationSeq={navigationSeq}
+              unreachedFocusSeq={unreachedFocusSeq}
               walkthroughTriggerSeq={walkthroughTriggerSeq}
               onlyChanged={onlyChanged}
               searchQuery={searchQuery}
               highlightHotspots={highlightHotspots}
               onChangeView={handleChangeView}
               onSelectScenario={handleSelectScenario}
+              onCollapseFlowRegion={handleCollapseFlowRegion}
               onPlayheadStepChange={(stepId) => setActiveStepId(stepId)}
               onOpenStepCode={handleOpenStepCode}
               onOpenNodeCode={handleOpenNodeCode}

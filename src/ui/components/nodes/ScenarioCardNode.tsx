@@ -1,9 +1,11 @@
 import { memo } from "react";
-import type { NodeProps } from "@xyflow/react";
+import { Handle, Position, type NodeProps } from "@xyflow/react";
 import {
   ArrowRight,
+  Clock,
   Cpu,
   Globe,
+  Minimize2,
   MousePointerClick,
   Radio,
   Sparkles,
@@ -32,6 +34,8 @@ function renderTriggerIcon(kind: TriggerKind) {
       return <Cpu size={12} />;
     case "event_consumer":
       return <Radio size={12} />;
+    case "scheduled_job":
+      return <Clock size={12} />;
     case "ui_action":
       return <MousePointerClick size={12} />;
     default:
@@ -51,24 +55,106 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
     scenario,
     isSelected,
     isActiveScenario,
+    isExpandedInPlace,
+    expandedRegionWidth,
+    expandedRegionHeight,
+    isDimmedOverlay,
+    continuesIntoLinks,
     highlightHotspots,
     onTraceSpine,
+    onCollapseRegion,
+    onFollowContinuation,
     onOpenImprovement
   } = data as ScenarioCardNodeData;
 
   const lodTier = useLodTier();
   const isBirdsEye = lodTier === "birdseye";
+  const isVariant = Boolean(scenario.parentFlowId);
   const diffLabel = getScenarioDiffLabel(scenario.diffStatus);
   const hasImprovements = scenario.improvementIds.length > 0;
   const cleanTitle = sanitizePlainTextLabel(scenario.title);
   const storyText = scenario.story;
 
+  if (isExpandedInPlace) {
+    return (
+      <div
+        className={[
+          "fl-flow-region-expanded",
+          `diff-${scenario.diffStatus}`,
+          isDimmedOverlay ? "is-dimmed-overlay" : "",
+          isSelected || isActiveScenario ? "is-active-scenario" : ""
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        data-flow-region-id={scenario.id}
+        style={{
+          width: `${expandedRegionWidth ?? SCENARIO_CARD_WIDTH}px`,
+          height: `${expandedRegionHeight ?? 480}px`
+        }}
+      >
+        <Handle
+          id="target-left"
+          type="target"
+          position={Position.Left}
+          className="fl-flow-handle"
+        />
+        <Handle
+          id="source-right"
+          type="source"
+          position={Position.Right}
+          className="fl-flow-handle"
+        />
+
+        <div className="fl-flow-region-banner">
+          <div className="fl-flow-region-banner-left">
+            <span className={`fl-trigger-pill is-${scenario.triggerKind}`}>
+              {renderTriggerIcon(scenario.triggerKind)}
+              <span>{TRIGGER_KIND_LABELS[scenario.triggerKind]}</span>
+            </span>
+            {scenario.inferred && (
+              <span className="fl-inferred-pill">INFERRED</span>
+            )}
+            {scenario.variantLabel && (
+              <span className="fl-variant-pill">
+                Variant · {scenario.variantLabel}
+              </span>
+            )}
+            <h3 className="fl-flow-region-title" dir="auto">
+              {cleanTitle}
+            </h3>
+            {diffLabel && (
+              <span className={`fl-diff-badge is-${scenario.diffStatus}`}>
+                {diffLabel}
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className="fl-region-collapse-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              onCollapseRegion?.(scenario.id);
+            }}
+          >
+            <Minimize2 size={12} />
+            <span>Collapse</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const cardWidth = isVariant ? SCENARIO_CARD_WIDTH - 24 : SCENARIO_CARD_WIDTH;
+
   return (
     <div
       className={[
         "fl-scenario-card",
+        isVariant ? "is-variant-tile" : "",
         isBirdsEye ? "is-lod-birdseye" : `is-lod-${lodTier}`,
         `diff-${scenario.diffStatus}`,
+        isDimmedOverlay ? "is-dimmed-overlay" : "",
         hasImprovements ? "has-improvement" : "",
         hasImprovements && highlightHotspots ? "is-hotspot-pulsing" : "",
         isSelected ? "is-selected" : "",
@@ -76,7 +162,8 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
       ]
         .filter(Boolean)
         .join(" ")}
-      style={{ width: `${SCENARIO_CARD_WIDTH}px` }}
+      data-flow-region-id={scenario.id}
+      style={{ width: `${cardWidth}px` }}
       onClick={() => onTraceSpine(scenario.id)}
       role="button"
       tabIndex={0}
@@ -87,6 +174,19 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
         }
       }}
     >
+      <Handle
+        id="target-left"
+        type="target"
+        position={Position.Left}
+        className="fl-flow-handle"
+      />
+      <Handle
+        id="source-right"
+        type="source"
+        position={Position.Right}
+        className="fl-flow-handle"
+      />
+
       {hasImprovements && <div className="fl-violet-accent-bar" />}
 
       <div className="fl-scenario-top-row">
@@ -95,10 +195,24 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
             {renderTriggerIcon(scenario.triggerKind)}
             <span>{TRIGGER_KIND_LABELS[scenario.triggerKind]}</span>
           </span>
-          {scenario.triggerLabel && (
-            <span className="fl-trigger-route-tag" title={scenario.triggerLabel}>
-              <ConceptText text={scenario.triggerLabel} />
+          {scenario.inferred && (
+            <span className="fl-inferred-pill" title="Inferred root entrypoint">
+              INFERRED
             </span>
+          )}
+          {scenario.variantLabel ? (
+            <span className="fl-variant-pill">
+              Variant · {scenario.variantLabel}
+            </span>
+          ) : (
+            scenario.triggerLabel && (
+              <span
+                className="fl-trigger-route-tag"
+                title={scenario.triggerLabel}
+              >
+                <ConceptText text={scenario.triggerLabel} />
+              </span>
+            )
           )}
         </div>
 
@@ -136,8 +250,7 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
         <ConceptText text={storyText} />
       </p>
 
-      {!isBirdsEye &&
-        scenario.diffStatus !== "unchanged" &&
+      {scenario.diffStatus !== "unchanged" &&
         Boolean(scenario.behavioralDiffSummary) && (
           <div
             className={`fl-scenario-diff-callout is-${scenario.diffStatus}`}
@@ -156,7 +269,7 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
           </div>
         )}
 
-      {scenario.externalDependencies.length > 0 && (
+      {!isVariant && scenario.externalDependencies.length > 0 && (
         <div className="fl-scenario-ext-row">
           {scenario.externalDependencies.slice(0, 4).map((dep) => (
             <ExternalServiceBadge
@@ -164,6 +277,24 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
               kind={dep.kind}
               label={dep.label}
             />
+          ))}
+        </div>
+      )}
+
+      {(continuesIntoLinks?.length ?? 0) > 0 && (
+        <div className="fl-scenario-continues-row">
+          {continuesIntoLinks!.slice(0, 2).map((link) => (
+            <button
+              key={link.flowId}
+              type="button"
+              className="fl-continues-chip"
+              onClick={(e) => {
+                e.stopPropagation();
+                onFollowContinuation?.(link.flowId);
+              }}
+            >
+              <span>Continues in → {link.title}</span>
+            </button>
           ))}
         </div>
       )}
@@ -182,6 +313,15 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
               {scenario.decisionsCount === 1 ? "rule" : "rules"}
             </span>
           </span>
+          {(scenario.variantIds?.length ?? 0) > 0 && (
+            <>
+              <span className="fl-tufte-dot">·</span>
+              <span className="fl-tufte-pill">
+                {scenario.variantIds!.length}{" "}
+                {scenario.variantIds!.length === 1 ? "variant" : "variants"}
+              </span>
+            </>
+          )}
           {scenario.changedStepsCount > 0 && (
             <>
               <span className="fl-tufte-dot">·</span>
@@ -200,7 +340,7 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
             onTraceSpine(scenario.id);
           }}
         >
-          <span>Open Flow</span>
+          <span>Expand Flow</span>
           <ArrowRight size={13} />
         </button>
       </div>

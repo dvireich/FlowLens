@@ -1881,6 +1881,32 @@ function detectNodeTrigger(
     }
   }
 
+  if (
+    /\b(?:TimerTrigger|CronJob|@Scheduled|cron\.schedule|Hangfire|Quartz)\b/.test(
+      nodeSource
+    ) ||
+    /(?:Scheduler|CronJob|NightlyJob|PeriodicSync)$/i.test(node.name)
+  ) {
+    return {
+      triggerKind: "scheduled_job",
+      triggerLabel: subject
+        ? `Scheduled Job · ${subject}`
+        : "Scheduled Job · Periodic Task"
+    };
+  }
+
+  if (
+    lowerPath.endsWith("/extension.ts") ||
+    lowerPath === "extension.ts" ||
+    lowerPath.endsWith("/extension.js") ||
+    /\bjoinSession\s*\(|\bcreateCanvas\s*\(/.test(nodeSource)
+  ) {
+    return {
+      triggerKind: "mcp_tool",
+      triggerLabel: "Copilot Extension · Canvas & Tools"
+    };
+  }
+
   const isReactViewFile = lowerPath.endsWith(".tsx") || lowerPath.endsWith(".jsx");
   const isChildComponentDir = lowerPath.includes("/components/");
   if (

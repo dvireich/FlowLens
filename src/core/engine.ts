@@ -19,7 +19,7 @@ import {
 import { analyzeRepositoryGraph } from "./analyzer/diff-engine.js";
 import { synthesizeMainSystemFlow } from "./flow-synthesizer.js";
 import { detectImprovements } from "./improvements.js";
-import { synthesizeScenarios } from "./scenario-synthesizer.js";
+import { synthesizeScenariosWithCoverage } from "./scenario-synthesizer.js";
 import { type ResolveTargetOptions, resolveTarget } from "./target-resolver.js";
 import type {
   AgentRunState,
@@ -124,7 +124,7 @@ export class FlowLensEngine extends EventEmitter {
       sf.improvementIds = Array.from(sfImps);
     }
 
-    const scenarios = synthesizeScenarios(
+    const { scenarios, flowCoverage } = synthesizeScenariosWithCoverage(
       resolvedTarget.repoName,
       graph.nodes,
       graph.edges
@@ -154,6 +154,7 @@ export class FlowLensEngine extends EventEmitter {
       edges: graph.edges,
       subsystems: graph.subsystems,
       scenarios,
+      flowCoverage,
       improvements,
       pinnedChanges: [...this.pinnedChanges],
       activeAgentRun: this.activeAgentRun

@@ -48,6 +48,7 @@ import { ScenarioStepNode } from "./nodes/ScenarioStepNode";
 import { StageContainerNode } from "./nodes/StageContainerNode";
 import { StageFlowNode } from "./nodes/StageFlowNode";
 import { SubFlowNode } from "./nodes/SubFlowNode";
+import { UnreachedModulesNode } from "./nodes/UnreachedModulesNode";
 
 const NODE_TYPES = {
   stageFlow: StageFlowNode,
@@ -55,7 +56,8 @@ const NODE_TYPES = {
   subFlow: SubFlowNode,
   archComponent: ArchComponentNode,
   scenarioCard: ScenarioCardNode,
-  scenarioStep: ScenarioStepNode
+  scenarioStep: ScenarioStepNode,
+  unreachedGroup: UnreachedModulesNode
 };
 
 const PRO_OPTIONS = { hideAttribution: true };
@@ -63,17 +65,20 @@ const PRO_OPTIONS = { hideAttribution: true };
 export interface UnifiedFlowCanvasProps {
   snapshot: FlowLensSnapshot;
   view: ExplorerView;
+  expandedFlowIds: ReadonlySet<string>;
   activeScenarioId: string | null;
   activeStepId: string | null;
   selectedSubsystemId: string | null;
   selected: SelectedElement | null;
   navigationSeq: number;
+  unreachedFocusSeq: number;
   walkthroughTriggerSeq: number;
   onlyChanged: boolean;
   searchQuery: string;
   highlightHotspots: boolean;
   onChangeView: (view: ExplorerView) => void;
   onSelectScenario: (scenarioId: string) => void;
+  onCollapseFlowRegion: (scenarioId: string) => void;
   onPlayheadStepChange: (stepId: string) => void;
   onOpenStepCode: (
     scenarioId: string,
@@ -95,17 +100,20 @@ export interface UnifiedFlowCanvasProps {
 function UnifiedFlowCanvasInner({
   snapshot,
   view,
+  expandedFlowIds,
   activeScenarioId,
   activeStepId,
   selectedSubsystemId,
   selected,
   navigationSeq,
+  unreachedFocusSeq,
   walkthroughTriggerSeq,
   onlyChanged,
   searchQuery,
   highlightHotspots,
   onChangeView,
   onSelectScenario,
+  onCollapseFlowRegion,
   onPlayheadStepChange,
   onOpenStepCode,
   onOpenNodeCode,
@@ -124,6 +132,8 @@ function UnifiedFlowCanvasInner({
   lodRef.current = lodTier;
   const viewRef = useRef<ExplorerView>(view);
   viewRef.current = view;
+  const expandedFlowsRef = useRef<ReadonlySet<string>>(expandedFlowIds);
+  expandedFlowsRef.current = expandedFlowIds;
 
   const shellRef = useRef<HTMLDivElement | null>(null);
   const programmaticZoomUntilRef = useRef<number>(Date.now() + 700);
@@ -166,8 +176,8 @@ function UnifiedFlowCanvasInner({
   }, [snapshot, selectedSubsystemId]);
 
   const scenarios = useMemo(
-    () => resolveSnapshotScenarios(filteredSnapshot),
-    [filteredSnapshot]
+    () => resolveSnapshotScenarios(snapshot),
+    [snapshot]
   );
 
   const activeScenario = useMemo(
@@ -176,9 +186,15 @@ function UnifiedFlowCanvasInner({
     [scenarios, activeScenarioId]
   );
 
+  const hasExpandedFlow =
+    view === "flow" || (view === "overview" && expandedFlowIds.size > 0);
+
   const overviewNodesRef = useRef<
     Array<{ scenarioId: string; centerX: number; centerY: number }>
   >([]);
+  const regionBoundsRef = useRef<Map<string, WorldBounds>>(new Map());
+  const stepBoundsRef = useRef<Map<string, WorldBounds>>(new Map());
+  const unreachedBoundsRef = useRef<WorldBounds | null>(null);
 
   useOnViewportChange({
     onChange: useCallback(
@@ -201,35 +217,49 @@ function UnifiedFlowCanvasInner({
         }
 
         // Spatial Google-Maps Zoom Transitions during active wheel/pinch zoom:
-        // 1. On All Flows Overview: zooming deep (>= 1.24) enters the Flow closest to viewport center!
+        // 1. On World Map: zooming deep (>= 1.22) over a collapsed region expands it in place!
         if (
           viewRef.current === "overview" &&
-          vp.zoom >= 1.24 &&
+          vp.zoom >= 1.22 &&
           overviewNodesRef.current.length > 0 &&
           shellRef.current
         ) {
-          const rect = shellRef.current.getBoundingClientRect();
-          const flowPt = screenToFlowPosition({
-            x: rect.left + rect.width / 2,
-            y: rect.top + rect.height / 2
-          });
-          let best = overviewNodesRef.current[0];
-          let bestDist = Infinity;
-          for (const item of overviewNodesRef.current) {
-            const d =
-              Math.hypot(item.centerX - flowPt.x, item.centerY - flowPt.y);
-            if (d < bestDist) {
-              bestDist = d;
-              best = item;
+          const collapsedCandidates = overviewNodesRef.current.filter(
+            (item) => !expandedFlowsRef.current.has(item.scenarioId)
+          );
+          if (collapsedCandidates.length > 0) {
+            const rect = shellRef.current.getBoundingClientRect();
+            const flowPt = screenToFlowPosition({
+              x: rect.left + rect.width / 2,
+              y: rect.top + rect.height / 2
+            });
+            let best = collapsedCandidates[0];
+            let bestDist = Infinity;
+            for (const item of collapsedCandidates) {
+              const d = Math.hypot(
+                item.centerX - flowPt.x,
+                item.centerY - flowPt.y
+              );
+              if (d < bestDist) {
+                bestDist = d;
+                best = item;
+              }
+            }
+            if (bestDist < 540) {
+              lockProgrammaticZoom(760);
+              onSelectScenario(best.scenarioId);
+              return;
             }
           }
-          lockProgrammaticZoom(760);
-          onSelectScenario(best.scenarioId);
-          return;
         }
 
-        // 2. Inside a specific Flow: zooming way out (<= 0.34) returns to All Flows Overview!
-        if (viewRef.current === "flow" && vp.zoom <= 0.34) {
+        // 2. Zooming way out (<= 0.34) collapses back to the full bird's-eye World Map!
+        if (
+          (viewRef.current === "flow" ||
+            (viewRef.current === "overview" &&
+              expandedFlowsRef.current.size > 0)) &&
+          vp.zoom <= 0.34
+        ) {
           lockProgrammaticZoom(760);
           onChangeView("overview");
         }
@@ -242,8 +272,6 @@ function UnifiedFlowCanvasInner({
       ]
     )
   });
-
-  const stepBoundsRef = useRef<Map<string, WorldBounds>>(new Map());
 
   const selectedFocusId =
     selected?.kind === "stage"
@@ -268,50 +296,6 @@ function UnifiedFlowCanvasInner({
     });
   }, []);
 
-  // Build All Flows Overview (`view === "overview"`)
-  const scenarioOverview = useMemo(() => {
-    if (view !== "overview") {
-      return null;
-    }
-    const built = buildScenarioOverviewGraph(
-      filteredSnapshot,
-      { onlyChanged, searchQuery },
-      {
-        selectedScenarioId:
-          selected?.kind === "scenario" ? selected.id : null,
-        activeScenarioId: activeScenario?.id ?? null,
-        highlightHotspots,
-        onSelectScenario: (scenarioId) => {
-          lockProgrammaticZoom(650);
-          onSelectScenario(scenarioId);
-        },
-        onTraceSpine: (scenarioId) => {
-          lockProgrammaticZoom(650);
-          onSelectScenario(scenarioId);
-        },
-        onOpenImprovement
-      }
-    );
-    overviewNodesRef.current = built.nodes.map((n) => ({
-      scenarioId: n.data.scenario.id,
-      centerX: n.position.x + SCENARIO_CARD_WIDTH / 2,
-      centerY:
-        n.position.y + estimateScenarioCardHeight(n.data.scenario) / 2
-    }));
-    return built;
-  }, [
-    view,
-    filteredSnapshot,
-    onlyChanged,
-    searchQuery,
-    selected,
-    activeScenario?.id,
-    highlightHotspots,
-    lockProgrammaticZoom,
-    onSelectScenario,
-    onOpenImprovement
-  ]);
-
   // Effective step inside active flow
   const effectiveStepId = useMemo(() => {
     if (!activeScenario || activeScenario.steps.length === 0) {
@@ -326,6 +310,93 @@ function UnifiedFlowCanvasInner({
     );
     return (firstChanged ?? activeScenario.steps[0]).id;
   }, [activeScenario, activeStepId]);
+
+  // Build Complete Google-Maps World Map (`view === "overview"`) with In-Place Flow Expansion
+  const scenarioOverview = useMemo(() => {
+    if (view !== "overview") {
+      return null;
+    }
+    const built = buildScenarioOverviewGraph(
+      snapshot,
+      { onlyChanged, searchQuery },
+      {
+        selectedScenarioId:
+          selected?.kind === "scenario" ? selected.id : null,
+        activeScenarioId: activeScenario?.id ?? null,
+        expandedFlowIds,
+        expandedStepIds,
+        deepInlineCode: lodTier === "deep",
+        playheadStepId: effectiveStepId,
+        selectedStepId: selected?.kind === "step" ? selected.stepId : null,
+        highlightHotspots,
+        onSelectScenario: (scenarioId) => {
+          lockProgrammaticZoom(650);
+          onSelectScenario(scenarioId);
+        },
+        onTraceSpine: (scenarioId) => {
+          lockProgrammaticZoom(650);
+          onSelectScenario(scenarioId);
+        },
+        onCollapseRegion: (scenarioId) => {
+          lockProgrammaticZoom(650);
+          onCollapseFlowRegion(scenarioId);
+        },
+        onSelectStep: (scenarioId, stepId) => {
+          onPlayheadStepChange(stepId);
+          onSelectElement({
+            kind: "step",
+            scenarioId,
+            stepId
+          });
+        },
+        onInspectRules: (stepId) => {
+          toggleExpandStep(stepId);
+        },
+        onOpenStepCode: (scenarioId, stepId, line) => {
+          onOpenStepCode(scenarioId, stepId, line ?? null);
+        },
+        onSelectCollaborator: (nodeId) =>
+          onSelectElement({ kind: "node", id: nodeId }),
+        onOpenNodeCode,
+        onOpenImprovement
+      }
+    );
+    regionBoundsRef.current = built.regionBounds;
+    unreachedBoundsRef.current = built.unreachedBounds;
+    overviewNodesRef.current = Array.from(built.regionBounds.entries()).map(
+      ([scenarioId, b]) => ({
+        scenarioId,
+        centerX: b.x + b.width / 2,
+        centerY: b.y + b.height / 2
+      })
+    );
+    return built;
+  }, [
+    view,
+    snapshot,
+    onlyChanged,
+    searchQuery,
+    selected,
+    activeScenario?.id,
+    expandedFlowIds,
+    expandedStepIds,
+    lodTier,
+    effectiveStepId,
+    highlightHotspots,
+    lockProgrammaticZoom,
+    onSelectScenario,
+    onCollapseFlowRegion,
+    onPlayheadStepChange,
+    onSelectElement,
+    toggleExpandStep,
+    onOpenStepCode,
+    onOpenNodeCode,
+    onOpenImprovement
+  ]);
+
+  if (scenarioOverview) {
+    stepBoundsRef.current = scenarioOverview.stepBounds;
+  }
 
   // Build Unified Step-by-Step Flow (`view === "flow"`)
   const scenarioSpine = useMemo(() => {
@@ -524,7 +595,7 @@ function UnifiedFlowCanvasInner({
     (delta: number) => {
       if (allChangedWalkthroughSteps.length === 0) return;
       const nextIdx =
-        view === "overview"
+        !hasExpandedFlow
           ? 0
           : ((currentWalkthroughIndex >= 0
               ? currentWalkthroughIndex
@@ -536,15 +607,19 @@ function UnifiedFlowCanvasInner({
             allChangedWalkthroughSteps.length;
       const target = allChangedWalkthroughSteps[nextIdx];
       lockProgrammaticZoom(680);
-      if (activeScenario?.id !== target.scenarioId || view !== "flow") {
+      if (
+        activeScenario?.id !== target.scenarioId ||
+        !expandedFlowIds.has(target.scenarioId)
+      ) {
         onSelectScenario(target.scenarioId);
       }
       onPlayheadStepChange(target.stepId);
-      window.setTimeout(() => panToStep(target.stepId), 60);
+      window.setTimeout(() => panToStep(target.stepId), 80);
     },
     [
       allChangedWalkthroughSteps,
-      view,
+      hasExpandedFlow,
+      expandedFlowIds,
       currentWalkthroughIndex,
       activeScenario?.id,
       lockProgrammaticZoom,
@@ -562,6 +637,20 @@ function UnifiedFlowCanvasInner({
     stepWalkthroughBy(1);
   }, [walkthroughTriggerSeq, stepWalkthroughBy]);
 
+  // Respond to Sidebar "Not part of any flow -> view" focus action
+  const lastUnreachedSeqRef = useRef<number>(unreachedFocusSeq);
+  useEffect(() => {
+    if (unreachedFocusSeq === lastUnreachedSeqRef.current) return;
+    lastUnreachedSeqRef.current = unreachedFocusSeq;
+    const ub = unreachedBoundsRef.current;
+    if (!ub) return;
+    lockProgrammaticZoom(650);
+    void setCenter(ub.x + ub.width / 2, ub.y + ub.height / 2, {
+      zoom: 0.85,
+      duration: 280
+    });
+  }, [unreachedFocusSeq, lockProgrammaticZoom, setCenter]);
+
   const stepPlayheadBy = useCallback(
     (delta: number) => {
       if (playheadSteps.length === 0) return;
@@ -575,10 +664,10 @@ function UnifiedFlowCanvasInner({
     [playheadSteps, currentStepIndex, onPlayheadStepChange, panToStep]
   );
 
-  // Wire ArrowLeft / ArrowRight playhead stepping when inside a flow
+  // Wire ArrowLeft / ArrowRight playhead stepping when a flow is expanded
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (view !== "flow") return;
+      if (!hasExpandedFlow) return;
       const target = e.target as HTMLElement | null;
       const isEditing =
         target?.tagName === "INPUT" ||
@@ -595,44 +684,52 @@ function UnifiedFlowCanvasInner({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [view, stepPlayheadBy]);
+  }, [hasExpandedFlow, stepPlayheadBy]);
 
-  // Fit viewport smoothly ONLY on explicit view / scenario / filter navigation (never on hover or CodeSheet!)
+  // Fit viewport smoothly ONLY on explicit navigation (never on hover, overlay toggle, or CodeSheet!)
   useEffect(() => {
     lockProgrammaticZoom(680);
     const timer = window.setTimeout(() => {
       lockProgrammaticZoom(580);
+
       if (
-        view === "flow" &&
-        typeof window !== "undefined" &&
-        window.innerWidth < 1040 &&
-        stepBoundsRef.current.size >= 4
+        view === "overview" &&
+        activeScenario &&
+        expandedFlowIds.has(activeScenario.id)
       ) {
-        // On narrow Copilot Canvas, frame the top 4 steps at crisp readable zoom (~78-88%)
-        const firstFour = Array.from(stepBoundsRef.current.values()).slice(0, 4);
-        const minX = Math.min(...firstFour.map((b) => b.x));
-        const minY = Math.min(...firstFour.map((b) => b.y));
-        const maxX = Math.max(...firstFour.map((b) => b.x + b.width));
-        const maxY = Math.max(...firstFour.map((b) => b.y + b.height));
-        void setCenter((minX + maxX) / 2, (minY + maxY) / 2 + 44, {
-          zoom: 0.74,
-          duration: 280
-        });
-        return;
+        const reg = regionBoundsRef.current.get(activeScenario.id);
+        if (reg && shellRef.current) {
+          const rect = shellRef.current.getBoundingClientRect();
+          const fitScale = Math.min(
+            (rect.width * 0.86) / Math.max(1, reg.width),
+            (rect.height * 0.82) / Math.max(1, reg.height)
+          );
+          const zoom = Math.max(0.68, Math.min(0.88, fitScale));
+          const focusCenterY =
+            reg.height > rect.height / zoom
+              ? reg.y + (rect.height / zoom) * 0.44
+              : reg.y + reg.height / 2 + 18;
+          void setCenter(reg.x + reg.width / 2, focusCenterY, {
+            zoom,
+            duration: 280
+          });
+          return;
+        }
       }
+
       void fitView({
         padding: 0.12,
-        maxZoom: view === "components" ? 0.85 : 0.96,
+        maxZoom: view === "components" ? 0.85 : 0.92,
         duration: 280
       });
     }, 45);
     return () => window.clearTimeout(timer);
   }, [
     view,
-    activeScenario?.id,
+    activeScenario,
+    expandedFlowIds,
     navigationSeq,
     snapshot.target.rawInput,
-    onlyChanged,
     selectedSubsystemId,
     fitView,
     setCenter,
@@ -646,7 +743,7 @@ function UnifiedFlowCanvasInner({
       lodRef.current = tier;
       const targetScale =
         tier === "birdseye" ? 0.56 : tier === "standard" ? 0.92 : 1.32;
-      if (tier === "deep" && view === "flow" && effectiveStepId) {
+      if (tier === "deep" && hasExpandedFlow && effectiveStepId) {
         const b = stepBoundsRef.current.get(effectiveStepId);
         if (b) {
           void setCenter(
@@ -662,7 +759,7 @@ function UnifiedFlowCanvasInner({
       }
       void zoomTo(targetScale, { duration: 280 });
     },
-    [effectiveStepId, lockProgrammaticZoom, setCenter, view, zoomTo]
+    [effectiveStepId, hasExpandedFlow, lockProgrammaticZoom, setCenter, zoomTo]
   );
 
   const zoomHintLabel =
@@ -690,7 +787,7 @@ function UnifiedFlowCanvasInner({
           aria-label="Flow Navigation and Walkthrough"
         >
           <nav className="fl-breadcrumb-trail" aria-label="Breadcrumb">
-            {view === "overview" ? (
+            {view === "overview" && !hasExpandedFlow ? (
               <span className="fl-crumb-btn is-current">
                 <Compass size={13} />
                 <span>All Flows Overview</span>
@@ -709,7 +806,7 @@ function UnifiedFlowCanvasInner({
               </button>
             )}
 
-            {view === "flow" && activeScenario && (
+            {hasExpandedFlow && activeScenario && (
               <>
                 <span className="fl-crumb-sep" aria-hidden="true">
                   ›
@@ -734,7 +831,7 @@ function UnifiedFlowCanvasInner({
 
           <div className="fl-breadcrumb-right">
             {allChangedWalkthroughSteps.length > 0 &&
-              (view === "overview" ? (
+              (!hasExpandedFlow ? (
                 <button
                   type="button"
                   className="fl-walkthrough-pill"
@@ -788,7 +885,7 @@ function UnifiedFlowCanvasInner({
                 </div>
               ))}
 
-            {view === "flow" && playheadSteps.length > 0 && (
+            {hasExpandedFlow && playheadSteps.length > 0 && (
               <div
                 className="fl-playhead-controls"
                 role="group"
@@ -820,7 +917,7 @@ function UnifiedFlowCanvasInner({
               </div>
             )}
 
-            {view === "flow" && activeScenario && activeStepObj && (
+            {hasExpandedFlow && activeScenario && activeStepObj && (
               <button
                 type="button"
                 className="fl-top-code-btn"

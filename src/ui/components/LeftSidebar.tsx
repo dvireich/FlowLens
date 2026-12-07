@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Boxes,
+  CheckCircle2,
   ChevronDown,
+  Clock,
   Code2,
   Compass,
+  CornerDownRight,
   Cpu,
   ExternalLink,
   FolderGit2,
@@ -12,6 +15,7 @@ import {
   GitMerge,
   GitPullRequest,
   Globe,
+  Layers,
   MousePointerClick,
   PanelLeftClose,
   PanelLeftOpen,
@@ -30,6 +34,7 @@ import {
   Zap
 } from "lucide-react";
 import {
+  computeEffectiveFlowCoverage,
   parseOmniboxPreview,
   resolveSnapshotScenarios,
   sanitizePlainTextLabel
@@ -38,6 +43,7 @@ import type {
   AuthStatusPayload,
   ExplorerView,
   FlowLensSnapshot,
+  FlowScenario,
   TriggerKind,
   UiLanguage
 } from "../types";
@@ -50,12 +56,16 @@ export interface LeftSidebarProps {
   collapsed: boolean;
   onToggleCollapsed: () => void;
   view: ExplorerView;
+  expandedFlowIds?: ReadonlySet<string>;
   onChangeView: (view: ExplorerView) => void;
   activeScenarioId: string | null;
   activeStepId: string | null;
   onSelectScenario: (scenarioId: string) => void;
   onSelectStep: (scenarioId: string, stepId: string) => void;
   onOpenStepCode: (scenarioId: string, stepId: string) => void;
+  onFocusUnreached?: () => void;
+  onSelectNode?: (nodeId: string) => void;
+  onOpenNodeCode?: (nodeId: string) => void;
   selectedSubsystemId: string | null;
   onSelectSubsystem: (subsystemId: string | null) => void;
   onlyChanged: boolean;
@@ -103,6 +113,8 @@ function TriggerTinyIcon({ kind }: { kind: TriggerKind }) {
       return <Cpu size={12} />;
     case "event_consumer":
       return <Radio size={12} />;
+    case "scheduled_job":
+      return <Clock size={12} />;
     case "ui_action":
       return <MousePointerClick size={12} />;
     default:
@@ -116,12 +128,16 @@ export function LeftSidebar({
   collapsed,
   onToggleCollapsed,
   view,
+  expandedFlowIds,
   onChangeView,
   activeScenarioId,
   activeStepId,
   onSelectScenario,
   onSelectStep,
   onOpenStepCode,
+  onFocusUnreached,
+  onSelectNode,
+  onOpenNodeCode,
   selectedSubsystemId,
   onSelectSubsystem,
   onlyChanged,
@@ -154,6 +170,7 @@ export function LeftSidebar({
     "squash" | "merge" | "rebase"
   >("squash");
   const [mergingPr, setMergingPr] = useState(false);
+  const [unreachedExpanded, setUnreachedExpanded] = useState(false);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -237,6 +254,86 @@ export function LeftSidebar({
     () => resolveSnapshotScenarios(snapshot),
     [snapshot]
   );
+
+  const scenarioById = useMemo(
+    () => new Map(scenarios.map((s) => [s.id, s])),
+    [scenarios]
+  );
+
+  const coverage = useMemo(
+    () => computeEffectiveFlowCoverage(snapshot),
+    [snapshot]
+  );
+
+  const changedScenarios = useMemo(
+    () =>
+      scenarios.filter(
+        (sc) => sc.diffStatus !== "unchanged" || sc.changedStepsCount > 0
+      ),
+    [scenarios]
+  );
+
+  // Organize journeys: top-level roots (`!parentFlowId && calledFrom.length === 0`),
+  // with nested `continuesInto` children + `variantIds` grouped cleanly, ensuring 100% of flows appear!
+  const journeyTree = useMemo(() => {
+    const primaryFlows = scenarios.filter((sc) => !sc.parentFlowId);
+    const roots = primaryFlows.filter(
+      (sc) => (sc.calledFrom?.length ?? 0) === 0
+    );
+    const placedPrimaryIds = new Set<string>();
+
+    interface JourneyEntry {
+      root: FlowScenario;
+      variants: FlowScenario[];
+      downstream: Array<{
+        flow: FlowScenario;
+        variants: FlowScenario[];
+      }>;
+    }
+
+    const entries: JourneyEntry[] = [];
+    for (const root of roots) {
+      placedPrimaryIds.add(root.id);
+      const variants = (root.variantIds ?? [])
+        .map((vid) => scenarioById.get(vid))
+        .filter((v): v is FlowScenario => v !== undefined);
+
+      const downstream: JourneyEntry["downstream"] = [];
+      const queue = [...(root.continuesInto ?? [])];
+      const visitedLocal = new Set<string>([root.id]);
+      while (queue.length > 0) {
+        const nextId = queue.shift()!;
+        if (visitedLocal.has(nextId)) continue;
+        visitedLocal.add(nextId);
+        const target = scenarioById.get(nextId);
+        if (!target || target.parentFlowId) continue;
+        placedPrimaryIds.add(target.id);
+        const targetVariants = (target.variantIds ?? [])
+          .map((vid) => scenarioById.get(vid))
+          .filter((v): v is FlowScenario => v !== undefined);
+        downstream.push({ flow: target, variants: targetVariants });
+        for (const grandChildId of target.continuesInto ?? []) {
+          if (!visitedLocal.has(grandChildId)) {
+            queue.push(grandChildId);
+          }
+        }
+      }
+
+      entries.push({ root, variants, downstream });
+    }
+
+    // Any remaining primary flow (e.g. cyclic mutual reference) still appears so zero flows can ever be hidden
+    for (const extra of primaryFlows) {
+      if (placedPrimaryIds.has(extra.id)) continue;
+      placedPrimaryIds.add(extra.id);
+      const variants = (extra.variantIds ?? [])
+        .map((vid) => scenarioById.get(vid))
+        .filter((v): v is FlowScenario => v !== undefined);
+      entries.push({ root: extra, variants, downstream: [] });
+    }
+
+    return entries;
+  }, [scenarios, scenarioById]);
 
   const changedStepsTotal = useMemo(
     () =>
@@ -795,11 +892,85 @@ export function LeftSidebar({
           </section>
         )}
 
-        {/* 4. Interactive "SYSTEM FLOWS" Table-of-Contents */}
+        {/* 4. Interactive "SYSTEM JOURNEYS & COVERAGE" Table-of-Contents */}
         <section className="fl-sidebar-section">
           <div className="fl-sidebar-label-row">
-            <span className="fl-sidebar-eyebrow">System Flows</span>
+            <span className="fl-sidebar-eyebrow">System Journeys</span>
           </div>
+
+          {/* Explicit Provable Module Coverage Line */}
+          <div
+            className={`fl-coverage-banner ${
+              coverage.unreachedModules.length > 0 ? "has-unreached" : "is-full"
+            }`}
+            data-testid="flow-coverage-summary"
+          >
+            {coverage.unreachedModules.length === 0 ? (
+              <div className="fl-coverage-line">
+                <CheckCircle2 size={13} className="is-emerald-icon" />
+                <span>
+                  All {coverage.totalNonTrivialModules} modules covered by{" "}
+                  {coverage.synthesizedFlowCount}{" "}
+                  {coverage.synthesizedFlowCount === 1 ? "flow" : "flows"}
+                </span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="fl-coverage-link-btn"
+                onClick={() => {
+                  setUnreachedExpanded(true);
+                  onFocusUnreached?.();
+                }}
+              >
+                <Layers size={13} className="is-amber-icon" />
+                <span>
+                  {coverage.unreachedModules.length}{" "}
+                  {coverage.unreachedModules.length === 1
+                    ? "module"
+                    : "modules"}{" "}
+                  not reached by any flow → view
+                </span>
+              </button>
+            )}
+          </div>
+
+          {/* Separate "Affected by this change" section at top (keeps main journey order intact!) */}
+          {changedScenarios.length > 0 && (
+            <div
+              className="fl-affected-section"
+              data-testid="affected-flows-section"
+            >
+              <div className="fl-affected-heading">
+                <Zap size={11} />
+                <span>Affected by this change ({changedScenarios.length})</span>
+              </div>
+              <div className="fl-affected-list">
+                {changedScenarios.map((sc) => (
+                  <button
+                    key={`affected-${sc.id}`}
+                    type="button"
+                    className={`fl-affected-row ${
+                      activeScenarioId === sc.id && expandedFlowIds?.has(sc.id)
+                        ? "is-active"
+                        : ""
+                    }`}
+                    onClick={() => onSelectScenario(sc.id)}
+                  >
+                    <span className={`fl-dot is-${sc.diffStatus}`} />
+                    <span className="fl-affected-title">
+                      {sanitizePlainTextLabel(sc.title)}
+                    </span>
+                    <span className="fl-affected-count">
+                      {sc.changedStepsCount > 0
+                        ? `${sc.changedStepsCount} steps`
+                        : sc.diffStatus}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div
             className="fl-toc-list"
@@ -809,7 +980,9 @@ export function LeftSidebar({
             <button
               type="button"
               className={`fl-toc-overview-row ${
-                view === "overview" ? "is-active" : ""
+                view === "overview" && (expandedFlowIds?.size ?? 0) === 0
+                  ? "is-active"
+                  : ""
               }`}
               onClick={() => onChangeView("overview")}
             >
@@ -820,104 +993,224 @@ export function LeftSidebar({
               <span className="fl-seg-count">{scenarios.length}</span>
             </button>
 
-            {scenarios.map((sc) => {
-              const isFlowActive =
-                view === "flow" && activeScenarioId === sc.id;
-              const cleanFlowTitle = sanitizePlainTextLabel(sc.title);
+            {(() => {
+              const renderFlowEntry = (
+                sc: FlowScenario,
+                options: { isNestedJourney?: boolean; isVariant?: boolean } = {}
+              ) => {
+                const isExpanded = Boolean(expandedFlowIds?.has(sc.id));
+                const isFlowActive =
+                  (view === "flow" && activeScenarioId === sc.id) ||
+                  (view === "overview" &&
+                    isExpanded &&
+                    activeScenarioId === sc.id);
+                const cleanFlowTitle = options.isVariant && sc.variantLabel
+                  ? sc.variantLabel
+                  : sanitizePlainTextLabel(sc.title);
 
-              return (
-                <div key={sc.id} className="fl-toc-flow-group">
-                  <button
-                    type="button"
-                    className={`fl-toc-flow-row ${
-                      isFlowActive ? "is-active" : ""
-                    }`}
-                    onClick={() => onSelectScenario(sc.id)}
+                return (
+                  <div
+                    key={`${options.isNestedJourney ? "nested" : "root"}-${sc.id}`}
+                    className={[
+                      "fl-toc-flow-group",
+                      options.isNestedJourney ? "is-journey-nested" : "",
+                      options.isVariant ? "is-variant-nested" : ""
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
                   >
-                    <span className={`fl-toc-icon is-${sc.triggerKind}`}>
-                      <TriggerTinyIcon kind={sc.triggerKind} />
-                    </span>
-
-                    <div className="fl-toc-flow-copy">
-                      <span className="fl-toc-flow-title">
-                        {cleanFlowTitle}
-                      </span>
-                      <span className="fl-toc-flow-meta">
-                        <span>{sc.steps.length} steps</span>
-                        {sc.diffStatus !== "unchanged" && (
-                          <>
-                            <span>·</span>
-                            <span
-                              className={`fl-toc-diff-text is-${sc.diffStatus}`}
-                            >
-                              {sc.changedStepsCount > 0
-                                ? `${sc.changedStepsCount} changed`
-                                : "Changed"}
-                            </span>
-                          </>
-                        )}
-                        {sc.improvementIds.length > 0 && (
-                          <>
-                            <span>·</span>
-                            <span className="fl-toc-violet-text">
-                              ✦ {sc.improvementIds.length}
-                            </span>
-                          </>
-                        )}
-                      </span>
-                    </div>
-                  </button>
-
-                  {isFlowActive && sc.steps.length > 0 && (
-                    <div
-                      className="fl-toc-step-trail"
-                      role="list"
-                      aria-label="Steps in active flow"
+                    <button
+                      type="button"
+                      className={`fl-toc-flow-row ${
+                        isFlowActive ? "is-active" : ""
+                      }`}
+                      onClick={() => onSelectScenario(sc.id)}
                     >
-                      {sc.steps.map((st) => {
-                        const isStepCurrent = activeStepId === st.id;
-                        return (
-                          <div
-                            key={st.id}
-                            role="listitem"
-                            className={`fl-toc-step-row ${
-                              isStepCurrent ? "is-current" : ""
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              className="fl-toc-step-main"
-                              onClick={() => onSelectStep(sc.id, st.id)}
-                            >
-                              <span className="fl-toc-step-num">
-                                {String(st.order).padStart(2, "0")}
+                      {options.isNestedJourney ? (
+                        <span
+                          className="fl-toc-journey-arrow"
+                          title="Continues into downstream flow"
+                        >
+                          <CornerDownRight size={12} />
+                        </span>
+                      ) : (
+                        <span className={`fl-toc-icon is-${sc.triggerKind}`}>
+                          <TriggerTinyIcon kind={sc.triggerKind} />
+                        </span>
+                      )}
+
+                      <div className="fl-toc-flow-copy">
+                        <span className="fl-toc-flow-title">
+                          {options.isVariant ? `↳ ${cleanFlowTitle}` : cleanFlowTitle}
+                        </span>
+                        <span className="fl-toc-flow-meta">
+                          <span>{sc.steps.length} steps</span>
+                          {sc.inferred && (
+                            <>
+                              <span>·</span>
+                              <span className="fl-toc-inferred-tag">
+                                inferred
                               </span>
-                              <span className="fl-toc-step-title">
-                                {sanitizePlainTextLabel(st.title)}
+                            </>
+                          )}
+                          {sc.diffStatus !== "unchanged" && (
+                            <>
+                              <span>·</span>
+                              <span
+                                className={`fl-toc-diff-text is-${sc.diffStatus}`}
+                              >
+                                {sc.changedStepsCount > 0
+                                  ? `${sc.changedStepsCount} changed`
+                                  : "Changed"}
                               </span>
-                              {st.diffStatus !== "unchanged" && (
-                                <span
-                                  className={`fl-dot is-${st.diffStatus}`}
-                                />
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              className="fl-toc-step-code-btn"
-                              onClick={() => onOpenStepCode(sc.id, st.id)}
-                              title="View code & diff for this step"
-                              aria-label={`View code for ${st.title}`}
+                            </>
+                          )}
+                          {sc.improvementIds.length > 0 && (
+                            <>
+                              <span>·</span>
+                              <span className="fl-toc-violet-text">
+                                ✦ {sc.improvementIds.length}
+                              </span>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                    </button>
+
+                    {(isFlowActive || isExpanded) && sc.steps.length > 0 && (
+                      <div
+                        className="fl-toc-step-trail"
+                        role="list"
+                        aria-label="Steps in active flow"
+                      >
+                        {sc.steps.map((st) => {
+                          const isStepCurrent = activeStepId === st.id;
+                          return (
+                            <div
+                              key={st.id}
+                              role="listitem"
+                              className={`fl-toc-step-row ${
+                                isStepCurrent ? "is-current" : ""
+                              }`}
                             >
-                              <Code2 size={11} />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
+                              <button
+                                type="button"
+                                className="fl-toc-step-main"
+                                onClick={() => onSelectStep(sc.id, st.id)}
+                              >
+                                <span className="fl-toc-step-num">
+                                  {String(st.order).padStart(2, "0")}
+                                </span>
+                                <span className="fl-toc-step-title">
+                                  {sanitizePlainTextLabel(st.title)}
+                                </span>
+                                {(st.continuesInto?.length ?? 0) > 0 && (
+                                  <span
+                                    className="fl-toc-step-cont"
+                                    title="Continues into downstream flow"
+                                  >
+                                    →
+                                  </span>
+                                )}
+                                {st.diffStatus !== "unchanged" && (
+                                  <span
+                                    className={`fl-dot is-${st.diffStatus}`}
+                                  />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                className="fl-toc-step-code-btn"
+                                onClick={() => onOpenStepCode(sc.id, st.id)}
+                                title="View code & diff for this step"
+                                aria-label={`View code for ${st.title}`}
+                              >
+                                <Code2 size={11} />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              };
+
+              return journeyTree.map((journey) => (
+                <div key={`journey-${journey.root.id}`} className="fl-journey-cluster">
+                  {renderFlowEntry(journey.root)}
+                  {journey.variants.map((v) =>
+                    renderFlowEntry(v, { isVariant: true })
                   )}
+                  {journey.downstream.map((ds) => (
+                    <div key={`ds-${journey.root.id}-${ds.flow.id}`}>
+                      {renderFlowEntry(ds.flow, { isNestedJourney: true })}
+                      {ds.variants.map((dv) =>
+                        renderFlowEntry(dv, {
+                          isNestedJourney: true,
+                          isVariant: true
+                        })
+                      )}
+                    </div>
+                  ))}
                 </div>
-              );
-            })}
+              ));
+            })()}
+
+            {/* Explicit "Not part of any flow" Sidebar Group */}
+            <div
+              className="fl-sidebar-unreached-group"
+              data-testid="sidebar-unreached-group"
+            >
+              <button
+                type="button"
+                className={`fl-toc-overview-row is-unreached ${
+                  unreachedExpanded ? "is-active" : ""
+                }`}
+                onClick={() => {
+                  setUnreachedExpanded((v) => !v);
+                  onFocusUnreached?.();
+                }}
+              >
+                <span className="fl-toc-icon is-unreached">
+                  <Layers size={13} />
+                </span>
+                <span className="fl-toc-overview-label">
+                  Not part of any flow
+                </span>
+                <span className="fl-seg-count">
+                  {coverage.unreachedModules.length}
+                </span>
+              </button>
+
+              {unreachedExpanded && coverage.unreachedModules.length > 0 && (
+                <div className="fl-toc-step-trail">
+                  {coverage.unreachedModules.map((mod) => (
+                    <div key={mod.nodeId} className="fl-toc-step-row">
+                      <button
+                        type="button"
+                        className="fl-toc-step-main"
+                        onClick={() => onSelectNode?.(mod.nodeId)}
+                      >
+                        <span className="fl-toc-step-title">
+                          {mod.displayName}
+                        </span>
+                      </button>
+                      {onOpenNodeCode && (
+                        <button
+                          type="button"
+                          className="fl-toc-step-code-btn"
+                          onClick={() => onOpenNodeCode(mod.nodeId)}
+                          title={`Open ${mod.filePath}`}
+                        >
+                          <Code2 size={11} />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
             <div className="fl-toc-divider" />
 
@@ -939,7 +1232,7 @@ export function LeftSidebar({
           </div>
         </section>
 
-        {/* 5. Compact Filter & Search */}
+        {/* 5. Non-Destructive Overlay Highlight & Search */}
         <section className="fl-sidebar-section">
           <div className="fl-sidebar-scope-pills">
             <button
@@ -947,7 +1240,7 @@ export function LeftSidebar({
               className={`fl-scope-pill ${!onlyChanged ? "is-active" : ""}`}
               onClick={() => onToggleOnlyChanged(false)}
             >
-              <span>All</span>
+              <span>Full Map</span>
             </button>
             <button
               type="button"
@@ -956,7 +1249,7 @@ export function LeftSidebar({
               }`}
               onClick={() => onToggleOnlyChanged(true)}
             >
-              <span>Changed Only</span>
+              <span>Highlight Changes</span>
               {changedCount > 0 && (
                 <span className="fl-seg-count is-amber">{changedCount}</span>
               )}

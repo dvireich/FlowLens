@@ -813,6 +813,176 @@ public class OrdersController
       }
     }
 
+    // 5. Provable Flow Completeness, Journey Linking & Coverage Proof on FlowLens itself
+    const scenarios = snap.scenarios ?? [];
+    const coverage = snap.flowCoverage!;
+    expect(coverage).toBeDefined();
+    expect(scenarios.length).toBeGreaterThan(8); // >8 flows synthesized without truncation!
+    expect(scenarios.length).toBeGreaterThanOrEqual(
+      coverage.detectedEntrypointCount
+    );
+
+    // Every detected node-level entrypoint is represented by a flow (zero missing entrypoints!)
+    const triggerNodes = snap.nodes.filter(
+      (n) =>
+        n.kind !== "external" &&
+        n.kind !== "interface" &&
+        n.diffStatus !== "removed" &&
+        Boolean(n.triggerKind)
+    );
+    expect(triggerNodes.length).toBeGreaterThanOrEqual(5);
+    const scenarioEntryIds = new Set(scenarios.map((s) => s.entrypointId));
+    for (const tn of triggerNodes) {
+      expect(scenarioEntryIds.has(tn.id)).toBe(true);
+    }
+
+    // UI App flow step links directly into the HTTP server flow via `continuesInto`, and HTTP server records `calledFrom`
+    const uiAppFlow = scenarios.find((s) => s.entrypointId === appNode!.id);
+    const httpFlow = scenarios.find(
+      (s) => s.entrypointId === httpServerNode!.id && !s.parentFlowId
+    );
+    expect(uiAppFlow).toBeDefined();
+    expect(httpFlow).toBeDefined();
+    expect(
+      uiAppFlow!.steps.some((st) => st.continuesInto?.includes(httpFlow!.id))
+    ).toBe(true);
+    expect(uiAppFlow!.continuesInto).toContain(httpFlow!.id);
+    expect(httpFlow!.calledFrom).toContain(uiAppFlow!.id);
+
+    // Coverage invariant: every non-trivial module is either in >= 1 flow OR listed in unreachedModules
+    const allFlowCoveredIds = new Set<string>();
+    for (const sc of scenarios) {
+      for (const st of sc.steps) {
+        allFlowCoveredIds.add(st.nodeId);
+        for (const cid of st.collaboratorNodeIds) {
+          allFlowCoveredIds.add(cid);
+        }
+      }
+    }
+    const unreachedIdSet = new Set(
+      coverage.unreachedModules.map((u) => u.nodeId)
+    );
+    expect(coverage.coveredCount + coverage.unreachedModules.length).toBe(
+      coverage.totalNonTrivialModules
+    );
+    for (const cid of coverage.coveredModuleIds) {
+      expect(allFlowCoveredIds.has(cid)).toBe(true);
+      expect(unreachedIdSet.has(cid)).toBe(false);
+    }
+
     engine.dispose();
+  });
+
+  it("proves >8 entrypoints render without truncation, links cross-service journeys, and surfaces unreached modules on a multi-service fixture", async () => {
+    const repoDir = createTempDir("complete-coverage");
+    await initGitRepo(repoDir, "https://github.com/acme/omniflow-platform.git");
+
+    fs.mkdirSync(path.join(repoDir, "src", "ui"), { recursive: true });
+    fs.mkdirSync(path.join(repoDir, "src", "api"), { recursive: true });
+    fs.mkdirSync(path.join(repoDir, "src", "workers"), { recursive: true });
+    fs.mkdirSync(path.join(repoDir, "src", "cli"), { recursive: true });
+    fs.mkdirSync(path.join(repoDir, "src", "services"), { recursive: true });
+
+    // UI App calling /api/orders
+    fs.writeFileSync(
+      path.join(repoDir, "src", "ui", "OrdersWorkspaceApp.tsx"),
+      `export function OrdersWorkspaceApp() {
+  return fetch("/api/orders/submit");
+}
+`
+    );
+
+    // 6 distinct HTTP controllers
+    for (let i = 1; i <= 6; i += 1) {
+      fs.writeFileSync(
+        path.join(repoDir, "src", "api", `Domain${i}Controller.ts`),
+        `import { CoreFulfillmentService } from "../services/CoreFulfillmentService.js";
+export class Domain${i}Controller {
+  private readonly svc: CoreFulfillmentService;
+  constructor(svc: CoreFulfillmentService) { this.svc = svc; }
+  public async handleEndpoint${i}(id: string) {
+    const pathname = "/api/orders/submit";
+    if (pathname.startsWith("/api/")) {
+      return this.svc.fulfillOrder(id);
+    }
+    return null;
+  }
+}
+`
+      );
+    }
+
+    // Event consumer + Scheduled job + CLI entrypoint (total >= 10 entrypoints!)
+    fs.writeFileSync(
+      path.join(repoDir, "src", "workers", "BillingStreamConsumer.ts"),
+      `export class BillingStreamConsumer {
+  public async consumeBatch(batchId: string) {
+    return batchId.trim();
+  }
+}
+`
+    );
+    fs.writeFileSync(
+      path.join(repoDir, "src", "workers", "NightlyReconciliationScheduler.ts"),
+      `import cron from "node-cron";
+export class NightlyReconciliationScheduler {
+  public startSchedule() {
+    cron.schedule("0 2 * * *", () => {});
+  }
+}
+`
+    );
+    fs.writeFileSync(
+      path.join(repoDir, "src", "cli", "cli.ts"),
+      `export function runCli() {
+  const args = process.argv.slice(2);
+  return args.length;
+}
+`
+    );
+    fs.writeFileSync(
+      path.join(repoDir, "src", "services", "CoreFulfillmentService.ts"),
+      `export class CoreFulfillmentService {
+  public async fulfillOrder(id: string) {
+    return id;
+  }
+}
+`
+    );
+
+    // Deliberately unwired / dead module that no entrypoint calls or imports!
+    fs.writeFileSync(
+      path.join(repoDir, "src", "services", "OrphanLegacyExporter.ts"),
+      `export class OrphanLegacyExporter {
+  public exportCsv(): string {
+    return "id,amount";
+  }
+}
+`
+    );
+
+    await runCmd("git", ["add", "-A"], repoDir);
+    await runCmd("git", ["commit", "-m", "Multi-entrypoint + orphan fixture"], repoDir);
+
+    const engine = new FlowLensEngine({
+      watch: false,
+      initialTarget: { cwd: repoDir }
+    });
+    const snap = await engine.initialize();
+    engine.dispose();
+
+    const scenarios = snap.scenarios ?? [];
+    const cov = snap.flowCoverage!;
+    expect(cov.detectedEntrypointCount).toBeGreaterThanOrEqual(10);
+    expect(scenarios.length).toBeGreaterThanOrEqual(cov.detectedEntrypointCount);
+    expect(scenarios.length).toBeGreaterThan(8);
+
+    // OrphanLegacyExporter is explicitly surfaced in `unreachedModules` ("Not part of any flow")!
+    expect(
+      cov.unreachedModules.some((m) => m.name === "OrphanLegacyExporter")
+    ).toBe(true);
+    expect(cov.coveredCount + cov.unreachedModules.length).toBe(
+      cov.totalNonTrivialModules
+    );
   });
 });

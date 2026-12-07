@@ -145,6 +145,7 @@ const VALID_TRIGGER_KINDS = new Set<TriggerKind>([
   "cli_command",
   "mcp_tool",
   "event_consumer",
+  "scheduled_job",
   "ui_action",
   "orchestrator"
 ]);
@@ -168,7 +169,14 @@ function normalizeScenarioStep(raw: unknown, idx: number): ScenarioStep {
     diffStatus: normalizeDiffStatus(obj.diffStatus),
     behavioralChange: obj.behavioralChange
       ? asString(obj.behavioralChange)
-      : undefined,
+      : obj.diffSummary
+        ? asString(obj.diffSummary)
+        : undefined,
+    diffSummary: obj.diffSummary
+      ? asString(obj.diffSummary)
+      : obj.behavioralChange
+        ? asString(obj.behavioralChange)
+        : undefined,
     changeRationale: obj.changeRationale
       ? asString(obj.changeRationale)
       : undefined,
@@ -177,6 +185,9 @@ function normalizeScenarioStep(raw: unknown, idx: number): ScenarioStep {
       : undefined,
     nodeId: asString(obj.nodeId, ""),
     collaboratorNodeIds: asStringArray(obj.collaboratorNodeIds),
+    continuesInto: Array.isArray(obj.continuesInto)
+      ? asStringArray(obj.continuesInto)
+      : undefined,
     methodId: obj.methodId ? asString(obj.methodId) : undefined,
     filePath: asString(obj.filePath, ""),
     startLine: Math.max(1, asNumber(obj.startLine, 1)),
@@ -210,12 +221,37 @@ function normalizeScenario(raw: unknown, idx: number): FlowScenario {
     title: asString(obj.title, `End-to-End Flow ${idx + 1}`),
     triggerKind: normalizeTriggerKind(obj.triggerKind, "orchestrator"),
     triggerLabel: asString(obj.triggerLabel, "System Entry"),
+    entrypointId: obj.entrypointId ? asString(obj.entrypointId) : undefined,
+    inferred: obj.inferred === true ? true : undefined,
+    parentFlowId: obj.parentFlowId ? asString(obj.parentFlowId) : undefined,
+    variantLabel: obj.variantLabel ? asString(obj.variantLabel) : undefined,
+    variantIds: Array.isArray(obj.variantIds)
+      ? asStringArray(obj.variantIds)
+      : undefined,
+    calledFrom: Array.isArray(obj.calledFrom)
+      ? asStringArray(obj.calledFrom)
+      : undefined,
+    continuesInto: Array.isArray(obj.continuesInto)
+      ? asStringArray(obj.continuesInto)
+      : undefined,
+    journeyRootId: obj.journeyRootId ? asString(obj.journeyRootId) : undefined,
+    reachedModuleCount:
+      typeof obj.reachedModuleCount === "number"
+        ? obj.reachedModuleCount
+        : undefined,
     story: asString(obj.story, ""),
     outcome: asString(obj.outcome, ""),
     diffStatus: normalizeDiffStatus(obj.diffStatus),
     behavioralDiffSummary: obj.behavioralDiffSummary
       ? asString(obj.behavioralDiffSummary)
-      : undefined,
+      : obj.diffSummary
+        ? asString(obj.diffSummary)
+        : undefined,
+    diffSummary: obj.diffSummary
+      ? asString(obj.diffSummary)
+      : obj.behavioralDiffSummary
+        ? asString(obj.behavioralDiffSummary)
+        : undefined,
     changeRationale: obj.changeRationale
       ? asString(obj.changeRationale)
       : undefined,
@@ -1001,6 +1037,59 @@ export function normalizeSnapshot(payload: unknown): FlowLensSnapshot {
     nodes,
     edges,
     scenarios,
+    subsystems: Array.isArray(root.subsystems)
+      ? (root.subsystems as FlowLensSnapshot["subsystems"])
+      : undefined,
+    concepts: Array.isArray(root.concepts)
+      ? (root.concepts as FlowLensSnapshot["concepts"])
+      : undefined,
+    flowCoverage: isRecord(root.flowCoverage)
+      ? {
+          totalNonTrivialModules: asNumber(
+            root.flowCoverage.totalNonTrivialModules,
+            0
+          ),
+          coveredModuleIds: asStringArray(root.flowCoverage.coveredModuleIds),
+          coveredCount: asNumber(root.flowCoverage.coveredCount, 0),
+          unreachedModules: Array.isArray(root.flowCoverage.unreachedModules)
+            ? root.flowCoverage.unreachedModules.map((u) => {
+                const item = isRecord(u) ? u : {};
+                return {
+                  nodeId: asString(item.nodeId, ""),
+                  name: asString(item.name, ""),
+                  displayName: asString(
+                    item.displayName,
+                    asString(item.name, "Module")
+                  ),
+                  filePath: asString(item.filePath, ""),
+                  layer: (asString(
+                    item.layer,
+                    "shared"
+                  ) as FlowLensSnapshot["nodes"][number]["layer"]),
+                  kind: (asString(
+                    item.kind,
+                    "module"
+                  ) as FlowLensSnapshot["nodes"][number]["kind"]),
+                  diffStatus: normalizeDiffStatus(item.diffStatus),
+                  reason: (asString(
+                    item.reason,
+                    "isolated_module"
+                  ) as NonNullable<
+                    FlowLensSnapshot["flowCoverage"]
+                  >["unreachedModules"][number]["reason"])
+                };
+              })
+            : [],
+          detectedEntrypointCount: asNumber(
+            root.flowCoverage.detectedEntrypointCount,
+            scenarios.length
+          ),
+          synthesizedFlowCount: asNumber(
+            root.flowCoverage.synthesizedFlowCount,
+            scenarios.length
+          )
+        }
+      : undefined,
     improvements,
     pinnedChanges,
     activeAgentRun: normalizeAgentRun(root.activeAgentRun)

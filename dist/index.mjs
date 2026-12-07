@@ -368,7 +368,7 @@ import crypto2 from "node:crypto";
 import fs2 from "node:fs";
 import os2 from "node:os";
 import path2 from "node:path";
-var PARSE_CACHE_VERSION = "v5-parse-ast";
+var PARSE_CACHE_VERSION = "v6-parse-ast";
 var MAX_MEMORY_CACHE_ENTRIES = 4e3;
 var MAX_WORKING_STAT_ENTRIES = 8e3;
 var memoryCache = /* @__PURE__ */ new Map();
@@ -4623,6 +4623,20 @@ function detectNodeTrigger(node, allLines) {
       };
     }
   }
+  if (/\b(?:TimerTrigger|CronJob|@Scheduled|cron\.schedule|Hangfire|Quartz)\b/.test(
+    nodeSource
+  ) || /(?:Scheduler|CronJob|NightlyJob|PeriodicSync)$/i.test(node.name)) {
+    return {
+      triggerKind: "scheduled_job",
+      triggerLabel: subject ? `Scheduled Job \xB7 ${subject}` : "Scheduled Job \xB7 Periodic Task"
+    };
+  }
+  if (lowerPath.endsWith("/extension.ts") || lowerPath === "extension.ts" || lowerPath.endsWith("/extension.js") || /\bjoinSession\s*\(|\bcreateCanvas\s*\(/.test(nodeSource)) {
+    return {
+      triggerKind: "mcp_tool",
+      triggerLabel: "Copilot Extension \xB7 Canvas & Tools"
+    };
+  }
   const isReactViewFile = lowerPath.endsWith(".tsx") || lowerPath.endsWith(".jsx");
   const isChildComponentDir = lowerPath.includes("/components/");
   if (isReactViewFile && !isChildComponentDir && (/(?:Page|App|Workspace|Dashboard)$/i.test(node.name) || lowerName === "app")) {
@@ -7600,12 +7614,13 @@ function synthesizeMainSystemFlow(repoName, nodes, edges) {
 
 // src/core/scenario-synthesizer.ts
 var TRIGGER_PRIORITY = {
-  http_route: 1,
-  mcp_tool: 2,
+  ui_action: 1,
+  http_route: 2,
   cli_command: 3,
-  event_consumer: 4,
-  ui_action: 5,
-  orchestrator: 6
+  mcp_tool: 4,
+  event_consumer: 5,
+  scheduled_job: 6,
+  orchestrator: 7
 };
 var LAYER_CHRONOLOGY = {
   presentation: 0,
@@ -8097,10 +8112,23 @@ function buildScenarioBehavioralDiffSummary(steps, scenarioEdges, nodeById) {
   }
   return summary || void 0;
 }
-function synthesizeScenarios(_repoName, nodes, edges) {
+function synthesizeScenarios(repoName, nodes, edges) {
+  return synthesizeScenariosWithCoverage(repoName, nodes, edges).scenarios;
+}
+function synthesizeScenariosWithCoverage(_repoName, nodes, edges) {
   const codeNodes = nodes.filter((n) => n.kind !== "external");
   if (codeNodes.length === 0) {
-    return [];
+    return {
+      scenarios: [],
+      flowCoverage: {
+        totalNonTrivialModules: 0,
+        coveredModuleIds: [],
+        coveredCount: 0,
+        unreachedModules: [],
+        detectedEntrypointCount: 0,
+        synthesizedFlowCount: 0
+      }
+    };
   }
   const nodeById = /* @__PURE__ */ new Map();
   for (const node of nodes) {
@@ -8208,60 +8236,73 @@ function synthesizeScenarios(_repoName, nodes, edges) {
     });
     return nonSharedOut.length === 0;
   };
-  const activeConcreteNodes = codeNodes.filter(
-    (n) => n.diffStatus !== "removed" && n.kind !== "interface" && !isTrivialUtilityLeaf(n)
+  const nonTrivialCodeNodes = codeNodes.filter(
+    (n) => n.diffStatus !== "removed" && n.kind !== "interface" && !isPureContractOrFixtureModule(n)
+  );
+  const activeConcreteNodes = nonTrivialCodeNodes.filter(
+    (n) => !isTrivialUtilityLeaf(n)
   );
   const seeds = [];
-  for (const node of activeConcreteNodes) {
+  for (const node of nonTrivialCodeNodes) {
     if (node.triggerKind) {
       seeds.push({
         triggerNode: node,
         triggerKind: node.triggerKind,
         triggerLabel: node.triggerLabel ?? "Core Workflow \xB7 Orchestrator",
-        priority: TRIGGER_PRIORITY[node.triggerKind]
+        priority: TRIGGER_PRIORITY[node.triggerKind],
+        inferred: false,
+        entrypointId: node.id
       });
     }
   }
-  for (const node of activeConcreteNodes) {
-    const isRichEntry = Boolean(node.triggerKind) && (node.triggerKind === "orchestrator" || node.triggerKind === "http_route");
-    if (!isRichEntry || node.methods.length < 2) {
+  for (const node of nonTrivialCodeNodes) {
+    const isMultiCapabilityEntry = Boolean(node.triggerKind) && (node.triggerKind === "orchestrator" || node.triggerKind === "http_route" || node.triggerKind === "mcp_tool" || node.triggerKind === "cli_command");
+    if (!isMultiCapabilityEntry || node.methods.length < 2) {
       continue;
     }
     const nodeEdges = activeOutEdges.get(node.id) ?? [];
-    for (const method of node.methods) {
+    const distinctMeaningfulMethods = node.methods.filter((method) => {
       if (method.diffStatus === "removed" || !isMeaningfulEntryMethod(method.name)) {
-        continue;
+        return false;
       }
-      const methodEdges = nodeEdges.filter((e) => e.sourceMethod === method.name);
-      if (methodEdges.length > 0) {
-        seeds.push({
-          triggerNode: node,
-          triggerKind: node.triggerKind,
-          triggerLabel: node.triggerLabel ?? "Core Workflow \xB7 Orchestrator",
-          priority: TRIGGER_PRIORITY[node.triggerKind] + 0.5,
-          focusMethod: method
-        });
-      }
+      return nodeEdges.some((e) => e.sourceMethod === method.name) || method.callsInternal.length > 0 || method.callsExternal.length > 0;
+    });
+    if (distinctMeaningfulMethods.length < 2) {
+      continue;
+    }
+    for (const method of distinctMeaningfulMethods) {
+      seeds.push({
+        triggerNode: node,
+        triggerKind: node.triggerKind,
+        triggerLabel: node.triggerLabel ?? "Core Workflow \xB7 Orchestrator",
+        priority: TRIGGER_PRIORITY[node.triggerKind] + 0.4,
+        focusMethod: method,
+        inferred: false,
+        entrypointId: method.id || `${node.id}::${method.name}`
+      });
     }
   }
-  if (seeds.length < 3) {
-    const seededNodeIds = new Set(seeds.map((s) => s.triggerNode.id));
-    const fallbacks = activeConcreteNodes.filter((n) => !seededNodeIds.has(n.id)).sort((a, b) => {
+  const detectedEntrypointCount = seeds.length;
+  if (seeds.length === 0) {
+    const fallbacks = [...activeConcreteNodes].sort((a, b) => {
       const inDiff = (activeInCount.get(a.id) ?? 0) - (activeInCount.get(b.id) ?? 0);
       if (inDiff !== 0) return inDiff;
       const layerDiff = LAYER_CHRONOLOGY[a.layer] - LAYER_CHRONOLOGY[b.layer];
       if (layerDiff !== 0) return layerDiff;
       return (activeOutEdges.get(b.id)?.length ?? 0) - (activeOutEdges.get(a.id)?.length ?? 0);
     });
-    for (const fb of fallbacks.slice(0, 4)) {
+    const roots = fallbacks.filter((n) => (activeInCount.get(n.id) ?? 0) === 0);
+    const chosenRoots = roots.length > 0 ? roots : fallbacks.slice(0, 4);
+    for (const fb of chosenRoots) {
       const inferredKind = fb.layer === "presentation" ? "ui_action" : fb.layer === "api" ? "http_route" : "orchestrator";
       const subject = extractDomainSubjectTitle(fb);
-      const inferredLabel = inferredKind === "ui_action" ? "User Action \xB7 Interactive UI" : inferredKind === "http_route" ? `HTTP API \xB7 ${subject} Request` : "Core Workflow \xB7 Orchestrator";
       seeds.push({
         triggerNode: fb,
         triggerKind: inferredKind,
-        triggerLabel: inferredLabel,
-        priority: 7
+        triggerLabel: `Inferred Entry \xB7 ${subject || "Module Root"}`,
+        priority: 9,
+        inferred: true,
+        entrypointId: fb.id
       });
     }
   }
@@ -8270,12 +8311,18 @@ function synthesizeScenarios(_repoName, nodes, edges) {
     (n) => n.diffStatus === "removed" && n.kind !== "interface" && !allReferencedRemovedIds.has(n.id)
   );
   const claimedOrphanRemovedIds = /* @__PURE__ */ new Set();
+  const CROSS_BOUNDARY_TRIGGERS = /* @__PURE__ */ new Set([
+    "http_route",
+    "mcp_tool",
+    "cli_command",
+    "event_consumer",
+    "scheduled_job",
+    "ui_action"
+  ]);
   const accepted = [];
+  const usedScenarioIds = /* @__PURE__ */ new Set();
   for (const seed of seeds) {
-    if (accepted.length >= 8) {
-      break;
-    }
-    const { triggerNode, triggerKind, triggerLabel, focusMethod } = seed;
+    const { triggerNode, triggerKind, triggerLabel, focusMethod, inferred } = seed;
     const visited = /* @__PURE__ */ new Set([triggerNode.id]);
     const discoveredOrder = [triggerNode];
     const collaboratorsByStepNode = /* @__PURE__ */ new Map();
@@ -8288,15 +8335,21 @@ function synthesizeScenarios(_repoName, nodes, edges) {
     const queue = [
       { node: triggerNode, depth: 0 }
     ];
-    while (queue.length > 0 && discoveredOrder.length < 16) {
+    while (queue.length > 0 && discoveredOrder.length < 18) {
       const { node: current, depth } = queue.shift();
       if (depth >= 6) {
         continue;
       }
       let rawEdges = activeOutEdges.get(current.id) ?? [];
       if (depth === 0 && focusMethod) {
+        const calledNames = new Set(
+          focusMethod.callsInternal.flatMap((c) => {
+            const parts = c.split(".");
+            return [parts[0], parts[parts.length - 1]];
+          })
+        );
         const methodSpecific = rawEdges.filter(
-          (e) => e.sourceMethod === focusMethod.name
+          (e) => e.sourceMethod === focusMethod.name || e.targetMethod !== void 0 && calledNames.has(e.targetMethod) || calledNames.has(nodeById.get(e.target)?.name ?? "")
         );
         if (methodSpecific.length > 0) {
           rawEdges = methodSpecific;
@@ -8304,9 +8357,30 @@ function synthesizeScenarios(_repoName, nodes, edges) {
       }
       const hasNonImportEdge = rawEdges.some((e) => e.kind !== "imports");
       const filteredEdges = hasNonImportEdge ? rawEdges.filter((e) => e.kind !== "imports") : rawEdges;
+      if (hasNonImportEdge) {
+        for (const impEdge of rawEdges) {
+          if (impEdge.kind !== "imports") continue;
+          const impTarget = nodeById.get(impEdge.target);
+          if (!impTarget || impTarget.diffStatus === "removed" || impTarget.kind === "external" || isPureContractOrFixtureModule(impTarget)) {
+            continue;
+          }
+          if (!impTarget.triggerKind) {
+            addCollaborator(current.id, impTarget.id);
+            for (const subEdge of activeOutEdges.get(impTarget.id) ?? []) {
+              const subTarget = nodeById.get(subEdge.target);
+              if (subTarget && subTarget.diffStatus !== "removed" && subTarget.kind !== "external" && !subTarget.triggerKind && !isPureContractOrFixtureModule(subTarget)) {
+                addCollaborator(current.id, subTarget.id);
+              }
+            }
+          }
+        }
+      }
       for (const edge of filteredEdges) {
         const rawTarget = nodeById.get(edge.target);
         if (!rawTarget || rawTarget.diffStatus === "removed") {
+          continue;
+        }
+        if (rawTarget.id !== triggerNode.id && rawTarget.triggerKind && CROSS_BOUNDARY_TRIGGERS.has(rawTarget.triggerKind)) {
           continue;
         }
         if (rawTarget.kind === "interface") {
@@ -8342,9 +8416,6 @@ function synthesizeScenarios(_repoName, nodes, edges) {
           queue.push({ node: rawTarget, depth: depth + 1 });
         }
       }
-    }
-    if (discoveredOrder.length < 2 && codeNodes.length >= 2) {
-      continue;
     }
     let selectedActive = discoveredOrder;
     if (discoveredOrder.length > 7) {
@@ -8425,29 +8496,6 @@ function synthesizeScenarios(_repoName, nodes, edges) {
     }
     const orderedActiveNodes = [triggerNode, ...orderedRest];
     const candActiveIds = new Set(orderedActiveNodes.map((n) => n.id));
-    let isRedundant = false;
-    for (const prev of accepted) {
-      let overlap = 0;
-      for (const id of candActiveIds) {
-        if (prev.activeNodeIds.has(id)) {
-          overlap += 1;
-        }
-      }
-      const isSubsetOfPrev = overlap === candActiveIds.size;
-      const unionSize = candActiveIds.size + prev.activeNodeIds.size - overlap;
-      const jaccard = unionSize > 0 ? overlap / unionSize : 1;
-      if (isSubsetOfPrev && seed.priority >= prev.priority) {
-        isRedundant = true;
-        break;
-      }
-      if (jaccard >= 0.8 && seed.triggerKind === prev.scenario.triggerKind) {
-        isRedundant = true;
-        break;
-      }
-    }
-    if (isRedundant) {
-      continue;
-    }
     const finalStepNodes = [];
     const includedNodeIds = /* @__PURE__ */ new Set();
     const hasChangedActive = orderedActiveNodes.some(
@@ -8487,7 +8535,13 @@ function synthesizeScenarios(_repoName, nodes, edges) {
       }
     }
     const scenarioSlug = focusMethod ? `${slugifyId(triggerNode.name)}-${slugifyId(focusMethod.name)}` : slugifyId(triggerNode.name);
-    const scenarioId = `scenario-${scenarioSlug || accepted.length + 1}`;
+    let scenarioId = `scenario-${scenarioSlug || accepted.length + 1}`;
+    let suffixNum = 2;
+    while (usedScenarioIds.has(scenarioId)) {
+      scenarioId = `scenario-${scenarioSlug || accepted.length + 1}-${suffixNum}`;
+      suffixNum += 1;
+    }
+    usedScenarioIds.add(scenarioId);
     const scenarioEdges = edges.filter(
       (e) => includedNodeIds.has(e.source) && includedNodeIds.has(e.target)
     );
@@ -8641,8 +8695,17 @@ function synthesizeScenarios(_repoName, nodes, edges) {
     const bestRationaleStep = [...steps].filter((s) => Boolean(s.changeRationale)).sort(
       (a, b) => (rationaleSourcePriority[a.changeRationaleSource ?? "inferred"] ?? 3) - (rationaleSourcePriority[b.changeRationaleSource ?? "inferred"] ?? 3)
     )[0];
+    const allCoveredNodeIds = /* @__PURE__ */ new Set();
+    for (const st of steps) {
+      allCoveredNodeIds.add(st.nodeId);
+      for (const cid of st.collaboratorNodeIds) {
+        allCoveredNodeIds.add(cid);
+      }
+    }
     accepted.push({
+      seed,
       activeNodeIds: candActiveIds,
+      allCoveredNodeIds,
       priority: seed.priority,
       scenario: {
         id: scenarioId,
@@ -8650,6 +8713,8 @@ function synthesizeScenarios(_repoName, nodes, edges) {
         title,
         triggerKind,
         triggerLabel,
+        entrypointId: seed.entrypointId,
+        ...inferred ? { inferred: true } : {},
         story,
         outcome,
         diffStatus: scenarioDiffStatus,
@@ -8665,26 +8730,268 @@ function synthesizeScenarios(_repoName, nodes, edges) {
       }
     });
   }
-  accepted.sort((a, b) => {
-    const aSpotlight = a.scenario.changedStepsCount > 0 || a.scenario.improvementIds.length > 0 ? 1 : 0;
-    const bSpotlight = b.scenario.changedStepsCount > 0 || b.scenario.improvementIds.length > 0 ? 1 : 0;
-    if (aSpotlight !== bSpotlight) {
-      return bSpotlight - aSpotlight;
+  const nodePrimaryByTriggerId = /* @__PURE__ */ new Map();
+  for (const cand of accepted) {
+    if (!cand.seed.focusMethod && !nodePrimaryByTriggerId.has(cand.seed.triggerNode.id)) {
+      nodePrimaryByTriggerId.set(cand.seed.triggerNode.id, cand);
     }
-    const aImpact = a.scenario.changedStepsCount * 3 + a.scenario.improvementIds.length * 2;
-    const bImpact = b.scenario.changedStepsCount * 3 + b.scenario.improvementIds.length * 2;
-    if (aImpact !== bImpact) {
-      return bImpact - aImpact;
+  }
+  for (const cand of accepted) {
+    if (cand.seed.focusMethod) {
+      const parent = nodePrimaryByTriggerId.get(cand.seed.triggerNode.id);
+      if (parent && parent.scenario.id !== cand.scenario.id) {
+        cand.scenario.parentFlowId = parent.scenario.id;
+        cand.scenario.variantLabel = humanizeMethodAction(cand.seed.focusMethod.name);
+        parent.scenario.variantIds = parent.scenario.variantIds ?? [];
+        if (!parent.scenario.variantIds.includes(cand.scenario.id)) {
+          parent.scenario.variantIds.push(cand.scenario.id);
+        }
+      }
     }
-    if (a.priority !== b.priority) {
-      return a.priority - b.priority;
+  }
+  const primaryCands = accepted.filter((c) => !c.scenario.parentFlowId);
+  for (let i = 0; i < primaryCands.length; i += 1) {
+    const cand = primaryCands[i];
+    if (cand.scenario.parentFlowId || (cand.scenario.variantIds?.length ?? 0) > 0) {
+      continue;
     }
+    for (let j = 0; j < i; j += 1) {
+      const earlier = primaryCands[j];
+      if (earlier.scenario.parentFlowId || earlier.scenario.triggerKind !== cand.scenario.triggerKind) {
+        continue;
+      }
+      let overlap = 0;
+      for (const nid of cand.activeNodeIds) {
+        if (earlier.activeNodeIds.has(nid)) overlap += 1;
+      }
+      const unionSize = cand.activeNodeIds.size + earlier.activeNodeIds.size - overlap;
+      const jaccard = unionSize > 0 ? overlap / unionSize : 0;
+      if (jaccard >= 0.85 && cand.activeNodeIds.size > 1) {
+        cand.scenario.parentFlowId = earlier.scenario.id;
+        cand.scenario.variantLabel = getCleanNodeTitle(cand.seed.triggerNode);
+        earlier.scenario.variantIds = earlier.scenario.variantIds ?? [];
+        if (!earlier.scenario.variantIds.includes(cand.scenario.id)) {
+          earlier.scenario.variantIds.push(cand.scenario.id);
+        }
+        break;
+      }
+    }
+  }
+  const candById = new Map(accepted.map((c) => [c.scenario.id, c]));
+  const primaryByTriggerNode = /* @__PURE__ */ new Map();
+  for (const cand of accepted) {
+    if (!cand.scenario.parentFlowId) {
+      primaryByTriggerNode.set(cand.seed.triggerNode.id, cand);
+    }
+  }
+  for (const cand of accepted) {
+    const srcFlow = cand.scenario;
+    const srcEffectivePrimaryId = srcFlow.parentFlowId ?? srcFlow.id;
+    const srcTriggerLayerRank = LAYER_CHRONOLOGY[cand.seed.triggerNode.layer];
+    const flowContinues = /* @__PURE__ */ new Set();
+    for (let stepIdx = 0; stepIdx < srcFlow.steps.length; stepIdx += 1) {
+      const step = srcFlow.steps[stepIdx];
+      const stepContinues = /* @__PURE__ */ new Set();
+      const stepOwnedNodeIds = [step.nodeId, ...step.collaboratorNodeIds];
+      if (stepIdx > 0) {
+        const directTargetFlow = primaryByTriggerNode.get(step.nodeId);
+        if (directTargetFlow && directTargetFlow.scenario.id !== srcEffectivePrimaryId) {
+          const dstLayerRank = LAYER_CHRONOLOGY[directTargetFlow.seed.triggerNode.layer];
+          if (srcTriggerLayerRank <= dstLayerRank) {
+            stepContinues.add(directTargetFlow.scenario.id);
+          }
+        }
+      }
+      for (const ownerNid of stepOwnedNodeIds) {
+        for (const outEdge of activeOutEdges.get(ownerNid) ?? []) {
+          if (outEdge.kind === "imports") {
+            continue;
+          }
+          const targetNode = nodeById.get(outEdge.target);
+          if (!targetNode) continue;
+          const candidateTargets = targetNode.kind === "interface" ? implsByInterface.get(targetNode.id) ?? [] : [targetNode];
+          for (const concreteDst of candidateTargets) {
+            const dstPrimary = primaryByTriggerNode.get(concreteDst.id);
+            if (!dstPrimary || dstPrimary.scenario.id === srcEffectivePrimaryId) {
+              continue;
+            }
+            const dstLayerRank = LAYER_CHRONOLOGY[dstPrimary.seed.triggerNode.layer];
+            if (srcTriggerLayerRank <= dstLayerRank || outEdge.label === "HTTP API request") {
+              stepContinues.add(dstPrimary.scenario.id);
+            }
+          }
+        }
+      }
+      if (stepContinues.size > 0) {
+        step.continuesInto = Array.from(stepContinues);
+        for (const dstId of stepContinues) {
+          flowContinues.add(dstId);
+          const dstCand = candById.get(dstId);
+          if (dstCand && !srcFlow.parentFlowId) {
+            dstCand.scenario.calledFrom = dstCand.scenario.calledFrom ?? [];
+            if (!dstCand.scenario.calledFrom.includes(srcFlow.id)) {
+              dstCand.scenario.calledFrom.push(srcFlow.id);
+            }
+          }
+        }
+      }
+    }
+    if (flowContinues.size > 0) {
+      srcFlow.continuesInto = Array.from(flowContinues);
+    }
+  }
+  const computeTransitiveReach = (flowId, seen = /* @__PURE__ */ new Set()) => {
+    const out = /* @__PURE__ */ new Set();
+    if (seen.has(flowId)) return out;
+    seen.add(flowId);
+    const cand = candById.get(flowId);
+    if (!cand) return out;
+    for (const nid of cand.allCoveredNodeIds) {
+      const n = nodeById.get(nid);
+      if (n && n.kind !== "external" && n.kind !== "interface" && n.diffStatus !== "removed" && !isPureContractOrFixtureModule(n)) {
+        out.add(nid);
+      }
+    }
+    for (const vid of cand.scenario.variantIds ?? []) {
+      for (const nid of computeTransitiveReach(vid, seen)) {
+        out.add(nid);
+      }
+    }
+    for (const nextId of cand.scenario.continuesInto ?? []) {
+      for (const nid of computeTransitiveReach(nextId, seen)) {
+        out.add(nid);
+      }
+    }
+    return out;
+  };
+  for (const cand of accepted) {
+    cand.scenario.reachedModuleCount = computeTransitiveReach(
+      cand.scenario.id
+    ).size;
+  }
+  const journeyDepthById = /* @__PURE__ */ new Map();
+  const resolveDepth = (flowId, stack = /* @__PURE__ */ new Set()) => {
+    if (journeyDepthById.has(flowId)) {
+      return journeyDepthById.get(flowId);
+    }
+    if (stack.has(flowId)) return 0;
+    stack.add(flowId);
+    const cand = candById.get(flowId);
+    if (!cand) return 0;
+    const effectiveId = cand.scenario.parentFlowId ?? flowId;
+    if (effectiveId !== flowId) {
+      const d = resolveDepth(effectiveId, stack);
+      journeyDepthById.set(flowId, d);
+      return d;
+    }
+    const callers = cand.scenario.calledFrom ?? [];
+    if (callers.length === 0) {
+      journeyDepthById.set(flowId, 0);
+      return 0;
+    }
+    let minCallerDepth = Infinity;
+    for (const callerId of callers) {
+      minCallerDepth = Math.min(minCallerDepth, resolveDepth(callerId, stack));
+    }
+    const depth = Number.isFinite(minCallerDepth) ? minCallerDepth + 1 : 0;
+    journeyDepthById.set(flowId, depth);
+    return depth;
+  };
+  const resolveJourneyRoot = (flowId, stack = /* @__PURE__ */ new Set()) => {
+    if (stack.has(flowId)) return flowId;
+    stack.add(flowId);
+    const cand = candById.get(flowId);
+    if (!cand) return flowId;
+    if (cand.scenario.parentFlowId) {
+      return resolveJourneyRoot(cand.scenario.parentFlowId, stack);
+    }
+    const callers = cand.scenario.calledFrom ?? [];
+    if (callers.length === 0) {
+      return flowId;
+    }
+    const bestCaller = [...callers].sort(
+      (a, b) => (candById.get(b)?.scenario.reachedModuleCount ?? 0) - (candById.get(a)?.scenario.reachedModuleCount ?? 0)
+    )[0];
+    return bestCaller ? resolveJourneyRoot(bestCaller, stack) : flowId;
+  };
+  for (const cand of accepted) {
+    resolveDepth(cand.scenario.id);
+    cand.scenario.journeyRootId = resolveJourneyRoot(cand.scenario.id);
+  }
+  const globallyCoveredSet = /* @__PURE__ */ new Set();
+  for (const cand of accepted) {
+    for (const nid of cand.allCoveredNodeIds) {
+      globallyCoveredSet.add(nid);
+    }
+  }
+  const coveredModuleIds = [];
+  const unreachedModules = [];
+  for (const mod of nonTrivialCodeNodes) {
+    if (globallyCoveredSet.has(mod.id)) {
+      coveredModuleIds.push(mod.id);
+    } else {
+      const hasAnyEdge = (activeInCount.get(mod.id) ?? 0) > 0 || (activeOutEdges.get(mod.id)?.length ?? 0) > 0;
+      const reason = mod.layer === "shared" ? "utility_or_config" : hasAnyEdge ? "unwired_component" : "isolated_module";
+      unreachedModules.push({
+        nodeId: mod.id,
+        name: mod.name,
+        displayName: getCleanNodeTitle(mod),
+        filePath: mod.filePath,
+        layer: mod.layer,
+        kind: mod.kind,
+        diffStatus: mod.diffStatus,
+        reason
+      });
+    }
+  }
+  const orderedPrimaries = accepted.filter((c) => !c.scenario.parentFlowId).sort((a, b) => {
+    const infA = a.scenario.inferred ? 1 : 0;
+    const infB = b.scenario.inferred ? 1 : 0;
+    if (infA !== infB) return infA - infB;
+    const depthA = journeyDepthById.get(a.scenario.id) ?? 0;
+    const depthB = journeyDepthById.get(b.scenario.id) ?? 0;
+    if (depthA !== depthB) return depthA - depthB;
+    const reachA = a.scenario.reachedModuleCount ?? 0;
+    const reachB = b.scenario.reachedModuleCount ?? 0;
+    if (reachA !== reachB) return reachB - reachA;
+    if (a.priority !== b.priority) return a.priority - b.priority;
     return b.scenario.steps.length - a.scenario.steps.length;
   });
-  return accepted.slice(0, 8).map((entry, idx) => ({
-    ...entry.scenario,
+  const finalScenarios = [];
+  const emittedIds = /* @__PURE__ */ new Set();
+  for (const primary of orderedPrimaries) {
+    if (emittedIds.has(primary.scenario.id)) continue;
+    emittedIds.add(primary.scenario.id);
+    finalScenarios.push(primary.scenario);
+    for (const varId of primary.scenario.variantIds ?? []) {
+      const varCand = candById.get(varId);
+      if (varCand && !emittedIds.has(varCand.scenario.id)) {
+        emittedIds.add(varCand.scenario.id);
+        finalScenarios.push(varCand.scenario);
+      }
+    }
+  }
+  for (const cand of accepted) {
+    if (!emittedIds.has(cand.scenario.id)) {
+      emittedIds.add(cand.scenario.id);
+      finalScenarios.push(cand.scenario);
+    }
+  }
+  const rankedScenarios = finalScenarios.map((sc, idx) => ({
+    ...sc,
     rank: idx + 1
   }));
+  return {
+    scenarios: rankedScenarios,
+    flowCoverage: {
+      totalNonTrivialModules: nonTrivialCodeNodes.length,
+      coveredModuleIds,
+      coveredCount: coveredModuleIds.length,
+      unreachedModules,
+      detectedEntrypointCount,
+      synthesizedFlowCount: rankedScenarios.length
+    }
+  };
 }
 
 // src/core/improvements.ts
@@ -11787,7 +12094,7 @@ async function mapWithConcurrency(items, concurrency, worker) {
 }
 function computeSemanticSignature(snapshot) {
   const hash = crypto5.createHash("sha256");
-  hash.update("v5-scenarios-comprehension:");
+  hash.update("v6-complete-journeys:");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   hash.update(snapshot.target.baseRef ?? "");
@@ -12146,7 +12453,7 @@ function buildScenariosForOperationInput(snapshot, mergedNodes) {
   if (scenarios.length === 0) {
     return void 0;
   }
-  return scenarios.slice(0, 10).map((sc) => ({
+  return scenarios.slice(0, 24).map((sc) => ({
     id: sc.id,
     currentTitle: sc.title,
     triggerLabel: sc.triggerLabel,
@@ -12485,7 +12792,7 @@ var FlowLensEngine = class extends EventEmitter {
       }
       sf.improvementIds = Array.from(sfImps);
     }
-    const scenarios = synthesizeScenarios(
+    const { scenarios, flowCoverage } = synthesizeScenariosWithCoverage(
       resolvedTarget.repoName,
       graph.nodes,
       graph.edges
@@ -12513,6 +12820,7 @@ var FlowLensEngine = class extends EventEmitter {
       edges: graph.edges,
       subsystems: graph.subsystems,
       scenarios,
+      flowCoverage,
       improvements,
       pinnedChanges: [...this.pinnedChanges],
       activeAgentRun: this.activeAgentRun
@@ -13676,6 +13984,7 @@ export {
   stripCommentsAndLiterals,
   synthesizeMainSystemFlow,
   synthesizeScenarios,
+  synthesizeScenariosWithCoverage,
   testAiProviderConnection,
   testForgeProviderConnection,
   updateSettings

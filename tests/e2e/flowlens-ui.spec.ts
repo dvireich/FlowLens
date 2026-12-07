@@ -128,6 +128,16 @@ public class SqlLedgerRepository : ILedgerRepository
 `
   );
 
+  // Unwired module to verify explicit "Not part of any flow" coverage proof in sidebar & canvas
+  fs.writeFileSync(
+    path.join(sampleRepoDir, "src", "services", "UnwiredAuditArchiver.cs"),
+    `public class UnwiredAuditArchiver
+{
+    public void ArchiveColdSnapshots() {}
+}
+`
+  );
+
   await runCmd("git", ["add", "-A"], sampleRepoDir);
   await runCmd("git", ["commit", "-m", "Initial platform architecture"], sampleRepoDir);
 
@@ -240,6 +250,17 @@ test("FlowLens Luxury UX: Welcoming Sidebar, Google-Maps Semantic Zoom, Concept 
     /is-active/
   );
   await expect(page.locator(".fl-scenario-card").first()).toBeVisible();
+  // Verify complete map invariant: rendered flow regions === snapshot.scenarios.length, plus coverage & unreached group!
+  const fixtureSnap = (await (
+    await page.request.get(`${server!.url}api/snapshot`)
+  ).json()) as { scenarios: Array<{ id: string }> };
+  await expect(page.locator("[data-flow-region-id]")).toHaveCount(
+    fixtureSnap.scenarios.length
+  );
+  await expect(page.locator("[data-unreached-group='true']")).toBeAttached();
+  await expect(page.getByTestId("flow-coverage-summary")).toBeVisible();
+  await expect(page.getByTestId("affected-flows-section")).toBeVisible();
+  await expect(page.getByTestId("sidebar-unreached-group")).toBeVisible();
   // Verify both "What changed:" and "Why:" render on changed Flow cards
   await expect(page.locator(".fl-diff-what-line").first()).toBeVisible();
   await expect(page.locator(".fl-diff-why-line").first()).toBeVisible();
@@ -304,10 +325,16 @@ test("FlowLens Luxury UX: Welcoming Sidebar, Google-Maps Semantic Zoom, Concept 
   await page.keyboard.press("Escape");
   await expect(page.locator(".fl-concept-modal-card")).toHaveCount(0);
 
-  // 3. Click Flow Card Body -> Enters Step-by-Step Flow + Expands Chronological Step Trail in Sidebar
-  await page.locator(".fl-scenario-card").first().click();
+  // 3. Click Changed Flow Card Body -> Expands Flow IN PLACE on the Complete World Map (all other regions stay on canvas!)
+  await page
+    .locator(".fl-scenario-card.diff-modified .fl-scenario-title")
+    .first()
+    .click();
   await page.waitForTimeout(650);
   await expect(page.locator(".fl-step-card").first()).toBeVisible();
+  await expect(page.locator("[data-flow-region-id]")).toHaveCount(
+    fixtureSnap.scenarios.length
+  );
   await expect(page.locator(".fl-toc-step-trail")).toBeVisible();
   await page.screenshot({
     path: path.join(ARTIFACT_DIR, "03-desktop-flow-standard.png")
@@ -446,9 +473,22 @@ test("FlowLens visualizes its own multi-module codebase cleanly across Overview,
   page.on("pageerror", (err) => errors.push(err.message));
 
   try {
+    const selfSnap = (await (
+      await page.request.get(`${selfServer.url}api/snapshot`)
+    ).json()) as { scenarios: Array<{ id: string }> };
+    expect(selfSnap.scenarios.length).toBeGreaterThan(8);
+
     await page.goto(selfServer.url, { waitUntil: "networkidle" });
     await expect(page.locator(".fl-brand-name")).toHaveText("FlowLens");
     await page.waitForTimeout(650);
+
+    // Complete Map Check: rendered flow regions on canvas === snapshot.scenarios.length (> 8 flows, zero truncation!) + unreached group visible!
+    await expect(page.locator("[data-flow-region-id]")).toHaveCount(
+      selfSnap.scenarios.length
+    );
+    await expect(page.locator("[data-unreached-group='true']")).toBeVisible();
+    await expect(page.getByTestId("flow-coverage-summary")).toBeVisible();
+    await expect(page.getByTestId("sidebar-unreached-group")).toBeVisible();
 
     // Mathematically verify zero bounding-box overlap across all Scenario Cards!
     const cards = page.locator(".fl-scenario-card");

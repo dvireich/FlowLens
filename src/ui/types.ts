@@ -36,6 +36,7 @@ export type TriggerKind =
   | "cli_command"
   | "mcp_tool"
   | "event_consumer"
+  | "scheduled_job"
   | "ui_action"
   | "orchestrator";
 
@@ -58,10 +59,12 @@ export interface ScenarioStep {
   story: string;
   diffStatus: DiffStatus;
   behavioralChange?: string;
+  diffSummary?: string;
   changeRationale?: string;
   changeRationaleSource?: ChangeRationaleSource;
   nodeId: string;
   collaboratorNodeIds: string[];
+  continuesInto?: string[];
   methodId?: string;
   filePath: string;
   startLine: number;
@@ -80,10 +83,20 @@ export interface FlowScenario {
   title: string;
   triggerKind: TriggerKind;
   triggerLabel: string;
+  entrypointId?: string;
+  inferred?: boolean;
+  parentFlowId?: string;
+  variantLabel?: string;
+  variantIds?: string[];
+  calledFrom?: string[];
+  continuesInto?: string[];
+  journeyRootId?: string;
+  reachedModuleCount?: number;
   story: string;
   outcome: string;
   diffStatus: DiffStatus;
   behavioralDiffSummary?: string;
+  diffSummary?: string;
   changeRationale?: string;
   changeRationaleSource?: ChangeRationaleSource;
   steps: ScenarioStep[];
@@ -421,6 +434,26 @@ export interface AgentRunState {
   logs: string[];
 }
 
+export interface UnreachedModuleItem {
+  nodeId: string;
+  name: string;
+  displayName: string;
+  filePath: string;
+  layer: ArchitectureLayer;
+  kind: ArchNodeKind;
+  diffStatus: DiffStatus;
+  reason: "isolated_module" | "utility_or_config" | "unwired_component";
+}
+
+export interface FlowCoverageSummary {
+  totalNonTrivialModules: number;
+  coveredModuleIds: string[];
+  coveredCount: number;
+  unreachedModules: UnreachedModuleItem[];
+  detectedEntrypointCount: number;
+  synthesizedFlowCount: number;
+}
+
 export interface FlowLensSnapshot {
   generatedAt: string;
   target: ResolvedTarget;
@@ -446,6 +479,7 @@ export interface FlowLensSnapshot {
   nodes: ArchNode[];
   edges: ArchEdge[];
   scenarios?: FlowScenario[];
+  flowCoverage?: FlowCoverageSummary;
   subsystems?: SubsystemInfo[];
   concepts?: DiscoveredConcept[];
   improvements: ImprovementRecommendation[];

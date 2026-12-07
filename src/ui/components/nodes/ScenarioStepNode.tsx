@@ -52,6 +52,8 @@ function ScenarioStepNodeInner({ data }: NodeProps) {
     step,
     expanded,
     collaborators,
+    continuesIntoLinks,
+    isDimmedOverlay,
     isPlayheadActive,
     isSelected,
     highlightHotspots,
@@ -59,6 +61,7 @@ function ScenarioStepNodeInner({ data }: NodeProps) {
     onInspectRules,
     onOpenCode,
     onSelectCollaborator,
+    onFollowContinuation,
     onOpenImprovement
   } = data as ScenarioStepNodeData;
 
@@ -119,6 +122,7 @@ function ScenarioStepNodeInner({ data }: NodeProps) {
         showDetails ? "is-expanded" : "is-compact",
         `is-lod-${lodTier}`,
         `diff-${step.diffStatus}`,
+        isDimmedOverlay ? "is-dimmed-overlay" : "",
         hasImprovements ? "has-improvement" : "",
         hasImprovements && highlightHotspots ? "is-hotspot-pulsing" : "",
         isPlayheadActive ? "is-playhead-active" : "",
@@ -249,6 +253,24 @@ function ScenarioStepNodeInner({ data }: NodeProps) {
               kind={dep.kind}
               label={dep.label}
             />
+          ))}
+        </div>
+      )}
+
+      {(continuesIntoLinks?.length ?? 0) > 0 && (
+        <div className="fl-step-continues-row">
+          {continuesIntoLinks!.map((link) => (
+            <button
+              key={link.flowId}
+              type="button"
+              className="fl-continues-chip"
+              onClick={(e) => {
+                e.stopPropagation();
+                onFollowContinuation?.(link.flowId);
+              }}
+            >
+              <span>Continues in → {link.title}</span>
+            </button>
           ))}
         </div>
       )}

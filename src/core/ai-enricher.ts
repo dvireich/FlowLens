@@ -136,7 +136,7 @@ export async function mapWithConcurrency<T, R>(
 
 export function computeSemanticSignature(snapshot: FlowLensSnapshot): string {
   const hash = crypto.createHash("sha256");
-  hash.update("v5-scenarios-comprehension:");
+  hash.update("v6-complete-journeys:");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   hash.update(snapshot.target.baseRef ?? "");
@@ -580,7 +580,7 @@ function buildScenariosForOperationInput(
   if (scenarios.length === 0) {
     return undefined;
   }
-  return scenarios.slice(0, 10).map((sc) => ({
+  return scenarios.slice(0, 24).map((sc) => ({
     id: sc.id,
     currentTitle: sc.title,
     triggerLabel: sc.triggerLabel,

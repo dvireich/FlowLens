@@ -1359,6 +1359,20 @@ function detectNodeTrigger(node, allLines) {
       };
     }
   }
+  if (/\b(?:TimerTrigger|CronJob|@Scheduled|cron\.schedule|Hangfire|Quartz)\b/.test(
+    nodeSource
+  ) || /(?:Scheduler|CronJob|NightlyJob|PeriodicSync)$/i.test(node.name)) {
+    return {
+      triggerKind: "scheduled_job",
+      triggerLabel: subject ? `Scheduled Job \xB7 ${subject}` : "Scheduled Job \xB7 Periodic Task"
+    };
+  }
+  if (lowerPath.endsWith("/extension.ts") || lowerPath === "extension.ts" || lowerPath.endsWith("/extension.js") || /\bjoinSession\s*\(|\bcreateCanvas\s*\(/.test(nodeSource)) {
+    return {
+      triggerKind: "mcp_tool",
+      triggerLabel: "Copilot Extension \xB7 Canvas & Tools"
+    };
+  }
   const isReactViewFile = lowerPath.endsWith(".tsx") || lowerPath.endsWith(".jsx");
   const isChildComponentDir = lowerPath.includes("/components/");
   if (isReactViewFile && !isChildComponentDir && (/(?:Page|App|Workspace|Dashboard)$/i.test(node.name) || lowerName === "app")) {

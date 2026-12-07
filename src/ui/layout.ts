@@ -6,6 +6,7 @@ import type {
   ArchNode,
   DecisionKind,
   DiffStatus,
+  FlowCoverageSummary,
   FlowLensSnapshot,
   FlowScenario,
   GraphDirection,
@@ -20,6 +21,7 @@ import type {
   SubFlowCluster,
   SubFlowEdge,
   TriggerKind,
+  UnreachedModuleItem,
   ViewMode,
   ZoomRung
 } from "./types";
@@ -2727,6 +2729,7 @@ export const TRIGGER_KIND_LABELS: Record<TriggerKind, string> = {
   cli_command: "CLI",
   mcp_tool: "MCP Tool",
   event_consumer: "Event Stream",
+  scheduled_job: "Scheduled Job",
   ui_action: "User Action",
   orchestrator: "Workflow"
 };
@@ -2873,16 +2876,70 @@ export function resolveSnapshotScenarios(
           narrative: snapshot.mainFlow?.narrative
         });
 
-  return [...base].sort((a, b) => {
-    const aChanged =
-      a.diffStatus !== "unchanged" || a.changedStepsCount > 0 ? 0 : 1;
-    const bChanged =
-      b.diffStatus !== "unchanged" || b.changedStepsCount > 0 ? 0 : 1;
-    if (aChanged !== bChanged) {
-      return aChanged - bChanged;
+  // Preserve canonical "how the system works" rank order (Journey Roots -> Variants -> Downstream Flows)
+  return [...base].sort((a, b) => a.rank - b.rank);
+}
+
+export function computeEffectiveFlowCoverage(
+  snapshot: FlowLensSnapshot
+): FlowCoverageSummary {
+  if (snapshot.flowCoverage) {
+    return snapshot.flowCoverage;
+  }
+  const scenarios = resolveSnapshotScenarios(snapshot);
+  const coveredSet = new Set<string>();
+  for (const sc of scenarios) {
+    for (const st of sc.steps) {
+      if (st.nodeId) coveredSet.add(st.nodeId);
+      for (const cid of st.collaboratorNodeIds ?? []) {
+        coveredSet.add(cid);
+      }
     }
-    return a.rank - b.rank;
+  }
+
+  const nonTrivialNodes = (snapshot.nodes ?? []).filter((n) => {
+    if (
+      n.kind === "external" ||
+      n.kind === "interface" ||
+      n.diffStatus === "removed"
+    ) {
+      return false;
+    }
+    const lower = n.name.toLowerCase();
+    if (lower === "types" || lower === "demodata") {
+      return false;
+    }
+    return true;
   });
+
+  const coveredModuleIds: string[] = [];
+  const unreachedModules: UnreachedModuleItem[] = [];
+  for (const mod of nonTrivialNodes) {
+    if (coveredSet.has(mod.id)) {
+      coveredModuleIds.push(mod.id);
+    } else {
+      unreachedModules.push({
+        nodeId: mod.id,
+        name: mod.name,
+        displayName: humanizeArchTitle(mod),
+        filePath: mod.filePath,
+        layer: mod.layer,
+        kind: mod.kind,
+        diffStatus: mod.diffStatus,
+        reason:
+          mod.layer === "shared" ? "utility_or_config" : "isolated_module"
+      });
+    }
+  }
+
+  return {
+    totalNonTrivialModules: nonTrivialNodes.length,
+    coveredModuleIds,
+    coveredCount: coveredModuleIds.length,
+    unreachedModules,
+    detectedEntrypointCount: scenarios.filter((s) => !s.inferred).length,
+    synthesizedFlowCount: scenarios.length
+  };
 }
 
 export function resolveZoomRungFromViewport(
@@ -2915,26 +2972,55 @@ export function zoomRungToSemanticLevel(rung: ZoomRung): SemanticZoomLevel {
 }
 
 export function estimateScenarioCardHeight(scenario: FlowScenario): number {
-  const base = 276;
+  const contExtra = (scenario.continuesInto?.length ?? 0) > 0 ? 40 : 0;
+  if (scenario.parentFlowId) {
+    const varDiff =
+      scenario.diffStatus !== "unchanged" && scenario.behavioralDiffSummary
+        ? scenario.changeRationale
+          ? 112
+          : 78
+        : 0;
+    return 264 + varDiff + contExtra;
+  }
+  const base = 322;
   const diffExtra =
     scenario.diffStatus !== "unchanged" && scenario.behavioralDiffSummary
       ? scenario.changeRationale
-        ? 124
-        : 88
+        ? 132
+        : 92
       : 0;
   const extCount = Math.min(4, scenario.externalDependencies.length);
-  const extExtra = extCount > 2 ? 68 : extCount > 0 ? 40 : 0;
-  return base + diffExtra + extExtra;
+  const extExtra = extCount > 2 ? 68 : extCount > 0 ? 42 : 0;
+  return base + diffExtra + extExtra + contExtra;
+}
+
+export interface ContinuationLinkInfo {
+  flowId: string;
+  title: string;
 }
 
 export interface ScenarioCardNodeData extends Record<string, unknown> {
   scenario: FlowScenario;
   isSelected: boolean;
   isActiveScenario: boolean;
+  isExpandedInPlace?: boolean;
+  expandedRegionWidth?: number;
+  expandedRegionHeight?: number;
+  isDimmedOverlay?: boolean;
+  continuesIntoLinks?: ContinuationLinkInfo[];
   highlightHotspots: boolean;
   onSelectScenario: (scenarioId: string) => void;
   onTraceSpine: (scenarioId: string) => void;
+  onCollapseRegion?: (scenarioId: string) => void;
+  onFollowContinuation?: (targetFlowId: string) => void;
   onOpenImprovement: (improvementId: string) => void;
+}
+
+export interface UnreachedGroupNodeData extends Record<string, unknown> {
+  coverage: FlowCoverageSummary;
+  isDimmedOverlay?: boolean;
+  onSelectNode: (nodeId: string) => void;
+  onOpenCode: (nodeId: string) => void;
 }
 
 export function buildScenarioOverviewGraph(
@@ -2946,26 +3032,41 @@ export function buildScenarioOverviewGraph(
   callbacks: {
     selectedScenarioId?: string | null;
     activeScenarioId?: string | null;
+    expandedFlowIds?: ReadonlySet<string>;
+    expandedStepIds?: ReadonlySet<string>;
+    deepInlineCode?: boolean;
+    playheadStepId?: string | null;
+    selectedStepId?: string | null;
     highlightHotspots?: boolean;
     onSelectScenario?: (scenarioId: string) => void;
     onTraceSpine?: (scenarioId: string) => void;
+    onCollapseRegion?: (scenarioId: string) => void;
+    onSelectStep?: (scenarioId: string, stepId: string) => void;
+    onInspectRules?: (stepId: string) => void;
+    onOpenStepCode?: (scenarioId: string, stepId: string, line?: number) => void;
+    onSelectCollaborator?: (nodeId: string) => void;
+    onOpenNodeCode?: (nodeId: string) => void;
     onOpenImprovement?: (improvementId: string) => void;
   } = {}
 ): {
-  nodes: Node<ScenarioCardNodeData>[];
+  nodes: Node[];
   edges: Edge[];
   scenarios: FlowScenario[];
+  regionBounds: Map<string, WorldBounds>;
+  stepBounds: Map<string, WorldBounds>;
+  unreachedBounds: WorldBounds;
 } {
   const allScenarios = resolveSnapshotScenarios(snapshot);
+  const scenarioById = new Map(allScenarios.map((s) => [s.id, s]));
+  const coverage = computeEffectiveFlowCoverage(snapshot);
   const query = (filter.searchQuery ?? "").trim().toLowerCase();
+  const expandedFlows = callbacks.expandedFlowIds ?? new Set<string>();
 
-  const filtered = allScenarios.filter((scen) => {
+  const matchesScenarioOverlay = (scen: FlowScenario): boolean => {
     if (filter.onlyChanged) {
       const hasChange =
         scen.diffStatus !== "unchanged" || scen.changedStepsCount > 0;
-      if (!hasChange) {
-        return false;
-      }
+      if (!hasChange) return false;
     }
     if (query) {
       const hay = [
@@ -2974,63 +3075,527 @@ export function buildScenarioOverviewGraph(
         scen.story,
         scen.outcome,
         scen.behavioralDiffSummary ?? "",
+        scen.variantLabel ?? "",
         ...scen.steps.flatMap((st) => [st.title, st.role, st.story, st.filePath])
       ]
         .join(" ")
         .toLowerCase();
-      if (!hay.includes(query)) {
-        return false;
-      }
+      if (!hay.includes(query)) return false;
     }
     return true;
-  });
+  };
 
+  // Compute topological Journey Column (`0` = Journey Roots, `1` = Downstream Layer, `2` = Shared Core)
   const isNarrowCanvas =
     typeof window !== "undefined" && window.innerWidth < 1040;
-  const cols = isNarrowCanvas || filtered.length <= 1 ? 1 : 2;
-  const rows = Math.ceil(filtered.length / cols);
-  const colGap = 76;
-  const rowGap = 72;
+  const maxJourneyCols = isNarrowCanvas ? 2 : 3;
 
-  const rowHeights = Array.from({ length: rows }, () => 0);
-  filtered.forEach((scen, idx) => {
-    const r = Math.floor(idx / cols);
-    rowHeights[r] = Math.max(rowHeights[r], estimateScenarioCardHeight(scen));
-  });
+  const colByFlowId = new Map<string, number>();
+  const resolveCol = (flowId: string, stack = new Set<string>()): number => {
+    if (colByFlowId.has(flowId)) return colByFlowId.get(flowId)!;
+    if (stack.has(flowId)) return 0;
+    stack.add(flowId);
+    const sc = scenarioById.get(flowId);
+    if (!sc) return 0;
+    if (sc.parentFlowId && scenarioById.has(sc.parentFlowId)) {
+      const parentCol = resolveCol(sc.parentFlowId, stack);
+      colByFlowId.set(flowId, parentCol);
+      return parentCol;
+    }
+    const callers = (sc.calledFrom ?? []).filter((cid) => scenarioById.has(cid));
+    if (callers.length === 0) {
+      colByFlowId.set(flowId, 0);
+      return 0;
+    }
+    let maxParentCol = 0;
+    for (const cid of callers) {
+      maxParentCol = Math.max(maxParentCol, resolveCol(cid, stack) + 1);
+    }
+    const clamped = Math.min(maxJourneyCols - 1, maxParentCol);
+    colByFlowId.set(flowId, clamped);
+    return clamped;
+  };
 
-  const rowStartY: number[] = [];
-  let curY = 60;
-  for (let r = 0; r < rows; r += 1) {
-    rowStartY.push(curY);
-    curY += rowHeights[r] + rowGap;
+  for (const sc of allScenarios) {
+    resolveCol(sc.id);
   }
 
-  const rfNodes: Node<ScenarioCardNodeData>[] = filtered.map((scenario, idx) => {
-    const c = idx % cols;
-    const r = Math.floor(idx / cols);
-    const x = 60 + c * (SCENARIO_CARD_WIDTH + colGap);
-    const y = rowStartY[r];
+  // Group flows by column while keeping variants immediately beneath their parent flow!
+  const flowsByCol = new Map<number, FlowScenario[]>();
+  for (const sc of allScenarios) {
+    const col = colByFlowId.get(sc.id) ?? 0;
+    const list = flowsByCol.get(col) ?? [];
+    list.push(sc);
+    flowsByCol.set(col, list);
+  }
 
-    return {
-      id: `scenario:${scenario.id}`,
-      type: "scenarioCard",
-      position: { x, y },
-      data: {
-        scenario,
-        isSelected: callbacks.selectedScenarioId === scenario.id,
-        isActiveScenario: callbacks.activeScenarioId === scenario.id,
-        highlightHotspots: Boolean(callbacks.highlightHotspots),
-        onSelectScenario: callbacks.onSelectScenario ?? (() => {}),
-        onTraceSpine: callbacks.onTraceSpine ?? (() => {}),
-        onOpenImprovement: callbacks.onOpenImprovement ?? (() => {})
+  // If every flow landed in col 0 (no cross-flow links) and there are >= 2 flows on wide desktop,
+  // distribute top-level primary groups evenly across 2 columns so the world map stays balanced
+  const usedCols = Array.from(flowsByCol.keys()).sort((a, b) => a - b);
+  if (usedCols.length === 1 && usedCols[0] === 0 && !isNarrowCanvas) {
+    const col0 = flowsByCol.get(0) ?? [];
+    const primaryGroups: FlowScenario[][] = [];
+    const groupByPrimary = new Map<string, FlowScenario[]>();
+    for (const sc of col0) {
+      const key = sc.parentFlowId ?? sc.id;
+      let grp = groupByPrimary.get(key);
+      if (!grp) {
+        grp = [];
+        groupByPrimary.set(key, grp);
+        primaryGroups.push(grp);
       }
+      grp.push(sc);
+    }
+    if (primaryGroups.length >= 2) {
+      flowsByCol.set(0, []);
+      flowsByCol.set(1, []);
+      primaryGroups.forEach((grp, idx) => {
+        const targetCol = idx % 2;
+        flowsByCol.get(targetCol)!.push(...grp);
+        for (const item of grp) {
+          colByFlowId.set(item.id, targetCol);
+        }
+      });
+    }
+  }
+
+  const activeColIndices = Array.from(flowsByCol.keys())
+    .filter((c) => (flowsByCol.get(c)?.length ?? 0) > 0)
+    .sort((a, b) => a - b);
+
+  // Measure each flow region (compact tile vs expanded-in-place step graph!)
+  interface FlowRegionPlan {
+    scenario: FlowScenario;
+    expanded: boolean;
+    width: number;
+    height: number;
+    stepLayout?: {
+      steps: ScenarioStep[];
+      cardWidth: number;
+      colGap: number;
+      rowStartOffsets: number[];
+      safeCols: number;
+      collabsByStepId: Map<string, StepCollaboratorItem[]>;
+      heightByStepId: Map<string, number>;
     };
+  }
+
+  const HEADER_HEIGHT_IN_EXPANDED_REGION = 118;
+  const REGION_PAD_X = 28;
+  const REGION_PAD_BOTTOM = 28;
+
+  const planByFlowId = new Map<string, FlowRegionPlan>();
+  for (const sc of allScenarios) {
+    const isExp = expandedFlows.has(sc.id) && sc.steps.length > 0;
+    if (!isExp) {
+      const w = sc.parentFlowId ? SCENARIO_CARD_WIDTH - 24 : SCENARIO_CARD_WIDTH;
+      planByFlowId.set(sc.id, {
+        scenario: sc,
+        expanded: false,
+        width: w,
+        height: estimateScenarioCardHeight(sc)
+      });
+      continue;
+    }
+
+    const orderedSteps = [...sc.steps].sort((a, b) => a.order - b.order);
+    const anyStepRuleExpanded =
+      Boolean(callbacks.deepInlineCode) ||
+      orderedSteps.some((st) => Boolean(callbacks.expandedStepIds?.has(st.id)));
+    const stepCardWidth = anyStepRuleExpanded
+      ? SCENARIO_STEP_EXPANDED_WIDTH
+      : SCENARIO_STEP_COMPACT_WIDTH;
+    const stepColGap = 76;
+    const stepRowGap = 78;
+    const safeCols =
+      isNarrowCanvas || orderedSteps.length <= 1
+        ? 1
+        : Math.min(2, orderedSteps.length);
+    const totalStepRows = Math.ceil(orderedSteps.length / safeCols);
+
+    const collabsByStepId = new Map<string, StepCollaboratorItem[]>();
+    const heightByStepId = new Map<string, number>();
+    for (const st of orderedSteps) {
+      const collabs = resolveStepCollaborators(st, snapshot);
+      collabsByStepId.set(st.id, collabs);
+      const stepOpen =
+        Boolean(callbacks.deepInlineCode) ||
+        Boolean(callbacks.expandedStepIds?.has(st.id));
+      heightByStepId.set(
+        st.id,
+        estimateScenarioStepHeight(
+          st,
+          stepOpen,
+          collabs.length,
+          Boolean(callbacks.deepInlineCode)
+        )
+      );
+    }
+
+    const rowHeights = Array.from({ length: totalStepRows }, () => 0);
+    orderedSteps.forEach((st, idx) => {
+      const r = Math.floor(idx / safeCols);
+      rowHeights[r] = Math.max(
+        rowHeights[r] ?? 0,
+        heightByStepId.get(st.id) ?? 280
+      );
+    });
+
+    const rowStartOffsets: number[] = [];
+    let relY = HEADER_HEIGHT_IN_EXPANDED_REGION;
+    for (let r = 0; r < totalStepRows; r += 1) {
+      rowStartOffsets.push(relY);
+      relY += (rowHeights[r] ?? 280) + stepRowGap;
+    }
+
+    const innerStepsWidth =
+      safeCols * stepCardWidth + Math.max(0, safeCols - 1) * stepColGap;
+    const regionWidth = Math.max(
+      SCENARIO_CARD_WIDTH,
+      innerStepsWidth + REGION_PAD_X * 2
+    );
+    const regionHeight = Math.max(
+      340,
+      relY - stepRowGap + REGION_PAD_BOTTOM
+    );
+
+    planByFlowId.set(sc.id, {
+      scenario: sc,
+      expanded: true,
+      width: regionWidth,
+      height: regionHeight,
+      stepLayout: {
+        steps: orderedSteps,
+        cardWidth: stepCardWidth,
+        colGap: stepColGap,
+        rowStartOffsets,
+        safeCols,
+        collabsByStepId,
+        heightByStepId
+      }
+    });
+  }
+
+  const COL_GAP = 116;
+  const ROW_GAP = 56;
+  const VARIANT_GAP = 34;
+
+  const rfNodes: Node[] = [];
+  const rfEdges: Edge[] = [];
+  const regionBounds = new Map<string, WorldBounds>();
+  const stepBounds = new Map<string, WorldBounds>();
+
+  let curColX = 60;
+  let maxBottomY = 60;
+
+  for (const colIdx of activeColIndices) {
+    const colFlows = flowsByCol.get(colIdx) ?? [];
+    let colMaxWidth = SCENARIO_CARD_WIDTH;
+    for (const sc of colFlows) {
+      colMaxWidth = Math.max(
+        colMaxWidth,
+        planByFlowId.get(sc.id)?.width ?? SCENARIO_CARD_WIDTH
+      );
+    }
+
+    let curY = 60;
+    for (let idx = 0; idx < colFlows.length; idx += 1) {
+      const sc = colFlows[idx];
+      const plan = planByFlowId.get(sc.id)!;
+      const indentX = sc.parentFlowId && !plan.expanded ? 24 : 0;
+      const regionX = curColX + indentX;
+      const regionY = curY;
+
+      regionBounds.set(sc.id, {
+        x: regionX,
+        y: regionY,
+        width: plan.width,
+        height: plan.height
+      });
+
+      const isDimmed = !matchesScenarioOverlay(sc);
+      const continuesIntoLinks: ContinuationLinkInfo[] = (
+        sc.continuesInto ?? []
+      )
+        .map((targetId) => {
+          const targetSc = scenarioById.get(targetId);
+          return targetSc
+            ? {
+                flowId: targetSc.id,
+                title: sanitizePlainTextLabel(targetSc.title)
+              }
+            : null;
+        })
+        .filter((item): item is ContinuationLinkInfo => item !== null);
+
+      rfNodes.push({
+        id: `scenario:${sc.id}`,
+        type: "scenarioCard",
+        position: { x: regionX, y: regionY },
+        zIndex: plan.expanded ? 0 : 2,
+        data: {
+          scenario: sc,
+          isSelected: callbacks.selectedScenarioId === sc.id,
+          isActiveScenario: callbacks.activeScenarioId === sc.id,
+          isExpandedInPlace: plan.expanded,
+          expandedRegionWidth: plan.expanded ? plan.width : undefined,
+          expandedRegionHeight: plan.expanded ? plan.height : undefined,
+          isDimmedOverlay: isDimmed,
+          continuesIntoLinks,
+          highlightHotspots: Boolean(callbacks.highlightHotspots),
+          onSelectScenario: callbacks.onSelectScenario ?? (() => {}),
+          onTraceSpine: callbacks.onTraceSpine ?? (() => {}),
+          onCollapseRegion: callbacks.onCollapseRegion,
+          onFollowContinuation: callbacks.onTraceSpine,
+          onOpenImprovement: callbacks.onOpenImprovement ?? (() => {})
+        }
+      });
+
+      if (plan.expanded && plan.stepLayout) {
+        const sl = plan.stepLayout;
+        const cellCoords = new Map<string, { row: number; col: number }>();
+
+        sl.steps.forEach((step, sIdx) => {
+          const r = Math.floor(sIdx / sl.safeCols);
+          const colInRow = sIdx % sl.safeCols;
+          const c =
+            r % 2 === 0 ? colInRow : Math.max(0, sl.safeCols - 1 - colInRow);
+          const sx = regionX + REGION_PAD_X + c * (sl.cardWidth + sl.colGap);
+          const sy = regionY + (sl.rowStartOffsets[r] ?? HEADER_HEIGHT_IN_EXPANDED_REGION);
+          const sh = sl.heightByStepId.get(step.id) ?? 280;
+
+          stepBounds.set(step.id, {
+            x: sx,
+            y: sy,
+            width: sl.cardWidth,
+            height: sh
+          });
+          cellCoords.set(step.id, { row: r, col: c });
+
+          const stepContLinks: ContinuationLinkInfo[] = (
+            step.continuesInto ?? []
+          )
+            .map((tid) => {
+              const tsc = scenarioById.get(tid);
+              return tsc
+                ? { flowId: tsc.id, title: sanitizePlainTextLabel(tsc.title) }
+                : null;
+            })
+            .filter((item): item is ContinuationLinkInfo => item !== null);
+
+          const stepMatchesOverlay =
+            (!filter.onlyChanged || step.diffStatus !== "unchanged") &&
+            (!query ||
+              [step.title, step.role, step.story, step.filePath]
+                .join(" ")
+                .toLowerCase()
+                .includes(query));
+
+          rfNodes.push({
+            id: `step:${step.id}`,
+            type: "scenarioStep",
+            position: { x: sx, y: sy },
+            zIndex: 5,
+            sourcePosition: r % 2 === 1 ? Position.Left : Position.Right,
+            targetPosition: r % 2 === 1 ? Position.Right : Position.Left,
+            data: {
+              scenarioId: sc.id,
+              step,
+              expanded: Boolean(callbacks.expandedStepIds?.has(step.id)),
+              collaborators: sl.collabsByStepId.get(step.id) ?? [],
+              continuesIntoLinks: stepContLinks,
+              isDimmedOverlay: !stepMatchesOverlay,
+              isPlayheadActive: callbacks.playheadStepId === step.id,
+              isSelected: callbacks.selectedStepId === step.id,
+              highlightHotspots: Boolean(callbacks.highlightHotspots),
+              onSelectStep: (sid: string) =>
+                callbacks.onSelectStep?.(sc.id, sid),
+              onInspectRules: callbacks.onInspectRules ?? (() => {}),
+              onOpenCode: (sid: string, ln?: number) =>
+                callbacks.onOpenStepCode?.(sc.id, sid, ln),
+              onSelectCollaborator: callbacks.onSelectCollaborator ?? (() => {}),
+              onFollowContinuation: callbacks.onTraceSpine,
+              onOpenImprovement: callbacks.onOpenImprovement ?? (() => {})
+            }
+          });
+        });
+
+        for (let i = 0; i < sl.steps.length - 1; i += 1) {
+          const srcStep = sl.steps[i];
+          const dstStep = sl.steps[i + 1];
+          const cS = cellCoords.get(srcStep.id)!;
+          const cT = cellCoords.get(dstStep.id)!;
+
+          let sourceHandle = "source-right";
+          let targetHandle = "target-left";
+          if (cS.row < cT.row) {
+            sourceHandle = "source-bottom";
+            targetHandle = "target-top";
+          } else if (cS.row % 2 === 1 && cT.row === cS.row) {
+            sourceHandle = "source-left";
+            targetHandle = "target-right";
+          }
+
+          const edgeDiff: DiffStatus =
+            dstStep.diffStatus === "added" || srcStep.diffStatus === "added"
+              ? "added"
+              : dstStep.diffStatus === "modified" ||
+                  srcStep.diffStatus === "modified"
+                ? "modified"
+                : "unchanged";
+
+          const strokeColor =
+            edgeDiff === "added"
+              ? "#10b981"
+              : edgeDiff === "modified"
+                ? "#f59e0b"
+                : "#6366f1";
+
+          rfEdges.push({
+            id: `inline-step-edge:${srcStep.id}->${dstStep.id}`,
+            source: `step:${srcStep.id}`,
+            target: `step:${dstStep.id}`,
+            sourceHandle,
+            targetHandle,
+            type: "smoothstep",
+            animated: edgeDiff !== "unchanged",
+            markerEnd: {
+              type: MarkerType.ArrowClosed,
+              width: 16,
+              height: 16,
+              color: strokeColor
+            },
+            style: {
+              stroke: strokeColor,
+              strokeWidth: edgeDiff !== "unchanged" ? 2.4 : 1.9
+            }
+          });
+        }
+      }
+
+      const nextFlow = colFlows[idx + 1];
+      const nextIsSiblingOrChildVariant = Boolean(nextFlow?.parentFlowId);
+      curY += plan.height + (nextIsSiblingOrChildVariant ? VARIANT_GAP : ROW_GAP);
+    }
+
+    maxBottomY = Math.max(maxBottomY, curY - ROW_GAP);
+    curColX += colMaxWidth + COL_GAP;
+  }
+
+  // Add Connected Journey Continuation Edges (`continuesInto`) across the World Map!
+  const seenJourneyEdgeIds = new Set<string>();
+  for (const srcFlow of allScenarios) {
+    if (srcFlow.parentFlowId) {
+      continue;
+    }
+    const srcExpanded = expandedFlows.has(srcFlow.id);
+    for (const dstId of srcFlow.continuesInto ?? []) {
+      if (!scenarioById.has(dstId) || dstId === srcFlow.id) {
+        continue;
+      }
+      let sourceNodeId = `scenario:${srcFlow.id}`;
+      if (srcExpanded) {
+        const handoffStep = srcFlow.steps.find((st) =>
+          st.continuesInto?.includes(dstId)
+        );
+        if (handoffStep) {
+          sourceNodeId = `step:${handoffStep.id}`;
+        }
+      }
+
+      const edgeId = `journey:${sourceNodeId}->scenario:${dstId}`;
+      if (seenJourneyEdgeIds.has(edgeId)) continue;
+      seenJourneyEdgeIds.add(edgeId);
+
+      const dstSc = scenarioById.get(dstId)!;
+      const isChangedLink =
+        srcFlow.diffStatus !== "unchanged" && dstSc.diffStatus !== "unchanged";
+      const linkColor = isChangedLink ? "#f59e0b" : "#38bdf8";
+
+      rfEdges.push({
+        id: edgeId,
+        source: sourceNodeId,
+        target: `scenario:${dstId}`,
+        sourceHandle: "source-right",
+        targetHandle: "target-left",
+        type: "smoothstep",
+        animated: true,
+        label: "continues in →",
+        labelStyle: {
+          fill: "#e2e8f0",
+          fontSize: 10.5,
+          fontWeight: 650
+        },
+        labelBgStyle: {
+          fill: "rgba(15, 23, 42, 0.88)",
+          stroke: "rgba(56, 189, 248, 0.35)",
+          strokeWidth: 1
+        },
+        labelBgPadding: [6, 3],
+        labelBgBorderRadius: 6,
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          width: 16,
+          height: 16,
+          color: linkColor
+        },
+        style: {
+          stroke: linkColor,
+          strokeWidth: 2.1,
+          strokeDasharray: "6 4",
+          opacity:
+            !matchesScenarioOverlay(srcFlow) && !matchesScenarioOverlay(dstSc)
+              ? 0.32
+              : 0.92
+        }
+      });
+    }
+  }
+
+  // Always place the explicit Coverage / "Not part of any flow" group on the World Map!
+  const unreachedX = 60;
+  const unreachedY = allScenarios.length > 0 ? maxBottomY + 68 : 60;
+  const unreachedWidth = Math.max(
+    SCENARIO_CARD_WIDTH,
+    Math.min(1120, curColX - COL_GAP - 60)
+  );
+  const unreachedRows = Math.ceil(
+    Math.min(8, coverage.unreachedModules.length) / 2
+  );
+  const unreachedHeight =
+    coverage.unreachedModules.length > 0 ? 110 + unreachedRows * 58 : 88;
+
+  const unreachedBounds: WorldBounds = {
+    x: unreachedX,
+    y: unreachedY,
+    width: unreachedWidth,
+    height: unreachedHeight
+  };
+
+  const unreachedDimmed =
+    Boolean(filter.onlyChanged) &&
+    !coverage.unreachedModules.some((m) => m.diffStatus !== "unchanged");
+
+  rfNodes.push({
+    id: "unreached-modules-group",
+    type: "unreachedGroup",
+    position: { x: unreachedX, y: unreachedY },
+    style: { width: `${unreachedWidth}px` },
+    data: {
+      coverage,
+      isDimmedOverlay: unreachedDimmed,
+      onSelectNode: callbacks.onSelectCollaborator ?? (() => {}),
+      onOpenCode: callbacks.onOpenNodeCode ?? (() => {})
+    }
   });
 
   return {
     nodes: rfNodes,
-    edges: [],
-    scenarios: filtered
+    edges: rfEdges,
+    scenarios: allScenarios,
+    regionBounds,
+    stepBounds,
+    unreachedBounds
   };
 }
 
@@ -3086,7 +3651,8 @@ export function estimateScenarioStepHeight(
   const baseCompact =
     264 +
     (step.diffStatus !== "unchanged" && step.behavioralChange ? 54 : 0) +
-    (step.externalDependencies.length > 0 ? 34 : 0);
+    (step.externalDependencies.length > 0 ? 34 : 0) +
+    ((step.continuesInto?.length ?? 0) > 0 ? 36 : 0);
 
   if (!expanded) {
     return baseCompact;
@@ -3121,6 +3687,8 @@ export interface ScenarioStepNodeData extends Record<string, unknown> {
   step: ScenarioStep;
   expanded: boolean;
   collaborators: StepCollaboratorItem[];
+  continuesIntoLinks?: ContinuationLinkInfo[];
+  isDimmedOverlay?: boolean;
   isPlayheadActive: boolean;
   isSelected: boolean;
   highlightHotspots: boolean;
@@ -3128,6 +3696,7 @@ export interface ScenarioStepNodeData extends Record<string, unknown> {
   onInspectRules: (stepId: string) => void;
   onOpenCode: (stepId: string, line?: number) => void;
   onSelectCollaborator: (nodeId: string) => void;
+  onFollowContinuation?: (targetFlowId: string) => void;
   onOpenImprovement: (improvementId: string) => void;
 }
 
@@ -3147,6 +3716,7 @@ export function buildScenarioSpineGraph(
     onInspectRules?: (stepId: string) => void;
     onOpenCode?: (stepId: string, line?: number) => void;
     onSelectCollaborator?: (nodeId: string) => void;
+    onFollowContinuation?: (targetFlowId: string) => void;
     onOpenImprovement?: (improvementId: string) => void;
   }
 ): {
@@ -3157,6 +3727,7 @@ export function buildScenarioSpineGraph(
   visibleSteps: ScenarioStep[];
 } {
   const scenarios = resolveSnapshotScenarios(snapshot);
+  const scenarioById = new Map(scenarios.map((s) => [s.id, s]));
   const activeScenario =
     scenarios.find((s) => s.id === scenarioId) ?? scenarios[0] ?? null;
 
@@ -3171,32 +3742,9 @@ export function buildScenarioSpineGraph(
   }
 
   const query = (options.searchQuery ?? "").trim().toLowerCase();
-  const orderedSteps = [...activeScenario.steps].sort(
+  const visibleSteps = [...activeScenario.steps].sort(
     (a, b) => a.order - b.order
   );
-
-  const visibleSteps = orderedSteps.filter((st) => {
-    if (options.onlyChanged && st.diffStatus === "unchanged") {
-      return false;
-    }
-    if (query) {
-      const hay = [
-        st.title,
-        st.role,
-        st.story,
-        st.behavioralChange ?? "",
-        st.filePath,
-        ...st.decisions.map((d) => d.plainLanguage),
-        ...st.contracts.map((c) => c.displayName)
-      ]
-        .join(" ")
-        .toLowerCase();
-      if (!hay.includes(query)) {
-        return false;
-      }
-    }
-    return true;
-  });
 
   const anyStepExpanded =
     options.expanded ||
@@ -3270,6 +3818,31 @@ export function buildScenarioSpineGraph(
     stepBounds.set(step.id, { x, y, width: cardWidth, height: h });
     cellCoords.set(step.id, { row, col });
 
+    const stepContLinks: ContinuationLinkInfo[] = (step.continuesInto ?? [])
+      .map((tid) => {
+        const tsc = scenarioById.get(tid);
+        return tsc
+          ? { flowId: tsc.id, title: sanitizePlainTextLabel(tsc.title) }
+          : null;
+      })
+      .filter((item): item is ContinuationLinkInfo => item !== null);
+
+    const matchesOverlay =
+      (!options.onlyChanged || step.diffStatus !== "unchanged") &&
+      (!query ||
+        [
+          step.title,
+          step.role,
+          step.story,
+          step.behavioralChange ?? "",
+          step.filePath,
+          ...step.decisions.map((d) => d.plainLanguage),
+          ...step.contracts.map((c) => c.displayName)
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(query));
+
     return {
       id: `step:${step.id}`,
       type: "scenarioStep",
@@ -3283,6 +3856,8 @@ export function buildScenarioSpineGraph(
           options.expanded ||
           Boolean(options.expandedStepIds?.has(step.id)),
         collaborators: collabsByStepId.get(step.id) ?? [],
+        continuesIntoLinks: stepContLinks,
+        isDimmedOverlay: !matchesOverlay,
         isPlayheadActive: options.playheadStepId === step.id,
         isSelected: options.selectedStepId === step.id,
         highlightHotspots: Boolean(options.highlightHotspots),
@@ -3290,6 +3865,7 @@ export function buildScenarioSpineGraph(
         onInspectRules: options.onInspectRules ?? (() => {}),
         onOpenCode: options.onOpenCode ?? (() => {}),
         onSelectCollaborator: options.onSelectCollaborator ?? (() => {}),
+        onFollowContinuation: options.onFollowContinuation,
         onOpenImprovement: options.onOpenImprovement ?? (() => {})
       }
     };

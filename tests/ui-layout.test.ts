@@ -555,27 +555,46 @@ describe("FlowLens UI Layout, Filtering & Badge Contracts", () => {
   it("builds non-overlapping Scenario Rung 1, Rung 2 (compact), and Rung 3 (expanded) graphs with zero foo() edge syntax and fallback synthesis", () => {
     const snap = createDemoSnapshot();
 
-    // Rung 1: Ranked End-to-End Scenarios (changed scenarios first, zero overlaps)
+    // Rung 1: Complete Google-Maps World Map (canonical journey rank order, unreached group included, zero overlaps)
     const r1 = buildScenarioOverviewGraph(snap);
-    expect(r1.nodes.length).toBeGreaterThanOrEqual(3);
-    expect(r1.edges).toHaveLength(0);
-    expect(r1.scenarios[0].diffStatus).not.toBe("unchanged");
+    const r1FlowNodes = r1.nodes.filter((n) => n.type === "scenarioCard");
+    expect(r1FlowNodes.length).toBe(r1.scenarios.length);
+    expect(r1.nodes.some((n) => n.type === "unreachedGroup")).toBe(true);
 
-    for (let i = 0; i < r1.nodes.length; i += 1) {
-      for (let j = i + 1; j < r1.nodes.length; j += 1) {
-        const a = r1.nodes[i];
-        const b = r1.nodes[j];
-        const hA = estimateScenarioCardHeight(a.data.scenario);
-        const hB = estimateScenarioCardHeight(b.data.scenario);
-        const xOverlap =
-          a.position.x < b.position.x + SCENARIO_CARD_WIDTH &&
-          a.position.x + SCENARIO_CARD_WIDTH > b.position.x;
-        const yOverlap =
-          a.position.y < b.position.y + hB &&
-          a.position.y + hA > b.position.y;
+    for (let i = 0; i < r1FlowNodes.length; i += 1) {
+      for (let j = i + 1; j < r1FlowNodes.length; j += 1) {
+        const a = r1FlowNodes[i];
+        const b = r1FlowNodes[j];
+        const bA = r1.regionBounds.get(
+          (a.data as { scenario: { id: string } }).scenario.id
+        )!;
+        const bB = r1.regionBounds.get(
+          (b.data as { scenario: { id: string } }).scenario.id
+        )!;
+        const xOverlap = bA.x < bB.x + bB.width && bA.x + bA.width > bB.x;
+        const yOverlap = bA.y < bB.y + bB.height && bA.y + bA.height > bB.y;
         expect(xOverlap && yOverlap).toBe(false);
       }
     }
+
+    // Verify "Highlight Changes" (`onlyChanged: true`) is a non-destructive overlay (never hides unchanged flows!)
+    const rOverlay = buildScenarioOverviewGraph(snap, { onlyChanged: true });
+    expect(
+      rOverlay.nodes.filter((n) => n.type === "scenarioCard").length
+    ).toBe(r1.scenarios.length);
+
+    // Verify in-place flow expansion keeps all sibling flows on the map with zero region overlap
+    const rExpanded = buildScenarioOverviewGraph(
+      snap,
+      {},
+      { expandedFlowIds: new Set(["scen-realtime-checkout"]) }
+    );
+    expect(
+      rExpanded.nodes.filter((n) => n.type === "scenarioCard").length
+    ).toBe(r1.scenarios.length);
+    expect(
+      rExpanded.nodes.filter((n) => n.type === "scenarioStep").length
+    ).toBe(4);
 
     // Rung 2: Compact Causal Spine (2-row snake for 4 steps, zero overlaps, zero foo() edge labels)
     const r2 = buildScenarioSpineGraph(snap, "scen-realtime-checkout", {

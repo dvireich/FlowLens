@@ -7792,6 +7792,467 @@ button.fl-crumb-btn:hover {
   color: var(--fl-text-primary);
 }
 
+/* ============================================================================
+   Google-Maps Complete Journey Map, In-Place Flow Regions & Coverage Proof
+   ============================================================================ */
+
+/* Non-destructive overlay dimming when "Highlight Changes" or Search is active */
+.fl-scenario-card.is-dimmed-overlay,
+.fl-step-card.is-dimmed-overlay,
+.fl-flow-region-expanded.is-dimmed-overlay,
+.fl-unreached-region-card.is-dimmed-overlay {
+  opacity: 0.36;
+  transition: opacity 0.16s ease;
+}
+
+/* Compact Variant Tile on Overview Map */
+.fl-scenario-card.is-variant-tile {
+  padding: 13px 15px;
+  border-style: dashed;
+}
+.fl-scenario-card.is-variant-tile .fl-scenario-title {
+  font-size: 14px;
+}
+.fl-scenario-card.is-variant-tile .fl-scenario-story {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.fl-inferred-pill,
+.fl-variant-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.fl-inferred-pill {
+  background: rgba(245, 158, 11, 0.15);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fbbf24;
+}
+[data-theme="light"] .fl-inferred-pill {
+  color: #b45309;
+}
+.fl-variant-pill {
+  background: rgba(56, 189, 248, 0.13);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  color: #7dd3fc;
+}
+[data-theme="light"] .fl-variant-pill {
+  color: #0369a1;
+}
+
+/* Expanded Flow Region Container on the World Map */
+.fl-flow-region-expanded {
+  border-radius: 20px;
+  border: 1.5px solid rgba(99, 102, 241, 0.42);
+  background: rgba(12, 17, 29, 0.72);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  pointer-events: all;
+}
+[data-theme="light"] .fl-flow-region-expanded {
+  background: rgba(241, 245, 249, 0.85);
+  border-color: rgba(79, 70, 229, 0.35);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.09);
+}
+.fl-flow-region-expanded.diff-modified {
+  border-color: rgba(245, 158, 11, 0.5);
+}
+.fl-flow-region-expanded.diff-added {
+  border-color: rgba(16, 185, 129, 0.5);
+}
+
+.fl-flow-region-banner {
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--fl-border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.fl-flow-region-banner-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  min-width: 0;
+}
+.fl-flow-region-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 720;
+  color: var(--fl-text-primary);
+}
+.fl-region-collapse-btn {
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--fl-border-strong);
+  background: var(--fl-bg-elevated);
+  color: var(--fl-text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.13s ease, border-color 0.13s ease;
+}
+.fl-region-collapse-btn:hover {
+  background: var(--fl-bg-hover);
+  color: var(--fl-text-primary);
+}
+
+/* "Continues in -> <Flow>" Journey Link Chips */
+.fl-scenario-continues-row,
+.fl-step-continues-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.fl-continues-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  background: rgba(56, 189, 248, 0.11);
+  color: #7dd3fc;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 620;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background-color 0.13s ease, border-color 0.13s ease;
+}
+.fl-continues-chip:hover {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.58);
+}
+[data-theme="light"] .fl-continues-chip {
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.09);
+}
+
+/* Scheduled Job Trigger Accent */
+.fl-trigger-pill.is-scheduled_job,
+.fl-toc-icon.is-scheduled_job {
+  background: rgba(20, 184, 166, 0.16);
+  color: #2dd4bf;
+}
+[data-theme="light"] .fl-trigger-pill.is-scheduled_job,
+[data-theme="light"] .fl-toc-icon.is-scheduled_job {
+  color: #0f766e;
+}
+
+/* "Not part of any flow" World Map Region */
+.fl-unreached-region-card {
+  width: 100%;
+  padding: 16px 20px;
+  border-radius: 16px;
+  border: 1px dashed var(--fl-border-strong);
+  background: rgba(15, 20, 32, 0.88);
+  backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+[data-theme="light"] .fl-unreached-region-card {
+  background: rgba(255, 255, 255, 0.94);
+}
+.fl-unreached-region-card.has-unreached {
+  border-color: rgba(245, 158, 11, 0.42);
+}
+.fl-unreached-region-card.is-complete {
+  border-color: rgba(16, 185, 129, 0.34);
+}
+.fl-unreached-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.fl-unreached-title-cluster {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.fl-unreached-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.fl-unreached-icon.is-amber {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+.fl-unreached-icon.is-emerald {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+.fl-unreached-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--fl-text-primary);
+}
+.fl-unreached-sub {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--fl-text-muted);
+}
+.fl-unreached-badge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.fl-unreached-badge.is-amber {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+}
+.fl-unreached-badge.is-emerald {
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+}
+[data-theme="light"] .fl-unreached-badge.is-emerald {
+  color: #047857;
+}
+[data-theme="light"] .fl-unreached-badge.is-amber {
+  color: #b45309;
+}
+
+.fl-unreached-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.fl-unreached-item {
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--fl-border-subtle);
+  background: var(--fl-bg-elevated);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.fl-unreached-item-main {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-family: inherit;
+  text-align: start;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+.fl-unreached-item-name {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--fl-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-unreached-item-meta {
+  font-size: 10.5px;
+  color: var(--fl-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-unreached-code-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid var(--fl-border-subtle);
+  background: transparent;
+  color: var(--fl-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.fl-unreached-code-btn:hover {
+  background: var(--fl-bg-hover);
+  color: var(--fl-text-primary);
+}
+.fl-unreached-more-btn {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--fl-border-subtle);
+  background: transparent;
+  color: var(--fl-text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Sidebar Coverage Proof Banner, Affected Section & Journey Nesting */
+.fl-coverage-banner {
+  margin-bottom: 9px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--fl-border-subtle);
+  background: rgba(255, 255, 255, 0.025);
+  font-size: 11.5px;
+}
+.fl-coverage-banner.is-full {
+  border-color: rgba(16, 185, 129, 0.28);
+  background: rgba(16, 185, 129, 0.07);
+}
+.fl-coverage-banner.has-unreached {
+  border-color: rgba(245, 158, 11, 0.3);
+  background: rgba(245, 158, 11, 0.08);
+}
+.fl-coverage-line,
+.fl-coverage-link-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  color: var(--fl-text-primary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.fl-coverage-link-btn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+}
+.is-emerald-icon {
+  color: #34d399;
+  flex-shrink: 0;
+}
+.is-amber-icon {
+  color: #fbbf24;
+  flex-shrink: 0;
+}
+
+.fl-affected-section {
+  margin-bottom: 10px;
+  padding: 8px 9px;
+  border-radius: 11px;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  background: rgba(245, 158, 11, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.fl-affected-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #fbbf24;
+}
+[data-theme="light"] .fl-affected-heading {
+  color: #b45309;
+}
+.fl-affected-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.fl-affected-row {
+  width: 100%;
+  padding: 5px 7px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--fl-text-primary);
+  font-family: inherit;
+  font-size: 11.5px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  text-align: start;
+  cursor: pointer;
+}
+.fl-affected-row:hover,
+.fl-affected-row.is-active {
+  background: rgba(245, 158, 11, 0.14);
+}
+.fl-affected-title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.fl-affected-count {
+  font-size: 10px;
+  color: var(--fl-text-muted);
+  flex-shrink: 0;
+}
+
+.fl-journey-cluster {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fl-toc-flow-group.is-journey-nested {
+  padding-inline-start: 14px;
+}
+.fl-toc-flow-group.is-variant-nested {
+  padding-inline-start: 18px;
+}
+.fl-toc-journey-arrow {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+.fl-toc-inferred-tag {
+  color: #fbbf24;
+  font-weight: 600;
+}
+.fl-toc-step-cont {
+  color: #38bdf8;
+  font-weight: 700;
+  font-size: 11px;
+}
+.fl-toc-icon.is-unreached {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+}
+
+
 
 
 
