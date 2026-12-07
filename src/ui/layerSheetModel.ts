@@ -279,3 +279,32 @@ export function buildVisibleSheets(params: {
     .filter((sheet): sheet is LayerSheetModel => sheet !== null)
     .map((sheet, idx) => settleSheet(sheet, idx, params.obstacles ?? []));
 }
+
+/**
+ * Every visible glass sheet of one architecture layer (or `root`): its overlays keyed
+ * `kind:layer:<id>` annotate the layer's sub-layer cards, or a leaf's module rows. One sheet per
+ * kind, lowest first, each settled clear of cards it does not annotate.
+ */
+export function buildArchitectureSheets(params: {
+  overlays: ScopedMapLayer[];
+  scopeId: string;
+  depth: SheetDepth;
+  visibility: LayerVisibility;
+  anchorBoxes: Map<string, AnchorBox>;
+  obstacles: MapObstacle[];
+}): LayerSheetModel[] {
+  const byKind = new Map<SheetKind, ScopedMapLayer>();
+  for (const layer of params.overlays) {
+    if (!isSheetKind(layer.kind) || byKind.has(layer.kind)) continue;
+    if (layer.architectureLayerId && layer.architectureLayerId !== params.scopeId) continue;
+    byKind.set(layer.kind, layer);
+  }
+  const level: SheetDepth = params.depth === 0 ? 0 : 1;
+  return SHEET_KINDS.flatMap((kind) => {
+    const layer = byKind.get(kind);
+    return layer && isLayerVisible(layer, params.visibility) ? [layer] : [];
+  })
+    .map((layer) => buildLayerSheet(layer, level, params.scopeId, params.anchorBoxes))
+    .filter((sheet): sheet is LayerSheetModel => sheet !== null)
+    .map((sheet, idx) => settleSheet(sheet, idx, params.obstacles));
+}

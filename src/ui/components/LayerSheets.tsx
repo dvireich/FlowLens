@@ -11,11 +11,13 @@ import {
 } from "react";
 import { fetchScopedLayers } from "../api";
 import {
+  buildArchitectureSheets,
   buildVisibleSheets,
   isLayerVisible,
   isSheetKind,
   scopeForDepth,
   SHEET_KINDS,
+  type AnchorBox,
   type LayerSheetModel,
   type MapObstacle,
   type ScopedMapLayer,
@@ -597,3 +599,75 @@ function sameBoxes(a: MapObstacle[], b: MapObstacle[]): boolean {
     );
   });
 }
+
+export interface ArchitectureLayerSheetsProps {
+  /** Overlays of the layer you are in, from `/api/layer/:id` (keyed `kind:layer:<id>`). */
+  overlays: MapLayer[];
+  layerState: LayerVisibilityState;
+  /** The layer you are in, or `root` for the top level. */
+  scopeId: string;
+  depth: SheetDepth;
+  /** World boxes of the cards and module rows the overlays can annotate, by layer id or file path. */
+  anchorBoxes: Map<string, AnchorBox>;
+  /** World boxes sheets, callouts and labels must keep clear of. */
+  obstacles: MapObstacle[];
+}
+
+/**
+ * Glass sheets on the architecture map: the same floating glass, callouts and free-space
+ * placement as the flow map, anchored on the current layer's sub-layer cards (or a leaf's
+ * modules). The map knows every box exactly, so nothing is measured from the DOM.
+ */
+export const ArchitectureLayerSheets = memo(function ArchitectureLayerSheets({
+  overlays,
+  layerState,
+  scopeId,
+  depth,
+  anchorBoxes,
+  obstacles
+}: ArchitectureLayerSheetsProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const sheets = useMemo(
+    () =>
+      buildArchitectureSheets({
+        overlays: overlays as ScopedMapLayer[],
+        scopeId,
+        depth,
+        visibility: layerState,
+        anchorBoxes,
+        obstacles
+      }),
+    [overlays, scopeId, depth, layerState, anchorBoxes, obstacles]
+  );
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || sheets.length === 0) return;
+    const frame = requestAnimationFrame(() => {
+      placeSheetFloaters(container, sheets, obstacles);
+      hideFloatersUnderChrome(container);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [sheets, obstacles]);
+
+  useChromeAvoidance(containerRef);
+  const leavingSheets = useLeavingSheets(sheets);
+
+  return (
+    <div
+      ref={containerRef}
+      className="fl-layer-sheets"
+      data-testid="layer-sheets"
+      data-level={depth}
+      data-scope={scopeId}
+      aria-hidden="true"
+    >
+      {leavingSheets.map((sheet) => (
+        <GlassSheet key={`leaving-${sheet.key}`} sheet={sheet} stackIndex={0} leaving />
+      ))}
+      {sheets.map((sheet, idx) => (
+        <GlassSheet key={sheet.key} sheet={sheet} stackIndex={idx} leaving={false} />
+      ))}
+    </div>
+  );
+});

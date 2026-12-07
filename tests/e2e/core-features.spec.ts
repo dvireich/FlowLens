@@ -199,4 +199,6 @@ test("Build runs the agent in an isolated worktree and the new change shows on t
   // The change shows on the map: a layer now counts a changed module.
   await waitForArchMap(page);
   await expect(page.getByTestId("arch-overlay-count-change").first()).toContainText(/[1-9]/);
+  await page.getByTestId("layers-button").click();
+  await expect(page.getByTestId("layer-toggle-change")).toContainText(/[1-9]/);
 });

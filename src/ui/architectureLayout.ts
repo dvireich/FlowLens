@@ -356,29 +356,53 @@ function layoutGroupGrid(
       : { edge, kind: "upFar", outSide: "top", inSide: "bottom" };
   });
 
-  // Ports spread along the top and bottom edges, ordered by where the other end is.
+  // Calls are bundled: everything a layer sends out of one side leaves from one port and runs
+  // along one lane per gap before fanning out, so a busy level reads as a few trunks instead of
+  // a tangle. Each incoming call gets its own port, ordered by where it comes from.
   const centerX = (id: string) => cell.get(id)!.x + cell.get(id)!.w / 2;
-  const portLists = new Map<string, Array<{ edgeId: string; toward: number }>>();
-  const addPort = (nodeId: string, side: Side, edgeId: string, toward: number) => {
+  const slots = new Map<string, Map<string, number[]>>();
+  const addSlot = (nodeId: string, side: Side, slot: string, toward: number) => {
     const key = `${nodeId}:${side}`;
-    portLists.set(key, [...(portLists.get(key) ?? []), { edgeId, toward }]);
+    const bySlot = slots.get(key) ?? new Map<string, number[]>();
+    bySlot.set(slot, [...(bySlot.get(slot) ?? []), toward]);
+    slots.set(key, bySlot);
   };
   for (const p of plans) {
     if (!p.outSide || !p.inSide) continue;
-    addPort(p.edge.from, p.outSide, p.edge.id, centerX(p.edge.to));
-    addPort(p.edge.to, p.inSide, p.edge.id, centerX(p.edge.from));
+    addSlot(p.edge.from, p.outSide, "out", centerX(p.edge.to));
+    addSlot(p.edge.to, p.inSide, `in:${p.edge.id}`, centerX(p.edge.from));
   }
   const portX = new Map<string, number>();
-  for (const [key, list] of portLists) {
+  for (const [key, bySlot] of slots) {
     const nodeId = key.slice(0, key.lastIndexOf(":"));
     const c = cell.get(nodeId)!;
     const usable = c.w * 0.6;
     const left = c.x + (c.w - usable) / 2;
-    list
+    const ordered = [...bySlot].map(([slot, towards]) => ({
+      slot,
+      toward: towards.reduce((s, x) => s + x, 0) / towards.length
+    }));
+    ordered
       .sort((a, b) => a.toward - b.toward)
-      .forEach((item, i) => portX.set(`${key}:${item.edgeId}`, left + (usable * (i + 1)) / (list.length + 1)));
+      .forEach((item, i) =>
+        portX.set(`${key}:${item.slot}`, left + (usable * (i + 1)) / (ordered.length + 1))
+      );
   }
-  const port = (nodeId: string, side: Side, edgeId: string) => portX.get(`${nodeId}:${side}:${edgeId}`)!;
+  const outPort = (nodeId: string, side: Side) => portX.get(`${nodeId}:${side}:out`)!;
+  const inPort = (nodeId: string, side: Side, edgeId: string) =>
+    portX.get(`${nodeId}:${side}:in:${edgeId}`)!;
+  const sharedLanes = new Map<string, number>();
+  const bundleLane = (gap: number, key: string) => {
+    const k = `${gap}|${key}`;
+    if (!sharedLanes.has(k)) sharedLanes.set(k, lane(gap));
+    return sharedLanes.get(k)!;
+  };
+  const sharedCorridors = new Map<string, number>();
+  const bundleCorridor = (side: "left" | "right", key: string) => {
+    const k = `${side}|${key}`;
+    if (!sharedCorridors.has(k)) sharedCorridors.set(k, corridor(side));
+    return sharedCorridors.get(k)!;
+  };
 
   const routes = new Map<string, GroupEdgeRoute>();
   let detours = 0;
@@ -397,39 +421,35 @@ function layoutGroupGrid(
         pts.push({ x: fromX, y: yy }, { x: toX, y: yy });
         break;
       }
-      case "above": {
-        aboveRow += 1;
-        const ly = lane(u.row);
-        const sx = port(edge.from, "top", edge.id);
-        const tx = port(edge.to, "top", edge.id);
-        pts.push({ x: sx, y: u.y }, { x: sx, y: ly }, { x: tx, y: ly }, { x: tx, y: v.y });
+      case "above":
+      case "up": {
+        if (p.kind === "above") aboveRow += 1;
+        const ly = bundleLane(u.row, `${edge.from}:top`);
+        const sx = outPort(edge.from, "top");
+        const tx = inPort(edge.to, p.inSide!, edge.id);
+        const toY = p.kind === "above" ? v.y : v.y + v.h;
+        pts.push({ x: sx, y: u.y }, { x: sx, y: ly }, { x: tx, y: ly }, { x: tx, y: toY });
         break;
       }
       case "down": {
-        const sx = port(edge.from, "bottom", edge.id);
-        const tx = port(edge.to, "top", edge.id);
-        pts.push({ x: sx, y: u.y + u.h });
-        if (u.y + u.h < rowBottom(u.row)) pts.push({ x: sx, y: rowBottom(u.row) });
-        pts.push({ x: tx, y: v.y });
-        break;
-      }
-      case "up": {
-        const sx = port(edge.from, "top", edge.id);
-        const tx = port(edge.to, "bottom", edge.id);
-        pts.push({ x: sx, y: u.y }, { x: tx, y: rowBottom(v.row) });
-        if (v.y + v.h < rowBottom(v.row)) pts.push({ x: tx, y: v.y + v.h });
+        const ly = bundleLane(u.row + 1, `${edge.from}:bottom`);
+        const sx = outPort(edge.from, "bottom");
+        const tx = inPort(edge.to, "top", edge.id);
+        pts.push({ x: sx, y: u.y + u.h }, { x: sx, y: ly }, { x: tx, y: ly }, { x: tx, y: v.y });
         break;
       }
       case "downFar":
       case "upFar": {
         detours += 1;
         const down = p.kind === "downFar";
-        const sx = port(edge.from, down ? "bottom" : "top", edge.id);
-        const tx = port(edge.to, down ? "top" : "bottom", edge.id);
+        const outSide: Side = down ? "bottom" : "top";
+        const inSide: Side = down ? "top" : "bottom";
+        const sx = outPort(edge.from, outSide);
+        const tx = inPort(edge.to, inSide, edge.id);
         const side = (sx + tx) / 2 < width / 2 ? "left" : "right";
-        const cx = corridor(side);
-        const outLane = lane(down ? u.row + 1 : u.row);
-        const inLane = lane(down ? v.row : v.row + 1);
+        const cx = bundleCorridor(side, edge.from);
+        const outLane = bundleLane(down ? u.row + 1 : u.row, `${edge.from}:${outSide}`);
+        const inLane = bundleLane(down ? v.row : v.row + 1, `into:${edge.to}:${inSide}`);
         const fromY = down ? u.y + u.h : u.y;
         const toY = down ? v.y : v.y + v.h;
         pts.push(
@@ -443,20 +463,11 @@ function layoutGroupGrid(
         break;
       }
     }
-    let longest = 0;
-    let labelAt: Point = pts[0]!;
-    for (let i = 0; i < pts.length - 1; i += 1) {
-      const a = pts[i]!;
-      const b = pts[i + 1]!;
-      const len = Math.hypot(b.x - a.x, b.y - a.y);
-      if (len > longest) {
-        longest = len;
-        labelAt = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      }
-    }
-    routes.set(edge.id, { id: edge.id, points: pts, labelAt });
+    // The label sits on the part of the route that is this call's alone: its last run.
+    const a = pts[pts.length - 2]!;
+    const b = pts[pts.length - 1]!;
+    routes.set(edge.id, { id: edge.id, points: pts, labelAt: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } });
   }
-
   // Normalize so the group (cards, margins and corridors in use) starts at the origin.
   let minX = 0;
   let minY = 0;
