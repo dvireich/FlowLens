@@ -830,6 +830,50 @@ async function executeCustomCliTemplate(commandTemplate, fullPrompt, options) {
     }
   }
 }
+function reflowLongLines(text) {
+  return text.split("\n").map((line) => line.length <= MAX_PROMPT_FILE_LINE_CHARS ? line : breakOutsideStrings(line)).join("\n");
+}
+function breakOutsideStrings(line) {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (const ch of line) {
+    out += ch;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') {
+      inString = true;
+    } else if (ch === ",") {
+      out += "\n";
+    }
+  }
+  return out;
+}
+async function withCliSafePrompt(executable, fullPrompt, env, run) {
+  const resolved = resolveExecutableInPath(executable, { env: { ...process.env, ...env } }) ?? "";
+  const runsThroughShellShim = process.platform === "win32" && /\.(cmd|bat)$/i.test(resolved);
+  const maxInline = runsThroughShellShim && /\n/.test(fullPrompt) ? 0 : MAX_INLINE_CLI_PROMPT_CHARS;
+  if (fullPrompt.length <= maxInline) {
+    return run(fullPrompt);
+  }
+  const promptFile = path2.join(
+    os2.tmpdir(),
+    `flowlens-prompt-${crypto2.randomBytes(6).toString("hex")}.md`
+  );
+  fs2.writeFileSync(promptFile, reflowLongLines(fullPrompt), "utf8");
+  try {
+    return await run(
+      `Your complete task is written in the file ${promptFile}. Read that whole file and follow its instructions exactly. Reply only with what it asks for.`
+    );
+  } finally {
+    try {
+      fs2.unlinkSync(promptFile);
+    } catch {
+    }
+  }
+}
 async function completeWithSingleProvider(provider, prompt, settings, options) {
   switch (provider) {
     case "openai":
@@ -841,21 +885,23 @@ async function completeWithSingleProvider(provider, prompt, settings, options) {
       return completeWithGemini(prompt, settings, options);
     case "copilot": {
       const fullPrompt = combinePromptsForCli(prompt, options);
-      const args = ["-p", fullPrompt, "--silent"];
-      if (settings.ai.copilotModel) {
-        args.push("--model", settings.ai.copilotModel);
-      }
-      const res = await runSafeSubprocess("copilot", args, {
-        cwd: options?.cwd,
-        timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
-        env: options?.env
+      return withCliSafePrompt("copilot", fullPrompt, options?.env, async (cliPrompt) => {
+        const args = ["-p", cliPrompt, "--silent"];
+        if (settings.ai.copilotModel) {
+          args.push("--model", settings.ai.copilotModel);
+        }
+        const res = await runSafeSubprocess("copilot", args, {
+          cwd: options?.cwd,
+          timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
+          env: options?.env
+        });
+        if (res.exitCode !== 0) {
+          throw new Error(
+            `copilot CLI exited with code ${res.exitCode}: ${(res.stderr || res.stdout).trim().slice(0, 400)}`
+          );
+        }
+        return res.stdout.trim();
       });
-      if (res.exitCode !== 0) {
-        throw new Error(
-          `copilot CLI exited with code ${res.exitCode}: ${(res.stderr || res.stdout).trim().slice(0, 400)}`
-        );
-      }
-      return res.stdout.trim();
     }
     case "claude": {
       const fullPrompt = combinePromptsForCli(prompt, options);
@@ -1432,7 +1478,7 @@ async function testAiConnection(overrideSettings) {
     };
   }
 }
-var DEFAULT_PROMPT_TIMEOUT_MS, DEFAULT_AGENT_TIMEOUT_MS, MAX_WORKTREE_CONTEXT_BYTES, MAX_SINGLE_FILE_BYTES, IGNORED_WORKTREE_DIRS, BINARY_EXTENSIONS;
+var DEFAULT_PROMPT_TIMEOUT_MS, DEFAULT_AGENT_TIMEOUT_MS, MAX_WORKTREE_CONTEXT_BYTES, MAX_SINGLE_FILE_BYTES, IGNORED_WORKTREE_DIRS, BINARY_EXTENSIONS, MAX_INLINE_CLI_PROMPT_CHARS, MAX_PROMPT_FILE_LINE_CHARS;
 var init_ai_provider = __esm({
   "src/providers/ai-provider.ts"() {
     "use strict";
@@ -1489,6 +1535,8 @@ var init_ai_provider = __esm({
       ".sqlite",
       ".db"
     ]);
+    MAX_INLINE_CLI_PROMPT_CHARS = 24e3;
+    MAX_PROMPT_FILE_LINE_CHARS = 1500;
   }
 });
 
@@ -1618,7 +1666,7 @@ var PARSE_CACHE_VERSION, MAX_MEMORY_CACHE_ENTRIES, MAX_WORKING_STAT_ENTRIES, mem
 var init_parse_cache = __esm({
   "src/core/parse-cache.ts"() {
     "use strict";
-    PARSE_CACHE_VERSION = "v8-parse-ast";
+    PARSE_CACHE_VERSION = "v9-parse-purpose";
     MAX_MEMORY_CACHE_ENTRIES = 4e3;
     MAX_WORKING_STAT_ENTRIES = 8e3;
     memoryCache = /* @__PURE__ */ new Map();
@@ -4507,6 +4555,37 @@ function isWithinBounds(value, minLen, maxLen) {
   const len = value.trim().length;
   return len >= minLen && len <= maxLen;
 }
+function normalizeForComparison(text) {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+function splitIdentifierWords(identifier) {
+  return identifier.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase().trim();
+}
+function findProseProblem(evidence, text, draft) {
+  if (evidence.countNamedIdentifiers(text) > MAX_IDENTIFIERS_IN_PROSE) {
+    return "names more than two functions or code identifiers; explain the behaviour in plain words instead of listing what the code is called";
+  }
+  if (draft && normalizeForComparison(text) === normalizeForComparison(draft)) {
+    return "repeats the machine draft word for word; write your own explanation from the evidence";
+  }
+  return null;
+}
+function findRoleProblem(role, layer, title) {
+  const normalized = normalizeForComparison(role);
+  if (role.length > MAX_ROLE_LENGTH || role.split(/\s+/).length > MAX_ROLE_WORDS) {
+    return `must be a short label of at most ${MAX_ROLE_WORDS} words`;
+  }
+  if (layer && normalized === normalizeForComparison(layer)) {
+    return "only repeats the architecture layer; name the job this part does in the journey";
+  }
+  if (title && normalized === normalizeForComparison(title)) {
+    return "only repeats the title; name the job this part does in the journey";
+  }
+  return null;
+}
+function readTrimmed(value) {
+  return typeof value === "string" ? value.trim() : void 0;
+}
 function validateComprehensionSubmission(input, raw) {
   if (!raw) {
     return {
@@ -4516,17 +4595,45 @@ function validateComprehensionSubmission(input, raw) {
     };
   }
   const issues = [];
+  const evidence = new ProseEvidence(input);
   const validStageIds = new Set(input.stages.map((s) => s.id));
   const validSubFlowIds = new Set((input.subFlows ?? []).map((sf) => sf.id));
-  const validNodeIds = new Set((input.nodes ?? []).map((n) => n.id));
-  const validScenarioIds = new Set((input.scenarios ?? []).map((sc) => sc.id));
-  const validScenarioStepIds = new Set(
-    (input.scenarios ?? []).flatMap((sc) => sc.steps.map((st) => st.id))
+  const nodeInputById = new Map((input.nodes ?? []).map((n) => [n.id, n]));
+  const scenarioInputById = new Map((input.scenarios ?? []).map((sc) => [sc.id, sc]));
+  const stepInputById = new Map(
+    (input.scenarios ?? []).flatMap((sc) => sc.steps.map((st) => [st.id, st]))
   );
-  const narrative = typeof raw.narrative === "string" ? raw.narrative.trim() : "";
+  const acceptProse = (label, value, draft) => {
+    if (!value) return void 0;
+    const problem = findProseProblem(evidence, value, draft);
+    if (problem) {
+      issues.push(`${label} ${problem}.`);
+      return void 0;
+    }
+    return value;
+  };
+  const acceptRole = (label, value, layer, title) => {
+    if (!value) return void 0;
+    const problem = findRoleProblem(value, layer, title);
+    if (problem) {
+      issues.push(`${label} role '${value}' ${problem}.`);
+      return void 0;
+    }
+    return acceptProse(`${label} role`, value);
+  };
+  const acceptTitle = (label, value, draft) => {
+    if (!value) return void 0;
+    if (value.length > MAX_TITLE_LENGTH) {
+      issues.push(`${label} title must be at most ${MAX_TITLE_LENGTH} characters.`);
+      return void 0;
+    }
+    return acceptProse(`${label} title`, value, draft);
+  };
+  let narrative = readTrimmed(raw.narrative) ?? "";
   if (narrative.length > 0 && !isWithinBounds(narrative, 10, 560)) {
     issues.push("Field 'narrative' must be between 10 and 560 characters.");
   }
+  narrative = acceptProse("Field 'narrative'", narrative) ?? "";
   const stagesOut = {};
   if (raw.stages && typeof raw.stages === "object" && !Array.isArray(raw.stages)) {
     for (const [id, val] of Object.entries(raw.stages)) {
@@ -4537,9 +4644,9 @@ function validateComprehensionSubmission(input, raw) {
       if (val && typeof val === "object" && !Array.isArray(val)) {
         const s = val;
         stagesOut[id] = {
-          title: typeof s.title === "string" ? s.title.trim() : "",
-          subtitle: typeof s.subtitle === "string" ? s.subtitle.trim() : "",
-          description: typeof s.description === "string" ? s.description.trim() : ""
+          title: readTrimmed(s.title) ?? "",
+          subtitle: readTrimmed(s.subtitle) ?? "",
+          description: acceptProse(`Stage '${id}' description`, readTrimmed(s.description)) ?? ""
         };
       }
     }
@@ -4554,9 +4661,9 @@ function validateComprehensionSubmission(input, raw) {
       if (val && typeof val === "object" && !Array.isArray(val)) {
         const u = val;
         subFlowsOut[id] = {
-          title: typeof u.title === "string" ? u.title.trim() : "",
-          role: typeof u.role === "string" ? u.role.trim() : "",
-          description: typeof u.description === "string" ? u.description.trim() : ""
+          title: readTrimmed(u.title) ?? "",
+          role: readTrimmed(u.role) ?? "",
+          description: acceptProse(`SubFlow '${id}' description`, readTrimmed(u.description)) ?? ""
         };
       }
     }
@@ -4564,21 +4671,37 @@ function validateComprehensionSubmission(input, raw) {
   const nodesOut = {};
   if (raw.nodes && typeof raw.nodes === "object" && !Array.isArray(raw.nodes)) {
     for (const [id, val] of Object.entries(raw.nodes)) {
-      if (!validNodeIds.has(id)) {
+      const nodeInput = nodeInputById.get(id);
+      if (!nodeInput) {
         issues.push(`Unknown nodeId '${id}' not present in input.`);
         continue;
       }
       if (val && typeof val === "object" && !Array.isArray(val)) {
         const n = val;
-        const summary = typeof n.summary === "string" ? n.summary.trim() : "";
+        let summary = readTrimmed(n.summary) ?? "";
         if (summary && !isWithinBounds(summary, 8, 520)) {
           issues.push(`Node '${id}' summary length must be 8..520 chars.`);
+          summary = "";
         }
+        const title = acceptTitle(
+          `Node '${id}'`,
+          readTrimmed(n.title),
+          nodeInput.currentTitle
+        );
         nodesOut[id] = {
-          role: typeof n.role === "string" ? n.role.trim() : void 0,
-          summary,
-          diffSummary: typeof n.diffSummary === "string" ? n.diffSummary.trim() : void 0,
-          changeRationale: typeof n.changeRationale === "string" ? n.changeRationale.trim() : void 0
+          title,
+          role: acceptRole(
+            `Node '${id}'`,
+            readTrimmed(n.role),
+            nodeInput.layer,
+            title ?? nodeInput.currentTitle
+          ),
+          summary: acceptProse(`Node '${id}' summary`, summary) ?? "",
+          diffSummary: acceptProse(`Node '${id}' diffSummary`, readTrimmed(n.diffSummary)),
+          changeRationale: acceptProse(
+            `Node '${id}' changeRationale`,
+            readTrimmed(n.changeRationale)
+          )
         };
       }
     }
@@ -4588,22 +4711,38 @@ function validateComprehensionSubmission(input, raw) {
     for (const [id, val] of Object.entries(
       raw.scenarios
     )) {
-      if (!validScenarioIds.has(id)) {
+      const scenarioInput = scenarioInputById.get(id);
+      if (!scenarioInput) {
         issues.push(`Unknown scenarioId '${id}' not present in input.`);
         continue;
       }
       if (val && typeof val === "object" && !Array.isArray(val)) {
         const sc = val;
-        const story = typeof sc.story === "string" ? sc.story.trim() : "";
+        let story = readTrimmed(sc.story) ?? "";
         if (story && !isWithinBounds(story, 8, 560)) {
           issues.push(`Scenario '${id}' story length must be 8..560 chars.`);
+          story = "";
         }
         scenariosOut[id] = {
-          title: typeof sc.title === "string" ? sc.title.trim() : void 0,
-          story,
-          outcome: typeof sc.outcome === "string" ? sc.outcome.trim() : void 0,
-          diffSummary: typeof sc.diffSummary === "string" ? sc.diffSummary.trim() : void 0,
-          changeRationale: typeof sc.changeRationale === "string" ? sc.changeRationale.trim() : void 0
+          title: acceptTitle(
+            `Scenario '${id}'`,
+            readTrimmed(sc.title),
+            scenarioInput.currentTitle
+          ),
+          story: acceptProse(`Scenario '${id}' story`, story, scenarioInput.currentStory) ?? "",
+          outcome: acceptProse(
+            `Scenario '${id}' outcome`,
+            readTrimmed(sc.outcome),
+            scenarioInput.currentOutcome
+          ),
+          diffSummary: acceptProse(
+            `Scenario '${id}' diffSummary`,
+            readTrimmed(sc.diffSummary)
+          ),
+          changeRationale: acceptProse(
+            `Scenario '${id}' changeRationale`,
+            readTrimmed(sc.changeRationale)
+          )
         };
       }
     }
@@ -4613,25 +4752,56 @@ function validateComprehensionSubmission(input, raw) {
     for (const [id, val] of Object.entries(
       raw.scenarioSteps
     )) {
-      if (!validScenarioStepIds.has(id)) {
+      const stepInput = stepInputById.get(id);
+      if (!stepInput) {
         issues.push(`Unknown scenarioStepId '${id}' not present in input.`);
         continue;
       }
       if (val && typeof val === "object" && !Array.isArray(val)) {
         const st = val;
-        const story = typeof st.story === "string" ? st.story.trim() : "";
+        let story = readTrimmed(st.story) ?? "";
         if (story && !isWithinBounds(story, 8, 560)) {
           issues.push(`ScenarioStep '${id}' story length must be 8..560 chars.`);
+          story = "";
         }
+        const title = acceptTitle(`ScenarioStep '${id}'`, readTrimmed(st.title));
+        const stepLayer = nodeInputById.get(stepInput.nodeId)?.layer;
         scenarioStepsOut[id] = {
-          title: typeof st.title === "string" ? st.title.trim() : void 0,
-          role: typeof st.role === "string" ? st.role.trim() : void 0,
-          story,
-          diffSummary: typeof st.diffSummary === "string" ? st.diffSummary.trim() : void 0,
-          changeRationale: typeof st.changeRationale === "string" ? st.changeRationale.trim() : void 0
+          title,
+          role: acceptRole(
+            `ScenarioStep '${id}'`,
+            readTrimmed(st.role),
+            stepLayer,
+            title ?? stepInput.currentTitle
+          ),
+          story: acceptProse(`ScenarioStep '${id}' story`, story, stepInput.currentStory) ?? "",
+          diffSummary: acceptProse(
+            `ScenarioStep '${id}' diffSummary`,
+            readTrimmed(st.diffSummary)
+          ),
+          changeRationale: acceptProse(
+            `ScenarioStep '${id}' changeRationale`,
+            readTrimmed(st.changeRationale)
+          )
         };
       }
     }
+  }
+  const missingNodeIds = Array.from(nodeInputById.keys()).filter(
+    (id) => !nodesOut[id]?.summary
+  );
+  if (input.phase === "shard" && missingNodeIds.length > 0) {
+    issues.push(
+      `No usable summary for ${missingNodeIds.length} node(s); explain every input node: ${missingNodeIds.slice(0, 12).join(", ")}.`
+    );
+  }
+  const missingScenarioIds = Array.from(scenarioInputById.keys()).filter(
+    (id) => !scenariosOut[id]?.story
+  );
+  if (missingScenarioIds.length > 0) {
+    issues.push(
+      `No usable story for ${missingScenarioIds.length} scenario(s); explain every input scenario: ${missingScenarioIds.slice(0, 12).join(", ")}.`
+    );
   }
   const conceptsOut = [];
   if (Array.isArray(raw.concepts)) {
@@ -4669,22 +4839,52 @@ function validateComprehensionSubmission(input, raw) {
     }
   };
 }
-function parseJsonObjectFromText(rawText) {
-  const trimmed = rawText.trim();
-  const start = trimmed.indexOf("{");
-  const end = trimmed.lastIndexOf("}");
-  if (start === -1 || end <= start) {
-    return null;
-  }
+function tryParseObject(candidate) {
   try {
-    const parsed = JSON.parse(trimmed.slice(start, end + 1));
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed;
-    }
-    return null;
+    const parsed = JSON.parse(candidate);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
   } catch {
     return null;
   }
+}
+function findTopLevelObjectSpans(text) {
+  const spans = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"' && depth > 0) {
+      inString = true;
+    } else if (ch === "{") {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === "}" && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && start >= 0) {
+        spans.push(text.slice(start, i + 1));
+        start = -1;
+      }
+    }
+  }
+  return spans;
+}
+function parseJsonObjectFromText(rawText) {
+  const whole = tryParseObject(rawText.trim());
+  if (whole) return whole;
+  const spans = findTopLevelObjectSpans(rawText);
+  for (let i = spans.length - 1; i >= 0; i -= 1) {
+    const parsed = tryParseObject(spans[i]);
+    if (parsed && Object.keys(parsed).length > 0) return parsed;
+  }
+  return null;
 }
 function renderOperationPrompt(input, skillMarkdown, attempt, priorIssues) {
   const hasScenarios = Boolean(input.scenarios && input.scenarios.length > 0);
@@ -4697,10 +4897,10 @@ function renderOperationPrompt(input, skillMarkdown, attempt, priorIssues) {
     skillMarkdown,
     "",
     "# Instructions",
-    `1. Read the structured JSON input on the final line below (Attempt ${attempt} of ${MAX_ATTEMPTS}).`,
-    "2. Apply the flowlens-comprehension principles to write concrete, everyday whiteboard English.",
+    `1. Read the structured JSON input at the end of this prompt (Attempt ${attempt} of ${MAX_ATTEMPTS}).`,
+    "2. Apply the flowlens-comprehension principles to write concrete, everyday whiteboard English. Ground every claim in the evidence fields (authorDoc, codeExcerpt, calledBy, calls, externalSystems, decisions, diffExcerpt, commitNotes, prContext, shardHighlights). Fields named current* are machine drafts: use them only to know what exists, never copy their wording. You may read files in the repository (paths are given) when the excerpt is not enough to tell what a part does.",
     input.phase === "reduce" ? `3. Submit ONLY valid JSON matching exact IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }${scenarioSchemaNote} }.` : '3. For changed items (diffStatus !== "unchanged"), include both "diffSummary" (what changed behaviorally) and "changeRationale" (why it changed, grounded in commitNotes, prContext, and diffExcerpt). Also include up to 4 domain/technical "concepts" worth hover-defining.',
-    input.phase === "reduce" ? "4. Do not wrap JSON in commentary." : `4. Submit ONLY valid JSON matching exact input IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }, "subFlows": { [subFlowId]: { "title": string, "role": string, "description": string } }, "nodes": { [nodeId]: { "role": string, "summary": string, "diffSummary"?: string, "changeRationale"?: string } }${scenarioSchemaNote}, "concepts"?: [{ "term": string, "fullName": string, "category": string, "shortTip": string, "detailedExplanation": string, "concreteExample": string }] }.`
+    input.phase === "reduce" ? "4. Do not wrap JSON in commentary." : `4. Submit ONLY valid JSON matching exact input IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }, "subFlows": { [subFlowId]: { "title": string, "role": string, "description": string } }, "nodes": { [nodeId]: { "title": string, "role": string, "summary": string, "diffSummary"?: string, "changeRationale"?: string } }${scenarioSchemaNote}, "concepts"?: [{ "term": string, "fullName": string, "category": string, "shortTip": string, "detailedExplanation": string, "concreteExample": string }] }.`
   ];
   if (priorIssues.length > 0) {
     headerLines.push(
@@ -4712,10 +4912,48 @@ function renderOperationPrompt(input, skillMarkdown, attempt, priorIssues) {
   headerLines.push("", JSON.stringify(input));
   return headerLines.join("\n");
 }
+function emptyOutput() {
+  return {
+    narrative: "",
+    stages: {},
+    subFlows: {},
+    nodes: {},
+    scenarios: {},
+    scenarioSteps: {},
+    concepts: []
+  };
+}
+function mergeDefinedFields(target, fragment) {
+  for (const [id, value] of Object.entries(fragment)) {
+    const merged = { ...target[id] ?? {} };
+    for (const [key, fieldValue] of Object.entries(value)) {
+      if (fieldValue !== void 0 && fieldValue !== "") {
+        merged[key] = fieldValue;
+      }
+    }
+    target[id] = merged;
+  }
+}
+function mergeAcceptedFields(target, fragment) {
+  if (fragment.narrative) target.narrative = fragment.narrative;
+  mergeDefinedFields(target.stages, fragment.stages);
+  mergeDefinedFields(target.subFlows, fragment.subFlows);
+  mergeDefinedFields(target.nodes, fragment.nodes);
+  mergeDefinedFields(target.scenarios, fragment.scenarios);
+  mergeDefinedFields(target.scenarioSteps, fragment.scenarioSteps);
+  const seen = new Set(target.concepts.map((c) => c.term.toLowerCase()));
+  for (const concept of fragment.concepts) {
+    if (!seen.has(concept.term.toLowerCase())) {
+      seen.add(concept.term.toLowerCase());
+      target.concepts.push(concept);
+    }
+  }
+}
 async function runSemanticComprehensionOperation(input, runner, options) {
   const skillMarkdown = loadComprehensionSkillMarkdown();
   let lastSubmission = null;
   let lastIssues = [];
+  const accepted = emptyOutput();
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     try {
       const prompt = renderOperationPrompt(
@@ -4725,18 +4963,19 @@ async function runSemanticComprehensionOperation(input, runner, options) {
         lastIssues
       );
       const completion = await runner(prompt, {
-        timeoutMs: options?.timeoutMs ?? 11e4
+        timeoutMs: options?.timeoutMs ?? 18e4
       });
       const parsed = parseJsonObjectFromText(completion.text);
       const verdict = validateComprehensionSubmission(input, parsed);
       if (verdict.normalized) {
-        lastSubmission = verdict.normalized;
+        mergeAcceptedFields(accepted, verdict.normalized);
+        lastSubmission = accepted;
       }
       if (verdict.approved && verdict.normalized) {
         return {
           approved: true,
           attempts: attempt,
-          output: verdict.normalized,
+          output: accepted,
           issues: []
         };
       }
@@ -4754,12 +4993,41 @@ async function runSemanticComprehensionOperation(input, runner, options) {
     issues: lastIssues
   };
 }
-var MAX_ATTEMPTS, cachedSkillMarkdown;
+var MAX_ATTEMPTS, cachedSkillMarkdown, MAX_IDENTIFIERS_IN_PROSE, MAX_ROLE_LENGTH, MAX_ROLE_WORDS, MAX_TITLE_LENGTH, ProseEvidence;
 var init_comprehension_operation = __esm({
   "src/core/comprehension-operation.ts"() {
     "use strict";
     MAX_ATTEMPTS = 2;
     cachedSkillMarkdown = null;
+    MAX_IDENTIFIERS_IN_PROSE = 2;
+    MAX_ROLE_LENGTH = 40;
+    MAX_ROLE_WORDS = 5;
+    MAX_TITLE_LENGTH = 72;
+    ProseEvidence = class {
+      identifierForms;
+      constructor(input) {
+        const names = /* @__PURE__ */ new Set();
+        for (const node of input.nodes ?? []) {
+          for (const m of node.methods) {
+            if (m.name.length >= 4 && /[a-z0-9][A-Z]|_/.test(m.name)) names.add(m.name);
+          }
+        }
+        this.identifierForms = Array.from(names).map((raw) => ({
+          raw: new RegExp(`(?<![\\w$])${raw.replace(/\$/g, "\\$")}(?![\\w$])`),
+          words: splitIdentifierWords(raw)
+        }));
+      }
+      /** How many distinct identifiers from the input code a sentence names, raw or spelled out. */
+      countNamedIdentifiers(text) {
+        const lowerText = ` ${normalizeForComparison(text)} `;
+        let count = 0;
+        for (const form of this.identifierForms) {
+          if (form.raw.test(text) || lowerText.includes(` ${form.words} `)) count += 1;
+        }
+        const calledNames = new Set(text.match(/\b\w+\(\)/g) ?? []);
+        return Math.max(count, calledNames.size);
+      }
+    };
   }
 });
 
@@ -4810,7 +5078,7 @@ async function mapWithConcurrency(items, concurrency, worker) {
 }
 function computeSemanticSignature(snapshot) {
   const hash = crypto5.createHash("sha256");
-  hash.update("v6-complete-journeys:");
+  hash.update("v7-evidence-grounded:");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   hash.update(snapshot.target.baseRef ?? "");
@@ -4835,7 +5103,7 @@ function computeSemanticSignature(snapshot) {
 }
 function computeShardSignature(snapshot, shardNodes) {
   const hash = crypto5.createHash("sha256");
-  hash.update("v5-semantic-shard:");
+  hash.update("v6-evidence-shard:");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   const sorted = [...shardNodes].sort(
@@ -4879,6 +5147,11 @@ function partitionSnapshotIntoShards(snapshot, maxNodesPerShard = DEFAULT_SHARD_
     list.push(node);
     buckets.set(key, list);
   }
+  const graph = buildEvidenceGraph(snapshot);
+  const weightById = new Map(
+    codeNodes.map((n) => [n.id, JSON.stringify(describeNodeEvidence(n, graph)).length + 300])
+  );
+  const weightOf = (nodes) => nodes.reduce((sum, n) => sum + (weightById.get(n.id) ?? 0), 0);
   const packedGroups = [];
   let pendingNodes = [];
   let pendingKeys = [];
@@ -4893,18 +5166,24 @@ function partitionSnapshotIntoShards(snapshot, maxNodesPerShard = DEFAULT_SHARD_
     }
   };
   for (const [key, bucketNodes] of buckets.entries()) {
-    if (bucketNodes.length > shardCap) {
+    if (bucketNodes.length > shardCap || weightOf(bucketNodes) > MAX_SHARD_EVIDENCE_CHARS) {
       flushPending();
-      for (let i = 0; i < bucketNodes.length; i += shardCap) {
-        const chunk = bucketNodes.slice(i, i + shardCap);
-        packedGroups.push({
-          groupKey: `${key}#${Math.floor(i / shardCap) + 1}`,
-          nodes: chunk
-        });
+      let chunk = [];
+      let chunkIndex = 1;
+      for (const node of bucketNodes) {
+        if (chunk.length > 0 && (chunk.length >= shardCap || weightOf(chunk) + (weightById.get(node.id) ?? 0) > MAX_SHARD_EVIDENCE_CHARS)) {
+          packedGroups.push({ groupKey: `${key}#${chunkIndex}`, nodes: chunk });
+          chunkIndex += 1;
+          chunk = [];
+        }
+        chunk.push(node);
+      }
+      if (chunk.length > 0) {
+        packedGroups.push({ groupKey: `${key}#${chunkIndex}`, nodes: chunk });
       }
       continue;
     }
-    if (pendingNodes.length + bucketNodes.length > shardCap) {
+    if (pendingNodes.length + bucketNodes.length > shardCap || weightOf(pendingNodes) + weightOf(bucketNodes) > MAX_SHARD_EVIDENCE_CHARS) {
       flushPending();
     }
     pendingNodes.push(...bucketNodes);
@@ -5050,11 +5329,15 @@ function applySemanticEnrichmentToSnapshot(snapshot, enrichment) {
   for (const node of next.nodes) {
     const n = enrichment.nodes?.[node.id];
     if (n) {
+      if (typeof n.title === "string" && n.title.trim().length >= 3) {
+        node.displayName = n.title.trim();
+      }
       if (typeof n.role === "string" && n.role.trim().length >= 3) {
         node.role = n.role.trim();
       }
       if (isValidTextBounds(n.summary)) {
         node.summary = n.summary.trim();
+        node.summarySource = "ai";
       }
       if (node.diffStatus !== "unchanged") {
         if (isValidTextBounds(n.diffSummary)) {
@@ -5072,6 +5355,9 @@ function applySemanticEnrichmentToSnapshot(snapshot, enrichment) {
       const n = enrichment.nodes?.[step.nodeId];
       if (n) {
         anyStepNodeEnriched = true;
+        if (typeof n.title === "string" && n.title.trim().length >= 3) {
+          step.title = n.title.trim();
+        }
         if (typeof n.role === "string" && n.role.trim().length >= 3) {
           step.role = n.role.trim();
         }
@@ -5134,14 +5420,6 @@ function applySemanticEnrichmentToSnapshot(snapshot, enrichment) {
         }
       }
     } else if (anyStepNodeEnriched && scenario.steps.length > 0) {
-      const firstStory = scenario.steps[0]?.story?.trim() ?? "";
-      const activeSteps = scenario.steps.filter((s) => s.diffStatus !== "removed");
-      const lastStep = activeSteps[activeSteps.length - 1];
-      const lastStory = lastStep && lastStep.id !== scenario.steps[0]?.id ? lastStep.story?.trim() ?? "" : "";
-      if (firstStory.length >= 12) {
-        const combined = lastStory.length >= 12 && lastStory.toLowerCase() !== firstStory.toLowerCase() ? `${firstStory} ${lastStory}` : firstStory;
-        scenario.story = combined.slice(0, 520);
-      }
       if (scenario.diffStatus !== "unchanged") {
         const leadDiff = scenario.steps.find(
           (s) => s.diffStatus !== "unchanged" && Boolean(s.diffSummary)
@@ -5185,7 +5463,8 @@ function buildScenariosForOperationInput(snapshot, mergedNodes) {
       return {
         id: st.id,
         nodeId: st.nodeId,
-        currentTitle: st.title,
+        currentTitle: enrichedNode?.title || st.title,
+        currentRole: enrichedNode?.role || st.role,
         diffStatus: st.diffStatus,
         currentStory: enrichedNode?.summary || st.story,
         ...st.diffStatus !== "unchanged" ? {
@@ -5196,9 +5475,56 @@ function buildScenariosForOperationInput(snapshot, mergedNodes) {
     })
   }));
 }
+function buildEvidenceGraph(snapshot) {
+  const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
+  const callersById = /* @__PURE__ */ new Map();
+  const calleesById = /* @__PURE__ */ new Map();
+  for (const edge of snapshot.edges) {
+    if (edge.kind === "implements" || edge.source === edge.target) continue;
+    const callers = callersById.get(edge.target) ?? /* @__PURE__ */ new Set();
+    callers.add(edge.source);
+    callersById.set(edge.target, callers);
+    const callees = calleesById.get(edge.source) ?? /* @__PURE__ */ new Set();
+    callees.add(edge.target);
+    calleesById.set(edge.source, callees);
+  }
+  return { nodeById, callersById, calleesById };
+}
+function titleOf(node) {
+  return node.displayName || node.name;
+}
+function buildCodeExcerpt(node) {
+  const lines = [];
+  for (const m of node.methods.slice(0, 8)) {
+    const doc = m.summary && m.summary.length >= 22 && /\s/.test(m.summary) ? ` // ${m.summary}` : "";
+    lines.push(`${m.signature}${doc}`);
+  }
+  const mainMethod = [...node.methods].filter((m) => Boolean(m.codeSnippet)).sort((a, b) => b.endLine - b.startLine - (a.endLine - a.startLine))[0];
+  const body = (mainMethod?.codeSnippet ?? node.codeSnippet ?? "").split(/\r?\n/).filter((l) => l.trim() && !/^\s*(?:import|using|from\s+\S+\s+import)\b/.test(l)).slice(0, MAX_BODY_LINES_IN_EXCERPT);
+  if (body.length > 0) {
+    lines.push("---", ...body);
+  }
+  return lines.join("\n").slice(0, MAX_CODE_EXCERPT_CHARS);
+}
+function describeNodeEvidence(node, graph) {
+  const neighbourTitles = (ids, externals) => Array.from(ids ?? []).map((id) => graph.nodeById.get(id)).filter((n) => n !== void 0 && n.kind === "external" === externals).map(titleOf).slice(0, MAX_NEIGHBOURS_IN_EVIDENCE);
+  const calledBy = neighbourTitles(graph.callersById.get(node.id), false);
+  const calls = neighbourTitles(graph.calleesById.get(node.id), false);
+  const externalSystems = neighbourTitles(graph.calleesById.get(node.id), true);
+  const decisions = (node.decisions ?? []).map((d) => d.plainLanguage).filter(Boolean).slice(0, MAX_DECISIONS_IN_EVIDENCE);
+  return {
+    ...node.summarySource === "doc" ? { authorDoc: node.summary } : {},
+    ...calledBy.length > 0 ? { calledBy } : {},
+    ...calls.length > 0 ? { calls } : {},
+    ...externalSystems.length > 0 ? { externalSystems } : {},
+    ...decisions.length > 0 ? { decisions } : {},
+    codeExcerpt: buildCodeExcerpt(node)
+  };
+}
 function buildShardOperationInput(snapshot, shard, totalShards) {
   const stageSet = new Set(shard.stageIds);
   const subFlowSet = new Set(shard.subFlowIds);
+  const graph = buildEvidenceGraph(snapshot);
   return {
     phase: "shard",
     shardIndex: shard.shardIndex,
@@ -5225,10 +5551,13 @@ function buildShardOperationInput(snapshot, shard, totalShards) {
     nodes: shard.nodes.map((n) => ({
       id: n.id,
       name: n.name,
+      currentTitle: n.displayName,
+      currentRole: n.role,
       layer: n.layer,
       subsystemId: n.subsystemId,
       file: n.filePath,
       diffStatus: n.diffStatus,
+      ...describeNodeEvidence(n, graph),
       methods: n.methods.slice(0, 6).map((m) => ({
         name: m.name,
         diffStatus: m.diffStatus
@@ -5328,9 +5657,9 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
         (prompt, opts) => runner(prompt, {
           cwd: snapshot.target.repoPath,
           jsonMode: true,
-          timeoutMs: opts?.timeoutMs ?? 11e4
+          timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
         }),
-        { timeoutMs: 11e4 }
+        { timeoutMs: AI_CALL_TIMEOUT_MS }
       );
       if (!opResult.output) {
         return;
@@ -5390,9 +5719,9 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
       (prompt, opts) => runner(prompt, {
         cwd: snapshot.target.repoPath,
         jsonMode: true,
-        timeoutMs: opts?.timeoutMs ?? 11e4
+        timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
       }),
-      { timeoutMs: 11e4 }
+      { timeoutMs: AI_CALL_TIMEOUT_MS }
     );
     if (reduceResult.output) {
       if (isValidTextBounds(reduceResult.output.narrative)) {
@@ -5430,14 +5759,20 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
   }
   return orderedMerged;
 }
-var DEFAULT_SHARD_SIZE, DEFAULT_SHARD_CONCURRENCY;
+var DEFAULT_SHARD_SIZE, MAX_SHARD_EVIDENCE_CHARS, DEFAULT_SHARD_CONCURRENCY, AI_CALL_TIMEOUT_MS, MAX_NEIGHBOURS_IN_EVIDENCE, MAX_DECISIONS_IN_EVIDENCE, MAX_CODE_EXCERPT_CHARS, MAX_BODY_LINES_IN_EXCERPT;
 var init_ai_enricher = __esm({
   "src/core/ai-enricher.ts"() {
     "use strict";
     init_ai_provider();
     init_comprehension_operation();
     DEFAULT_SHARD_SIZE = 14;
+    MAX_SHARD_EVIDENCE_CHARS = 12e3;
     DEFAULT_SHARD_CONCURRENCY = 2;
+    AI_CALL_TIMEOUT_MS = 18e4;
+    MAX_NEIGHBOURS_IN_EVIDENCE = 6;
+    MAX_DECISIONS_IN_EVIDENCE = 5;
+    MAX_CODE_EXCERPT_CHARS = 700;
+    MAX_BODY_LINES_IN_EXCERPT = 24;
   }
 });
 
@@ -5517,37 +5852,6 @@ function humanizeIdentifier(name) {
   return name.replace(/^I([A-Z])/, "$1").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
 }
 function formatArchitecturalTitle(symbolName, kind, layer) {
-  const lower = symbolName.toLowerCase();
-  const exactMap = {
-    "polyglot-parser": "Multi-Language Code Analyzer",
-    "diff-engine": "Semantic Diff & Impact Engine",
-    "flow-synthesizer": "System Flow Synthesizer",
-    "scenario-synthesizer": "End-to-End Scenario Synthesizer",
-    "target-resolver": "Target, Branch & PR Loader",
-    "agent-bridge": "AI Q&A & Worktree PR Runner",
-    "ai-enricher": "Semantic Flow Enricher",
-    "http-server": "Local Web & Live Event Host",
-    "mcp-server": "Agent Protocol Bridge (MCP)",
-    "ai-provider": "Pluggable AI Model Router",
-    "forge-provider": "GitHub & Azure DevOps Client",
-    forge: "Multi-Forge PR Connector",
-    "settings-store": "Encrypted Settings Store",
-    settings: "Workspace Preferences & Auth",
-    "git-utils": "Git Object & Diff Reader",
-    improvements: "Architectural Hotspot Detector",
-    integrations: "Copilot & Claude Installer",
-    cli: "Command-Line Entrypoint",
-    extension: "GitHub Copilot Canvas Bridge",
-    flowlensengine: "Core Workspace Orchestrator",
-    app: "Interactive Workspace Shell",
-    api: "Frontend Live Sync Client",
-    layout: "Spatial Graph & Zoom Engine",
-    i18n: "Localization & Directionality",
-    demodata: "Sample Architecture Fixture"
-  };
-  if (exactMap[lower]) {
-    return exactMap[lower];
-  }
   let base = symbolName.includes("/") ? symbolName.split("/")[0] : symbolName;
   if (kind === "interface" && /^I[A-Z]/.test(base)) {
     base = `${base.slice(1)} Contract`;
@@ -5573,225 +5877,67 @@ function formatArchitecturalTitle(symbolName, kind, layer) {
   }
   return words.join(" ");
 }
-function synthesizeRolePhrase(symbolName, kind, layer) {
-  const lower = symbolName.toLowerCase();
-  if (kind === "interface") return "Service Contract & Boundary";
-  if (kind === "controller" || lower.includes("controller") || lower.includes("router")) {
-    return "API Ingress & Request Routing";
+function describeStructuralRole(facts) {
+  if (facts.triggerKind) return TRIGGER_ROLE[facts.triggerKind];
+  if (facts.kind === "interface") return "Contract";
+  if (facts.kind === "repository") return "Data store";
+  if (facts.kind === "record") return "Data shape";
+  if (facts.layer === "infrastructure" && facts.touchesExternalSystems) {
+    return "I/O adapter";
   }
-  if (lower.includes("mcp")) return "MCP Protocol Server";
-  if (lower.includes("http") || lower.includes("server")) return "Loopback HTTP & SSE Host";
-  if (lower.includes("cli")) return "Command-Line Entrypoint";
-  if (lower.includes("extension") || lower.includes("canvas")) {
-    return "Copilot Canvas & Tool Bridge";
-  }
-  if (lower.includes("resolver") || lower.includes("target")) {
-    return "Target, PR & Branch Resolution";
-  }
-  if (lower.includes("parser") || lower.includes("analyzer")) {
-    return "Polyglot AST & Call Extraction";
-  }
-  if (lower.includes("diff")) return "Semantic Git Diff & Blast Radius";
-  if (lower.includes("synthesizer") || lower.includes("flow")) {
-    return "System Flow Stage Synthesis";
-  }
-  if (lower.includes("improvement") || lower.includes("hotspot")) {
-    return "Architectural Hotspot Detector";
-  }
-  if (lower.includes("forge") || lower.includes("github") || lower.includes("azdo")) {
-    return "GitHub & Azure DevOps Client";
-  }
-  if (lower.includes("agent") || lower.includes("bridge") || lower.includes("ai")) {
-    return "AI Q&A & Worktree PR Runner";
-  }
-  if (lower.includes("setting") || lower.includes("config")) {
-    return "Configuration & Secret Store";
-  }
-  if (lower.includes("fraud") || lower.includes("risk") || lower.includes("validat")) {
-    return "Policy & Risk Validation";
-  }
-  if (lower.includes("orchestrat") || lower.includes("workflow")) {
-    return "Core Workflow Orchestration";
-  }
-  if (kind === "repository" || lower.includes("repo") || lower.includes("ledger") || lower.includes("store")) {
-    return "Data Persistence & Storage";
-  }
-  if (layer === "presentation" || kind === "component") {
-    return "Interactive UI View Component";
-  }
-  if (layer === "domain" || kind === "record") {
-    return "Domain Entity & Rules";
-  }
-  if (layer === "infrastructure") {
-    return "Infrastructure & System Adapter";
-  }
-  if (layer === "shared") {
-    return "Shared Contracts & Helpers";
-  }
-  return `${humanizeIdentifier(symbolName)} Service`;
+  return LAYER_ROLE[facts.layer] ?? "Building block";
 }
-function isMeaningfulDomainMethod(methodName) {
-  if (!methodName || methodName.startsWith("_") || methodName.length < 4) {
-    return false;
-  }
-  return !LOW_LEVEL_HELPER_PATTERN.test(methodName);
+function synthesizeRolePhrase(_symbolName, kind, layer) {
+  return describeStructuralRole({ kind, layer });
 }
-function verbToGerund(word) {
-  const lower = word.toLowerCase();
-  const irregular = {
-    run: "running",
-    get: "retrieving",
-    set: "updating",
-    put: "saving",
-    add: "adding",
-    ask: "answering questions on",
-    pin: "pinning",
-    map: "mapping",
-    log: "logging",
-    fit: "fitting"
+function cleanDocEvidence(doc, symbolName) {
+  if (!doc) return "";
+  const flattened = doc.replace(/`+/g, "").replace(/\s+/g, " ").trim();
+  const firstSentence = flattened.match(/^(.+?[.!?])(?:\s|$)/)?.[1] ?? "";
+  const cleaned = firstSentence || (flattened.length < 200 ? flattened : "");
+  if (cleaned.length < MIN_DOC_EVIDENCE_LENGTH) return "";
+  const lower = cleaned.toLowerCase();
+  if (lower.includes("copyright") || lower.includes("license") || lower.includes("important:") || lower.startsWith("todo") || lower.startsWith("eslint") || lower.startsWith("@ts-")) {
+    return "";
+  }
+  if (symbolName && lower === humanizeIdentifier(symbolName).toLowerCase()) {
+    return "";
+  }
+  return /[.!?]$/.test(cleaned) ? cleaned : `${cleaned}.`;
+}
+function describeNodePurpose(params) {
+  const { name, kind, layer, docComment, methods } = params;
+  const doc = cleanDocEvidence(docComment, name);
+  if (doc) {
+    return { summary: doc, summarySource: "doc" };
+  }
+  return {
+    summary: describeStructuralPurpose({
+      kind,
+      layer,
+      touchesExternalSystems: methods.some((m) => m.callsExternal.length > 0)
+    }),
+    summarySource: "structural"
   };
-  if (irregular[lower]) return irregular[lower];
-  if (lower.endsWith("ie")) return `${lower.slice(0, -2)}ying`;
-  if (lower.endsWith("e") && !lower.endsWith("ee")) {
-    return `${lower.slice(0, -1)}ing`;
-  }
-  return `${lower}ing`;
 }
-function methodToPlainPhrase(methodName) {
-  const words = humanizeIdentifier(methodName).split(/\s+/).filter(Boolean);
-  if (words.length === 0) return "";
-  const first = words[0].toLowerCase();
-  const rest = words.slice(1).map((w) => {
-    const lw = w.toLowerCase();
-    if (["pr", "prs", "api", "ui", "sql", "http", "sse", "mcp", "ai", "di", "ast", "cli", "id", "ids", "url"].includes(lw)) {
-      return lw === "prs" ? "pull requests" : lw === "pr" ? "pull request" : lw.toUpperCase();
-    }
-    return lw;
-  }).join(" ");
-  const knownVerbs = /* @__PURE__ */ new Set([
-    "create",
-    "build",
-    "submit",
-    "process",
-    "place",
-    "save",
-    "record",
-    "evaluate",
-    "validate",
-    "calculate",
-    "compute",
-    "analyze",
-    "synthesize",
-    "detect",
-    "resolve",
-    "fetch",
-    "load",
-    "switch",
-    "refresh",
-    "apply",
-    "execute",
-    "start",
-    "open",
-    "install",
-    "test",
-    "query",
-    "list",
-    "filter",
-    "select",
-    "subscribe",
-    "answer",
-    "handle",
-    "charge",
-    "verify",
-    "remove",
-    "clear",
-    "update"
-  ]);
-  if (knownVerbs.has(first)) {
-    const gerund = verbToGerund(first);
-    return rest ? `${gerund} ${rest}` : gerund;
+function describeStructuralPurpose(facts) {
+  if (facts.triggerKind) return TRIGGER_PURPOSE[facts.triggerKind];
+  if (facts.kind === "interface") {
+    return "A contract that implementations follow, so callers depend on its shape rather than on one implementation.";
   }
-  return [first, rest].filter(Boolean).join(" ");
-}
-function cleanHumanSubject(name) {
-  const base = name.includes("/") ? name.split("/")[0] : name;
-  const words = humanizeIdentifier(base).replace(
-    /\b(?:Controller|Service|Repository|Orchestrator|Engine|Synthesizer|Resolver|Provider|Component|Drawer|Modal|Canvas|Banner|Node|Module|Impl)\b/gi,
-    ""
-  ).trim();
-  const subject = (words || humanizeIdentifier(base)).toLowerCase();
-  return subject.replace(/\bmcp\b/g, "MCP").replace(/\bhttp\b/g, "HTTP").replace(/\bsql\b/g, "SQL").replace(/\bapi\b/g, "API").replace(/\bui\b/g, "UI").replace(/\bpr\b/g, "pull request").replace(/\bai\b/g, "AI").replace(/\bcli\b/g, "CLI");
-}
-function extractCleanCollaboratorType(rawType) {
-  let cleaned = rawType.replace(/\breadonly\b/g, "").trim();
-  for (let i = 0; i < 3; i += 1) {
-    const wrapped = cleaned.match(
-      /^(?:Promise|Array|ReadonlyArray|Partial|Readonly|Required|NonNullable)\s*<(.+)>$/
-    );
-    if (!wrapped) break;
-    cleaned = wrapped[1].trim();
+  if (facts.kind === "record") {
+    return "A data shape passed between parts of the system.";
   }
-  const unionParts = cleaned.split(/[|&]/).map(
-    (part) => part.replace(/<.*>$/, "").replace(/(?:\[\])+$/, "").replace(/\?$/, "").trim()
-  ).filter(
-    (part) => part.length > 3 && /^[A-Z][A-Za-z0-9_]*$/.test(part) && !NON_COLLABORATOR_TYPES.has(part.toLowerCase()) && !/(?:Snapshot|Options|Params|Props|State|Config|Settings|Result|Input|Output|Payload|Record|Entry|Summary|Info|Status|Error|Event|Flag|Kind|Mode)$/i.test(
-      part
-    )
-  );
-  return unionParts[0] ?? null;
-}
-function synthesizeFunctionalSummary(params) {
-  const { name, kind, layer, docComment, methods, fields } = params;
-  if (docComment && docComment.trim().length >= 22 && !docComment.toLowerCase().includes("important:") && !docComment.toLowerCase().includes("copyright")) {
-    const cleaned = docComment.trim();
-    return cleaned.endsWith(".") ? cleaned : `${cleaned}.`;
-  }
-  const domainSubject = cleanHumanSubject(name);
-  const meaningfulMethods = methods.map((m) => m.name).filter(isMeaningfulDomainMethod);
-  const actionPhrases = Array.from(
-    new Set(meaningfulMethods.map(methodToPlainPhrase).filter(Boolean))
-  ).slice(0, 3);
-  const collaboratorRoles = Array.from(
-    new Set(
-      [
-        ...fields.map((f) => extractCleanCollaboratorType(f.typeName)).filter((t) => t !== null),
-        ...methods.flatMap(
-          (m) => m.callsInternal.map((c) => c.split(".")[0]).filter(
-            (c) => c.length > 3 && /^[A-Z][A-Za-z0-9_]*$/.test(c) && !NON_COLLABORATOR_TYPES.has(c.toLowerCase())
-          )
-        )
-      ].filter((c) => c !== name).map((c) => cleanHumanSubject(c)).filter((c) => c.length > 2 && c !== domainSubject)
-    )
-  ).slice(0, 2);
-  const externals = Array.from(
-    new Set(
-      methods.flatMap((m) => m.callsExternal).map((e) => e.toLowerCase())
-    )
-  ).slice(0, 2);
-  if (kind === "interface") {
-    return actionPhrases.length > 0 ? `Sets a clear interface contract for ${actionPhrases.join(" and ")} via Dependency Injection so callers stay decoupled.` : `Defines the shared interface contract for ${domainSubject} so implementations can be swapped cleanly.`;
-  }
-  const leadByLayer = {
-    presentation: `Renders the ${domainSubject} screen and handles user interactions`,
-    api: `Receives ${domainSubject} API requests and routes them into the app`,
-    application: `Coordinates the ${domainSubject} workflow step by step`,
-    domain: `Checks core ${domainSubject} business rules and calculations`,
-    infrastructure: `Reads and writes ${domainSubject} data to storage or external services`,
-    shared: `Defines shared ${domainSubject} data shapes used across modules`,
-    external: `Connects the app to external ${domainSubject} services`
+  const byLayer = {
+    presentation: "Part of the user interface.",
+    api: "Takes requests from outside and passes them to the code that does the work.",
+    application: "Coordinates work across other parts of the code.",
+    domain: "Holds logic that other parts of the code depend on.",
+    infrastructure: facts.touchesExternalSystems ? "Reads from and writes to systems outside the code, such as files, Git or remote services." : "Low-level plumbing that other parts build on.",
+    shared: "Types and helpers shared across modules.",
+    external: "A system outside this codebase that the code talks to."
   };
-  let sentence = leadByLayer[layer] ?? `Handles ${domainSubject} operations`;
-  if (actionPhrases.length > 0) {
-    const joinedActions = actionPhrases.length === 1 ? actionPhrases[0] : `${actionPhrases.slice(0, -1).join(", ")} and ${actionPhrases[actionPhrases.length - 1]}`;
-    sentence += `, including ${joinedActions}`;
-  }
-  if (collaboratorRoles.length > 0) {
-    sentence += ` across ${collaboratorRoles.join(" and ")} components`;
-  }
-  if (externals.length > 0) {
-    sentence += ` while integrating with ${externals.join(" and ")}`;
-  }
-  return `${sentence}.`;
+  return byLayer[facts.layer] ?? "A building block used by other parts of the code.";
 }
 function stripCommentsAndLiterals(source) {
   const out = [];
@@ -6800,7 +6946,7 @@ function parseCSharpFile(filePath, content) {
       endLine,
       diffStatus: "unchanged",
       inBlastRadius: false,
-      summary: synthesizeFunctionalSummary({
+      ...describeNodePurpose({
         name: typeName,
         kind,
         layer,
@@ -6984,7 +7130,7 @@ function parseTsJsFile(filePath, content, language) {
       endLine,
       diffStatus: "unchanged",
       inBlastRadius: false,
-      summary: synthesizeFunctionalSummary({
+      ...describeNodePurpose({
         name: typeName,
         kind,
         layer,
@@ -7118,7 +7264,7 @@ function parseTsJsFile(filePath, content, language) {
       endLine: lines.length,
       diffStatus: "unchanged",
       inBlastRadius: false,
-      summary: synthesizeFunctionalSummary({
+      ...describeNodePurpose({
         name: moduleDisplayName,
         kind,
         layer,
@@ -7323,7 +7469,7 @@ function parsePythonFile(filePath, content) {
         endLine,
         diffStatus: "unchanged",
         inBlastRadius: false,
-        summary: synthesizeFunctionalSummary({
+        ...describeNodePurpose({
           name: clsName,
           kind,
           layer,
@@ -7395,7 +7541,7 @@ function parsePythonFile(filePath, content) {
       endLine: lines.length,
       diffStatus: "unchanged",
       inBlastRadius: false,
-      summary: synthesizeFunctionalSummary({
+      ...describeNodePurpose({
         name: moduleName,
         kind: "module",
         layer,
@@ -7538,6 +7684,7 @@ function parseSourceFile(filePath, content) {
   ) || /\b(?:WebApplication\.CreateBuilder|Host\.CreateDefaultBuilder)\s*\(/.test(
     strippedWholeContent
   ) || /\bif\s+__name__\s*==\s*['"]__main__['"]/.test(content));
+  const fileHeaderDoc = extractFileHeaderComment(allLines);
   for (const node of res.nodes) {
     if (isBootstrapFile) {
       node.isBootstrapRoot = true;
@@ -7554,83 +7701,109 @@ function parseSourceFile(filePath, content) {
       node.triggerKind = trigger.triggerKind;
       node.triggerLabel = trigger.triggerLabel;
     }
+    if (node.summarySource !== "doc") {
+      const doc = findDocEvidenceForNode(node, fileHeaderDoc);
+      if (doc) {
+        node.summary = doc;
+        node.summarySource = "doc";
+      } else if (node.kind !== "external") {
+        node.summary = describeStructuralPurpose({
+          kind: node.kind,
+          layer: node.layer,
+          triggerKind: node.triggerKind,
+          touchesExternalSystems: node.methods.some((m) => m.callsExternal.length > 0)
+        });
+        node.summarySource = "structural";
+      }
+    }
+    node.role = describeStructuralRole({
+      kind: node.kind,
+      layer: node.layer,
+      triggerKind: node.triggerKind,
+      touchesExternalSystems: node.methods.some((m) => m.callsExternal.length > 0)
+    });
   }
   return res;
 }
-var LOW_LEVEL_HELPER_PATTERN, NON_COLLABORATOR_TYPES, CODE_SYMBOL_EXTERNAL_PATTERNS, CALL_EXPRESSION_EXTERNAL_PATTERNS, IMPORT_PACKAGE_EXTERNAL_PATTERNS, NOISE_PREDICATE_TOKENS, ACRONYM_TOKENS, RETRY_SIGNAL_REGEX;
+function extractFileHeaderComment(lines) {
+  const collected = [];
+  let closeDelimiter = null;
+  for (const raw of lines.slice(0, 40)) {
+    const trimmed = raw.trim();
+    if (closeDelimiter) {
+      const end = trimmed.indexOf(closeDelimiter);
+      if (end >= 0) {
+        collected.push(trimmed.slice(0, end).replace(/^\*\s?/, ""));
+        closeDelimiter = null;
+        break;
+      }
+      collected.push(trimmed.replace(/^\*\s?/, ""));
+      continue;
+    }
+    if (!trimmed) {
+      if (collected.length > 0) break;
+      continue;
+    }
+    if (trimmed.startsWith("#!") || /^["']use (?:strict|client)["'];?$/.test(trimmed)) {
+      continue;
+    }
+    const blockOpen = trimmed.startsWith("/*") ? { open: trimmed.startsWith("/**") ? "/**" : "/*", close: "*/" } : trimmed.startsWith('"""') || trimmed.startsWith("'''") ? { open: trimmed.slice(0, 3), close: trimmed.slice(0, 3) } : null;
+    if (blockOpen) {
+      const body = trimmed.slice(blockOpen.open.length);
+      const end = body.indexOf(blockOpen.close);
+      if (end >= 0) {
+        collected.push(body.slice(0, end));
+        break;
+      }
+      collected.push(body);
+      closeDelimiter = blockOpen.close;
+      continue;
+    }
+    if (trimmed.startsWith("//") || trimmed.startsWith("#") && !trimmed.startsWith("#include")) {
+      collected.push(trimmed.replace(/^\/\/\/?\s?/, "").replace(/^#\s?/, ""));
+      continue;
+    }
+    break;
+  }
+  if (closeDelimiter) return "";
+  return collected.map((l) => l.trim()).filter((l) => l && !l.startsWith("@")).join(" ").slice(0, 260);
+}
+function findDocEvidenceForNode(node, fileHeaderDoc) {
+  const isFileLevelNode = node.kind === "module" || node.kind === "component" || node.startLine === 1;
+  return isFileLevelNode ? cleanDocEvidence(fileHeaderDoc) : "";
+}
+var TRIGGER_ROLE, LAYER_ROLE, MIN_DOC_EVIDENCE_LENGTH, TRIGGER_PURPOSE, CODE_SYMBOL_EXTERNAL_PATTERNS, CALL_EXPRESSION_EXTERNAL_PATTERNS, IMPORT_PACKAGE_EXTERNAL_PATTERNS, NOISE_PREDICATE_TOKENS, ACRONYM_TOKENS, RETRY_SIGNAL_REGEX;
 var init_polyglot_parser = __esm({
   "src/core/analyzer/polyglot-parser.ts"() {
     "use strict";
-    LOW_LEVEL_HELPER_PATTERN = /^(?:entrypoint|main|init|constructor|render\w*|is[A-Z]\w*|as[A-Z]\w*|to[A-Z]\w*|from[A-Z]\w*|has[A-Z]\w*|walk|clamp|noop|sleep|delay|escape\w*|unescape\w*|mask\w*|clean\w*|slugify\w*|tokenize\w*|strip\w*|ensure\w*|parseOmnibox\w*|findMatching\w*|extractLeading\w*|humanize\w*|readJsonBody|sendJson|fallbackHtml|resolveTextDir|formatTime\w*)$/;
-    NON_COLLABORATOR_TYPES = /* @__PURE__ */ new Set([
-      "string",
-      "number",
-      "boolean",
-      "bigint",
-      "symbol",
-      "object",
-      "int",
-      "long",
-      "decimal",
-      "float",
-      "double",
-      "void",
-      "any",
-      "unknown",
-      "never",
-      "null",
-      "undefined",
-      "date",
-      "regexp",
-      "error",
-      "buffer",
-      "uint8array",
-      "interface",
-      "type",
-      "record",
-      "partial",
-      "readonly",
-      "omit",
-      "pick",
-      "exclude",
-      "extract",
-      "array",
-      "readonlyarray",
-      "map",
-      "set",
-      "weakmap",
-      "weakset",
-      "promise",
-      "htmlelement",
-      "htmlinputelement",
-      "htmltextareaelement",
-      "htmlbuttonelement",
-      "htmldivelement",
-      "element",
-      "node",
-      "document",
-      "window",
-      "event",
-      "mouseevent",
-      "keyboardevent",
-      "abortcontroller",
-      "abortsignal",
-      "eventemitter",
-      "timeout",
-      "url",
-      "urlsearchparams",
-      "response",
-      "request",
-      "headers",
-      "math",
-      "json",
-      "console",
-      "process",
-      "crypto",
-      "react",
-      "refobject",
-      "mutable"
-    ]);
+    TRIGGER_ROLE = {
+      http_route: "HTTP entry point",
+      cli_command: "Command-line entry point",
+      mcp_tool: "Agent tool entry point",
+      ui_action: "UI entry point",
+      event_consumer: "Event handler",
+      scheduled_job: "Scheduled job",
+      orchestrator: "Workflow coordinator"
+    };
+    LAYER_ROLE = {
+      presentation: "Screen component",
+      api: "Request handler",
+      application: "Workflow coordinator",
+      domain: "Business rules",
+      infrastructure: "Infrastructure adapter",
+      shared: "Shared types & helpers",
+      external: "External system"
+    };
+    MIN_DOC_EVIDENCE_LENGTH = 22;
+    TRIGGER_PURPOSE = {
+      http_route: "Entry point for HTTP requests: it takes each request and passes it to the code that does the work.",
+      cli_command: "Entry point for command-line runs: it reads what was asked for and starts the work.",
+      mcp_tool: "Entry point for AI agent tool calls: it takes each call and passes it to the code that answers it.",
+      ui_action: "Entry point for what the user does on screen.",
+      event_consumer: "Picks up incoming events or messages and processes them.",
+      scheduled_job: "Runs on a schedule, without anyone asking.",
+      orchestrator: "Coordinates a workflow that other parts of the system start."
+    };
     CODE_SYMBOL_EXTERNAL_PATTERNS = [
       {
         regex: /\b(?:EventHubProducerClient|EventHubConsumerClient|EventHubClient)\b/,
@@ -10053,28 +10226,81 @@ function pushAnnotation(map, targetId, item) {
   list.push(item);
   map[targetId] = list;
 }
+function layerKey(kind, level, scopeId) {
+  return `${kind}:L${level}:${scopeId}`;
+}
+function anchorIdsOf(nodeAnnotations, edgeOverlays = []) {
+  const ids = new Set(Object.keys(nodeAnnotations));
+  for (const e of edgeOverlays) {
+    ids.add(e.sourceId);
+    ids.add(e.targetId);
+  }
+  return Array.from(ids);
+}
+function countDistinctItems(nodeAnnotations, regionOverlays = []) {
+  const ids = /* @__PURE__ */ new Set();
+  for (const list of Object.values(nodeAnnotations)) {
+    for (const item of list) ids.add(item.linkedId ?? item.id);
+  }
+  for (const region of regionOverlays) {
+    for (const item of region.items) ids.add(item.id);
+  }
+  return ids.size;
+}
+function isFlowChanged(sc) {
+  return sc.diffStatus !== "unchanged" || sc.changedStepsCount > 0;
+}
+function changeStateOf(status) {
+  return status === "added" ? "added" : status === "removed" ? "removed" : "modified";
+}
+function changeBadgeOf(status) {
+  return status === "added" ? "+ ADDED" : status === "removed" ? "\u2212 REMOVED" : "~ MODIFIED";
+}
+function resolvePlanStatus(snapshot) {
+  const run = snapshot.activeAgentRun;
+  const isMerged = snapshot.target.prMetadata?.state === "MERGED" || snapshot.target.prMetadata?.state === "COMPLETED";
+  const state = run?.status === "running" ? "in_progress" : run?.status === "succeeded" && run.prUrl ? isMerged ? "merged" : "pr_open" : "planned";
+  const badge = state === "in_progress" ? "\u25CF IN PROGRESS" : state === "pr_open" ? `PR #${run?.prNumber ?? ""} OPEN`.trim() : state === "merged" ? "\u2713 MERGED" : "PLANNED";
+  return { state, badge };
+}
+function pinTouchesStep(pin, st) {
+  return pin.targetId === st.id || pin.targetId === st.nodeId || st.collaboratorNodeIds.includes(pin.targetId) || pin.filePath !== void 0 && pin.filePath === st.filePath;
+}
+function planAnnotation(snapshot, status, id, headline, linkedId) {
+  const run = snapshot.activeAgentRun;
+  return {
+    id,
+    state: status.state,
+    badge: status.badge,
+    headline,
+    rationale: run?.step,
+    prUrl: run?.prUrl,
+    prNumber: run?.prNumber,
+    linkedId
+  };
+}
 function produceChangeLayer(snapshot) {
   const nodeAnnotations = {};
   const edgeOverlays = [];
-  let changedFlowCount = 0;
-  for (const sc of snapshot.scenarios ?? []) {
-    if (sc.diffStatus !== "unchanged" || sc.changedStepsCount > 0) {
-      changedFlowCount += 1;
-      const state = sc.diffStatus === "added" ? "added" : sc.diffStatus === "removed" ? "removed" : "modified";
-      pushAnnotation(nodeAnnotations, sc.id, {
-        id: `chg-flow:${sc.id}`,
-        state,
-        badge: state === "added" ? "+ NEW" : state === "removed" ? "\u2212 REMOVED" : `~ ${sc.changedStepsCount || 1} CHANGED`,
-        headline: sc.behavioralDiffSummary || sc.diffSummary || `Updated ${sc.changedStepsCount || 1} step${sc.changedStepsCount === 1 ? "" : "s"} in this flow`,
-        rationale: sc.changeRationale
-      });
-    }
+  const scenarios = snapshot.scenarios ?? [];
+  for (const sc of scenarios) {
+    if (!isFlowChanged(sc)) continue;
+    const state = changeStateOf(sc.diffStatus === "unchanged" ? "modified" : sc.diffStatus);
+    pushAnnotation(nodeAnnotations, sc.id, {
+      id: `chg-flow:${sc.id}`,
+      state,
+      badge: state === "added" ? "+ NEW" : state === "removed" ? "\u2212 REMOVED" : `~ ${sc.changedStepsCount || 1} CHANGED`,
+      headline: sc.behavioralDiffSummary || sc.diffSummary || `Updated ${sc.changedStepsCount || 1} step${sc.changedStepsCount === 1 ? "" : "s"} in this flow`,
+      rationale: sc.changeRationale,
+      linkedId: sc.id
+    });
   }
-  for (const sc of snapshot.scenarios ?? []) {
-    if (sc.parentFlowId) continue;
+  const byId = new Map(scenarios.map((s) => [s.id, s]));
+  for (const sc of scenarios) {
+    if (sc.parentFlowId || !isFlowChanged(sc)) continue;
     for (const dstId of sc.continuesInto ?? []) {
-      const dst = (snapshot.scenarios ?? []).find((s) => s.id === dstId);
-      if (dst && (sc.diffStatus !== "unchanged" || sc.changedStepsCount > 0) && (dst.diffStatus !== "unchanged" || dst.changedStepsCount > 0)) {
+      const dst = byId.get(dstId);
+      if (dst && isFlowChanged(dst)) {
         edgeOverlays.push({
           id: `chg-journey:${sc.id}->${dstId}`,
           sourceId: sc.id,
@@ -10084,23 +10310,25 @@ function produceChangeLayer(snapshot) {
       }
     }
   }
-  const totalDiffItems = changedFlowCount || snapshot.stats.addedNodes + snapshot.stats.modifiedNodes + snapshot.stats.removedNodes;
+  const changedFlowCount = Object.keys(nodeAnnotations).length;
   return {
     id: "layer-change",
     kind: "change",
     depthLevel: 0,
-    scopeId: "system",
+    scopeId: SYSTEM_SCOPE_ID,
+    key: layerKey("change", 0, SYSTEM_SCOPE_ID),
+    extent: { anchorIds: anchorIdsOf(nodeAnnotations, edgeOverlays) },
     title: snapshot.target.kind === "pr" && snapshot.target.prMetadata?.number ? `PR #${snapshot.target.prMetadata.number} Changes` : "Branch / Working Changes",
-    subtitle: totalDiffItems > 0 ? "Tracing-paper diff overlay: added, modified, and removed behavior over the base map" : "Clean baseline \u2014 zero uncommitted or branch changes",
+    subtitle: changedFlowCount > 0 ? `${changedFlowCount} flow${changedFlowCount === 1 ? "" : "s"} behave differently in this change` : "No flow behaves differently in this change",
     source: "builtin",
-    defaultVisible: snapshot.target.kind === "pr" && totalDiffItems > 0,
+    defaultVisible: snapshot.target.kind === "pr" && changedFlowCount > 0,
     defaultOpacity: 1,
     style: {
       tint: "amber",
       borderStyle: "solid",
       badgeLabel: "DIFF"
     },
-    count: totalDiffItems,
+    count: changedFlowCount,
     nodeAnnotations,
     edgeOverlays,
     regionOverlays: []
@@ -10110,99 +10338,107 @@ function producePlannedChangesLayer(snapshot) {
   const nodeAnnotations = {};
   const pins = snapshot.pinnedChanges ?? [];
   const run = snapshot.activeAgentRun;
-  const isMerged = snapshot.target.prMetadata?.state === "MERGED" || snapshot.target.prMetadata?.state === "COMPLETED";
-  const currentState = run?.status === "running" ? "in_progress" : run?.status === "succeeded" && run.prUrl ? isMerged ? "merged" : "pr_open" : "planned";
-  const statusBadge = currentState === "in_progress" ? "\u25CF IN PROGRESS" : currentState === "pr_open" ? `PR #${run?.prNumber ?? ""} OPEN`.trim() : currentState === "merged" ? "\u2713 MERGED" : "PLANNED";
+  const status = resolvePlanStatus(snapshot);
   const scenarios = snapshot.scenarios ?? [];
+  const unanchored = [];
   for (const pin of pins) {
     let matchedAny = false;
     for (const sc of scenarios) {
       if (pin.targetId === sc.id) {
-        pushAnnotation(nodeAnnotations, sc.id, {
-          id: `plan:${pin.id}:${sc.id}`,
-          state: currentState,
-          badge: statusBadge,
-          headline: pin.instruction,
-          rationale: run?.step,
-          prUrl: run?.prUrl,
-          prNumber: run?.prNumber,
-          linkedId: pin.id
-        });
+        pushAnnotation(
+          nodeAnnotations,
+          sc.id,
+          planAnnotation(snapshot, status, `plan:${pin.id}:${sc.id}`, pin.instruction, pin.id)
+        );
+        matchedAny = true;
+        continue;
+      }
+      const step = sc.steps.find((st) => pinTouchesStep(pin, st));
+      if (step) {
+        pushAnnotation(
+          nodeAnnotations,
+          sc.id,
+          planAnnotation(
+            snapshot,
+            status,
+            `plan-rollup:${pin.id}:${sc.id}`,
+            `${step.title}: ${pin.instruction}`,
+            pin.id
+          )
+        );
         matchedAny = true;
       }
-      for (const st of sc.steps) {
-        const matchesStep = pin.targetId === st.id || pin.targetId === st.nodeId || st.collaboratorNodeIds.includes(pin.targetId) || pin.filePath !== void 0 && pin.filePath === st.filePath;
-        if (matchesStep) {
-          pushAnnotation(nodeAnnotations, sc.id, {
-            id: `plan-rollup:${pin.id}:${sc.id}`,
-            state: currentState,
-            badge: statusBadge,
-            headline: `${st.title}: ${pin.instruction}`,
-            rationale: run?.step,
-            prUrl: run?.prUrl,
-            prNumber: run?.prNumber,
-            linkedId: pin.id
-          });
-          matchedAny = true;
-          break;
-        }
-      }
     }
-    if (!matchedAny && scenarios[0]) {
-      pushAnnotation(nodeAnnotations, scenarios[0].id, {
-        id: `plan-fallback:${pin.id}`,
-        state: currentState,
-        badge: statusBadge,
-        headline: `${pin.targetLabel}: ${pin.instruction}`,
-        rationale: run?.step,
-        prUrl: run?.prUrl,
-        prNumber: run?.prNumber,
-        linkedId: pin.id
+    if (!matchedAny) {
+      unanchored.push({
+        id: pin.id,
+        title: pin.targetLabel,
+        subtitle: pin.instruction,
+        filePath: pin.filePath
       });
     }
   }
-  if (pins.length === 0 && run && scenarios[0]) {
-    const targetFlow = scenarios.find((s) => s.diffStatus !== "unchanged") ?? scenarios[0];
-    pushAnnotation(nodeAnnotations, targetFlow.id, {
-      id: `plan-run:${run.runId}`,
-      state: currentState,
-      badge: statusBadge,
-      headline: run.step || "Agent change proposal",
-      prUrl: run.prUrl,
-      prNumber: run.prNumber,
-      linkedId: run.runId
-    });
+  if (pins.length === 0 && run && scenarios.length > 0) {
+    const targetFlow = scenarios.find((s) => s.diffStatus !== "unchanged");
+    if (targetFlow) {
+      pushAnnotation(
+        nodeAnnotations,
+        targetFlow.id,
+        planAnnotation(
+          snapshot,
+          status,
+          `plan-run:${run.runId}`,
+          run.step || "Agent change proposal",
+          run.runId
+        )
+      );
+    } else {
+      unanchored.push({ id: run.runId, title: "Agent run", subtitle: run.step });
+    }
   }
-  const totalPlanned = pins.length + (pins.length === 0 && run ? 1 : 0);
+  const regionOverlays = unanchored.length > 0 ? [
+    {
+      id: "region-planned-unanchored",
+      title: `Planned outside any flow (${unanchored.length})`,
+      subtitle: "Proposals whose target is not part of a detected flow",
+      state: status.state,
+      items: unanchored
+    }
+  ] : [];
+  const count = countDistinctItems(nodeAnnotations, regionOverlays);
   return {
     id: "layer-planned",
     kind: "planned",
     depthLevel: 0,
-    scopeId: "system",
+    scopeId: SYSTEM_SCOPE_ID,
+    key: layerKey("planned", 0, SYSTEM_SCOPE_ID),
+    extent: { anchorIds: anchorIdsOf(nodeAnnotations) },
     title: "Planned Changes",
     subtitle: "Pending proposals & autonomous agent runs anchored directly to the flows they touch",
     source: "builtin",
-    defaultVisible: totalPlanned > 0,
+    defaultVisible: count > 0,
     defaultOpacity: 1,
     style: {
       tint: "indigo",
       borderStyle: "dashed",
-      badgeLabel: statusBadge
+      badgeLabel: status.badge
     },
-    count: totalPlanned,
+    count,
     nodeAnnotations,
     edgeOverlays: [],
-    regionOverlays: []
+    regionOverlays
   };
 }
 function produceImprovementsLayer(snapshot) {
   const nodeAnnotations = {};
   const improvements = snapshot.improvements ?? [];
   const impById = new Map(improvements.map((i) => [i.id, i]));
+  const anchoredIds = /* @__PURE__ */ new Set();
   for (const sc of snapshot.scenarios ?? []) {
     for (const impId of sc.improvementIds) {
       const imp = impById.get(impId);
       if (!imp) continue;
+      anchoredIds.add(imp.id);
       pushAnnotation(nodeAnnotations, sc.id, {
         id: `imp:${imp.id}:${sc.id}`,
         state: "hotspot",
@@ -10214,11 +10450,28 @@ function produceImprovementsLayer(snapshot) {
       });
     }
   }
+  const outsideFlows = improvements.filter((i) => !anchoredIds.has(i.id));
+  const regionOverlays = outsideFlows.length > 0 ? [
+    {
+      id: "region-improvements-outside-flows",
+      title: `Hotspots outside any flow (${outsideFlows.length})`,
+      subtitle: "Suggestions for code no detected flow reaches",
+      state: "hotspot",
+      items: outsideFlows.map((imp) => ({
+        id: imp.id,
+        title: imp.title,
+        subtitle: imp.whyItMatters,
+        filePath: imp.affectedFiles[0]
+      }))
+    }
+  ] : [];
   return {
     id: "layer-improvements",
     kind: "improvements",
     depthLevel: 0,
-    scopeId: "system",
+    scopeId: SYSTEM_SCOPE_ID,
+    key: layerKey("improvements", 0, SYSTEM_SCOPE_ID),
+    extent: { anchorIds: anchorIdsOf(nodeAnnotations) },
     title: "Improvements",
     subtitle: "Architectural hotspot suggestions placed at their exact flow & step",
     source: "builtin",
@@ -10229,10 +10482,10 @@ function produceImprovementsLayer(snapshot) {
       borderStyle: "solid",
       badgeLabel: "INSIGHT"
     },
-    count: improvements.length,
+    count: countDistinctItems(nodeAnnotations, regionOverlays),
     nodeAnnotations,
     edgeOverlays: [],
-    regionOverlays: []
+    regionOverlays
   };
 }
 function produceJourneysLayer(snapshot) {
@@ -10435,111 +10688,142 @@ function produceAllMapLayers(snapshot) {
   if (snapshot.target?.repoPath) {
     layers.push(...loadUserFileLayers(snapshot.target.repoPath));
   }
+  for (const layer of layers) {
+    const level = layer.depthLevel ?? 0;
+    const scopeId = layer.scopeId ?? SYSTEM_SCOPE_ID;
+    layer.key ??= layerKey(layer.kind, level, scopeId);
+    layer.extent ??= { anchorIds: anchorIdsOf(layer.nodeAnnotations, layer.edgeOverlays) };
+  }
   return layers;
 }
-function produceScopedFlowLayers(snapshot, flowId) {
-  const flow = (snapshot.scenarios ?? []).find((s) => s.id === flowId);
-  if (!flow) return [];
-  const scoped = [];
-  const l1ChangeNodes = {};
-  const l1ChangeEdges = [];
-  let changedStepCount = 0;
+function buildScopedLayer(spec) {
+  const edgeOverlays = spec.edgeOverlays ?? [];
+  const regionOverlays = spec.regionOverlays ?? [];
+  const count = spec.count ?? countDistinctItems(spec.nodeAnnotations, regionOverlays);
+  if (count === 0) return null;
+  return {
+    id: `layer-${spec.kind}:L${spec.level}:${spec.scopeId}`,
+    kind: spec.kind,
+    depthLevel: spec.level,
+    scopeId: spec.scopeId,
+    key: layerKey(spec.kind, spec.level, spec.scopeId),
+    extent: {
+      anchorIds: anchorIdsOf(spec.nodeAnnotations, edgeOverlays),
+      ...spec.file ? { file: spec.file } : {}
+    },
+    title: spec.title,
+    subtitle: spec.subtitle,
+    source: "builtin",
+    defaultVisible: spec.defaultVisible,
+    defaultOpacity: 1,
+    style: spec.style,
+    count,
+    nodeAnnotations: spec.nodeAnnotations,
+    edgeOverlays,
+    regionOverlays
+  };
+}
+function plural(n, word) {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+function produceFlowLevelLayers(snapshot, flow) {
+  const layers = [];
+  const isPr = snapshot.target.kind === "pr";
+  const changeNodes = {};
   for (const st of flow.steps) {
     if (st.diffStatus === "unchanged") continue;
-    changedStepCount += 1;
-    pushAnnotation(l1ChangeNodes, st.id, {
+    pushAnnotation(changeNodes, st.id, {
       id: `chg-l1:${st.id}`,
-      state: st.diffStatus,
-      badge: st.diffStatus === "added" ? "+ ADDED" : st.diffStatus === "removed" ? "\u2212 REMOVED" : "~ MODIFIED",
+      state: changeStateOf(st.diffStatus),
+      badge: changeBadgeOf(st.diffStatus),
       headline: st.behavioralChange || st.diffSummary || `Updated ${st.title}`,
-      rationale: st.changeRationale
+      rationale: st.changeRationale,
+      linkedId: st.id
     });
   }
-  for (let i = 0; i < flow.steps.length - 1; i += 1) {
-    const a = flow.steps[i];
-    const b = flow.steps[i + 1];
-    if (a.diffStatus !== "unchanged" || b.diffStatus !== "unchanged") {
-      l1ChangeEdges.push({
-        id: `chg-step-edge:${a.id}->${b.id}`,
-        sourceId: a.id,
-        targetId: b.id,
-        state: b.diffStatus === "added" || a.diffStatus === "added" ? "added" : "modified"
-      });
+  const stepIdByNodeId = new Map(flow.steps.map((st) => [st.nodeId, st.id]));
+  const changeEdgeByPair = /* @__PURE__ */ new Map();
+  for (const e of snapshot.edges) {
+    if (e.diffStatus === "unchanged") continue;
+    if (e.kind !== "calls" && e.kind !== "layer_bypass") continue;
+    const sourceStepId = stepIdByNodeId.get(e.source);
+    const targetStepId = stepIdByNodeId.get(e.target);
+    if (!sourceStepId || !targetStepId || sourceStepId === targetStepId) continue;
+    const pairKey = `${sourceStepId}->${targetStepId}`;
+    const existing = changeEdgeByPair.get(pairKey);
+    if (existing) {
+      if (e.kind === "layer_bypass") existing.label = "bypass";
+      continue;
     }
+    changeEdgeByPair.set(pairKey, {
+      id: `chg-l1-edge:${pairKey}`,
+      sourceId: sourceStepId,
+      targetId: targetStepId,
+      state: changeStateOf(e.diffStatus),
+      label: e.kind === "layer_bypass" ? "bypass" : void 0
+    });
   }
-  if (changedStepCount > 0 || flow.diffStatus !== "unchanged") {
-    scoped.push({
-      id: `layer-change:L1:${flow.id}`,
+  const changeEdges = Array.from(changeEdgeByPair.values());
+  const changedSteps = Object.keys(changeNodes).length;
+  layers.push(
+    buildScopedLayer({
       kind: "change",
-      depthLevel: 1,
+      level: 1,
       scopeId: flow.id,
       title: `Changes in ${flow.title}`,
-      subtitle: `${changedStepCount || 1} changed step${changedStepCount === 1 ? "" : "s"} inside this journey`,
-      source: "builtin",
-      defaultVisible: snapshot.target.kind === "pr",
-      defaultOpacity: 1,
-      style: { tint: "amber", borderStyle: "solid", badgeLabel: "DIFF" },
-      count: Math.max(1, changedStepCount),
-      nodeAnnotations: l1ChangeNodes,
-      edgeOverlays: l1ChangeEdges,
-      regionOverlays: []
-    });
-  }
-  const l1PlannedNodes = {};
-  const run = snapshot.activeAgentRun;
-  const isMerged = snapshot.target.prMetadata?.state === "MERGED" || snapshot.target.prMetadata?.state === "COMPLETED";
-  const planState = run?.status === "running" ? "in_progress" : run?.status === "succeeded" && run.prUrl ? isMerged ? "merged" : "pr_open" : "planned";
-  const planBadge = planState === "in_progress" ? "\u25CF IN PROGRESS" : planState === "pr_open" ? `PR #${run?.prNumber ?? ""} OPEN`.trim() : planState === "merged" ? "\u2713 MERGED" : "PLANNED";
-  let plannedHitCount = 0;
+      subtitle: changeEdges.length > 0 ? `${plural(changedSteps, "changed step")} \xB7 ${plural(changeEdges.length, "changed call")}` : plural(changedSteps, "changed step"),
+      defaultVisible: isPr,
+      style: CHANGE_STYLE,
+      nodeAnnotations: changeNodes,
+      edgeOverlays: changeEdges,
+      count: changedSteps + changeEdges.length
+    })
+  );
+  const status = resolvePlanStatus(snapshot);
+  const plannedNodes = {};
+  const wholeFlowPins = [];
   for (const pin of snapshot.pinnedChanges ?? []) {
-    const flowDirect = pin.targetId === flow.id;
-    for (let idx = 0; idx < flow.steps.length; idx += 1) {
-      const st = flow.steps[idx];
-      const stepMatch = pin.targetId === st.id || pin.targetId === st.nodeId || st.collaboratorNodeIds.includes(pin.targetId) || pin.filePath !== void 0 && pin.filePath === st.filePath || flowDirect && idx === 0;
-      if (stepMatch) {
-        plannedHitCount += 1;
-        pushAnnotation(l1PlannedNodes, st.id, {
-          id: `plan-l1:${pin.id}:${st.id}`,
-          state: planState,
-          badge: planBadge,
-          headline: pin.instruction,
-          rationale: run?.step,
-          prUrl: run?.prUrl,
-          prNumber: run?.prNumber,
-          linkedId: pin.id
-        });
-      }
+    if (pin.targetId === flow.id) {
+      wholeFlowPins.push({ id: pin.id, title: pin.targetLabel, subtitle: pin.instruction });
+      continue;
+    }
+    for (const st of flow.steps) {
+      if (!pinTouchesStep(pin, st)) continue;
+      pushAnnotation(
+        plannedNodes,
+        st.id,
+        planAnnotation(snapshot, status, `plan-l1:${pin.id}:${st.id}`, pin.instruction, pin.id)
+      );
     }
   }
-  if (plannedHitCount > 0) {
-    scoped.push({
-      id: `layer-planned:L1:${flow.id}`,
+  layers.push(
+    buildScopedLayer({
       kind: "planned",
-      depthLevel: 1,
+      level: 1,
       scopeId: flow.id,
       title: `Planned in ${flow.title}`,
       subtitle: "Pending proposals inside this journey",
-      source: "builtin",
       defaultVisible: true,
-      defaultOpacity: 1,
-      style: { tint: "indigo", borderStyle: "dashed", badgeLabel: planBadge },
-      count: plannedHitCount,
-      nodeAnnotations: l1PlannedNodes,
-      edgeOverlays: [],
-      regionOverlays: []
-    });
-  }
-  const l1ImpNodes = {};
-  const impById = new Map(
-    (snapshot.improvements ?? []).map((imp) => [imp.id, imp])
+      style: { tint: "indigo", borderStyle: "dashed", badgeLabel: status.badge },
+      nodeAnnotations: plannedNodes,
+      regionOverlays: wholeFlowPins.length > 0 ? [
+        {
+          id: `region-planned-flow:${flow.id}`,
+          title: "Planned for this whole journey",
+          subtitle: flow.title,
+          state: status.state,
+          items: wholeFlowPins
+        }
+      ] : []
+    })
   );
-  let impCount = 0;
+  const impById = new Map((snapshot.improvements ?? []).map((imp) => [imp.id, imp]));
+  const impNodes = {};
   for (const st of flow.steps) {
     for (const iid of st.improvementIds) {
       const imp = impById.get(iid);
       if (!imp) continue;
-      impCount += 1;
-      pushAnnotation(l1ImpNodes, st.id, {
+      pushAnnotation(impNodes, st.id, {
         id: `imp-l1:${imp.id}:${st.id}`,
         state: "hotspot",
         badge: `\u2726 ${imp.severity.toUpperCase()}`,
@@ -10550,33 +10834,26 @@ function produceScopedFlowLayers(snapshot, flowId) {
       });
     }
   }
-  if (impCount > 0) {
-    scoped.push({
-      id: `layer-improvements:L1:${flow.id}`,
+  layers.push(
+    buildScopedLayer({
       kind: "improvements",
-      depthLevel: 1,
+      level: 1,
       scopeId: flow.id,
       title: `Improvements in ${flow.title}`,
       subtitle: "Hotspot suggestions inside this journey",
-      source: "builtin",
       defaultVisible: false,
-      defaultOpacity: 1,
-      style: { tint: "violet", borderStyle: "solid", badgeLabel: "INSIGHT" },
-      count: impCount,
-      nodeAnnotations: l1ImpNodes,
-      edgeOverlays: [],
-      regionOverlays: []
-    });
-  }
-  const l1ExtNodes = {};
-  let extStepCount = 0;
+      style: IMPROVEMENT_STYLE,
+      nodeAnnotations: impNodes
+    })
+  );
+  const extNodes = {};
   for (const st of flow.steps) {
     if (st.externalDependencies.length === 0) continue;
-    extStepCount += 1;
-    pushAnnotation(l1ExtNodes, st.id, {
+    pushAnnotation(extNodes, st.id, {
       id: `ext-l1:${st.id}`,
       state: "external",
       headline: st.externalDependencies.map((d) => d.label).join(" \xB7 "),
+      linkedId: st.id,
       tags: st.externalDependencies.map((d) => ({
         id: `${d.kind}-${d.label}`,
         label: d.label,
@@ -10584,78 +10861,225 @@ function produceScopedFlowLayers(snapshot, flowId) {
       }))
     });
   }
-  if (extStepCount > 0) {
-    scoped.push({
-      id: `layer-external-services:L1:${flow.id}`,
+  layers.push(
+    buildScopedLayer({
       kind: "external-services",
-      depthLevel: 1,
+      level: 1,
       scopeId: flow.id,
       title: `External I/O in ${flow.title}`,
       subtitle: "External dependencies touched by steps in this journey",
-      source: "builtin",
       defaultVisible: false,
-      defaultOpacity: 1,
       style: { tint: "teal", borderStyle: "solid", badgeLabel: "I/O" },
-      count: extStepCount,
-      nodeAnnotations: l1ExtNodes,
-      edgeOverlays: [],
-      regionOverlays: []
-    });
-  }
-  for (const st of flow.steps) {
-    if (st.diffStatus === "unchanged") continue;
-    const changedRules = st.decisions.filter((d) => d.diffStatus !== "unchanged");
-    const changedContracts = st.contracts.filter(
-      (c) => c.diffStatus !== "unchanged"
-    );
-    const l2SummaryParts = [];
-    if (changedRules.length > 0) {
-      l2SummaryParts.push(
-        `${changedRules.length} rule${changedRules.length === 1 ? "" : "s"} changed`
-      );
-    }
-    if (changedContracts.length > 0) {
-      l2SummaryParts.push(
-        `${changedContracts.length} contract${changedContracts.length === 1 ? "" : "s"} changed`
-      );
-    }
-    if (l2SummaryParts.length === 0) {
-      l2SummaryParts.push(st.behavioralChange || st.diffSummary || "Internal implementation updated");
-    }
-    scoped.push({
-      id: `layer-change:L2:${st.id}`,
-      kind: "change",
-      depthLevel: 2,
-      scopeId: st.id,
-      title: `Step Design Changes \xB7 ${st.title}`,
-      subtitle: l2SummaryParts.join(" \xB7 "),
-      source: "builtin",
-      defaultVisible: snapshot.target.kind === "pr",
-      defaultOpacity: 1,
-      style: { tint: "amber", borderStyle: "solid", badgeLabel: "DESIGN DIFF" },
-      count: Math.max(1, changedRules.length + changedContracts.length),
-      nodeAnnotations: {
-        [st.id]: [
-          {
-            id: `chg-l2:${st.id}`,
-            state: st.diffStatus,
-            badge: "DESIGN DIFF",
-            headline: l2SummaryParts.join(" \xB7 "),
-            rationale: st.changeRationale
-          }
-        ]
-      },
-      edgeOverlays: [],
-      regionOverlays: []
-    });
-  }
-  return scoped;
+      nodeAnnotations: extNodes
+    })
+  );
+  return layers.filter((l) => l !== null);
 }
-var customProducers, BUILTIN_PRODUCERS;
+function produceDesignLevelLayers(snapshot, step) {
+  const layers = [];
+  const changeNodes = {};
+  for (const d of step.decisions) {
+    if (d.diffStatus === "unchanged") continue;
+    pushAnnotation(changeNodes, d.id, {
+      id: `chg-l2:${d.id}`,
+      state: changeStateOf(d.diffStatus),
+      badge: changeBadgeOf(d.diffStatus),
+      headline: d.plainLanguage,
+      rationale: step.changeRationale,
+      linkedId: d.id
+    });
+  }
+  for (const c of step.contracts) {
+    const changedFields = c.fields.filter((f) => f.diffStatus !== "unchanged");
+    if (c.diffStatus === "unchanged" && changedFields.length === 0) continue;
+    pushAnnotation(changeNodes, c.id, {
+      id: `chg-l2:${c.id}`,
+      state: changeStateOf(c.diffStatus === "unchanged" ? "modified" : c.diffStatus),
+      badge: changeBadgeOf(c.diffStatus === "unchanged" ? "modified" : c.diffStatus),
+      headline: changedFields.length > 0 ? `${c.displayName}: ${changedFields.slice(0, 4).map((f) => `${f.diffStatus === "removed" ? "\u2212" : f.diffStatus === "added" ? "+" : "~"} ${f.name}`).join(", ")}` : `${c.displayName} ${c.diffStatus}`,
+      rationale: step.changeRationale,
+      linkedId: c.id
+    });
+  }
+  const rules = step.decisions.filter((d) => d.diffStatus !== "unchanged").length;
+  const contracts = Object.keys(changeNodes).length - rules;
+  const parts = [
+    ...rules > 0 ? [plural(rules, "rule") + " changed"] : [],
+    ...contracts > 0 ? [plural(contracts, "contract") + " changed"] : []
+  ];
+  layers.push(
+    buildScopedLayer({
+      kind: "change",
+      level: 2,
+      scopeId: step.id,
+      title: `Design changes \xB7 ${step.title}`,
+      subtitle: parts.join(" \xB7 "),
+      defaultVisible: snapshot.target.kind === "pr",
+      style: { tint: "amber", borderStyle: "solid", badgeLabel: "DESIGN DIFF" },
+      nodeAnnotations: changeNodes
+    })
+  );
+  const status = resolvePlanStatus(snapshot);
+  const designIds = /* @__PURE__ */ new Set([...step.decisions.map((d) => d.id), ...step.contracts.map((c) => c.id)]);
+  const plannedNodes = {};
+  for (const pin of snapshot.pinnedChanges ?? []) {
+    if (!designIds.has(pin.targetId)) continue;
+    pushAnnotation(
+      plannedNodes,
+      pin.targetId,
+      planAnnotation(snapshot, status, `plan-l2:${pin.id}`, pin.instruction, pin.id)
+    );
+  }
+  layers.push(
+    buildScopedLayer({
+      kind: "planned",
+      level: 2,
+      scopeId: step.id,
+      title: `Planned design changes \xB7 ${step.title}`,
+      subtitle: "Proposals targeting this step's rules or contracts",
+      defaultVisible: true,
+      style: { tint: "indigo", borderStyle: "dashed", badgeLabel: status.badge },
+      nodeAnnotations: plannedNodes
+    })
+  );
+  const impById = new Map((snapshot.improvements ?? []).map((imp) => [imp.id, imp]));
+  const designHotspots = step.improvementIds.map((id) => impById.get(id)).filter((imp) => imp !== void 0);
+  layers.push(
+    buildScopedLayer({
+      kind: "improvements",
+      level: 2,
+      scopeId: step.id,
+      title: `Design improvements \xB7 ${step.title}`,
+      subtitle: "Hotspot suggestions about how this step is built",
+      defaultVisible: false,
+      style: IMPROVEMENT_STYLE,
+      nodeAnnotations: {},
+      regionOverlays: designHotspots.length > 0 ? [
+        {
+          id: `region-improvements-design:${step.id}`,
+          title: `Design hotspots (${designHotspots.length})`,
+          subtitle: step.title,
+          state: "hotspot",
+          items: designHotspots.map((imp) => ({
+            id: imp.id,
+            title: imp.title,
+            subtitle: imp.whyItMatters,
+            evidence: imp.whatToChange,
+            filePath: step.filePath
+          }))
+        }
+      ] : []
+    })
+  );
+  return layers.filter((l) => l !== null);
+}
+function produceCodeLevelLayers(snapshot, step) {
+  const layers = [];
+  const node = snapshot.nodes.find((n) => n.id === step.nodeId);
+  const file = { path: step.filePath, startLine: step.startLine, endLine: step.endLine };
+  const methodsInSpan = (node?.methods ?? []).filter(
+    (m) => m.endLine >= step.startLine && m.startLine <= step.endLine
+  );
+  const changeNodes = {};
+  for (const m of methodsInSpan) {
+    if (m.diffStatus === "unchanged") continue;
+    pushAnnotation(changeNodes, m.id, {
+      id: `chg-l3:${m.id}`,
+      state: changeStateOf(m.diffStatus),
+      badge: changeBadgeOf(m.diffStatus),
+      headline: `${m.name} \xB7 lines ${m.startLine}-${m.endLine}`,
+      rationale: step.changeRationale,
+      linkedId: m.id
+    });
+  }
+  if (Object.keys(changeNodes).length === 0 && step.diffStatus !== "unchanged" && step.diffHunk) {
+    const codeAnchorId = `${step.id}:code`;
+    pushAnnotation(changeNodes, codeAnchorId, {
+      id: `chg-l3:${codeAnchorId}`,
+      state: changeStateOf(step.diffStatus),
+      badge: changeBadgeOf(step.diffStatus),
+      headline: `${step.title} \xB7 lines ${step.startLine}-${step.endLine}`,
+      rationale: step.changeRationale,
+      linkedId: codeAnchorId
+    });
+  }
+  const changedMethods = Object.keys(changeNodes).length;
+  layers.push(
+    buildScopedLayer({
+      kind: "change",
+      level: 3,
+      scopeId: step.id,
+      title: `Code changes \xB7 ${step.title}`,
+      subtitle: `${plural(changedMethods, "changed block")} in ${step.filePath}`,
+      defaultVisible: snapshot.target.kind === "pr",
+      style: { tint: "amber", borderStyle: "solid", badgeLabel: "CODE DIFF" },
+      nodeAnnotations: changeNodes,
+      file
+    })
+  );
+  const status = resolvePlanStatus(snapshot);
+  const plannedNodes = {};
+  for (const pin of snapshot.pinnedChanges ?? []) {
+    const byMethodId = methodsInSpan.find((m) => m.id === pin.targetId);
+    const byLine = pin.filePath === step.filePath && pin.line !== void 0 ? methodsInSpan.find((m) => pin.line >= m.startLine && pin.line <= m.endLine) : void 0;
+    const method = byMethodId ?? byLine;
+    if (!method) continue;
+    pushAnnotation(
+      plannedNodes,
+      method.id,
+      planAnnotation(snapshot, status, `plan-l3:${pin.id}`, pin.instruction, pin.id)
+    );
+  }
+  layers.push(
+    buildScopedLayer({
+      kind: "planned",
+      level: 3,
+      scopeId: step.id,
+      title: `Planned code changes \xB7 ${step.title}`,
+      subtitle: `Proposals targeting lines in ${step.filePath}`,
+      defaultVisible: true,
+      style: { tint: "indigo", borderStyle: "dashed", badgeLabel: status.badge },
+      nodeAnnotations: plannedNodes,
+      file
+    })
+  );
+  return layers.filter((l) => l !== null);
+}
+function findStep(snapshot, stepId) {
+  for (const sc of snapshot.scenarios ?? []) {
+    const st = sc.steps.find((s) => s.id === stepId);
+    if (st) return st;
+  }
+  return void 0;
+}
+function produceScopedLayers(snapshot, level, scopeId) {
+  if (level === 0) {
+    return scopeId === SYSTEM_SCOPE_ID ? produceAllMapLayers(snapshot).filter((l) => (l.depthLevel ?? 0) === 0) : [];
+  }
+  if (level === 1) {
+    const flow = (snapshot.scenarios ?? []).find((s) => s.id === scopeId);
+    return flow ? produceFlowLevelLayers(snapshot, flow) : [];
+  }
+  const step = findStep(snapshot, scopeId);
+  if (!step) return [];
+  return level === 2 ? produceDesignLevelLayers(snapshot, step) : produceCodeLevelLayers(snapshot, step);
+}
+function produceScopedFlowLayers(snapshot, flowId) {
+  const flow = (snapshot.scenarios ?? []).find((s) => s.id === flowId);
+  if (!flow) return [];
+  const layers = produceFlowLevelLayers(snapshot, flow);
+  for (const st of flow.steps) {
+    layers.push(...produceDesignLevelLayers(snapshot, st));
+    layers.push(...produceCodeLevelLayers(snapshot, st));
+  }
+  return layers;
+}
+var customProducers, SYSTEM_SCOPE_ID, BUILTIN_PRODUCERS, CHANGE_STYLE, IMPROVEMENT_STYLE;
 var init_map_layers = __esm({
   "src/core/map-layers.ts"() {
     "use strict";
     customProducers = [];
+    SYSTEM_SCOPE_ID = "system";
     BUILTIN_PRODUCERS = [
       produceChangeLayer,
       producePlannedChangesLayer,
@@ -10664,6 +11088,12 @@ var init_map_layers = __esm({
       produceExternalServicesLayer,
       produceCoverageLayer
     ];
+    CHANGE_STYLE = { tint: "amber", borderStyle: "solid", badgeLabel: "DIFF" };
+    IMPROVEMENT_STYLE = {
+      tint: "violet",
+      borderStyle: "solid",
+      badgeLabel: "INSIGHT"
+    };
   }
 });
 
@@ -10725,35 +11155,6 @@ function extractDomainSubjectTitle(node) {
 }
 function buildScenarioTitle(params) {
   const { triggerNode, triggerKind, focusMethod, activeSteps, externalDeps } = params;
-  const lowerName = triggerNode.name.toLowerCase();
-  if (!focusMethod) {
-    const builtinTitles = {
-      "http-server": "Start Interactive Flow Server & Stream Updates",
-      "mcp-server": "Serve Agent Protocol Tools & Query Architecture",
-      cli: "Launch Command-Line Workspace & Open Live View",
-      extension: "Connect Copilot Canvas & Sync Live Graph",
-      flowlensengine: "Analyze Repository Graph & Synthesize System Flows",
-      "agent-bridge": "Execute Isolated Worktree Agent & Open Pull Request",
-      app: "Drive Interactive Workspace Shell & Inspect Flows"
-    };
-    if (builtinTitles[lowerName]) {
-      return builtinTitles[lowerName];
-    }
-  } else {
-    const lowerMethod = focusMethod.name.toLowerCase();
-    if (lowerName === "flowlensengine" && lowerMethod === "applychanges") {
-      return "Execute Isolated Worktree Agent & Open Pull Request";
-    }
-    if (lowerName === "flowlensengine" && lowerMethod === "askquestion") {
-      return "Answer Deep Architecture Question With Code Evidence";
-    }
-    if (lowerName === "flowlensengine" && lowerMethod === "refresh") {
-      return "Analyze Repository Diff & Synthesize Architecture Snapshot";
-    }
-    if (lowerName === "flowlensengine" && lowerMethod === "loadtarget") {
-      return "Switch Repository, Branch, or Pull Request Target";
-    }
-  }
   let leadPhrase = "";
   if (focusMethod && isMeaningfulEntryMethod(focusMethod.name)) {
     leadPhrase = humanizeMethodAction(focusMethod.name);
@@ -10765,19 +11166,19 @@ function buildScenarioTitle(params) {
     if (primaryMethod && triggerNode.methods.length <= 3) {
       leadPhrase = humanizeMethodAction(primaryMethod.name);
     } else if (triggerKind === "http_route") {
-      leadPhrase = `Process ${domainSubject}`;
+      leadPhrase = `Handle ${domainSubject} Requests`;
     } else if (triggerKind === "cli_command") {
-      leadPhrase = `Execute ${domainSubject} Command`;
+      leadPhrase = `Run the ${domainSubject} Command`;
     } else if (triggerKind === "mcp_tool") {
-      leadPhrase = `Handle ${domainSubject} Tool Request`;
+      leadPhrase = `Answer ${domainSubject} Tool Calls`;
     } else if (triggerKind === "event_consumer") {
-      leadPhrase = `Consume ${domainSubject} Events`;
+      leadPhrase = `Process ${domainSubject} Events`;
     } else if (triggerKind === "scheduled_job") {
       leadPhrase = `Run Scheduled ${domainSubject}`;
     } else if (triggerKind === "ui_action") {
-      leadPhrase = `Handle ${domainSubject} Interaction`;
+      leadPhrase = `Use the ${domainSubject} Screen`;
     } else {
-      leadPhrase = `Coordinate ${domainSubject} Workflow`;
+      leadPhrase = `Run the ${domainSubject} Workflow`;
     }
   }
   const lastStep = activeSteps[activeSteps.length - 1];
@@ -10840,73 +11241,76 @@ function extractFirstCleanSentence(rawSummary) {
   const first = (match ? match[1] : trimmed).trim();
   return first.endsWith(".") ? first : `${first}.`;
 }
+function summarizeNames(names, max = 2) {
+  const unique = Array.from(new Set(names.filter(Boolean)));
+  if (unique.length <= max) return joinHumanList(unique);
+  const rest = unique.length - max;
+  return `${unique.slice(0, max).join(", ")} and ${rest} other part${rest === 1 ? "" : "s"}`;
+}
+function describeDecisionHabit(decisions, hasBypassOut) {
+  if (hasBypassOut) {
+    return "It writes straight to storage, skipping the layer that normally sits in between.";
+  }
+  if (decisions.some((d) => d.kind === "retry")) {
+    return "It retries calls that fail instead of giving up at once.";
+  }
+  if (decisions.some((d) => d.kind === "guard")) {
+    return "It stops early when the input is not usable.";
+  }
+  if (decisions.some((d) => d.kind === "try_catch")) {
+    return "It catches failures so one error does not stop the whole run.";
+  }
+  return "";
+}
 function buildStepStory(params) {
   const {
     node,
     stepIndex,
     totalSteps,
-    prevTitle,
-    nextTitle,
+    callerTitles,
+    calleeTitles,
     decisions,
     externalDeps,
     hasBypassOut
   } = params;
   const title = getCleanNodeTitle(node);
   if (node.diffStatus === "removed") {
-    return `${title} previously participated in this workflow and has been retired in the current change.`;
+    return `${title} used to take part in this journey; this change removes it.`;
   }
-  const guardCount = decisions.filter((d) => d.kind === "guard").length;
-  const recoveryCount = decisions.filter(
-    (d) => d.kind === "try_catch" || d.kind === "retry"
-  ).length;
-  const cleanNodeSummary = extractFirstCleanSentence(node.summary);
   const parts = [];
-  if (cleanNodeSummary.length >= 16) {
-    parts.push(cleanNodeSummary);
-    if (stepIndex === 0 && nextTitle) {
-      parts.push(`Passes validated work forward to ${nextTitle}.`);
-    } else if (stepIndex === totalSteps - 1 && externalDeps.length > 0) {
-      const extNames = joinHumanList(externalDeps.map((e) => e.label));
-      if (!cleanNodeSummary.toLowerCase().includes(extNames.toLowerCase())) {
-        parts.push(`Talks to ${extNames} and returns the final result.`);
-      }
-    }
-  } else if (stepIndex === 0) {
-    parts.push(
-      nextTitle ? `Entry point: receives the request in ${title} and passes it to ${nextTitle}.` : `Entry point: receives and handles the request directly inside ${title}.`
-    );
-  } else if (stepIndex === totalSteps - 1) {
-    if (externalDeps.length > 0) {
-      const extNames = joinHumanList(externalDeps.map((e) => e.label));
-      parts.push(
-        `Final step: ${title} talks to ${extNames} and returns the result.`
-      );
-    } else {
-      parts.push(
-        prevTitle ? `Final step: finishes the work passed from ${prevTitle} inside ${title}.` : `Finishes the flow inside ${title}.`
-      );
+  const isFirst = stepIndex === 0;
+  const isLast = stepIndex === totalSteps - 1;
+  const extNames = joinHumanList(externalDeps.slice(0, 3).map((e) => e.label));
+  const purpose = extractFirstCleanSentence(node.summary);
+  const callers = summarizeNames(callerTitles);
+  const callees = summarizeNames(calleeTitles);
+  if (node.summarySource === "doc" && purpose) {
+    parts.push(purpose);
+    if (isFirst && callees) {
+      parts.push(`The journey starts here and moves on to ${callees}.`);
+    } else if (isLast && extNames) {
+      parts.push(`The journey ends here, where it reaches ${extNames}.`);
     }
   } else {
-    parts.push(
-      nextTitle ? `Runs the ${title} logic and hands the result to ${nextTitle}.` : `Processes the intermediate step inside ${title}.`
-    );
+    if (isFirst) {
+      parts.push(purpose || "The journey starts here.");
+      if (callees) parts.push(`It hands the work to ${callees}.`);
+    } else if (callers && callees) {
+      parts.push(`Used by ${callers}, it calls on ${callees}.`);
+    } else if (callers) {
+      parts.push(`Used by ${callers}.`);
+    } else if (callees) {
+      parts.push(`It calls on ${callees}.`);
+    }
+    if (extNames) {
+      parts.push(`It works with ${extNames}.`);
+    } else if (!isFirst && purpose) {
+      parts.push(purpose);
+    }
   }
-  if (hasBypassOut) {
-    parts.push(
-      "Uses a direct Layer Bypass shortcut straight into storage instead of going through the Orchestrator."
-    );
-  } else if (guardCount > 0 && recoveryCount > 0 && parts.length < 2) {
-    parts.push(
-      "Checks inputs up front and wraps external calls with Retry / error recovery."
-    );
-  } else if (guardCount > 0 && parts.length < 2) {
-    parts.push("Checks input rules first and stops early if something is invalid.");
-  } else if (recoveryCount > 0 && parts.length < 2) {
-    parts.push("Catches errors cleanly so a failure here does not crash the whole flow.");
-  } else if (externalDeps.length > 0 && stepIndex < totalSteps - 1 && parts.length < 2) {
-    parts.push(
-      `Talks directly to ${joinHumanList(externalDeps.map((e) => e.label))}.`
-    );
+  const habit = describeDecisionHabit(decisions, hasBypassOut);
+  if (habit && parts.length < 3) {
+    parts.push(habit);
   }
   return parts.join(" ");
 }
@@ -10971,86 +11375,49 @@ function buildStepBehavioralChange(params) {
   }
   return `Refines the request and data handling inside ${getCleanNodeTitle(node)}`;
 }
+function describeTriggerMoment(triggerKind, routeDetail) {
+  switch (triggerKind) {
+    case "ui_action":
+      return "Starts when the user does something on screen.";
+    case "http_route":
+      return routeDetail ? `Starts when a request arrives at ${routeDetail}.` : "Starts when an HTTP request arrives.";
+    case "cli_command":
+      return "Starts when someone runs the command line.";
+    case "mcp_tool":
+      return "Starts when an AI agent calls one of its tools.";
+    case "event_consumer":
+      return "Starts when a new event or message arrives.";
+    case "scheduled_job":
+      return "Starts on a schedule, without anyone asking.";
+    default:
+      return "Starts when another part of the system asks for this work.";
+  }
+}
 function buildScenarioStoryAndOutcome(params) {
-  const {
-    triggerKind,
-    triggerLabel,
-    steps,
-    orderedNodes,
-    externalDeps,
-    decisionsCount
-  } = params;
+  const { triggerKind, triggerLabel, steps, orderedNodes, externalDeps } = params;
   const activeSteps = steps.filter((s) => s.diffStatus !== "removed");
+  const firstStep = activeSteps[0] ?? steps[0];
   const lastStep = activeSteps[activeSteps.length - 1] ?? steps[0];
   const entryNode = orderedNodes[0];
-  const terminalNode = orderedNodes.length > 1 ? orderedNodes[orderedNodes.length - 1] : void 0;
-  const entrySummary = extractFirstCleanSentence(entryNode?.summary);
-  const terminalSummary = terminalNode && terminalNode.id !== entryNode?.id ? extractFirstCleanSentence(terminalNode.summary) : "";
   const routeDetail = triggerLabel.includes("\xB7") ? triggerLabel.split("\xB7").slice(1).join("\xB7").trim() : "";
-  const sentences = [];
-  if (entrySummary.length >= 18) {
-    sentences.push(entrySummary);
-    if (terminalSummary.length >= 18 && terminalSummary.toLowerCase() !== entrySummary.toLowerCase()) {
-      sentences.push(terminalSummary);
-    }
-  } else {
-    const actionPhrases = [];
-    for (const node of orderedNodes) {
-      for (const m of node.methods) {
-        if (!isMeaningfulEntryMethod(m.name)) continue;
-        const phrase = humanizeCamelWords(m.name);
-        if (phrase && !actionPhrases.some((existing) => existing === phrase)) {
-          actionPhrases.push(phrase);
-        }
-        if (actionPhrases.length >= 2) break;
-      }
-      if (actionPhrases.length >= 2) break;
-    }
-    const actionsText = actionPhrases.length > 0 ? joinHumanList(actionPhrases.slice(0, 2)) : "validate inputs and process the request";
-    switch (triggerKind) {
-      case "ui_action":
-        sentences.push(
-          `Handles on-screen user actions to ${actionsText} and updates the view.`
-        );
-        break;
-      case "http_route":
-        sentences.push(
-          `Accepts ${routeDetail || "incoming HTTP API"} requests to ${actionsText}.`
-        );
-        break;
-      case "cli_command":
-        sentences.push(
-          `Runs from the command line to ${actionsText} and reports live status.`
-        );
-        break;
-      case "mcp_tool":
-        sentences.push(
-          `Handles AI agent tool calls over MCP to ${actionsText} and returns structured results.`
-        );
-        break;
-      case "event_consumer":
-        sentences.push(
-          `Listens for incoming stream events to ${actionsText} in the background.`
-        );
-        break;
-      default:
-        sentences.push(
-          `Coordinates the end-to-end workflow to ${actionsText} and returns the updated state.`
-        );
-        break;
-    }
+  const routeLooksLikePath = /^(?:GET|POST|PUT|PATCH|DELETE)?\s*\//i.test(routeDetail);
+  const sentences = [
+    describeTriggerMoment(triggerKind, routeLooksLikePath ? routeDetail : "")
+  ];
+  if (entryNode?.summarySource === "doc") {
+    sentences.push(extractFirstCleanSentence(entryNode.summary));
   }
   const extLabels = externalDeps.slice(0, 3).map((d) => d.label);
-  if (extLabels.length > 0 && sentences.length < 2) {
+  const reach = extLabels.length > 0 ? `, reaching ${joinHumanList(extLabels)}` : "";
+  const remaining = activeSteps.length - 1;
+  if (firstStep && remaining > 0 && lastStep && lastStep.id !== firstStep.id) {
     sentences.push(
-      `Reads and writes external state across ${joinHumanList(extLabels)}.`
+      `${firstStep.title} picks it up and the work travels through ${remaining} more step${remaining === 1 ? "" : "s"} to ${lastStep.title}${reach}.`
     );
-  } else if (decisionsCount > 0 && sentences.length < 2) {
-    sentences.push(
-      "Checks validation rules and handles error cases before returning."
-    );
+  } else if (firstStep) {
+    sentences.push(`${firstStep.title} handles it from start to finish${reach}.`);
   }
-  const outcome = extLabels.length > 0 ? `Completes external work across ${joinHumanList(extLabels)} and returns the updated state.` : `Returns the processed result from ${lastStep?.title ?? "the workflow"} to the caller.`;
+  const outcome = extLabels.length > 0 ? `Finishes after working with ${joinHumanList(extLabels)}, and the result goes back to whoever started it.` : `The result from ${lastStep?.title ?? "the last step"} goes back to whoever started it.`;
   return {
     story: sentences.join(" "),
     outcome
@@ -11567,9 +11934,11 @@ function synthesizeScenariosWithCoverage(_repoName, nodes, edges) {
     const scenarioEdges = edges.filter(
       (e) => includedNodeIds.has(e.source) && includedNodeIds.has(e.target)
     );
+    const stepNodeIds = new Set(finalStepNodes.map((n) => n.id));
+    const titlesOfStepNeighbours = (nodeId, direction) => scenarioEdges.filter(
+      (e) => e.kind !== "implements" && e.kind !== "external_io" && e.source !== e.target && (direction === "callers" ? e.target === nodeId : e.source === nodeId)
+    ).map((e) => direction === "callers" ? e.source : e.target).filter((id) => stepNodeIds.has(id)).map((id) => nodeById.get(id)).filter((n) => n !== void 0).map((n) => getCleanNodeTitle(n));
     const steps = finalStepNodes.map((stepNode, idx) => {
-      const prevNode = idx > 0 ? finalStepNodes[idx - 1] : void 0;
-      const nextNode = idx < finalStepNodes.length - 1 ? finalStepNodes[idx + 1] : void 0;
       const collabSet = collaboratorsByStepNode.get(stepNode.id) ?? /* @__PURE__ */ new Set();
       const collaboratorIds = Array.from(collabSet).filter(
         (cid) => cid !== stepNode.id && !includedNodeIds.has(cid)
@@ -11648,10 +12017,10 @@ function synthesizeScenariosWithCoverage(_repoName, nodes, edges) {
           node: stepNode,
           stepIndex: idx,
           totalSteps: finalStepNodes.length,
-          prevTitle: prevNode ? getCleanNodeTitle(prevNode) : void 0,
-          nextTitle: nextNode ? getCleanNodeTitle(nextNode) : void 0,
+          callerTitles: titlesOfStepNeighbours(stepNode.id, "callers"),
+          calleeTitles: titlesOfStepNeighbours(stepNode.id, "callees"),
           decisions: stepDecisions,
-          externalDeps: stepExternals,
+          externalDeps: externalBadgesByNode.get(stepNode.id) ?? [],
           hasBypassOut: bypassTargetTitles.length > 0
         }),
         diffStatus: stepNode.diffStatus,
@@ -14125,6 +14494,18 @@ data: ${JSON.stringify(currentSnap)}
           return;
         }
         sendJson(res, 200, snap);
+        return;
+      }
+      if (req.method === "GET" && pathname === "/api/layers") {
+        const level = Number(reqUrl.searchParams.get("level") ?? "0");
+        const scopeId = reqUrl.searchParams.get("scope") ?? SYSTEM_SCOPE_ID;
+        if (![0, 1, 2, 3].includes(level)) {
+          sendJson(res, 400, { error: "Query 'level' must be 0, 1, 2 or 3." });
+          return;
+        }
+        const snap = await engine.getSnapshot();
+        const layers = produceScopedLayers(snap, level, scopeId);
+        sendJson(res, 200, { level, scopeId, layers });
         return;
       }
       if (req.method === "GET" && pathname.startsWith("/api/flow/") && pathname.endsWith("/detail")) {

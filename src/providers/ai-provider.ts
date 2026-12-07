@@ -710,6 +710,77 @@ async function executeCustomCliTemplate(
   }
 }
 
+/**
+ * Command lines are length-limited (about 32K characters on Windows), so a long prompt passed as
+ * an argument fails to spawn (ENAMETOOLONG). Long prompts are written to a temp file, which the
+ * Copilot CLI may read without extra permissions, and the argument only points at that file.
+ */
+const MAX_INLINE_CLI_PROMPT_CHARS = 24_000;
+const MAX_PROMPT_FILE_LINE_CHARS = 1_500;
+
+/**
+ * File-reading tools truncate very long lines, so a one-line JSON payload is unreadable from a
+ * file. Breaks long lines after commas that sit between JSON tokens (never inside a string), so
+ * the payload still parses to the same value.
+ */
+export function reflowLongLines(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => (line.length <= MAX_PROMPT_FILE_LINE_CHARS ? line : breakOutsideStrings(line)))
+    .join("\n");
+}
+
+function breakOutsideStrings(line: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (const ch of line) {
+    out += ch;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') {
+      inString = true;
+    } else if (ch === ",") {
+      out += "\n";
+    }
+  }
+  return out;
+}
+async function withCliSafePrompt(
+  executable: string,
+  fullPrompt: string,
+  env: NodeJS.ProcessEnv | undefined,
+  run: (cliPrompt: string) => Promise<string>
+): Promise<string> {
+  // A .cmd/.bat shim runs through cmd.exe, which ends the command at the first newline and caps
+  // the line at 8K characters, so multi-line prompts must always travel through a file there.
+  const resolved = resolveExecutableInPath(executable, { env: { ...process.env, ...env } }) ?? "";
+  const runsThroughShellShim = process.platform === "win32" && /\.(cmd|bat)$/i.test(resolved);
+  const maxInline =
+    runsThroughShellShim && /\n/.test(fullPrompt) ? 0 : MAX_INLINE_CLI_PROMPT_CHARS;
+  if (fullPrompt.length <= maxInline) {
+    return run(fullPrompt);
+  }
+  const promptFile = path.join(
+    os.tmpdir(),
+    `flowlens-prompt-${crypto.randomBytes(6).toString("hex")}.md`
+  );
+  fs.writeFileSync(promptFile, reflowLongLines(fullPrompt), "utf8");
+  try {
+    return await run(
+      `Your complete task is written in the file ${promptFile}. Read that whole file and follow its instructions exactly. Reply only with what it asks for.`
+    );
+  } finally {
+    try {
+      fs.unlinkSync(promptFile);
+    } catch {
+      // Ignore temp file cleanup errors.
+    }
+  }
+}
+
 async function completeWithSingleProvider(
   provider: Exclude<AiProviderKind, "auto">,
   prompt: string,
@@ -726,21 +797,23 @@ async function completeWithSingleProvider(
       return completeWithGemini(prompt, settings, options);
     case "copilot": {
       const fullPrompt = combinePromptsForCli(prompt, options);
-      const args = ["-p", fullPrompt, "--silent"];
-      if (settings.ai.copilotModel) {
-        args.push("--model", settings.ai.copilotModel);
-      }
-      const res = await runSafeSubprocess("copilot", args, {
-        cwd: options?.cwd,
-        timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
-        env: options?.env,
+      return withCliSafePrompt("copilot", fullPrompt, options?.env, async (cliPrompt) => {
+        const args = ["-p", cliPrompt, "--silent"];
+        if (settings.ai.copilotModel) {
+          args.push("--model", settings.ai.copilotModel);
+        }
+        const res = await runSafeSubprocess("copilot", args, {
+          cwd: options?.cwd,
+          timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
+          env: options?.env,
+        });
+        if (res.exitCode !== 0) {
+          throw new Error(
+            `copilot CLI exited with code ${res.exitCode}: ${(res.stderr || res.stdout).trim().slice(0, 400)}`
+          );
+        }
+        return res.stdout.trim();
       });
-      if (res.exitCode !== 0) {
-        throw new Error(
-          `copilot CLI exited with code ${res.exitCode}: ${(res.stderr || res.stdout).trim().slice(0, 400)}`
-        );
-      }
-      return res.stdout.trim();
     }
     case "claude": {
       const fullPrompt = combinePromptsForCli(prompt, options);

@@ -4,7 +4,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { invalidateCapabilitiesCache } from "../core/agent-bridge.js";
 import { FlowLensEngine, type FlowLensEngineOptions } from "../core/engine.js";
-import { produceScopedFlowLayers } from "../core/map-layers.js";
+import {
+  produceScopedFlowLayers,
+  produceScopedLayers,
+  SYSTEM_SCOPE_ID
+} from "../core/map-layers.js";
+import type { LayerDepthLevel } from "../core/types.js";
 import {
   invalidateConnectedAccountsCache,
   mergeForgePullRequest,
@@ -239,6 +244,19 @@ export async function startFlowLensServer(
           return;
         }
         sendJson(res, 200, snap);
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/layers") {
+        const level = Number(reqUrl.searchParams.get("level") ?? "0");
+        const scopeId = reqUrl.searchParams.get("scope") ?? SYSTEM_SCOPE_ID;
+        if (![0, 1, 2, 3].includes(level)) {
+          sendJson(res, 400, { error: "Query 'level' must be 0, 1, 2 or 3." });
+          return;
+        }
+        const snap = await engine.getSnapshot();
+        const layers = produceScopedLayers(snap, level as LayerDepthLevel, scopeId);
+        sendJson(res, 200, { level, scopeId, layers });
         return;
       }
 

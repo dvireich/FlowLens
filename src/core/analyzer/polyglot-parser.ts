@@ -220,38 +220,6 @@ export function formatArchitecturalTitle(
   kind: ArchNodeKind,
   layer: ArchitectureLayer
 ): string {
-  const lower = symbolName.toLowerCase();
-  const exactMap: Record<string, string> = {
-    "polyglot-parser": "Multi-Language Code Analyzer",
-    "diff-engine": "Semantic Diff & Impact Engine",
-    "flow-synthesizer": "System Flow Synthesizer",
-    "scenario-synthesizer": "End-to-End Scenario Synthesizer",
-    "target-resolver": "Target, Branch & PR Loader",
-    "agent-bridge": "AI Q&A & Worktree PR Runner",
-    "ai-enricher": "Semantic Flow Enricher",
-    "http-server": "Local Web & Live Event Host",
-    "mcp-server": "Agent Protocol Bridge (MCP)",
-    "ai-provider": "Pluggable AI Model Router",
-    "forge-provider": "GitHub & Azure DevOps Client",
-    forge: "Multi-Forge PR Connector",
-    "settings-store": "Encrypted Settings Store",
-    settings: "Workspace Preferences & Auth",
-    "git-utils": "Git Object & Diff Reader",
-    improvements: "Architectural Hotspot Detector",
-    integrations: "Copilot & Claude Installer",
-    cli: "Command-Line Entrypoint",
-    extension: "GitHub Copilot Canvas Bridge",
-    flowlensengine: "Core Workspace Orchestrator",
-    app: "Interactive Workspace Shell",
-    api: "Frontend Live Sync Client",
-    layout: "Spatial Graph & Zoom Engine",
-    i18n: "Localization & Directionality",
-    demodata: "Sample Architecture Fixture"
-  };
-  if (exactMap[lower]) {
-    return exactMap[lower];
-  }
-
   let base = symbolName.includes("/") ? symbolName.split("/")[0] : symbolName;
   if (kind === "interface" && /^I[A-Z]/.test(base)) {
     base = `${base.slice(1)} Contract`;
@@ -288,164 +256,53 @@ export function formatArchitecturalTitle(
   return words.join(" ");
 }
 
+const TRIGGER_ROLE: Record<TriggerKind, string> = {
+  http_route: "HTTP entry point",
+  cli_command: "Command-line entry point",
+  mcp_tool: "Agent tool entry point",
+  ui_action: "UI entry point",
+  event_consumer: "Event handler",
+  scheduled_job: "Scheduled job",
+  orchestrator: "Workflow coordinator"
+};
+
+const LAYER_ROLE: Record<ArchitectureLayer, string> = {
+  presentation: "Screen component",
+  api: "Request handler",
+  application: "Workflow coordinator",
+  domain: "Business rules",
+  infrastructure: "Infrastructure adapter",
+  shared: "Shared types & helpers",
+  external: "External system"
+};
+
+/**
+ * Names the job a part plays, derived only from structural facts (trigger, kind, layer, I/O).
+ * Never from the symbol's name: names are what we are trying to explain, not evidence of a role.
+ */
+export function describeStructuralRole(facts: {
+  kind: ArchNodeKind;
+  layer: ArchitectureLayer;
+  triggerKind?: TriggerKind;
+  touchesExternalSystems?: boolean;
+}): string {
+  if (facts.triggerKind) return TRIGGER_ROLE[facts.triggerKind];
+  if (facts.kind === "interface") return "Contract";
+  if (facts.kind === "repository") return "Data store";
+  if (facts.kind === "record") return "Data shape";
+  if (facts.layer === "infrastructure" && facts.touchesExternalSystems) {
+    return "I/O adapter";
+  }
+  return LAYER_ROLE[facts.layer] ?? "Building block";
+}
+
 function synthesizeRolePhrase(
-  symbolName: string,
+  _symbolName: string,
   kind: ArchNodeKind,
   layer: ArchitectureLayer
 ): string {
-  const lower = symbolName.toLowerCase();
-  if (kind === "interface") return "Service Contract & Boundary";
-  if (kind === "controller" || lower.includes("controller") || lower.includes("router")) {
-    return "API Ingress & Request Routing";
-  }
-  if (lower.includes("mcp")) return "MCP Protocol Server";
-  if (lower.includes("http") || lower.includes("server")) return "Loopback HTTP & SSE Host";
-  if (lower.includes("cli")) return "Command-Line Entrypoint";
-  if (lower.includes("extension") || lower.includes("canvas")) {
-    return "Copilot Canvas & Tool Bridge";
-  }
-  if (lower.includes("resolver") || lower.includes("target")) {
-    return "Target, PR & Branch Resolution";
-  }
-  if (lower.includes("parser") || lower.includes("analyzer")) {
-    return "Polyglot AST & Call Extraction";
-  }
-  if (lower.includes("diff")) return "Semantic Git Diff & Blast Radius";
-  if (lower.includes("synthesizer") || lower.includes("flow")) {
-    return "System Flow Stage Synthesis";
-  }
-  if (lower.includes("improvement") || lower.includes("hotspot")) {
-    return "Architectural Hotspot Detector";
-  }
-  if (lower.includes("forge") || lower.includes("github") || lower.includes("azdo")) {
-    return "GitHub & Azure DevOps Client";
-  }
-  if (lower.includes("agent") || lower.includes("bridge") || lower.includes("ai")) {
-    return "AI Q&A & Worktree PR Runner";
-  }
-  if (lower.includes("setting") || lower.includes("config")) {
-    return "Configuration & Secret Store";
-  }
-  if (lower.includes("fraud") || lower.includes("risk") || lower.includes("validat")) {
-    return "Policy & Risk Validation";
-  }
-  if (lower.includes("orchestrat") || lower.includes("workflow")) {
-    return "Core Workflow Orchestration";
-  }
-  if (kind === "repository" || lower.includes("repo") || lower.includes("ledger") || lower.includes("store")) {
-    return "Data Persistence & Storage";
-  }
-  if (layer === "presentation" || kind === "component") {
-    return "Interactive UI View Component";
-  }
-  if (layer === "domain" || kind === "record") {
-    return "Domain Entity & Rules";
-  }
-  if (layer === "infrastructure") {
-    return "Infrastructure & System Adapter";
-  }
-  if (layer === "shared") {
-    return "Shared Contracts & Helpers";
-  }
-  return `${humanizeIdentifier(symbolName)} Service`;
+  return describeStructuralRole({ kind, layer });
 }
-
-const LOW_LEVEL_HELPER_PATTERN =
-  /^(?:entrypoint|main|init|constructor|render\w*|is[A-Z]\w*|as[A-Z]\w*|to[A-Z]\w*|from[A-Z]\w*|has[A-Z]\w*|walk|clamp|noop|sleep|delay|escape\w*|unescape\w*|mask\w*|clean\w*|slugify\w*|tokenize\w*|strip\w*|ensure\w*|parseOmnibox\w*|findMatching\w*|extractLeading\w*|humanize\w*|readJsonBody|sendJson|fallbackHtml|resolveTextDir|formatTime\w*)$/;
-
-function isMeaningfulDomainMethod(methodName: string): boolean {
-  if (!methodName || methodName.startsWith("_") || methodName.length < 4) {
-    return false;
-  }
-  return !LOW_LEVEL_HELPER_PATTERN.test(methodName);
-}
-
-function verbToGerund(word: string): string {
-  const lower = word.toLowerCase();
-  const irregular: Record<string, string> = {
-    run: "running",
-    get: "retrieving",
-    set: "updating",
-    put: "saving",
-    add: "adding",
-    ask: "answering questions on",
-    pin: "pinning",
-    map: "mapping",
-    log: "logging",
-    fit: "fitting"
-  };
-  if (irregular[lower]) return irregular[lower];
-  if (lower.endsWith("ie")) return `${lower.slice(0, -2)}ying`;
-  if (lower.endsWith("e") && !lower.endsWith("ee")) {
-    return `${lower.slice(0, -1)}ing`;
-  }
-  return `${lower}ing`;
-}
-
-function methodToPlainPhrase(methodName: string): string {
-  const words = humanizeIdentifier(methodName)
-    .split(/\s+/)
-    .filter(Boolean);
-  if (words.length === 0) return "";
-  const first = words[0].toLowerCase();
-  const rest = words
-    .slice(1)
-    .map((w) => {
-      const lw = w.toLowerCase();
-      if (["pr", "prs", "api", "ui", "sql", "http", "sse", "mcp", "ai", "di", "ast", "cli", "id", "ids", "url"].includes(lw)) {
-        return lw === "prs" ? "pull requests" : lw === "pr" ? "pull request" : lw.toUpperCase();
-      }
-      return lw;
-    })
-    .join(" ");
-
-  const knownVerbs = new Set([
-    "create",
-    "build",
-    "submit",
-    "process",
-    "place",
-    "save",
-    "record",
-    "evaluate",
-    "validate",
-    "calculate",
-    "compute",
-    "analyze",
-    "synthesize",
-    "detect",
-    "resolve",
-    "fetch",
-    "load",
-    "switch",
-    "refresh",
-    "apply",
-    "execute",
-    "start",
-    "open",
-    "install",
-    "test",
-    "query",
-    "list",
-    "filter",
-    "select",
-    "subscribe",
-    "answer",
-    "handle",
-    "charge",
-    "verify",
-    "remove",
-    "clear",
-    "update"
-  ]);
-
-  if (knownVerbs.has(first)) {
-    const gerund = verbToGerund(first);
-    return rest ? `${gerund} ${rest}` : gerund;
-  }
-  return [first, rest].filter(Boolean).join(" ");
-}
-
 function cleanHumanSubject(name: string): string {
   const base = name.includes("/") ? name.split("/")[0] : name;
   const words = humanizeIdentifier(base)
@@ -466,206 +323,101 @@ function cleanHumanSubject(name: string): string {
     .replace(/\bcli\b/g, "CLI");
 }
 
-const NON_COLLABORATOR_TYPES = new Set([
-  "string",
-  "number",
-  "boolean",
-  "bigint",
-  "symbol",
-  "object",
-  "int",
-  "long",
-  "decimal",
-  "float",
-  "double",
-  "void",
-  "any",
-  "unknown",
-  "never",
-  "null",
-  "undefined",
-  "date",
-  "regexp",
-  "error",
-  "buffer",
-  "uint8array",
-  "interface",
-  "type",
-  "record",
-  "partial",
-  "readonly",
-  "omit",
-  "pick",
-  "exclude",
-  "extract",
-  "array",
-  "readonlyarray",
-  "map",
-  "set",
-  "weakmap",
-  "weakset",
-  "promise",
-  "htmlelement",
-  "htmlinputelement",
-  "htmltextareaelement",
-  "htmlbuttonelement",
-  "htmldivelement",
-  "element",
-  "node",
-  "document",
-  "window",
-  "event",
-  "mouseevent",
-  "keyboardevent",
-  "abortcontroller",
-  "abortsignal",
-  "eventemitter",
-  "timeout",
-  "url",
-  "urlsearchparams",
-  "response",
-  "request",
-  "headers",
-  "math",
-  "json",
-  "console",
-  "process",
-  "crypto",
-  "react",
-  "refobject",
-  "mutable"
-]);
+const MIN_DOC_EVIDENCE_LENGTH = 22;
 
-function extractCleanCollaboratorType(rawType: string): string | null {
-  let cleaned = rawType.replace(/\breadonly\b/g, "").trim();
-  for (let i = 0; i < 3; i += 1) {
-    const wrapped = cleaned.match(
-      /^(?:Promise|Array|ReadonlyArray|Partial|Readonly|Required|NonNullable)\s*<(.+)>$/
-    );
-    if (!wrapped) break;
-    cleaned = wrapped[1].trim();
+/**
+ * A doc comment is the author's own explanation, so it is the best pre-AI evidence of purpose.
+ * Licence banners, TODO markers and bare restatements of the identifier are not explanations.
+ */
+export function cleanDocEvidence(doc: string | undefined, symbolName?: string): string {
+  if (!doc) return "";
+  const flattened = doc.replace(/`+/g, "").replace(/\s+/g, " ").trim();
+  const firstSentence = flattened.match(/^(.+?[.!?])(?:\s|$)/)?.[1] ?? "";
+  // A doc cut off mid-sentence (comment capture is length-limited) is not quoted at all.
+  const cleaned = firstSentence || (flattened.length < 200 ? flattened : "");
+  if (cleaned.length < MIN_DOC_EVIDENCE_LENGTH) return "";
+  const lower = cleaned.toLowerCase();
+  if (
+    lower.includes("copyright") ||
+    lower.includes("license") ||
+    lower.includes("important:") ||
+    lower.startsWith("todo") ||
+    lower.startsWith("eslint") ||
+    lower.startsWith("@ts-")
+  ) {
+    return "";
   }
-
-  const unionParts = cleaned
-    .split(/[|&]/)
-    .map((part) =>
-      part
-        .replace(/<.*>$/, "")
-        .replace(/(?:\[\])+$/, "")
-        .replace(/\?$/, "")
-        .trim()
-    )
-    .filter(
-      (part) =>
-        part.length > 3 &&
-        /^[A-Z][A-Za-z0-9_]*$/.test(part) &&
-        !NON_COLLABORATOR_TYPES.has(part.toLowerCase()) &&
-        !/(?:Snapshot|Options|Params|Props|State|Config|Settings|Result|Input|Output|Payload|Record|Entry|Summary|Info|Status|Error|Event|Flag|Kind|Mode)$/i.test(
-          part
-        )
-    );
-
-  return unionParts[0] ?? null;
+  if (symbolName && lower === humanizeIdentifier(symbolName).toLowerCase()) {
+    return "";
+  }
+  return /[.!?]$/.test(cleaned) ? cleaned : `${cleaned}.`;
 }
 
-function synthesizeFunctionalSummary(params: {
+/**
+ * Pre-AI purpose sentence. Uses the author's doc comment when there is one; otherwise one short,
+ * honest sentence about the part's architectural position. It never enumerates function names
+ * (a list of identifiers tells the reader where code lives, not what it does) and never puts the
+ * identifier itself into the sentence (the title already shows it).
+ */
+function describeNodePurpose(params: {
   name: string;
   kind: ArchNodeKind;
   layer: ArchitectureLayer;
   docComment?: string;
   methods: MemberMethod[];
   fields: MemberField[];
-}): string {
-  const { name, kind, layer, docComment, methods, fields } = params;
-  if (
-    docComment &&
-    docComment.trim().length >= 22 &&
-    !docComment.toLowerCase().includes("important:") &&
-    !docComment.toLowerCase().includes("copyright")
-  ) {
-    const cleaned = docComment.trim();
-    return cleaned.endsWith(".") ? cleaned : `${cleaned}.`;
+}): { summary: string; summarySource: "doc" | "structural" } {
+  const { name, kind, layer, docComment, methods } = params;
+  const doc = cleanDocEvidence(docComment, name);
+  if (doc) {
+    return { summary: doc, summarySource: "doc" };
   }
-
-  const domainSubject = cleanHumanSubject(name);
-  const meaningfulMethods = methods
-    .map((m) => m.name)
-    .filter(isMeaningfulDomainMethod);
-
-  const actionPhrases = Array.from(
-    new Set(meaningfulMethods.map(methodToPlainPhrase).filter(Boolean))
-  ).slice(0, 3);
-
-  const collaboratorRoles = Array.from(
-    new Set(
-      [
-        ...fields
-          .map((f) => extractCleanCollaboratorType(f.typeName))
-          .filter((t): t is string => t !== null),
-        ...methods.flatMap((m) =>
-          m.callsInternal
-            .map((c) => c.split(".")[0])
-            .filter(
-              (c) =>
-                c.length > 3 &&
-                /^[A-Z][A-Za-z0-9_]*$/.test(c) &&
-                !NON_COLLABORATOR_TYPES.has(c.toLowerCase())
-            )
-        )
-      ]
-        .filter((c) => c !== name)
-        .map((c) => cleanHumanSubject(c))
-        .filter((c) => c.length > 2 && c !== domainSubject)
-    )
-  ).slice(0, 2);
-
-  const externals = Array.from(
-    new Set(
-      methods
-        .flatMap((m) => m.callsExternal)
-        .map((e) => e.toLowerCase())
-    )
-  ).slice(0, 2);
-
-  if (kind === "interface") {
-    return actionPhrases.length > 0
-      ? `Sets a clear interface contract for ${actionPhrases.join(" and ")} via Dependency Injection so callers stay decoupled.`
-      : `Defines the shared interface contract for ${domainSubject} so implementations can be swapped cleanly.`;
-  }
-
-  const leadByLayer: Record<ArchitectureLayer, string> = {
-    presentation: `Renders the ${domainSubject} screen and handles user interactions`,
-    api: `Receives ${domainSubject} API requests and routes them into the app`,
-    application: `Coordinates the ${domainSubject} workflow step by step`,
-    domain: `Checks core ${domainSubject} business rules and calculations`,
-    infrastructure: `Reads and writes ${domainSubject} data to storage or external services`,
-    shared: `Defines shared ${domainSubject} data shapes used across modules`,
-    external: `Connects the app to external ${domainSubject} services`
+  return {
+    summary: describeStructuralPurpose({
+      kind,
+      layer,
+      touchesExternalSystems: methods.some((m) => m.callsExternal.length > 0)
+    }),
+    summarySource: "structural"
   };
-
-  let sentence = leadByLayer[layer] ?? `Handles ${domainSubject} operations`;
-
-  if (actionPhrases.length > 0) {
-    const joinedActions =
-      actionPhrases.length === 1
-        ? actionPhrases[0]
-        : `${actionPhrases.slice(0, -1).join(", ")} and ${
-            actionPhrases[actionPhrases.length - 1]
-          }`;
-    sentence += `, including ${joinedActions}`;
-  }
-
-  if (collaboratorRoles.length > 0) {
-    sentence += ` across ${collaboratorRoles.join(" and ")} components`;
-  }
-
-  if (externals.length > 0) {
-    sentence += ` while integrating with ${externals.join(" and ")}`;
-  }
-
-  return `${sentence}.`;
 }
 
+const TRIGGER_PURPOSE: Record<TriggerKind, string> = {
+  http_route: "Entry point for HTTP requests: it takes each request and passes it to the code that does the work.",
+  cli_command: "Entry point for command-line runs: it reads what was asked for and starts the work.",
+  mcp_tool: "Entry point for AI agent tool calls: it takes each call and passes it to the code that answers it.",
+  ui_action: "Entry point for what the user does on screen.",
+  event_consumer: "Picks up incoming events or messages and processes them.",
+  scheduled_job: "Runs on a schedule, without anyone asking.",
+  orchestrator: "Coordinates a workflow that other parts of the system start."
+};
+
+export function describeStructuralPurpose(facts: {
+  kind: ArchNodeKind;
+  layer: ArchitectureLayer;
+  triggerKind?: TriggerKind;
+  touchesExternalSystems?: boolean;
+}): string {
+  if (facts.triggerKind) return TRIGGER_PURPOSE[facts.triggerKind];
+  if (facts.kind === "interface") {
+    return "A contract that implementations follow, so callers depend on its shape rather than on one implementation.";
+  }
+  if (facts.kind === "record") {
+    return "A data shape passed between parts of the system.";
+  }
+  const byLayer: Record<ArchitectureLayer, string> = {
+    presentation: "Part of the user interface.",
+    api: "Takes requests from outside and passes them to the code that does the work.",
+    application: "Coordinates work across other parts of the code.",
+    domain: "Holds logic that other parts of the code depend on.",
+    infrastructure: facts.touchesExternalSystems
+      ? "Reads from and writes to systems outside the code, such as files, Git or remote services."
+      : "Low-level plumbing that other parts build on.",
+    shared: "Types and helpers shared across modules.",
+    external: "A system outside this codebase that the code talks to."
+  };
+  return byLayer[facts.layer] ?? "A building block used by other parts of the code.";
+}
 const CODE_SYMBOL_EXTERNAL_PATTERNS: Array<{
   regex: RegExp;
   serviceKind: ExternalServiceKind;
@@ -2337,7 +2089,7 @@ function parseCSharpFile(filePath: string, content: string): ParsedFileResult {
       endLine,
       diffStatus: "unchanged",
       inBlastRadius: false,
-      summary: synthesizeFunctionalSummary({
+      ...describeNodePurpose({
         name: typeName,
         kind,
         layer,
@@ -2579,7 +2331,7 @@ function parseTsJsFile(
       endLine,
       diffStatus: "unchanged",
       inBlastRadius: false,
-      summary: synthesizeFunctionalSummary({
+      ...describeNodePurpose({
         name: typeName,
         kind,
         layer,
@@ -2737,7 +2489,7 @@ function parseTsJsFile(
       endLine: lines.length,
       diffStatus: "unchanged",
       inBlastRadius: false,
-      summary: synthesizeFunctionalSummary({
+      ...describeNodePurpose({
         name: moduleDisplayName,
         kind,
         layer,
@@ -2968,7 +2720,7 @@ function parsePythonFile(filePath: string, content: string): ParsedFileResult {
         endLine,
         diffStatus: "unchanged",
         inBlastRadius: false,
-        summary: synthesizeFunctionalSummary({
+        ...describeNodePurpose({
           name: clsName,
           kind,
           layer,
@@ -3042,7 +2794,7 @@ function parsePythonFile(filePath: string, content: string): ParsedFileResult {
       endLine: lines.length,
       diffStatus: "unchanged",
       inBlastRadius: false,
-      summary: synthesizeFunctionalSummary({
+      ...describeNodePurpose({
         name: moduleName,
         kind: "module",
         layer,
@@ -3221,6 +2973,7 @@ export function parseSourceFile(filePath: string, content: string): ParsedFileRe
       ) ||
       /\bif\s+__name__\s*==\s*['"]__main__['"]/.test(content));
 
+  const fileHeaderDoc = extractFileHeaderComment(allLines);
   for (const node of res.nodes) {
     if (isBootstrapFile) {
       node.isBootstrapRoot = true;
@@ -3237,6 +2990,90 @@ export function parseSourceFile(filePath: string, content: string): ParsedFileRe
       node.triggerKind = trigger.triggerKind;
       node.triggerLabel = trigger.triggerLabel;
     }
+    if (node.summarySource !== "doc") {
+      const doc = findDocEvidenceForNode(node, fileHeaderDoc);
+      if (doc) {
+        node.summary = doc;
+        node.summarySource = "doc";
+      } else if (node.kind !== "external") {
+        node.summary = describeStructuralPurpose({
+          kind: node.kind,
+          layer: node.layer,
+          triggerKind: node.triggerKind,
+          touchesExternalSystems: node.methods.some((m) => m.callsExternal.length > 0)
+        });
+        node.summarySource = "structural";
+      }
+    }
+    node.role = describeStructuralRole({
+      kind: node.kind,
+      layer: node.layer,
+      triggerKind: node.triggerKind,
+      touchesExternalSystems: node.methods.some((m) => m.callsExternal.length > 0)
+    });
   }
   return res;
+}
+
+/** The comment block at the very top of a file, before any code (licence banners excluded). */
+function extractFileHeaderComment(lines: string[]): string {
+  const collected: string[] = [];
+  let closeDelimiter: string | null = null;
+  for (const raw of lines.slice(0, 40)) {
+    const trimmed = raw.trim();
+    if (closeDelimiter) {
+      const end = trimmed.indexOf(closeDelimiter);
+      if (end >= 0) {
+        collected.push(trimmed.slice(0, end).replace(/^\*\s?/, ""));
+        closeDelimiter = null;
+        break;
+      }
+      collected.push(trimmed.replace(/^\*\s?/, ""));
+      continue;
+    }
+    if (!trimmed) {
+      if (collected.length > 0) break;
+      continue;
+    }
+    if (trimmed.startsWith("#!") || /^["']use (?:strict|client)["'];?$/.test(trimmed)) {
+      continue;
+    }
+    const blockOpen = trimmed.startsWith("/*")
+      ? { open: trimmed.startsWith("/**") ? "/**" : "/*", close: "*/" }
+      : trimmed.startsWith('"""') || trimmed.startsWith("'''")
+        ? { open: trimmed.slice(0, 3), close: trimmed.slice(0, 3) }
+        : null;
+    if (blockOpen) {
+      const body = trimmed.slice(blockOpen.open.length);
+      const end = body.indexOf(blockOpen.close);
+      if (end >= 0) {
+        collected.push(body.slice(0, end));
+        break;
+      }
+      collected.push(body);
+      closeDelimiter = blockOpen.close;
+      continue;
+    }
+    if (trimmed.startsWith("//") || (trimmed.startsWith("#") && !trimmed.startsWith("#include"))) {
+      collected.push(trimmed.replace(/^\/\/\/?\s?/, "").replace(/^#\s?/, ""));
+      continue;
+    }
+    break;
+  }
+  // An unterminated block is not a comment we can trust to end where we think it does.
+  if (closeDelimiter) return "";
+  return collected
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("@"))
+    .join(" ")
+    .slice(0, 260);
+}
+/**
+ * Finds the author's own description of a module-level node: its file header comment. A single
+ * function's doc comment describes that function, not the module, so it is not used here.
+ */
+function findDocEvidenceForNode(node: ArchNode, fileHeaderDoc: string): string {
+  const isFileLevelNode =
+    node.kind === "module" || node.kind === "component" || node.startLine === 1;
+  return isFileLevelNode ? cleanDocEvidence(fileHeaderDoc) : "";
 }

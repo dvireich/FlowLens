@@ -1,12 +1,19 @@
 import fs from "node:fs";
 import path from "node:path";
 import type {
+  DiffStatus,
   FlowLensSnapshot,
+  FlowScenario,
   LayerAnnotationState,
+  LayerDepthLevel,
   LayerEdgeOverlay,
+  LayerExtent,
   LayerNodeAnnotationItem,
+  LayerRegionOverlay,
   MapLayer,
-  MapLayerTint
+  MapLayerTint,
+  PinnedChangeItem,
+  ScenarioStep
 } from "./types.js";
 
 export type MapLayerProducer = (snapshot: FlowLensSnapshot) => MapLayer | null;
@@ -32,47 +39,142 @@ function pushAnnotation(
   map[targetId] = list;
 }
 
+export const SYSTEM_SCOPE_ID = "system";
+
+export function layerKey(kind: string, level: LayerDepthLevel, scopeId: string): string {
+  return `${kind}:L${level}:${scopeId}`;
+}
+
+function anchorIdsOf(
+  nodeAnnotations: Record<string, LayerNodeAnnotationItem[]>,
+  edgeOverlays: LayerEdgeOverlay[] = []
+): string[] {
+  const ids = new Set(Object.keys(nodeAnnotations));
+  for (const e of edgeOverlays) {
+    ids.add(e.sourceId);
+    ids.add(e.targetId);
+  }
+  return Array.from(ids);
+}
+
+/** Distinct things an overlay carries: each linked item counts once, however many cards show it. */
+function countDistinctItems(
+  nodeAnnotations: Record<string, LayerNodeAnnotationItem[]>,
+  regionOverlays: LayerRegionOverlay[] = []
+): number {
+  const ids = new Set<string>();
+  for (const list of Object.values(nodeAnnotations)) {
+    for (const item of list) ids.add(item.linkedId ?? item.id);
+  }
+  for (const region of regionOverlays) {
+    for (const item of region.items) ids.add(item.id);
+  }
+  return ids.size;
+}
+
+function isFlowChanged(sc: FlowScenario): boolean {
+  return sc.diffStatus !== "unchanged" || sc.changedStepsCount > 0;
+}
+
+function changeStateOf(status: DiffStatus): LayerAnnotationState {
+  return status === "added" ? "added" : status === "removed" ? "removed" : "modified";
+}
+
+function changeBadgeOf(status: DiffStatus): string {
+  return status === "added" ? "+ ADDED" : status === "removed" ? "− REMOVED" : "~ MODIFIED";
+}
+
+interface PlanStatus {
+  state: LayerAnnotationState;
+  badge: string;
+}
+
+function resolvePlanStatus(snapshot: FlowLensSnapshot): PlanStatus {
+  const run = snapshot.activeAgentRun;
+  const isMerged =
+    snapshot.target.prMetadata?.state === "MERGED" ||
+    snapshot.target.prMetadata?.state === "COMPLETED";
+  const state: LayerAnnotationState =
+    run?.status === "running"
+      ? "in_progress"
+      : run?.status === "succeeded" && run.prUrl
+        ? isMerged
+          ? "merged"
+          : "pr_open"
+        : "planned";
+  const badge =
+    state === "in_progress"
+      ? "● IN PROGRESS"
+      : state === "pr_open"
+        ? `PR #${run?.prNumber ?? ""} OPEN`.trim()
+        : state === "merged"
+          ? "✓ MERGED"
+          : "PLANNED";
+  return { state, badge };
+}
+
+function pinTouchesStep(pin: PinnedChangeItem, st: ScenarioStep): boolean {
+  return (
+    pin.targetId === st.id ||
+    pin.targetId === st.nodeId ||
+    st.collaboratorNodeIds.includes(pin.targetId) ||
+    (pin.filePath !== undefined && pin.filePath === st.filePath)
+  );
+}
+
+function planAnnotation(
+  snapshot: FlowLensSnapshot,
+  status: PlanStatus,
+  id: string,
+  headline: string,
+  linkedId: string
+): LayerNodeAnnotationItem {
+  const run = snapshot.activeAgentRun;
+  return {
+    id,
+    state: status.state,
+    badge: status.badge,
+    headline,
+    rationale: run?.step,
+    prUrl: run?.prUrl,
+    prNumber: run?.prNumber,
+    linkedId
+  };
+}
+
+/** L0 change overlay: one annotation per changed flow, nothing below flow level. */
 function produceChangeLayer(snapshot: FlowLensSnapshot): MapLayer {
   const nodeAnnotations: Record<string, LayerNodeAnnotationItem[]> = {};
   const edgeOverlays: LayerEdgeOverlay[] = [];
-  let changedFlowCount = 0;
+  const scenarios = snapshot.scenarios ?? [];
 
-  for (const sc of snapshot.scenarios ?? []) {
-    if (sc.diffStatus !== "unchanged" || sc.changedStepsCount > 0) {
-      changedFlowCount += 1;
-      const state: LayerAnnotationState =
-        sc.diffStatus === "added"
-          ? "added"
-          : sc.diffStatus === "removed"
-            ? "removed"
-            : "modified";
-      pushAnnotation(nodeAnnotations, sc.id, {
-        id: `chg-flow:${sc.id}`,
-        state,
-        badge:
-          state === "added"
-            ? "+ NEW"
-            : state === "removed"
-              ? "− REMOVED"
-              : `~ ${sc.changedStepsCount || 1} CHANGED`,
-        headline:
-          sc.behavioralDiffSummary ||
-          sc.diffSummary ||
-          `Updated ${sc.changedStepsCount || 1} step${sc.changedStepsCount === 1 ? "" : "s"} in this flow`,
-        rationale: sc.changeRationale
-      });
-    }
+  for (const sc of scenarios) {
+    if (!isFlowChanged(sc)) continue;
+    const state = changeStateOf(sc.diffStatus === "unchanged" ? "modified" : sc.diffStatus);
+    pushAnnotation(nodeAnnotations, sc.id, {
+      id: `chg-flow:${sc.id}`,
+      state,
+      badge:
+        state === "added"
+          ? "+ NEW"
+          : state === "removed"
+            ? "− REMOVED"
+            : `~ ${sc.changedStepsCount || 1} CHANGED`,
+      headline:
+        sc.behavioralDiffSummary ||
+        sc.diffSummary ||
+        `Updated ${sc.changedStepsCount || 1} step${sc.changedStepsCount === 1 ? "" : "s"} in this flow`,
+      rationale: sc.changeRationale,
+      linkedId: sc.id
+    });
   }
 
-  for (const sc of snapshot.scenarios ?? []) {
-    if (sc.parentFlowId) continue;
+  const byId = new Map(scenarios.map((s) => [s.id, s]));
+  for (const sc of scenarios) {
+    if (sc.parentFlowId || !isFlowChanged(sc)) continue;
     for (const dstId of sc.continuesInto ?? []) {
-      const dst = (snapshot.scenarios ?? []).find((s) => s.id === dstId);
-      if (
-        dst &&
-        (sc.diffStatus !== "unchanged" || sc.changedStepsCount > 0) &&
-        (dst.diffStatus !== "unchanged" || dst.changedStepsCount > 0)
-      ) {
+      const dst = byId.get(dstId);
+      if (dst && isFlowChanged(dst)) {
         edgeOverlays.push({
           id: `chg-journey:${sc.id}->${dstId}`,
           sourceId: sc.id,
@@ -83,172 +185,155 @@ function produceChangeLayer(snapshot: FlowLensSnapshot): MapLayer {
     }
   }
 
-  const totalDiffItems =
-    changedFlowCount ||
-    snapshot.stats.addedNodes +
-      snapshot.stats.modifiedNodes +
-      snapshot.stats.removedNodes;
+  const changedFlowCount = Object.keys(nodeAnnotations).length;
 
   return {
     id: "layer-change",
     kind: "change",
     depthLevel: 0,
-    scopeId: "system",
+    scopeId: SYSTEM_SCOPE_ID,
+    key: layerKey("change", 0, SYSTEM_SCOPE_ID),
+    extent: { anchorIds: anchorIdsOf(nodeAnnotations, edgeOverlays) },
     title:
       snapshot.target.kind === "pr" && snapshot.target.prMetadata?.number
         ? `PR #${snapshot.target.prMetadata.number} Changes`
         : "Branch / Working Changes",
     subtitle:
-      totalDiffItems > 0
-        ? "Tracing-paper diff overlay: added, modified, and removed behavior over the base map"
-        : "Clean baseline — zero uncommitted or branch changes",
+      changedFlowCount > 0
+        ? `${changedFlowCount} flow${changedFlowCount === 1 ? "" : "s"} behave differently in this change`
+        : "No flow behaves differently in this change",
     source: "builtin",
-    defaultVisible: snapshot.target.kind === "pr" && totalDiffItems > 0,
+    defaultVisible: snapshot.target.kind === "pr" && changedFlowCount > 0,
     defaultOpacity: 1,
     style: {
       tint: "amber",
       borderStyle: "solid",
       badgeLabel: "DIFF"
     },
-    count: totalDiffItems,
+    count: changedFlowCount,
     nodeAnnotations,
     edgeOverlays,
     regionOverlays: []
   };
 }
 
+/** L0 planned overlay: each proposal is shown on the flows it touches, never on unrelated ones. */
 function producePlannedChangesLayer(snapshot: FlowLensSnapshot): MapLayer {
   const nodeAnnotations: Record<string, LayerNodeAnnotationItem[]> = {};
   const pins = snapshot.pinnedChanges ?? [];
   const run = snapshot.activeAgentRun;
-
-  // Determine current lifecycle status for planned proposals
-  const isMerged =
-    snapshot.target.prMetadata?.state === "MERGED" ||
-    snapshot.target.prMetadata?.state === "COMPLETED";
-  const currentState: LayerAnnotationState =
-    run?.status === "running"
-      ? "in_progress"
-      : run?.status === "succeeded" && run.prUrl
-        ? isMerged
-          ? "merged"
-          : "pr_open"
-        : "planned";
-
-  const statusBadge =
-    currentState === "in_progress"
-      ? "● IN PROGRESS"
-      : currentState === "pr_open"
-        ? `PR #${run?.prNumber ?? ""} OPEN`.trim()
-        : currentState === "merged"
-          ? "✓ MERGED"
-          : "PLANNED";
-
+  const status = resolvePlanStatus(snapshot);
   const scenarios = snapshot.scenarios ?? [];
+  const unanchored: LayerRegionOverlay["items"] = [];
 
   for (const pin of pins) {
     let matchedAny = false;
     for (const sc of scenarios) {
       if (pin.targetId === sc.id) {
-        pushAnnotation(nodeAnnotations, sc.id, {
-          id: `plan:${pin.id}:${sc.id}`,
-          state: currentState,
-          badge: statusBadge,
-          headline: pin.instruction,
-          rationale: run?.step,
-          prUrl: run?.prUrl,
-          prNumber: run?.prNumber,
-          linkedId: pin.id
-        });
+        pushAnnotation(
+          nodeAnnotations,
+          sc.id,
+          planAnnotation(snapshot, status, `plan:${pin.id}:${sc.id}`, pin.instruction, pin.id)
+        );
+        matchedAny = true;
+        continue;
+      }
+      const step = sc.steps.find((st) => pinTouchesStep(pin, st));
+      if (step) {
+        pushAnnotation(
+          nodeAnnotations,
+          sc.id,
+          planAnnotation(
+            snapshot,
+            status,
+            `plan-rollup:${pin.id}:${sc.id}`,
+            `${step.title}: ${pin.instruction}`,
+            pin.id
+          )
+        );
         matchedAny = true;
       }
-      for (const st of sc.steps) {
-        const matchesStep =
-          pin.targetId === st.id ||
-          pin.targetId === st.nodeId ||
-          st.collaboratorNodeIds.includes(pin.targetId) ||
-          (pin.filePath !== undefined && pin.filePath === st.filePath);
-        if (matchesStep) {
-          // L0 layer contains flow-level rollup only; step-level overlays load lazily at L1!
-          pushAnnotation(nodeAnnotations, sc.id, {
-            id: `plan-rollup:${pin.id}:${sc.id}`,
-            state: currentState,
-            badge: statusBadge,
-            headline: `${st.title}: ${pin.instruction}`,
-            rationale: run?.step,
-            prUrl: run?.prUrl,
-            prNumber: run?.prNumber,
-            linkedId: pin.id
-          });
-          matchedAny = true;
-          break;
-        }
-      }
     }
-
-    if (!matchedAny && scenarios[0]) {
-      pushAnnotation(nodeAnnotations, scenarios[0].id, {
-        id: `plan-fallback:${pin.id}`,
-        state: currentState,
-        badge: statusBadge,
-        headline: `${pin.targetLabel}: ${pin.instruction}`,
-        rationale: run?.step,
-        prUrl: run?.prUrl,
-        prNumber: run?.prNumber,
-        linkedId: pin.id
+    if (!matchedAny) {
+      unanchored.push({
+        id: pin.id,
+        title: pin.targetLabel,
+        subtitle: pin.instruction,
+        filePath: pin.filePath
       });
     }
   }
 
-  // If an agent run is active or just opened a PR without queued pins (direct run), surface it on the lead flow
-  if (pins.length === 0 && run && scenarios[0]) {
-    const targetFlow =
-      scenarios.find((s) => s.diffStatus !== "unchanged") ?? scenarios[0];
-    pushAnnotation(nodeAnnotations, targetFlow.id, {
-      id: `plan-run:${run.runId}`,
-      state: currentState,
-      badge: statusBadge,
-      headline: run.step || "Agent change proposal",
-      prUrl: run.prUrl,
-      prNumber: run.prNumber,
-      linkedId: run.runId
-    });
+  if (pins.length === 0 && run && scenarios.length > 0) {
+    const targetFlow = scenarios.find((s) => s.diffStatus !== "unchanged");
+    if (targetFlow) {
+      pushAnnotation(
+        nodeAnnotations,
+        targetFlow.id,
+        planAnnotation(
+          snapshot,
+          status,
+          `plan-run:${run.runId}`,
+          run.step || "Agent change proposal",
+          run.runId
+        )
+      );
+    } else {
+      unanchored.push({ id: run.runId, title: "Agent run", subtitle: run.step });
+    }
   }
 
-  const totalPlanned = pins.length + (pins.length === 0 && run ? 1 : 0);
+  const regionOverlays: LayerRegionOverlay[] =
+    unanchored.length > 0
+      ? [
+          {
+            id: "region-planned-unanchored",
+            title: `Planned outside any flow (${unanchored.length})`,
+            subtitle: "Proposals whose target is not part of a detected flow",
+            state: status.state,
+            items: unanchored
+          }
+        ]
+      : [];
+  const count = countDistinctItems(nodeAnnotations, regionOverlays);
 
   return {
     id: "layer-planned",
     kind: "planned",
     depthLevel: 0,
-    scopeId: "system",
+    scopeId: SYSTEM_SCOPE_ID,
+    key: layerKey("planned", 0, SYSTEM_SCOPE_ID),
+    extent: { anchorIds: anchorIdsOf(nodeAnnotations) },
     title: "Planned Changes",
     subtitle:
       "Pending proposals & autonomous agent runs anchored directly to the flows they touch",
     source: "builtin",
-    defaultVisible: totalPlanned > 0,
+    defaultVisible: count > 0,
     defaultOpacity: 1,
     style: {
       tint: "indigo",
       borderStyle: "dashed",
-      badgeLabel: statusBadge
+      badgeLabel: status.badge
     },
-    count: totalPlanned,
+    count,
     nodeAnnotations,
     edgeOverlays: [],
-    regionOverlays: []
+    regionOverlays
   };
 }
 
+/** L0 improvements overlay: each hotspot on the flows it affects; hotspots outside flows in a region. */
 function produceImprovementsLayer(snapshot: FlowLensSnapshot): MapLayer {
   const nodeAnnotations: Record<string, LayerNodeAnnotationItem[]> = {};
   const improvements = snapshot.improvements ?? [];
   const impById = new Map(improvements.map((i) => [i.id, i]));
+  const anchoredIds = new Set<string>();
 
   for (const sc of snapshot.scenarios ?? []) {
     for (const impId of sc.improvementIds) {
       const imp = impById.get(impId);
       if (!imp) continue;
+      anchoredIds.add(imp.id);
       pushAnnotation(nodeAnnotations, sc.id, {
         id: `imp:${imp.id}:${sc.id}`,
         state: "hotspot",
@@ -261,11 +346,32 @@ function produceImprovementsLayer(snapshot: FlowLensSnapshot): MapLayer {
     }
   }
 
+  const outsideFlows = improvements.filter((i) => !anchoredIds.has(i.id));
+  const regionOverlays: LayerRegionOverlay[] =
+    outsideFlows.length > 0
+      ? [
+          {
+            id: "region-improvements-outside-flows",
+            title: `Hotspots outside any flow (${outsideFlows.length})`,
+            subtitle: "Suggestions for code no detected flow reaches",
+            state: "hotspot",
+            items: outsideFlows.map((imp) => ({
+              id: imp.id,
+              title: imp.title,
+              subtitle: imp.whyItMatters,
+              filePath: imp.affectedFiles[0]
+            }))
+          }
+        ]
+      : [];
+
   return {
     id: "layer-improvements",
     kind: "improvements",
     depthLevel: 0,
-    scopeId: "system",
+    scopeId: SYSTEM_SCOPE_ID,
+    key: layerKey("improvements", 0, SYSTEM_SCOPE_ID),
+    extent: { anchorIds: anchorIdsOf(nodeAnnotations) },
     title: "Improvements",
     subtitle: "Architectural hotspot suggestions placed at their exact flow & step",
     source: "builtin",
@@ -276,13 +382,12 @@ function produceImprovementsLayer(snapshot: FlowLensSnapshot): MapLayer {
       borderStyle: "solid",
       badgeLabel: "INSIGHT"
     },
-    count: improvements.length,
+    count: countDistinctItems(nodeAnnotations, regionOverlays),
     nodeAnnotations,
     edgeOverlays: [],
-    regionOverlays: []
+    regionOverlays
   };
 }
-
 function produceJourneysLayer(snapshot: FlowLensSnapshot): MapLayer {
   const edgeOverlays: LayerEdgeOverlay[] = [];
   const byTarget = new Map<string, string[]>();
@@ -547,164 +652,181 @@ export function produceAllMapLayers(snapshot: FlowLensSnapshot): MapLayer[] {
   if (snapshot.target?.repoPath) {
     layers.push(...loadUserFileLayers(snapshot.target.repoPath));
   }
+  for (const layer of layers) {
+    const level = layer.depthLevel ?? 0;
+    const scopeId = layer.scopeId ?? SYSTEM_SCOPE_ID;
+    layer.key ??= layerKey(layer.kind, level, scopeId);
+    layer.extent ??= { anchorIds: anchorIdsOf(layer.nodeAnnotations, layer.edgeOverlays) };
+  }
   return layers;
 }
 
-/**
- * Lazily produces regional `MapLayer` overlays (`L1` Flow + `L2` Step Design)
- * strictly for a single Flow when diving into it (`/api/flow/:id/detail`).
- * Emits ONLY layers with real content inside `flowId` — an unchanged flow has ZERO `change` overlay!
- */
-export function produceScopedFlowLayers(
-  snapshot: FlowLensSnapshot,
-  flowId: string
-): MapLayer[] {
-  const flow = (snapshot.scenarios ?? []).find((s) => s.id === flowId);
-  if (!flow) return [];
+interface ScopedLayerSpec {
+  kind: "change" | "planned" | "improvements" | "external-services";
+  level: LayerDepthLevel;
+  scopeId: string;
+  title: string;
+  subtitle: string;
+  defaultVisible: boolean;
+  style: MapLayer["style"];
+  nodeAnnotations: Record<string, LayerNodeAnnotationItem[]>;
+  edgeOverlays?: LayerEdgeOverlay[];
+  regionOverlays?: LayerRegionOverlay[];
+  file?: LayerExtent["file"];
+  /** Overrides the distinct-item count when the layer's unit is not its annotations. */
+  count?: number;
+}
 
-  const scoped: MapLayer[] = [];
+const CHANGE_STYLE: MapLayer["style"] = { tint: "amber", borderStyle: "solid", badgeLabel: "DIFF" };
+const IMPROVEMENT_STYLE: MapLayer["style"] = {
+  tint: "violet",
+  borderStyle: "solid",
+  badgeLabel: "INSIGHT"
+};
 
-  // 1. L1 Flow-Scoped Change Overlay (ONLY if this flow has changed steps or diffStatus !== 'unchanged')
-  const l1ChangeNodes: Record<string, LayerNodeAnnotationItem[]> = {};
-  const l1ChangeEdges: LayerEdgeOverlay[] = [];
-  let changedStepCount = 0;
+/** Builds a scoped overlay, or null when it would be empty: an unchanged region has no overlay. */
+function buildScopedLayer(spec: ScopedLayerSpec): MapLayer | null {
+  const edgeOverlays = spec.edgeOverlays ?? [];
+  const regionOverlays = spec.regionOverlays ?? [];
+  const count = spec.count ?? countDistinctItems(spec.nodeAnnotations, regionOverlays);
+  if (count === 0) return null;
+  return {
+    id: `layer-${spec.kind}:L${spec.level}:${spec.scopeId}`,
+    kind: spec.kind,
+    depthLevel: spec.level,
+    scopeId: spec.scopeId,
+    key: layerKey(spec.kind, spec.level, spec.scopeId),
+    extent: {
+      anchorIds: anchorIdsOf(spec.nodeAnnotations, edgeOverlays),
+      ...(spec.file ? { file: spec.file } : {})
+    },
+    title: spec.title,
+    subtitle: spec.subtitle,
+    source: "builtin",
+    defaultVisible: spec.defaultVisible,
+    defaultOpacity: 1,
+    style: spec.style,
+    count,
+    nodeAnnotations: spec.nodeAnnotations,
+    edgeOverlays,
+    regionOverlays
+  };
+}
 
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** L1: overlays inside one flow, annotated on its steps (and the calls between them). */
+function produceFlowLevelLayers(snapshot: FlowLensSnapshot, flow: FlowScenario): MapLayer[] {
+  const layers: Array<MapLayer | null> = [];
+  const isPr = snapshot.target.kind === "pr";
+
+  const changeNodes: Record<string, LayerNodeAnnotationItem[]> = {};
   for (const st of flow.steps) {
     if (st.diffStatus === "unchanged") continue;
-    changedStepCount += 1;
-    pushAnnotation(l1ChangeNodes, st.id, {
+    pushAnnotation(changeNodes, st.id, {
       id: `chg-l1:${st.id}`,
-      state: st.diffStatus,
-      badge:
-        st.diffStatus === "added"
-          ? "+ ADDED"
-          : st.diffStatus === "removed"
-            ? "− REMOVED"
-            : "~ MODIFIED",
-      headline:
-        st.behavioralChange || st.diffSummary || `Updated ${st.title}`,
-      rationale: st.changeRationale
+      state: changeStateOf(st.diffStatus),
+      badge: changeBadgeOf(st.diffStatus),
+      headline: st.behavioralChange || st.diffSummary || `Updated ${st.title}`,
+      rationale: st.changeRationale,
+      linkedId: st.id
     });
   }
-
-  for (let i = 0; i < flow.steps.length - 1; i += 1) {
-    const a = flow.steps[i]!;
-    const b = flow.steps[i + 1]!;
-    if (a.diffStatus !== "unchanged" || b.diffStatus !== "unchanged") {
-      l1ChangeEdges.push({
-        id: `chg-step-edge:${a.id}->${b.id}`,
-        sourceId: a.id,
-        targetId: b.id,
-        state:
-          b.diffStatus === "added" || a.diffStatus === "added"
-            ? "added"
-            : "modified"
-      });
+  const stepIdByNodeId = new Map(flow.steps.map((st) => [st.nodeId, st.id]));
+  // The graph holds several raw edges per pair (import, inject, one per called method); the map
+  // shows one connection per pair of steps, so overlays and counts are per connection.
+  const changeEdgeByPair = new Map<string, LayerEdgeOverlay>();
+  for (const e of snapshot.edges) {
+    if (e.diffStatus === "unchanged") continue;
+    if (e.kind !== "calls" && e.kind !== "layer_bypass") continue;
+    const sourceStepId = stepIdByNodeId.get(e.source);
+    const targetStepId = stepIdByNodeId.get(e.target);
+    if (!sourceStepId || !targetStepId || sourceStepId === targetStepId) continue;
+    const pairKey = `${sourceStepId}->${targetStepId}`;
+    const existing = changeEdgeByPair.get(pairKey);
+    if (existing) {
+      if (e.kind === "layer_bypass") existing.label = "bypass";
+      continue;
     }
+    changeEdgeByPair.set(pairKey, {
+      id: `chg-l1-edge:${pairKey}`,
+      sourceId: sourceStepId,
+      targetId: targetStepId,
+      state: changeStateOf(e.diffStatus),
+      label: e.kind === "layer_bypass" ? "bypass" : undefined
+    });
   }
-
-  if (changedStepCount > 0 || flow.diffStatus !== "unchanged") {
-    scoped.push({
-      id: `layer-change:L1:${flow.id}`,
+  const changeEdges = Array.from(changeEdgeByPair.values());
+  const changedSteps = Object.keys(changeNodes).length;
+  layers.push(
+    buildScopedLayer({
       kind: "change",
-      depthLevel: 1,
+      level: 1,
       scopeId: flow.id,
       title: `Changes in ${flow.title}`,
-      subtitle: `${changedStepCount || 1} changed step${
-        changedStepCount === 1 ? "" : "s"
-      } inside this journey`,
-      source: "builtin",
-      defaultVisible: snapshot.target.kind === "pr",
-      defaultOpacity: 1,
-      style: { tint: "amber", borderStyle: "solid", badgeLabel: "DIFF" },
-      count: Math.max(1, changedStepCount),
-      nodeAnnotations: l1ChangeNodes,
-      edgeOverlays: l1ChangeEdges,
-      regionOverlays: []
-    });
-  }
+      subtitle:
+        changeEdges.length > 0
+          ? `${plural(changedSteps, "changed step")} · ${plural(changeEdges.length, "changed call")}`
+          : plural(changedSteps, "changed step"),
+      defaultVisible: isPr,
+      style: CHANGE_STYLE,
+      nodeAnnotations: changeNodes,
+      edgeOverlays: changeEdges,
+      count: changedSteps + changeEdges.length
+    })
+  );
 
-  // 2. L1 Flow-Scoped Planned Changes Overlay (ONLY if pins target this flow or its steps)
-  const l1PlannedNodes: Record<string, LayerNodeAnnotationItem[]> = {};
-  const run = snapshot.activeAgentRun;
-  const isMerged =
-    snapshot.target.prMetadata?.state === "MERGED" ||
-    snapshot.target.prMetadata?.state === "COMPLETED";
-  const planState: LayerAnnotationState =
-    run?.status === "running"
-      ? "in_progress"
-      : run?.status === "succeeded" && run.prUrl
-        ? isMerged
-          ? "merged"
-          : "pr_open"
-        : "planned";
-  const planBadge =
-    planState === "in_progress"
-      ? "● IN PROGRESS"
-      : planState === "pr_open"
-        ? `PR #${run?.prNumber ?? ""} OPEN`.trim()
-        : planState === "merged"
-          ? "✓ MERGED"
-          : "PLANNED";
-
-  let plannedHitCount = 0;
+  const status = resolvePlanStatus(snapshot);
+  const plannedNodes: Record<string, LayerNodeAnnotationItem[]> = {};
+  const wholeFlowPins: LayerRegionOverlay["items"] = [];
   for (const pin of snapshot.pinnedChanges ?? []) {
-    const flowDirect = pin.targetId === flow.id;
-    for (let idx = 0; idx < flow.steps.length; idx += 1) {
-      const st = flow.steps[idx]!;
-      const stepMatch =
-        pin.targetId === st.id ||
-        pin.targetId === st.nodeId ||
-        st.collaboratorNodeIds.includes(pin.targetId) ||
-        (pin.filePath !== undefined && pin.filePath === st.filePath) ||
-        (flowDirect && idx === 0);
-      if (stepMatch) {
-        plannedHitCount += 1;
-        pushAnnotation(l1PlannedNodes, st.id, {
-          id: `plan-l1:${pin.id}:${st.id}`,
-          state: planState,
-          badge: planBadge,
-          headline: pin.instruction,
-          rationale: run?.step,
-          prUrl: run?.prUrl,
-          prNumber: run?.prNumber,
-          linkedId: pin.id
-        });
-      }
+    if (pin.targetId === flow.id) {
+      wholeFlowPins.push({ id: pin.id, title: pin.targetLabel, subtitle: pin.instruction });
+      continue;
+    }
+    for (const st of flow.steps) {
+      if (!pinTouchesStep(pin, st)) continue;
+      pushAnnotation(
+        plannedNodes,
+        st.id,
+        planAnnotation(snapshot, status, `plan-l1:${pin.id}:${st.id}`, pin.instruction, pin.id)
+      );
     }
   }
-
-  if (plannedHitCount > 0) {
-    scoped.push({
-      id: `layer-planned:L1:${flow.id}`,
+  layers.push(
+    buildScopedLayer({
       kind: "planned",
-      depthLevel: 1,
+      level: 1,
       scopeId: flow.id,
       title: `Planned in ${flow.title}`,
       subtitle: "Pending proposals inside this journey",
-      source: "builtin",
       defaultVisible: true,
-      defaultOpacity: 1,
-      style: { tint: "indigo", borderStyle: "dashed", badgeLabel: planBadge },
-      count: plannedHitCount,
-      nodeAnnotations: l1PlannedNodes,
-      edgeOverlays: [],
-      regionOverlays: []
-    });
-  }
-
-  // 3. L1 Flow-Scoped Improvements Overlay (ONLY if steps in this flow have hotspots)
-  const l1ImpNodes: Record<string, LayerNodeAnnotationItem[]> = {};
-  const impById = new Map(
-    (snapshot.improvements ?? []).map((imp) => [imp.id, imp])
+      style: { tint: "indigo", borderStyle: "dashed", badgeLabel: status.badge },
+      nodeAnnotations: plannedNodes,
+      regionOverlays:
+        wholeFlowPins.length > 0
+          ? [
+              {
+                id: `region-planned-flow:${flow.id}`,
+                title: "Planned for this whole journey",
+                subtitle: flow.title,
+                state: status.state,
+                items: wholeFlowPins
+              }
+            ]
+          : []
+    })
   );
-  let impCount = 0;
+
+  const impById = new Map((snapshot.improvements ?? []).map((imp) => [imp.id, imp]));
+  const impNodes: Record<string, LayerNodeAnnotationItem[]> = {};
   for (const st of flow.steps) {
     for (const iid of st.improvementIds) {
       const imp = impById.get(iid);
       if (!imp) continue;
-      impCount += 1;
-      pushAnnotation(l1ImpNodes, st.id, {
+      pushAnnotation(impNodes, st.id, {
         id: `imp-l1:${imp.id}:${st.id}`,
         state: "hotspot",
         badge: `✦ ${imp.severity.toUpperCase()}`,
@@ -715,35 +837,27 @@ export function produceScopedFlowLayers(
       });
     }
   }
-  if (impCount > 0) {
-    scoped.push({
-      id: `layer-improvements:L1:${flow.id}`,
+  layers.push(
+    buildScopedLayer({
       kind: "improvements",
-      depthLevel: 1,
+      level: 1,
       scopeId: flow.id,
       title: `Improvements in ${flow.title}`,
       subtitle: "Hotspot suggestions inside this journey",
-      source: "builtin",
       defaultVisible: false,
-      defaultOpacity: 1,
-      style: { tint: "violet", borderStyle: "solid", badgeLabel: "INSIGHT" },
-      count: impCount,
-      nodeAnnotations: l1ImpNodes,
-      edgeOverlays: [],
-      regionOverlays: []
-    });
-  }
+      style: IMPROVEMENT_STYLE,
+      nodeAnnotations: impNodes
+    })
+  );
 
-  // 4. L1 Flow-Scoped External Services Overlay
-  const l1ExtNodes: Record<string, LayerNodeAnnotationItem[]> = {};
-  let extStepCount = 0;
+  const extNodes: Record<string, LayerNodeAnnotationItem[]> = {};
   for (const st of flow.steps) {
     if (st.externalDependencies.length === 0) continue;
-    extStepCount += 1;
-    pushAnnotation(l1ExtNodes, st.id, {
+    pushAnnotation(extNodes, st.id, {
       id: `ext-l1:${st.id}`,
       state: "external",
       headline: st.externalDependencies.map((d) => d.label).join(" · "),
+      linkedId: st.id,
       tags: st.externalDependencies.map((d) => ({
         id: `${d.kind}-${d.label}`,
         label: d.label,
@@ -751,76 +865,269 @@ export function produceScopedFlowLayers(
       }))
     });
   }
-  if (extStepCount > 0) {
-    scoped.push({
-      id: `layer-external-services:L1:${flow.id}`,
+  layers.push(
+    buildScopedLayer({
       kind: "external-services",
-      depthLevel: 1,
+      level: 1,
       scopeId: flow.id,
       title: `External I/O in ${flow.title}`,
       subtitle: "External dependencies touched by steps in this journey",
-      source: "builtin",
       defaultVisible: false,
-      defaultOpacity: 1,
       style: { tint: "teal", borderStyle: "solid", badgeLabel: "I/O" },
-      count: extStepCount,
-      nodeAnnotations: l1ExtNodes,
-      edgeOverlays: [],
-      regionOverlays: []
+      nodeAnnotations: extNodes
+    })
+  );
+
+  return layers.filter((l): l is MapLayer => l !== null);
+}
+
+/** L2: overlays inside one step's design, annotated on its rules (decisions) and contracts. */
+function produceDesignLevelLayers(snapshot: FlowLensSnapshot, step: ScenarioStep): MapLayer[] {
+  const layers: Array<MapLayer | null> = [];
+
+  const changeNodes: Record<string, LayerNodeAnnotationItem[]> = {};
+  for (const d of step.decisions) {
+    if (d.diffStatus === "unchanged") continue;
+    pushAnnotation(changeNodes, d.id, {
+      id: `chg-l2:${d.id}`,
+      state: changeStateOf(d.diffStatus),
+      badge: changeBadgeOf(d.diffStatus),
+      headline: d.plainLanguage,
+      rationale: step.changeRationale,
+      linkedId: d.id
     });
   }
-
-  // 5. L2 Step-Design Scoped Change Overlays (ONLY for steps whose rules/contracts/collaborators changed!)
-  for (const st of flow.steps) {
-    if (st.diffStatus === "unchanged") continue;
-    const changedRules = st.decisions.filter((d) => d.diffStatus !== "unchanged");
-    const changedContracts = st.contracts.filter(
-      (c) => c.diffStatus !== "unchanged"
-    );
-    const l2SummaryParts: string[] = [];
-    if (changedRules.length > 0) {
-      l2SummaryParts.push(
-        `${changedRules.length} rule${changedRules.length === 1 ? "" : "s"} changed`
-      );
-    }
-    if (changedContracts.length > 0) {
-      l2SummaryParts.push(
-        `${changedContracts.length} contract${
-          changedContracts.length === 1 ? "" : "s"
-        } changed`
-      );
-    }
-    if (l2SummaryParts.length === 0) {
-      l2SummaryParts.push(st.behavioralChange || st.diffSummary || "Internal implementation updated");
-    }
-
-    scoped.push({
-      id: `layer-change:L2:${st.id}`,
+  for (const c of step.contracts) {
+    const changedFields = c.fields.filter((f) => f.diffStatus !== "unchanged");
+    if (c.diffStatus === "unchanged" && changedFields.length === 0) continue;
+    pushAnnotation(changeNodes, c.id, {
+      id: `chg-l2:${c.id}`,
+      state: changeStateOf(c.diffStatus === "unchanged" ? "modified" : c.diffStatus),
+      badge: changeBadgeOf(c.diffStatus === "unchanged" ? "modified" : c.diffStatus),
+      headline:
+        changedFields.length > 0
+          ? `${c.displayName}: ${changedFields
+              .slice(0, 4)
+              .map((f) => `${f.diffStatus === "removed" ? "−" : f.diffStatus === "added" ? "+" : "~"} ${f.name}`)
+              .join(", ")}`
+          : `${c.displayName} ${c.diffStatus}`,
+      rationale: step.changeRationale,
+      linkedId: c.id
+    });
+  }
+  const rules = step.decisions.filter((d) => d.diffStatus !== "unchanged").length;
+  const contracts = Object.keys(changeNodes).length - rules;
+  const parts = [
+    ...(rules > 0 ? [plural(rules, "rule") + " changed"] : []),
+    ...(contracts > 0 ? [plural(contracts, "contract") + " changed"] : [])
+  ];
+  layers.push(
+    buildScopedLayer({
       kind: "change",
-      depthLevel: 2,
-      scopeId: st.id,
-      title: `Step Design Changes · ${st.title}`,
-      subtitle: l2SummaryParts.join(" · "),
-      source: "builtin",
+      level: 2,
+      scopeId: step.id,
+      title: `Design changes · ${step.title}`,
+      subtitle: parts.join(" · "),
       defaultVisible: snapshot.target.kind === "pr",
-      defaultOpacity: 1,
       style: { tint: "amber", borderStyle: "solid", badgeLabel: "DESIGN DIFF" },
-      count: Math.max(1, changedRules.length + changedContracts.length),
-      nodeAnnotations: {
-        [st.id]: [
-          {
-            id: `chg-l2:${st.id}`,
-            state: st.diffStatus,
-            badge: "DESIGN DIFF",
-            headline: l2SummaryParts.join(" · "),
-            rationale: st.changeRationale
-          }
-        ]
-      },
-      edgeOverlays: [],
-      regionOverlays: []
+      nodeAnnotations: changeNodes
+    })
+  );
+
+  const status = resolvePlanStatus(snapshot);
+  const designIds = new Set([...step.decisions.map((d) => d.id), ...step.contracts.map((c) => c.id)]);
+  const plannedNodes: Record<string, LayerNodeAnnotationItem[]> = {};
+  for (const pin of snapshot.pinnedChanges ?? []) {
+    if (!designIds.has(pin.targetId)) continue;
+    pushAnnotation(
+      plannedNodes,
+      pin.targetId,
+      planAnnotation(snapshot, status, `plan-l2:${pin.id}`, pin.instruction, pin.id)
+    );
+  }
+  layers.push(
+    buildScopedLayer({
+      kind: "planned",
+      level: 2,
+      scopeId: step.id,
+      title: `Planned design changes · ${step.title}`,
+      subtitle: "Proposals targeting this step's rules or contracts",
+      defaultVisible: true,
+      style: { tint: "indigo", borderStyle: "dashed", badgeLabel: status.badge },
+      nodeAnnotations: plannedNodes
+    })
+  );
+
+  const impById = new Map((snapshot.improvements ?? []).map((imp) => [imp.id, imp]));
+  const designHotspots = step.improvementIds
+    .map((id) => impById.get(id))
+    .filter((imp): imp is NonNullable<typeof imp> => imp !== undefined);
+  layers.push(
+    buildScopedLayer({
+      kind: "improvements",
+      level: 2,
+      scopeId: step.id,
+      title: `Design improvements · ${step.title}`,
+      subtitle: "Hotspot suggestions about how this step is built",
+      defaultVisible: false,
+      style: IMPROVEMENT_STYLE,
+      nodeAnnotations: {},
+      regionOverlays:
+        designHotspots.length > 0
+          ? [
+              {
+                id: `region-improvements-design:${step.id}`,
+                title: `Design hotspots (${designHotspots.length})`,
+                subtitle: step.title,
+                state: "hotspot",
+                items: designHotspots.map((imp) => ({
+                  id: imp.id,
+                  title: imp.title,
+                  subtitle: imp.whyItMatters,
+                  evidence: imp.whatToChange,
+                  filePath: step.filePath
+                }))
+              }
+            ]
+          : []
+    })
+  );
+
+  return layers.filter((l): l is MapLayer => l !== null);
+}
+
+/** L3: overlays on the code of one step, annotated on its methods with exact line spans. */
+function produceCodeLevelLayers(snapshot: FlowLensSnapshot, step: ScenarioStep): MapLayer[] {
+  const layers: Array<MapLayer | null> = [];
+  const node = snapshot.nodes.find((n) => n.id === step.nodeId);
+  const file = { path: step.filePath, startLine: step.startLine, endLine: step.endLine };
+  const methodsInSpan = (node?.methods ?? []).filter(
+    (m) => m.endLine >= step.startLine && m.startLine <= step.endLine
+  );
+
+  const changeNodes: Record<string, LayerNodeAnnotationItem[]> = {};
+  for (const m of methodsInSpan) {
+    if (m.diffStatus === "unchanged") continue;
+    pushAnnotation(changeNodes, m.id, {
+      id: `chg-l3:${m.id}`,
+      state: changeStateOf(m.diffStatus),
+      badge: changeBadgeOf(m.diffStatus),
+      headline: `${m.name} · lines ${m.startLine}-${m.endLine}`,
+      rationale: step.changeRationale,
+      linkedId: m.id
     });
   }
+  if (Object.keys(changeNodes).length === 0 && step.diffStatus !== "unchanged" && step.diffHunk) {
+    const codeAnchorId = `${step.id}:code`;
+    pushAnnotation(changeNodes, codeAnchorId, {
+      id: `chg-l3:${codeAnchorId}`,
+      state: changeStateOf(step.diffStatus),
+      badge: changeBadgeOf(step.diffStatus),
+      headline: `${step.title} · lines ${step.startLine}-${step.endLine}`,
+      rationale: step.changeRationale,
+      linkedId: codeAnchorId
+    });
+  }
+  const changedMethods = Object.keys(changeNodes).length;
+  layers.push(
+    buildScopedLayer({
+      kind: "change",
+      level: 3,
+      scopeId: step.id,
+      title: `Code changes · ${step.title}`,
+      subtitle: `${plural(changedMethods, "changed block")} in ${step.filePath}`,
+      defaultVisible: snapshot.target.kind === "pr",
+      style: { tint: "amber", borderStyle: "solid", badgeLabel: "CODE DIFF" },
+      nodeAnnotations: changeNodes,
+      file
+    })
+  );
 
-  return scoped;
+  const status = resolvePlanStatus(snapshot);
+  const plannedNodes: Record<string, LayerNodeAnnotationItem[]> = {};
+  for (const pin of snapshot.pinnedChanges ?? []) {
+    const byMethodId = methodsInSpan.find((m) => m.id === pin.targetId);
+    const byLine =
+      pin.filePath === step.filePath && pin.line !== undefined
+        ? methodsInSpan.find((m) => pin.line! >= m.startLine && pin.line! <= m.endLine)
+        : undefined;
+    const method = byMethodId ?? byLine;
+    if (!method) continue;
+    pushAnnotation(
+      plannedNodes,
+      method.id,
+      planAnnotation(snapshot, status, `plan-l3:${pin.id}`, pin.instruction, pin.id)
+    );
+  }
+  layers.push(
+    buildScopedLayer({
+      kind: "planned",
+      level: 3,
+      scopeId: step.id,
+      title: `Planned code changes · ${step.title}`,
+      subtitle: `Proposals targeting lines in ${step.filePath}`,
+      defaultVisible: true,
+      style: { tint: "indigo", borderStyle: "dashed", badgeLabel: status.badge },
+      nodeAnnotations: plannedNodes,
+      file
+    })
+  );
+
+  return layers.filter((l): l is MapLayer => l !== null);
+}
+
+function findStep(
+  snapshot: FlowLensSnapshot,
+  stepId: string
+): ScenarioStep | undefined {
+  for (const sc of snapshot.scenarios ?? []) {
+    const st = sc.steps.find((s) => s.id === stepId);
+    if (st) return st;
+  }
+  return undefined;
+}
+
+/**
+ * Produces the overlays for exactly one (level, scope): L0 `system`, L1 a flow id, L2/L3 a step id.
+ * Each overlay is keyed `${kind}:L${level}:${scopeId}` and sized to that scope. Scopes with
+ * nothing to show return no overlay of that kind.
+ */
+export function produceScopedLayers(
+  snapshot: FlowLensSnapshot,
+  level: LayerDepthLevel,
+  scopeId: string
+): MapLayer[] {
+  if (level === 0) {
+    return scopeId === SYSTEM_SCOPE_ID
+      ? produceAllMapLayers(snapshot).filter((l) => (l.depthLevel ?? 0) === 0)
+      : [];
+  }
+  if (level === 1) {
+    const flow = (snapshot.scenarios ?? []).find((s) => s.id === scopeId);
+    return flow ? produceFlowLevelLayers(snapshot, flow) : [];
+  }
+  const step = findStep(snapshot, scopeId);
+  if (!step) return [];
+  return level === 2
+    ? produceDesignLevelLayers(snapshot, step)
+    : produceCodeLevelLayers(snapshot, step);
+}
+
+/**
+ * Lazily produces every overlay below the system level for one flow (`/api/flow/:id/detail`):
+ * its L1 flow overlays plus the L2 design and L3 code overlays of each of its steps.
+ * An unchanged flow gets no `change` overlay at any level.
+ */
+export function produceScopedFlowLayers(
+  snapshot: FlowLensSnapshot,
+  flowId: string
+): MapLayer[] {
+  const flow = (snapshot.scenarios ?? []).find((s) => s.id === flowId);
+  if (!flow) return [];
+  const layers = produceFlowLevelLayers(snapshot, flow);
+  for (const st of flow.steps) {
+    layers.push(...produceDesignLevelLayers(snapshot, st));
+    layers.push(...produceCodeLevelLayers(snapshot, st));
+  }
+  return layers;
 }

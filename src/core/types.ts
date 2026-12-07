@@ -284,6 +284,8 @@ export interface ArchNode {
   diffStatus: DiffStatus;
   inBlastRadius: boolean;
   summary: string;
+  /** Where `summary` came from: the author's doc comment, structural inference, or the AI operation. */
+  summarySource?: "doc" | "structural" | "ai";
   diffSummary?: string;
   changeRationale?: string;
   changeRationaleSource?: ChangeRationaleSource;
@@ -548,11 +550,25 @@ export interface ProposedLayerNode {
 
 export type LayerDepthLevel = 0 | 1 | 2 | 3;
 
+/**
+ * The region an overlay covers. Overlays are sized to their scope, never to the whole project:
+ * the map turns `anchorIds` into a rectangle from its own layout, and code-level overlays also
+ * carry the exact source span they cover.
+ */
+export interface LayerExtent {
+  /** Ids of the cards this overlay annotates (flows at L0, steps at L1, rules/contracts at L2, methods at L3). */
+  anchorIds: string[];
+  file?: { path: string; startLine: number; endLine: number };
+}
+
 export interface MapLayer {
   id: string;
   kind: MapLayerKind;
   depthLevel?: LayerDepthLevel;
   scopeId?: string;
+  /** Stable identity `${kind}:L${depthLevel}:${scopeId}`; one overlay per kind, level and scope. */
+  key?: string;
+  extent?: LayerExtent;
   bounds?: { x: number; y: number; width: number; height: number };
   title: string;
   subtitle: string;
