@@ -15,6 +15,7 @@ import {
 export * from "./languages";
 export {
   isolateBidi,
+  isolateLeftToRightRuns,
   plural,
   stripBidiIsolates,
   type PluralForms,

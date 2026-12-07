@@ -3,9 +3,11 @@
  *
  * Catalog leaves are either plain strings with `{name}` placeholders or plural
  * forms built with `plural()`, chosen by `Intl.PluralRules` from the `count`
- * parameter. In right-to-left languages every interpolated string value is
- * wrapped in Unicode first-strong isolates, so an English identifier or file
- * path inside a Hebrew sentence never reorders the words around it.
+ * parameter. In right-to-left languages every left-to-right run of a sentence
+ * (an interpolated identifier or file path, or an English term such as "API")
+ * sits in a Unicode first-strong isolate, so it never reorders the words around
+ * it; a prefix letter and its hyphen ("ב-API") and surrounding parentheses stay
+ * outside the isolate.
  */
 
 export type TextDirection = "ltr" | "rtl";
@@ -86,6 +88,25 @@ export function stripBidiIsolates(text: string): string {
   return text.replace(/[\u2066-\u2069]/g, "");
 }
 
+const RIGHT_TO_LEFT_LETTER = /[\p{Script=Hebrew}\p{Script=Arabic}]/u;
+/**
+ * A run of left-to-right words: from a Latin letter to the last Latin letter or digit before the
+ * next right-to-left letter, spanning the spaces and punctuation between its words ("MCP, CLI, HTTP",
+ * "end-to-end", "Node.js") but not trailing punctuation or brackets.
+ */
+const LEFT_TO_RIGHT_RUN = /\p{Script=Latin}[\p{Script=Latin}\d]*(?:[\s.,:;\/\\_\-&+'#@*·]+[\p{Script=Latin}\d]+)*/gu;
+const ISOLATED_SPAN = /(\u2068[^\u2069]*\u2069)/u;
+const PREFIXED_PLACEHOLDER = /([\p{Script=Hebrew}\p{Script=Arabic}])-\{(\w+)\}/gu;
+
+/** Puts every left-to-right run of a right-to-left sentence that is not isolated yet in an isolate. */
+export function isolateLeftToRightRuns(text: string): string {
+  if (!RIGHT_TO_LEFT_LETTER.test(text)) return text;
+  return text
+    .split(ISOLATED_SPAN)
+    .map((part) => (part.startsWith(FIRST_STRONG_ISOLATE) ? part : part.replace(LEFT_TO_RIGHT_RUN, (run) => isolateBidi(run))))
+    .join("");
+}
+
 export function interpolate(
   template: string,
   params: TranslateParams | undefined,
@@ -93,9 +114,15 @@ export function interpolate(
   locale: string
 ): string {
   if (!params) {
-    return template;
+    return direction === "rtl" ? isolateLeftToRightRuns(template) : template;
   }
-  return template.replace(PLACEHOLDER_PATTERN, (placeholder, name: string) => {
+  const text = template
+    // A prefix letter takes a hyphen only before a word in another script ("ב-API", but "בשכבה").
+    .replace(PREFIXED_PLACEHOLDER, (whole, prefix: string, name: string) => {
+      const value = params[name];
+      return typeof value === "string" && RIGHT_TO_LEFT_LETTER.test(value.trimStart().charAt(0)) ? `${prefix}{${name}}` : whole;
+    })
+    .replace(PLACEHOLDER_PATTERN, (placeholder, name: string) => {
     const value = params[name];
     if (value === undefined) {
       return placeholder;
@@ -103,8 +130,11 @@ export function interpolate(
     if (typeof value === "number") {
       return new Intl.NumberFormat(locale).format(value);
     }
-    return direction === "rtl" ? isolateBidi(value) : value;
+    // A value in the sentence's own script reads in place; its English runs are isolated below.
+    if (direction !== "rtl" || RIGHT_TO_LEFT_LETTER.test(value)) return value;
+    return value.includes(FIRST_STRONG_ISOLATE) ? value : isolateBidi(value);
   });
+  return direction === "rtl" ? isolateLeftToRightRuns(text) : text;
 }
 
 export interface TranslatorSource {
