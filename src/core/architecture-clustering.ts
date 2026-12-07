@@ -658,8 +658,8 @@ class ResponsibilityNamer {
     return perGroup.map((nouns, i) => {
       const ms = groups[i]!;
       const central = rankByCentrality(ms.map((m) => m.path), dependencies)[0];
-      const rank = (keep: "all" | "recurring" | "central"): Array<{ text: string; score: number; described: boolean }> => {
-        const scored: Array<{ text: string; score: number; described: boolean }> = [];
+      const rank = (keep: "all" | "recurring" | "central"): Array<{ text: string; head: string; score: number; described: boolean }> => {
+        const scored: Array<{ text: string; head: string; score: number; described: boolean }> = [];
         for (const [key, entry] of nouns) {
           const spread = entry.modules.size;
           // A word that only ever describes another ("chrome" in chrome layout mode) names no thing.
@@ -670,7 +670,8 @@ class ResponsibilityNamer {
           const amongSiblings = Math.log(1 + groups.length / siblingsWithIt);
           // At the big picture, the project's own description says which things matter to its users.
           const described = depth === 0 && Array.from(entry.forms.keys()).some((w) => this.describedAs(w));
-          scored.push({ text: this.sayTopic(entry), described, score: spread * (1 + Math.log(1 + entry.uses)) * repoWide * amongSiblings });
+          const head = Array.from(entry.forms.entries()).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]![0];
+          scored.push({ text: this.sayTopic(entry), head, described, score: spread * (1 + Math.log(1 + entry.uses)) * repoWide * amongSiblings });
         }
         return scored.sort(
           (a, b) => Number(b.described) - Number(a.described) || b.score - a.score || (a.text < b.text ? -1 : 1)
@@ -681,13 +682,14 @@ class ResponsibilityNamer {
       const [best, ...rest] = scored;
       if (!best) return [];
       const bestWords = best.text.split(" ");
+      const distinct = (t: { text: string }): boolean =>
+        !t.text.split(" ").some((w) => bestWords.some((b) => sameWordFamily(w, b)));
       // A second thing is named only when it matters nearly as much; otherwise one says it better.
-      const runnerUp = rest.find(
-        (t) =>
-          (t.described === best.described || depth === 0) &&
-          t.score >= 0.8 * best.score &&
-          !t.text.split(" ").some((w) => bestWords.some((b) => sameWordFamily(w, b)))
-      );
+      // A short word alone ("map") is too thin to tie the sentence to the code, so then the next
+      // thing whose name is a fuller word joins it.
+      const runnerUp =
+        rest.find((t) => t.described === best.described && t.score >= 0.8 * best.score && distinct(t)) ??
+        (best.head.length < MIN_GROUNDING_WORD ? rest.find((t) => t.head.length >= MIN_GROUNDING_WORD && distinct(t)) : undefined);
       return runnerUp ? [best.text, runnerUp.text] : [best.text];
     });
   }
@@ -808,7 +810,7 @@ class ResponsibilityNamer {
    */
   private grounded(text: string, ms: readonly ArchitectureModuleEvidence[]): boolean {
     const vocabulary = new GroundingVocabulary(ms.flatMap((m) => moduleVocabulary(m)));
-    return splitWords(text).some((w) => w.length >= 4 && vocabulary.has(w));
+    return splitWords(text).some((w) => w.length >= MIN_GROUNDING_WORD && vocabulary.has(w));
   }
 
   /** Whether any run of two or more of the words is one of the repository's module, type or function names. */
@@ -834,6 +836,9 @@ const JOINING_WORDS: ReadonlySet<string> = new Set(["from", "to", "for", "with",
 
 /** Words that only point at a noun ("an", "any"): never a noun's description. */
 const DETERMINERS: ReadonlySet<string> = new Set(["the", "a", "an", "any", "every", "each", "all", "some", "this", "that", "its", "your", "our", "their"]);
+
+/** Shorter words ("map", "git") are too common to tie a sentence to the code; the architecture operation uses the same floor. */
+const MIN_GROUNDING_WORD = 4;
 
 /** A layer's purpose is one short sentence. */
 const MAX_PURPOSE_CHARS = 140;
