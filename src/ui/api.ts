@@ -3,6 +3,7 @@ import {
   DEFAULT_MCP_SNIPPET,
   DEFAULT_SETTINGS
 } from "./demoData";
+import { isLanguageCode, isLanguagePreference } from "./i18n";
 import type {
   AgentRunState,
   ApplyChangesRequest,
@@ -1292,10 +1293,12 @@ export function normalizeSettings(
       tools: normalizeIntegrationTools(integrations.tools)
     },
     preferences: {
-      language: (asString(
-        preferences.language,
-        DEFAULT_SETTINGS.preferences.language
-      ) as MoleCodeSettings["preferences"]["language"]),
+      language: isLanguagePreference(preferences.language)
+        ? preferences.language
+        : DEFAULT_SETTINGS.preferences.language,
+      systemLanguage: isLanguageCode(preferences.systemLanguage)
+        ? preferences.systemLanguage
+        : undefined,
       theme: (asString(
         preferences.theme,
         DEFAULT_SETTINGS.preferences.theme

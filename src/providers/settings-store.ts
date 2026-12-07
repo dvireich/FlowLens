@@ -2,6 +2,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { isLanguagePreference } from "../i18n/languages.js";
 import type {
   AiProviderKind,
   DeepPartial,
@@ -26,7 +27,6 @@ const VALID_AI_PROVIDERS = new Set<AiProviderKind>([
   "custom-cli",
 ]);
 
-const VALID_LANGUAGES = new Set(["auto", "he", "en"] as const);
 const VALID_THEMES = new Set(["system", "dark", "light"] as const);
 
 let settingsRevision = 0;
@@ -185,11 +185,9 @@ export function mergeSettings(
   const forges = partial.forges ?? {};
   const preferences = partial.preferences ?? {};
 
-  const language =
-    typeof preferences.language === "string" &&
-    VALID_LANGUAGES.has(preferences.language as "auto" | "he" | "en")
-      ? (preferences.language as "auto" | "he" | "en")
-      : current.preferences.language;
+  const language = isLanguagePreference(preferences.language)
+    ? preferences.language
+    : current.preferences.language;
 
   const theme =
     typeof preferences.theme === "string" &&

@@ -141,7 +141,7 @@ export function ContextCard({
 
   if (!model) return null;
 
-  const titleDir = resolveTextDir(model.title, language);
+  const titleDir = resolveTextDir(model.title);
 
   return (
     <aside
@@ -178,7 +178,7 @@ export function ContextCard({
         {model.sentence && (
           <p
             className="fl-context-card-sentence"
-            dir={resolveTextDir(model.sentence, language)}
+            dir={resolveTextDir(model.sentence)}
           >
             {model.sentence}
           </p>
@@ -191,15 +191,15 @@ export function ContextCard({
               {model.calls.out.map((c) => (
                 <li key={`out:${c.layerId}`} data-testid="context-card-call-out" data-layer-id={c.layerId}>
                   <span className="fl-context-card-call-dir" aria-label="Calls">→</span>
-                  <b dir={resolveTextDir(c.name, language)}>{c.name}</b>
-                  {c.why && <span dir={resolveTextDir(c.why, language)}>{c.why}</span>}
+                  <b dir={resolveTextDir(c.name)}>{c.name}</b>
+                  {c.why && <span dir={resolveTextDir(c.why)}>{c.why}</span>}
                 </li>
               ))}
               {model.calls.in.map((c) => (
                 <li key={`in:${c.layerId}`} data-testid="context-card-call-in" data-layer-id={c.layerId}>
                   <span className="fl-context-card-call-dir" aria-label="Called by">←</span>
-                  <b dir={resolveTextDir(c.name, language)}>{c.name}</b>
-                  {c.why && <span dir={resolveTextDir(c.why, language)}>{c.why}</span>}
+                  <b dir={resolveTextDir(c.name)}>{c.name}</b>
+                  {c.why && <span dir={resolveTextDir(c.why)}>{c.why}</span>}
                 </li>
               ))}
             </ul>
@@ -209,13 +209,13 @@ export function ContextCard({
         {model.whatChanged && (
           <section className="fl-context-card-section" data-testid="context-card-changed">
             <h3>What changed</h3>
-            <p dir={resolveTextDir(model.whatChanged, language)}>{model.whatChanged}</p>
+            <p dir={resolveTextDir(model.whatChanged)}>{model.whatChanged}</p>
           </section>
         )}
         {model.why && (
           <section className="fl-context-card-section" data-testid="context-card-why">
             <h3>Why</h3>
-            <p dir={resolveTextDir(model.why, language)}>{model.why}</p>
+            <p dir={resolveTextDir(model.why)}>{model.why}</p>
           </section>
         )}
 
@@ -230,7 +230,7 @@ export function ContextCard({
                 key={imp.id}
                 type="button"
                 className="fl-context-card-improvement"
-                dir={resolveTextDir(imp.title, language)}
+                dir={resolveTextDir(imp.title)}
                 onClick={() => onOpenImprovement(imp.id)}
               >
                 {imp.title}

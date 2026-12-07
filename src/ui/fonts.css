@@ -1,0 +1,16 @@
+/*
+ * Heebo for Hebrew script only. Its unicode-range keeps Latin text on the
+ * existing Inter / system stack, so English renders exactly as before while
+ * Hebrew gets a typeface drawn to sit beside Inter (same x-height and stroke).
+ * The font ships with the app, so it also works offline.
+ */
+@font-face {
+  font-family: "MoleCode Hebrew";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/heebo/files/heebo-hebrew-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range: U+0307-0308, U+0590-05FF, U+200C-2010, U+20AA, U+25CC,
+    U+FB1D-FB4F;
+}

@@ -47,8 +47,8 @@
   --fl-shadow-popover: 0 24px 60px -12px rgba(0, 0, 0, 0.72),
     0 0 0 1px rgba(255, 255, 255, 0.09);
 
-  --fl-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
-    "Heebo", "Rubik", Arial, sans-serif;
+  --fl-font-sans: "Inter", "MoleCode Hebrew", -apple-system, BlinkMacSystemFont,
+    "Segoe UI", "Heebo", "Rubik", Arial, sans-serif;
   --fl-font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas,
     monospace;
 

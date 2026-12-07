@@ -64,6 +64,7 @@ import {
   type ComposerScope
 } from "./contextCard";
 import { createDemoSnapshot, DEFAULT_SETTINGS } from "./demoData";
+import { resolveUiLanguage, useI18n } from "./i18n";
 import {
   computeEffectiveFlowCoverage,
   resolveSnapshotScenarios
@@ -109,6 +110,14 @@ function applyDocumentTheme(theme: UiTheme): void {
 }
 
 export function App() {
+  const { dir, setLanguage } = useI18n();
+  const applyLanguagePreference = useCallback(
+    (preferences: MoleCodeSettings["preferences"]) =>
+      setLanguage(
+        resolveUiLanguage(preferences.language, preferences.systemLanguage)
+      ),
+    [setLanguage]
+  );
   const [snapshot, setSnapshot] = useState<MoleCodeSnapshot | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatusPayload | null>(null);
   const [settings, setSettings] = useState<MoleCodeSettings>(DEFAULT_SETTINGS);
@@ -203,6 +212,7 @@ export function App() {
       };
       setSettings(mergedSettings);
       applyDocumentTheme(mergedSettings.preferences.theme);
+      applyLanguagePreference(mergedSettings.preferences);
     } catch (err) {
       setLoadError(
         err instanceof Error
@@ -902,10 +912,11 @@ export function App() {
       const saved = await saveSettings(next, snapshot);
       setSettings(saved);
       applyDocumentTheme(saved.preferences.theme);
+      applyLanguagePreference(saved.preferences);
       const updatedAuth = await fetchAuthStatus(snapshot);
       setAuthStatus(updatedAuth);
     },
-    [snapshot]
+    [snapshot, applyLanguagePreference]
   );
 
   const handleConnectAccount = useCallback(
@@ -1090,7 +1101,7 @@ export function App() {
   return (
     <div
       className="fl-app-root"
-      dir={language === "he" ? "rtl" : "ltr"}
+      dir={dir}
     >
       {toastError && (
         <div className="fl-toast-error" role="alert">

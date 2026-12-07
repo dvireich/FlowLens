@@ -39,6 +39,12 @@ import type {
 import { AgentToolIcon } from "./AgentToolIcon";
 import { ExternalServiceEmblem } from "./ExternalServiceIcon";
 import { HighlightedCodeBlock } from "./HighlightedCode";
+import {
+  getLanguage,
+  LANGUAGE_CODES,
+  resolveUiLanguage,
+  useT
+} from "../i18n";
 
 interface SettingsModalProps {
   snapshot: MoleCodeSnapshot;
@@ -308,6 +314,7 @@ export function SettingsModal({
   onClose
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>("ai");
+  const t = useT();
   const [draft, setDraft] = useState<MoleCodeSettings>(initialSettings);
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
@@ -1459,35 +1466,46 @@ export function SettingsModal({
 
                 <div>
                   <span className="fl-lux-group-label">
-                    Explanation &amp; Q&amp;A Language
+                    {t("language.sectionTitle")}
                   </span>
+                  <p className="fl-lux-group-hint">{t("language.sectionHint")}</p>
                   <div className="fl-lux-choice-cards-3">
                     {(
                       [
                         {
                           id: "auto",
-                          title: "Auto (Bilingual)",
-                          sub: "Matches English or עברית"
+                          title: t("language.systemDefault"),
+                          sub: t("language.systemDefaultHint", {
+                            language: getLanguage(
+                              resolveUiLanguage(
+                                "auto",
+                                draft.preferences.systemLanguage
+                              )
+                            ).nativeName
+                          }),
+                          lang: undefined
                         },
-                        {
-                          id: "en",
-                          title: "English",
-                          sub: "Left-to-right English"
-                        },
-                        {
-                          id: "he",
-                          title: "עברית",
-                          sub: "תצוגת ימין-לשמאל מלאה"
-                        }
+                        ...LANGUAGE_CODES.map((code) => ({
+                          id: code,
+                          title: getLanguage(code).nativeName,
+                          sub:
+                            getLanguage(code).englishName === getLanguage(code).nativeName
+                              ? ""
+                              : getLanguage(code).englishName,
+                          lang: getLanguage(code).locale
+                        }))
                       ] as Array<{
                         id: UiLanguage;
                         title: string;
                         sub: string;
+                        lang: string | undefined;
                       }>
                     ).map((opt) => (
                       <button
                         key={opt.id}
                         type="button"
+                        data-language-option={opt.id}
+                        aria-pressed={draft.preferences.language === opt.id}
                         className={`fl-lux-pref-card ${
                           draft.preferences.language === opt.id
                             ? "is-selected"
@@ -1503,7 +1521,7 @@ export function SettingsModal({
                           }))
                         }
                       >
-                        <strong>{opt.title}</strong>
+                        <strong lang={opt.lang}>{opt.title}</strong>
                         <span>{opt.sub}</span>
                       </button>
                     ))}

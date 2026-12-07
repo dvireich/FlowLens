@@ -1,3 +1,5 @@
+import type { LanguageCode, LanguagePreference } from "../i18n/languages";
+
 export type DiffStatus = "added" | "modified" | "removed" | "unchanged";
 
 export type DecisionKind =
@@ -711,7 +713,7 @@ export interface CodeSheetState {
 
 export type GraphDirection = "LR" | "TB";
 
-export type UiLanguage = "auto" | "en" | "he";
+export type UiLanguage = LanguagePreference;
 
 export type UiTheme = "dark" | "light" | "system";
 
@@ -781,6 +783,8 @@ export interface MoleCodeSettings {
   };
   preferences: {
     language: UiLanguage;
+    /** The server's system-locale language, used when `language` is "auto". */
+    systemLanguage?: LanguageCode;
     theme: UiTheme;
     autoRefreshWatcher: boolean;
   };

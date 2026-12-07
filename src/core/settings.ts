@@ -21,6 +21,8 @@ import {
   invalidateCapabilitiesCache
 } from "./agent-bridge.js";
 import { detectRepoForge, saveStoredTokens } from "./forge.js";
+import type { LanguageCode, LanguagePreference } from "../i18n/languages.js";
+import { detectSystemLanguage } from "./language.js";
 
 export type AiProviderMode =
   | "auto"
@@ -72,7 +74,9 @@ export interface UiCompatibleSettings {
     tools: IntegrationToolStatus[];
   };
   preferences: {
-    language: "auto" | "he" | "en";
+    language: LanguagePreference;
+    /** The system locale's language, used when `language` is "auto". */
+    systemLanguage?: LanguageCode;
     theme: "system" | "dark" | "light";
     autoRefreshWatcher: boolean;
     defaultView?: "flow" | "architecture" | "diff";
@@ -270,7 +274,7 @@ function toProviderPartial(input: Record<string, unknown>): DeepPartial<Provider
     },
     preferences: {
       ...(typeof prefsIn.language === "string"
-        ? { language: prefsIn.language as "auto" | "he" | "en" }
+        ? { language: prefsIn.language as LanguagePreference }
         : {}),
       ...(typeof prefsIn.theme === "string"
         ? { theme: prefsIn.theme as "system" | "dark" | "light" }
@@ -342,6 +346,7 @@ function toUiSettings(raw: ProviderSettings, maskSecrets: boolean): UiCompatible
     },
     preferences: {
       language: raw.preferences.language,
+      systemLanguage: detectSystemLanguage(),
       theme: raw.preferences.theme,
       autoRefreshWatcher: raw.preferences.autoRefreshWatcher,
       defaultView: "flow",

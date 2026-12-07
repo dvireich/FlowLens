@@ -19,7 +19,7 @@ function renderProseSegment(
   segmentText: string,
   language: UiLanguage
 ) {
-  const dir = resolveTextDir(segmentText, language);
+  const dir = resolveTextDir(segmentText);
   if (dir !== "rtl") {
     const inlineParts = segmentText.split(/(`[^`]+`)/g);
     return (
@@ -99,7 +99,7 @@ export function BilingualText({
   }
 
   if (segments.length === 1 && segments[0].kind === "prose") {
-    const dir = resolveTextDir(text, language);
+    const dir = resolveTextDir(text);
     return (
       <span className={className} dir={dir}>
         {renderProseSegment(segments[0].content, language)}

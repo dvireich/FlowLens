@@ -1,3 +1,5 @@
+import type { LanguagePreference } from "../i18n/languages.js";
+
 export type AiProviderKind =
   | "auto"
   | "copilot"
@@ -39,7 +41,7 @@ export interface MoleCodeSettings {
     enableAzureDevOpsMcp: boolean; // default true
   };
   preferences: {
-    language: "auto" | "he" | "en"; // default "auto"
+    language: LanguagePreference; // default "auto" (follow the system locale)
     theme: "system" | "dark" | "light"; // default "dark"
     autoRefreshWatcher: boolean; // default true
   };
