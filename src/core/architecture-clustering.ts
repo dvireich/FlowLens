@@ -789,10 +789,12 @@ class ResponsibilityNamer {
         !t.text.split(" ").some((w) => bestWords.some((b) => sameWordFamily(w, b)));
       // A second thing is named only when it matters nearly as much; otherwise one says it better.
       // A short word alone ("map") is too thin to tie the sentence to the code, so then the next
-      // thing whose name is a fuller word joins it.
+      // thing whose name is a fuller word joins it, from any of the group's modules if none recurs.
+      const fuller = (list: typeof scored) =>
+        list.find((t) => t.head.length >= MIN_GROUNDING_WORD && distinct(t));
       const runnerUp =
         rest.find((t) => t.described === best.described && t.score >= 0.8 * best.score && distinct(t)) ??
-        (best.head.length < MIN_GROUNDING_WORD ? rest.find((t) => t.head.length >= MIN_GROUNDING_WORD && distinct(t)) : undefined);
+        (best.head.length < MIN_GROUNDING_WORD ? fuller(rest) ?? fuller(rank("all")) : undefined);
       return runnerUp ? [best.text, runnerUp.text] : [best.text];
     });
   }
@@ -867,6 +869,14 @@ class ResponsibilityNamer {
     const terms = topics.join(", ");
     const screens = ms.filter((m) => m.drawsScreen).length;
     const presentation = ms.filter((m) => m.presentation || m.drawsScreen).length;
+    // An entry file that offers nothing (`main.tsx` only mounts the app) has no topic of its own:
+    // say it is where the app starts, in its own file's word, rather than a sentence about nothing.
+    const entryStem = ms.length === 1 && topics.length === 0 ? entryFileStem(ms[0]!.path) : undefined;
+    if (entryStem) {
+      return ms[0]!.drawsScreen
+        ? t("fallback.architecture.startsScreen", { file: entryStem })
+        : t("fallback.architecture.starts", { file: entryStem, repo });
+    }
     if (screens / ms.length >= 0.5 || (screens > 0 && presentation / ms.length >= 0.6)) {
       if (!this.speaksCodeWords) {
         const shown = this.conceptsOf(topics).map((k) => t(`fallback.nouns.${k}.the`, { repo }));
@@ -1303,4 +1313,10 @@ export function buildDeterministicSubLayers(
 export function buildDeterministicArchitecture(evidence: ArchitectureEvidence): ArchitectureModel {
   const unitFiles = new Map(evidence.modules.map((m) => [m.path, [m.path]]));
   return finalizeArchitecture(buildDeterministicArchitectureDraft(evidence), evidence, unitFiles, "deterministic");
+}
+
+/** `main` for `src/ui/main.tsx`: the stem of a file that starts a program, or undefined. */
+function entryFileStem(filePath: string): string | undefined {
+  const stem = path.posix.basename(filePath).replace(/\.[^.]+$/, "").toLowerCase();
+  return /^(index|main|program)$/.test(stem) ? stem : undefined;
 }

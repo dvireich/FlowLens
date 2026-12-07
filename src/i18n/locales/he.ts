@@ -1309,6 +1309,8 @@ export const he: typeof en = {
       integrations: "מאפשרת לעבוד עם {repo} דרך {audiences}.",
       drawsTopic: "מציגה על המסך: {terms}.",
       drawsScreen: "מציגה את מה שרואים על המסך.",
+      startsScreen: "מפעילה את האפליקציה מקובץ ה-{file} שלה ומציגה אותה על המסך.",
+      starts: "מפעילה את {repo} מקובץ ה-{file} שלה.",
       talks: "מתקשרת עם {systems} עבור שאר החלקים של {repo}.",
       talksAbout: "מתקשרת עם {systems} לצורך עבודה עם: {terms}.",
       handles: "אחראית על: {terms}.",

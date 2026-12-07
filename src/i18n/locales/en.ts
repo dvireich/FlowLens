@@ -1298,6 +1298,8 @@ export const en = {
       integrations: "Lets you use {repo} from {audiences}.",
       drawsTopic: "Draws the {topic} on screen.",
       drawsScreen: "Draws what you see on screen.",
+      startsScreen: "Starts the app from its {file} file and draws it on screen.",
+      starts: "Starts {repo} from its {file} file.",
       talks: "Talks to {systems} for the rest of {repo}.",
       talksAbout: "Talks to {systems} to work with the {topic}.",
       handles: "Handles the {topic}.",
