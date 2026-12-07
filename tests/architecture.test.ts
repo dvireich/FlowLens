@@ -11,12 +11,18 @@ import {
 import {
   type ArchitectureEvidence,
   type ArchitectureModuleEvidence,
+  collectArchitectureEvidence,
   computeArchitectureSignature,
+  GroundingVocabulary,
+  humanizeName,
+  moduleVocabulary,
+  splitWords,
   walkArchitecture
 } from "../src/core/architecture-model.js";
 import { FlowLensEngine } from "../src/core/engine.js";
 import { runCmd } from "../src/core/git-utils.js";
 import { produceArchitectureLayerOverlays, withArchitectureOverlayCounts } from "../src/core/map-layers.js";
+import type { ArchitectureDraftLayer } from "../src/core/architecture-model.js";
 import type { ArchitectureLayerNode, FlowLensSnapshot } from "../src/core/types.js";
 import { startFlowLensServer } from "../src/server/http-server.js";
 
@@ -70,13 +76,11 @@ describe("Architecture layers of the real FlowLens repository (no AI)", () => {
   it("places every module in exactly one leaf, with 3-7 top-level layers and bounded splits", () => {
     const model = realSnapshot.architecture!;
     expect(model.source).toBe("deterministic");
-    const product = model.layers.filter((l) => !l.hiddenByDefault);
-    expect(product.length).toBeGreaterThanOrEqual(3);
-    expect(product.length).toBeLessThanOrEqual(7);
-    expect(model.layers.filter((l) => l.hiddenByDefault).every((l) => l.kind === "tooling")).toBe(true);
+    expect(model.layers.length).toBeGreaterThanOrEqual(3);
+    expect(model.layers.length).toBeLessThanOrEqual(7);
 
     const placed = new Map<string, number>();
-    for (const leaf of leavesOf(model.layers)) {
+    for (const leaf of [...leavesOf(model.layers), ...(model.tooling ? [model.tooling] : [])]) {
       expect(leaf.modules.length).toBeGreaterThan(0);
       for (const m of leaf.modules) placed.set(m, (placed.get(m) ?? 0) + 1);
     }
@@ -95,6 +99,47 @@ describe("Architecture layers of the real FlowLens repository (no AI)", () => {
         expect(layer.children.every((c) => c.parentId === layer.id && c.depth === layer.depth + 1)).toBe(true);
       }
     }
+  });
+
+  it("reads like a design doc: no Types layer, tooling beside the picture, purposes about the layer itself", () => {
+    const model = realSnapshot.architecture!;
+    const evidence = collectArchitectureEvidence(realSnapshot);
+    const moduleByPath = new Map(evidence.modules.map((m) => [m.path, m]));
+
+    // Tooling (the brand render script) is kept beside the layers, never as a top-level layer.
+    const tooling = evidence.modules.filter((m) => m.tooling).map((m) => m.path);
+    expect(tooling.length).toBeGreaterThan(0);
+    expect(model.tooling?.modules).toEqual(tooling);
+    expect(model.tooling?.hiddenByDefault).toBe(true);
+    for (const top of model.layers) {
+      expect(filesOf(top).every((f) => moduleByPath.get(f)?.tooling)).toBe(false);
+      expect(top.name.toLowerCase()).not.toMatch(/^(assets|tooling)$/);
+    }
+
+    const folderNames = new Set(
+      evidence.modules.flatMap((m) => m.path.split("/").slice(0, -1)).map((d) => humanizeName(d).toLowerCase())
+    );
+    const visit = (siblings: ArchitectureLayerNode[]): void => {
+      for (const layer of siblings) {
+        const files = filesOf(layer);
+        // Shared types are folded into their owner: no layer is only types, and none is named after them.
+        expect(files.every((f) => moduleByPath.get(f)?.sharedKernel)).toBe(false);
+        expect(layer.name.toLowerCase()).not.toMatch(/^types?$/);
+        // Named by responsibility, not after a folder the layer's files sit in.
+        expect(folderNames.has(layer.name.toLowerCase())).toBe(false);
+        // The purpose describes this layer, not its relation to siblings: it names no sibling layer
+        // and cites at least one word from what its own modules do.
+        for (const other of siblings) {
+          if (other !== layer) expect(layer.purpose).not.toContain(other.name);
+        }
+        const words = files.flatMap((f) => moduleVocabulary(moduleByPath.get(f)!));
+        const vocabulary = new GroundingVocabulary(words);
+        const significant = words.some((w) => w.length >= 4) ? 4 : 2;
+        expect(splitWords(layer.purpose).filter((w) => w.length >= significant).some((w) => vocabulary.has(w))).toBe(true);
+        visit(layer.children);
+      }
+    };
+    visit(model.layers);
   });
 
   it("folds shared type modules into the layer that uses them instead of making them a layer", () => {
@@ -186,7 +231,8 @@ describe("Architecture-scoped overlays", () => {
     for (const l of chainTo(snap.architecture!.layers, pinnedFile)) expect(l.overlayCounts?.planned).toBe(1);
 
     const unreached = snap.flowCoverage?.unreachedModules.length ?? 0;
-    const topCoverage = snap.architecture!.layers.reduce((n, l) => n + (l.overlayCounts?.coverage ?? 0), 0);
+    const beside = snap.architecture!.tooling ? [snap.architecture!.tooling] : [];
+    const topCoverage = [...snap.architecture!.layers, ...beside].reduce((n, l) => n + (l.overlayCounts?.coverage ?? 0), 0);
     expect(topCoverage).toBe(unreached);
   });
 
@@ -232,7 +278,7 @@ function sampleInput(): ArchitectureOperationInput {
       unit("src/orders.ts", ["src/store.ts"], { symbols: ["OrderService"], operations: ["placeOrder", "cancelOrder"] }),
       unit("src/billing.ts", ["src/store.ts"], { operations: ["chargeCustomer", "sendInvoice"] }),
       unit("src/store.ts", [], { operations: ["saveOrder", "loadOrders"], externalSystems: ["SQL database"] }),
-      unit("src/types.ts", [], { title: "Types", symbols: ["Order", "Invoice"], sharedKernel: true })
+      unit("src/types.ts", [], { title: "Types", symbols: ["Order", "Invoice"], sharedKernel: true, usedBy: ["src/billing.ts", "src/orders.ts"] })
     ],
     flows: [],
     draft: [],
@@ -281,31 +327,40 @@ describe("Architecture operation submit check (objective facts only)", () => {
     expect(verdict.normalized!.layers[1]!.calls).toEqual([{ toLayerId: "storage", why: "Saves orders and invoices." }]);
   });
 
-  it("rejects a missing unit and a duplicated unit, explaining each", () => {
+  it("places a missing unit and drops a repeated one in code instead of rejecting", () => {
     const tree = validTree() as { layers: Array<Record<string, unknown>> };
     tree.layers[1]!.units = ["src/orders.ts", "src/cli.ts", "src/types.ts"];
     const verdict = validateArchitectureSubmission(sampleInput(), tree);
-    expect(verdict.approved).toBe(false);
-    const text = verdict.issues.join("\n");
-    expect(text).toContain("src/billing.ts");
-    expect(text).toMatch(/more than one leaf: src\/cli\.ts/);
+    expect(verdict.issues).toEqual([]);
+    expect(verdict.approved).toBe(true);
+    const leaves = verdict.normalized!.layers.flatMap(function walk(l): ArchitectureDraftLayer[] {
+      return l.children ? l.children.flatMap(walk) : [l];
+    });
+    const placements = leaves.flatMap((l) => l.units ?? []);
+    expect(placements.sort()).toEqual(sampleInput().units.map((u) => u.id).sort());
+    expect(leaves.find((l) => l.id === "cli")!.units).toEqual(["src/cli.ts"]);
+    expect(verdict.repairs.join("\n")).toMatch(/repeated unit 'src\/cli\.ts'/);
   });
 
-  it("rejects calls to non-siblings, too few top-level layers, mixed leaves and folder-path names", () => {
+  it("drops calls between non-siblings and moves units off a layer that has children", () => {
+    const tree = validTree() as { layers: Array<Record<string, unknown>> };
+    (tree.layers[0]!.children as Array<Record<string, unknown>>)[0]!.calls = [{ toLayerId: "ordering", why: "Places orders." }];
+    tree.layers[0]!.units = ["src/billing.ts"];
+    (tree.layers[1] as Record<string, unknown>).units = ["src/orders.ts", "src/types.ts"];
+    const verdict = validateArchitectureSubmission(sampleInput(), tree);
+    expect(verdict.issues).toEqual([]);
+    const [integrations] = verdict.normalized!.layers;
+    expect(integrations!.units).toBeUndefined();
+    expect(integrations!.children![0]!.calls).toEqual([]);
+    expect(verdict.normalized!.layers.flatMap((l) => l.units ?? [])).toContain("src/billing.ts");
+  });
+
+  it("still rejects what only the model can decide: too few top-level layers and a path for a name", () => {
     const tooFew = validateArchitectureSubmission(sampleInput(), {
       layers: [{ id: "all", name: "src/core", purpose: "Everything in one box for now.", units: sampleInput().units.map((u) => u.id) }]
     });
     expect(tooFew.issues.join("\n")).toMatch(/top level has 1 layers; it must have 3\.\.7/);
     expect(tooFew.issues.join("\n")).toMatch(/path or file name/);
-
-    const tree = validTree() as { layers: Array<Record<string, unknown>> };
-    (tree.layers[0]!.children as Array<Record<string, unknown>>)[0]!.calls = [{ toLayerId: "ordering", why: "Places orders." }];
-    tree.layers[0]!.units = ["src/store.ts"];
-    const verdict = validateArchitectureSubmission(sampleInput(), tree);
-    const text = verdict.issues.join("\n");
-    expect(text).toMatch(/'cli' calls 'ordering', which is not one of its siblings \(its siblings: web\)/);
-    expect(text).toContain("that dependency belongs on 'integrations' -> 'ordering'");
-    expect(text).toMatch(/both children and units/);
   });
 
   it("rejects a name and a purpose that the layer's own modules do not support", () => {
@@ -318,21 +373,25 @@ describe("Architecture operation submit check (objective facts only)", () => {
     expect(text).not.toMatch(/'ordering' (name|purpose)/);
   });
 
-  it("rejects a layer made only of shared type modules", () => {
+  it("folds a layer made only of shared type modules into the layer that uses them", () => {
     const tree = validTree() as { layers: Array<Record<string, unknown>> };
     tree.layers[1]!.units = ["src/orders.ts", "src/billing.ts"];
     tree.layers.push({ id: "types", name: "Order types", purpose: "Declares the order and invoice shapes.", units: ["src/types.ts"] });
-    const text = validateArchitectureSubmission(sampleInput(), tree).issues.join("\n");
-    expect(text).toMatch(/'types' holds only shared type modules \(src\/types\.ts\)/);
+    const verdict = validateArchitectureSubmission(sampleInput(), tree);
+    expect(verdict.approved).toBe(true);
+    expect(verdict.normalized!.layers.map((l) => l.id)).toEqual(["integrations", "ordering", "storage"]);
+    expect(verdict.normalized!.layers[1]!.units).toContain("src/types.ts");
   });
 
-  it("rejects the reserved tooling id", () => {
+  it("renames the reserved tooling id and keeps calls pointing at it", () => {
     const tree = validTree() as { layers: Array<Record<string, unknown>> };
     tree.layers[2]!.id = "tooling";
     (tree.layers[1]!.calls as Array<Record<string, unknown>>)[0]!.toLayerId = "tooling";
-    expect(validateArchitectureSubmission(sampleInput(), tree).issues.join("\n")).toMatch(/Layer 'tooling' needs .*reserved/);
+    const verdict = validateArchitectureSubmission(sampleInput(), tree);
+    expect(verdict.approved).toBe(true);
+    expect(verdict.normalized!.layers[2]!.id).toBe("tooling-layer");
+    expect(verdict.normalized!.layers[1]!.calls![0]!.toLayerId).toBe("tooling-layer");
   });
-
   it("asks for only as many top-level layers as there are modules with behaviour", () => {
     const module = (p: string, sharedKernel: boolean): ArchitectureModuleEvidence => ({
       path: p,
@@ -341,6 +400,8 @@ describe("Architecture operation submit check (objective facts only)", () => {
       symbols: [],
       diffStatus: "unchanged",
       operations: [],
+      actions: [],
+      drawsScreen: false,
       externalSystems: [],
       presentation: false,
       sharedKernel,
@@ -387,15 +448,15 @@ describe("Architecture operation with a scripted model", () => {
 
   it("retries with the rejection reasons and is approved after fixing them", async () => {
     const broken = validTree() as { layers: Array<Record<string, unknown>> };
-    broken.layers[1]!.units = ["src/orders.ts"];
+    broken.layers[0]!.name = "API Gateway";
     const { runner, prompts } = scripted([`Here you go:\n${JSON.stringify(broken)}`, JSON.stringify(validTree())]);
     const result = await runArchitectureOperation(sampleInput(), runner);
     expect(result.approved).toBe(true);
     expect(result.attempts).toBe(2);
     expect(prompts[1]).toContain("Previous submission rejected (3 attempts left)");
     expect(prompts[1]).toContain("# Your previous tree (edit it; do not start over)");
-    expect(prompts[1]).toContain('"units":["src/orders.ts"]');
-    expect(prompts[1]).toContain("src/billing.ts");
+    expect(prompts[1]).toContain('"name":"API Gateway"');
+    expect(prompts[1]).toContain("(api, gateway)");
   });
 
   it("returns the last submission flagged not approved when attempts run out", async () => {
@@ -460,18 +521,18 @@ function draftRenamingModel(): { fn: (prompt: string) => Promise<{ text: string 
 }
 
 describe("Shared types and tooling in a small layered repository", () => {
-  it("folds the shared types into their owner, draws no call to them, and keeps tooling in a hidden layer", async () => {
+  it("folds the shared types into their owner, draws no call to them, and keeps tooling beside the layers", async () => {
     const repo = await createLayeredRepo();
     const engine = new FlowLensEngine({ watch: false, initialTarget: { cwd: repo } });
     const snap = await engine.initialize();
     engine.dispose();
     const layers = snap.architecture!.layers;
 
-    const tooling = layers.find((l) => l.kind === "tooling")!;
+    const tooling = snap.architecture!.tooling!;
+    expect(tooling.kind).toBe("tooling");
     expect(tooling.hiddenByDefault).toBe(true);
     expect(tooling.modules).toEqual(["tools/render.mjs"]);
-    expect(layers[layers.length - 1]).toBe(tooling);
-    expect(layers.filter((l) => !l.hiddenByDefault).flatMap(filesOf)).not.toContain("tools/render.mjs");
+    expect(layers.flatMap(filesOf)).not.toContain("tools/render.mjs");
 
     const leaves = leavesOf(layers);
     const typesLeaf = leaves.find((l) => l.modules.includes("src/orders/types.ts"))!;
@@ -503,9 +564,9 @@ describe("Engine: deterministic tree first, AI tree progressively, then from cac
     expect(first.architecture!.layers.length).toBeGreaterThanOrEqual(3);
 
     const later = await refined;
-    const refinedLayers = later.architecture!.layers.filter((l) => !l.hiddenByDefault);
+    const refinedLayers = later.architecture!.layers;
     expect(refinedLayers.every((l) => l.purpose.startsWith("Refined: "))).toBe(true);
-    const placed = leavesOf(later.architecture!.layers).flatMap((l) => l.modules).sort();
+    const placed = [...leavesOf(later.architecture!.layers), later.architecture!.tooling!].flatMap((l) => l.modules).sort();
     expect(placed).toEqual(Array.from(codeFiles(later)).sort());
     expect(model.architectureCalls()).toBe(1);
     engine.dispose();
@@ -563,7 +624,8 @@ describe("HTTP API: top two levels in the snapshot, deeper levels lazily", () =>
       };
       expect(root.layer).toBeNull();
       expect(root.children.map((c) => c.id)).toEqual(top.map((l) => l.id));
-      expect(root.modules.length).toBe(codeFiles(realSnapshot).size);
+      const toolingFiles = realSnapshot.architecture!.tooling?.modules.length ?? 0;
+      expect(root.modules.length).toBe(codeFiles(realSnapshot).size - toolingFiles);
 
       const res = await fetch(`${srv.url}api/layer/${encodeURIComponent(deep!.id)}`);
       expect(res.status).toBe(200);
