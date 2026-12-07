@@ -10,11 +10,25 @@ export type DecisionKind =
   | "try_catch"
   | "throw";
 
+/**
+ * A sentence as language-free data: which catalog sentence says it and the code subject it is
+ * about, so analysis results serve every language and the words are chosen when prose is composed.
+ */
+export interface DecisionPhrase {
+  key: string;
+  subject?: string;
+}
+
+export type TriggerPhrase = DecisionPhrase;
+
 export interface DecisionFact {
   id: string;
   kind: DecisionKind;
   predicateSource: string;
+  /** The rule in plain words, in the explanation language (English straight out of the parser). */
   plainLanguage: string;
+  /** What `plainLanguage` says, as data, for wording it in another language. */
+  phrase?: DecisionPhrase;
   line: number;
   diffStatus: DiffStatus;
 }
@@ -310,6 +324,8 @@ export interface ArchNode {
   decisions?: DecisionFact[];
   triggerKind?: TriggerKind;
   triggerLabel?: string;
+  /** What `triggerLabel` says, as data, for wording it in the explanation language. */
+  triggerPhrase?: TriggerPhrase;
   isBarrel?: boolean;
   isBootstrapRoot?: boolean;
 }

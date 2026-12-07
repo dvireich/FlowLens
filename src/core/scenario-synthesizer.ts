@@ -67,6 +67,9 @@ const ACRONYMS = new Set([
   "adx"
 ]);
 
+/** Edges from an HTTP client to the server it calls (see the diff engine's HTTP linking). */
+const HTTP_REQUEST_EDGE_PREFIX = "http::";
+
 function sanitizeHumanText(raw: string): string {
   return raw
     .replace(/\.[A-Za-z0-9]{1,4}\b/g, "")
@@ -866,8 +869,8 @@ export function synthesizeScenariosWithCoverage(
         node.layer === "presentation" ? "ui_action" : "orchestrator";
       node.triggerLabel =
         node.layer === "presentation"
-          ? "Application Bootstrap · UI Entry"
-          : "Application Bootstrap · Entry";
+          ? t("fallback.triggerLabels.bootstrapUi")
+          : t("fallback.triggerLabels.bootstrap");
       triggerNodeIdSet.add(node.id);
     }
   }
@@ -878,7 +881,7 @@ export function synthesizeScenariosWithCoverage(
       seeds.push({
         triggerNode: node,
         triggerKind: node.triggerKind,
-        triggerLabel: node.triggerLabel ?? "Core Workflow · Orchestrator",
+        triggerLabel: node.triggerLabel ?? t("fallback.triggerLabels.coreWorkflow"),
         priority: TRIGGER_PRIORITY[node.triggerKind],
         inferred: false,
         entrypointId: node.id
@@ -941,7 +944,7 @@ export function synthesizeScenariosWithCoverage(
       seeds.push({
         triggerNode: node,
         triggerKind: node.triggerKind!,
-        triggerLabel: node.triggerLabel ?? "Core Workflow · Orchestrator",
+        triggerLabel: node.triggerLabel ?? t("fallback.triggerLabels.coreWorkflow"),
         priority: TRIGGER_PRIORITY[node.triggerKind!] + 0.4,
         focusMethod: method,
         inferred: false,
@@ -981,7 +984,9 @@ export function synthesizeScenariosWithCoverage(
       seeds.push({
         triggerNode: fb,
         triggerKind: inferredKind,
-        triggerLabel: `Inferred Entry · ${subject || "Module Root"}`,
+        triggerLabel: subject
+          ? t("fallback.triggerLabels.inferredSubject", { subject })
+          : t("fallback.triggerLabels.inferred"),
         priority: 9,
         inferred: true,
         entrypointId: fb.id
@@ -1452,7 +1457,7 @@ export function synthesizeScenariosWithCoverage(
         id: `${scenarioId}:step:${idx + 1}`,
         order: idx + 1,
         title: getCleanNodeTitle(stepNode),
-        role: stepNode.role ?? "Workflow Step",
+        role: stepNode.role ?? t("fallback.workflowStep"),
         story: buildStepStory({
           node: stepNode,
           stepIndex: idx,
@@ -1708,7 +1713,7 @@ export function synthesizeScenariosWithCoverage(
               LAYER_CHRONOLOGY[dstPrimary.seed.triggerNode.layer];
             if (
               srcTriggerLayerRank <= dstLayerRank ||
-              outEdge.label === "HTTP API request"
+              outEdge.id.startsWith(HTTP_REQUEST_EDGE_PREFIX)
             ) {
               stepContinues.add(dstPrimary.scenario.id);
             }
