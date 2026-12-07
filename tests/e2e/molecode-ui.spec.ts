@@ -578,6 +578,41 @@ test("Diving into a layer opens it in place with its sub-layers, their calls and
       }
       await page.screenshot({ path: path.join(ARTIFACT_DIR, `21b-architecture-3-levels-${size}.png`) });
 
+      // On a short screen with every level unfolded, the outline scrolls inside the safe zone
+      // while its close and help buttons stay in the corner, visible and clickable.
+      await page.setViewportSize({ width: viewport.width, height: 480 });
+      await settle(page, 400);
+      const folds = panel.locator("[data-testid='layer-path-expand'][aria-expanded='false']");
+      while ((await folds.count()) > 0) await folds.first().click();
+      const short = await page.evaluate(() => {
+        const panelEl = document.querySelector<HTMLElement>("[data-testid='map-layers-popover']")!;
+        const p = panelEl.getBoundingClientRect();
+        const safeBottom =
+          window.innerHeight -
+          (Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fl-safe-bottom")) || 0);
+        panelEl.scrollTop = panelEl.scrollHeight;
+        const close = panelEl.querySelector<HTMLElement>(".fl-strata-corner-actions .fl-strata-help-btn:last-child")!;
+        const c = close.getBoundingClientRect();
+        const hit = document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2);
+        return {
+          scrolls: panelEl.scrollHeight > panelEl.clientHeight,
+          bottom: p.bottom,
+          safeBottom,
+          closeInside: c.top >= p.top && c.bottom <= p.bottom,
+          closeHit: Boolean(hit && close.contains(hit))
+        };
+      });
+      expect(short.scrolls, `${size} short screen: the outline scrolls`).toBe(true);
+      expect(short.bottom, `${size} short screen: panel inside the safe zone`).toBeLessThanOrEqual(short.safeBottom + 1);
+      expect(short.closeInside && short.closeHit, `${size} short screen, scrolled: close stays visible`).toBe(true);
+      await page.screenshot({ path: path.join(ARTIFACT_DIR, `21c-navigator-short-screen-${size}.png`) });
+      await page.getByRole("button", { name: "Close navigation panel" }).click();
+      await expect(panel).toHaveCount(0);
+      await page.setViewportSize(viewport);
+      await settle(page, 500);
+      await page.getByTestId("layers-button").click();
+      await settle(page, 400);
+
       // Clicking the system stratum flies back to the big picture.
       await page.getByTestId("strata-slab-0").click();
       await expect(map).toHaveAttribute("data-focus-layer", "root");
