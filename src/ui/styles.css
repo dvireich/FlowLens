@@ -9709,7 +9709,7 @@ button.fl-crumb-btn:hover {
 .fl-context-card {
   position: fixed;
   top: var(--fl-safe-top, 76px);
-  right: var(--fl-safe-right, 16px);
+  right: var(--fl-chrome-edge, 16px);
   z-index: 44;
   display: flex;
   flex-direction: column;

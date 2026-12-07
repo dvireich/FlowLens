@@ -1468,6 +1468,60 @@ async function assertContextCardClear(
   }
 }
 
+/** Waits until the map camera stops moving (two equal plane transforms 150ms apart). */
+async function waitForCameraSettle(page: import("@playwright/test").Page) {
+  let prev = "";
+  for (let i = 0; i < 40; i += 1) {
+    const now = await page.evaluate(
+      () => document.querySelector<HTMLElement>(".fl-world-plane")?.style.transform ?? ""
+    );
+    if (now && now === prev) return;
+    prev = now;
+    await page.waitForTimeout(150);
+  }
+}
+
+/**
+ * Runs in the page: the selected flow and its journey neighbours that are not fully inside
+ * the safe area (left of the card's reserved band) or that the card covers.
+ */
+function collectHiddenFocus(selectedId: string) {
+  const rs = getComputedStyle(document.documentElement);
+  const v = (name: string) => Number.parseFloat(rs.getPropertyValue(name)) || 0;
+  const safe = {
+    left: v("--fl-safe-left"),
+    top: v("--fl-safe-top"),
+    right: window.innerWidth - v("--fl-safe-right"),
+    bottom: window.innerHeight - v("--fl-safe-bottom")
+  };
+  const ids = new Set([selectedId]);
+  document
+    .querySelectorAll<SVGPathElement>("path.fl-routed-edge-path.is-journey")
+    .forEach((p) => {
+      const src = p.getAttribute("data-edge-source");
+      const dst = p.getAttribute("data-edge-target");
+      if (src === selectedId && dst) ids.add(dst);
+      if (dst === selectedId && src) ids.add(src);
+    });
+  const card = document.querySelector("[data-testid='context-card']")?.getBoundingClientRect();
+  const problems: string[] = [];
+  for (const id of ids) {
+    const slot = Array.from(
+      document.querySelectorAll<HTMLElement>(".fl-scenario-region-slot[data-flow-region-id]")
+    ).find((el) => el.getAttribute("data-flow-region-id") === id);
+    if (!slot) continue;
+    const r = slot.getBoundingClientRect();
+    const role = id === selectedId ? "selected" : "neighbour";
+    if (r.left < safe.left - 1 || r.right > safe.right + 1 || r.top < safe.top - 1 || r.bottom > safe.bottom + 1) {
+      problems.push(`${role} ${id} outside the safe area`);
+    }
+    if (card && r.left < card.right && r.right > card.left && r.top < card.bottom && r.bottom > card.top) {
+      problems.push(`${role} ${id} under the card`);
+    }
+  }
+  return problems;
+}
+
 /** A point on the bare map (no node, no chrome) so a click there means "click the map". */
 function findBareMapPoint(): { x: number; y: number } | null {
   const w = window.innerWidth;
@@ -1534,8 +1588,15 @@ test("Single contextual card: selecting a flow opens one card with its name and 
     for (const action of ["Dive in", "View code", "Ask about this", "Change this"]) {
       await expect(card.getByRole("button", { name: action })).toBeVisible();
     }
+    await waitForCameraSettle(page);
     const selectedBox = (await flowSlot.boundingBox())!;
     await assertContextCardClear(page, selectedBox, `${size} opened`);
+    const cardWidth = (await card.boundingBox())!.width;
+    const safeRight = () =>
+      page.evaluate(() =>
+        Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fl-safe-right"))
+      );
+    expect(await safeRight(), `${size}: the card reserves the right band`).toBe(16 + cardWidth + 12);
     await expectControlsOnOneLine("card open");
     await page.screenshot({ path: path.join(ARTIFACT_DIR, `16-context-card-${size}.png`) });
 
@@ -1557,6 +1618,7 @@ test("Single contextual card: selecting a flow opens one card with its name and 
     await expect(page.locator(".fl-composer-answer-card")).toContainText("About:");
     // The answer grows the bottom bar upward; the card must still stay clear of it.
     await page.waitForTimeout(200);
+    await waitForCameraSettle(page);
     await assertContextCardClear(page, selectedBox, `${size} with answer`);
 
     // Change switches the composer to Build, scoped to the same flow.
@@ -1570,7 +1632,35 @@ test("Single contextual card: selecting a flow opens one card with its name and 
     }
     await page.screenshot({ path: path.join(ARTIFACT_DIR, `17-scoped-build-${size}.png`) });
 
-    // Esc closes the card (even with focus in the composer).
+    // Esc closes the card (even with focus in the composer); the band is released and the
+    // camera stays where the user left it.
+    const planeBefore = await page.evaluate(
+      () => document.querySelector<HTMLElement>(".fl-world-plane")?.style.transform
+    );
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+    expect(await safeRight(), `${size}: band released`).toBe(16);
+    await page.waitForTimeout(400);
+    expect(
+      await page.evaluate(() => document.querySelector<HTMLElement>(".fl-world-plane")?.style.transform),
+      `${size}: closing the card does not move the map`
+    ).toBe(planeBefore);
+
+    // Every flow, once selected, ends up with itself and its journey neighbours clear of the card.
+    const slotCount = await page.locator(".fl-scenario-region-slot").count();
+    for (let i = 0; i < slotCount; i += 1) {
+      const slot = page.locator(".fl-scenario-region-slot").nth(i);
+      const id = (await slot.getAttribute("data-flow-region-id"))!;
+      await slot.locator(".fl-scenario-card").click();
+      await expect(card).toHaveCount(1);
+      await waitForCameraSettle(page);
+      expect(
+        await page.evaluate(collectHiddenFocus, id),
+        `${size}: flow ${id} or its neighbours hidden`
+      ).toEqual([]);
+      await assertContextCardClear(page, (await slot.boundingBox())!, `${size} flow ${id}`);
+    }
+    await page.screenshot({ path: path.join(ARTIFACT_DIR, `18-card-reveal-${size}.png`) });
     await page.keyboard.press("Escape");
     await expect(card).toHaveCount(0);
 
@@ -1581,7 +1671,7 @@ test("Single contextual card: selecting a flow opens one card with its name and 
     if ((await secondSlot.count()) > 0 && (await secondSlot.isVisible())) {
       await secondSlot.locator(".fl-scenario-card").click();
       await expect(card).toHaveCount(1);
-      await page.waitForTimeout(200);
+      await waitForCameraSettle(page);
       await assertContextCardClear(page, (await secondSlot.boundingBox())!, `${size} second flow`);
     }
 

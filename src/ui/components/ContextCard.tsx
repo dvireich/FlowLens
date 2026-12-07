@@ -34,36 +34,17 @@ export interface ContextCardProps {
 const CARD_WIDTH = 360;
 const CARD_VIEWPORT_SHARE = 0.46;
 
-function escapeAttr(value: string): string {
-  return typeof CSS !== "undefined" && CSS.escape ? CSS.escape(value) : value;
+/** Flows, steps and rules are kept clear by the map, which pans them out of the card's band. */
+function isRevealedByMap(selected: SelectedElement): boolean {
+  return selected.kind === "scenario" || selected.kind === "step" || selected.kind === "rule";
 }
 
-function firstVisibleRect(selector: string): Rect | null {
-  for (const el of Array.from(document.querySelectorAll(selector))) {
-    const r = el.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) {
-      return { x: r.left, y: r.top, width: r.width, height: r.height };
-    }
-  }
-  return null;
-}
-
-/** Where the selected item is on screen right now, so the card never sits on it. */
+/** Where a selected item the map does not move is on screen, so the card never sits on it. */
 function findSelectedRect(
   selected: SelectedElement,
   fallbackAnchor: Element | null | undefined
 ): Rect | null {
-  let rect: Rect | null = null;
-  if (selected.kind === "scenario") {
-    rect = firstVisibleRect(`[data-flow-region-id="${escapeAttr(selected.id)}"]`);
-  } else if (selected.kind === "step") {
-    rect = firstVisibleRect(`[data-step-card-id="${escapeAttr(selected.stepId)}"]`);
-  } else if (selected.kind === "rule") {
-    rect =
-      firstVisibleRect(`[data-rule-id="${escapeAttr(selected.ruleId)}"]`) ??
-      firstVisibleRect(`[data-step-card-id="${escapeAttr(selected.stepId)}"]`);
-  }
-  if (rect || !fallbackAnchor?.isConnected) return rect;
+  if (isRevealedByMap(selected) || !fallbackAnchor?.isConnected) return null;
   const r = fallbackAnchor.getBoundingClientRect();
   return r.width > 0 && r.height > 0
     ? { x: r.left, y: r.top, width: r.width, height: r.height }
@@ -91,13 +72,20 @@ export function ContextCard({
     () => resolveContextCard(snapshot, selected, scenarios),
     [snapshot, selected, scenarios]
   );
-  const { insets, viewportWidth, viewportHeight } = useChromeSafeZone();
+  const { insets, rightPanelInset, viewportWidth, viewportHeight, setRightPanelWidth } =
+    useChromeSafeZone();
   const cardRef = useRef<HTMLElement | null>(null);
   const [placement, setPlacement] = useState<ContextCardPlacement | null>(null);
   const cardWidth = Math.min(
     CARD_WIDTH,
     Math.round(viewportWidth * CARD_VIEWPORT_SHARE)
   );
+
+  // Reserve the right band while the card is open, so the map keeps its content out of it.
+  useLayoutEffect(() => {
+    setRightPanelWidth(cardWidth);
+    return () => setRightPanelWidth(0);
+  }, [cardWidth, setRightPanelWidth]);
 
   const reposition = useCallback(() => {
     const card = cardRef.current;
@@ -106,7 +94,8 @@ export function ContextCard({
     const dockTop = dock?.getBoundingClientRect().top;
     const next = placeContextCard({
       viewport: { width: window.innerWidth, height: window.innerHeight },
-      insets,
+      // The card sits in the band it reserved, against the chrome edge.
+      insets: { ...insets, right: insets.right - rightPanelInset },
       card: { width: cardWidth, height: card.scrollHeight },
       bottomLimit: dockTop && dockTop > 0 ? dockTop - CHROME_GAP : undefined,
       avoid: findSelectedRect(selected, fallbackAnchor)
@@ -119,7 +108,7 @@ export function ContextCard({
         ? prev
         : next
     );
-  }, [insets, cardWidth, selected, fallbackAnchor]);
+  }, [insets, rightPanelInset, cardWidth, selected, fallbackAnchor]);
 
   useLayoutEffect(() => {
     reposition();

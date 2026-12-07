@@ -530,6 +530,55 @@ export interface WorldMapCanvasProps {
   onPrefetchFlowDetail?: (flowId: string) => void;
 }
 
+/** Below this zoom map cards stop being readable, so a reveal never zooms out further. */
+const MIN_REVEAL_ZOOM = 0.3;
+
+function unionRects(rects: RectBox[]): RectBox {
+  const minX = Math.min(...rects.map((r) => r.x));
+  const minY = Math.min(...rects.map((r) => r.y));
+  const maxX = Math.max(...rects.map((r) => r.x + r.width));
+  const maxY = Math.max(...rects.map((r) => r.y + r.height));
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+/** World boxes of a selected flow or step (or rule, via its step) and of the items next to it. */
+function resolveSelectionFocus(
+  selected: SelectedElement,
+  layout: {
+    regions: PositionedFlowRegion[];
+    edges: Array<{ kind: string; sourceId: string; targetId: string }>;
+  }
+): { selected: RectBox; neighbours: RectBox[] } | null {
+  if (selected.kind === "scenario") {
+    const region = layout.regions.find((r) => r.scenario.id === selected.id);
+    if (!region) return null;
+    const neighbourIds = new Set(
+      layout.edges
+        .filter((e) => e.kind === "journey" && (e.sourceId === selected.id || e.targetId === selected.id))
+        .map((e) => (e.sourceId === selected.id ? e.targetId : e.sourceId))
+    );
+    return {
+      selected: region.bounds,
+      neighbours: layout.regions
+        .filter((r) => neighbourIds.has(r.scenario.id))
+        .map((r) => r.bounds)
+    };
+  }
+  if (selected.kind === "step" || selected.kind === "rule") {
+    const region = layout.regions.find((r) => r.scenario.id === selected.scenarioId);
+    const steps = region?.steps ?? [];
+    const index = steps.findIndex((s) => s.step.id === selected.stepId);
+    if (index < 0) return null;
+    return {
+      selected: steps[index]!.bounds,
+      neighbours: [steps[index - 1], steps[index + 1]]
+        .filter((s): s is PositionedStepItem => Boolean(s))
+        .map((s) => s.bounds)
+    };
+  }
+  return null;
+}
+
 export function WorldMapCanvas({
   snapshot,
   scenarios,
@@ -560,10 +609,15 @@ export function WorldMapCanvas({
     insets: chromeInsets,
     viewportWidth: safeVw,
     viewportHeight: safeVh,
-    zoomSlot
+    zoomSlot,
+    rightPanelInset
   } = useChromeSafeZone();
   const chromeInsetsRef = useRef(chromeInsets);
   chromeInsetsRef.current = chromeInsets;
+  const rightPanelInsetRef = useRef(rightPanelInset);
+  rightPanelInsetRef.current = rightPanelInset;
+  /** A fit happened while the contextual card reserved the right band. */
+  const fitWhilePanelRef = useRef(false);
   const planeRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const outerBackdropRef = useRef<HTMLCanvasElement | null>(null);
@@ -1268,6 +1322,7 @@ export function WorldMapCanvas({
       const cw = safeVw || viewportDimsRef.current.width || 1440;
       const ch = safeVh || viewportDimsRef.current.height || 900;
       const insets = chromeInsetsRef.current;
+      fitWhilePanelRef.current = rightPanelInsetRef.current > 0;
 
       const computeL0WorldUnion = (): RectBox => {
         if (scenarios.length > 36 || layout.regions.length === 0) {
@@ -1496,25 +1551,75 @@ export function WorldMapCanvas({
     fitCurrentTarget
   ]);
 
-  // Re-fit current level cleanly when chrome safe-zone insets or viewport dimensions change
+  // Re-fit current level cleanly when chrome safe-zone insets or viewport dimensions change.
+  // The contextual card's right band is left out: opening it only reveals the selection
+  // (below), and closing it re-fits only if a fit happened while it narrowed the map.
+  const chromeRightWithoutPanel = chromeInsets.right - rightPanelInset;
   const prevInsetsKeyRef = useRef(
-    `${safeVw}x${safeVh}:${chromeInsets.top}:${chromeInsets.right}:${chromeInsets.bottom}:${chromeInsets.left}`
+    `${safeVw}x${safeVh}:${chromeInsets.top}:${chromeRightWithoutPanel}:${chromeInsets.bottom}:${chromeInsets.left}`
   );
+  const prevPanelInsetRef = useRef(rightPanelInset);
   useEffect(() => {
-    const key = `${safeVw}x${safeVh}:${chromeInsets.top}:${chromeInsets.right}:${chromeInsets.bottom}:${chromeInsets.left}`;
-    if (prevInsetsKeyRef.current === key) return;
+    const key = `${safeVw}x${safeVh}:${chromeInsets.top}:${chromeRightWithoutPanel}:${chromeInsets.bottom}:${chromeInsets.left}`;
+    const panelClosed = prevPanelInsetRef.current > 0 && rightPanelInset === 0;
+    prevPanelInsetRef.current = rightPanelInset;
+    const baseChanged = prevInsetsKeyRef.current !== key;
     prevInsetsKeyRef.current = key;
     if (!didInitialFitRef.current) return;
+    if (panelClosed && !baseChanged) {
+      if (fitWhilePanelRef.current) fitCurrentTarget(false);
+      fitWhilePanelRef.current = false;
+      return;
+    }
+    if (!baseChanged) return;
     if (scenarios.length > 24 && expandedFlowIds.size === 0) return;
     fitCurrentTarget(false);
   }, [
     safeVw,
     safeVh,
     chromeInsets,
+    chromeRightWithoutPanel,
+    rightPanelInset,
     scenarios.length,
     expandedFlowIds.size,
     fitCurrentTarget
   ]);
+
+  // Keep the selected item and its immediate neighbours clear of the contextual card: the
+  // smallest pan that brings them inside the safe area, once per selection / card change.
+  const selectedRevealKey = selected
+    ? `${JSON.stringify(selected)}|${rightPanelInset}`
+    : "";
+  const lastRevealKeyRef = useRef("");
+  useEffect(() => {
+    if (!selectedRevealKey || selectedRevealKey === lastRevealKeyRef.current) {
+      lastRevealKeyRef.current = selectedRevealKey;
+      return;
+    }
+    lastRevealKeyRef.current = selectedRevealKey;
+    const cam = cameraRef.current;
+    if (!cam || !selected || !didInitialFitRef.current) return;
+    const focus = resolveSelectionFocus(selected, layoutRef.current);
+    if (!focus) return;
+    const cw = safeVw || viewportDimsRef.current.width || 1440;
+    const ch = safeVh || viewportDimsRef.current.height || 900;
+    const insets = chromeInsetsRef.current;
+    const union = unionRects([focus.selected, ...focus.neighbours]);
+    const margin = 16;
+    const fitZoom = Math.min(
+      (cw - insets.left - insets.right - margin * 2) / Math.max(1, union.width),
+      (ch - insets.top - insets.bottom - margin * 2) / Math.max(1, union.height)
+    );
+    const zoom = cam.getState().zoom;
+    if (fitZoom >= zoom) {
+      cam.revealWorldRect(union, cw, ch, insets, margin);
+    } else if (fitZoom >= MIN_REVEAL_ZOOM) {
+      // Zoom out only as far as needed for the item and its neighbours to fit beside the card.
+      cam.fitWorldBounds(union, cw, ch, { padding: 0, maxZoom: fitZoom, minZoom: fitZoom, insets });
+    } else {
+      cam.revealWorldRect(focus.selected, cw, ch, insets, margin);
+    }
+  }, [selectedRevealKey, selected, safeVw, safeVh]);
 
   // Defer static low-res `<canvas>` outer-world draw by 32ms so dive mount stays <20ms!
   useEffect(() => {
