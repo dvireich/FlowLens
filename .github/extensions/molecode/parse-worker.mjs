@@ -450,12 +450,13 @@ var en = {
       step: "Step"
     },
     target: {
-      chipTitle: "{target} \u2014 switch repository, branch, or pull request",
+      chipTitle: "{target} \u2014 switch repository, folder, branch, or pull request",
       switching: "Switching...",
-      popoverLabel: "Switch Repository, Branch, or PR",
-      inputPlaceholder: "Paste GitHub/ADO PR URL, branch, base...head...",
+      popoverLabel: "Switch Repository, Folder, Branch, or PR",
+      inputPlaceholder: "Paste a PR URL, branch, base...head, or folder path",
       load: "Load",
-      previewHint: "{badge}: {detail}"
+      previewHint: "{badge}: {detail}",
+      folderBadge: "folder"
     },
     sync: {
       liveTitle: "Live sync active \u2014 click to refresh snapshot",
@@ -479,7 +480,36 @@ var en = {
     tabs: {
       prs: "PRs ({count})",
       branches: "Branches ({count})",
-      working: "Working"
+      working: "Local",
+      recent: "Recent ({count})"
+    },
+    local: {
+      workingTree: "Working tree of {repo}",
+      reloadFolder: "Reload {repo}",
+      pathLabel: "Repository or folder path",
+      pathPlaceholder: "C:\\code\\my-app or ~/code/my-app",
+      open: "Open",
+      browse: "Browse\u2026",
+      hint: "Any folder works. A git repository also shows its branches, changes and pull requests.",
+      recentTitle: "Recent local folders"
+    },
+    browser: {
+      label: "Choose a folder",
+      up: "Up one folder",
+      home: "Home",
+      openThis: "Open this folder",
+      gitTag: "git",
+      empty: "No folders here.",
+      loading: "Loading\u2026",
+      close: "Close folder browser"
+    },
+    recent: {
+      empty: "Nothing opened yet. Repositories, folders, branches and PRs you open appear here.",
+      folderTag: "folder"
+    },
+    back: {
+      label: "Back to {target}",
+      dismiss: "Dismiss"
     },
     prList: {
       empty: "No open PRs listed \u2014 paste any PR URL above."
@@ -491,6 +521,15 @@ var en = {
       filterPlaceholder: "Filter branches...",
       empty: "No matching branches.",
       head: "head"
+    }
+  },
+  targets: {
+    errors: {
+      pathNotFound: "Can't find {path}. Check the path and try again.",
+      notADirectory: "{path} is a file. Choose a folder.",
+      notGitRepository: "{path} is a plain folder, so it has no branches, comparisons or pull requests.",
+      notReadable: "MoleCode isn't allowed to read {path}.",
+      emptyTarget: "No code MoleCode can read was found in {path}. The current map stays."
     }
   },
   composer: {
@@ -672,7 +711,7 @@ var en = {
       azdoPrDetail: "Repository {repo}",
       compareRange: "Compare Range",
       branchDiff: "Branch Diff",
-      localRepo: "Local Repo",
+      localRepo: "Local repo or folder",
       branchRef: "Branch / Ref",
       rangeDetail: "{base} \u2192 {head}"
     },
@@ -1133,6 +1172,12 @@ var en = {
     closePanel: "Close navigation panel",
     data: "Data",
     repositoryFallback: "Repository",
+    empty: {
+      title: "Nothing to map here",
+      reason: "{name} has no code MoleCode can read: no source files in a language it understands.",
+      recentTitle: "Open one of these instead",
+      noRecent: "Open a repository or folder from the switcher at the top."
+    },
     pathSeparator: " \u203A ",
     close: "Close",
     foldLevel: "Show only your path at this level",
@@ -2550,12 +2595,13 @@ var he = {
       step: "\u05E9\u05DC\u05D1"
     },
     target: {
-      chipTitle: "{target} \u2014 \u05DE\u05E2\u05D1\u05E8 \u05DC-repo, \u05DC-branch \u05D0\u05D5 \u05DC-pull request \u05D0\u05D7\u05E8",
+      chipTitle: "{target} \u2014 \u05DE\u05E2\u05D1\u05E8 \u05DC-repo, \u05DC\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4, \u05DC-branch \u05D0\u05D5 \u05DC-pull request \u05D0\u05D7\u05E8",
       switching: "\u05DE\u05D7\u05DC\u05D9\u05E4\u05D9\u05DD\u2026",
-      popoverLabel: "\u05D4\u05D7\u05DC\u05E4\u05EA repo, branch \u05D0\u05D5 PR",
-      inputPlaceholder: "\u05D4\u05D3\u05D1\u05E7\u05EA URL \u05E9\u05DC PR \u05DE-GitHub/ADO, branch \u05D0\u05D5 base...head",
+      popoverLabel: "\u05D4\u05D7\u05DC\u05E4\u05EA repo, \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4, branch \u05D0\u05D5 PR",
+      inputPlaceholder: "\u05D4\u05D3\u05D1\u05E7\u05EA URL \u05E9\u05DC PR, branch, base...head \u05D0\u05D5 \u05E0\u05EA\u05D9\u05D1 \u05DC\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4",
       load: "\u05D8\u05E2\u05D9\u05E0\u05D4",
-      previewHint: "{badge}: {detail}"
+      previewHint: "{badge}: {detail}",
+      folderBadge: "\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4"
     },
     sync: {
       liveTitle: "\u05E1\u05E0\u05DB\u05E8\u05D5\u05DF \u05D7\u05D9 \u05E4\u05E2\u05D9\u05DC \u2014 \u05DC\u05D7\u05D9\u05E6\u05D4 \u05DE\u05E8\u05E2\u05E0\u05E0\u05EA \u05D0\u05EA \u05EA\u05DE\u05D5\u05E0\u05EA \u05D4\u05DE\u05E6\u05D1",
@@ -2579,7 +2625,36 @@ var he = {
     tabs: {
       prs: "PR-\u05D9\u05DD ({count})",
       branches: "branch-\u05D9\u05DD ({count})",
-      working: "\u05DE\u05E7\u05D5\u05DE\u05D9"
+      working: "\u05DE\u05E7\u05D5\u05DE\u05D9",
+      recent: "\u05D0\u05D7\u05E8\u05D5\u05E0\u05D9\u05DD ({count})"
+    },
+    local: {
+      workingTree: "\u05E2\u05E5 \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05E9\u05DC {repo}",
+      reloadFolder: "\u05D8\u05E2\u05D9\u05E0\u05D4 \u05DE\u05D7\u05D3\u05E9 \u05E9\u05DC {repo}",
+      pathLabel: "\u05E0\u05EA\u05D9\u05D1 \u05DC-repo \u05D0\u05D5 \u05DC\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4",
+      pathPlaceholder: "C:\\code\\my-app \u05D0\u05D5 ~/code/my-app",
+      open: "\u05E4\u05EA\u05D9\u05D7\u05D4",
+      browse: "\u05E2\u05D9\u05D5\u05DF\u2026",
+      hint: "\u05DB\u05DC \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05DE\u05EA\u05D0\u05D9\u05DE\u05D4. \u05D1-repo \u05E9\u05DC git \u05E8\u05D5\u05D0\u05D9\u05DD \u05D2\u05DD \u05D0\u05EA \u05D4-branch-\u05D9\u05DD, \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D5\u05D4-PR-\u05D9\u05DD.",
+      recentTitle: "\u05EA\u05D9\u05E7\u05D9\u05D5\u05EA \u05DE\u05E7\u05D5\u05DE\u05D9\u05D5\u05EA \u05D0\u05D7\u05E8\u05D5\u05E0\u05D5\u05EA"
+    },
+    browser: {
+      label: "\u05D1\u05D7\u05D9\u05E8\u05EA \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4",
+      up: "\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05D0\u05D7\u05EA \u05DC\u05DE\u05E2\u05DC\u05D4",
+      home: "\u05EA\u05D9\u05E7\u05D9\u05D9\u05EA \u05D4\u05D1\u05D9\u05EA",
+      openThis: "\u05E4\u05EA\u05D9\u05D7\u05EA \u05D4\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05D4\u05D6\u05D5",
+      gitTag: "git",
+      empty: "\u05D0\u05D9\u05DF \u05DB\u05D0\u05DF \u05EA\u05D9\u05E7\u05D9\u05D5\u05EA.",
+      loading: "\u05D8\u05D5\u05E2\u05E0\u05D9\u05DD\u2026",
+      close: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05E2\u05D9\u05D5\u05DF \u05D1\u05EA\u05D9\u05E7\u05D9\u05D5\u05EA"
+    },
+    recent: {
+      empty: "\u05E2\u05D5\u05D3 \u05DC\u05D0 \u05E0\u05E4\u05EA\u05D7 \u05DB\u05DC\u05D5\u05DD. repo-\u05D9\u05DD, \u05EA\u05D9\u05E7\u05D9\u05D5\u05EA, branch-\u05D9\u05DD \u05D5-PR-\u05D9\u05DD \u05E9\u05EA\u05E4\u05EA\u05D7\u05D5 \u05D9\u05D5\u05E4\u05D9\u05E2\u05D5 \u05DB\u05D0\u05DF.",
+      folderTag: "\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4"
+    },
+    back: {
+      label: "\u05D7\u05D6\u05E8\u05D4 \u05D0\u05DC {target}",
+      dismiss: "\u05E1\u05D2\u05D9\u05E8\u05D4"
     },
     prList: {
       empty: "\u05D0\u05D9\u05DF PR-\u05D9\u05DD \u05E4\u05EA\u05D5\u05D7\u05D9\u05DD \u2014 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05D3\u05D1\u05D9\u05E7 \u05DC\u05DE\u05E2\u05DC\u05D4 URL \u05E9\u05DC \u05DB\u05DC PR."
@@ -2591,6 +2666,15 @@ var he = {
       filterPlaceholder: "\u05E1\u05D9\u05E0\u05D5\u05DF branch-\u05D9\u05DD\u2026",
       empty: "\u05D0\u05D9\u05DF branch-\u05D9\u05DD \u05EA\u05D5\u05D0\u05DE\u05D9\u05DD.",
       head: "head"
+    }
+  },
+  targets: {
+    errors: {
+      pathNotFound: "\u05DC\u05D0 \u05DE\u05E6\u05D0\u05E0\u05D5 \u05D0\u05EA {path}. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05D4\u05E0\u05EA\u05D9\u05D1 \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
+      notADirectory: "{path} \u05D4\u05D5\u05D0 \u05E7\u05D5\u05D1\u05E5. \u05E6\u05E8\u05D9\u05DA \u05DC\u05D1\u05D7\u05D5\u05E8 \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4.",
+      notGitRepository: "{path} \u05D4\u05D9\u05D0 \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05E8\u05D2\u05D9\u05DC\u05D4, \u05D5\u05DC\u05DB\u05DF \u05D0\u05D9\u05DF \u05D1\u05D4 branch-\u05D9\u05DD, \u05D4\u05E9\u05D5\u05D5\u05D0\u05D5\u05EA \u05D0\u05D5 pull request-\u05D9\u05DD.",
+      notReadable: "\u05DC-MoleCode \u05D0\u05D9\u05DF \u05D4\u05E8\u05E9\u05D0\u05D4 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05D0\u05EA {path}.",
+      emptyTarget: "\u05DC\u05D0 \u05E0\u05DE\u05E6\u05D0 \u05D1-{path} \u05E7\u05D5\u05D3 \u05E9-MoleCode \u05D9\u05D5\u05D3\u05E2 \u05DC\u05E7\u05E8\u05D5\u05D0. \u05D4\u05DE\u05E4\u05D4 \u05D4\u05E0\u05D5\u05DB\u05D7\u05D9\u05EA \u05E0\u05E9\u05D0\u05E8\u05EA."
     }
   },
   composer: {
@@ -2777,7 +2861,7 @@ var he = {
       azdoPrDetail: "repo {repo}",
       compareRange: "\u05D8\u05D5\u05D5\u05D7 \u05D4\u05E9\u05D5\u05D5\u05D0\u05D4",
       branchDiff: "diff \u05D1\u05D9\u05DF branches",
-      localRepo: "repo \u05DE\u05E7\u05D5\u05DE\u05D9",
+      localRepo: "repo \u05D0\u05D5 \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05DE\u05E7\u05D5\u05DE\u05D9\u05D9\u05DD",
       branchRef: "Branch / Ref",
       rangeDetail: "{base} \u2190 {head}"
     },
@@ -3241,6 +3325,12 @@ var he = {
     closePanel: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D7\u05DC\u05D5\u05E0\u05D9\u05EA \u05D4\u05E0\u05D9\u05D5\u05D5\u05D8",
     data: "\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD",
     repositoryFallback: "\u05D4\u05E8\u05D9\u05E4\u05D5",
+    empty: {
+      title: "\u05D0\u05D9\u05DF \u05DB\u05D0\u05DF \u05DE\u05D4 \u05DC\u05DE\u05E4\u05D5\u05EA",
+      reason: "\u05D1-{name} \u05D0\u05D9\u05DF \u05E7\u05D5\u05D3 \u05E9-MoleCode \u05D9\u05D5\u05D3\u05E2 \u05DC\u05E7\u05E8\u05D5\u05D0: \u05D0\u05D9\u05DF \u05D1\u05D4 \u05E7\u05D5\u05D1\u05E6\u05D9 \u05DE\u05E7\u05D5\u05E8 \u05D1\u05E9\u05E4\u05D4 \u05E9\u05D4\u05D5\u05D0 \u05DE\u05DB\u05D9\u05E8.",
+      recentTitle: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D1\u05DE\u05E7\u05D5\u05DD \u05D0\u05D7\u05D3 \u05DE\u05D0\u05DC\u05D4",
+      noRecent: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E4\u05EA\u05D5\u05D7 repo \u05D0\u05D5 \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05DE\u05D4\u05DE\u05D7\u05DC\u05D9\u05E3 \u05E9\u05D1\u05E8\u05D0\u05E9 \u05D4\u05DE\u05E1\u05DA."
+    },
     pathSeparator: " \u2039 ",
     close: "\u05E1\u05D2\u05D9\u05E8\u05D4",
     foldLevel: "\u05D4\u05E6\u05D2\u05EA \u05D4\u05E0\u05EA\u05D9\u05D1 \u05D1\u05DC\u05D1\u05D3 \u05D1\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5",

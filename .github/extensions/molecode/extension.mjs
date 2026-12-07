@@ -1,14 +1,14 @@
 // src/extension.ts
-import fs18 from "node:fs";
-import path23 from "node:path";
-import { fileURLToPath as fileURLToPath5 } from "node:url";
+import fs19 from "node:fs";
+import path25 from "node:path";
+import { fileURLToPath as fileURLToPath6 } from "node:url";
 import { CanvasError, createCanvas, joinSession } from "@microsoft/copilot-sdk/extension";
 
 // src/server/http-server.ts
-import fs17 from "node:fs";
+import fs18 from "node:fs";
 import http from "node:http";
-import path22 from "node:path";
-import { fileURLToPath as fileURLToPath4 } from "node:url";
+import path24 from "node:path";
+import { fileURLToPath as fileURLToPath5 } from "node:url";
 
 // src/core/agent-bridge.ts
 import { randomUUID as randomUUID3 } from "node:crypto";
@@ -478,12 +478,13 @@ var en = {
       step: "Step"
     },
     target: {
-      chipTitle: "{target} \u2014 switch repository, branch, or pull request",
+      chipTitle: "{target} \u2014 switch repository, folder, branch, or pull request",
       switching: "Switching...",
-      popoverLabel: "Switch Repository, Branch, or PR",
-      inputPlaceholder: "Paste GitHub/ADO PR URL, branch, base...head...",
+      popoverLabel: "Switch Repository, Folder, Branch, or PR",
+      inputPlaceholder: "Paste a PR URL, branch, base...head, or folder path",
       load: "Load",
-      previewHint: "{badge}: {detail}"
+      previewHint: "{badge}: {detail}",
+      folderBadge: "folder"
     },
     sync: {
       liveTitle: "Live sync active \u2014 click to refresh snapshot",
@@ -507,7 +508,36 @@ var en = {
     tabs: {
       prs: "PRs ({count})",
       branches: "Branches ({count})",
-      working: "Working"
+      working: "Local",
+      recent: "Recent ({count})"
+    },
+    local: {
+      workingTree: "Working tree of {repo}",
+      reloadFolder: "Reload {repo}",
+      pathLabel: "Repository or folder path",
+      pathPlaceholder: "C:\\code\\my-app or ~/code/my-app",
+      open: "Open",
+      browse: "Browse\u2026",
+      hint: "Any folder works. A git repository also shows its branches, changes and pull requests.",
+      recentTitle: "Recent local folders"
+    },
+    browser: {
+      label: "Choose a folder",
+      up: "Up one folder",
+      home: "Home",
+      openThis: "Open this folder",
+      gitTag: "git",
+      empty: "No folders here.",
+      loading: "Loading\u2026",
+      close: "Close folder browser"
+    },
+    recent: {
+      empty: "Nothing opened yet. Repositories, folders, branches and PRs you open appear here.",
+      folderTag: "folder"
+    },
+    back: {
+      label: "Back to {target}",
+      dismiss: "Dismiss"
     },
     prList: {
       empty: "No open PRs listed \u2014 paste any PR URL above."
@@ -519,6 +549,15 @@ var en = {
       filterPlaceholder: "Filter branches...",
       empty: "No matching branches.",
       head: "head"
+    }
+  },
+  targets: {
+    errors: {
+      pathNotFound: "Can't find {path}. Check the path and try again.",
+      notADirectory: "{path} is a file. Choose a folder.",
+      notGitRepository: "{path} is a plain folder, so it has no branches, comparisons or pull requests.",
+      notReadable: "MoleCode isn't allowed to read {path}.",
+      emptyTarget: "No code MoleCode can read was found in {path}. The current map stays."
     }
   },
   composer: {
@@ -700,7 +739,7 @@ var en = {
       azdoPrDetail: "Repository {repo}",
       compareRange: "Compare Range",
       branchDiff: "Branch Diff",
-      localRepo: "Local Repo",
+      localRepo: "Local repo or folder",
       branchRef: "Branch / Ref",
       rangeDetail: "{base} \u2192 {head}"
     },
@@ -1161,6 +1200,12 @@ var en = {
     closePanel: "Close navigation panel",
     data: "Data",
     repositoryFallback: "Repository",
+    empty: {
+      title: "Nothing to map here",
+      reason: "{name} has no code MoleCode can read: no source files in a language it understands.",
+      recentTitle: "Open one of these instead",
+      noRecent: "Open a repository or folder from the switcher at the top."
+    },
     pathSeparator: " \u203A ",
     close: "Close",
     foldLevel: "Show only your path at this level",
@@ -2578,12 +2623,13 @@ var he = {
       step: "\u05E9\u05DC\u05D1"
     },
     target: {
-      chipTitle: "{target} \u2014 \u05DE\u05E2\u05D1\u05E8 \u05DC-repo, \u05DC-branch \u05D0\u05D5 \u05DC-pull request \u05D0\u05D7\u05E8",
+      chipTitle: "{target} \u2014 \u05DE\u05E2\u05D1\u05E8 \u05DC-repo, \u05DC\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4, \u05DC-branch \u05D0\u05D5 \u05DC-pull request \u05D0\u05D7\u05E8",
       switching: "\u05DE\u05D7\u05DC\u05D9\u05E4\u05D9\u05DD\u2026",
-      popoverLabel: "\u05D4\u05D7\u05DC\u05E4\u05EA repo, branch \u05D0\u05D5 PR",
-      inputPlaceholder: "\u05D4\u05D3\u05D1\u05E7\u05EA URL \u05E9\u05DC PR \u05DE-GitHub/ADO, branch \u05D0\u05D5 base...head",
+      popoverLabel: "\u05D4\u05D7\u05DC\u05E4\u05EA repo, \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4, branch \u05D0\u05D5 PR",
+      inputPlaceholder: "\u05D4\u05D3\u05D1\u05E7\u05EA URL \u05E9\u05DC PR, branch, base...head \u05D0\u05D5 \u05E0\u05EA\u05D9\u05D1 \u05DC\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4",
       load: "\u05D8\u05E2\u05D9\u05E0\u05D4",
-      previewHint: "{badge}: {detail}"
+      previewHint: "{badge}: {detail}",
+      folderBadge: "\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4"
     },
     sync: {
       liveTitle: "\u05E1\u05E0\u05DB\u05E8\u05D5\u05DF \u05D7\u05D9 \u05E4\u05E2\u05D9\u05DC \u2014 \u05DC\u05D7\u05D9\u05E6\u05D4 \u05DE\u05E8\u05E2\u05E0\u05E0\u05EA \u05D0\u05EA \u05EA\u05DE\u05D5\u05E0\u05EA \u05D4\u05DE\u05E6\u05D1",
@@ -2607,7 +2653,36 @@ var he = {
     tabs: {
       prs: "PR-\u05D9\u05DD ({count})",
       branches: "branch-\u05D9\u05DD ({count})",
-      working: "\u05DE\u05E7\u05D5\u05DE\u05D9"
+      working: "\u05DE\u05E7\u05D5\u05DE\u05D9",
+      recent: "\u05D0\u05D7\u05E8\u05D5\u05E0\u05D9\u05DD ({count})"
+    },
+    local: {
+      workingTree: "\u05E2\u05E5 \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05E9\u05DC {repo}",
+      reloadFolder: "\u05D8\u05E2\u05D9\u05E0\u05D4 \u05DE\u05D7\u05D3\u05E9 \u05E9\u05DC {repo}",
+      pathLabel: "\u05E0\u05EA\u05D9\u05D1 \u05DC-repo \u05D0\u05D5 \u05DC\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4",
+      pathPlaceholder: "C:\\code\\my-app \u05D0\u05D5 ~/code/my-app",
+      open: "\u05E4\u05EA\u05D9\u05D7\u05D4",
+      browse: "\u05E2\u05D9\u05D5\u05DF\u2026",
+      hint: "\u05DB\u05DC \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05DE\u05EA\u05D0\u05D9\u05DE\u05D4. \u05D1-repo \u05E9\u05DC git \u05E8\u05D5\u05D0\u05D9\u05DD \u05D2\u05DD \u05D0\u05EA \u05D4-branch-\u05D9\u05DD, \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D5\u05D4-PR-\u05D9\u05DD.",
+      recentTitle: "\u05EA\u05D9\u05E7\u05D9\u05D5\u05EA \u05DE\u05E7\u05D5\u05DE\u05D9\u05D5\u05EA \u05D0\u05D7\u05E8\u05D5\u05E0\u05D5\u05EA"
+    },
+    browser: {
+      label: "\u05D1\u05D7\u05D9\u05E8\u05EA \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4",
+      up: "\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05D0\u05D7\u05EA \u05DC\u05DE\u05E2\u05DC\u05D4",
+      home: "\u05EA\u05D9\u05E7\u05D9\u05D9\u05EA \u05D4\u05D1\u05D9\u05EA",
+      openThis: "\u05E4\u05EA\u05D9\u05D7\u05EA \u05D4\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05D4\u05D6\u05D5",
+      gitTag: "git",
+      empty: "\u05D0\u05D9\u05DF \u05DB\u05D0\u05DF \u05EA\u05D9\u05E7\u05D9\u05D5\u05EA.",
+      loading: "\u05D8\u05D5\u05E2\u05E0\u05D9\u05DD\u2026",
+      close: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05E2\u05D9\u05D5\u05DF \u05D1\u05EA\u05D9\u05E7\u05D9\u05D5\u05EA"
+    },
+    recent: {
+      empty: "\u05E2\u05D5\u05D3 \u05DC\u05D0 \u05E0\u05E4\u05EA\u05D7 \u05DB\u05DC\u05D5\u05DD. repo-\u05D9\u05DD, \u05EA\u05D9\u05E7\u05D9\u05D5\u05EA, branch-\u05D9\u05DD \u05D5-PR-\u05D9\u05DD \u05E9\u05EA\u05E4\u05EA\u05D7\u05D5 \u05D9\u05D5\u05E4\u05D9\u05E2\u05D5 \u05DB\u05D0\u05DF.",
+      folderTag: "\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4"
+    },
+    back: {
+      label: "\u05D7\u05D6\u05E8\u05D4 \u05D0\u05DC {target}",
+      dismiss: "\u05E1\u05D2\u05D9\u05E8\u05D4"
     },
     prList: {
       empty: "\u05D0\u05D9\u05DF PR-\u05D9\u05DD \u05E4\u05EA\u05D5\u05D7\u05D9\u05DD \u2014 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05D3\u05D1\u05D9\u05E7 \u05DC\u05DE\u05E2\u05DC\u05D4 URL \u05E9\u05DC \u05DB\u05DC PR."
@@ -2619,6 +2694,15 @@ var he = {
       filterPlaceholder: "\u05E1\u05D9\u05E0\u05D5\u05DF branch-\u05D9\u05DD\u2026",
       empty: "\u05D0\u05D9\u05DF branch-\u05D9\u05DD \u05EA\u05D5\u05D0\u05DE\u05D9\u05DD.",
       head: "head"
+    }
+  },
+  targets: {
+    errors: {
+      pathNotFound: "\u05DC\u05D0 \u05DE\u05E6\u05D0\u05E0\u05D5 \u05D0\u05EA {path}. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05D4\u05E0\u05EA\u05D9\u05D1 \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
+      notADirectory: "{path} \u05D4\u05D5\u05D0 \u05E7\u05D5\u05D1\u05E5. \u05E6\u05E8\u05D9\u05DA \u05DC\u05D1\u05D7\u05D5\u05E8 \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4.",
+      notGitRepository: "{path} \u05D4\u05D9\u05D0 \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05E8\u05D2\u05D9\u05DC\u05D4, \u05D5\u05DC\u05DB\u05DF \u05D0\u05D9\u05DF \u05D1\u05D4 branch-\u05D9\u05DD, \u05D4\u05E9\u05D5\u05D5\u05D0\u05D5\u05EA \u05D0\u05D5 pull request-\u05D9\u05DD.",
+      notReadable: "\u05DC-MoleCode \u05D0\u05D9\u05DF \u05D4\u05E8\u05E9\u05D0\u05D4 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05D0\u05EA {path}.",
+      emptyTarget: "\u05DC\u05D0 \u05E0\u05DE\u05E6\u05D0 \u05D1-{path} \u05E7\u05D5\u05D3 \u05E9-MoleCode \u05D9\u05D5\u05D3\u05E2 \u05DC\u05E7\u05E8\u05D5\u05D0. \u05D4\u05DE\u05E4\u05D4 \u05D4\u05E0\u05D5\u05DB\u05D7\u05D9\u05EA \u05E0\u05E9\u05D0\u05E8\u05EA."
     }
   },
   composer: {
@@ -2805,7 +2889,7 @@ var he = {
       azdoPrDetail: "repo {repo}",
       compareRange: "\u05D8\u05D5\u05D5\u05D7 \u05D4\u05E9\u05D5\u05D5\u05D0\u05D4",
       branchDiff: "diff \u05D1\u05D9\u05DF branches",
-      localRepo: "repo \u05DE\u05E7\u05D5\u05DE\u05D9",
+      localRepo: "repo \u05D0\u05D5 \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05DE\u05E7\u05D5\u05DE\u05D9\u05D9\u05DD",
       branchRef: "Branch / Ref",
       rangeDetail: "{base} \u2190 {head}"
     },
@@ -3269,6 +3353,12 @@ var he = {
     closePanel: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D7\u05DC\u05D5\u05E0\u05D9\u05EA \u05D4\u05E0\u05D9\u05D5\u05D5\u05D8",
     data: "\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD",
     repositoryFallback: "\u05D4\u05E8\u05D9\u05E4\u05D5",
+    empty: {
+      title: "\u05D0\u05D9\u05DF \u05DB\u05D0\u05DF \u05DE\u05D4 \u05DC\u05DE\u05E4\u05D5\u05EA",
+      reason: "\u05D1-{name} \u05D0\u05D9\u05DF \u05E7\u05D5\u05D3 \u05E9-MoleCode \u05D9\u05D5\u05D3\u05E2 \u05DC\u05E7\u05E8\u05D5\u05D0: \u05D0\u05D9\u05DF \u05D1\u05D4 \u05E7\u05D5\u05D1\u05E6\u05D9 \u05DE\u05E7\u05D5\u05E8 \u05D1\u05E9\u05E4\u05D4 \u05E9\u05D4\u05D5\u05D0 \u05DE\u05DB\u05D9\u05E8.",
+      recentTitle: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D1\u05DE\u05E7\u05D5\u05DD \u05D0\u05D7\u05D3 \u05DE\u05D0\u05DC\u05D4",
+      noRecent: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E4\u05EA\u05D5\u05D7 repo \u05D0\u05D5 \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05DE\u05D4\u05DE\u05D7\u05DC\u05D9\u05E3 \u05E9\u05D1\u05E8\u05D0\u05E9 \u05D4\u05DE\u05E1\u05DA."
+    },
     pathSeparator: " \u2039 ",
     close: "\u05E1\u05D2\u05D9\u05E8\u05D4",
     foldLevel: "\u05D4\u05E6\u05D2\u05EA \u05D4\u05E0\u05EA\u05D9\u05D1 \u05D1\u05DC\u05D1\u05D3 \u05D1\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5",
@@ -4598,6 +4688,7 @@ function mergeSettings(current, partial) {
     forges.disconnectedProviders,
     current.forges.disconnectedProviders
   );
+  const recentTargets = Array.isArray(partial.recentTargets) ? normalizeRecentTargets(partial.recentTargets) : partial.recentTargets === null ? void 0 : current.recentTargets;
   return {
     ai: {
       understandingProvider: normalizeProvider(
@@ -4649,8 +4740,16 @@ function mergeSettings(current, partial) {
       language,
       theme,
       autoRefreshWatcher: typeof preferences.autoRefreshWatcher === "boolean" ? preferences.autoRefreshWatcher : current.preferences.autoRefreshWatcher
-    }
+    },
+    ...recentTargets && recentTargets.length > 0 ? { recentTargets } : {}
   };
+}
+function normalizeRecentTargets(value) {
+  return value.filter((entry) => {
+    if (!entry || typeof entry !== "object") return false;
+    const e = entry;
+    return typeof e.id === "string" && typeof e.kind === "string" && typeof e.label === "string" && typeof e.repoPath === "string" && typeof e.input === "string";
+  });
 }
 function loadSettings(options) {
   const defaults = createDefaultSettings();
@@ -4667,6 +4766,14 @@ function loadSettings(options) {
   }
 }
 function saveSettings(partial, options) {
+  const next = writeSettings(partial, options);
+  settingsRevision += 1;
+  return next;
+}
+function saveRecentTargets(recentTargets, options) {
+  return writeSettings({ recentTargets }, options).recentTargets ?? [];
+}
+function writeSettings(partial, options) {
   const platform = options?.platform ?? process.platform;
   const filePath = getSettingsFilePath(options);
   const dirPath = path.dirname(filePath);
@@ -4719,7 +4826,6 @@ function saveSettings(partial, options) {
     }
     throw error;
   }
-  settingsRevision += 1;
   return next;
 }
 function resolveExecutableInPath(binaryName, options) {
@@ -9739,7 +9845,7 @@ Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
 import { randomUUID as randomUUID4 } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs14 from "node:fs";
-import path19 from "node:path";
+import path20 from "node:path";
 
 // src/core/ai-enricher.ts
 import crypto6 from "node:crypto";
@@ -19374,10 +19480,124 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
   };
 }
 
+// src/core/recent-targets.ts
+import path18 from "node:path";
+var MAX_RECENT_TARGETS = 12;
+function samePathKey(p) {
+  const normalized = path18.resolve(p);
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+function toRecentTarget(target, openedAt = /* @__PURE__ */ new Date()) {
+  const base = {
+    repoPath: target.repoPath,
+    repoName: target.repoName,
+    isGitRepository: target.isGitRepository,
+    openedAt: openedAt.toISOString()
+  };
+  const key = samePathKey(target.repoPath);
+  if (target.kind === "pr" && target.prMetadata) {
+    const pr = target.prMetadata.number;
+    return {
+      ...base,
+      id: `pr:${key}#${pr}`,
+      kind: "pr",
+      label: `${target.repoName} \xB7 PR #${pr}: ${target.prMetadata.title}`,
+      input: target.prMetadata.url || `#${pr}`,
+      pr
+    };
+  }
+  if (target.kind === "compare") {
+    const baseName = target.baseRef ?? target.defaultBranch;
+    const head = target.branchName ?? target.headRef;
+    return {
+      ...base,
+      id: `compare:${key}:${baseName}...${head}`,
+      kind: "compare",
+      label: `${target.repoName} \xB7 ${baseName}..${head}`,
+      input: `${baseName}...${head}`,
+      base: baseName,
+      branch: head
+    };
+  }
+  if (target.kind === "branch" && target.branchName) {
+    return {
+      ...base,
+      id: `branch:${key}:${target.branchName}`,
+      kind: "branch",
+      label: `${target.repoName} \xB7 ${target.branchName}`,
+      input: target.branchName,
+      branch: target.branchName
+    };
+  }
+  return {
+    ...base,
+    id: `working:${key}`,
+    kind: "working",
+    label: target.repoName,
+    input: target.repoPath
+  };
+}
+function loadRecentTargets(options) {
+  return loadSettings(options).recentTargets ?? [];
+}
+function recordRecentTarget(target, options) {
+  const entry = toRecentTarget(target);
+  const rest = loadRecentTargets(options).filter((r) => r.id !== entry.id);
+  return saveRecentTargets([entry, ...rest].slice(0, MAX_RECENT_TARGETS), options);
+}
+
+// src/core/target-errors.ts
+var TargetResolutionError = class extends Error {
+  code;
+  targetPath;
+  constructor(code, targetPath, message) {
+    super(message);
+    this.name = "TargetResolutionError";
+    this.code = code;
+    this.targetPath = targetPath;
+  }
+};
+function pathNotFound(targetPath) {
+  return new TargetResolutionError(
+    "path_not_found",
+    targetPath,
+    `Target path or reference not found: ${targetPath}`
+  );
+}
+function notADirectory(targetPath) {
+  return new TargetResolutionError(
+    "not_a_directory",
+    targetPath,
+    `Not a folder: ${targetPath}`
+  );
+}
+function notGitRepository(targetPath) {
+  return new TargetResolutionError(
+    "not_git_repository",
+    targetPath,
+    `Branches, comparisons and pull requests need a git repository; ${targetPath} is a plain folder.`
+  );
+}
+function notReadable(targetPath) {
+  return new TargetResolutionError(
+    "not_readable",
+    targetPath,
+    `MoleCode is not allowed to read ${targetPath}.`
+  );
+}
+function emptyTarget(targetPath) {
+  return new TargetResolutionError(
+    "empty_target",
+    targetPath,
+    `No code MoleCode can read was found in ${targetPath}.`
+  );
+}
+
 // src/core/target-resolver.ts
 import fs13 from "node:fs";
 import os7 from "node:os";
-import path18 from "node:path";
+import path19 from "node:path";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
 function parseTargetInput(rawInput) {
   const trimmed = rawInput.trim();
   if (!trimmed || trimmed === ".") {
@@ -19449,17 +19669,40 @@ function parseTargetInput(rawInput) {
   }
   return {
     kind: "local",
-    localPath: trimmed
+    localPath: normalizeLocalPathInput(trimmed)
   };
+}
+function normalizeLocalPathInput(rawPath, homeDir = os7.homedir()) {
+  let value = rawPath.trim();
+  const quoted = value.length >= 2 && (value.startsWith('"') && value.endsWith('"') || value.startsWith("'") && value.endsWith("'"));
+  if (quoted) {
+    value = value.slice(1, -1).trim();
+  }
+  if (/^file:\/\//i.test(value)) {
+    try {
+      value = fileURLToPath3(value);
+    } catch {
+    }
+  }
+  if (value === "~") {
+    return homeDir;
+  }
+  if (value.startsWith("~/") || value.startsWith("~\\")) {
+    return path19.join(homeDir, value.slice(2));
+  }
+  return value;
+}
+function needsGitHistory(parsed, options) {
+  return parsed.kind !== "local" || options.kind === "branch" || options.kind === "compare" || options.kind === "pr" || options.branch !== void 0 || options.pr !== void 0;
 }
 async function ensureCachedRemoteRepo(forge, cacheRoot) {
   const safeSlug = `${forge.provider}__${forge.host}__${forge.fullName}`.replace(
     /[^A-Za-z0-9_.-]/g,
     "__"
   );
-  const targetDir = path18.join(cacheRoot, safeSlug);
+  const targetDir = path19.join(cacheRoot, safeSlug);
   fs13.mkdirSync(cacheRoot, { recursive: true });
-  if (!fs13.existsSync(path18.join(targetDir, ".git"))) {
+  if (!fs13.existsSync(path19.join(targetDir, ".git"))) {
     const gitClone = await runCmd(
       "git",
       ["clone", "--filter=blob:none", forge.cloneUrl, targetDir],
@@ -19589,8 +19832,8 @@ async function resolveGitRef(repoPath, refName) {
   throw new Error(`Git ref '${refName}' not found in ${repoPath}`);
 }
 async function resolveTarget(options) {
-  const cwd = path18.resolve(options.cwd ?? process.cwd());
-  const cacheDir = options.cacheDir ?? path18.join(os7.homedir(), ".molecode", "repos");
+  const cwd = path19.resolve(options.cwd ?? process.cwd());
+  const cacheDir = options.cacheDir ?? path19.join(os7.homedir(), ".molecode", "repos");
   let rawInput = options.input?.trim() ?? "";
   if (!rawInput && options.pr !== void 0) {
     rawInput = `#${String(options.pr).replace(/^#/, "")}`;
@@ -19599,32 +19842,38 @@ async function resolveTarget(options) {
   let repoPath = null;
   const cwdGitRoot = await resolveGitRoot(cwd);
   if (parsed.localPath) {
-    repoPath = await resolveGitRoot(parsed.localPath);
-    if (!repoPath) {
-      const candidate = path18.resolve(cwd, parsed.localPath);
-      if (fs13.existsSync(candidate) && fs13.statSync(candidate).isDirectory()) {
-        repoPath = await resolveGitRoot(candidate) ?? candidate;
-      } else if (cwdGitRoot) {
-        const checkBranch = await runCmd(
-          "git",
-          ["rev-parse", "--verify", parsed.localPath],
-          cwdGitRoot
-        );
-        const checkOriginBranch = await runCmd(
-          "git",
-          ["rev-parse", "--verify", `origin/${parsed.localPath}`],
-          cwdGitRoot
-        );
-        if (checkBranch.code === 0 || checkOriginBranch.code === 0) {
-          repoPath = cwdGitRoot;
-          parsed.kind = "branch";
-          parsed.branchName = parsed.localPath;
-          parsed.localPath = void 0;
-        }
-      }
+    const candidate = path19.resolve(cwd, parsed.localPath);
+    if (fs13.existsSync(candidate)) {
+      repoPath = await resolveGitRoot(candidate);
       if (!repoPath) {
-        throw new Error(`Target path or reference not found: ${parsed.localPath}`);
+        if (!fs13.statSync(candidate).isDirectory()) {
+          throw notADirectory(candidate);
+        }
+        repoPath = candidate;
       }
+    } else if (cwdGitRoot) {
+      const checkBranch = await runCmd(
+        "git",
+        ["rev-parse", "--verify", parsed.localPath],
+        cwdGitRoot
+      );
+      const checkOriginBranch = await runCmd(
+        "git",
+        ["rev-parse", "--verify", `origin/${parsed.localPath}`],
+        cwdGitRoot
+      );
+      if (checkBranch.code === 0 || checkOriginBranch.code === 0) {
+        repoPath = cwdGitRoot;
+        parsed.kind = "branch";
+        parsed.branchName = parsed.localPath;
+        parsed.localPath = void 0;
+      }
+    }
+    if (!repoPath) {
+      if (!cwdGitRoot && needsGitHistory(parsed, options)) {
+        throw notGitRepository(cwd);
+      }
+      throw pathNotFound(parsed.localPath ?? candidate);
     }
   } else if (parsed.forge) {
     repoPath = await findMatchingLocalCheckout(parsed.forge, cwd);
@@ -19632,13 +19881,23 @@ async function resolveTarget(options) {
       repoPath = await ensureCachedRemoteRepo(parsed.forge, cacheDir);
     }
   } else {
+    if (!cwdGitRoot && !fs13.existsSync(cwd)) {
+      throw pathNotFound(cwd);
+    }
     repoPath = cwdGitRoot ?? cwd;
+  }
+  const isGitRepository = Boolean(parsed.forge) || await resolveGitRoot(repoPath) !== null;
+  if (!isGitRepository) {
+    if (needsGitHistory(parsed, options)) {
+      throw notGitRepository(repoPath);
+    }
+    return resolveFolderTarget(repoPath, rawInput);
   }
   const detectedForge = await detectRepoForge(repoPath);
   const forge = parsed.forge ?? (detectedForge.provider !== "local" ? detectedForge : buildLocalForgeRef(repoPath));
   const githubHost = forge.provider === "github" ? forge.host : "github.com";
   const repoFullName = forge.provider !== "local" ? forge.fullName : void 0;
-  const repoName = forge.repoName || path18.basename(repoPath);
+  const repoName = forge.repoName || path19.basename(repoPath);
   const defaultBranch = await detectDefaultBranch(repoPath);
   const currentBranch = await getCurrentBranch(repoPath);
   const availableBranches = await listBranches(repoPath, defaultBranch, currentBranch);
@@ -19660,7 +19919,8 @@ async function resolveTarget(options) {
       displayLabel: `PR #${prData.metadata.number}: ${prData.metadata.title}`,
       prMetadata: prData.metadata,
       availableBranches,
-      openPullRequests
+      openPullRequests,
+      isGitRepository: true
     };
   }
   if (parsed.kind === "compare" && parsed.baseRef && parsed.headRef || options.kind === "compare" && options.base && options.branch) {
@@ -19683,7 +19943,8 @@ async function resolveTarget(options) {
       branchName: headInput,
       displayLabel: `${baseInput} \u2190 ${headInput}`,
       availableBranches,
-      openPullRequests
+      openPullRequests,
+      isGitRepository: true
     };
   }
   const requestedBranch = parsed.branchName ?? options.branch;
@@ -19717,7 +19978,8 @@ async function resolveTarget(options) {
       branchName: branchToLoad,
       displayLabel: resolvedBase ? `Branch ${branchToLoad} (vs ${baseCandidate})` : `Branch ${branchToLoad}`,
       availableBranches,
-      openPullRequests
+      openPullRequests,
+      isGitRepository: true
     };
   }
   const hasCommit = await hasHeadCommit(repoPath);
@@ -19736,7 +19998,27 @@ async function resolveTarget(options) {
     branchName: currentBranch,
     displayLabel: `${repoName} (Working Tree on ${currentBranch})`,
     availableBranches,
-    openPullRequests
+    openPullRequests,
+    isGitRepository: true
+  };
+}
+function resolveFolderTarget(folderPath, rawInput) {
+  const forge = buildLocalForgeRef(folderPath);
+  const repoName = path19.basename(folderPath) || folderPath;
+  return {
+    rawInput: rawInput || folderPath,
+    kind: "working",
+    repoPath: folderPath,
+    repoName,
+    forge,
+    githubHost: "github.com",
+    defaultBranch: "",
+    currentBranch: "",
+    headRef: "WORKING",
+    displayLabel: repoName,
+    availableBranches: [],
+    openPullRequests: [],
+    isGitRepository: false
   };
 }
 
@@ -19749,7 +20031,7 @@ function cleanHumanSentence(raw) {
 }
 function readProjectDescription(repoPath, repoName) {
   try {
-    const pkgPath = path19.join(repoPath, "package.json");
+    const pkgPath = path20.join(repoPath, "package.json");
     if (fs14.existsSync(pkgPath)) {
       const pkg = JSON.parse(fs14.readFileSync(pkgPath, "utf8"));
       if (typeof pkg.description === "string" && pkg.description.trim().length >= 16) {
@@ -19761,7 +20043,7 @@ function readProjectDescription(repoPath, repoName) {
   try {
     const readmeCandidates = ["README.md", "readme.md", "Readme.md"];
     for (const name of readmeCandidates) {
-      const p = path19.join(repoPath, name);
+      const p = path20.join(repoPath, name);
       if (!fs14.existsSync(p)) continue;
       const lines = fs14.readFileSync(p, "utf8").split(/\r?\n/);
       for (const line of lines) {
@@ -19817,6 +20099,8 @@ var MoleCodeEngine = class extends EventEmitter {
   architectureFailures = /* @__PURE__ */ new Set();
   semanticRuns = /* @__PURE__ */ new Map();
   disposed = false;
+  /** Bumped by every switch: a read that started before it is stale and is not shown. */
+  readGeneration = 0;
   constructor(options = {}) {
     super();
     this.currentTargetOpts = options.initialTarget ?? { cwd: process.cwd() };
@@ -19837,18 +20121,47 @@ var MoleCodeEngine = class extends EventEmitter {
     if (this.watchEnabled) {
       this.setupWatcher(snap.target.repoPath);
     }
+    this.rememberTarget(snap);
     return snap;
   }
+  /**
+   * Switches the map to another target. A path, branch or pull request is read in the loaded
+   * repository (never the process's folder), and a target that fails to open, or has no code
+   * where the map on screen has some, leaves the map on screen as it is.
+   */
   async loadTarget(opts) {
-    this.currentTargetOpts = {
-      ...this.currentTargetOpts,
-      ...opts
+    const previous = this.currentTargetOpts;
+    const next = {
+      cacheDir: previous.cacheDir,
+      ...opts,
+      cwd: opts.cwd ?? this.snapshot?.target.repoPath ?? previous.cwd
     };
-    const snap = await this.refresh();
+    const generation = ++this.readGeneration;
+    const analysis = await this.readCode(next);
+    if (generation !== this.readGeneration && this.snapshot) {
+      return this.snapshot;
+    }
+    if (analysis.graph.nodes.length === 0 && (this.snapshot?.nodes.length ?? 0) > 0) {
+      throw emptyTarget(analysis.target.repoPath);
+    }
+    this.currentTargetOpts = next;
+    this.commitAnalysis(analysis);
+    const snap = this.present(this.buildView(analysis, this.getLanguage()), {
+      skipIfUnchanged: true
+    });
     if (this.watchEnabled) {
       this.setupWatcher(snap.target.repoPath);
     }
+    this.rememberTarget(snap);
     return snap;
+  }
+  /** Adds a target with code to the recently opened list; a failed write never fails a load. */
+  rememberTarget(snap) {
+    if (snap.nodes.length === 0) return;
+    try {
+      recordRecentTarget(snap.target);
+    } catch {
+    }
   }
   async getSnapshot() {
     if (!this.snapshot) {
@@ -19857,7 +20170,12 @@ var MoleCodeEngine = class extends EventEmitter {
     return this.snapshot;
   }
   async refresh() {
-    const analysis = await this.analyze();
+    const generation = this.readGeneration;
+    const analysis = await this.readCode(this.currentTargetOpts);
+    if (generation !== this.readGeneration && this.snapshot) {
+      return this.snapshot;
+    }
+    this.commitAnalysis(analysis);
     const view = this.buildView(analysis, this.getLanguage());
     return this.present(view, { skipIfUnchanged: true });
   }
@@ -19874,16 +20192,21 @@ var MoleCodeEngine = class extends EventEmitter {
     if (this.snapshot && this.snapshot.language === target) return this.snapshot;
     return this.present(this.buildView(this.analysis, target), { skipIfUnchanged: false });
   }
-  /** Reads the code: resolves the target, parses and builds the graph. Language-free. */
-  async analyze() {
-    const resolvedTarget = await resolveTarget(this.currentTargetOpts);
+  /** Makes an analysis the current one. */
+  commitAnalysis(analysis) {
+    this.analysis = analysis;
+    this.emit("analysis", { target: analysis.target });
+  }
+  /** Resolves a target and reads its code without changing what the engine shows. */
+  async readCode(targetOpts) {
+    const resolvedTarget = await resolveTarget(targetOpts);
     const [analysis, capabilities] = await Promise.all([
       analyzeRepositoryGraph(resolvedTarget, {
         forceWorkers: this.forceWorkers
       }),
       detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge)
     ]);
-    this.analysis = {
+    return {
       target: resolvedTarget,
       capabilities,
       graph: analysis.graph,
@@ -19893,8 +20216,6 @@ var MoleCodeEngine = class extends EventEmitter {
       projectDescription: readProjectDescription(resolvedTarget.repoPath, resolvedTarget.repoName),
       prefetchScheduled: false
     };
-    this.emit("analysis", { target: resolvedTarget });
-    return this.analysis;
   }
   /**
    * Everything the map says, in one language, derived from an analysis without touching it: the
@@ -20232,12 +20553,12 @@ var MoleCodeEngine = class extends EventEmitter {
 // src/integrations/agent-tools.ts
 import fs16 from "node:fs";
 import os8 from "node:os";
-import path21 from "node:path";
-import { fileURLToPath as fileURLToPath3 } from "node:url";
+import path22 from "node:path";
+import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/integrations/config-files.ts
 import fs15 from "node:fs";
-import path20 from "node:path";
+import path21 from "node:path";
 function skipString(text, start) {
   let i = start + 1;
   while (i < text.length) {
@@ -20298,7 +20619,7 @@ function readJsonConfig(filePath) {
 }
 function writeFileAtomically(filePath, content) {
   const target = fs15.existsSync(filePath) ? fs15.realpathSync(filePath) : filePath;
-  fs15.mkdirSync(path20.dirname(target), { recursive: true });
+  fs15.mkdirSync(path21.dirname(target), { recursive: true });
   const existingMode = fs15.existsSync(target) ? fs15.statSync(target).mode & 511 : void 0;
   const tempPath = `${target}.molecode-${process.pid}-${Date.now()}.tmp`;
   fs15.writeFileSync(tempPath, content, { encoding: "utf8", mode: existingMode ?? 420 });
@@ -20403,25 +20724,25 @@ var INTEGRATION_TOOL_IDS = [
 var MCP_SERVER_NAME = "molecode";
 function appConfigDir(env) {
   if (env.platform === "win32") {
-    return env.env.APPDATA?.trim() || path21.join(env.homeDir, "AppData", "Roaming");
+    return env.env.APPDATA?.trim() || path22.join(env.homeDir, "AppData", "Roaming");
   }
   if (env.platform === "darwin") {
-    return path21.join(env.homeDir, "Library", "Application Support");
+    return path22.join(env.homeDir, "Library", "Application Support");
   }
-  return env.env.XDG_CONFIG_HOME?.trim() || path21.join(env.homeDir, ".config");
+  return env.env.XDG_CONFIG_HOME?.trim() || path22.join(env.homeDir, ".config");
 }
 function copilotHome(env) {
-  return env.env.COPILOT_HOME?.trim() || path21.join(env.homeDir, ".copilot");
+  return env.env.COPILOT_HOME?.trim() || path22.join(env.homeDir, ".copilot");
 }
 function codexHome(env) {
-  return env.env.CODEX_HOME?.trim() || path21.join(env.homeDir, ".codex");
+  return env.env.CODEX_HOME?.trim() || path22.join(env.homeDir, ".codex");
 }
 var TOOL_SPECS = {
   copilot: {
     id: "copilot",
     name: "GitHub Copilot",
     kind: "extension",
-    configPath: (env) => path21.join(copilotHome(env), "extensions", MCP_SERVER_NAME),
+    configPath: (env) => path22.join(copilotHome(env), "extensions", MCP_SERVER_NAME),
     homeDirs: (env) => [copilotHome(env)],
     binaries: ["copilot"]
   },
@@ -20430,8 +20751,8 @@ var TOOL_SPECS = {
     name: "Claude Code",
     kind: "mcp",
     format: "mcpServers-json",
-    configPath: (env) => path21.join(env.homeDir, ".claude.json"),
-    homeDirs: (env) => [path21.join(env.homeDir, ".claude")],
+    configPath: (env) => path22.join(env.homeDir, ".claude.json"),
+    homeDirs: (env) => [path22.join(env.homeDir, ".claude")],
     binaries: ["claude"]
   },
   codex: {
@@ -20439,7 +20760,7 @@ var TOOL_SPECS = {
     name: "OpenAI Codex",
     kind: "mcp",
     format: "codex-toml",
-    configPath: (env) => path21.join(codexHome(env), "config.toml"),
+    configPath: (env) => path22.join(codexHome(env), "config.toml"),
     homeDirs: (env) => [codexHome(env)],
     binaries: ["codex"]
   },
@@ -20448,8 +20769,8 @@ var TOOL_SPECS = {
     name: "Cursor",
     kind: "mcp",
     format: "mcpServers-json",
-    configPath: (env) => path21.join(env.homeDir, ".cursor", "mcp.json"),
-    homeDirs: (env) => [path21.join(env.homeDir, ".cursor")],
+    configPath: (env) => path22.join(env.homeDir, ".cursor", "mcp.json"),
+    homeDirs: (env) => [path22.join(env.homeDir, ".cursor")],
     binaries: ["cursor", "cursor-agent"]
   },
   windsurf: {
@@ -20457,8 +20778,8 @@ var TOOL_SPECS = {
     name: "Windsurf",
     kind: "mcp",
     format: "mcpServers-json",
-    configPath: (env) => path21.join(env.homeDir, ".codeium", "windsurf", "mcp_config.json"),
-    homeDirs: (env) => [path21.join(env.homeDir, ".codeium", "windsurf")],
+    configPath: (env) => path22.join(env.homeDir, ".codeium", "windsurf", "mcp_config.json"),
+    homeDirs: (env) => [path22.join(env.homeDir, ".codeium", "windsurf")],
     binaries: ["windsurf"]
   },
   vscode: {
@@ -20466,8 +20787,8 @@ var TOOL_SPECS = {
     name: "VS Code",
     kind: "mcp",
     format: "vscode-servers-json",
-    configPath: (env) => path21.join(appConfigDir(env), "Code", "User", "mcp.json"),
-    homeDirs: (env) => [path21.join(appConfigDir(env), "Code", "User")],
+    configPath: (env) => path22.join(appConfigDir(env), "Code", "User", "mcp.json"),
+    homeDirs: (env) => [path22.join(appConfigDir(env), "Code", "User")],
     binaries: ["code"]
   },
   gemini: {
@@ -20475,8 +20796,8 @@ var TOOL_SPECS = {
     name: "Gemini CLI",
     kind: "mcp",
     format: "mcpServers-json",
-    configPath: (env) => path21.join(env.homeDir, ".gemini", "settings.json"),
-    homeDirs: (env) => [path21.join(env.homeDir, ".gemini")],
+    configPath: (env) => path22.join(env.homeDir, ".gemini", "settings.json"),
+    homeDirs: (env) => [path22.join(env.homeDir, ".gemini")],
     binaries: ["gemini"]
   },
   "claude-desktop": {
@@ -20484,8 +20805,8 @@ var TOOL_SPECS = {
     name: "Claude Desktop",
     kind: "mcp",
     format: "mcpServers-json",
-    configPath: (env) => path21.join(appConfigDir(env), "Claude", "claude_desktop_config.json"),
-    homeDirs: (env) => [path21.join(appConfigDir(env), "Claude")],
+    configPath: (env) => path22.join(appConfigDir(env), "Claude", "claude_desktop_config.json"),
+    homeDirs: (env) => [path22.join(appConfigDir(env), "Claude")],
     binaries: []
   }
 };
@@ -20517,12 +20838,12 @@ function resolveEnvironment(partial) {
   };
 }
 function findPackageRoot() {
-  let dir = path21.dirname(fileURLToPath3(import.meta.url));
+  let dir = path22.dirname(fileURLToPath4(import.meta.url));
   for (let i = 0; i < 5; i += 1) {
-    if (fs16.existsSync(path21.join(dir, "package.json"))) {
+    if (fs16.existsSync(path22.join(dir, "package.json"))) {
       return dir;
     }
-    const parent = path21.dirname(dir);
+    const parent = path22.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -20530,7 +20851,7 @@ function findPackageRoot() {
 }
 function resolveMcpServerLaunch() {
   const packageRoot = findPackageRoot();
-  const cliPath = path21.join(packageRoot, "dist", "cli.mjs");
+  const cliPath = path22.join(packageRoot, "dist", "cli.mjs");
   const isNpxCache = packageRoot.split(/[\\/]/).includes("_npx");
   if (fs16.existsSync(cliPath) && !isNpxCache) {
     return { command: process.execPath, args: [cliPath, "mcp"] };
@@ -20554,7 +20875,7 @@ function jsonContainerKey(format) {
 function isInstalled(spec, env) {
   const configPath = spec.configPath(env);
   if (spec.kind === "extension") {
-    return fs16.existsSync(path21.join(configPath, "extension.mjs"));
+    return fs16.existsSync(path22.join(configPath, "extension.mjs"));
   }
   if (spec.format === "codex-toml") {
     return fs16.existsSync(configPath) && hasTomlTableEntry(fs16.readFileSync(configPath, "utf8"), "mcp_servers", MCP_SERVER_NAME);
@@ -20584,19 +20905,19 @@ function listIntegrationTools(options) {
 function countFiles(dir) {
   let count = 0;
   for (const entry of fs16.readdirSync(dir, { withFileTypes: true })) {
-    count += entry.isDirectory() ? countFiles(path21.join(dir, entry.name)) : 1;
+    count += entry.isDirectory() ? countFiles(path22.join(dir, entry.name)) : 1;
   }
   return count;
 }
 function installCopilotExtensionAt(destDir, sourceDir) {
-  const srcDir = sourceDir ?? path21.join(findPackageRoot(), ".github", "extensions", MCP_SERVER_NAME);
-  if (!fs16.existsSync(path21.join(srcDir, "extension.mjs"))) {
+  const srcDir = sourceDir ?? path22.join(findPackageRoot(), ".github", "extensions", MCP_SERVER_NAME);
+  if (!fs16.existsSync(path22.join(srcDir, "extension.mjs"))) {
     throw new Error(
-      `Built Copilot extension not found at ${path21.join(srcDir, "extension.mjs")}. Run 'npm run build' first.`
+      `Built Copilot extension not found at ${path22.join(srcDir, "extension.mjs")}. Run 'npm run build' first.`
     );
   }
-  if (path21.resolve(srcDir) !== path21.resolve(destDir)) {
-    fs16.mkdirSync(path21.dirname(destDir), { recursive: true });
+  if (path22.resolve(srcDir) !== path22.resolve(destDir)) {
+    fs16.mkdirSync(path22.dirname(destDir), { recursive: true });
     fs16.rmSync(destDir, { recursive: true, force: true });
     fs16.cpSync(srcDir, destDir, { recursive: true });
   }
@@ -21720,6 +22041,72 @@ function uninstallIntegrations(requested, options) {
   );
 }
 
+// src/server/directory-browser.ts
+import fs17 from "node:fs";
+import os9 from "node:os";
+import path23 from "node:path";
+var MAX_ENTRIES = 500;
+function isGitRepositoryFolder(dirPath) {
+  return fs17.existsSync(path23.join(dirPath, ".git"));
+}
+function listRoots(platform) {
+  if (platform !== "win32") return ["/"];
+  const drives = [];
+  for (let code = "A".charCodeAt(0); code <= "Z".charCodeAt(0); code += 1) {
+    const drive = `${String.fromCharCode(code)}:\\`;
+    if (fs17.existsSync(drive)) drives.push(drive);
+  }
+  return drives;
+}
+function listDirectory(requestedPath, options = {}) {
+  const home = options.homeDir ?? os9.homedir();
+  const platform = options.platform ?? process.platform;
+  const typed = requestedPath?.trim() ? normalizeLocalPathInput(requestedPath, home) : home;
+  const dirPath = path23.resolve(home, typed);
+  if (!fs17.existsSync(dirPath)) {
+    throw pathNotFound(dirPath);
+  }
+  if (!fs17.statSync(dirPath).isDirectory()) {
+    throw notADirectory(dirPath);
+  }
+  const entries = [];
+  let dirents;
+  try {
+    dirents = fs17.readdirSync(dirPath, { withFileTypes: true });
+  } catch {
+    throw notReadable(dirPath);
+  }
+  for (const dirent of dirents) {
+    if (dirent.name.startsWith(".")) continue;
+    const childPath = path23.join(dirPath, dirent.name);
+    let isDirectory = dirent.isDirectory();
+    if (!isDirectory && dirent.isSymbolicLink()) {
+      try {
+        isDirectory = fs17.statSync(childPath).isDirectory();
+      } catch {
+        isDirectory = false;
+      }
+    }
+    if (!isDirectory) continue;
+    entries.push({
+      name: dirent.name,
+      path: childPath,
+      isGitRepository: isGitRepositoryFolder(childPath)
+    });
+    if (entries.length >= MAX_ENTRIES) break;
+  }
+  entries.sort((a, b) => a.name.localeCompare(b.name, void 0, { sensitivity: "base" }));
+  const parent = path23.dirname(dirPath);
+  return {
+    path: dirPath,
+    ...parent !== dirPath ? { parent } : {},
+    isGitRepository: isGitRepositoryFolder(dirPath),
+    entries,
+    home,
+    roots: listRoots(platform)
+  };
+}
+
 // src/server/http-server.ts
 var MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -21733,15 +22120,15 @@ var MIME_TYPES = {
   ".woff2": "font/woff2"
 };
 function resolveDefaultStaticDir() {
-  const here = path22.dirname(fileURLToPath4(import.meta.url));
+  const here = path24.dirname(fileURLToPath5(import.meta.url));
   const candidates = [
-    path22.join(here, "public"),
-    path22.join(here, "..", "dist", "public"),
-    path22.join(here, "..", "..", "dist", "public"),
-    path22.join(process.cwd(), "dist", "public")
+    path24.join(here, "public"),
+    path24.join(here, "..", "dist", "public"),
+    path24.join(here, "..", "..", "dist", "public"),
+    path24.join(process.cwd(), "dist", "public")
   ];
   for (const dir of candidates) {
-    if (fs17.existsSync(path22.join(dir, "index.html"))) {
+    if (fs18.existsSync(path24.join(dir, "index.html"))) {
       return dir;
     }
   }
@@ -21771,14 +22158,16 @@ function readJsonBody(req) {
     req.on("error", reject);
   });
 }
-function sendJson(res, statusCode, payload) {
+function sendJson(res, statusCode, payload, options = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type"
+    ...options.cors === false ? {} : {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type"
+    }
   });
   res.end(body);
 }
@@ -21978,14 +22367,40 @@ data: ${JSON.stringify(toClientSnapshot(currentSnap))}
       }
       if (req.method === "POST" && pathname === "/api/target") {
         const body = await readJsonBody(req);
-        const snap = await engine.loadTarget({
-          input: body.target ?? body.input ?? "",
-          base: body.baseRef ?? body.base,
-          branch: body.branch,
-          pr: body.pr,
-          kind: body.kind
-        });
-        sendJson(res, 200, snap);
+        try {
+          const snap = await engine.loadTarget({
+            input: body.target ?? body.input ?? "",
+            base: body.baseRef ?? body.base,
+            branch: body.branch,
+            pr: body.pr,
+            kind: body.kind,
+            // Read in the loaded repository unless the request names one; never the server's folder.
+            cwd: body.repoPath?.trim() ? body.repoPath : void 0
+          });
+          sendJson(res, 200, snap);
+        } catch (err) {
+          if (!(err instanceof TargetResolutionError)) throw err;
+          sendJson(res, 422, { error: err.message, code: err.code, path: err.targetPath });
+        }
+        return;
+      }
+      if (req.method === "GET" && pathname === "/api/targets/recent") {
+        sendJson(res, 200, { recentTargets: loadRecentTargets() });
+        return;
+      }
+      if (req.method === "GET" && pathname === "/api/fs/list") {
+        try {
+          const listing = listDirectory(reqUrl.searchParams.get("path") ?? void 0);
+          sendJson(res, 200, listing, { cors: false });
+        } catch (err) {
+          if (!(err instanceof TargetResolutionError)) throw err;
+          sendJson(
+            res,
+            422,
+            { error: err.message, code: err.code, path: err.targetPath },
+            { cors: false }
+          );
+        }
         return;
       }
       if (req.method === "POST" && pathname === "/api/refresh") {
@@ -22189,6 +22604,7 @@ data: ${JSON.stringify(toClientSnapshot(currentSnap))}
       }
       if (req.method === "PUT" && pathname === "/api/settings") {
         const patch = await readJsonBody(req);
+        delete patch.recentTargets;
         const before = loadSettings();
         updateSettings(patch);
         const preferencesOnly = Object.keys(patch).every((key) => key === "preferences");
@@ -22258,24 +22674,24 @@ data: ${JSON.stringify(toClientSnapshot(currentSnap))}
       const staticDir = options.staticDir ?? resolveDefaultStaticDir();
       if (staticDir) {
         const relReq = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-        const resolvedAsset = path22.resolve(staticDir, relReq);
-        if (resolvedAsset.startsWith(path22.resolve(staticDir)) && fs17.existsSync(resolvedAsset) && fs17.statSync(resolvedAsset).isFile()) {
-          const ext = path22.extname(resolvedAsset).toLowerCase();
+        const resolvedAsset = path24.resolve(staticDir, relReq);
+        if (resolvedAsset.startsWith(path24.resolve(staticDir)) && fs18.existsSync(resolvedAsset) && fs18.statSync(resolvedAsset).isFile()) {
+          const ext = path24.extname(resolvedAsset).toLowerCase();
           res.writeHead(200, {
             "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
             "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600"
           });
-          fs17.createReadStream(resolvedAsset).pipe(res);
+          fs18.createReadStream(resolvedAsset).pipe(res);
           return;
         }
         if (!pathname.startsWith("/api/")) {
-          const indexFile = path22.join(staticDir, "index.html");
-          if (fs17.existsSync(indexFile)) {
+          const indexFile = path24.join(staticDir, "index.html");
+          if (fs18.existsSync(indexFile)) {
             res.writeHead(200, {
               "Content-Type": "text/html; charset=utf-8",
               "Cache-Control": "no-cache"
             });
-            fs17.createReadStream(indexFile).pipe(res);
+            fs18.createReadStream(indexFile).pipe(res);
             return;
           }
         }
@@ -22322,12 +22738,12 @@ data: ${JSON.stringify(toClientSnapshot(currentSnap))}
 // src/extension.ts
 function isShadowedByProjectExtension() {
   try {
-    const norm = (p) => path23.resolve(p.replace(/^\\\\\?\\/, "")).toLowerCase();
-    const selfPath = norm(fileURLToPath5(import.meta.url));
+    const norm = (p) => path25.resolve(p.replace(/^\\\\\?\\/, "")).toLowerCase();
+    const selfPath = norm(fileURLToPath6(import.meta.url));
     const projectExtPath = norm(
-      path23.join(process.cwd(), ".github", "extensions", "molecode", "extension.mjs")
+      path25.join(process.cwd(), ".github", "extensions", "molecode", "extension.mjs")
     );
-    return selfPath !== projectExtPath && fs18.existsSync(projectExtPath);
+    return selfPath !== projectExtPath && fs19.existsSync(projectExtPath);
   } catch {
     return false;
   }
@@ -22356,7 +22772,6 @@ async function getOrStartInstance(instanceId, input) {
     instances.set(instanceId, entry);
   } else if (resolvedInput !== void 0 || input?.branch !== void 0 || input?.baseRef !== void 0) {
     await entry.server.engine.loadTarget({
-      cwd,
       input: resolvedInput ?? "",
       branch: input?.branch,
       base: input?.baseRef
@@ -22428,7 +22843,6 @@ var molecodeCanvas = createCanvas({
         }
         const input = ctx.input ?? {};
         const snap = await entry.server.engine.loadTarget({
-          cwd: resolveExtensionDefaultCwd(),
           input: input.target ?? "",
           branch: input.branch,
           base: input.baseRef
@@ -22565,7 +22979,6 @@ if (isShadowedByProjectExtension()) {
             const srv = await getSharedServer();
             if (args.target || args.branch || args.baseRef) {
               await srv.engine.loadTarget({
-                cwd: resolveExtensionDefaultCwd(),
                 input: args.target ?? "",
                 branch: args.branch,
                 base: args.baseRef
@@ -22607,7 +23020,6 @@ if (isShadowedByProjectExtension()) {
             const srv = await getSharedServer();
             if (args.target || args.baseRef) {
               await srv.engine.loadTarget({
-                cwd: resolveExtensionDefaultCwd(),
                 input: args.target ?? "",
                 base: args.baseRef
               });

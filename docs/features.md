@@ -25,6 +25,24 @@ The compact navigator in the top corner shows the path you dived through as glas
 | **Next layers** | The lowest slab lists where you can go next (up to 6, then *All N*). Any row flies there. |
 | **Glass pills** | The glass layers that exist at this level, with their counts. A click turns one on. |
 
+When there is nothing to map (a folder with no source files MoleCode reads), the navigator opens by itself, says why and lists what you opened recently.
+
+## Switch what the map shows
+
+Click the repository name in the top bar.
+
+| Tab | What it does |
+|---|---|
+| **PRs** and **Branches** | Open a pull request, a branch, or a branch compared with another. |
+| **Local** | *Working tree of …* reloads the repository on screen. Type any folder path (`C:\code\app`, `~/code/app`, or a pasted "Copy as path"), or **Browse…** your folders; git repositories are marked. |
+| **Recent** | Everything you opened lately (repositories, folders, branches and PRs), one click to reopen. |
+
+- **Any folder works**, git or not. A plain folder has no branches, PRs or Changes, so those are hidden.
+- The paste box at the top takes a PR link, a branch, `base...head` or a folder path.
+- **Nothing is lost on a mistake.** A path that doesn't exist, a file, or a folder with no code keeps the current map and says why, right in the switcher.
+- After a switch, **Back to …** under the top bar returns to where you were.
+- *Browse…* only lists folder names, never file contents, and only to the MoleCode page itself.
+
 ## Right-click menu
 
 Right-click a layer, module, call arrow or empty space (or press Shift+F10 on a focused card) for a small glass menu:

@@ -96,7 +96,7 @@ npx github:dvireich/MoleCode https://github.com/owner/repo/pull/123
 npx github:dvireich/MoleCode https://dev.azure.com/org/project/_git/repo/pullrequest/42
 ```
 
-On the map, the switcher in the top bar opens another one: a PR, a branch, a folder on this computer (type a path or browse), or anything you opened recently ([how](docs/architecture.md#switching-what-the-map-shows)).
+On the map, the switcher in the top bar opens another one: a PR, a branch, a folder on this computer (type a path or browse), or anything you opened recently ([how](docs/features.md#switch-what-the-map-shows)).
 
 **Add it to your AI tools** (safe to run again; `uninstall` removes it):
 
