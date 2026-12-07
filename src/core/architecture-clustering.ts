@@ -800,9 +800,16 @@ class ResponsibilityNamer {
     const centralDoc = ownDoc(this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? ""));
     if (centralDoc) return centralDoc;
     if (topic) return t("fallback.architecture.handles", { topic });
-    // Nothing else to go on: say which code it holds, by the last word of its main module's name.
+    // Nothing else to go on: say which code it holds, by the last word of its main module's name
+    // that is long enough to tie the sentence to the code (a catalog named "he" falls back to its folder).
     const central = this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? "");
-    const word = central ? splitWords(central.title).pop() : undefined;
+    const titleWords = central ? splitWords(central.title) : [];
+    const longEnough = (words: string[]): string | undefined =>
+      [...words].reverse().find((w) => w.length >= MIN_GROUNDING_WORD);
+    const word =
+      longEnough(titleWords) ??
+      (central ? longEnough(splitWords(path.posix.dirname(central.path))) : undefined) ??
+      titleWords.pop();
     return word ? t("fallback.architecture.holdsCode", { word }) : t("fallback.architecture.supports", { repo });
   }
 
