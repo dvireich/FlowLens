@@ -1,0 +1,6 @@
+---
+description: How to build on MoleCode; always read AGENTS.md first.
+alwaysApply: true
+---
+
+Follow @AGENTS.md at the repository root: what MoleCode is, the golden rules, how to build and verify, and the definition of done. Before you start, read the skills in `.github/skills/<name>/SKILL.md` that match your task.
