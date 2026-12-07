@@ -380,12 +380,13 @@ export const he: typeof en = {
       step: "שלב"
     },
     target: {
-      chipTitle: "{target} — מעבר ל-repo, ל-branch או ל-pull request אחר",
+      chipTitle: "{target} — מעבר ל-repo, לתיקייה, ל-branch או ל-pull request אחר",
       switching: "מחליפים…",
-      popoverLabel: "החלפת repo, branch או PR",
-      inputPlaceholder: "הדבקת URL של PR מ-GitHub/ADO, branch או base...head",
+      popoverLabel: "החלפת repo, תיקייה, branch או PR",
+      inputPlaceholder: "הדבקת URL של PR, branch, base...head או נתיב לתיקייה",
       load: "טעינה",
-      previewHint: "{badge}: {detail}"
+      previewHint: "{badge}: {detail}",
+      folderBadge: "תיקייה"
     },
     sync: {
       liveTitle: "סנכרון חי פעיל — לחיצה מרעננת את תמונת המצב",
@@ -409,7 +410,36 @@ export const he: typeof en = {
     tabs: {
       prs: "PR-ים ({count})",
       branches: "branch-ים ({count})",
-      working: "מקומי"
+      working: "מקומי",
+      recent: "אחרונים ({count})"
+    },
+    local: {
+      workingTree: "עץ העבודה של {repo}",
+      reloadFolder: "טעינה מחדש של {repo}",
+      pathLabel: "נתיב ל-repo או לתיקייה",
+      pathPlaceholder: "C:\\code\\my-app או ~/code/my-app",
+      open: "פתיחה",
+      browse: "עיון…",
+      hint: "כל תיקייה מתאימה. ב-repo של git רואים גם את ה-branch-ים, השינויים וה-PR-ים.",
+      recentTitle: "תיקיות מקומיות אחרונות"
+    },
+    browser: {
+      label: "בחירת תיקייה",
+      up: "תיקייה אחת למעלה",
+      home: "תיקיית הבית",
+      openThis: "פתיחת התיקייה הזו",
+      gitTag: "git",
+      empty: "אין כאן תיקיות.",
+      loading: "טוענים…",
+      close: "סגירת העיון בתיקיות"
+    },
+    recent: {
+      empty: "עוד לא נפתח כלום. repo-ים, תיקיות, branch-ים ו-PR-ים שתפתחו יופיעו כאן.",
+      folderTag: "תיקייה"
+    },
+    back: {
+      label: "חזרה אל {target}",
+      dismiss: "סגירה"
     },
     prList: {
       empty: "אין PR-ים פתוחים — אפשר להדביק למעלה URL של כל PR."
@@ -421,6 +451,16 @@ export const he: typeof en = {
       filterPlaceholder: "סינון branch-ים…",
       empty: "אין branch-ים תואמים.",
       head: "head"
+    }
+  },
+  targets: {
+    errors: {
+      pathNotFound: "לא מצאנו את {path}. כדאי לבדוק את הנתיב ולנסות שוב.",
+      notADirectory: "{path} הוא קובץ. צריך לבחור תיקייה.",
+      notGitRepository:
+        "{path} היא תיקייה רגילה, ולכן אין בה branch-ים, השוואות או pull request-ים.",
+      notReadable: "ל-MoleCode אין הרשאה לקרוא את {path}.",
+      emptyTarget: "לא נמצא ב-{path} קוד ש-MoleCode יודע לקרוא. המפה הנוכחית נשארת."
     }
   },
   composer: {
@@ -608,7 +648,7 @@ export const he: typeof en = {
       azdoPrDetail: "repo {repo}",
       compareRange: "טווח השוואה",
       branchDiff: "diff בין branches",
-      localRepo: "repo מקומי",
+      localRepo: "repo או תיקייה מקומיים",
       branchRef: "Branch / Ref",
       rangeDetail: "{base} ← {head}"
     },
@@ -1154,6 +1194,12 @@ export const he: typeof en = {
     closePanel: "סגירת חלונית הניווט",
     data: "נתונים",
     repositoryFallback: "הריפו",
+    empty: {
+      title: "אין כאן מה למפות",
+      reason: "ב-{name} אין קוד ש-MoleCode יודע לקרוא: אין בה קובצי מקור בשפה שהוא מכיר.",
+      recentTitle: "אפשר לפתוח במקום אחד מאלה",
+      noRecent: "אפשר לפתוח repo או תיקייה מהמחליף שבראש המסך."
+    },
     pathSeparator: " ‹ ",
     close: "סגירה",
     foldLevel: "הצגת הנתיב בלבד ברמה הזו",

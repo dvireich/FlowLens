@@ -31,6 +31,8 @@ import { isInAnalysisIgnoredDir } from "./git-utils.js";
 import { detectImprovements } from "./improvements.js";
 import { produceAllMapLayers, withArchitectureOverlayCounts } from "./map-layers.js";
 import { readProductNames, synthesizeScenariosWithCoverage } from "./scenario-synthesizer.js";
+import { recordRecentTarget } from "./recent-targets.js";
+import { emptyTarget } from "./target-errors.js";
 import { type ResolveTargetOptions, resolveTarget } from "./target-resolver.js";
 import type {
   AgentRunState,
@@ -229,6 +231,8 @@ export class MoleCodeEngine extends EventEmitter {
   private readonly architectureFailures = new Set<string>();
   private readonly semanticRuns = new Map<string, Promise<unknown>>();
   private disposed = false;
+  /** Bumped by every switch: a read that started before it is stale and is not shown. */
+  private readGeneration = 0;
   constructor(options: MoleCodeEngineOptions = {}) {
     super();
     this.currentTargetOpts = options.initialTarget ?? { cwd: process.cwd() };
@@ -251,19 +255,52 @@ export class MoleCodeEngine extends EventEmitter {
     if (this.watchEnabled) {
       this.setupWatcher(snap.target.repoPath);
     }
+    this.rememberTarget(snap);
     return snap;
   }
 
+  /**
+   * Switches the map to another target. A path, branch or pull request is read in the loaded
+   * repository (never the process's folder), and a target that fails to open, or has no code
+   * where the map on screen has some, leaves the map on screen as it is.
+   */
   async loadTarget(opts: ResolveTargetOptions): Promise<MoleCodeSnapshot> {
-    this.currentTargetOpts = {
-      ...this.currentTargetOpts,
-      ...opts
+    const previous = this.currentTargetOpts;
+    const next: ResolveTargetOptions = {
+      cacheDir: previous.cacheDir,
+      ...opts,
+      cwd: opts.cwd ?? this.snapshot?.target.repoPath ?? previous.cwd
     };
-    const snap = await this.refresh();
+    // Any read already under way (a watcher refresh, an earlier switch) is now stale.
+    const generation = ++this.readGeneration;
+    const analysis = await this.readCode(next);
+    if (generation !== this.readGeneration && this.snapshot) {
+      // A later switch was asked for meanwhile; it decides what the map shows.
+      return this.snapshot;
+    }
+    if (analysis.graph.nodes.length === 0 && (this.snapshot?.nodes.length ?? 0) > 0) {
+      throw emptyTarget(analysis.target.repoPath);
+    }
+    this.currentTargetOpts = next;
+    this.commitAnalysis(analysis);
+    const snap = this.present(this.buildView(analysis, this.getLanguage()), {
+      skipIfUnchanged: true
+    });
     if (this.watchEnabled) {
       this.setupWatcher(snap.target.repoPath);
     }
+    this.rememberTarget(snap);
     return snap;
+  }
+
+  /** Adds a target with code to the recently opened list; a failed write never fails a load. */
+  private rememberTarget(snap: MoleCodeSnapshot): void {
+    if (snap.nodes.length === 0) return;
+    try {
+      recordRecentTarget(snap.target);
+    } catch {
+      // The list is a convenience; a read-only settings folder must not break the map.
+    }
   }
 
   async getSnapshot(): Promise<MoleCodeSnapshot> {
@@ -274,7 +311,13 @@ export class MoleCodeEngine extends EventEmitter {
   }
 
   async refresh(): Promise<MoleCodeSnapshot> {
-    const analysis = await this.analyze();
+    const generation = this.readGeneration;
+    const analysis = await this.readCode(this.currentTargetOpts);
+    if (generation !== this.readGeneration && this.snapshot) {
+      // A switch started while this read ran: its target, not this one, goes on screen.
+      return this.snapshot;
+    }
+    this.commitAnalysis(analysis);
     const view = this.buildView(analysis, this.getLanguage());
     return this.present(view, { skipIfUnchanged: true });
   }
@@ -293,16 +336,22 @@ export class MoleCodeEngine extends EventEmitter {
     return this.present(this.buildView(this.analysis, target), { skipIfUnchanged: false });
   }
 
-  /** Reads the code: resolves the target, parses and builds the graph. Language-free. */
-  private async analyze(): Promise<EngineAnalysis> {
-    const resolvedTarget = await resolveTarget(this.currentTargetOpts);
+  /** Makes an analysis the current one. */
+  private commitAnalysis(analysis: EngineAnalysis): void {
+    this.analysis = analysis;
+    this.emit("analysis", { target: analysis.target });
+  }
+
+  /** Resolves a target and reads its code without changing what the engine shows. */
+  private async readCode(targetOpts: ResolveTargetOptions): Promise<EngineAnalysis> {
+    const resolvedTarget = await resolveTarget(targetOpts);
     const [analysis, capabilities] = await Promise.all([
       analyzeRepositoryGraph(resolvedTarget, {
         forceWorkers: this.forceWorkers
       }),
       detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge)
     ]);
-    this.analysis = {
+    return {
       target: resolvedTarget,
       capabilities,
       graph: analysis.graph,
@@ -312,8 +361,6 @@ export class MoleCodeEngine extends EventEmitter {
       projectDescription: readProjectDescription(resolvedTarget.repoPath, resolvedTarget.repoName),
       prefetchScheduled: false
     };
-    this.emit("analysis", { target: resolvedTarget });
-    return this.analysis;
   }
 
   /**

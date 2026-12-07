@@ -1,27 +1,37 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ExternalLink,
+  Folder,
   FolderGit2,
+  FolderOpen,
   GitBranch,
   GitCompare,
   GitMerge,
   GitPullRequest,
+  History,
   RefreshCw,
   Search,
   Settings,
   TerminalSquare,
+  Undo2,
   X
 } from "lucide-react";
 import { useChromeSafeZone } from "../chromeSafeZone";
+import { recentTargetPayload } from "../api";
 import { resolveTextDir, Trans, useI18n } from "../i18n";
 import { parseOmniboxPreview, sanitizePlainTextLabel } from "../layout";
+import { isCurrentTarget, targetSummaryLabel } from "../targets";
 import { useFittingPlaceholder } from "../useFittingPlaceholder";
 import type {
   AuthStatusPayload,
   MoleCodeSnapshot,
-  FlowScenario
+  FlowScenario,
+  RecentTarget,
+  TargetSwitchPayload
 } from "../types";
 import { AccountMenu } from "./AccountMenu";
+import { DirectoryBrowser } from "./DirectoryBrowser";
+import { TargetKindIcon } from "./TargetKindIcon";
 
 /** Longest target label (repo · branch) the top bar shows in each layout mode. */
 const TARGET_LABEL_MAX_CHARS = { wide: 44, narrow: 22 } as const;
@@ -36,6 +46,14 @@ export function abbreviateMiddle(text: string, maxChars: number): string {
   return `${text.slice(0, head)}…${text.slice(text.length - tail)}`;
 }
 
+/** A target to return to after a switch. */
+export interface BackTarget {
+  label: string;
+  payload: TargetSwitchPayload;
+}
+
+type PopoverTab = "prs" | "branches" | "local" | "recent";
+
 export interface MapOmnibarProps {
   snapshot: MoleCodeSnapshot;
   scenarios: FlowScenario[];
@@ -47,13 +65,11 @@ export interface MapOmnibarProps {
   switchingTarget: boolean;
   onSelectFlow: (flowId: string) => void;
   onSelectStep: (flowId: string, stepId: string) => void;
-  onSwitchTarget: (payload: {
-    input?: string;
-    kind?: MoleCodeSnapshot["target"]["kind"];
-    branch?: string;
-    base?: string;
-    pr?: number | string;
-  }) => Promise<void>;
+  /** Switches the map; resolves to why it failed (the map stays as it was), or null. */
+  onSwitchTarget: (payload: TargetSwitchPayload) => Promise<string | null>;
+  recentTargets: RecentTarget[];
+  backTarget: BackTarget | null;
+  onDismissBack: () => void;
   onMergePullRequest?: (
     mergeMethod: "squash" | "merge" | "rebase"
   ) => Promise<void>;
@@ -80,6 +96,9 @@ export function MapOmnibar({
   onSelectFlow,
   onSelectStep,
   onSwitchTarget,
+  recentTargets,
+  backTarget,
+  onDismissBack,
   onMergePullRequest,
   onRefresh,
   onOpenSettings,
@@ -88,8 +107,11 @@ export function MapOmnibar({
 }: MapOmnibarProps) {
   const [targetOpen, setTargetOpen] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
-  const [popoverTab, setPopoverTab] = useState<"prs" | "branches">("branches");
+  const [popoverTab, setPopoverTab] = useState<PopoverTab>("branches");
   const [rawTargetInput, setRawTargetInput] = useState("");
+  const [localPathInput, setLocalPathInput] = useState("");
+  const [browsing, setBrowsing] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const [branchFilter, setBranchFilter] = useState("");
   const [compareBase, setCompareBase] = useState("");
   const [mergeOpen, setMergeOpen] = useState(false);
@@ -136,13 +158,16 @@ export function MapOmnibar({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const isGitRepository = snapshot.target.isGitRepository;
+
   useEffect(() => {
     if (targetOpen) {
       const hasPrs = (snapshot.target.openPullRequests?.length ?? 0) > 0;
-      setPopoverTab(hasPrs ? "prs" : "branches");
+      setPopoverTab(!isGitRepository ? "local" : hasPrs ? "prs" : "branches");
+      setBrowsing(false);
       window.setTimeout(() => targetInputRef.current?.focus(), 20);
     }
-  }, [targetOpen, snapshot.target.openPullRequests?.length]);
+  }, [targetOpen, snapshot.target.openPullRequests?.length, isGitRepository]);
 
   const preview = useMemo(
     () => parseOmniboxPreview(rawTargetInput),
@@ -150,16 +175,36 @@ export function MapOmnibar({
     [rawTargetInput, language]
   );
 
-  const targetSummary = useMemo(() => {
-    const t = snapshot.target;
-    if (t.kind === "pr" && t.prMetadata?.number) {
-      return `${t.repoName} · PR #${t.prMetadata.number}`;
+  const targetSummary = useMemo(() => targetSummaryLabel(snapshot.target), [snapshot.target]);
+
+  const otherRecentTargets = useMemo(
+    () => recentTargets.filter((r) => !isCurrentTarget(r, snapshot.target)),
+    [recentTargets, snapshot.target]
+  );
+  const recentFolders = useMemo(
+    () => otherRecentTargets.filter((r) => r.kind === "working"),
+    [otherRecentTargets]
+  );
+
+  /** Switches; on success the switcher closes, on failure it stays open and says why. */
+  const runSwitch = async (payload: TargetSwitchPayload): Promise<boolean> => {
+    setSwitchError(null);
+    const error = await onSwitchTarget(payload);
+    if (error) {
+      setSwitchError(error);
+      // A failure from outside the switcher (going back) opens it, so the reason is seen.
+      setTargetOpen(true);
+      return false;
     }
-    if (t.kind === "compare") {
-      return `${t.repoName} · ${t.baseRef || t.defaultBranch}..${t.branchName || t.headRef}`;
-    }
-    return `${t.repoName} · ${t.branchName || t.currentBranch}`;
-  }, [snapshot.target]);
+    setTargetOpen(false);
+    setBrowsing(false);
+    return true;
+  };
+
+  const selectTab = (tab: PopoverTab) => {
+    setPopoverTab(tab);
+    setSwitchError(null);
+  };
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -219,9 +264,18 @@ export function MapOmnibar({
     e.preventDefault();
     const trimmed = rawTargetInput.trim();
     if (!trimmed) return;
-    await onSwitchTarget({ input: trimmed });
-    setRawTargetInput("");
-    setTargetOpen(false);
+    if (await runSwitch({ input: trimmed })) {
+      setRawTargetInput("");
+    }
+  };
+
+  const handleLocalPathSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = localPathInput.trim();
+    if (!trimmed) return;
+    if (await runSwitch({ kind: "working", input: trimmed })) {
+      setLocalPathInput("");
+    }
   };
 
   return (
@@ -239,7 +293,10 @@ export function MapOmnibar({
         <button
           type="button"
           className={`fl-map-target-chip ${targetOpen ? "is-open" : ""}`}
-          onClick={() => setTargetOpen((v) => !v)}
+          onClick={() => {
+            setSwitchError(null);
+            setTargetOpen((v) => !v);
+          }}
           disabled={switchingTarget}
           title={t("omnibar.target.chipTitle", { target: targetSummary })}
         >
@@ -247,8 +304,10 @@ export function MapOmnibar({
             <GitPullRequest size={12} />
           ) : snapshot.target.kind === "compare" ? (
             <GitCompare size={12} />
-          ) : (
+          ) : snapshot.target.isGitRepository ? (
             <GitBranch size={12} />
+          ) : (
+            <Folder size={12} />
           )}
           {switchingTarget ? (
             <span className="fl-map-target-chip-text">
@@ -329,6 +388,40 @@ export function MapOmnibar({
         </div>
       </div>
 
+      {backTarget && !targetOpen && !switchingTarget && (
+        <div className="fl-target-back-row" data-testid="target-back-row">
+          <button
+            type="button"
+            className="fl-target-back-btn fl-glass-surface"
+            data-testid="target-back"
+            onClick={() => void runSwitch(backTarget.payload).then((ok) => ok && onDismissBack())}
+          >
+            <Undo2 size={12} className="fl-flip-in-rtl" />
+            <span>
+              <Trans
+                k="omnibar.back.label"
+                values={{
+                  target: (
+                    <bdi dir="ltr">
+                      {abbreviateMiddle(backTarget.label, TARGET_LABEL_MAX_CHARS[mode])}
+                    </bdi>
+                  )
+                }}
+              />
+            </span>
+          </button>
+          <button
+            type="button"
+            className="fl-target-back-dismiss"
+            onClick={onDismissBack}
+            aria-label={t("omnibar.back.dismiss")}
+            title={t("omnibar.back.dismiss")}
+          >
+            <X size={11} />
+          </button>
+        </div>
+      )}
+
       {/* Search Fly-To Dropdown */}
         {searchFocused && searchResults.length > 0 && (
           <div className="fl-map-search-dropdown" role="listbox">
@@ -367,6 +460,7 @@ export function MapOmnibar({
             className="fl-map-target-popover"
             role="dialog"
             aria-label={t("omnibar.target.popoverLabel")}
+            data-testid="target-popover"
           >
             <form
               onSubmit={(e) => void handleTargetSubmit(e)}
@@ -376,15 +470,20 @@ export function MapOmnibar({
                 ref={targetInputRef}
                 type="text"
                 value={rawTargetInput}
-                onChange={(e) => setRawTargetInput(e.target.value)}
+                onChange={(e) => {
+                  setRawTargetInput(e.target.value);
+                  setSwitchError(null);
+                }}
                 placeholder={t("omnibar.target.inputPlaceholder")}
                 dir={rawTargetInput ? "auto" : undefined}
                 className="fl-lux-input"
+                data-testid="target-input"
               />
               <button
                 type="submit"
                 className="fl-btn fl-btn-primary fl-btn-sm"
                 disabled={!rawTargetInput.trim() || switchingTarget}
+                data-testid="target-load"
               >
                 {t("omnibar.target.load")}
               </button>
@@ -399,6 +498,17 @@ export function MapOmnibar({
                   }}
                 />
               </div>
+            )}
+
+            {switchError && (
+              <p
+                className="fl-target-inline-error"
+                role="alert"
+                dir="auto"
+                data-testid="target-switch-error"
+              >
+                {switchError}
+              </p>
             )}
 
             {snapshot.target.kind === "pr" && snapshot.target.prMetadata && (
@@ -470,43 +580,164 @@ export function MapOmnibar({
               </div>
             )}
 
-            <div className="fl-sidebar-omni-tabs">
+            <div className="fl-sidebar-omni-tabs" role="tablist">
+              {isGitRepository && (
+                <>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={popoverTab === "prs"}
+                    className={`fl-omnibox-tab ${popoverTab === "prs" ? "is-active" : ""}`}
+                    onClick={() => selectTab("prs")}
+                    data-testid="target-tab-prs"
+                  >
+                    {t("omnibar.tabs.prs", {
+                      count: snapshot.target.openPullRequests?.length ?? 0
+                    })}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={popoverTab === "branches"}
+                    className={`fl-omnibox-tab ${popoverTab === "branches" ? "is-active" : ""}`}
+                    onClick={() => selectTab("branches")}
+                    data-testid="target-tab-branches"
+                  >
+                    {t("omnibar.tabs.branches", {
+                      count: snapshot.target.availableBranches?.length ?? 0
+                    })}
+                  </button>
+                </>
+              )}
               <button
                 type="button"
-                className={`fl-omnibox-tab ${
-                  popoverTab === "prs" ? "is-active" : ""
-                }`}
-                onClick={() => setPopoverTab("prs")}
-              >
-                {t("omnibar.tabs.prs", {
-                  count: snapshot.target.openPullRequests?.length ?? 0
-                })}
-              </button>
-              <button
-                type="button"
-                className={`fl-omnibox-tab ${
-                  popoverTab === "branches" ? "is-active" : ""
-                }`}
-                onClick={() => setPopoverTab("branches")}
-              >
-                {t("omnibar.tabs.branches", {
-                  count: snapshot.target.availableBranches?.length ?? 0
-                })}
-              </button>
-              <button
-                type="button"
-                className="fl-omnibox-tab"
-                onClick={() => {
-                  void onSwitchTarget({ kind: "working", input: "." });
-                  setTargetOpen(false);
-                }}
+                role="tab"
+                aria-selected={popoverTab === "local"}
+                className={`fl-omnibox-tab ${popoverTab === "local" ? "is-active" : ""}`}
+                onClick={() => selectTab("local")}
+                data-testid="target-tab-local"
               >
                 <TerminalSquare size={11} />
                 <span>{t("omnibar.tabs.working")}</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={popoverTab === "recent"}
+                className={`fl-omnibox-tab ${popoverTab === "recent" ? "is-active" : ""}`}
+                onClick={() => selectTab("recent")}
+                data-testid="target-tab-recent"
+              >
+                <History size={11} />
+                <span>{t("omnibar.tabs.recent", { count: otherRecentTargets.length })}</span>
+              </button>
             </div>
 
-            {popoverTab === "prs" ? (
+            {popoverTab === "local" ? (
+              <div className="fl-sidebar-omni-list is-local" data-testid="target-local-panel">
+                <button
+                  type="button"
+                  className="fl-sidebar-omni-row is-primary"
+                  data-testid="local-working-tree"
+                  disabled={switchingTarget}
+                  onClick={() =>
+                    void runSwitch({
+                      kind: "working",
+                      input: snapshot.target.repoPath,
+                      repoPath: snapshot.target.repoPath
+                    })
+                  }
+                >
+                  {isGitRepository ? <FolderGit2 size={12} /> : <Folder size={12} />}
+                  <span className="fl-sidebar-omni-row-text" dir="auto">
+                    {isGitRepository
+                      ? t("omnibar.local.workingTree", { repo: snapshot.target.repoName })
+                      : t("omnibar.local.reloadFolder", { repo: snapshot.target.repoName })}
+                  </span>
+                </button>
+
+                <form
+                  onSubmit={(e) => void handleLocalPathSubmit(e)}
+                  className="fl-sidebar-omni-form"
+                  data-testid="local-path-form"
+                >
+                  <input
+                    type="text"
+                    value={localPathInput}
+                    onChange={(e) => {
+                      setLocalPathInput(e.target.value);
+                      setSwitchError(null);
+                    }}
+                    placeholder={t("omnibar.local.pathPlaceholder")}
+                    aria-label={t("omnibar.local.pathLabel")}
+                    dir="ltr"
+                    className="fl-lux-input"
+                    data-testid="local-path-input"
+                    spellCheck={false}
+                  />
+                  <button
+                    type="submit"
+                    className="fl-btn fl-btn-primary fl-btn-sm"
+                    disabled={!localPathInput.trim() || switchingTarget}
+                    data-testid="local-path-open"
+                  >
+                    {t("omnibar.local.open")}
+                  </button>
+                  <button
+                    type="button"
+                    className="fl-btn fl-btn-secondary fl-btn-sm"
+                    onClick={() => setBrowsing((v) => !v)}
+                    aria-expanded={browsing}
+                    data-testid="local-browse"
+                  >
+                    <FolderOpen size={12} />
+                    <span>{t("omnibar.local.browse")}</span>
+                  </button>
+                </form>
+
+                {browsing ? (
+                  <DirectoryBrowser
+                    recentFolders={recentFolders}
+                    disabled={switchingTarget}
+                    onOpen={(folderPath) =>
+                      void runSwitch({ kind: "working", input: folderPath })
+                    }
+                    onClose={() => setBrowsing(false)}
+                  />
+                ) : (
+                  <p className="fl-sidebar-omni-hint">{t("omnibar.local.hint")}</p>
+                )}
+
+                {!browsing && recentFolders.length > 0 && (
+                  <>
+                    <span className="fl-step-dig-caption">{t("omnibar.local.recentTitle")}</span>
+                    {recentFolders.map((r) => (
+                      <RecentTargetRow
+                        key={r.id}
+                        target={r}
+                        disabled={switchingTarget}
+                        onOpen={() => void runSwitch(recentTargetPayload(r))}
+                      />
+                    ))}
+                  </>
+                )}
+              </div>
+            ) : popoverTab === "recent" ? (
+              <div className="fl-sidebar-omni-list" data-testid="target-recent-panel">
+                {otherRecentTargets.length === 0 ? (
+                  <p className="fl-sidebar-omni-empty">{t("omnibar.recent.empty")}</p>
+                ) : (
+                  otherRecentTargets.map((r) => (
+                    <RecentTargetRow
+                      key={r.id}
+                      target={r}
+                      disabled={switchingTarget}
+                      onOpen={() => void runSwitch(recentTargetPayload(r))}
+                    />
+                  ))
+                )}
+              </div>
+            ) : popoverTab === "prs" ? (
               <div className="fl-sidebar-omni-list">
                 {(snapshot.target.openPullRequests?.length ?? 0) === 0 ? (
                   <p className="fl-sidebar-omni-empty">
@@ -518,14 +749,15 @@ export function MapOmnibar({
                       key={pr.number}
                       type="button"
                       className="fl-sidebar-omni-row"
-                      onClick={() => {
-                        void onSwitchTarget({
+                      disabled={switchingTarget}
+                      onClick={() =>
+                        void runSwitch({
                           kind: "pr",
                           pr: pr.number,
-                          input: pr.url || String(pr.number)
-                        });
-                        setTargetOpen(false);
-                      }}
+                          input: pr.url || String(pr.number),
+                          repoPath: snapshot.target.repoPath
+                        })
+                      }
                     >
                       <span className="fl-pr-num" dir="ltr">#{pr.number}</span>
                       <span
@@ -588,22 +820,24 @@ export function MapOmnibar({
                       key={`${b.isRemote ? "r" : "l"}-${b.name}`}
                       type="button"
                       className="fl-sidebar-omni-row"
+                      disabled={switchingTarget}
                       onClick={() => {
                         if (compareBase && compareBase !== b.name) {
-                          void onSwitchTarget({
+                          void runSwitch({
                             kind: "compare",
                             base: compareBase,
                             branch: b.name,
-                            input: `${compareBase}...${b.name}`
+                            input: `${compareBase}...${b.name}`,
+                            repoPath: snapshot.target.repoPath
                           });
                         } else {
-                          void onSwitchTarget({
+                          void runSwitch({
                             kind: "branch",
                             branch: b.name,
-                            input: b.name
+                            input: b.name,
+                            repoPath: snapshot.target.repoPath
                           });
                         }
-                        setTargetOpen(false);
                       }}
                     >
                       <GitBranch size={12} />
@@ -623,5 +857,37 @@ export function MapOmnibar({
           </div>
         )}
     </div>
+  );
+}
+
+/** One recently opened target: its kind, its name and, for a plain folder, a folder tag. */
+function RecentTargetRow({
+  target,
+  disabled,
+  onOpen
+}: {
+  target: RecentTarget;
+  disabled: boolean;
+  onOpen: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <button
+      type="button"
+      className="fl-sidebar-omni-row"
+      data-testid="recent-target-row"
+      data-target-id={target.id}
+      title={target.repoPath}
+      disabled={disabled}
+      onClick={onOpen}
+    >
+      <TargetKindIcon kind={target.kind} isGitRepository={target.isGitRepository} />
+      <span className="fl-sidebar-omni-row-text" dir="auto">
+        {target.label}
+      </span>
+      {!target.isGitRepository && (
+        <span className="fl-mini-tag">{t("omnibar.recent.folderTag")}</span>
+      )}
+    </button>
   );
 }

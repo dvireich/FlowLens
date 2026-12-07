@@ -82,6 +82,7 @@ export function createDemoSnapshot(): MoleCodeSnapshot {
       headRef: "feat/realtime-settlement-pipeline",
       displayLabel: "PR #42 · Realtime Settlement & Fraud Guard",
       branchName: "feat/realtime-settlement-pipeline",
+      isGitRepository: true,
       forge: {
         provider: "github",
         host: "github.com",

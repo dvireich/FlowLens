@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   buildLocalForgeRef,
   detectRepoForge,
@@ -17,6 +18,7 @@ import {
   resolveGitRoot,
   runCmd
 } from "./git-utils.js";
+import { notADirectory, notGitRepository, pathNotFound } from "./target-errors.js";
 import type {
   ForgeRepoRef,
   PullRequestSummary,
@@ -128,8 +130,49 @@ export function parseTargetInput(rawInput: string): ParsedTargetSpec {
 
   return {
     kind: "local",
-    localPath: trimmed
+    localPath: normalizeLocalPathInput(trimmed)
   };
+}
+
+/**
+ * A path as people paste it: surrounding quotes (Windows "Copy as path") are dropped, `~` is the
+ * home folder and `file://` URLs become paths.
+ */
+export function normalizeLocalPathInput(rawPath: string, homeDir = os.homedir()): string {
+  let value = rawPath.trim();
+  const quoted =
+    value.length >= 2 &&
+    ((value.startsWith('"') && value.endsWith('"')) ||
+     (value.startsWith("'") && value.endsWith("'")));
+  if (quoted) {
+    value = value.slice(1, -1).trim();
+  }
+  if (/^file:\/\//i.test(value)) {
+    try {
+      value = fileURLToPath(value);
+    } catch {
+      // Not a local file URL; read it as typed.
+    }
+  }
+  if (value === "~") {
+    return homeDir;
+  }
+  if (value.startsWith("~/") || value.startsWith("~\\")) {
+    return path.join(homeDir, value.slice(2));
+  }
+  return value;
+}
+
+/** A branch, comparison or pull request was asked for, which only a git repository has. */
+function needsGitHistory(parsed: ParsedTargetSpec, options: ResolveTargetOptions): boolean {
+  return (
+    parsed.kind !== "local" ||
+    options.kind === "branch" ||
+    options.kind === "compare" ||
+    options.kind === "pr" ||
+    options.branch !== undefined ||
+    options.pr !== undefined
+  );
 }
 
 async function ensureCachedRemoteRepo(
@@ -315,32 +358,38 @@ export async function resolveTarget(options: ResolveTargetOptions): Promise<Reso
   const cwdGitRoot = await resolveGitRoot(cwd);
 
   if (parsed.localPath) {
-    repoPath = await resolveGitRoot(parsed.localPath);
-    if (!repoPath) {
-      const candidate = path.resolve(cwd, parsed.localPath);
-      if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
-        repoPath = (await resolveGitRoot(candidate)) ?? candidate;
-      } else if (cwdGitRoot) {
-        const checkBranch = await runCmd(
-          "git",
-          ["rev-parse", "--verify", parsed.localPath],
-          cwdGitRoot
-        );
-        const checkOriginBranch = await runCmd(
-          "git",
-          ["rev-parse", "--verify", `origin/${parsed.localPath}`],
-          cwdGitRoot
-        );
-        if (checkBranch.code === 0 || checkOriginBranch.code === 0) {
-          repoPath = cwdGitRoot;
-          parsed.kind = "branch";
-          parsed.branchName = parsed.localPath;
-          parsed.localPath = undefined;
-        }
-      }
+    const candidate = path.resolve(cwd, parsed.localPath);
+    if (fs.existsSync(candidate)) {
+      repoPath = await resolveGitRoot(candidate);
       if (!repoPath) {
-        throw new Error(`Target path or reference not found: ${parsed.localPath}`);
+        if (!fs.statSync(candidate).isDirectory()) {
+          throw notADirectory(candidate);
+        }
+        repoPath = candidate;
       }
+    } else if (cwdGitRoot) {
+      const checkBranch = await runCmd(
+        "git",
+        ["rev-parse", "--verify", parsed.localPath],
+        cwdGitRoot
+      );
+      const checkOriginBranch = await runCmd(
+        "git",
+        ["rev-parse", "--verify", `origin/${parsed.localPath}`],
+        cwdGitRoot
+      );
+      if (checkBranch.code === 0 || checkOriginBranch.code === 0) {
+        repoPath = cwdGitRoot;
+        parsed.kind = "branch";
+        parsed.branchName = parsed.localPath;
+        parsed.localPath = undefined;
+      }
+    }
+    if (!repoPath) {
+      if (!cwdGitRoot && needsGitHistory(parsed, options)) {
+        throw notGitRepository(cwd);
+      }
+      throw pathNotFound(parsed.localPath ?? candidate);
     }
   } else if (parsed.forge) {
     repoPath = await findMatchingLocalCheckout(parsed.forge, cwd);
@@ -348,7 +397,18 @@ export async function resolveTarget(options: ResolveTargetOptions): Promise<Reso
       repoPath = await ensureCachedRemoteRepo(parsed.forge, cacheDir);
     }
   } else {
+    if (!cwdGitRoot && !fs.existsSync(cwd)) {
+      throw pathNotFound(cwd);
+    }
     repoPath = cwdGitRoot ?? cwd;
+  }
+
+  const isGitRepository = Boolean(parsed.forge) || (await resolveGitRoot(repoPath)) !== null;
+  if (!isGitRepository) {
+    if (needsGitHistory(parsed, options)) {
+      throw notGitRepository(repoPath);
+    }
+    return resolveFolderTarget(repoPath, rawInput);
   }
 
   const detectedForge = await detectRepoForge(repoPath);
@@ -380,7 +440,8 @@ export async function resolveTarget(options: ResolveTargetOptions): Promise<Reso
       displayLabel: `PR #${prData.metadata.number}: ${prData.metadata.title}`,
       prMetadata: prData.metadata,
       availableBranches,
-      openPullRequests
+      openPullRequests,
+      isGitRepository: true
     };
   }
 
@@ -407,7 +468,8 @@ export async function resolveTarget(options: ResolveTargetOptions): Promise<Reso
       branchName: headInput,
       displayLabel: `${baseInput} ← ${headInput}`,
       availableBranches,
-      openPullRequests
+      openPullRequests,
+      isGitRepository: true
     };
   }
 
@@ -444,7 +506,8 @@ export async function resolveTarget(options: ResolveTargetOptions): Promise<Reso
         ? `Branch ${branchToLoad} (vs ${baseCandidate})`
         : `Branch ${branchToLoad}`,
       availableBranches,
-      openPullRequests
+      openPullRequests,
+      isGitRepository: true
     };
   }
 
@@ -464,6 +527,28 @@ export async function resolveTarget(options: ResolveTargetOptions): Promise<Reso
     branchName: currentBranch,
     displayLabel: `${repoName} (Working Tree on ${currentBranch})`,
     availableBranches,
-    openPullRequests
+    openPullRequests,
+    isGitRepository: true
+  };
+}
+
+/** A plain folder: its files as they are now, with no history to compare them with. */
+function resolveFolderTarget(folderPath: string, rawInput: string): ResolvedTarget {
+  const forge = buildLocalForgeRef(folderPath);
+  const repoName = path.basename(folderPath) || folderPath;
+  return {
+    rawInput: rawInput || folderPath,
+    kind: "working",
+    repoPath: folderPath,
+    repoName,
+    forge,
+    githubHost: "github.com",
+    defaultBranch: "",
+    currentBranch: "",
+    headRef: "WORKING",
+    displayLabel: repoName,
+    availableBranches: [],
+    openPullRequests: [],
+    isGitRepository: false
   };
 }

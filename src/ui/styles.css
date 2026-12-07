@@ -8987,6 +8987,189 @@ button.fl-crumb-btn:hover {
   text-overflow: ellipsis;
 }
 
+/* Target switcher: why a switch failed, the Local tab, the folder browser and "Back to …". */
+.fl-target-inline-error {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(244, 63, 94, 0.4);
+  background: rgba(244, 63, 94, 0.12);
+  color: #fecdd3;
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+[data-theme="light"] .fl-target-inline-error {
+  color: #9f1239;
+  background: rgba(244, 63, 94, 0.08);
+}
+.fl-sidebar-omni-row.is-primary {
+  border: 1px solid var(--fl-border-subtle);
+  font-weight: 600;
+}
+.fl-sidebar-omni-row:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.fl-sidebar-omni-form .fl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.fl-map-target-popover .fl-sidebar-omni-list {
+  max-height: min(320px, 46vh);
+}
+/* The Local tab holds the folder browser, which scrolls its own list. */
+.fl-map-target-popover .fl-sidebar-omni-list.is-local {
+  max-height: none;
+  overflow: visible;
+}
+.fl-map-target-popover {
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+}
+
+.fl-dir-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px;
+  border-radius: 10px;
+  border: 1px solid var(--fl-border-subtle);
+}
+.fl-dir-browser-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.fl-dir-browser-icon-btn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid var(--fl-border-subtle);
+  background: transparent;
+  color: var(--fl-text-secondary);
+  cursor: pointer;
+}
+.fl-dir-browser-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.fl-dir-browser-path {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--fl-font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  color: var(--fl-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: ltr;
+  text-align: start;
+}
+.fl-dir-browser-starts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.fl-dir-browser-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 160px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--fl-border-subtle);
+  background: transparent;
+  color: var(--fl-text-secondary);
+  font-family: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.fl-dir-browser-start span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fl-dir-browser-list {
+  max-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fl-dir-browser-open {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.fl-target-back-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.fl-target-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(420px, calc(100vw - 80px));
+  height: 28px;
+  padding-inline: 11px;
+  border-radius: 999px;
+  color: var(--fl-text-primary);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.fl-target-back-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fl-target-back-dismiss {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(13, 18, 30, 0.6);
+  color: var(--fl-text-secondary);
+  cursor: pointer;
+}
+[data-theme="light"] .fl-target-back-dismiss {
+  background: rgba(255, 255, 255, 0.85);
+}
+[dir="rtl"] .fl-flip-in-rtl {
+  transform: scaleX(-1);
+}
+
+.fl-navigator-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 2px;
+  max-width: 280px;
+}
+.fl-navigator-empty-title {
+  font-size: 12.5px;
+  color: var(--fl-text-primary);
+}
+.fl-navigator-empty-reason {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--fl-text-secondary);
+}
+
 /* ============================================================================
    Safe Zone 2: Bottom Baseline Row — one full-width bar [ composer │ zoom ]
    ============================================================================ */

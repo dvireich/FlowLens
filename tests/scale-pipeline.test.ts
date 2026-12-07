@@ -597,7 +597,8 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
           headRef: "feat/sharded",
           displayLabel: "main...feat/sharded",
           availableBranches: [],
-          openPullRequests: []
+          openPullRequests: [],
+          isGitRepository: true
         },
         capabilities: {
           platform: process.platform,

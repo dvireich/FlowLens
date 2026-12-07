@@ -212,6 +212,23 @@ export interface ResolvedTarget {
   prMetadata?: PullRequestSummary;
   availableBranches: BranchInfo[];
   openPullRequests: PullRequestSummary[];
+  /** False for a plain folder: it has no branches, pull requests or changes to show. */
+  isGitRepository: boolean;
+}
+
+/** A repository, folder, branch or pull request opened before, to reopen in one click. */
+export interface RecentTarget {
+  id: string;
+  kind: TargetKind;
+  label: string;
+  repoPath: string;
+  repoName: string;
+  input: string;
+  branch?: string;
+  base?: string;
+  pr?: number;
+  isGitRepository: boolean;
+  openedAt: string;
 }
 
 export interface MemberField {

@@ -61,8 +61,9 @@ async function getOrStartInstance(
     entry = { server, targetInput: resolvedInput };
     instances.set(instanceId, entry);
   } else if (resolvedInput !== undefined || input?.branch !== undefined || input?.baseRef !== undefined) {
+    // Later loads are read in the repository the canvas shows, not this process's folder
+    // (Copilot runs extensions in the chat's scratch folder, which is not a repository).
     await entry.server.engine.loadTarget({
-      cwd,
       input: resolvedInput ?? "",
       branch: input?.branch,
       base: input?.baseRef
@@ -143,7 +144,6 @@ const molecodeCanvas = createCanvas({
           baseRef?: string;
         };
         const snap = await entry.server.engine.loadTarget({
-          cwd: resolveExtensionDefaultCwd(),
           input: input.target ?? "",
           branch: input.branch,
           base: input.baseRef
@@ -298,7 +298,6 @@ if (isShadowedByProjectExtension()) {
           const srv = await getSharedServer();
           if (args.target || args.branch || args.baseRef) {
             await srv.engine.loadTarget({
-              cwd: resolveExtensionDefaultCwd(),
               input: args.target ?? "",
               branch: args.branch,
               base: args.baseRef
@@ -341,7 +340,6 @@ if (isShadowedByProjectExtension()) {
           const srv = await getSharedServer();
           if (args.target || args.baseRef) {
             await srv.engine.loadTarget({
-              cwd: resolveExtensionDefaultCwd(),
               input: args.target ?? "",
               base: args.baseRef
             });

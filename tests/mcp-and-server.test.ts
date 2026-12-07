@@ -41,7 +41,7 @@ afterEach(async () => {
 describe("MoleCode Loopback HTTP/SSE Server, Deep Q&A & Worktree Agent Loop", () => {
   it("serves snapshot, answers deep questions, executes isolated worktree branch changes, and broadcasts SSE refresh", async () => {
     const repoDir = createTempDir("ts-service");
-    const settingsFile = path.join(repoDir, ".test-settings.json");
+    const settingsFile = path.join(createTempDir("ts-service-settings"), "settings.json");
     process.env.MOLECODE_SETTINGS_PATH = settingsFile;
 
     await runCmd("git", ["init", "-b", "main"], repoDir);

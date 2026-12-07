@@ -202,6 +202,49 @@ export interface ResolvedTarget {
   prMetadata?: PullRequestSummary;
   availableBranches: BranchInfo[];
   openPullRequests: PullRequestSummary[];
+  /** False for a plain folder: it has no branches, pull requests or changes to show. */
+  isGitRepository: boolean;
+}
+
+/** A repository, folder, branch or pull request opened before, to reopen in one click. */
+export interface RecentTarget {
+  id: string;
+  kind: TargetKind;
+  label: string;
+  repoPath: string;
+  repoName: string;
+  input: string;
+  branch?: string;
+  base?: string;
+  pr?: number;
+  isGitRepository: boolean;
+  openedAt: string;
+}
+
+/** What to send to switch the map to a target. */
+export interface TargetSwitchPayload {
+  input?: string;
+  kind?: TargetKind;
+  branch?: string;
+  base?: string;
+  pr?: number | string;
+  /** The repository the input is read in; the loaded one when absent. */
+  repoPath?: string;
+}
+
+export interface DirectoryEntry {
+  name: string;
+  path: string;
+  isGitRepository: boolean;
+}
+
+export interface DirectoryListing {
+  path: string;
+  parent?: string;
+  isGitRepository: boolean;
+  entries: DirectoryEntry[];
+  home: string;
+  roots: string[];
 }
 
 export interface MemberField {
