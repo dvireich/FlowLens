@@ -377,12 +377,13 @@ export const en = {
       step: "Step"
     },
     target: {
-      chipTitle: "{target} — switch repository, branch, or pull request",
+      chipTitle: "{target} — switch repository, folder, branch, or pull request",
       switching: "Switching...",
-      popoverLabel: "Switch Repository, Branch, or PR",
-      inputPlaceholder: "Paste GitHub/ADO PR URL, branch, base...head...",
+      popoverLabel: "Switch Repository, Folder, Branch, or PR",
+      inputPlaceholder: "Paste a PR URL, branch, base...head, or folder path",
       load: "Load",
-      previewHint: "{badge}: {detail}"
+      previewHint: "{badge}: {detail}",
+      folderBadge: "folder"
     },
     sync: {
       liveTitle: "Live sync active — click to refresh snapshot",
@@ -406,7 +407,36 @@ export const en = {
     tabs: {
       prs: "PRs ({count})",
       branches: "Branches ({count})",
-      working: "Working"
+      working: "Local",
+      recent: "Recent ({count})"
+    },
+    local: {
+      workingTree: "Working tree of {repo}",
+      reloadFolder: "Reload {repo}",
+      pathLabel: "Repository or folder path",
+      pathPlaceholder: "C:\\code\\my-app or ~/code/my-app",
+      open: "Open",
+      browse: "Browse…",
+      hint: "Any folder works. A git repository also shows its branches, changes and pull requests.",
+      recentTitle: "Recent local folders"
+    },
+    browser: {
+      label: "Choose a folder",
+      up: "Up one folder",
+      home: "Home",
+      openThis: "Open this folder",
+      gitTag: "git",
+      empty: "No folders here.",
+      loading: "Loading…",
+      close: "Close folder browser"
+    },
+    recent: {
+      empty: "Nothing opened yet. Repositories, folders, branches and PRs you open appear here.",
+      folderTag: "folder"
+    },
+    back: {
+      label: "Back to {target}",
+      dismiss: "Dismiss"
     },
     prList: {
       empty: "No open PRs listed — paste any PR URL above."
@@ -418,6 +448,16 @@ export const en = {
       filterPlaceholder: "Filter branches...",
       empty: "No matching branches.",
       head: "head"
+    }
+  },
+  targets: {
+    errors: {
+      pathNotFound: "Can't find {path}. Check the path and try again.",
+      notADirectory: "{path} is a file. Choose a folder.",
+      notGitRepository:
+        "{path} is a plain folder, so it has no branches, comparisons or pull requests.",
+      notReadable: "MoleCode isn't allowed to read {path}.",
+      emptyTarget: "No code MoleCode can read was found in {path}. The current map stays."
     }
   },
   composer: {
@@ -600,7 +640,7 @@ export const en = {
       azdoPrDetail: "Repository {repo}",
       compareRange: "Compare Range",
       branchDiff: "Branch Diff",
-      localRepo: "Local Repo",
+      localRepo: "Local repo or folder",
       branchRef: "Branch / Ref",
       rangeDetail: "{base} → {head}"
     },
@@ -1146,6 +1186,12 @@ export const en = {
     closePanel: "Close navigation panel",
     data: "Data",
     repositoryFallback: "Repository",
+    empty: {
+      title: "Nothing to map here",
+      reason: "{name} has no code MoleCode can read: no source files in a language it understands.",
+      recentTitle: "Open one of these instead",
+      noRecent: "Open a repository or folder from the switcher at the top."
+    },
     pathSeparator: " › ",
     close: "Close",
     foldLevel: "Show only your path at this level",

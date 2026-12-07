@@ -1740,17 +1740,20 @@ export function parseOmniboxPreview(rawInput: string): OmniboxPreview {
     };
   }
 
-  const isWindowsPath = /^[a-zA-Z]:[\\/]/.test(trimmed);
+  const unquoted = trimmed.replace(/^(["'])(.*)\1$/, "$2");
+  const isWindowsPath = /^[a-zA-Z]:[\\/]/.test(unquoted) || unquoted.startsWith("\\\\");
   const isPosixPath =
-    trimmed.startsWith("/") ||
-    trimmed.startsWith("./") ||
-    trimmed.startsWith("../") ||
-    trimmed === ".";
+    unquoted.startsWith("/") ||
+    unquoted.startsWith("./") ||
+    unquoted.startsWith("../") ||
+    unquoted.startsWith("~") ||
+    unquoted.startsWith("file://") ||
+    unquoted === ".";
   if (isWindowsPath || isPosixPath) {
     return {
       kind: "local-path",
       badge: translate("worldMap.omniboxPreview.localRepo"),
-      detail: trimmed
+      detail: unquoted
     };
   }
 

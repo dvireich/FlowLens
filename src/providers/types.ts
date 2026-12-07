@@ -1,4 +1,5 @@
 import type { LanguagePreference } from "../i18n/types.js";
+import type { RecentTarget } from "../core/types.js";
 
 export type AiProviderKind =
   | "auto"
@@ -45,6 +46,8 @@ export interface MoleCodeSettings {
     theme: "system" | "dark" | "light"; // default "dark"
     autoRefreshWatcher: boolean; // default true
   };
+  /** Repositories, folders, branches and pull requests opened lately, newest first. */
+  recentTargets?: RecentTarget[];
 }
 
 export type DeepPartial<T> = {

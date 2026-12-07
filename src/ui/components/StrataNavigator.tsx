@@ -23,8 +23,10 @@ import type {
   ArchitectureModel,
   FlowScenario,
   MapLayer,
+  RecentTarget,
   ScenarioStep
 } from "../types";
+import { TargetKindIcon } from "./TargetKindIcon";
 
 export type StrataDepthLevel = 0 | 1 | 2 | 3;
 
@@ -44,6 +46,9 @@ export interface StrataArchitecture {
 
 export interface StrataNavigatorProps {
   repoName: string;
+  /** Other targets opened lately: an empty map offers them, so there is always a way out. */
+  recentTargets: RecentTarget[];
+  onOpenRecent: (target: RecentTarget) => void;
   /** When set, the outline is the real layer path instead of journeys and steps. */
   architecture?: StrataArchitecture;
   scenarios: FlowScenario[];
@@ -628,6 +633,8 @@ function LayerStaircase({
 
 export function StrataNavigator({
   repoName,
+  recentTargets,
+  onOpenRecent,
   architecture,
   scenarios,
   currentDepth,
@@ -655,6 +662,14 @@ export function StrataNavigator({
   const [isExpanded, setIsExpanded] = useState(false);
   const [showAll, setShowAll] = useState<Record<string, boolean>>({});
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const isEmpty = architecture
+    ? architecture.model.layers.length === 0
+    : scenarios.length === 0;
+
+  // An empty map has nothing to explore: the outline opens by itself to say why and offer a way out.
+  useEffect(() => {
+    if (isEmpty) setIsExpanded(true);
+  }, [isEmpty]);
 
   useEffect(() => {
     setNavigatorExpanded(isExpanded);
@@ -886,7 +901,14 @@ export function StrataNavigator({
             </button>
           </div>
 
-          {architecture ? (
+          {isEmpty && (
+            <EmptyNavigator
+              systemName={systemName}
+              recentTargets={recentTargets}
+              onOpenRecent={onOpenRecent}
+            />
+          )}
+          {!isEmpty && (architecture ? (
             <LayerStaircase
               systemName={systemName}
               architecture={architecture}
@@ -940,17 +962,17 @@ export function StrataNavigator({
               </div>
             </Stratum>
 
+            {flow && (
             <Stratum
               depth={1}
-              state={flow ? stateFor(1) : "ahead"}
-              name={flow ? sanitizePlainTextLabel(flow.title) : undefined}
+              state={stateFor(1)}
+              name={sanitizePlainTextLabel(flow.title)}
               reachable={Boolean(activeFlow)}
-              hasChanges={flow ? flowHasChanges : false}
+              hasChanges={flowHasChanges}
               onJump={() => onJumpToDepth(1)}
             >
-              {flow && togglesFor(1)}
-              {flow && (
-                <div className="fl-outline-list" data-testid="outline-steps">
+              {togglesFor(1)}
+              <div className="fl-outline-list" data-testid="outline-steps">
                   {stepsShown.map((st) => (
                     <OutlineRow
                       key={st.id}
@@ -970,19 +992,20 @@ export function StrataNavigator({
                     onToggle={() => toggleShowAll("steps")}
                   />
                 </div>
-              )}
             </Stratum>
+            )}
 
+            {/* Levels you have not reached are not drawn: the outline never shows blank rows. */}
+            {flow && step && (
             <Stratum
               depth={2}
-              state={flow && step ? stateFor(2) : "ahead"}
-              name={flow && step ? sanitizePlainTextLabel(step.title) : undefined}
-              reachable={Boolean(activeFlow && activeStep)}
-              hasChanges={flow && step ? stepHasChanges : false}
+              state={stateFor(2)}
+              name={sanitizePlainTextLabel(step.title)}
+              reachable
+              hasChanges={stepHasChanges}
               onJump={() => onJumpToDepth(2)}
             >
-              {flow && step && togglesFor(2)}
-              {flow && step && (
+              {togglesFor(2)}
                 <div className="fl-outline-list" data-testid="outline-parts">
                   {step.contracts.length > 0 && (
                     <div className="fl-outline-group">
@@ -1005,24 +1028,68 @@ export function StrataNavigator({
                     onClick={() => onOpenStepCode(flow.id, step.id)}
                   />
                 </div>
-              )}
             </Stratum>
+            )}
 
+            {flow && step && effectiveDepth === 3 && (
             <Stratum
               depth={3}
-              state={flow && step && effectiveDepth === 3 ? "here" : "ahead"}
-              name={
-                flow && step && effectiveDepth === 3 ? fileName(step) : undefined
-              }
-              reachable={Boolean(activeFlow && activeStep)}
+              state="here"
+              name={fileName(step)}
+              reachable
               hasChanges={false}
               onJump={() => onJumpToDepth(3)}
             >
-              {flow && step && togglesFor(3)}
+              {togglesFor(3)}
             </Stratum>
+            )}
           </ol>
-          )}
+          ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** What an empty map's outline says: why there is nothing here, and where to go instead. */
+function EmptyNavigator({
+  systemName,
+  recentTargets,
+  onOpenRecent
+}: {
+  systemName: string;
+  recentTargets: RecentTarget[];
+  onOpenRecent: (target: RecentTarget) => void;
+}) {
+  const t = useT();
+  return (
+    <div className="fl-navigator-empty" data-testid="navigator-empty">
+      <strong className="fl-navigator-empty-title">{t("navigator.empty.title")}</strong>
+      <p className="fl-navigator-empty-reason" dir="auto">
+        {t("navigator.empty.reason", { name: `\u2068${systemName}\u2069` })}
+      </p>
+      {recentTargets.length > 0 ? (
+        <>
+          <span className="fl-step-dig-caption">{t("navigator.empty.recentTitle")}</span>
+          <div className="fl-outline-list">
+            {recentTargets.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                className="fl-outline-row"
+                data-testid="navigator-recent-target"
+                data-target-id={r.id}
+                title={r.repoPath}
+                onClick={() => onOpenRecent(r)}
+              >
+                <TargetKindIcon kind={r.kind} isGitRepository={r.isGitRepository} />
+                <OneLine className="fl-outline-row-title" text={r.label} />
+              </button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <p className="fl-navigator-empty-reason">{t("navigator.empty.noRecent")}</p>
       )}
     </div>
   );

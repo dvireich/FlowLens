@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { isLanguagePreference } from "../i18n/languages.js";
+import type { RecentTarget } from "../core/types.js";
 import type {
   AiProviderKind,
   DeepPartial,
@@ -249,6 +250,11 @@ export function mergeSettings(
     forges.disconnectedProviders,
     current.forges.disconnectedProviders
   );
+  const recentTargets = Array.isArray(partial.recentTargets)
+    ? normalizeRecentTargets(partial.recentTargets)
+    : partial.recentTargets === null
+      ? undefined
+      : current.recentTargets;
 
   return {
     ai: {
@@ -344,7 +350,23 @@ export function mergeSettings(
           ? preferences.autoRefreshWatcher
           : current.preferences.autoRefreshWatcher,
     },
+    ...(recentTargets && recentTargets.length > 0 ? { recentTargets } : {}),
   };
+}
+
+/** Keeps the well-formed entries of a stored recent-targets list. */
+function normalizeRecentTargets(value: unknown[]): RecentTarget[] {
+  return value.filter((entry): entry is RecentTarget => {
+    if (!entry || typeof entry !== "object") return false;
+    const e = entry as Record<string, unknown>;
+    return (
+      typeof e.id === "string" &&
+      typeof e.kind === "string" &&
+      typeof e.label === "string" &&
+      typeof e.repoPath === "string" &&
+      typeof e.input === "string"
+    );
+  });
 }
 
 export function loadSettings(options?: SettingsStoreOptions): MoleCodeSettings {
@@ -365,6 +387,26 @@ export function loadSettings(options?: SettingsStoreOptions): MoleCodeSettings {
 }
 
 export function saveSettings(
+  partial: DeepPartial<MoleCodeSettings>,
+  options?: SettingsStoreOptions
+): MoleCodeSettings {
+  const next = writeSettings(partial, options);
+  settingsRevision += 1;
+  return next;
+}
+
+/**
+ * Stores the recent-targets list. It is history, not configuration: accounts and providers read
+ * from the settings stay cached.
+ */
+export function saveRecentTargets(
+  recentTargets: RecentTarget[],
+  options?: SettingsStoreOptions
+): RecentTarget[] {
+  return writeSettings({ recentTargets }, options).recentTargets ?? [];
+}
+
+function writeSettings(
   partial: DeepPartial<MoleCodeSettings>,
   options?: SettingsStoreOptions
 ): MoleCodeSettings {
@@ -430,7 +472,6 @@ export function saveSettings(
     throw error;
   }
 
-  settingsRevision += 1;
   return next;
 }
 

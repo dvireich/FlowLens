@@ -86,14 +86,17 @@ Pull requests on **GitHub** and **Azure DevOps**. One command adds MoleCode to e
 
 ## 🚀 Quick Start
 
-**Open a map** of a repository, branch or pull request:
+**Open a map** of a repository, folder, branch or pull request:
 
 ```bash
 npx github:dvireich/MoleCode                                        # this repo: working tree vs HEAD
+npx github:dvireich/MoleCode ~/code/any-folder                      # any folder, git or not
 npx github:dvireich/MoleCode --branch feature/payments --base main  # any branch, without checking it out
 npx github:dvireich/MoleCode https://github.com/owner/repo/pull/123
 npx github:dvireich/MoleCode https://dev.azure.com/org/project/_git/repo/pullrequest/42
 ```
+
+On the map, the switcher in the top bar opens another one: a PR, a branch, a folder on this computer (type a path or browse), or anything you opened recently ([how](docs/architecture.md#switching-what-the-map-shows)).
 
 **Add it to your AI tools** (safe to run again; `uninstall` removes it):
 

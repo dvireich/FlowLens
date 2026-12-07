@@ -42,6 +42,9 @@ import {
 } from "../providers/settings-store.js";
 import { listIntegrationTools } from "../integrations/agent-tools.js";
 import { installIntegrations, uninstallIntegrations } from "./integrations.js";
+import { listDirectory } from "./directory-browser.js";
+import { loadRecentTargets } from "../core/recent-targets.js";
+import { TargetResolutionError } from "../core/target-errors.js";
 import { isLanguageCode } from "../i18n/index.js";
 
 export interface MoleCodeServerOptions extends MoleCodeEngineOptions {
@@ -114,15 +117,20 @@ function readJsonBody<T>(req: http.IncomingMessage): Promise<T> {
 function sendJson(
   res: http.ServerResponse,
   statusCode: number,
-  payload: unknown
+  payload: unknown,
+  options: { cors?: boolean } = {}
 ): void {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type"
+    ...(options.cors === false
+      ? {}
+      : {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type"
+        })
   });
   res.end(body);
 }
@@ -362,15 +370,46 @@ export async function startMoleCodeServer(
           branch?: string;
           pr?: number | string;
           kind?: TargetKind;
+          repoPath?: string;
         }>(req);
-        const snap = await engine.loadTarget({
-          input: body.target ?? body.input ?? "",
-          base: body.baseRef ?? body.base,
-          branch: body.branch,
-          pr: body.pr,
-          kind: body.kind
-        });
-        sendJson(res, 200, snap);
+        try {
+          const snap = await engine.loadTarget({
+            input: body.target ?? body.input ?? "",
+            base: body.baseRef ?? body.base,
+            branch: body.branch,
+            pr: body.pr,
+            kind: body.kind,
+            // Read in the loaded repository unless the request names one; never the server's folder.
+            cwd: body.repoPath?.trim() ? body.repoPath : undefined
+          });
+          sendJson(res, 200, snap);
+        } catch (err) {
+          if (!(err instanceof TargetResolutionError)) throw err;
+          sendJson(res, 422, { error: err.message, code: err.code, path: err.targetPath });
+        }
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/targets/recent") {
+        sendJson(res, 200, { recentTargets: loadRecentTargets() });
+        return;
+      }
+
+      // Folder picker: sub-folder names only, never file contents. Same-origin only (no CORS),
+      // so another web page cannot list the user's folders through this server.
+      if (req.method === "GET" && pathname === "/api/fs/list") {
+        try {
+          const listing = listDirectory(reqUrl.searchParams.get("path") ?? undefined);
+          sendJson(res, 200, listing, { cors: false });
+        } catch (err) {
+          if (!(err instanceof TargetResolutionError)) throw err;
+          sendJson(
+            res,
+            422,
+            { error: err.message, code: err.code, path: err.targetPath },
+            { cors: false }
+          );
+        }
         return;
       }
 
@@ -628,6 +667,8 @@ export async function startMoleCodeServer(
 
       if (req.method === "PUT" && pathname === "/api/settings") {
         const patch = await readJsonBody<Record<string, unknown>>(req);
+        // The recent-targets list is kept by the engine as targets open, never by a settings save.
+        delete patch.recentTargets;
         const before = loadStoreSettings();
         updateSettings(patch);
         // Preferences (language, theme, watcher) change neither the analysis nor the detected

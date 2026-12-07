@@ -38,10 +38,13 @@ import type {
   MainFlowStage,
   MapLayer,
   PinnedChangeItem,
+  RecentTarget,
   ScenarioStep,
   SubFlowCluster,
   SubFlowEdge,
-  TriggerKind
+  TargetSwitchPayload,
+  TriggerKind,
+  DirectoryListing
 } from "./types";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1037,7 +1040,8 @@ export function normalizeSnapshot(payload: unknown): MoleCodeSnapshot {
                 typeof p.deletions === "number" ? p.deletions : undefined
             };
           })
-        : []
+        : [],
+      isGitRepository: asBoolean(targetObj.isGitRepository, true)
     },
     capabilities: {
       platform: asString(capsObj.platform, "unknown"),
@@ -1350,6 +1354,32 @@ export function isDemoModeRequested(): boolean {
   return params.get("demo") === "1" || params.get("mock") === "1";
 }
 
+/** A failed request; `code` says why when the server knows (for a target: see `targetErrorMessage`). */
+export type ApiError = Error & { status?: number; code?: string; path?: string };
+
+/** Why a target could not be opened, in the user's language; the server's text otherwise. */
+export function targetErrorMessage(err: unknown): string {
+  const apiErr = err as ApiError;
+  // A path reads left to right inside a right-to-left sentence too.
+  const at = { path: `\u2068${apiErr?.path ?? ""}\u2069` };
+  switch (apiErr?.code) {
+    case "path_not_found":
+      return translate("targets.errors.pathNotFound", at);
+    case "not_a_directory":
+      return translate("targets.errors.notADirectory", at);
+    case "not_git_repository":
+      return translate("targets.errors.notGitRepository", at);
+    case "not_readable":
+      return translate("targets.errors.notReadable", at);
+    case "empty_target":
+      return translate("targets.errors.emptyTarget", at);
+    default:
+      return err instanceof Error && err.message
+        ? err.message
+        : translate("app.errors.switchTarget");
+  }
+}
+
 async function requestJson<T>(
   url: string,
   init?: RequestInit
@@ -1375,8 +1405,12 @@ async function requestJson<T>(
       (isRecord(parsed) &&
         (asString(parsed.error) || asString(parsed.message))) ||
       translate("api.errors.requestFailed", { status: String(response.status) });
-    const error = new Error(errMsg) as Error & { status?: number };
+    const error = new Error(errMsg) as ApiError;
     error.status = response.status;
+    if (isRecord(parsed)) {
+      if (typeof parsed.code === "string") error.code = parsed.code;
+      if (typeof parsed.path === "string") error.path = parsed.path;
+    }
     throw error;
   }
   return { status: response.status, data: parsed as T };
@@ -1523,13 +1557,7 @@ export async function fetchSnapshot(options?: {
   }
 }
 
-export async function switchTarget(payload: {
-  input?: string;
-  kind?: MoleCodeSnapshot["target"]["kind"];
-  branch?: string;
-  base?: string;
-  pr?: number | string;
-}): Promise<MoleCodeSnapshot> {
+export async function switchTarget(payload: TargetSwitchPayload): Promise<MoleCodeSnapshot> {
   if (isDemoModeRequested()) {
     const demo = createDemoSnapshot();
     const label =
@@ -1549,6 +1577,68 @@ export async function switchTarget(payload: {
     body: JSON.stringify(payload)
   });
   return normalizeSnapshot(data);
+}
+
+function normalizeRecentTarget(value: unknown): RecentTarget | null {
+  if (!isRecord(value)) return null;
+  const id = asString(value.id);
+  const repoPath = asString(value.repoPath);
+  const input = asString(value.input);
+  if (!id || !repoPath || !input) return null;
+  return {
+    id,
+    kind: asString(value.kind, "working") as RecentTarget["kind"],
+    label: asString(value.label, repoPath),
+    repoPath,
+    repoName: asString(value.repoName, repoPath),
+    input,
+    branch: value.branch ? asString(value.branch) : undefined,
+    base: value.base ? asString(value.base) : undefined,
+    pr: typeof value.pr === "number" ? value.pr : undefined,
+    isGitRepository: asBoolean(value.isGitRepository, true),
+    openedAt: asString(value.openedAt)
+  };
+}
+
+/** Repositories, folders, branches and pull requests opened lately, newest first. */
+export async function fetchRecentTargets(): Promise<RecentTarget[]> {
+  if (isDemoModeRequested()) return [];
+  const { data } = await requestJson<unknown>("/api/targets/recent");
+  const list = isRecord(data) && Array.isArray(data.recentTargets) ? data.recentTargets : [];
+  return list.map(normalizeRecentTarget).filter((r): r is RecentTarget => r !== null);
+}
+
+/** What to send to reopen a recent target, read in its own repository. */
+export function recentTargetPayload(target: RecentTarget): TargetSwitchPayload {
+  return {
+    kind: target.kind,
+    input: target.input,
+    branch: target.branch,
+    base: target.base,
+    pr: target.pr,
+    repoPath: target.repoPath
+  };
+}
+
+/** The sub-folders of a folder (the home folder when none is given), git repositories marked. */
+export async function listDirectory(dirPath?: string): Promise<DirectoryListing> {
+  const query = dirPath ? `?path=${encodeURIComponent(dirPath)}` : "";
+  const { data } = await requestJson<unknown>(`/api/fs/list${query}`);
+  const root = isRecord(data) ? data : {};
+  return {
+    path: asString(root.path),
+    parent: root.parent ? asString(root.parent) : undefined,
+    isGitRepository: asBoolean(root.isGitRepository, false),
+    entries: Array.isArray(root.entries)
+      ? root.entries.filter(isRecord).map((e) => ({
+          name: asString(e.name),
+          path: asString(e.path),
+          isGitRepository: asBoolean(e.isGitRepository, false)
+        }))
+      : [],
+    home: asString(root.home),
+    roots: asStringArray(root.roots)
+  };
 }
 
 export async function refreshSnapshot(): Promise<MoleCodeSnapshot> {

@@ -26,7 +26,10 @@ import {
   refreshSnapshot,
   saveSettings,
   subscribeToLiveEvents,
-  switchTarget
+  switchTarget,
+  fetchRecentTargets,
+  recentTargetPayload,
+  targetErrorMessage
 } from "./api";
 import {
   ARCHITECTURE_ROOT_ID,
@@ -51,7 +54,7 @@ import {
   ConceptOverlayHost,
   isConceptPopupOpen
 } from "./components/ConceptText";
-import { MapOmnibar } from "./components/MapOmnibar";
+import { MapOmnibar, type BackTarget } from "./components/MapOmnibar";
 import {
   StrataNavigator,
   type LayerVisibilityState,
@@ -82,10 +85,13 @@ import type {
   MoleCodeSnapshot,
   MapLayer,
   PinnedChangeItem,
+  RecentTarget,
   SelectedElement,
+  TargetSwitchPayload,
   TriggerKind,
   UiTheme
 } from "./types";
+import { isCurrentTarget, targetSummaryLabel, targetSwitchPayloadFor } from "./targets";
 import { resolveFallbackLayersFromSnapshot } from "./worldLayoutEngine";
 
 const SettingsModal = lazy(() =>
@@ -122,6 +128,11 @@ export function App() {
     [setLanguage]
   );
   const [snapshot, setSnapshot] = useState<MoleCodeSnapshot | null>(null);
+  // Read by the target switch, which must know what it is leaving even mid-update.
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
+  const [recentTargets, setRecentTargets] = useState<RecentTarget[]>([]);
+  const [backTarget, setBackTarget] = useState<BackTarget | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatusPayload | null>(null);
   const [settings, setSettings] = useState<MoleCodeSettings>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
@@ -203,6 +214,7 @@ export function App() {
     try {
       const { snapshot: snap } = await fetchSnapshot({ lod: 0 });
       setSnapshot(snap);
+      void fetchRecentTargets().then(setRecentTargets).catch(() => undefined);
       if (snap.activeAgentRun) {
         setAgentRun(snap.activeAgentRun);
       }
@@ -817,18 +829,16 @@ export function App() {
   );
 
   const handleSwitchTarget = useCallback(
-    async (payload: {
-      input?: string;
-      kind?: MoleCodeSnapshot["target"]["kind"];
-      branch?: string;
-      base?: string;
-      pr?: number | string;
-    }) => {
+    async (
+      payload: TargetSwitchPayload,
+      options: { toastOnError?: boolean } = {}
+    ): Promise<string | null> => {
       setSwitchingTarget(true);
+      const leaving = snapshotRef.current;
       try {
+        const nextSnap = await switchTarget(payload);
         clearClientFlowDetailCache();
         clearClientLayerDetailCache();
-        const nextSnap = await switchTarget(payload);
         setSnapshot(nextSnap);
         setLayerDetails({});
         setFocusPath([]);
@@ -839,15 +849,35 @@ export function App() {
         setCurrentDepth(0);
         setActiveTriggerFilter("all");
         setNavigationSeq((s) => s + 1);
-      } catch (err) {
-        showTransientError(
-          err instanceof Error ? err.message : translate("app.errors.switchTarget")
+        // One click takes you back to where you were, unless that was an empty map.
+        const leftSomewhere =
+          leaving &&
+          leaving.nodes.length > 0 &&
+          targetSummaryLabel(leaving.target) !== targetSummaryLabel(nextSnap.target);
+        setBackTarget(
+          leftSomewhere
+            ? {
+                label: targetSummaryLabel(leaving.target),
+                payload: targetSwitchPayloadFor(leaving.target)
+              }
+            : null
         );
+        void fetchRecentTargets().then(setRecentTargets).catch(() => undefined);
+        return null;
+      } catch (err) {
+        const message = targetErrorMessage(err);
+        if (options.toastOnError ?? true) showTransientError(message);
+        return message;
       } finally {
         setSwitchingTarget(false);
       }
     },
     [showTransientError]
+  );
+
+  const handleSwitchTargetInline = useCallback(
+    (payload: TargetSwitchPayload) => handleSwitchTarget(payload, { toastOnError: false }),
+    [handleSwitchTarget]
   );
 
   const handleRefresh = useCallback(async () => {
@@ -1252,7 +1282,10 @@ export function App() {
             handleDiveIntoFlow(fid);
             setActiveStepId(sid);
           }}
-          onSwitchTarget={handleSwitchTarget}
+          onSwitchTarget={handleSwitchTargetInline}
+          recentTargets={recentTargets}
+          backTarget={backTarget}
+          onDismissBack={() => setBackTarget(null)}
           onMergePullRequest={handleMergePullRequest}
           onRefresh={() => void handleRefresh()}
           onOpenSettings={() => setSettingsOpen(true)}
@@ -1263,6 +1296,8 @@ export function App() {
         {/* Floating Surface 2: Top-Left 3D Isometric Glass Staircase ("Where you are" + Inline Overlays + Start Here) */}
         <StrataNavigator
           repoName={snapshot.target.repoName}
+          recentTargets={recentTargets.filter((r) => !isCurrentTarget(r, snapshot.target))}
+          onOpenRecent={(r) => void handleSwitchTarget(recentTargetPayload(r))}
           architecture={
             archModel
               ? { model: archModel, focusPath, onGoTo: goToLayer }
