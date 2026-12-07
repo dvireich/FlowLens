@@ -85,6 +85,8 @@ export interface FlowScenario {
   variantLabel?: string;
   /** Child variant FlowScenario IDs grouped under this flow. */
   variantIds?: string[];
+  /** Explicit nested/contained sub-flow IDs (variants + downstream called flows) inside this container flow. */
+  subFlowIds?: string[];
   /** Upstream FlowScenario IDs that continue into this flow. */
   calledFrom?: string[];
   /** Downstream FlowScenario IDs that steps in this flow continue into. */

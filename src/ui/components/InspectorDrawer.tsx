@@ -1215,8 +1215,8 @@ export function InspectorDrawer({
                 {applyingAgent
                   ? "Running..."
                   : composerTargetMode === "pr"
-                    ? "Create PR ↵"
-                    : "Apply ↵"}
+                    ? "Create PR"
+                    : "Apply"}
               </span>
             </button>
           </div>

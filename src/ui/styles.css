@@ -8041,8 +8041,8 @@ button.fl-crumb-btn:hover {
 
 .fl-unreached-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
 }
 .fl-unreached-item {
   padding: 7px 10px;
@@ -8250,6 +8250,327 @@ button.fl-crumb-btn:hover {
 .fl-toc-icon.is-unreached {
   background: rgba(245, 158, 11, 0.14);
   color: #fbbf24;
+}
+
+/* ============================================================================
+   2.5D Stacked Sub-Flow Containers + Cinema-Grade Dive-In / Zoom-Out Motion
+   ============================================================================ */
+
+/* GPU compositing & zero-layout-thrash containment for 60fps map navigation */
+.react-flow__viewport {
+  will-change: transform;
+}
+.fl-scenario-card,
+.fl-step-card,
+.fl-unreached-region-card {
+  contain: layout style;
+}
+
+/* Depth-of-field softening on non-expanded sibling flows when diving inside a container */
+.fl-scenario-card.is-sibling-softened {
+  opacity: 0.56;
+  filter: saturate(0.84);
+  transition: opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.fl-scenario-card.is-sibling-softened:hover {
+  opacity: 0.92;
+  filter: saturate(1);
+}
+
+/* 2.5D Stacked Backing Sheets Behind Container Flow Cards (0px outer bounding-box shift!) */
+.fl-scenario-card.has-subflow-stack {
+  position: relative;
+  overflow: visible !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+[data-theme="light"] .fl-scenario-card.has-subflow-stack {
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.fl-stack-sheets-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none !important;
+  z-index: -1;
+}
+.fl-stack-sheet {
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  border: 1.25px solid rgba(139, 92, 246, 0.46);
+  background: linear-gradient(
+    180deg,
+    rgba(30, 41, 68, 0.92) 0%,
+    rgba(15, 21, 36, 0.96) 100%
+  );
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  pointer-events: none !important;
+  transition: border-color 0.18s ease, opacity 0.18s ease;
+}
+[data-theme="light"] .fl-stack-sheet {
+  border-color: rgba(99, 102, 241, 0.34);
+  background: linear-gradient(
+    180deg,
+    rgba(248, 250, 252, 0.98) 0%,
+    rgba(226, 232, 240, 0.94) 100%
+  );
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
+}
+.fl-stack-sheet.is-depth-1 {
+  transform: translate(9px, 9px) scale(0.992);
+  opacity: 0.95;
+}
+.fl-stack-sheet.is-depth-2 {
+  transform: translate(17px, 17px) scale(0.984);
+  opacity: 0.78;
+}
+.fl-stack-sheet.is-depth-3 {
+  transform: translate(25px, 25px) scale(0.976);
+  opacity: 0.6;
+}
+.fl-scenario-card.has-subflow-stack:hover .fl-stack-sheet {
+  border-color: rgba(167, 139, 250, 0.72);
+}
+
+/* Compact 2.5D Variant Sub-Flow Drawer Tile */
+.fl-scenario-card.is-variant-compact-pill {
+  padding: 12px 15px;
+  min-height: 58px;
+  border-radius: 13px;
+  border-style: dashed;
+  justify-content: center;
+}
+.fl-variant-compact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.fl-variant-compact-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.fl-scenario-title.is-compact-var {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-variant-compact-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+.fl-variant-arrow {
+  color: var(--fl-text-muted);
+}
+
+/* Front-Face 2.5D Sub-Flow Stack Row */
+.fl-subflow-stack-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.fl-subflow-depth-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(139, 92, 246, 0.38);
+  background: linear-gradient(
+    135deg,
+    rgba(139, 92, 246, 0.18),
+    rgba(56, 189, 248, 0.12)
+  );
+  color: #ddd6fe;
+  font-size: 11px;
+  font-weight: 660;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+[data-theme="light"] .fl-subflow-depth-pill {
+  color: #5b21b6;
+  background: rgba(139, 92, 246, 0.1);
+}
+
+/* Expanded Translucent Outer Container Shell ("You are inside: ...") */
+.fl-flow-region-expanded {
+  justify-content: space-between;
+  animation: flContainerDiveIn 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fl-flow-region-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.fl-inside-eyebrow {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.18);
+  border: 1px solid rgba(129, 140, 248, 0.36);
+  color: #a5b4fc;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+[data-theme="light"] .fl-inside-eyebrow {
+  color: #4338ca;
+  background: rgba(99, 102, 241, 0.1);
+}
+.fl-flow-region-purpose {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--fl-text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.fl-expanded-subflows-strip {
+  margin: auto 20px 18px;
+  padding: 11px 14px;
+  border-radius: 13px;
+  border: 1px solid rgba(129, 140, 248, 0.28);
+  background: rgba(15, 23, 42, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+[data-theme="light"] .fl-expanded-subflows-strip {
+  background: rgba(255, 255, 255, 0.9);
+}
+.fl-expanded-subflows-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 680;
+  color: #a5b4fc;
+}
+[data-theme="light"] .fl-expanded-subflows-label {
+  color: #4338ca;
+}
+.fl-expanded-subflows-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.fl-expanded-subflow-card {
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--fl-border-strong);
+  background: var(--fl-bg-elevated);
+  color: var(--fl-text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+.fl-expanded-subflow-card:hover {
+  background: var(--fl-bg-hover);
+  border-color: rgba(129, 140, 248, 0.58);
+}
+.fl-expanded-subflow-title {
+  font-weight: 650;
+}
+.fl-expanded-subflow-meta {
+  font-size: 11px;
+  color: #7dd3fc;
+  font-weight: 600;
+}
+[data-theme="light"] .fl-expanded-subflow-meta {
+  color: #0284c7;
+}
+
+/* Smooth GPU Dive-In, Semantic Detail Cross-Fade & Slide-Over Entrances */
+@keyframes flContainerDiveIn {
+  from {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes flStepCardAppear {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes flDetailUnfold {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes flSheetMorphIn {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.fl-step-card {
+  animation: flStepCardAppear 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fl-step-expanded-sections,
+.fl-step-inline-code-preview {
+  animation: flDetailUnfold 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fl-code-sheet-panel,
+.fl-inspector-drawer {
+  animation: flSheetMorphIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fl-flow-region-expanded,
+  .fl-step-card,
+  .fl-step-expanded-sections,
+  .fl-step-inline-code-preview,
+  .fl-code-sheet-panel,
+  .fl-inspector-drawer,
+  .fl-scenario-card.is-sibling-softened {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 

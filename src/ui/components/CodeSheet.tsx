@@ -142,10 +142,6 @@ export function CodeSheet({
           </div>
 
           <div className="fl-code-sheet-right">
-            <span className="fl-code-sheet-esc-hint" onClick={onClose}>
-              <kbd className="fl-kbd-hint">Esc</kbd>
-              <span>to close</span>
-            </span>
             <button
               type="button"
               className="fl-icon-ghost-btn"

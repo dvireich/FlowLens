@@ -206,7 +206,6 @@ export function CommandComposer({
         >
           <Sparkles size={14} className="is-violet-icon" />
           <span>Ask anything or describe a change to build...</span>
-          <kbd className="fl-kbd-hint">⌘J</kbd>
         </button>
       </div>
     );

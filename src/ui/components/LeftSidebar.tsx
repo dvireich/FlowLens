@@ -541,7 +541,6 @@ export function LeftSidebar({
               </span>
               <span className="fl-hero-switch-pill">
                 <span>Switch</span>
-                <kbd>⌘K</kbd>
               </span>
             </div>
 
@@ -1263,7 +1262,7 @@ export function LeftSidebar({
               type="text"
               value={searchQuery}
               onChange={(e) => onChangeSearchQuery(e.target.value)}
-              placeholder="Search flows & modules... (/)"
+              placeholder="Search flows & modules..."
               className="fl-search-input"
             />
             {searchQuery && (

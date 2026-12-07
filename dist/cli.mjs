@@ -11171,6 +11171,12 @@ function synthesizeScenariosWithCoverage(_repoName, nodes, edges) {
     if (flowContinues.size > 0) {
       srcFlow.continuesInto = Array.from(flowContinues);
     }
+    const contained = Array.from(
+      /* @__PURE__ */ new Set([...srcFlow.variantIds ?? [], ...flowContinues])
+    ).filter((id) => id !== srcFlow.id && id !== srcFlow.parentFlowId);
+    if (contained.length > 0) {
+      srcFlow.subFlowIds = contained;
+    }
   }
   const computeTransitiveReach = (flowId, seen = /* @__PURE__ */ new Set()) => {
     const out = /* @__PURE__ */ new Set();

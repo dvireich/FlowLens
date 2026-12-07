@@ -42,6 +42,7 @@ import {
   SemanticZoomContext,
   type LodTier
 } from "../zoomContext";
+import { animateCameraFlyTo } from "../cameraMotion";
 import { ArchComponentNode } from "./nodes/ArchComponentNode";
 import { ScenarioCardNode } from "./nodes/ScenarioCardNode";
 import { ScenarioStepNode } from "./nodes/ScenarioStepNode";
@@ -126,7 +127,7 @@ function UnifiedFlowCanvasInner({
     () => new Set()
   );
   const [lodTier, setLodTier] = useState<LodTier>("standard");
-  const [zoomPct, setZoomPct] = useState<number>(85);
+  const zoomReadoutRef = useRef<HTMLSpanElement | null>(null);
 
   const lodRef = useRef<LodTier>(lodTier);
   lodRef.current = lodTier;
@@ -145,11 +146,40 @@ function UnifiedFlowCanvasInner({
 
   const {
     fitView,
-    zoomTo,
-    setCenter,
+    getViewport,
+    setViewport,
     getZoom,
     screenToFlowPosition
   } = useReactFlow();
+
+  const cancelCameraAnimRef = useRef<(() => void) | null>(null);
+
+  const flyCameraTo = useCallback(
+    (targetWorldX: number, targetWorldY: number, targetZoom: number, durationMs = 450) => {
+      cancelCameraAnimRef.current?.();
+      const rect = shellRef.current?.getBoundingClientRect();
+      const cw = rect?.width || 1100;
+      const ch = rect?.height || 780;
+      lockProgrammaticZoom(durationMs + 160);
+      cancelCameraAnimRef.current = animateCameraFlyTo({
+        getViewport,
+        setViewport,
+        containerWidth: cw,
+        containerHeight: ch,
+        targetWorldX,
+        targetWorldY,
+        targetZoom,
+        durationMs
+      });
+    },
+    [getViewport, lockProgrammaticZoom, setViewport]
+  );
+
+  useEffect(() => {
+    return () => {
+      cancelCameraAnimRef.current?.();
+    };
+  }, []);
 
   const filteredSnapshot = useMemo(() => {
     if (!selectedSubsystemId) {
@@ -200,7 +230,9 @@ function UnifiedFlowCanvasInner({
     onChange: useCallback(
       (vp: Viewport) => {
         const pct = Math.round(vp.zoom * 100);
-        setZoomPct(pct);
+        if (zoomReadoutRef.current) {
+          zoomReadoutRef.current.textContent = `${pct}%`;
+        }
 
         const nextTier = resolveLodTierFromZoom(vp.zoom, lodRef.current);
         if (nextTier !== lodRef.current) {
@@ -480,14 +512,30 @@ function UnifiedFlowCanvasInner({
         onSelectStage: (stageId) =>
           onSelectElement({ kind: "stage", id: stageId }),
         onZoomIntoStage: () => {
-          lockProgrammaticZoom(500);
-          void zoomTo(0.95, { duration: 280 });
+          const vp = getViewport();
+          const rect = shellRef.current?.getBoundingClientRect();
+          const cw = rect?.width || 1100;
+          const ch = rect?.height || 780;
+          flyCameraTo(
+            (cw / 2 - vp.x) / (vp.zoom || 0.8),
+            (ch / 2 - vp.y) / (vp.zoom || 0.8),
+            0.95,
+            380
+          );
         },
         onSelectSubFlow: (subFlowId) =>
           onSelectElement({ kind: "subflow", id: subFlowId }),
         onZoomIntoSubFlow: () => {
-          lockProgrammaticZoom(500);
-          void zoomTo(1.05, { duration: 280 });
+          const vp = getViewport();
+          const rect = shellRef.current?.getBoundingClientRect();
+          const cw = rect?.width || 1100;
+          const ch = rect?.height || 780;
+          flyCameraTo(
+            (cw / 2 - vp.x) / (vp.zoom || 0.8),
+            (ch / 2 - vp.y) / (vp.zoom || 0.8),
+            1.05,
+            380
+          );
         },
         onSelectNode: (nodeId) =>
           onSelectElement({ kind: "node", id: nodeId }),
@@ -508,8 +556,8 @@ function UnifiedFlowCanvasInner({
     selectedFocusId,
     highlightHotspots,
     onSelectElement,
-    lockProgrammaticZoom,
-    zoomTo,
+    getViewport,
+    flyCameraTo,
     onOpenImprovement,
     onOpenNodeCode
   ]);
@@ -536,14 +584,10 @@ function UnifiedFlowCanvasInner({
       if (!b) {
         return;
       }
-      lockProgrammaticZoom(560);
       const curZoom = Math.max(0.76, Math.min(getZoom() || 0.88, 1.32));
-      void setCenter(b.x + b.width / 2, b.y + b.height / 2, {
-        zoom: curZoom,
-        duration: 280
-      });
+      flyCameraTo(b.x + b.width / 2, b.y + b.height / 2, curZoom, 420);
     },
-    [getZoom, lockProgrammaticZoom, setCenter]
+    [flyCameraTo, getZoom]
   );
 
   const playheadSteps = useMemo(() => {
@@ -644,12 +688,8 @@ function UnifiedFlowCanvasInner({
     lastUnreachedSeqRef.current = unreachedFocusSeq;
     const ub = unreachedBoundsRef.current;
     if (!ub) return;
-    lockProgrammaticZoom(650);
-    void setCenter(ub.x + ub.width / 2, ub.y + ub.height / 2, {
-      zoom: 0.85,
-      duration: 280
-    });
-  }, [unreachedFocusSeq, lockProgrammaticZoom, setCenter]);
+    flyCameraTo(ub.x + ub.width / 2, ub.y + ub.height / 2, 0.85, 460);
+  }, [unreachedFocusSeq, flyCameraTo]);
 
   const stepPlayheadBy = useCallback(
     (delta: number) => {
@@ -686,12 +726,10 @@ function UnifiedFlowCanvasInner({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [hasExpandedFlow, stepPlayheadBy]);
 
-  // Fit viewport smoothly ONLY on explicit navigation (never on hover, overlay toggle, or CodeSheet!)
+  // Fit / Fly viewport smoothly ONLY on explicit navigation (never on hover, overlay toggle, or CodeSheet!)
   useEffect(() => {
-    lockProgrammaticZoom(680);
+    lockProgrammaticZoom(720);
     const timer = window.setTimeout(() => {
-      lockProgrammaticZoom(580);
-
       if (
         view === "overview" &&
         activeScenario &&
@@ -700,29 +738,32 @@ function UnifiedFlowCanvasInner({
         const reg = regionBoundsRef.current.get(activeScenario.id);
         if (reg && shellRef.current) {
           const rect = shellRef.current.getBoundingClientRect();
+          const usableHeight = Math.max(320, rect.height - 136);
+          const usableWidth = Math.max(360, rect.width - 72);
           const fitScale = Math.min(
-            (rect.width * 0.86) / Math.max(1, reg.width),
-            (rect.height * 0.82) / Math.max(1, reg.height)
+            usableWidth / Math.max(1, reg.width),
+            usableHeight / Math.max(1, reg.height)
           );
-          const zoom = Math.max(0.68, Math.min(0.88, fitScale));
-          const focusCenterY =
-            reg.height > rect.height / zoom
-              ? reg.y + (rect.height / zoom) * 0.44
-              : reg.y + reg.height / 2 + 18;
-          void setCenter(reg.x + reg.width / 2, focusCenterY, {
+          const zoom = Math.max(0.5, Math.min(0.86, fitScale));
+          const verticalBiasWorld = 24 / zoom;
+          flyCameraTo(
+            reg.x + reg.width / 2,
+            reg.y + reg.height / 2 + verticalBiasWorld,
             zoom,
-            duration: 280
-          });
+            460
+          );
           return;
         }
       }
 
+      cancelCameraAnimRef.current?.();
+      lockProgrammaticZoom(580);
       void fitView({
         padding: 0.12,
         maxZoom: view === "components" ? 0.85 : 0.92,
-        duration: 280
+        duration: 420
       });
-    }, 45);
+    }, 35);
     return () => window.clearTimeout(timer);
   }, [
     view,
@@ -732,34 +773,41 @@ function UnifiedFlowCanvasInner({
     snapshot.target.rawInput,
     selectedSubsystemId,
     fitView,
-    setCenter,
+    flyCameraTo,
     lockProgrammaticZoom
   ]);
 
   const jumpToZoomTier = useCallback(
     (tier: LodTier) => {
-      lockProgrammaticZoom(540);
       setLodTier(tier);
       lodRef.current = tier;
       const targetScale =
-        tier === "birdseye" ? 0.56 : tier === "standard" ? 0.92 : 1.32;
+        tier === "birdseye" ? 0.54 : tier === "standard" ? 0.92 : 1.32;
       if (tier === "deep" && hasExpandedFlow && effectiveStepId) {
         const b = stepBoundsRef.current.get(effectiveStepId);
         if (b) {
-          void setCenter(
+          flyCameraTo(
             b.x + b.width / 2,
             b.y + Math.min(b.height / 2, 260),
-            {
-              zoom: 1.24,
-              duration: 280
-            }
+            1.24,
+            360
           );
           return;
         }
       }
-      void zoomTo(targetScale, { duration: 280 });
+      const vp = getViewport();
+      const rect = shellRef.current?.getBoundingClientRect();
+      const cw = rect?.width || 1100;
+      const ch = rect?.height || 780;
+      const curZoom = Math.max(0.22, vp.zoom || 0.8);
+      flyCameraTo(
+        (cw / 2 - vp.x) / curZoom,
+        (ch / 2 - vp.y) / curZoom,
+        targetScale,
+        350
+      );
     },
-    [effectiveStepId, hasExpandedFlow, lockProgrammaticZoom, setCenter, zoomTo]
+    [effectiveStepId, flyCameraTo, getViewport, hasExpandedFlow]
   );
 
   const zoomHintLabel =
@@ -775,9 +823,14 @@ function UnifiedFlowCanvasInner({
         ref={shellRef}
         className="fl-unified-canvas-shell"
         onWheel={() => {
+          cancelCameraAnimRef.current?.();
           manualZoomUntilRef.current = Date.now() + 420;
         }}
+        onMouseDown={() => {
+          cancelCameraAnimRef.current?.();
+        }}
         onTouchMove={() => {
+          cancelCameraAnimRef.current?.();
           manualZoomUntilRef.current = Date.now() + 420;
         }}
       >
@@ -1010,7 +1063,11 @@ function UnifiedFlowCanvasInner({
                 size={1.25}
                 color="var(--fl-canvas-dot)"
               />
-              <Controls showInteractive={false} className="fl-rf-controls" />
+              <Controls
+                showInteractive={false}
+                position="bottom-right"
+                className="fl-rf-controls"
+              />
             </ReactFlow>
           )}
 
@@ -1021,7 +1078,9 @@ function UnifiedFlowCanvasInner({
             aria-label="Semantic Zoom Controls"
           >
             <Search size={11} className="fl-zoom-lens-icon" />
-            <span className="fl-zoom-pct-readout">{zoomPct}%</span>
+            <span ref={zoomReadoutRef} className="fl-zoom-pct-readout">
+              85%
+            </span>
             <span className="fl-zoom-tier-sep">·</span>
             <span className="fl-zoom-hint-text">{zoomHintLabel}</span>
             <button

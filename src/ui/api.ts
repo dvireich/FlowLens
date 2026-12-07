@@ -228,6 +228,9 @@ function normalizeScenario(raw: unknown, idx: number): FlowScenario {
     variantIds: Array.isArray(obj.variantIds)
       ? asStringArray(obj.variantIds)
       : undefined,
+    subFlowIds: Array.isArray(obj.subFlowIds)
+      ? asStringArray(obj.subFlowIds)
+      : undefined,
     calledFrom: Array.isArray(obj.calledFrom)
       ? asStringArray(obj.calledFrom)
       : undefined,

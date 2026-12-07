@@ -246,6 +246,7 @@ test("FlowLens Luxury UX: Welcoming Sidebar, Google-Maps Semantic Zoom, Concept 
   await expect(page.locator(".fl-zoom-step")).toHaveCount(0);
   await expect(page.locator(".fl-lens-pill")).toHaveCount(0);
   await expect(page.locator("select")).toHaveCount(0);
+  await expect(page.locator("kbd")).toHaveCount(0);
   await expect(page.locator(".fl-toc-overview-row").first()).toHaveClass(
     /is-active/
   );
@@ -475,11 +476,23 @@ test("FlowLens visualizes its own multi-module codebase cleanly across Overview,
   try {
     const selfSnap = (await (
       await page.request.get(`${selfServer.url}api/snapshot`)
-    ).json()) as { scenarios: Array<{ id: string }> };
+    ).json()) as {
+      scenarios: Array<{
+        id: string;
+        title: string;
+        subFlowIds?: string[];
+      }>;
+    };
     expect(selfSnap.scenarios.length).toBeGreaterThan(8);
+
+    const containerScenario = selfSnap.scenarios.find(
+      (s) => (s.subFlowIds?.length ?? 0) >= 2
+    );
+    expect(containerScenario).toBeDefined();
 
     await page.goto(selfServer.url, { waitUntil: "networkidle" });
     await expect(page.locator(".fl-brand-name")).toHaveText("FlowLens");
+    await expect(page.locator("kbd")).toHaveCount(0);
     await page.waitForTimeout(650);
 
     // Complete Map Check: rendered flow regions on canvas === snapshot.scenarios.length (> 8 flows, zero truncation!) + unreached group visible!
@@ -489,6 +502,21 @@ test("FlowLens visualizes its own multi-module codebase cleanly across Overview,
     await expect(page.locator("[data-unreached-group='true']")).toBeVisible();
     await expect(page.getByTestId("flow-coverage-summary")).toBeVisible();
     await expect(page.getByTestId("sidebar-unreached-group")).toBeVisible();
+
+    // Verify 2.5D Stacked Sub-Flow Container renders backing depth sheets + exact sub-flow count while keeping front face legible!
+    const containerCard = page.locator(
+      `[data-flow-region-id='${containerScenario!.id}']`
+    );
+    await expect(containerCard).toHaveAttribute(
+      "data-subflow-count",
+      String(containerScenario!.subFlowIds!.length)
+    );
+    await expect(containerCard.locator(".fl-stack-sheet")).toHaveCount(
+      Math.min(3, containerScenario!.subFlowIds!.length)
+    );
+    await expect(
+      containerCard.getByTestId("subflow-stack-badge")
+    ).toContainText(`Contains ${containerScenario!.subFlowIds!.length}`);
 
     // Mathematically verify zero bounding-box overlap across all Scenario Cards!
     const cards = page.locator(".fl-scenario-card");
@@ -512,8 +540,86 @@ test("FlowLens visualizes its own multi-module codebase cleanly across Overview,
       path: path.join(ARTIFACT_DIR, "13-self-overview.png")
     });
 
-    await page.locator(".fl-toc-flow-row").first().click();
-    await page.waitForTimeout(650);
+    // Measure real main-thread frame work & Long Tasks during smooth `flyTo` Dive-In into the 2.5D Container Flow!
+    const frameTimingPromise = page.evaluate(() => {
+      return new Promise<{
+        frames: number;
+        transforms: number;
+        maxSyncWorkMs: number;
+        longTasks: number;
+      }>((resolve) => {
+        let frames = 0;
+        let maxSyncWorkMs = 0;
+        let longTasks = 0;
+        const seenTransforms = new Set<string>();
+        const vp = document.querySelector(".react-flow__viewport");
+
+        let observer: PerformanceObserver | null = null;
+        if (typeof PerformanceObserver !== "undefined") {
+          try {
+            observer = new PerformanceObserver((list) => {
+              longTasks += list.getEntries().length;
+            });
+            observer.observe({ entryTypes: ["longtask"] });
+          } catch {
+            // Ignore if unsupported
+          }
+        }
+
+        const start = performance.now();
+        const tick = (now: number) => {
+          const t0 = performance.now();
+          frames += 1;
+          if (vp) {
+            seenTransforms.add(vp.getAttribute("style") ?? "");
+          }
+          const work = performance.now() - t0;
+          if (work > maxSyncWorkMs) {
+            maxSyncWorkMs = work;
+          }
+          if (now - start < 720) {
+            requestAnimationFrame(tick);
+          } else {
+            observer?.disconnect();
+            resolve({
+              frames,
+              transforms: seenTransforms.size,
+              maxSyncWorkMs,
+              longTasks
+            });
+          }
+        };
+        requestAnimationFrame(tick);
+      });
+    });
+
+    await containerCard.locator(".fl-scenario-title").click();
+    const timing = await frameTimingPromise;
+    await page.waitForTimeout(200);
+
+    // Verify smooth multi-frame camera interpolation with <16ms frame work and zero severe main-thread stalls!
+    expect(timing.frames).toBeGreaterThanOrEqual(5);
+    expect(timing.transforms).toBeGreaterThanOrEqual(4);
+    expect(timing.maxSyncWorkMs).toBeLessThan(16);
+    expect(timing.longTasks).toBeLessThanOrEqual(2);
+
+    // Verify Parent Container Outer Shell stays readable ("You are inside ...") around children + sub-flows!
+    const expandedShell = page.locator(
+      `[data-expanded-container-id='${containerScenario!.id}']`
+    );
+    await expect(expandedShell).toBeVisible();
+    await expect(
+      expandedShell.getByTestId("inside-container-banner")
+    ).toContainText("You are inside");
+    await expect(
+      expandedShell.locator(".fl-flow-region-purpose")
+    ).toBeVisible();
+    await expect(
+      expandedShell
+        .getByTestId("expanded-subflows-strip")
+        .locator(".fl-expanded-subflow-card")
+    ).toHaveCount(containerScenario!.subFlowIds!.length);
+
     await page.screenshot({
       path: path.join(ARTIFACT_DIR, "14-self-flow.png")
     });

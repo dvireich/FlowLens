@@ -241,7 +241,6 @@ export function TopControlBar({
               )}
               <span>{switchingTarget ? "Loading..." : targetModeBadge}</span>
             </span>
-            <kbd className="fl-kbd-hint">⌘K</kbd>
             <ChevronDown size={13} className="fl-target-chevron" />
           </button>
 

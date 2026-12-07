@@ -2720,7 +2720,7 @@ export function buildSemanticZoomGraph(
    4-Rung Continuous "Bird's-Eye -> Microscope" Scenario Builders & True Diff
    ============================================================================ */
 
-export const SCENARIO_CARD_WIDTH = 520;
+export const SCENARIO_CARD_WIDTH = 448;
 export const SCENARIO_STEP_COMPACT_WIDTH = 412;
 export const SCENARIO_STEP_EXPANDED_WIDTH = 486;
 
@@ -2972,31 +2972,40 @@ export function zoomRungToSemanticLevel(rung: ZoomRung): SemanticZoomLevel {
 }
 
 export function estimateScenarioCardHeight(scenario: FlowScenario): number {
-  const contExtra = (scenario.continuesInto?.length ?? 0) > 0 ? 40 : 0;
   if (scenario.parentFlowId) {
-    const varDiff =
-      scenario.diffStatus !== "unchanged" && scenario.behavioralDiffSummary
-        ? scenario.changeRationale
-          ? 112
-          : 78
-        : 0;
-    return 264 + varDiff + contExtra;
+    // Compact 2.5D Variant Tile tucked cleanly beneath its parent container!
+    return 74;
   }
-  const base = 322;
+  const hasContained =
+    (scenario.subFlowIds?.length ?? 0) > 0 ||
+    (scenario.variantIds?.length ?? 0) > 0 ||
+    (scenario.continuesInto?.length ?? 0) > 0;
+  const stackBottomPad = hasContained ? 26 : 0;
+  const contExtra = hasContained ? 44 : 0;
+  const base = 262;
   const diffExtra =
     scenario.diffStatus !== "unchanged" && scenario.behavioralDiffSummary
       ? scenario.changeRationale
-        ? 132
-        : 92
+        ? 124
+        : 86
       : 0;
   const extCount = Math.min(4, scenario.externalDependencies.length);
-  const extExtra = extCount > 2 ? 68 : extCount > 0 ? 42 : 0;
-  return base + diffExtra + extExtra + contExtra;
+  const extExtra = extCount > 2 ? 58 : extCount > 0 ? 36 : 0;
+  return base + diffExtra + extExtra + contExtra + stackBottomPad;
 }
 
 export interface ContinuationLinkInfo {
   flowId: string;
   title: string;
+}
+
+export interface ContainedSubFlowItem {
+  flowId: string;
+  title: string;
+  triggerKind: TriggerKind;
+  stepCount: number;
+  diffStatus: DiffStatus;
+  isVariant: boolean;
 }
 
 export interface ScenarioCardNodeData extends Record<string, unknown> {
@@ -3006,8 +3015,10 @@ export interface ScenarioCardNodeData extends Record<string, unknown> {
   isExpandedInPlace?: boolean;
   expandedRegionWidth?: number;
   expandedRegionHeight?: number;
+  isSiblingSoftened?: boolean;
   isDimmedOverlay?: boolean;
   continuesIntoLinks?: ContinuationLinkInfo[];
+  containedSubFlows?: ContainedSubFlowItem[];
   highlightHotspots: boolean;
   onSelectScenario: (scenarioId: string) => void;
   onTraceSpine: (scenarioId: string) => void;
@@ -3085,7 +3096,7 @@ export function buildScenarioOverviewGraph(
     return true;
   };
 
-  // Compute topological Journey Column (`0` = Journey Roots, `1` = Downstream Layer, `2` = Shared Core)
+  // Compute topological Journey Tier (`0` = Journey Roots, `1` = Downstream Layer, `2` = Shared Core)
   const isNarrowCanvas =
     typeof window !== "undefined" && window.innerWidth < 1040;
   const maxJourneyCols = isNarrowCanvas ? 2 : 3;
@@ -3120,42 +3131,34 @@ export function buildScenarioOverviewGraph(
     resolveCol(sc.id);
   }
 
-  // Group flows by column while keeping variants immediately beneath their parent flow!
-  const flowsByCol = new Map<number, FlowScenario[]>();
+  // Group into primary+variants units per tier, then split tall tiers (>2 primaries) into landscape sub-columns
+  // so the World Map fits widescreen & side-panel viewports at ~60-80% zoom instead of a tall 30% skyscraper!
+  const unitsByTier = new Map<number, FlowScenario[][]>();
+  const unitByPrimaryId = new Map<string, FlowScenario[]>();
   for (const sc of allScenarios) {
-    const col = colByFlowId.get(sc.id) ?? 0;
-    const list = flowsByCol.get(col) ?? [];
-    list.push(sc);
-    flowsByCol.set(col, list);
+    const primaryKey = sc.parentFlowId ?? sc.id;
+    const tier = colByFlowId.get(primaryKey) ?? 0;
+    let unit = unitByPrimaryId.get(primaryKey);
+    if (!unit) {
+      unit = [];
+      unitByPrimaryId.set(primaryKey, unit);
+      const tierList = unitsByTier.get(tier) ?? [];
+      tierList.push(unit);
+      unitsByTier.set(tier, tierList);
+    }
+    unit.push(sc);
   }
 
-  // If every flow landed in col 0 (no cross-flow links) and there are >= 2 flows on wide desktop,
-  // distribute top-level primary groups evenly across 2 columns so the world map stays balanced
-  const usedCols = Array.from(flowsByCol.keys()).sort((a, b) => a - b);
-  if (usedCols.length === 1 && usedCols[0] === 0 && !isNarrowCanvas) {
-    const col0 = flowsByCol.get(0) ?? [];
-    const primaryGroups: FlowScenario[][] = [];
-    const groupByPrimary = new Map<string, FlowScenario[]>();
-    for (const sc of col0) {
-      const key = sc.parentFlowId ?? sc.id;
-      let grp = groupByPrimary.get(key);
-      if (!grp) {
-        grp = [];
-        groupByPrimary.set(key, grp);
-        primaryGroups.push(grp);
-      }
-      grp.push(sc);
-    }
-    if (primaryGroups.length >= 2) {
-      flowsByCol.set(0, []);
-      flowsByCol.set(1, []);
-      primaryGroups.forEach((grp, idx) => {
-        const targetCol = idx % 2;
-        flowsByCol.get(targetCol)!.push(...grp);
-        for (const item of grp) {
-          colByFlowId.set(item.id, targetCol);
-        }
-      });
+  const maxUnitsPerVisualCol = isNarrowCanvas ? 2 : 2;
+  const flowsByCol = new Map<number, FlowScenario[]>();
+  let visualColCursor = 0;
+  const sortedTiers = Array.from(unitsByTier.keys()).sort((a, b) => a - b);
+  for (const tier of sortedTiers) {
+    const tierUnits = unitsByTier.get(tier) ?? [];
+    for (let i = 0; i < tierUnits.length; i += maxUnitsPerVisualCol) {
+      const slice = tierUnits.slice(i, i + maxUnitsPerVisualCol);
+      flowsByCol.set(visualColCursor, slice.flat());
+      visualColCursor += 1;
     }
   }
 
@@ -3180,9 +3183,38 @@ export function buildScenarioOverviewGraph(
     };
   }
 
-  const HEADER_HEIGHT_IN_EXPANDED_REGION = 118;
+  const resolveContainedSubFlows = (
+    sc: FlowScenario
+  ): ContainedSubFlowItem[] => {
+    const rawIds = Array.from(
+      new Set([
+        ...(sc.subFlowIds ?? []),
+        ...(sc.variantIds ?? []),
+        ...(sc.continuesInto ?? [])
+      ])
+    ).filter((id) => id !== sc.id && id !== sc.parentFlowId);
+
+    return rawIds
+      .map((id): ContainedSubFlowItem | null => {
+        const sub = scenarioById.get(id);
+        if (!sub) return null;
+        return {
+          flowId: sub.id,
+          title: sub.variantLabel
+            ? `${sub.variantLabel}`
+            : sanitizePlainTextLabel(sub.title),
+          triggerKind: sub.triggerKind,
+          stepCount: sub.steps.length,
+          diffStatus: sub.diffStatus,
+          isVariant: Boolean(sub.parentFlowId === sc.id)
+        };
+      })
+      .filter((x): x is ContainedSubFlowItem => x !== null);
+  };
+
+  const HEADER_HEIGHT_IN_EXPANDED_REGION = 152;
   const REGION_PAD_X = 28;
-  const REGION_PAD_BOTTOM = 28;
+  const REGION_PAD_BOTTOM = 32;
 
   const planByFlowId = new Map<string, FlowRegionPlan>();
   for (const sc of allScenarios) {
@@ -3248,6 +3280,9 @@ export function buildScenarioOverviewGraph(
       relY += (rowHeights[r] ?? 280) + stepRowGap;
     }
 
+    const containedCount = resolveContainedSubFlows(sc).length;
+    const containedSubFlowsDeckHeight = containedCount > 0 ? 108 : 0;
+
     const innerStepsWidth =
       safeCols * stepCardWidth + Math.max(0, safeCols - 1) * stepColGap;
     const regionWidth = Math.max(
@@ -3255,8 +3290,8 @@ export function buildScenarioOverviewGraph(
       innerStepsWidth + REGION_PAD_X * 2
     );
     const regionHeight = Math.max(
-      340,
-      relY - stepRowGap + REGION_PAD_BOTTOM
+      380,
+      relY - stepRowGap + containedSubFlowsDeckHeight + REGION_PAD_BOTTOM
     );
 
     planByFlowId.set(sc.id, {
@@ -3276,14 +3311,15 @@ export function buildScenarioOverviewGraph(
     });
   }
 
-  const COL_GAP = 116;
-  const ROW_GAP = 56;
-  const VARIANT_GAP = 34;
+  const COL_GAP = 84;
+  const ROW_GAP = 46;
+  const VARIANT_GAP = 12;
 
   const rfNodes: Node[] = [];
   const rfEdges: Edge[] = [];
   const regionBounds = new Map<string, WorldBounds>();
   const stepBounds = new Map<string, WorldBounds>();
+  const colSlots: Array<{ x: number; width: number; bottomY: number }> = [];
 
   let curColX = 60;
   let maxBottomY = 60;
@@ -3314,6 +3350,7 @@ export function buildScenarioOverviewGraph(
       });
 
       const isDimmed = !matchesScenarioOverlay(sc);
+      const containedSubFlows = resolveContainedSubFlows(sc);
       const continuesIntoLinks: ContinuationLinkInfo[] = (
         sc.continuesInto ?? []
       )
@@ -3340,8 +3377,10 @@ export function buildScenarioOverviewGraph(
           isExpandedInPlace: plan.expanded,
           expandedRegionWidth: plan.expanded ? plan.width : undefined,
           expandedRegionHeight: plan.expanded ? plan.height : undefined,
+          isSiblingSoftened: expandedFlows.size > 0 && !plan.expanded,
           isDimmedOverlay: isDimmed,
           continuesIntoLinks,
+          containedSubFlows,
           highlightHotspots: Boolean(callbacks.highlightHotspots),
           onSelectScenario: callbacks.onSelectScenario ?? (() => {}),
           onTraceSpine: callbacks.onTraceSpine ?? (() => {}),
@@ -3478,7 +3517,9 @@ export function buildScenarioOverviewGraph(
       curY += plan.height + (nextIsSiblingOrChildVariant ? VARIANT_GAP : ROW_GAP);
     }
 
-    maxBottomY = Math.max(maxBottomY, curY - ROW_GAP);
+    const colBottom = curY - ROW_GAP;
+    colSlots.push({ x: curColX, width: colMaxWidth, bottomY: colBottom });
+    maxBottomY = Math.max(maxBottomY, colBottom);
     curColX += colMaxWidth + COL_GAP;
   }
 
@@ -3552,18 +3593,17 @@ export function buildScenarioOverviewGraph(
     }
   }
 
-  // Always place the explicit Coverage / "Not part of any flow" group on the World Map!
-  const unreachedX = 60;
-  const unreachedY = allScenarios.length > 0 ? maxBottomY + 68 : 60;
-  const unreachedWidth = Math.max(
-    SCENARIO_CARD_WIDTH,
-    Math.min(1120, curColX - COL_GAP - 60)
-  );
-  const unreachedRows = Math.ceil(
-    Math.min(8, coverage.unreachedModules.length) / 2
-  );
+  // Place the Coverage / "Not part of any flow" group into the shortest column slot so total vertical height stays compact!
+  const shortestSlot =
+    colSlots.length > 0
+      ? [...colSlots].sort((a, b) => a.bottomY - b.bottomY)[0]!
+      : { x: 60, width: SCENARIO_CARD_WIDTH, bottomY: 12 };
+  const unreachedX = shortestSlot.x;
+  const unreachedY = allScenarios.length > 0 ? shortestSlot.bottomY + 46 : 60;
+  const unreachedWidth = shortestSlot.width;
+  const unreachedRows = Math.min(6, coverage.unreachedModules.length);
   const unreachedHeight =
-    coverage.unreachedModules.length > 0 ? 110 + unreachedRows * 58 : 88;
+    coverage.unreachedModules.length > 0 ? 96 + unreachedRows * 48 : 82;
 
   const unreachedBounds: WorldBounds = {
     x: unreachedX,

@@ -88,6 +88,7 @@ export interface FlowScenario {
   parentFlowId?: string;
   variantLabel?: string;
   variantIds?: string[];
+  subFlowIds?: string[];
   calledFrom?: string[];
   continuesInto?: string[];
   journeyRootId?: string;

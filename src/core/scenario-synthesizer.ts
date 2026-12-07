@@ -1718,6 +1718,13 @@ export function synthesizeScenariosWithCoverage(
     if (flowContinues.size > 0) {
       srcFlow.continuesInto = Array.from(flowContinues);
     }
+
+    const contained = Array.from(
+      new Set([...(srcFlow.variantIds ?? []), ...flowContinues])
+    ).filter((id) => id !== srcFlow.id && id !== srcFlow.parentFlowId);
+    if (contained.length > 0) {
+      srcFlow.subFlowIds = contained;
+    }
   }
 
   // Compute transitive reachedModuleCount, topological journey depth, and journeyRootId

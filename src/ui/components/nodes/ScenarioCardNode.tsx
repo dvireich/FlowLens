@@ -5,6 +5,7 @@ import {
   Clock,
   Cpu,
   Globe,
+  Layers,
   Minimize2,
   MousePointerClick,
   Radio,
@@ -58,8 +59,10 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
     isExpandedInPlace,
     expandedRegionWidth,
     expandedRegionHeight,
+    isSiblingSoftened,
     isDimmedOverlay,
     continuesIntoLinks,
+    containedSubFlows,
     highlightHotspots,
     onTraceSpine,
     onCollapseRegion,
@@ -74,6 +77,8 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
   const hasImprovements = scenario.improvementIds.length > 0;
   const cleanTitle = sanitizePlainTextLabel(scenario.title);
   const storyText = scenario.story;
+  const subFlows = containedSubFlows ?? [];
+  const stackSheetCount = Math.min(3, subFlows.length);
 
   if (isExpandedInPlace) {
     return (
@@ -87,6 +92,7 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
           .filter(Boolean)
           .join(" ")}
         data-flow-region-id={scenario.id}
+        data-expanded-container-id={scenario.id}
         style={{
           width: `${expandedRegionWidth ?? SCENARIO_CARD_WIDTH}px`,
           height: `${expandedRegionHeight ?? 480}px`
@@ -105,27 +111,38 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
           className="fl-flow-handle"
         />
 
-        <div className="fl-flow-region-banner">
-          <div className="fl-flow-region-banner-left">
-            <span className={`fl-trigger-pill is-${scenario.triggerKind}`}>
-              {renderTriggerIcon(scenario.triggerKind)}
-              <span>{TRIGGER_KIND_LABELS[scenario.triggerKind]}</span>
-            </span>
-            {scenario.inferred && (
-              <span className="fl-inferred-pill">INFERRED</span>
-            )}
-            {scenario.variantLabel && (
-              <span className="fl-variant-pill">
-                Variant · {scenario.variantLabel}
+        <div
+          className="fl-flow-region-banner"
+          data-testid="inside-container-banner"
+        >
+          <div className="fl-flow-region-banner-copy">
+            <div className="fl-flow-region-banner-left">
+              <span className="fl-inside-eyebrow">You are inside</span>
+              <span className={`fl-trigger-pill is-${scenario.triggerKind}`}>
+                {renderTriggerIcon(scenario.triggerKind)}
+                <span>{TRIGGER_KIND_LABELS[scenario.triggerKind]}</span>
               </span>
-            )}
-            <h3 className="fl-flow-region-title" dir="auto">
-              {cleanTitle}
-            </h3>
-            {diffLabel && (
-              <span className={`fl-diff-badge is-${scenario.diffStatus}`}>
-                {diffLabel}
-              </span>
+              {scenario.inferred && (
+                <span className="fl-inferred-pill">INFERRED</span>
+              )}
+              {scenario.variantLabel && (
+                <span className="fl-variant-pill">
+                  Variant · {scenario.variantLabel}
+                </span>
+              )}
+              <h3 className="fl-flow-region-title" dir="auto">
+                {cleanTitle}
+              </h3>
+              {diffLabel && (
+                <span className={`fl-diff-badge is-${scenario.diffStatus}`}>
+                  {diffLabel}
+                </span>
+              )}
+            </div>
+            {storyText && (
+              <p className="fl-flow-region-purpose" dir="auto">
+                <ConceptText text={storyText} />
+              </p>
             )}
           </div>
 
@@ -141,19 +158,119 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
             <span>Collapse</span>
           </button>
         </div>
+
+        {subFlows.length > 0 && (
+          <div
+            className="fl-expanded-subflows-strip"
+            data-testid="expanded-subflows-strip"
+          >
+            <div className="fl-expanded-subflows-label">
+              <Layers size={12} />
+              <span>
+                Contained Sub-Flows ({subFlows.length}) — click to dive deeper
+              </span>
+            </div>
+            <div className="fl-expanded-subflows-row">
+              {subFlows.map((sf) => (
+                <button
+                  key={sf.flowId}
+                  type="button"
+                  className={`fl-expanded-subflow-card diff-${sf.diffStatus}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onFollowContinuation?.(sf.flowId);
+                  }}
+                >
+                  <span className={`fl-trigger-pill is-${sf.triggerKind}`}>
+                    {renderTriggerIcon(sf.triggerKind)}
+                  </span>
+                  <span className="fl-expanded-subflow-title">{sf.title}</span>
+                  <span className="fl-expanded-subflow-meta">
+                    {sf.stepCount} steps →
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
 
   const cardWidth = isVariant ? SCENARIO_CARD_WIDTH - 24 : SCENARIO_CARD_WIDTH;
 
+  if (isVariant) {
+    return (
+      <div
+        className={[
+          "fl-scenario-card",
+          "is-variant-compact-pill",
+          `diff-${scenario.diffStatus}`,
+          isSiblingSoftened ? "is-sibling-softened" : "",
+          isDimmedOverlay ? "is-dimmed-overlay" : "",
+          isSelected ? "is-selected" : "",
+          isActiveScenario ? "is-active-scenario" : ""
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        data-flow-region-id={scenario.id}
+        data-subflow-count={subFlows.length}
+        style={{ width: `${cardWidth}px` }}
+        onClick={() => onTraceSpine(scenario.id)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onTraceSpine(scenario.id);
+          }
+        }}
+      >
+        <Handle
+          id="target-left"
+          type="target"
+          position={Position.Left}
+          className="fl-flow-handle"
+        />
+        <Handle
+          id="source-right"
+          type="source"
+          position={Position.Right}
+          className="fl-flow-handle"
+        />
+
+        <div className="fl-variant-compact-row">
+          <div className="fl-variant-compact-left">
+            <span className="fl-variant-pill">
+              ↳ {scenario.variantLabel || cleanTitle}
+            </span>
+            <h3 className="fl-scenario-title is-compact-var" dir="auto">
+              {cleanTitle}
+            </h3>
+          </div>
+          <div className="fl-variant-compact-right">
+            {diffLabel && (
+              <span className={`fl-diff-badge is-${scenario.diffStatus}`}>
+                {diffLabel}
+              </span>
+            )}
+            <span className="fl-tufte-pill">{scenario.steps.length} steps</span>
+            <ArrowRight size={13} className="fl-variant-arrow" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={[
         "fl-scenario-card",
+        stackSheetCount > 0 ? "has-subflow-stack" : "",
         isVariant ? "is-variant-tile" : "",
         isBirdsEye ? "is-lod-birdseye" : `is-lod-${lodTier}`,
         `diff-${scenario.diffStatus}`,
+        isSiblingSoftened ? "is-sibling-softened" : "",
         isDimmedOverlay ? "is-dimmed-overlay" : "",
         hasImprovements ? "has-improvement" : "",
         hasImprovements && highlightHotspots ? "is-hotspot-pulsing" : "",
@@ -163,6 +280,7 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
         .filter(Boolean)
         .join(" ")}
       data-flow-region-id={scenario.id}
+      data-subflow-count={subFlows.length}
       style={{ width: `${cardWidth}px` }}
       onClick={() => onTraceSpine(scenario.id)}
       role="button"
@@ -174,6 +292,16 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
         }
       }}
     >
+      {stackSheetCount > 0 && (
+        <div className="fl-stack-sheets-backdrop" aria-hidden="true">
+          {Array.from({ length: stackSheetCount }, (_, idx) => (
+            <span
+              key={idx}
+              className={`fl-stack-sheet is-depth-${idx + 1}`}
+            />
+          ))}
+        </div>
+      )}
       <Handle
         id="target-left"
         type="target"
@@ -281,9 +409,20 @@ function ScenarioCardNodeInner({ data }: NodeProps) {
         </div>
       )}
 
-      {(continuesIntoLinks?.length ?? 0) > 0 && (
-        <div className="fl-scenario-continues-row">
-          {continuesIntoLinks!.slice(0, 2).map((link) => (
+      {subFlows.length > 0 && (
+        <div
+          className="fl-subflow-stack-row"
+          data-testid="subflow-stack-badge"
+          data-subflow-count={subFlows.length}
+        >
+          <span className="fl-subflow-depth-pill">
+            <Layers size={11} />
+            <span>
+              Contains {subFlows.length}{" "}
+              {subFlows.length === 1 ? "sub-flow" : "sub-flows"}
+            </span>
+          </span>
+          {(continuesIntoLinks ?? []).slice(0, 2).map((link) => (
             <button
               key={link.flowId}
               type="button"
