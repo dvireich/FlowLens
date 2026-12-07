@@ -33,6 +33,8 @@ import { stripBidiIsolates } from "../src/i18n/index.js";
 
 process.env.MOLECODE_DISABLE_BG_AI = "1";
 process.env.MOLECODE_AI_LOG = "0";
+// Model call counts below are exact; the one test about prefetching turns it on explicitly.
+process.env.MOLECODE_DISABLE_LANGUAGE_PREFETCH = "1";
 
 const originalHome = process.env.MOLECODE_HOME;
 const tempDirs: string[] = [];
@@ -735,6 +737,31 @@ function recordingModel(): { fn: (prompt: string) => Promise<{ text: string }>; 
   return { fn, calls };
 }
 
+/** A scripted model that never answers: every AI operation stays in flight. */
+function neverAnswers(): { fn: (prompt: string) => Promise<{ text: string }>; prompts: () => string[]; answered: () => number } {
+  const prompts: string[] = [];
+  return {
+    fn: (prompt: string) => {
+      prompts.push(prompt);
+      return new Promise<{ text: string }>(() => undefined);
+    },
+    prompts: () => prompts,
+    answered: () => 0
+  };
+}
+
+/** The next snapshot the engine publishes in the given language. */
+function publishedIn(engine: MoleCodeEngine, language: string): Promise<MoleCodeSnapshot> {
+  return new Promise((resolve) => {
+    const listener = (s: MoleCodeSnapshot): void => {
+      if (s.language !== language) return;
+      engine.off("snapshot", listener);
+      resolve(s);
+    };
+    engine.on("snapshot", listener);
+  });
+}
+
 function aiTreeOf(engine: MoleCodeEngine): Promise<MoleCodeSnapshot> {
   return new Promise((resolve) => {
     engine.on("snapshot", (s: MoleCodeSnapshot) => {
@@ -877,9 +904,13 @@ describe("Explanations in the chosen language", () => {
     expect(asked[1]!.prompt).toContain("in English.");
   }, 60_000);
 
-  it("rebuilds the map in the new language when the settings language changes", async () => {
+  it("saves a language-only settings change at once and re-derives the prose without analysing the code again", async () => {
     const repo = await createLayeredRepo();
     const srv = await startMoleCodeServer({ port: 0, watch: false, initialTarget: { cwd: repo } });
+    let analyses = 0;
+    srv.engine.on("analysis", () => {
+      analyses += 1;
+    });
     const putLanguage = (language: string) =>
       fetch(`${srv.url}api/settings`, {
         method: "PUT",
@@ -887,18 +918,102 @@ describe("Explanations in the chosen language", () => {
         body: JSON.stringify({ preferences: { language } })
       });
     try {
-      expect((await putLanguage("he")).status).toBe(200);
-      const hebrew = (await (await fetch(`${srv.url}api/snapshot`)).json()) as MoleCodeSnapshot;
-      expect(hebrew.language).toBe("he");
-      expect(hebrew.scenarios![0]!.story).toMatch(HEBREW_LETTER);
+      // Warm the settings route once, as a running app would have.
+      await (await fetch(`${srv.url}api/settings`)).json();
+      const hebrewPublished = publishedIn(srv.engine, "he");
+      const startedAt = Date.now();
+      const res = await putLanguage("he");
+      const elapsed = Date.now() - startedAt;
+      expect(res.status).toBe(200);
+      expect(elapsed).toBeLessThan(300);
 
+      const hebrew = await hebrewPublished;
+      expect(hebrew.scenarios![0]!.story).toMatch(HEBREW_LETTER);
+      const served = (await (await fetch(`${srv.url}api/snapshot`)).json()) as MoleCodeSnapshot;
+      expect(served.language).toBe("he");
+
+      const englishPublished = publishedIn(srv.engine, "en");
       expect((await putLanguage("en")).status).toBe(200);
-      const english = (await (await fetch(`${srv.url}api/snapshot`)).json()) as MoleCodeSnapshot;
-      expect(english.language).toBe("en");
-      expect(english.scenarios![0]!.story).not.toMatch(HEBREW_LETTER);
+      expect((await englishPublished).scenarios![0]!.story).not.toMatch(HEBREW_LETTER);
+      expect(analyses).toBe(0);
     } finally {
       await putLanguage("auto");
       await srv.close();
     }
+  }, 90_000);
+
+  it("publishes Hebrew prose within a second when Hebrew was explained before", async () => {
+    const repo = await createLayeredRepo();
+    // An earlier session explained this code in Hebrew.
+    const warm = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: draftRenamingModel().fn, language: "he" });
+    const warmed = aiTreeOf(warm);
+    await warm.initialize();
+    await warmed;
+    warm.dispose();
+
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: neverAnswers().fn, language: "en" });
+    await engine.initialize();
+    let analyses = 0;
+    engine.on("analysis", () => {
+      analyses += 1;
+    });
+    const startedAt = Date.now();
+    const hebrew = await engine.switchLanguage("he");
+    const elapsed = Date.now() - startedAt;
+    engine.dispose();
+
+    expect(elapsed).toBeLessThan(1000);
+    expect(hebrew.language).toBe("he");
+    expect(hebrew.architecture!.source).toBe("ai");
+    expect(purposesOf(hebrew).every((p) => p.startsWith("Refined: ") && HEBREW_LETTER.test(p))).toBe(true);
+    expect(analyses).toBe(0);
+  }, 60_000);
+
+  it("publishes the Hebrew fallback at once when Hebrew was never explained, before any AI call answers", async () => {
+    const repo = await createLayeredRepo();
+    const model = neverAnswers();
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: model.fn, language: "en" });
+    await engine.initialize();
+    const published = publishedIn(engine, "he");
+    const returned = await engine.switchLanguage("he");
+    const hebrew = await published;
+    engine.dispose();
+
+    expect(returned).toBe(hebrew);
+    expect(hebrew.architecture!.source).toBe("deterministic");
+    expect(purposesOf(hebrew).every((p) => HEBREW_LETTER.test(p))).toBe(true);
+    expect(hebrew.scenarios!.every((s) => HEBREW_LETTER.test(s.story))).toBe(true);
+    // The Hebrew AI work has started, and none of it has answered.
+    expect(model.prompts().some((p) => p.includes("in Hebrew (עברית)."))).toBe(true);
+    expect(model.answered()).toBe(0);
+  }, 60_000);
+
+  it("explains the other language in advance once the current one is done", async () => {
+    const repo = await createLayeredRepo();
+    const model = recordingModel();
+    const engine = new MoleCodeEngine({
+      watch: false,
+      initialTarget: { cwd: repo },
+      aiCompleteFn: model.fn,
+      language: "en",
+      prefetchLanguages: true
+    });
+    await engine.initialize();
+    await vi.waitFor(
+      () => expect(model.calls.some((c) => c.skill === "molecode-architecture" && c.input.language === "he")).toBe(true),
+      { timeout: 30_000 }
+    );
+    // The language on screen went first.
+    const firstHebrew = model.calls.findIndex((c) => c.input.language === "he");
+    expect(model.calls.slice(0, firstHebrew).every((c) => c.input.language === "en")).toBe(true);
+    expect(engine.getLanguage()).toBe("en");
+
+    await vi.waitFor(async () => {
+      const later = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: neverAnswers().fn, language: "he", prefetchLanguages: false });
+      const snap = await later.initialize();
+      later.dispose();
+      expect(snap.architecture!.source).toBe("ai");
+    }, { timeout: 30_000 });
+    engine.dispose();
   }, 90_000);
 });
