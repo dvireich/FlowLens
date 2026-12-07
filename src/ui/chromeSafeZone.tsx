@@ -15,7 +15,7 @@ import {
  * here and the map's fit reads the same insets, so the two can never disagree.
  *
  *   top row    = [ "Where you are" pill ] [ ——— top bar ——— ]
- *   bottom row =                          [ composer │ zoom ]   (same x and width as the top bar)
+ *   bottom row = [ ——————— composer ——————— │ zoom ]   (full width, CHROME_EDGE from each side)
  *
  * The first-run coach is a strip under the top row. Opening the outline (a click,
  * never hover) drops it under the pill and reserves a left band; while it is open
@@ -85,7 +85,7 @@ function navigatorBand(viewportWidth: number): number {
   return CHROME_EDGE + getNavigatorWidth(viewportWidth) + CHROME_GAP;
 }
 
-/** The top bar and the bottom bar: the space right of the pill, capped and centered. */
+/** The top bar: the space right of the pill, capped and centered. */
 export function getChromeBarGeometry(viewportWidth: number): {
   left: number;
   width: number;
