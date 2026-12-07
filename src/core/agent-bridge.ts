@@ -11,6 +11,7 @@ import {
   resolveExecutableInPath
 } from "../providers/settings-store.js";
 import { createForgePullRequest, resolveAzdoAuth, resolveGitHubAuth } from "./forge.js";
+import { filesInLayer, findArchitectureLayer } from "./architecture-model.js";
 import { runCmd } from "./git-utils.js";
 import type {
   AgentRunState,
@@ -265,12 +266,46 @@ function buildElementContext(
 
   let deterministicSummary = "";
   const scenario = (snapshot.scenarios ?? []).find((sc) => sc.id === req.elementId);
+  const archLayer = scenario ? undefined : findArchitectureLayer(snapshot.architecture, req.elementId);
 
   if (scenario) {
     const flowContext = buildScenarioContext(snapshot, scenario);
     flowContext.referencedFiles.forEach((f) => referencedFiles.add(f));
     sections.push(flowContext.contextMarkdown);
     deterministicSummary = flowContext.deterministicSummary;
+  } else if (archLayer) {
+    const files = filesInLayer(archLayer);
+    files.slice(0, 24).forEach((f) => referencedFiles.add(f));
+    const siblings =
+      (archLayer.parentId
+        ? findArchitectureLayer(snapshot.architecture, archLayer.parentId)?.children
+        : snapshot.architecture?.layers) ?? [];
+    const nameOf = (id: string) => siblings.find((s) => s.id === id)?.name ?? id;
+    const callsOut = archLayer.calls.map((c) => `- calls ${nameOf(c.toLayerId)}: ${c.why}`);
+    const callsIn = siblings.flatMap((s) =>
+      s.calls
+        .filter((c) => c.toLayerId === archLayer.id)
+        .map((c) => `- called by ${s.name}: ${c.why}`)
+    );
+    const flows = (snapshot.scenarios ?? []).filter((sc) => archLayer.flows.includes(sc.id));
+    sections.push(
+      `Selected Architecture Layer: ${archLayer.name}`,
+      `Purpose: ${archLayer.purpose}`,
+      `Calls:\n${[...callsOut, ...callsIn].join("\n") || "- none"}`,
+      `Modules (${files.length}): ${files.slice(0, 40).join(", ")}`,
+      `Flows through it (${flows.length}):\n` +
+        flows
+          .slice(0, 8)
+          .map((sc) => `- ${sc.title}: ${sc.story}`)
+          .join("\n")
+    );
+    deterministicSummary =
+      `### ${archLayer.name}\n\n${archLayer.purpose}\n\n` +
+      (callsOut.length + callsIn.length > 0 ? `**Calls:**\n${[...callsOut, ...callsIn].join("\n")}\n\n` : "") +
+      `**Modules (${files.length}):** ${files
+        .slice(0, 12)
+        .map((f) => `\`${f}\``)
+        .join(", ")}`;
   } else if (req.elementId === "system") {
     const scenarios = snapshot.scenarios ?? [];
     for (const sc of scenarios.slice(0, 5)) {

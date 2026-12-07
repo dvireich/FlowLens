@@ -1,0 +1,985 @@
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ArrowDownRight, Code2, Layers, Maximize2, Minus, Plus } from "lucide-react";
+import { getChromeSafeInsets, useChromeSafeZone } from "../chromeSafeZone";
+import { fileBaseName } from "../architecture";
+import {
+  callPathD,
+  computeArchitectureLayout,
+  unionBoxes,
+  type ArchitectureLayoutResult,
+  type Box,
+  type PositionedCall,
+  type PositionedLayer
+} from "../architectureLayout";
+import { sanitizePlainTextLabel } from "../layout";
+import {
+  createSpringCameraController,
+  type CameraState,
+  type SpringCameraController
+} from "../springCamera";
+import type {
+  ArchitectureLayerNode,
+  ArchitectureModel,
+  ArchitectureOverlayKind,
+  DiffStatus,
+  FlowLensSnapshot,
+  FlowScenario,
+  SelectedElement
+} from "../types";
+import "./ArchitectureMap.css";
+
+/** Relative zoom past which zooming in over a sub-layer starts diving into it. */
+const DIVE_IN_REL_ZOOM = 1.9;
+/** Relative zoom below which zooming out starts going back up a level. */
+const GO_UP_REL_ZOOM = 0.62;
+const RESIST_STEP = 0.0046;
+const NARROW_VIEWPORT = 960;
+/** Space kept between a revealed selection and the edge of the free area. */
+const REVEAL_MARGIN = 16;
+/** Revealing a selection never zooms out further than this. */
+const MIN_REVEAL_ZOOM = 0.3;
+/** How long a click waits to see whether it becomes a double-click (dive). */
+const DOUBLE_CLICK_MS = 220;
+
+const OVERLAY_BADGES: Array<{
+  kind: ArchitectureOverlayKind;
+  one: string;
+  many: string;
+  title: string;
+}> = [
+  { kind: "change", one: "changed", many: "changed", title: "Changed modules" },
+  { kind: "planned", one: "planned", many: "planned", title: "Planned changes" },
+  { kind: "improvements", one: "hotspot", many: "hotspots", title: "Improvement hotspots" },
+  { kind: "coverage", one: "unreached", many: "unreached", title: "Modules no flow reaches" }
+];
+
+export interface ArchitectureMapProps {
+  snapshot: FlowLensSnapshot;
+  model: ArchitectureModel;
+  scenarios: FlowScenario[];
+  /** Layers you dived through, top level first; empty for the whole system. */
+  focusPath: string[];
+  selected: SelectedElement | null;
+  navigationSeq: number;
+  onDive: (layerId: string) => void;
+  onGoUp: () => void;
+  onSelectElement: (el: SelectedElement | null) => void;
+  onOpenNodeCode: (nodeId: string) => void;
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+function LayerCounts({ layer, flowCount }: { layer: ArchitectureLayerNode; flowCount: number }) {
+  const overlays = OVERLAY_BADGES.filter((b) => (layer.overlayCounts?.[b.kind] ?? 0) > 0);
+  return (
+    <div className="fl-arch-counts" data-testid="arch-layer-counts">
+      <span className="fl-arch-count">{plural(layer.moduleCount, "module")}</span>
+      <span className="fl-arch-count">{plural(flowCount, "flow")}</span>
+      {layer.childCount > 0 && (
+        <span className="fl-arch-count">{plural(layer.childCount, "layer")}</span>
+      )}
+      {overlays.map((b) => {
+        const n = layer.overlayCounts![b.kind]!;
+        return (
+          <span
+            key={b.kind}
+            className={`fl-arch-overlay-badge is-${b.kind}`}
+            data-testid={`arch-overlay-count-${b.kind}`}
+            data-count={n}
+            title={b.title}
+          >
+            {n} {n === 1 ? b.one : b.many}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+interface LayerCardProps {
+  item: PositionedLayer;
+  flowCount: number;
+  selected: boolean;
+  onFlow: boolean;
+  onSelect: (id: string) => void;
+  onDive: (id: string) => void;
+}
+
+const LayerCard = memo(function LayerCard({
+  item,
+  flowCount,
+  selected,
+  onFlow,
+  onSelect,
+  onDive
+}: LayerCardProps) {
+  const { layer, bounds } = item;
+  // A single click selects only once it is clear it is not the first half of a double-click,
+  // so opening the card (which slides the map) never steals the second click of a dive.
+  const selectTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (selectTimerRef.current !== null) window.clearTimeout(selectTimerRef.current);
+    },
+    []
+  );
+  return (
+    <div
+      className={[
+        "fl-arch-layer-card",
+        item.parentId ? "is-nested" : "is-top",
+        selected ? "is-selected" : "",
+        onFlow ? "is-on-flow" : ""
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      data-testid="arch-layer"
+      data-layer-id={layer.id}
+      data-parent-id={item.parentId ?? "root"}
+      data-open="false"
+      style={{
+        left: `${bounds.x}px`,
+        top: `${bounds.y}px`,
+        width: `${bounds.width}px`,
+        height: `${bounds.height}px`
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (selectTimerRef.current !== null) window.clearTimeout(selectTimerRef.current);
+        selectTimerRef.current = null;
+        if (e.detail >= 2) return;
+        selectTimerRef.current = window.setTimeout(() => {
+          selectTimerRef.current = null;
+          onSelect(layer.id);
+        }, DOUBLE_CLICK_MS);
+      }}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        if (selectTimerRef.current !== null) window.clearTimeout(selectTimerRef.current);
+        selectTimerRef.current = null;
+        onDive(layer.id);
+      }}
+    >
+      {layer.childCount > 0 && (
+        <span className="fl-arch-stack" aria-hidden="true">
+          <span />
+          <span />
+        </span>
+      )}
+      <div className="fl-arch-card-face">
+        <div className="fl-arch-card-head">
+          <h3 className="fl-arch-layer-name" title={layer.name} dir="auto">
+            {layer.name}
+          </h3>
+          <button
+            type="button"
+            className="fl-arch-dive-btn"
+            data-testid="arch-dive-btn"
+            aria-label={`Dive into ${layer.name}`}
+            title="Dive in"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDive(layer.id);
+            }}
+          >
+            <ArrowDownRight size={14} />
+          </button>
+        </div>
+        <p className="fl-arch-layer-purpose" title={layer.purpose} dir="auto">
+          {layer.purpose}
+        </p>
+        <LayerCounts layer={layer} flowCount={flowCount} />
+      </div>
+    </div>
+  );
+});
+
+function OpenLayerFrame({
+  item,
+  flowCount,
+  selected,
+  onSelect
+}: {
+  item: PositionedLayer;
+  flowCount: number;
+  selected: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const { layer, bounds } = item;
+  return (
+    <div
+      className={[
+        "fl-arch-layer-open",
+        item.isFocus ? "is-focus" : "is-ancestor",
+        selected ? "is-selected" : ""
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      data-testid="arch-layer"
+      data-layer-id={layer.id}
+      data-parent-id={item.parentId ?? "root"}
+      data-open="true"
+      style={{
+        left: `${bounds.x}px`,
+        top: `${bounds.y}px`,
+        width: `${bounds.width}px`,
+        height: `${bounds.height}px`
+      }}
+    >
+      <header
+        className="fl-arch-open-head"
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelect(layer.id);
+        }}
+      >
+        <Layers size={16} className="fl-arch-open-icon" aria-hidden="true" />
+        <div className="fl-arch-open-titles">
+          <h2 className="fl-arch-layer-name" title={layer.name} dir="auto">
+            {layer.name}
+          </h2>
+          <p className="fl-arch-layer-purpose is-one-line" title={layer.purpose} dir="auto">
+            {layer.purpose}
+          </p>
+        </div>
+        <LayerCounts layer={layer} flowCount={flowCount} />
+      </header>
+    </div>
+  );
+}
+
+function CallEdge({
+  call,
+  hovered,
+  dimmed,
+  onHover
+}: {
+  call: PositionedCall;
+  hovered: boolean;
+  dimmed: boolean;
+  onHover: (id: string | null) => void;
+}) {
+  const d = callPathD(call.points, call.axis);
+  const width = Math.min(4.2, 1.6 + Math.log2(1 + call.weight) * 0.6);
+  return (
+    <g
+      className={["fl-arch-call", hovered ? "is-hovered" : "", dimmed ? "is-dimmed" : ""]
+        .filter(Boolean)
+        .join(" ")}
+      data-testid="arch-call"
+      data-from={call.fromId}
+      data-to={call.toId}
+      data-parent-id={call.parentId ?? "root"}
+      data-points={call.points.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(" ")}
+      onMouseEnter={() => onHover(call.id)}
+      onMouseLeave={() => onHover(null)}
+    >
+      <path className="fl-arch-call-hit" d={d} />
+      <path
+        className="fl-arch-call-line"
+        d={d}
+        strokeWidth={width}
+        markerEnd="url(#flArchArrow)"
+      />
+      <title>{call.why}</title>
+    </g>
+  );
+}
+
+function diffClass(status: DiffStatus | undefined): string {
+  return status && status !== "unchanged" ? `is-${status}` : "";
+}
+
+/** The selected item's box and the boxes of the layers it calls or is called by. */
+function resolveSelectionFocus(
+  selected: SelectedElement,
+  layout: ArchitectureLayoutResult
+): { selected: Box; neighbours: Box[] } | null {
+  if (selected.kind === "layer") {
+    const item = layout.layers.find((l) => l.id === selected.id);
+    if (!item) return null;
+    const neighbourIds = new Set(
+      layout.calls
+        .filter((c) => c.fromId === selected.id || c.toId === selected.id)
+        .map((c) => (c.fromId === selected.id ? c.toId : c.fromId))
+    );
+    return {
+      selected: item.bounds,
+      neighbours: layout.layers
+        .filter((l) => l.parentId === item.parentId && neighbourIds.has(l.id))
+        .map((l) => l.bounds)
+    };
+  }
+  if (selected.kind === "scenario") {
+    const chip = layout.flowChips.find(
+      (c) => c.flowId === selected.id && c.layerId === layout.focusId
+    );
+    return chip ? { selected: chip.bounds, neighbours: [] } : null;
+  }
+  return null;
+}
+
+export function ArchitectureMap({
+  snapshot,
+  model,
+  scenarios,
+  focusPath,
+  selected,
+  navigationSeq,
+  onDive,
+  onGoUp,
+  onSelectElement,
+  onOpenNodeCode
+}: ArchitectureMapProps) {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const planeRef = useRef<HTMLDivElement | null>(null);
+  const hintPillRef = useRef<HTMLDivElement | null>(null);
+  const zoomReadoutRef = useRef<HTMLSpanElement | null>(null);
+  const cameraRef = useRef<SpringCameraController | null>(null);
+  const { insets, viewportWidth, viewportHeight, zoomSlot, rightPanelInset } = useChromeSafeZone();
+  const insetsRef = useRef(insets);
+  insetsRef.current = insets;
+  const rightPanelInsetRef = useRef(rightPanelInset);
+  rightPanelInsetRef.current = rightPanelInset;
+  /** A fit happened while the contextual card reserved the right band. */
+  const fitWhilePanelRef = useRef(false);
+
+  const [hoveredCallId, setHoveredCallId] = useState<string | null>(null);
+  const [hoveredFlowId, setHoveredFlowId] = useState<string | null>(null);
+  const [allFlowsLayerIds, setAllFlowsLayerIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+
+  const scenarioById = useMemo(() => new Map(scenarios.map((s) => [s.id, s])), [scenarios]);
+  const knownFlowIds = useMemo(() => new Set(scenarioById.keys()), [scenarioById]);
+  const nodeByFile = useMemo(() => {
+    const map = new Map<string, { id: string; diffStatus: DiffStatus }>();
+    for (const n of snapshot.nodes) {
+      if (n.kind === "external" || !n.filePath) continue;
+      const p = n.filePath.replace(/\\/g, "/");
+      const prev = map.get(p);
+      if (!prev || (prev.diffStatus === "unchanged" && n.diffStatus !== "unchanged")) {
+        map.set(p, { id: prev?.id ?? n.id, diffStatus: n.diffStatus });
+      }
+    }
+    return map;
+  }, [snapshot.nodes]);
+
+  const maxPerRow = viewportWidth < NARROW_VIEWPORT ? 2 : 4;
+  // The shape of the map area between the chrome rows, rounded so small resizes keep the layout.
+  const baseInsets = getChromeSafeInsets(viewportWidth, viewportHeight);
+  const viewportAspect =
+    Math.round(
+      ((viewportWidth - baseInsets.left - baseInsets.right) /
+        Math.max(1, viewportHeight - baseInsets.top - baseInsets.bottom)) *
+        4
+    ) / 4;
+  const layout: ArchitectureLayoutResult = useMemo(
+    () =>
+      computeArchitectureLayout({
+        layers: model.layers,
+        focusPath,
+        knownFlowIds,
+        allFlowsLayerIds,
+        maxPerRow,
+        viewportAspect
+      }),
+    [model.layers, focusPath, knownFlowIds, allFlowsLayerIds, maxPerRow, viewportAspect]
+  );
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+
+  const flowCountOf = useCallback(
+    (layer: ArchitectureLayerNode) => layer.flows.filter((f) => knownFlowIds.has(f)).length,
+    [knownFlowIds]
+  );
+
+  // Camera ---------------------------------------------------------------------------------
+  const levelFitZoomRef = useRef(1);
+  const lastPctRef = useRef(-1);
+  const applyFrame = useCallback((state: CameraState) => {
+    const plane = planeRef.current;
+    if (plane) {
+      plane.style.transform = `translate3d(${state.x.toFixed(2)}px, ${state.y.toFixed(2)}px, 0) scale(${state.zoom.toFixed(4)})`;
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    let clearTimer: number | null = null;
+    const cam = createSpringCameraController({
+      initial: { x: 0, y: 0, zoom: 1 },
+      onMotionStart: () => {
+        if (clearTimer !== null) window.clearTimeout(clearTimer);
+        clearTimer = null;
+        document.documentElement.classList.add("fl-map-interacting");
+        viewportRef.current?.classList.add("is-interacting");
+      },
+      onApplyFrame: applyFrame,
+      onSettle: (settled) => {
+        if (clearTimer !== null) window.clearTimeout(clearTimer);
+        clearTimer = window.setTimeout(() => {
+          clearTimer = null;
+          document.documentElement.classList.remove("fl-map-interacting");
+          viewportRef.current?.classList.remove("is-interacting");
+        }, 600);
+        const vp = viewportRef.current;
+        if (vp) vp.dataset.camZoom = settled.zoom.toFixed(4);
+        const pct = Math.round((settled.zoom / Math.max(0.05, levelFitZoomRef.current)) * 100);
+        if (zoomReadoutRef.current && pct !== lastPctRef.current) {
+          lastPctRef.current = pct;
+          zoomReadoutRef.current.textContent = `${pct}%`;
+        }
+      }
+    });
+    cameraRef.current = cam;
+    return () => {
+      if (clearTimer !== null) window.clearTimeout(clearTimer);
+      document.documentElement.classList.remove("fl-map-interacting");
+      cam.dispose();
+      cameraRef.current = null;
+      didInitialFitRef.current = false;
+    };
+  }, [applyFrame]);
+
+  const fitFocus = useCallback(
+    (immediate: boolean) => {
+      const cam = cameraRef.current;
+      if (!cam) return;
+      const cur = layoutRef.current;
+      const vw = viewportWidth || window.innerWidth;
+      const vh = viewportHeight || window.innerHeight;
+      cam.setContentBounds(cur.worldBounds, vw, vh);
+      fitWhilePanelRef.current = rightPanelInsetRef.current > 0;
+      levelFitZoomRef.current = cam.fitWorldBounds(cur.focusBounds, vw, vh, {
+        padding: cur.focusId ? 0.02 : 0.04,
+        maxZoom: 1.15,
+        minZoom: 0.08,
+        insets: insetsRef.current,
+        immediate
+      });
+    },
+    [viewportWidth, viewportHeight]
+  );
+
+  // Keep the card you dived into under the camera while the map re-lays out around it, then fly.
+  const prevLayoutRef = useRef<ArchitectureLayoutResult | null>(null);
+  const didInitialFitRef = useRef(false);
+  const focusKey = `${layout.focusId ?? "root"}:${Math.round(layout.focusBounds.width)}x${Math.round(
+    layout.focusBounds.height
+  )}:${navigationSeq}`;
+  const lastFocusKeyRef = useRef("");
+  useLayoutEffect(() => {
+    const cam = cameraRef.current;
+    const prev = prevLayoutRef.current;
+    prevLayoutRef.current = layout;
+    if (!cam) return;
+    if (!didInitialFitRef.current) {
+      didInitialFitRef.current = true;
+      lastFocusKeyRef.current = focusKey;
+      fitFocus(true);
+      return;
+    }
+    let shifted = false;
+    if (prev && prev !== layout) {
+      const anchorId = layout.focusId ?? prev.focusId;
+      const before = anchorId ? prev.layers.find((l) => l.id === anchorId) : undefined;
+      const after = anchorId ? layout.layers.find((l) => l.id === anchorId) : undefined;
+      const dx = before && after ? after.bounds.x - before.bounds.x : 0;
+      const dy = before && after ? after.bounds.y - before.bounds.y : 0;
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+        const s = cam.getState();
+        cam.setImmediate({ x: s.x - dx * s.zoom, y: s.y - dy * s.zoom, zoom: s.zoom });
+        shifted = true;
+      }
+    }
+    if (lastFocusKeyRef.current === focusKey && !shifted) return;
+    lastFocusKeyRef.current = focusKey;
+    fitFocus(false);
+  }, [layout, focusKey, fitFocus]);
+
+  // Re-fit when the chrome or the window changes. The contextual card's right band is left out:
+  // opening it only reveals the selection (below), and closing it re-fits only if a fit
+  // happened while it narrowed the map.
+  const rightWithoutPanel = insets.right - rightPanelInset;
+  const insetsKey = `${viewportWidth}x${viewportHeight}:${insets.top}:${rightWithoutPanel}:${insets.bottom}:${insets.left}`;
+  const lastInsetsKeyRef = useRef(insetsKey);
+  const lastPanelInsetRef = useRef(rightPanelInset);
+  useEffect(() => {
+    const panelClosed = lastPanelInsetRef.current > 0 && rightPanelInset === 0;
+    lastPanelInsetRef.current = rightPanelInset;
+    const baseChanged = lastInsetsKeyRef.current !== insetsKey;
+    lastInsetsKeyRef.current = insetsKey;
+    if (panelClosed && !baseChanged) {
+      if (fitWhilePanelRef.current) fitFocus(false);
+      fitWhilePanelRef.current = false;
+      return;
+    }
+    if (baseChanged) fitFocus(false);
+  }, [insetsKey, rightPanelInset, fitFocus]);
+
+  // Keep the selected item and the layers it calls or is called by clear of the contextual
+  // card: the smallest pan that brings them into the free area, once per selection.
+  const revealKey = selected ? `${JSON.stringify(selected)}|${rightPanelInset}` : "";
+  const lastRevealKeyRef = useRef("");
+  useEffect(() => {
+    if (!revealKey || revealKey === lastRevealKeyRef.current) {
+      lastRevealKeyRef.current = revealKey;
+      return;
+    }
+    lastRevealKeyRef.current = revealKey;
+    const cam = cameraRef.current;
+    if (!cam || !selected || !didInitialFitRef.current) return;
+    const focus = resolveSelectionFocus(selected, layoutRef.current);
+    if (!focus) return;
+    const vw = viewportWidth || window.innerWidth;
+    const vh = viewportHeight || window.innerHeight;
+    const safe = insetsRef.current;
+    const union = unionBoxes([focus.selected, ...focus.neighbours]) ?? focus.selected;
+    const fitZoom = Math.min(
+      (vw - safe.left - safe.right - REVEAL_MARGIN * 2) / Math.max(1, union.width),
+      (vh - safe.top - safe.bottom - REVEAL_MARGIN * 2) / Math.max(1, union.height)
+    );
+    const zoom = cam.getState().zoom;
+    if (fitZoom >= zoom) {
+      cam.revealWorldRect(union, vw, vh, safe, REVEAL_MARGIN);
+    } else if (fitZoom >= MIN_REVEAL_ZOOM) {
+      // Zoom out only as far as needed for the item and its neighbours to fit beside the card.
+      cam.fitWorldBounds(union, vw, vh, { padding: 0, maxZoom: fitZoom, minZoom: fitZoom, insets: safe });
+    } else {
+      cam.revealWorldRect(focus.selected, vw, vh, safe, REVEAL_MARGIN);
+    }
+  }, [revealKey, selected, viewportWidth, viewportHeight]);
+
+  // Wheel: pan, or ctrl/pinch zoom that dives into the sub-layer under the cursor ---------------
+  const callbacksRef = useRef({ onDive, onGoUp });
+  callbacksRef.current = { onDive, onGoUp };
+  const updateHint = useCallback((text: string | null) => {
+    const el = hintPillRef.current;
+    if (!el) return;
+    if (!text) {
+      el.style.opacity = "0";
+      el.dataset.active = "0";
+      return;
+    }
+    if (el.textContent !== text) el.textContent = text;
+    el.style.opacity = "1";
+    el.dataset.active = "1";
+  }, []);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    let enterResist = 0;
+    let exitResist = 0;
+    let lastFire = 0;
+    let lastWheel = 0;
+    let lastDir = 0;
+    let armed = true;
+    const onWheel = (e: WheelEvent) => {
+      const scrollable = (e.target as HTMLElement | null)?.closest?.(
+        "[data-scrollable='true']"
+      ) as HTMLElement | null;
+      if (
+        scrollable &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        scrollable.scrollHeight > scrollable.clientHeight
+      ) {
+        return;
+      }
+      e.preventDefault();
+      const cam = cameraRef.current;
+      if (!cam) return;
+      if (!(e.ctrlKey || e.metaKey)) {
+        const mult = e.deltaMode === 1 ? 22 : 1;
+        cam.panBy(-(e.shiftKey ? e.deltaY : e.deltaX) * mult, -(e.shiftKey ? 0 : e.deltaY) * mult);
+        return;
+      }
+      const sx = e.clientX;
+      const sy = e.clientY;
+      const delta = e.deltaMode === 1 ? e.deltaY * 18 : e.deltaY;
+      const now = performance.now();
+      const dir = delta < 0 ? 1 : delta > 0 ? -1 : 0;
+      if (now - lastWheel > 380 || (dir !== 0 && dir !== lastDir)) armed = true;
+      lastWheel = now;
+      lastDir = dir;
+      if (!armed) return;
+      const cur = cam.getState();
+      const factor = Math.exp(-delta * 0.0014);
+      const rel = (cur.zoom * factor) / Math.max(0.05, levelFitZoomRef.current);
+      const lay = layoutRef.current;
+
+      if (delta < 0 && rel > DIVE_IN_REL_ZOOM) {
+        const wx = (sx - cur.x) / cur.zoom;
+        const wy = (sy - cur.y) / cur.zoom;
+        const hit = lay.layers.find(
+          (l) =>
+            l.parentId === lay.focusId &&
+            !l.open &&
+            wx >= l.bounds.x &&
+            wx <= l.bounds.x + l.bounds.width &&
+            wy >= l.bounds.y &&
+            wy <= l.bounds.y + l.bounds.height
+        );
+        if (hit) {
+          exitResist = 0;
+          enterResist += Math.min(0.55, Math.abs(delta) * RESIST_STEP);
+          cam.zoomAtScreenPoint(1 + (factor - 1) * 0.26, sx, sy);
+          if (enterResist >= 1 && now - lastFire > 450) {
+            enterResist = 0;
+            armed = false;
+            lastFire = now;
+            updateHint(null);
+            callbacksRef.current.onDive(hit.id);
+          } else {
+            updateHint(`Keep zooming to enter ${hit.layer.name}`);
+          }
+          return;
+        }
+      }
+      if (delta > 0 && lay.focusId && rel < GO_UP_REL_ZOOM) {
+        enterResist = 0;
+        exitResist += Math.min(0.55, Math.abs(delta) * RESIST_STEP);
+        cam.zoomAtScreenPoint(1 - (1 - factor) * 0.26, sx, sy);
+        if (exitResist >= 1 && now - lastFire > 450) {
+          exitResist = 0;
+          armed = false;
+          lastFire = now;
+          updateHint(null);
+          callbacksRef.current.onGoUp();
+        } else {
+          updateHint("Keep zooming out to go up a layer");
+        }
+        return;
+      }
+      enterResist = Math.max(0, enterResist - 0.35);
+      exitResist = Math.max(0, exitResist - 0.35);
+      if (enterResist < 0.1 && exitResist < 0.1) updateHint(null);
+      cam.zoomAtScreenPoint(factor, sx, sy);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [updateHint]);
+
+  // Drag to pan; a click on empty map clears the selection ---------------------------------------
+  const dragRef = useRef({ active: false, lastX: 0, lastY: 0, moved: false });
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("button, a, input, textarea, .fl-arch-layer-card, .fl-arch-open-head")) {
+      return;
+    }
+    dragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY, moved: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = dragRef.current;
+    if (!st.active) return;
+    const dx = e.clientX - st.lastX;
+    const dy = e.clientY - st.lastY;
+    if (Math.hypot(dx, dy) > 3) st.moved = true;
+    st.lastX = e.clientX;
+    st.lastY = e.clientY;
+    cameraRef.current?.panBy(dx, dy);
+  };
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = dragRef.current;
+    if (!st.active) return;
+    st.active = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Capture may already be gone.
+    }
+    if (!st.moved) onSelectElement(null);
+  };
+
+  const zoomBy = (factor: number) => {
+    const cam = cameraRef.current;
+    if (!cam) return;
+    const cx = insets.left + (viewportWidth - insets.left - insets.right) / 2;
+    const cy = insets.top + (viewportHeight - insets.top - insets.bottom) / 2;
+    cam.zoomAtScreenPoint(factor, cx, cy);
+  };
+
+  const handleSelectLayer = useCallback(
+    (id: string) => onSelectElement({ kind: "layer", id }),
+    [onSelectElement]
+  );
+
+  const selectedLayerId = selected?.kind === "layer" ? selected.id : null;
+  const selectedFlowId = selected?.kind === "scenario" ? selected.id : null;
+  const highlightFlowId = hoveredFlowId ?? selectedFlowId;
+  const selectedNodeId = selected?.kind === "node" ? selected.id : null;
+
+  const openLayers = layout.layers.filter((l) => l.open);
+  const closedLayers = layout.layers.filter((l) => !l.open);
+  const hoveredCall = hoveredCallId ? layout.calls.find((c) => c.id === hoveredCallId) : undefined;
+  const sectionCaption = { flows: "Flows", modules: "Modules" } as const;
+
+  const zoomControls = (
+    <div
+      className="fl-map-zoom-controls fl-glass-surface"
+      data-testid="chrome-zoom"
+      role="group"
+      aria-label="Map Zoom Controls"
+    >
+      <button
+        type="button"
+        className="fl-map-zoom-btn"
+        onClick={() => zoomBy(1 / 1.32)}
+        aria-label="Zoom out"
+        title="Zoom out"
+      >
+        <Minus size={13} />
+      </button>
+      <span ref={zoomReadoutRef} className="fl-zoom-pct-readout">
+        100%
+      </span>
+      <button
+        type="button"
+        className="fl-map-zoom-btn"
+        onClick={() => zoomBy(1.32)}
+        aria-label="Zoom in"
+        title="Zoom in"
+      >
+        <Plus size={13} />
+      </button>
+      <button
+        type="button"
+        className="fl-map-zoom-btn"
+        onClick={() => fitFocus(false)}
+        aria-label="Fit to view"
+        title="Fit to view"
+      >
+        <Maximize2 size={12} />
+      </button>
+    </div>
+  );
+
+  return (
+    <div
+      ref={viewportRef}
+      className={["fl-world-viewport", "fl-arch-viewport", layout.focusId ? "is-dived-focus" : ""]
+        .filter(Boolean)
+        .join(" ")}
+      data-testid="world-map"
+      data-map-kind="architecture"
+      data-focus-layer={layout.focusId ?? "root"}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+    >
+      <div className="fl-world-dot-grid" aria-hidden="true" />
+      <div
+        ref={hintPillRef}
+        className="fl-zoom-resistance-pill fl-glass-surface"
+        data-testid="zoom-resistance-hint"
+        data-active="0"
+        style={{ opacity: 0 }}
+        aria-live="polite"
+      />
+
+      <div ref={planeRef} className="fl-world-plane fl-arch-plane">
+        {openLayers.map((item) => (
+          <OpenLayerFrame
+            key={item.id}
+            item={item}
+            flowCount={flowCountOf(item.layer)}
+            selected={selectedLayerId === item.id}
+            onSelect={handleSelectLayer}
+          />
+        ))}
+
+        {layout.sections.map((s) => (
+          <span
+            key={`${s.layerId}:${s.kind}`}
+            className="fl-arch-section-caption"
+            style={{ left: `${s.bounds.x}px`, top: `${s.bounds.y}px` }}
+          >
+            {sectionCaption[s.kind]}
+          </span>
+        ))}
+
+        {layout.placeholders.map((p) => (
+          <div
+            key={p.layerId}
+            className="fl-arch-placeholder"
+            data-testid="arch-layer-loading"
+            style={{
+              left: `${p.bounds.x}px`,
+              top: `${p.bounds.y}px`,
+              width: `${p.bounds.width}px`,
+              height: `${p.bounds.height}px`
+            }}
+          />
+        ))}
+
+        <svg className="fl-world-edges-svg fl-arch-calls" aria-hidden="true">
+          <defs>
+            <marker
+              id="flArchArrow"
+              viewBox="0 0 10 10"
+              refX="8.5"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" className="fl-arch-arrow-head" />
+            </marker>
+          </defs>
+          {layout.calls.map((call) => (
+            <CallEdge
+              key={call.id}
+              call={call}
+              hovered={hoveredCallId === call.id}
+              dimmed={Boolean(hoveredCallId) && hoveredCallId !== call.id}
+              onHover={setHoveredCallId}
+            />
+          ))}
+        </svg>
+
+        {closedLayers.map((item) => (
+          <LayerCard
+            key={item.id}
+            item={item}
+            flowCount={flowCountOf(item.layer)}
+            selected={selectedLayerId === item.id}
+            onFlow={Boolean(highlightFlowId && item.layer.flows.includes(highlightFlowId))}
+            onSelect={handleSelectLayer}
+            onDive={onDive}
+          />
+        ))}
+
+        {layout.flowChips.map((chip) => {
+          const box = {
+            left: `${chip.bounds.x}px`,
+            top: `${chip.bounds.y}px`,
+            width: `${chip.bounds.width}px`,
+            height: `${chip.bounds.height}px`
+          };
+          if (!chip.flowId) {
+            return (
+              <button
+                key={`${chip.layerId}:more`}
+                type="button"
+                className="fl-arch-flow-chip is-more"
+                data-testid="arch-flow-more"
+                style={box}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setAllFlowsLayerIds((prev) => new Set(prev).add(chip.layerId));
+                }}
+              >
+                All {chip.hiddenCount + (layout.flowChips.filter((c) => c.layerId === chip.layerId).length - 1)} flows
+              </button>
+            );
+          }
+          const scenario = scenarioById.get(chip.flowId);
+          if (!scenario) return null;
+          const title = sanitizePlainTextLabel(scenario.title);
+          const changed = scenario.diffStatus !== "unchanged" || scenario.changedStepsCount > 0;
+          return (
+            <button
+              key={`${chip.layerId}:${chip.flowId}`}
+              type="button"
+              className={[
+                "fl-arch-flow-chip",
+                changed ? "is-changed" : "",
+                selectedFlowId === chip.flowId ? "is-selected" : ""
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              data-testid="arch-flow-chip"
+              data-flow-id={chip.flowId}
+              data-layer-id={chip.layerId}
+              style={box}
+              title={title}
+              onMouseEnter={() => setHoveredFlowId(chip.flowId)}
+              onMouseLeave={() => setHoveredFlowId(null)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectElement({ kind: "scenario", id: chip.flowId! });
+              }}
+            >
+              <span className="fl-arch-flow-dot" aria-hidden="true" />
+              <span className="fl-arch-flow-title" dir="auto">
+                {title}
+              </span>
+            </button>
+          );
+        })}
+
+        {layout.modules.map((mod) => {
+          const node = nodeByFile.get(mod.path);
+          const name = fileBaseName(mod.path);
+          return (
+            <div
+              key={`${mod.layerId}:${mod.path}`}
+              className={[
+                "fl-arch-module",
+                diffClass(node?.diffStatus),
+                node && selectedNodeId === node.id ? "is-selected" : ""
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              data-testid="arch-module"
+              data-module-path={mod.path}
+              data-layer-id={mod.layerId}
+              style={{
+                left: `${mod.bounds.x}px`,
+                top: `${mod.bounds.y}px`,
+                width: `${mod.bounds.width}px`,
+                height: `${mod.bounds.height}px`
+              }}
+            >
+              <button
+                type="button"
+                className="fl-arch-module-main"
+                title={mod.path}
+                disabled={!node}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (node) onSelectElement({ kind: "node", id: node.id });
+                }}
+              >
+                <span className="fl-arch-module-name">{name}</span>
+                <span className="fl-arch-module-path">{mod.path}</span>
+              </button>
+              <button
+                type="button"
+                className="fl-arch-module-code"
+                data-testid="arch-module-code"
+                aria-label={`Open code for ${name}`}
+                title="View code"
+                disabled={!node}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (node) onOpenNodeCode(node.id);
+                }}
+              >
+                <Code2 size={13} />
+              </button>
+            </div>
+          );
+        })}
+
+        {hoveredCall && hoveredCall.why && (
+          <div
+            className="fl-arch-call-label"
+            data-testid="arch-call-why"
+            style={{ left: `${hoveredCall.labelAt.x}px`, top: `${hoveredCall.labelAt.y}px` }}
+          >
+            {hoveredCall.why}
+          </div>
+        )}
+      </div>
+
+      {zoomSlot ? createPortal(zoomControls, zoomSlot) : zoomControls}
+    </div>
+  );
+}

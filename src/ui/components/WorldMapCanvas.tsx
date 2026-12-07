@@ -1703,7 +1703,7 @@ export function WorldMapCanvas({
           } else {
             updateHintPill(
               isDesignEmpty
-                ? "Keep zooming out to return to The whole system"
+                ? "Keep zooming out to go back up"
                 : "Keep zooming out to return to this journey"
             );
           }

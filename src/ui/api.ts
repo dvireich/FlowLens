@@ -7,6 +7,9 @@ import type {
   AgentRunState,
   ApplyChangesRequest,
   ArchEdge,
+  ArchitectureLayerDetail,
+  ArchitectureLayerNode,
+  ArchitectureModel,
   ArchNode,
   AuthStatusPayload,
   ConnectedAccountProfile,
@@ -802,6 +805,65 @@ export function normalizeAgentRun(raw: unknown): AgentRunState | undefined {
   };
 }
 
+export function normalizeArchitectureLayer(
+  raw: unknown,
+  depth = 0,
+  parentId?: string
+): ArchitectureLayerNode | null {
+  if (!isRecord(raw)) return null;
+  const id = asString(raw.id, "");
+  if (!id) return null;
+  const layerDepth = asNumber(raw.depth, depth);
+  const children = Array.isArray(raw.children)
+    ? raw.children
+        .map((c) => normalizeArchitectureLayer(c, layerDepth + 1, id))
+        .filter((c): c is ArchitectureLayerNode => c !== null)
+    : [];
+  const calls = Array.isArray(raw.calls)
+    ? raw.calls.flatMap((c) => {
+        if (!isRecord(c)) return [];
+        const toLayerId = asString(c.toLayerId, "");
+        return toLayerId
+          ? [{ toLayerId, why: asString(c.why, ""), weight: asNumber(c.weight, 1) }]
+          : [];
+      })
+    : [];
+  const overlayCounts = isRecord(raw.overlayCounts)
+    ? (Object.fromEntries(
+        Object.entries(raw.overlayCounts).filter(
+          ([, v]) => typeof v === "number" && Number.isFinite(v)
+        )
+      ) as ArchitectureLayerNode["overlayCounts"])
+    : undefined;
+  return {
+    id,
+    name: asString(raw.name, id),
+    purpose: asString(raw.purpose, ""),
+    depth: layerDepth,
+    parentId: raw.parentId ? asString(raw.parentId) : parentId,
+    children,
+    childCount: Math.max(children.length, asNumber(raw.childCount, children.length)),
+    modules: asStringArray(raw.modules),
+    moduleCount: asNumber(raw.moduleCount, 0),
+    flows: asStringArray(raw.flows),
+    calls,
+    overlayCounts
+  };
+}
+
+export function normalizeArchitecture(raw: unknown): ArchitectureModel | undefined {
+  if (!isRecord(raw) || !Array.isArray(raw.layers)) return undefined;
+  const layers = raw.layers
+    .map((l) => normalizeArchitectureLayer(l, 0))
+    .filter((l): l is ArchitectureLayerNode => l !== null);
+  if (layers.length === 0) return undefined;
+  return {
+    source: asString(raw.source) === "ai" ? "ai" : "deterministic",
+    signature: asString(raw.signature, ""),
+    layers
+  };
+}
+
 export function normalizeSnapshot(payload: unknown): FlowLensSnapshot {
   const unwrapped =
     isRecord(payload) && isRecord(payload.snapshot)
@@ -1041,6 +1103,7 @@ export function normalizeSnapshot(payload: unknown): FlowLensSnapshot {
     nodes,
     edges,
     scenarios,
+    architecture: normalizeArchitecture(root.architecture),
     subsystems: Array.isArray(root.subsystems)
       ? (root.subsystems as FlowLensSnapshot["subsystems"])
       : undefined,
@@ -1336,6 +1399,54 @@ export async function fetchScopedLayers(
   } catch {
     return null;
   }
+}
+
+const layerDetailCache = new Map<string, ArchitectureLayerDetail>();
+const inFlightLayerDetail = new Map<string, Promise<ArchitectureLayerDetail | null>>();
+
+export function clearClientLayerDetailCache(): void {
+  layerDetailCache.clear();
+  inFlightLayerDetail.clear();
+}
+
+/** One architecture layer (or `root`) with its sub-layers and scoped overlays; null in demo mode or on failure. */
+export async function fetchLayerDetail(layerId: string): Promise<ArchitectureLayerDetail | null> {
+  if (!layerId || isDemoModeRequested()) {
+    return null;
+  }
+  const cached = layerDetailCache.get(layerId);
+  if (cached) return cached;
+  const inflight = inFlightLayerDetail.get(layerId);
+  if (inflight) return inflight;
+  const req = requestJson<Record<string, unknown>>(`/api/layer/${encodeURIComponent(layerId)}`)
+    .then(({ data }) => {
+      const layer = data.layer ? normalizeArchitectureLayer(data.layer) : null;
+      const children = Array.isArray(data.children)
+        ? data.children
+            .map((c) => normalizeArchitectureLayer(c, layer ? layer.depth + 1 : 0, layer?.id))
+            .filter((c): c is ArchitectureLayerNode => c !== null)
+        : [];
+      const detail: ArchitectureLayerDetail = {
+        layer: layer ? (({ children: _c, ...rest }) => rest)(layer) : null,
+        children,
+        calls: layer?.calls ?? [],
+        flows: Array.isArray(data.flows)
+          ? (data.flows as ArchitectureLayerDetail["flows"])
+          : [],
+        modules: Array.isArray(data.modules)
+          ? (data.modules as ArchitectureLayerDetail["modules"])
+          : [],
+        overlays: Array.isArray(data.overlays) ? (data.overlays as MapLayer[]) : []
+      };
+      layerDetailCache.set(layerId, detail);
+      return detail;
+    })
+    .catch(() => null)
+    .finally(() => {
+      inFlightLayerDetail.delete(layerId);
+    });
+  inFlightLayerDetail.set(layerId, req);
+  return req;
 }
 
 export async function fetchSnapshot(options?: {

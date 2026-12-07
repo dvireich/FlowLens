@@ -7,6 +7,7 @@ import {
   startFlowLensServer,
   type RunningFlowLensServer
 } from "../../src/server/http-server.js";
+import { diveToModules, settle, waitForArchMap } from "./archMapHelpers.js";
 
 /**
  * Core product promises, end to end through the real UI and server:
@@ -130,19 +131,25 @@ async function openMap(page: Page): Promise<void> {
   }
 }
 
-async function diveIntoFirstFlow(page: Page): Promise<void> {
-  await page.locator(".fl-dive-mini-btn").first().click();
-  await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
-    "data-current-depth",
-    "1"
-  );
+async function selectFirstFlow(page: Page): Promise<void> {
+  await waitForArchMap(page);
+  if ((await page.getByTestId("arch-flow-chip").count()) === 0) {
+    const card = page
+      .locator("[data-testid='arch-layer'][data-parent-id='root']")
+      .filter({ hasNotText: /\b0 flows\b/ })
+      .first();
+    await card.getByTestId("arch-dive-btn").click();
+    await settle(page, 600);
+  }
+  await page.getByTestId("arch-flow-chip").first().click();
+  await expect(page.getByTestId("context-card")).toBeVisible();
 }
 
 test("Ask answers about the flow you are in, grounded in its code locations", async ({
   page
 }) => {
   await openMap(page);
-  await diveIntoFirstFlow(page);
+  await selectFirstFlow(page);
 
   await page.locator(".fl-composer-input").fill("Where is the order processed?");
   await page.locator(".fl-composer-bar button[type=submit]").click();
@@ -157,9 +164,10 @@ test("View code opens the highlighted CodeSheet and Esc returns to the map", asy
   page
 }) => {
   await openMap(page);
-  await diveIntoFirstFlow(page);
+  await waitForArchMap(page);
+  await diveToModules(page);
 
-  await page.locator(".fl-step-btn.is-code").first().click();
+  await page.getByTestId("arch-module-code").first().click();
   const sheet = page.locator(".fl-code-sheet-panel");
   await expect(sheet).toBeVisible();
   await expect(sheet.locator("[class*='tok']").first()).toBeVisible();
@@ -188,7 +196,7 @@ test("Build runs the agent in an isolated worktree and the new change shows on t
     /flowlens\/[\w-]*reject-empty-skus/
   );
 
-  await page.getByTestId("layers-button").click();
-  await expect(page.getByTestId("layer-toggle-change")).toBeVisible();
-  await expect(page.getByTestId("layer-toggle-change")).toContainText(/[1-9]/);
+  // The change shows on the map: a layer now counts a changed module.
+  await waitForArchMap(page);
+  await expect(page.getByTestId("arch-overlay-count-change").first()).toContainText(/[1-9]/);
 });

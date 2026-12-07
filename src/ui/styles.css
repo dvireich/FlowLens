@@ -9782,6 +9782,28 @@ button.fl-crumb-btn:hover {
   font-size: 12.5px;
   line-height: 1.5;
 }
+.fl-context-card-calls {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.fl-context-card-calls li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+}
+.fl-context-card-calls li span:last-child:not(.fl-context-card-call-dir) {
+  color: var(--fl-text-secondary);
+}
+.fl-context-card-call-dir {
+  color: var(--fl-violet-bright);
+  font-weight: 700;
+}
 .fl-context-card-improvements {
   display: flex;
   flex-direction: column;

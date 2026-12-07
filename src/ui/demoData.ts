@@ -874,6 +874,92 @@ export function createDemoSnapshot(): FlowLensSnapshot {
         source: "static"
       }
     ],
+    architecture: {
+      source: "deterministic",
+      signature: "demo",
+      layers: [
+        {
+          id: "demo-api",
+          name: "API",
+          purpose: "Takes checkout requests and webhooks from the outside world.",
+          depth: 0,
+          children: [],
+          childCount: 0,
+          modules: ["src/Api/CheckoutController.cs"],
+          moduleCount: 1,
+          flows: ["scen-realtime-checkout", "scen-webhook-reconciliation"],
+          calls: [{ toLayerId: "demo-application", why: "Hands each order to the orchestrator", weight: 3 }],
+          overlayCounts: { change: 1 }
+        },
+        {
+          id: "demo-application",
+          name: "Application",
+          purpose: "Runs the checkout: fraud checks, orchestration and legacy rules.",
+          depth: 0,
+          children: [
+            {
+              id: "demo-orchestration",
+              name: "Orchestration",
+              purpose: "Coordinates each order from request to settlement.",
+              depth: 1,
+              parentId: "demo-application",
+              children: [],
+              childCount: 0,
+              modules: ["src/Application/OrderOrchestrator.cs"],
+              moduleCount: 1,
+              flows: ["scen-realtime-checkout", "scen-webhook-reconciliation"],
+              calls: [{ toLayerId: "demo-risk", why: "Scores every payment before capture", weight: 2 }]
+            },
+            {
+              id: "demo-risk",
+              name: "Risk",
+              purpose: "Decides whether a payment looks fraudulent.",
+              depth: 1,
+              parentId: "demo-application",
+              children: [],
+              childCount: 0,
+              modules: ["src/Application/FraudRiskEvaluator.cs", "src/Application/LegacyRuleChecker.cs"],
+              moduleCount: 2,
+              flows: ["scen-realtime-checkout"],
+              calls: []
+            }
+          ],
+          childCount: 2,
+          modules: [],
+          moduleCount: 3,
+          flows: ["scen-realtime-checkout", "scen-webhook-reconciliation"],
+          calls: [
+            { toLayerId: "demo-domain", why: "Applies settlement rules", weight: 2 },
+            { toLayerId: "demo-infrastructure", why: "Records entries and charges cards", weight: 3 }
+          ],
+          overlayCounts: { change: 1, improvements: 1 }
+        },
+        {
+          id: "demo-domain",
+          name: "Domain",
+          purpose: "Holds the settlement policy and the ledger contract.",
+          depth: 0,
+          children: [],
+          childCount: 0,
+          modules: ["src/Domain/SettlementPolicy.cs", "src/Domain/ILedgerRepository.cs"],
+          moduleCount: 2,
+          flows: ["scen-realtime-checkout", "scen-nightly-trial-balance"],
+          calls: []
+        },
+        {
+          id: "demo-infrastructure",
+          name: "Infrastructure",
+          purpose: "Talks to SQL and the Stripe payment gateway.",
+          depth: 0,
+          children: [],
+          childCount: 0,
+          modules: ["src/Infrastructure/SqlLedgerRepository.cs", "src/Infrastructure/StripeGatewayClient.cs"],
+          moduleCount: 2,
+          flows: ["scen-realtime-checkout", "scen-nightly-trial-balance"],
+          calls: [{ toLayerId: "demo-domain", why: "Implements the ledger contract", weight: 1 }]
+        }
+      ]
+    },
     scenarios: [
       {
         id: "scen-realtime-checkout",

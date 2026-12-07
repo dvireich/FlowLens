@@ -1,0 +1,445 @@
+/*
+ * The architecture map: layers as cards (closed) or regions (open, holding their sub-layers),
+ * calls as arrows between siblings. Everything sits in the transformed world plane, so nothing
+ * here uses backdrop-filter and only transform/opacity animate.
+ */
+
+/* While the camera moves, the glass chrome stops blurring the map under it (a per-frame cost). */
+html.fl-map-interacting .fl-glass-surface,
+html.fl-map-interacting .fl-composer-bar,
+html.fl-map-interacting .fl-topbar,
+html.fl-map-interacting .fl-omnibar-dock {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.fl-map-interacting .fl-arch-plane {
+  pointer-events: none !important;
+}
+
+/* Soft shadows are re-rastered at every zoom step; the map drops them until the camera settles. */
+html.fl-map-interacting .fl-arch-plane * {
+  box-shadow: none !important;
+}
+
+.fl-arch-plane .fl-arch-layer-card,
+.fl-arch-plane .fl-arch-layer-open,
+.fl-arch-plane .fl-arch-module,
+.fl-arch-plane .fl-arch-flow-chip {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+/* Closed layer card ------------------------------------------------------------------------ */
+.fl-arch-layer-card {
+  cursor: pointer;
+  border-radius: 18px;
+  z-index: 3;
+}
+.fl-arch-card-face {
+  position: relative;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 14px 16px 12px;
+  border-radius: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+  background: linear-gradient(160deg, var(--fl-bg-elevated) 0%, var(--fl-bg-surface) 100%);
+  border: 1px solid var(--fl-violet-border);
+  box-shadow: var(--fl-shadow-card);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.fl-arch-layer-card.is-nested .fl-arch-card-face {
+  border-color: var(--fl-cyan-border);
+}
+.fl-arch-layer-card:hover .fl-arch-card-face {
+  border-color: var(--fl-violet-bright);
+}
+.fl-arch-layer-card.is-selected .fl-arch-card-face {
+  border-color: var(--fl-violet-bright);
+  box-shadow: 0 0 0 3px var(--fl-violet-halo), var(--fl-shadow-card);
+}
+.fl-arch-layer-card.is-on-flow .fl-arch-card-face {
+  border-color: var(--fl-cyan);
+  box-shadow: 0 0 0 3px var(--fl-cyan-bg), var(--fl-shadow-card);
+}
+
+/* Two thin sheets behind a card that has sub-layers: there is more below. */
+.fl-arch-stack {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.fl-arch-stack span {
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+  border: 1px solid var(--fl-border-strong);
+  background: var(--fl-bg-surface);
+}
+.fl-arch-stack span:first-child {
+  transform: translate(8px, 8px);
+  opacity: 0.45;
+}
+.fl-arch-stack span:last-child {
+  transform: translate(4px, 4px);
+  opacity: 0.75;
+}
+
+.fl-arch-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.fl-arch-layer-name {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 720;
+  color: var(--fl-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-arch-layer-purpose {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--fl-text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 36px;
+}
+.fl-arch-layer-purpose.is-one-line {
+  -webkit-line-clamp: 1;
+  min-height: 0;
+}
+.fl-arch-dive-btn {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1px solid var(--fl-border-subtle);
+  background: var(--fl-bg-subtle);
+  color: var(--fl-text-secondary);
+  cursor: pointer;
+}
+.fl-arch-dive-btn:hover {
+  color: var(--fl-text-primary);
+  border-color: var(--fl-violet-border);
+  background: var(--fl-violet-bg);
+}
+
+.fl-arch-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: auto;
+  font-size: 11px;
+  line-height: 18px;
+}
+.fl-arch-count {
+  color: var(--fl-text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fl-arch-count + .fl-arch-count::before {
+  content: "·";
+  margin-right: 6px;
+  color: var(--fl-text-muted);
+}
+.fl-arch-overlay-badge {
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.fl-arch-overlay-badge.is-change {
+  color: #67e8f9;
+  background: var(--fl-cyan-bg);
+  border-color: var(--fl-cyan-border);
+}
+.fl-arch-overlay-badge.is-planned {
+  color: #fcd34d;
+  background: var(--fl-amber-bg);
+  border-color: var(--fl-amber-border);
+}
+.fl-arch-overlay-badge.is-improvements {
+  color: #c4b5fd;
+  background: var(--fl-violet-bg);
+  border-color: var(--fl-violet-border);
+}
+.fl-arch-overlay-badge.is-coverage {
+  color: #fda4af;
+  background: var(--fl-rose-bg);
+  border-color: var(--fl-rose-border);
+}
+[data-theme="light"] .fl-arch-overlay-badge.is-change {
+  color: #0e7490;
+}
+[data-theme="light"] .fl-arch-overlay-badge.is-planned {
+  color: #b45309;
+}
+[data-theme="light"] .fl-arch-overlay-badge.is-improvements {
+  color: #6d28d9;
+}
+[data-theme="light"] .fl-arch-overlay-badge.is-coverage {
+  color: #be123c;
+}
+
+/* Open layer: a region holding its sub-layers, flows and modules --------------------------- */
+.fl-arch-layer-open {
+  border-radius: 26px;
+  border: 1.5px solid var(--fl-violet-border);
+  background: linear-gradient(170deg, rgba(99, 102, 241, 0.08) 0%, rgba(99, 102, 241, 0.03) 100%);
+  z-index: 1;
+}
+.fl-arch-layer-open.is-ancestor {
+  border-style: dashed;
+  background: rgba(99, 102, 241, 0.025);
+}
+.fl-arch-layer-open.is-selected {
+  box-shadow: 0 0 0 3px var(--fl-violet-halo);
+}
+.fl-arch-open-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 22px 28px 0;
+  cursor: pointer;
+}
+.fl-arch-open-icon {
+  flex: none;
+  margin-top: 6px;
+  color: var(--fl-violet-bright);
+}
+.fl-arch-open-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fl-arch-open-head .fl-arch-layer-name {
+  font-size: 22px;
+  line-height: 28px;
+}
+.fl-arch-open-head .fl-arch-layer-purpose {
+  font-size: 14px;
+  line-height: 20px;
+}
+.fl-arch-open-head .fl-arch-counts {
+  flex: none;
+  max-width: 46%;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.fl-arch-section-caption {
+  position: absolute;
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fl-text-muted);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.fl-arch-placeholder {
+  position: absolute;
+  border-radius: 16px;
+  border: 1px dashed var(--fl-border-strong);
+  background: linear-gradient(
+    100deg,
+    rgba(148, 163, 184, 0.04) 20%,
+    rgba(148, 163, 184, 0.1) 45%,
+    rgba(148, 163, 184, 0.04) 70%
+  );
+  background-size: 220% 100%;
+  animation: flArchShimmer 1.4s linear infinite;
+  z-index: 2;
+}
+@keyframes flArchShimmer {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -120% 0;
+  }
+}
+
+/* Flows and modules inside an open layer ---------------------------------------------------- */
+.fl-arch-flow-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--fl-cyan-border);
+  background: var(--fl-bg-surface);
+  color: var(--fl-text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: start;
+  z-index: 3;
+}
+.fl-arch-flow-chip:hover,
+.fl-arch-flow-chip.is-selected {
+  border-color: var(--fl-cyan);
+  background: var(--fl-cyan-bg);
+}
+.fl-arch-flow-chip.is-changed {
+  border-color: var(--fl-amber-border);
+}
+.fl-arch-flow-chip.is-more {
+  justify-content: center;
+  color: var(--fl-text-secondary);
+  border-style: dashed;
+}
+.fl-arch-flow-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--fl-cyan);
+}
+.fl-arch-flow-chip.is-changed .fl-arch-flow-dot {
+  background: var(--fl-amber);
+}
+.fl-arch-flow-title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fl-arch-module {
+  display: flex;
+  align-items: stretch;
+  border-radius: 12px;
+  border: 1px solid var(--fl-border-strong);
+  background: var(--fl-bg-surface);
+  overflow: hidden;
+  z-index: 3;
+}
+.fl-arch-module.is-added {
+  border-color: var(--fl-emerald-border);
+}
+.fl-arch-module.is-modified {
+  border-color: var(--fl-amber-border);
+}
+.fl-arch-module.is-removed {
+  border-color: var(--fl-rose-border);
+  opacity: 0.7;
+}
+.fl-arch-module.is-selected {
+  box-shadow: 0 0 0 3px var(--fl-violet-halo);
+  border-color: var(--fl-violet-bright);
+}
+.fl-arch-module-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: start;
+}
+.fl-arch-module-name,
+.fl-arch-module-path {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-arch-module-name {
+  font-size: 12.5px;
+  line-height: 17px;
+  font-weight: 650;
+  color: var(--fl-text-primary);
+  font-family: var(--fl-font-mono);
+}
+.fl-arch-module-path {
+  font-size: 10.5px;
+  line-height: 14px;
+  color: var(--fl-text-muted);
+}
+.fl-arch-module-code {
+  flex: none;
+  width: 36px;
+  border: 0;
+  border-left: 1px solid var(--fl-border-subtle);
+  background: var(--fl-bg-subtle);
+  color: var(--fl-text-secondary);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.fl-arch-module-code:hover {
+  color: var(--fl-text-primary);
+  background: var(--fl-violet-bg);
+}
+
+/* Calls between sibling layers ------------------------------------------------------------- */
+.fl-arch-calls {
+  z-index: 2;
+}
+.fl-arch-call-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16px;
+  pointer-events: stroke;
+  cursor: help;
+}
+.fl-arch-call-line {
+  fill: none;
+  stroke: #818cf8;
+  stroke-linecap: round;
+  opacity: 0.8;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.fl-arch-arrow-head {
+  fill: #818cf8;
+}
+.fl-arch-call.is-hovered .fl-arch-call-line {
+  stroke: #a5b4fc;
+  opacity: 1;
+}
+.fl-arch-call.is-dimmed .fl-arch-call-line {
+  opacity: 0.3;
+}
+.fl-arch-call-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  max-width: 280px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--fl-edge-label-bg);
+  color: var(--fl-edge-label-text);
+  border: 1px solid var(--fl-violet-border);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 8;
+  box-shadow: var(--fl-shadow-card);
+}
