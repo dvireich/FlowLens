@@ -10402,7 +10402,7 @@ function buildDeterministicArchitecture(evidence) {
   const unitFiles = new Map(evidence.modules.map((m) => [m.path, [m.path]]));
   return finalizeArchitecture(buildDeterministicArchitectureDraft(evidence), evidence, unitFiles, "deterministic");
 }
-var ARCHITECTURE_LIMITS, INTEGRATION_ENTRY_KINDS, GENERIC_TRANSPORTS, ResponsibilityNamer, JOINING_WORDS, DETERMINERS, MAX_PURPOSE_CHARS, ENTRY_KIND_AUDIENCE, DeterministicArchitectureBuilder;
+var ARCHITECTURE_LIMITS, INTEGRATION_ENTRY_KINDS, GENERIC_TRANSPORTS, ResponsibilityNamer, JOINING_WORDS, DETERMINERS, MIN_GROUNDING_WORD, MAX_PURPOSE_CHARS, ENTRY_KIND_AUDIENCE, DeterministicArchitectureBuilder;
 var init_architecture_clustering = __esm({
   "src/core/architecture-clustering.ts"() {
     "use strict";
@@ -10656,7 +10656,8 @@ var init_architecture_clustering = __esm({
               const siblingsWithIt = perGroup.filter((other) => other.has(key)).length;
               const amongSiblings = Math.log(1 + groups.length / siblingsWithIt);
               const described = depth === 0 && Array.from(entry.forms.keys()).some((w) => this.describedAs(w));
-              scored2.push({ text: this.sayTopic(entry), described, score: spread * (1 + Math.log(1 + entry.uses)) * repoWide * amongSiblings });
+              const head = Array.from(entry.forms.entries()).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0][0];
+              scored2.push({ text: this.sayTopic(entry), head, described, score: spread * (1 + Math.log(1 + entry.uses)) * repoWide * amongSiblings });
             }
             return scored2.sort(
               (a, b) => Number(b.described) - Number(a.described) || b.score - a.score || (a.text < b.text ? -1 : 1)
@@ -10667,9 +10668,8 @@ var init_architecture_clustering = __esm({
           const [best, ...rest] = scored;
           if (!best) return [];
           const bestWords = best.text.split(" ");
-          const runnerUp = rest.find(
-            (t) => (t.described === best.described || depth === 0) && t.score >= 0.8 * best.score && !t.text.split(" ").some((w) => bestWords.some((b) => sameWordFamily(w, b)))
-          );
+          const distinct = (t) => !t.text.split(" ").some((w) => bestWords.some((b) => sameWordFamily(w, b)));
+          const runnerUp = rest.find((t) => t.described === best.described && t.score >= 0.8 * best.score && distinct(t)) ?? (best.head.length < MIN_GROUNDING_WORD ? rest.find((t) => t.head.length >= MIN_GROUNDING_WORD && distinct(t)) : void 0);
           return runnerUp ? [best.text, runnerUp.text] : [best.text];
         });
       }
@@ -10758,7 +10758,7 @@ var init_architecture_clustering = __esm({
        */
       grounded(text, ms) {
         const vocabulary = new GroundingVocabulary(ms.flatMap((m) => moduleVocabulary(m)));
-        return splitWords(text).some((w) => w.length >= 4 && vocabulary.has(w));
+        return splitWords(text).some((w) => w.length >= MIN_GROUNDING_WORD && vocabulary.has(w));
       }
       /** Whether any run of two or more of the words is one of the repository's module, type or function names. */
       containsCodeName(text) {
@@ -10778,6 +10778,7 @@ var init_architecture_clustering = __esm({
     };
     JOINING_WORDS = /* @__PURE__ */ new Set(["from", "to", "for", "with", "in", "into", "on", "of", "by", "at", "as", "and", "or", "if"]);
     DETERMINERS = /* @__PURE__ */ new Set(["the", "a", "an", "any", "every", "each", "all", "some", "this", "that", "its", "your", "our", "their"]);
+    MIN_GROUNDING_WORD = 4;
     MAX_PURPOSE_CHARS = 140;
     ENTRY_KIND_AUDIENCE = {
       cli_command: "the terminal",
