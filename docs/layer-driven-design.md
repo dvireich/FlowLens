@@ -1,5 +1,7 @@
 # Layer-Driven Design
 
+*Created by [Dvir Reich](https://github.com/dvireich)*
+
 Layer-Driven Design (LDD) is a way to design, review and change software as layers.
 
 When engineers explain a system to each other, they don't read files aloud. They draw a few boxes, say "this layer calls that layer", and go deeper only where the conversation needs it. LDD makes that drawing the place where the work happens. The design is a map of layers. Everything that touches the design, a pull request, a plan, an improvement, a different architecture you are weighing, is another layer laid over that map. You read, review and change the software by moving through those layers.
@@ -42,6 +44,10 @@ You open a repository and see three layers: API calls Domain, Domain calls Data.
 - **Not a new notation.** Boxes and arrows, the way you would draw them on a whiteboard.
 - **Not a replacement for the code.** The map is drawn from the code and stays in step with it. The code is still the truth.
 - **Not one architecture style.** A layer is a part of the design at a given depth, not a tier. LDD works the same for a layered app, a hexagonal one, an event-driven one or a monolith that grew without a plan.
+
+## Origin
+
+Layer-Driven Design was conceived by [Dvir Reich](https://github.com/dvireich) in 2026 as a way for engineers to design, review and change software as layers. MoleCode is its reference tool. To cite LDD or MoleCode, use [`CITATION.cff`](../CITATION.cff).
 
 ---
 

@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use or write about Layer-Driven Design or MoleCode, please cite them as below."
+title: "MoleCode and Layer-Driven Design"
+abstract: >-
+  Layer-Driven Design (LDD) is a way to design, review and change software as layers:
+  start with the big picture, give every layer one responsibility and explicit calls,
+  go deeper only where you need to, see changes, plans and proposed architectures as
+  layers over the map, and change the design while an agent writes the code.
+  MoleCode is its reference tool.
+type: software
+authors:
+  - given-names: Dvir
+    family-names: Reich
+    alias: dvireich
+repository-code: "https://github.com/dvireich/FlowLens"
+url: "https://github.com/dvireich/FlowLens/blob/main/docs/layer-driven-design.md"
+license: MIT
+date-released: "2026-12-07"
+keywords:
+  - Layer-Driven Design
+  - LDD
+  - software architecture
+  - code review
+  - MoleCode

@@ -7,6 +7,8 @@
 
 <h3 align="center">The tool for Layer-Driven Design</h3>
 
+<p align="center"><sub>Layer-Driven Design, created by <a href="https://github.com/dvireich">Dvir Reich</a></sub></p>
+
 <p align="center">
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-violet.svg"></a>
 </p>
