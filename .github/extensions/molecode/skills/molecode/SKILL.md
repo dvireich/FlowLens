@@ -33,3 +33,7 @@ MoleCode turns any repository, branch comparison, or GitHub Pull Request into an
    - `npx molecode --branch feature/auth --base main` — compare any branch without checking it out
    - `npx molecode https://github.com/owner/repo/pull/123` — visualize any local or remote GitHub PR
    - `npx molecode install` — install the MoleCode Copilot Canvas extension globally to `~/.copilot/extensions/molecode`
+
+## Language
+
+Every explanation MoleCode shows (layer names and purposes, flow stories, change summaries and reasons, improvement cards and Deep Q&A answers) is written in the language chosen in Settings (`preferences.language`; "auto" follows the system locale). When you write or relay those explanations, follow the same rule: natural, native-quality prose in that language, the way a native senior engineer would write it rather than a translation; code identifiers, file paths, API names and quoted code stay exactly as written (left to right); technical terms engineers normally say in English (PR, API, cache) stay in English; apart from those terms, never mix languages within a sentence.
