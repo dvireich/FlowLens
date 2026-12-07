@@ -13239,11 +13239,13 @@ function firstSentence(text, maxChars = 200) {
   const sentence = clean.match(/^(.{12,}?[.!?])(?:\s|$)/)?.[1] ?? clean;
   return sentence.length > maxChars ? `${sentence.slice(0, maxChars - 1).trimEnd()}\u2026` : sentence;
 }
-function computeArchitectureSignature(repoName, modulePaths) {
+function computeArchitectureSignature(repoName, modules) {
   const hash = crypto6.createHash("sha256");
   hash.update("architecture-v2:");
   hash.update(repoName);
-  for (const p of [...modulePaths].sort()) hash.update(`|${p}`);
+  for (const m of [...modules].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) {
+    hash.update(`|${m.path}:${m.tooling ? "t" : ""}${m.sharedKernel ? "k" : ""}`);
+  }
   return hash.digest("hex").slice(0, 24);
 }
 var DECLARATION_ONLY_FIELD_TYPES = /* @__PURE__ */ new Set(["interface", "type", "enum"]);
@@ -13373,10 +13375,7 @@ function collectArchitectureEvidence(snapshot) {
     dependencies,
     flows,
     subsystems,
-    signature: computeArchitectureSignature(
-      snapshot.target.repoName,
-      modules.map((m) => m.path)
-    )
+    signature: computeArchitectureSignature(snapshot.target.repoName, modules)
   };
 }
 function countDependencies(dependencies, fromFiles, toFiles) {
@@ -14199,7 +14198,11 @@ function buildArchitectureOperationInput(evidence, deterministicDraft) {
     })),
     draft,
     limits: {
-      topLevelLayers: [Math.min(ARCHITECTURE_LIMITS.topMinChildren, units.length), ARCHITECTURE_LIMITS.maxChildren],
+      // Shared type units cannot be a layer on their own, so only behaviour units can make up top layers.
+      topLevelLayers: [
+        Math.min(ARCHITECTURE_LIMITS.topMinChildren, units.filter((u) => !u.sharedKernel).length),
+        ARCHITECTURE_LIMITS.maxChildren
+      ],
       childrenPerLayer: [ARCHITECTURE_LIMITS.innerMinChildren, ARCHITECTURE_LIMITS.maxChildren],
       maxFilesPerLeaf: ARCHITECTURE_LIMITS.leafMaxFiles,
       maxDepth: ARCHITECTURE_LIMITS.maxDepth
@@ -14288,8 +14291,10 @@ function validateArchitectureSubmission(input, raw) {
     const l = rawLayer;
     const id = readTrimmed2(l.id);
     const label = `Layer '${id || where}'`;
-    if (!/^[a-z0-9][a-z0-9.-]*$/.test(id) || id === ARCHITECTURE_ROOT_ID) {
-      issues.push(`${label} needs a lowercase kebab-case id (dots allowed, not "${ARCHITECTURE_ROOT_ID}").`);
+    if (!/^[a-z0-9][a-z0-9.-]*$/.test(id) || id === ARCHITECTURE_ROOT_ID || id === TOOLING_LAYER_ID) {
+      issues.push(
+        `${label} needs a lowercase kebab-case id (dots allowed, not "${ARCHITECTURE_ROOT_ID}" or "${TOOLING_LAYER_ID}", which are reserved).`
+      );
     } else if (seenIds.has(id)) {
       issues.push(`${label} id is used twice; ids must be unique across the whole tree.`);
     }
@@ -14515,7 +14520,7 @@ function loadCachedArchitecture(evidence) {
 async function refineArchitectureWithAi(evidence, runner, options) {
   const cached = loadCachedArchitecture(evidence);
   if (cached) return cached;
-  if (evidence.modules.length === 0) return null;
+  if (!evidence.modules.some((m) => !m.tooling && !m.sharedKernel)) return null;
   const { input, unitFiles } = buildArchitectureOperationInput(evidence, buildDeterministicArchitectureDraft(evidence));
   const result = await runArchitectureOperation(
     input,

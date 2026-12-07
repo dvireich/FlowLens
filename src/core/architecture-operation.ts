@@ -10,7 +10,8 @@ import {
   EXTERNAL_SYSTEM_LABELS,
   finalizeArchitecture,
   GroundingVocabulary,
-  splitWords
+  splitWords,
+  TOOLING_LAYER_ID
 } from "./architecture-model.js";
 import { parseJsonObjectFromText } from "./comprehension-operation.js";
 import { loadSkillMarkdown } from "./skill-loader.js";
@@ -219,7 +220,11 @@ export function buildArchitectureOperationInput(
     })),
     draft,
     limits: {
-      topLevelLayers: [Math.min(ARCHITECTURE_LIMITS.topMinChildren, units.length), ARCHITECTURE_LIMITS.maxChildren],
+      // Shared type units cannot be a layer on their own, so only behaviour units can make up top layers.
+      topLevelLayers: [
+        Math.min(ARCHITECTURE_LIMITS.topMinChildren, units.filter((u) => !u.sharedKernel).length),
+        ARCHITECTURE_LIMITS.maxChildren
+      ],
       childrenPerLayer: [ARCHITECTURE_LIMITS.innerMinChildren, ARCHITECTURE_LIMITS.maxChildren],
       maxFilesPerLeaf: ARCHITECTURE_LIMITS.leafMaxFiles,
       maxDepth: ARCHITECTURE_LIMITS.maxDepth
@@ -338,8 +343,10 @@ export function validateArchitectureSubmission(
     const l = rawLayer as Record<string, unknown>;
     const id = readTrimmed(l.id);
     const label = `Layer '${id || where}'`;
-    if (!/^[a-z0-9][a-z0-9.-]*$/.test(id) || id === ARCHITECTURE_ROOT_ID) {
-      issues.push(`${label} needs a lowercase kebab-case id (dots allowed, not "${ARCHITECTURE_ROOT_ID}").`);
+    if (!/^[a-z0-9][a-z0-9.-]*$/.test(id) || id === ARCHITECTURE_ROOT_ID || id === TOOLING_LAYER_ID) {
+      issues.push(
+        `${label} needs a lowercase kebab-case id (dots allowed, not "${ARCHITECTURE_ROOT_ID}" or "${TOOLING_LAYER_ID}", which are reserved).`
+      );
     } else if (seenIds.has(id)) {
       issues.push(`${label} id is used twice; ids must be unique across the whole tree.`);
     }
@@ -628,7 +635,8 @@ export async function refineArchitectureWithAi(
 ): Promise<ArchitectureModel | null> {
   const cached = loadCachedArchitecture(evidence);
   if (cached) return cached;
-  if (evidence.modules.length === 0) return null;
+  // With no behaviour to organise (empty, all tooling or all shared types) the deterministic tree stands.
+  if (!evidence.modules.some((m) => !m.tooling && !m.sharedKernel)) return null;
   const { input, unitFiles } = buildArchitectureOperationInput(evidence, buildDeterministicArchitectureDraft(evidence));
   const result = await runArchitectureOperation(
     input,

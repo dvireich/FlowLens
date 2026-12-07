@@ -4,10 +4,16 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type ArchitectureOperationInput,
+  buildArchitectureOperationInput,
   runArchitectureOperation,
   validateArchitectureSubmission
 } from "../src/core/architecture-operation.js";
-import { walkArchitecture } from "../src/core/architecture-model.js";
+import {
+  type ArchitectureEvidence,
+  type ArchitectureModuleEvidence,
+  computeArchitectureSignature,
+  walkArchitecture
+} from "../src/core/architecture-model.js";
 import { FlowLensEngine } from "../src/core/engine.js";
 import { runCmd } from "../src/core/git-utils.js";
 import { produceArchitectureLayerOverlays, withArchitectureOverlayCounts } from "../src/core/map-layers.js";
@@ -318,6 +324,45 @@ describe("Architecture operation submit check (objective facts only)", () => {
     tree.layers.push({ id: "types", name: "Order types", purpose: "Declares the order and invoice shapes.", units: ["src/types.ts"] });
     const text = validateArchitectureSubmission(sampleInput(), tree).issues.join("\n");
     expect(text).toMatch(/'types' holds only shared type modules \(src\/types\.ts\)/);
+  });
+
+  it("rejects the reserved tooling id", () => {
+    const tree = validTree() as { layers: Array<Record<string, unknown>> };
+    tree.layers[2]!.id = "tooling";
+    (tree.layers[1]!.calls as Array<Record<string, unknown>>)[0]!.toLayerId = "tooling";
+    expect(validateArchitectureSubmission(sampleInput(), tree).issues.join("\n")).toMatch(/Layer 'tooling' needs .*reserved/);
+  });
+
+  it("asks for only as many top-level layers as there are modules with behaviour", () => {
+    const module = (p: string, sharedKernel: boolean): ArchitectureModuleEvidence => ({
+      path: p,
+      nodeIds: [p],
+      title: p,
+      symbols: [],
+      diffStatus: "unchanged",
+      operations: [],
+      externalSystems: [],
+      presentation: false,
+      sharedKernel,
+      tooling: false
+    });
+    const modules = [module("src/index.ts", false), ...["a", "b", "c"].map((n) => module(`src/types/${n}.ts`, true))];
+    const evidence: ArchitectureEvidence = {
+      repoName: "tiny",
+      modules,
+      dependencies: new Map([["src/index.ts", new Set(modules.slice(1).map((m) => m.path))]]),
+      flows: [],
+      subsystems: [],
+      signature: computeArchitectureSignature("tiny", modules)
+    };
+    const { input } = buildArchitectureOperationInput(evidence, []);
+    expect(input.limits.topLevelLayers[0]).toBe(1);
+  });
+
+  it("changes the cache signature when a module moves between tooling and product", () => {
+    const asTooling = [{ path: "scripts/gen.ts", tooling: true, sharedKernel: false }];
+    const asProduct = [{ path: "scripts/gen.ts", tooling: false, sharedKernel: false }];
+    expect(computeArchitectureSignature("r", asTooling)).not.toBe(computeArchitectureSignature("r", asProduct));
   });
 });
 describe("Architecture operation with a scripted model", () => {

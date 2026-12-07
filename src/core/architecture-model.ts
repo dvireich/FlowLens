@@ -168,11 +168,20 @@ function firstSentence(text: string, maxChars = 200): string {
   return sentence.length > maxChars ? `${sentence.slice(0, maxChars - 1).trimEnd()}…` : sentence;
 }
 
-export function computeArchitectureSignature(repoName: string, modulePaths: readonly string[]): string {
+/**
+ * Identity of the module set a tree is built for: each module's path plus whether it is tooling or a
+ * shared type module, since both change which units a tree places.
+ */
+export function computeArchitectureSignature(
+  repoName: string,
+  modules: ReadonlyArray<Pick<ArchitectureModuleEvidence, "path" | "tooling" | "sharedKernel">>
+): string {
   const hash = crypto.createHash("sha256");
   hash.update("architecture-v2:");
   hash.update(repoName);
-  for (const p of [...modulePaths].sort()) hash.update(`|${p}`);
+  for (const m of [...modules].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+    hash.update(`|${m.path}:${m.tooling ? "t" : ""}${m.sharedKernel ? "k" : ""}`);
+  }
   return hash.digest("hex").slice(0, 24);
 }
 
@@ -335,10 +344,7 @@ export function collectArchitectureEvidence(snapshot: FlowLensSnapshot): Archite
     dependencies,
     flows,
     subsystems,
-    signature: computeArchitectureSignature(
-      snapshot.target.repoName,
-      modules.map((m) => m.path)
-    )
+    signature: computeArchitectureSignature(snapshot.target.repoName, modules)
   };
 }
 
