@@ -43,7 +43,9 @@ import {
   getLanguage,
   LANGUAGE_CODES,
   resolveUiLanguage,
-  useT
+  Trans,
+  useT,
+  type Translator
 } from "../i18n";
 
 interface SettingsModalProps {
@@ -55,134 +57,97 @@ interface SettingsModalProps {
 
 type SettingsTab = "ai" | "forges" | "integrations" | "preferences";
 
+type ProviderKey =
+  | "auto"
+  | "copilot"
+  | "claude"
+  | "codex"
+  | "geminiCli"
+  | "cursor"
+  | "openai"
+  | "anthropic"
+  | "gemini"
+  | "ollama"
+  | "custom"
+  | "aider";
+
 interface ProviderCardSpec {
   id: AiProviderId;
-  title: string;
-  subtitle: string;
-  badge?: string;
+  key: ProviderKey;
+  /** CLI invocation shown in the subtitle; code, so never translated. */
+  command?: string;
+  recommended?: boolean;
   needsConfig: boolean;
 }
 
 const AI_PROVIDER_CARDS: ProviderCardSpec[] = [
-  {
-    id: "auto",
-    title: "Auto (Zero-Config)",
-    subtitle: "Uses the first signed-in coding agent or API key on this machine",
-    badge: "Recommended",
-    needsConfig: false
-  },
-  {
-    id: "copilot",
-    title: "GitHub Copilot",
-    subtitle: "Native Copilot CLI & workspace session integration",
-    needsConfig: false
-  },
-  {
-    id: "claude",
-    title: "Claude Code",
-    subtitle: "Local Anthropic Claude Code CLI agent",
-    needsConfig: false
-  },
-  {
-    id: "codex",
-    title: "OpenAI Codex",
-    subtitle: "Codex CLI (codex exec) in a sandboxed worktree",
-    needsConfig: false
-  },
-  {
-    id: "gemini-cli",
-    title: "Gemini CLI",
-    subtitle: "Google's Gemini CLI agent, headless",
-    needsConfig: false
-  },
-  {
-    id: "cursor",
-    title: "Cursor Agent",
-    subtitle: "Cursor's agent CLI (cursor-agent -p)",
-    needsConfig: false
-  },
-  {
-    id: "openai",
-    title: "OpenAI / Compatible",
-    subtitle: "GPT-4.1, o3, Azure OpenAI, or any v1 chat endpoint",
-    needsConfig: true
-  },
-  {
-    id: "anthropic",
-    title: "Anthropic API",
-    subtitle: "Direct Claude Sonnet / Opus API key connection",
-    needsConfig: true
-  },
-  {
-    id: "gemini",
-    title: "Google Gemini",
-    subtitle: "Direct Gemini Pro / Flash API key connection",
-    needsConfig: true
-  },
-  {
-    id: "ollama",
-    title: "Ollama (Local)",
-    subtitle: "100% offline local models on localhost:11434",
-    needsConfig: true
-  },
-  {
-    id: "custom",
-    title: "Custom Agent CLI",
-    subtitle: "Bring any shell command or internal company agent",
-    needsConfig: true
-  }
+  { id: "auto", key: "auto", recommended: true, needsConfig: false },
+  { id: "copilot", key: "copilot", needsConfig: false },
+  { id: "claude", key: "claude", needsConfig: false },
+  { id: "codex", key: "codex", command: "codex exec", needsConfig: false },
+  { id: "gemini-cli", key: "geminiCli", needsConfig: false },
+  { id: "cursor", key: "cursor", command: "cursor-agent -p", needsConfig: false },
+  { id: "openai", key: "openai", needsConfig: true },
+  { id: "anthropic", key: "anthropic", needsConfig: true },
+  { id: "gemini", key: "gemini", needsConfig: true },
+  { id: "ollama", key: "ollama", needsConfig: true },
+  { id: "custom", key: "custom", needsConfig: true }
 ];
 
 /** Agents that only make changes: offered for pull requests, not for answering questions. */
 const CHANGE_ONLY_PROVIDER_CARDS: ProviderCardSpec[] = [
-  {
-    id: "aider",
-    title: "Aider",
-    subtitle: "Aider in the worktree; changes only",
-    needsConfig: false
-  }
+  { id: "aider", key: "aider", needsConfig: false }
 ];
 
 const AGENT_PROVIDER_CARDS = [...AI_PROVIDER_CARDS, ...CHANGE_ONLY_PROVIDER_CARDS];
 
+interface ProviderReadiness {
+  label: string;
+  ready: boolean;
+}
+
+type IntegrationToolKey =
+  | "copilot"
+  | "claudeCode"
+  | "codex"
+  | "cursor"
+  | "windsurf"
+  | "vscode"
+  | "gemini"
+  | "claudeDesktop";
+
 interface IntegrationToolCard {
   id: IntegrationToolId;
   name: string;
-  description: string;
+  key: IntegrationToolKey;
 }
 
 const INTEGRATION_TOOL_CARDS: IntegrationToolCard[] = [
-  {
-    id: "copilot",
-    name: "GitHub Copilot",
-    description: "The MoleCode Canvas in the side panel, plus molecode_* tools."
-  },
-  { id: "claude-code", name: "Claude Code", description: "MCP server for the Claude Code CLI." },
-  {
-    id: "codex",
-    name: "OpenAI Codex",
-    description: "MCP server for the Codex CLI, IDE extension and app."
-  },
-  { id: "cursor", name: "Cursor", description: "MCP server for Cursor's agent and its CLI." },
-  { id: "windsurf", name: "Windsurf", description: "MCP server for Windsurf's Cascade agent." },
-  { id: "vscode", name: "VS Code", description: "MCP server for agent mode in VS Code." },
-  { id: "gemini", name: "Gemini CLI", description: "MCP server for Google's Gemini CLI." },
-  {
-    id: "claude-desktop",
-    name: "Claude Desktop",
-    description: "MCP server for the Claude desktop app."
-  }
+  { id: "copilot", name: "GitHub Copilot", key: "copilot" },
+  { id: "claude-code", name: "Claude Code", key: "claudeCode" },
+  { id: "codex", name: "OpenAI Codex", key: "codex" },
+  { id: "cursor", name: "Cursor", key: "cursor" },
+  { id: "windsurf", name: "Windsurf", key: "windsurf" },
+  { id: "vscode", name: "VS Code", key: "vscode" },
+  { id: "gemini", name: "Gemini CLI", key: "gemini" },
+  { id: "claude-desktop", name: "Claude Desktop", key: "claudeDesktop" }
 ];
 
-function toolStatusPill(status: IntegrationToolStatus | undefined): {
+function toolStatusPill(
+  t: Translator,
+  status: IntegrationToolStatus | undefined
+): {
   className: string;
   text: string;
 } {
-  if (status?.installed) return { className: "is-connected", text: "Installed" };
-  if (status?.detected) return { className: "is-ready", text: "Detected" };
-  return { className: "", text: "Not found" };
+  if (status?.installed) {
+    return { className: "is-connected", text: t("settings.integrations.status.installed") };
+  }
+  if (status?.detected) {
+    return { className: "is-ready", text: t("settings.integrations.status.detected") };
+  }
+  return { className: "", text: t("settings.integrations.status.notFound") };
 }
-
 function ProviderBrandEmblem({ id }: { id: AiProviderId }) {
   switch (id) {
     case "auto":
@@ -317,7 +282,7 @@ export function SettingsModal({
   const t = useT();
   const [draft, setDraft] = useState<MoleCodeSettings>(initialSettings);
   const [saving, setSaving] = useState(false);
-  const [savedBanner, setSavedBanner] = useState<string | null>(null);
+  const [savedBanner, setSavedBanner] = useState(false);
   const [showSecrets, setShowSecrets] = useState(false);
   const [separatePrAgent, setSeparatePrAgent] = useState<boolean>(
     initialSettings.ai.agentProvider !== initialSettings.ai.understandingProvider
@@ -367,10 +332,14 @@ export function SettingsModal({
           state: aiTest.health,
           label:
             aiTest.health === "connected"
-              ? `Verified${aiTest.latencyMs ? ` · ${aiTest.latencyMs}ms` : ""}`
+              ? aiTest.latencyMs
+                ? t("settings.ai.status.verifiedWithLatency", {
+                    latency: aiTest.latencyMs
+                  })
+                : t("settings.ai.status.verified")
               : aiTest.health === "unknown"
-                ? "Unreachable"
-                : "Needs setup",
+                ? t("settings.ai.status.unreachable")
+                : t("settings.ai.status.needsSetup"),
           reason: aiTest.message
         }
       : caps.agents.copilotCli ||
@@ -387,15 +356,13 @@ export function SettingsModal({
           )
         ? {
             state: "connected",
-            label: "Ready",
-            reason:
-              "Signed-in AI runtime detected and ready for flow explanations, Q&A, and automated PRs."
+            label: t("settings.ai.status.ready"),
+            reason: t("settings.ai.reasons.ready")
           }
         : {
             state: "missing",
-            label: "Static mode",
-            reason:
-              "Deterministic code & flow analysis works immediately; connect an AI provider below for Q&A and PR automation."
+            label: t("settings.ai.status.staticMode"),
+            reason: t("settings.ai.reasons.staticMode")
           };
 
   const ghAuth = caps.forges.githubAuth;
@@ -403,20 +370,26 @@ export function SettingsModal({
     ghTest
       ? {
           state: ghTest.health,
-          label: ghTest.health === "connected" ? "Connected" : "Needs sign-in",
+          label:
+            ghTest.health === "connected"
+              ? t("settings.forges.status.connected")
+              : t("settings.forges.status.needsSignIn"),
           reason: ghTest.message
         }
       : ghAuth !== "unauthenticated" || Boolean(draft.forges.githubToken)
         ? {
             state: "connected",
-            label: "Connected",
-            reason: `Authenticated to ${draft.forges.githubHost || "github.com"} for PR inspection, creation, and merging.`
+            label: t("settings.forges.status.connected"),
+            reason: t("settings.forges.github.connectedReason", {
+              host: draft.forges.githubHost || "github.com"
+            })
           }
         : {
             state: "missing",
-            label: "Not signed in",
-            reason:
-              "Sign in via GitHub CLI (`gh auth login`) or add a Personal Access Token."
+            label: t("settings.forges.status.notSignedIn"),
+            reason: t("settings.forges.github.missingReason", {
+              command: "`gh auth login`"
+            })
           };
 
   const azdoAuth = caps.forges.azdoAuth;
@@ -425,21 +398,21 @@ export function SettingsModal({
       ? {
           state: azdoTest.health,
           label:
-            azdoTest.health === "connected" ? "Connected" : "Not configured",
+            azdoTest.health === "connected"
+              ? t("settings.forges.status.connected")
+              : t("settings.forges.status.notConfigured"),
           reason: azdoTest.message
         }
       : azdoAuth !== "unauthenticated" || Boolean(draft.forges.azdoPat)
         ? {
             state: "connected",
-            label: "Connected",
-            reason:
-              "Authenticated for Azure DevOps pull requests and branch comparisons."
+            label: t("settings.forges.status.connected"),
+            reason: t("settings.forges.azdo.connectedReason")
           }
         : {
             state: "missing",
-            label: "Optional",
-            reason:
-              "Connect only when working with dev.azure.com or visualstudio.com repositories."
+            label: t("settings.forges.status.optional"),
+            reason: t("settings.forges.azdo.missingReason")
           };
 
   const selectPrimaryProvider = (id: AiProviderId) => {
@@ -453,7 +426,16 @@ export function SettingsModal({
     }));
   };
 
-  const getProviderReadiness = (id: AiProviderId): string => {
+  const readinessOf = (
+    ready: boolean,
+    readyKey: "ready" | "detected" | "keySet",
+    pendingKey: "auto" | "cli" | "apiKey"
+  ): ProviderReadiness => ({
+    ready,
+    label: t(`settings.ai.readiness.${ready ? readyKey : pendingKey}`)
+  });
+
+  const getProviderReadiness = (id: AiProviderId): ProviderReadiness => {
     const cliDetected: Partial<Record<AiProviderId, boolean | undefined>> = {
       copilot: caps.agents.copilotCli,
       claude: caps.agents.claudeCli,
@@ -463,20 +445,37 @@ export function SettingsModal({
       aider: caps.agents.aider
     };
     if (id === "auto") {
-      return Object.values(cliDetected).some(Boolean) ? "Ready" : "Auto";
+      return readinessOf(Object.values(cliDetected).some(Boolean), "ready", "auto");
     }
-    if (id in cliDetected) return cliDetected[id] ? "Detected" : "CLI";
+    if (id in cliDetected) {
+      return readinessOf(Boolean(cliDetected[id]), "detected", "cli");
+    }
     if (id === "openai") {
-      return caps.agents.openAiKey || draft.ai.openAiApiKey ? "Key set" : "API key";
+      return readinessOf(
+        Boolean(caps.agents.openAiKey || draft.ai.openAiApiKey),
+        "keySet",
+        "apiKey"
+      );
     }
     if (id === "anthropic") {
-      return caps.agents.anthropicKey || draft.ai.anthropicApiKey
-        ? "Key set"
-        : "API key";
+      return readinessOf(
+        Boolean(caps.agents.anthropicKey || draft.ai.anthropicApiKey),
+        "keySet",
+        "apiKey"
+      );
     }
-    if (id === "gemini") return draft.ai.geminiApiKey ? "Key set" : "API key";
-    if (id === "ollama") return "Local";
-    return draft.ai.customCliTemplate ? "Configured" : "Template";
+    if (id === "gemini") {
+      return readinessOf(Boolean(draft.ai.geminiApiKey), "keySet", "apiKey");
+    }
+    if (id === "ollama") {
+      return { ready: false, label: t("settings.ai.readiness.local") };
+    }
+    return {
+      ready: false,
+      label: draft.ai.customCliTemplate
+        ? t("settings.ai.readiness.configured")
+        : t("settings.ai.readiness.template")
+    };
   };
 
   const runTestAi = async () => {
@@ -554,7 +553,7 @@ export function SettingsModal({
       setInstallMessage((await changeTool(id, action)).message);
     } catch (err) {
       setInstallMessage(
-        err instanceof Error ? err.message : "Couldn't change the integration."
+        err instanceof Error ? err.message : t("settings.integrations.changeFailed")
       );
     } finally {
       setToolBusy(null);
@@ -577,12 +576,19 @@ export function SettingsModal({
         }
         done.push(tool.name);
       }
-      setInstallMessage(`Registered MoleCode in ${done.join(", ")}.`);
-    } catch (err) {
       setInstallMessage(
-        `${done.length > 0 ? `Registered MoleCode in ${done.join(", ")}. ` : ""}${
-          err instanceof Error ? err.message : "Couldn't change the integration."
-        }`
+        t("settings.integrations.registeredInAll", { names: t.formatList(done) })
+      );
+    } catch (err) {
+      const error =
+        err instanceof Error ? err.message : t("settings.integrations.changeFailed");
+      setInstallMessage(
+        done.length > 0
+          ? t("settings.integrations.registeredInSomeThenFailed", {
+              names: t.formatList(done),
+              error
+            })
+          : error
       );
     } finally {
       setToolBusy(null);
@@ -601,11 +607,11 @@ export function SettingsModal({
 
   const handleSave = async () => {
     setSaving(true);
-    setSavedBanner(null);
+    setSavedBanner(false);
     try {
       await onSaveSettings(draft);
-      setSavedBanner("Saved changes");
-      window.setTimeout(() => setSavedBanner(null), 2400);
+      setSavedBanner(true);
+      window.setTimeout(() => setSavedBanner(false), 2400);
     } finally {
       setSaving(false);
     }
@@ -630,14 +636,12 @@ export function SettingsModal({
         className="fl-settings-modal fl-lux-settings"
         role="dialog"
         aria-modal="true"
-        aria-label="MoleCode Settings"
+        aria-label={t("settings.dialogLabel")}
       >
         <header className="fl-lux-settings-header">
           <div className="fl-lux-settings-title-group">
-            <h2 className="fl-modal-title">Settings</h2>
-            <p className="fl-modal-subtitle">
-              AI engine, Git accounts, editor plugins &amp; workspace preferences
-            </p>
+            <h2 className="fl-modal-title">{t("settings.title")}</h2>
+            <p className="fl-modal-subtitle">{t("settings.subtitle")}</p>
           </div>
 
           <div className="fl-modal-header-right">
@@ -648,13 +652,13 @@ export function SettingsModal({
               onClick={() => void handleCheckEverythingAgain()}
             >
               <RefreshCw size={12} className={checkingAll ? "fl-spin" : ""} />
-              <span>Verify Connections</span>
+              <span>{t("settings.verifyConnections")}</span>
             </button>
             <button
               type="button"
               className="fl-icon-ghost-btn"
               onClick={onClose}
-              aria-label="Close settings"
+              aria-label={t("settings.closeSettings")}
             >
               <X size={16} />
             </button>
@@ -662,14 +666,17 @@ export function SettingsModal({
         </header>
 
         <div className="fl-lux-settings-body">
-          <nav className="fl-lux-settings-nav" aria-label="Settings Categories">
+          <nav
+            className="fl-lux-settings-nav"
+            aria-label={t("settings.nav.label")}
+          >
             <button
               type="button"
               className={`fl-lux-nav-item ${tab === "ai" ? "is-active" : ""}`}
               onClick={() => setTab("ai")}
             >
               <Bot size={15} />
-              <span>AI Engine</span>
+              <span>{t("settings.nav.ai")}</span>
               <span
                 className={`fl-lux-nav-dot is-${aiHealth.state}`}
                 aria-hidden="true"
@@ -684,7 +691,7 @@ export function SettingsModal({
               onClick={() => setTab("forges")}
             >
               <GitPullRequest size={15} />
-              <span>Git &amp; Pull Requests</span>
+              <span>{t("settings.nav.forges")}</span>
               <span
                 className={`fl-lux-nav-dot is-${ghHealth.state}`}
                 aria-hidden="true"
@@ -699,7 +706,7 @@ export function SettingsModal({
               onClick={() => setTab("integrations")}
             >
               <Plug size={15} />
-              <span>Editor &amp; MCP Plugins</span>
+              <span>{t("settings.nav.integrations")}</span>
             </button>
 
             <button
@@ -710,7 +717,7 @@ export function SettingsModal({
               onClick={() => setTab("preferences")}
             >
               <Sliders size={15} />
-              <span>Appearance</span>
+              <span>{t("settings.nav.preferences")}</span>
             </button>
           </nav>
 
@@ -720,7 +727,7 @@ export function SettingsModal({
                 <div className="fl-lux-banner-card">
                   <div className="fl-lux-banner-copy">
                     <div className="fl-lux-banner-top">
-                      <strong>Active AI Runtime</strong>
+                      <strong>{t("settings.ai.activeRuntime")}</strong>
                       <StatusDotPill
                         state={aiHealth.state}
                         text={aiHealth.label}
@@ -739,14 +746,14 @@ export function SettingsModal({
                     ) : (
                       <Zap size={13} />
                     )}
-                    <span>Verify</span>
+                    <span>{t("settings.ai.verify")}</span>
                   </button>
                 </div>
 
                 <div>
                   <div className="fl-lux-group-header">
                     <span className="fl-lux-group-label">
-                      Choose AI Provider
+                      {t("settings.ai.chooseProvider")}
                     </span>
                     {AI_PROVIDER_CARDS.some(
                       (c) => activeConfigProviders.has(c.id) && c.needsConfig
@@ -757,7 +764,11 @@ export function SettingsModal({
                         onClick={() => setShowSecrets((v) => !v)}
                       >
                         {showSecrets ? <EyeOff size={12} /> : <Eye size={12} />}
-                        <span>{showSecrets ? "Hide keys" : "Reveal keys"}</span>
+                        <span>
+                          {showSecrets
+                            ? t("settings.ai.hideKeys")
+                            : t("settings.ai.revealKeys")}
+                        </span>
                       </button>
                     )}
                   </div>
@@ -779,21 +790,21 @@ export function SettingsModal({
                             <ProviderBrandEmblem id={card.id} />
                             <span
                               className={`fl-prov-ready-tag ${
-                                readiness === "Ready" ||
-                                readiness === "Detected" ||
-                                readiness === "Key set"
-                                  ? "is-ready"
-                                  : ""
+                                readiness.ready ? "is-ready" : ""
                               }`}
                             >
-                              {card.badge || readiness}
+                              {card.recommended
+                                ? t("settings.ai.recommended")
+                                : readiness.label}
                             </span>
                           </div>
                           <strong className="fl-prov-card-title">
-                            {card.title}
+                            {t(`settings.ai.providers.${card.key}.title`)}
                           </strong>
                           <span className="fl-prov-card-sub">
-                            {card.subtitle}
+                            {t(`settings.ai.providers.${card.key}.subtitle`, {
+                              command: card.command ?? ""
+                            })}
                           </span>
                         </button>
                       );
@@ -804,10 +815,10 @@ export function SettingsModal({
                 {/* Progressive Disclosure: Only show config fields when a configurable provider is chosen! */}
                 {activeConfigProviders.has("openai") && (
                   <div className="fl-lux-config-drawer">
-                    <h5>OpenAI / Compatible Endpoint</h5>
+                    <h5>{t("settings.ai.drawers.openai")}</h5>
                     <div className="fl-lux-fields-grid">
                       <label className="fl-lux-field">
-                        <span>API Key</span>
+                        <span>{t("settings.ai.fields.apiKey")}</span>
                         <input
                           type={showSecrets ? "text" : "password"}
                           value={draft.ai.openAiApiKey}
@@ -817,12 +828,13 @@ export function SettingsModal({
                               ai: { ...p.ai, openAiApiKey: e.target.value }
                             }))
                           }
+                          dir="ltr"
                           placeholder="sk-..."
                           className="fl-lux-input"
                         />
                       </label>
                       <label className="fl-lux-field">
-                        <span>Model</span>
+                        <span>{t("settings.ai.fields.model")}</span>
                         <input
                           type="text"
                           value={draft.ai.openAiModel}
@@ -832,12 +844,13 @@ export function SettingsModal({
                               ai: { ...p.ai, openAiModel: e.target.value }
                             }))
                           }
+                          dir="ltr"
                           placeholder="gpt-4.1"
                           className="fl-lux-input"
                         />
                       </label>
                       <label className="fl-lux-field is-span-2">
-                        <span>Base URL</span>
+                        <span>{t("settings.ai.fields.baseUrl")}</span>
                         <input
                           type="text"
                           value={draft.ai.openAiBaseUrl}
@@ -847,6 +860,7 @@ export function SettingsModal({
                               ai: { ...p.ai, openAiBaseUrl: e.target.value }
                             }))
                           }
+                          dir="ltr"
                           placeholder="https://api.openai.com/v1"
                           className="fl-lux-input"
                         />
@@ -857,10 +871,10 @@ export function SettingsModal({
 
                 {activeConfigProviders.has("anthropic") && (
                   <div className="fl-lux-config-drawer">
-                    <h5>Anthropic Claude API</h5>
+                    <h5>{t("settings.ai.drawers.anthropic")}</h5>
                     <div className="fl-lux-fields-grid">
                       <label className="fl-lux-field">
-                        <span>API Key</span>
+                        <span>{t("settings.ai.fields.apiKey")}</span>
                         <input
                           type={showSecrets ? "text" : "password"}
                           value={draft.ai.anthropicApiKey}
@@ -870,12 +884,13 @@ export function SettingsModal({
                               ai: { ...p.ai, anthropicApiKey: e.target.value }
                             }))
                           }
+                          dir="ltr"
                           placeholder="sk-ant-..."
                           className="fl-lux-input"
                         />
                       </label>
                       <label className="fl-lux-field">
-                        <span>Model</span>
+                        <span>{t("settings.ai.fields.model")}</span>
                         <input
                           type="text"
                           value={draft.ai.anthropicModel}
@@ -885,6 +900,7 @@ export function SettingsModal({
                               ai: { ...p.ai, anthropicModel: e.target.value }
                             }))
                           }
+                          dir="ltr"
                           placeholder="claude-sonnet-4-5"
                           className="fl-lux-input"
                         />
@@ -895,10 +911,10 @@ export function SettingsModal({
 
                 {activeConfigProviders.has("gemini") && (
                   <div className="fl-lux-config-drawer">
-                    <h5>Google Gemini API</h5>
+                    <h5>{t("settings.ai.drawers.gemini")}</h5>
                     <div className="fl-lux-fields-grid">
                       <label className="fl-lux-field">
-                        <span>Gemini API Key</span>
+                        <span>{t("settings.ai.fields.geminiApiKey")}</span>
                         <input
                           type={showSecrets ? "text" : "password"}
                           value={draft.ai.geminiApiKey}
@@ -908,12 +924,13 @@ export function SettingsModal({
                               ai: { ...p.ai, geminiApiKey: e.target.value }
                             }))
                           }
+                          dir="ltr"
                           placeholder="AIza..."
                           className="fl-lux-input"
                         />
                       </label>
                       <label className="fl-lux-field">
-                        <span>Model</span>
+                        <span>{t("settings.ai.fields.model")}</span>
                         <input
                           type="text"
                           value={draft.ai.geminiModel}
@@ -923,6 +940,7 @@ export function SettingsModal({
                               ai: { ...p.ai, geminiModel: e.target.value }
                             }))
                           }
+                          dir="ltr"
                           placeholder="gemini-2.5-pro"
                           className="fl-lux-input"
                         />
@@ -933,10 +951,10 @@ export function SettingsModal({
 
                 {activeConfigProviders.has("ollama") && (
                   <div className="fl-lux-config-drawer">
-                    <h5>Ollama Local Runtime</h5>
+                    <h5>{t("settings.ai.drawers.ollama")}</h5>
                     <div className="fl-lux-fields-grid">
                       <label className="fl-lux-field">
-                        <span>Base URL</span>
+                        <span>{t("settings.ai.fields.baseUrl")}</span>
                         <input
                           type="text"
                           value={draft.ai.ollamaBaseUrl}
@@ -946,12 +964,13 @@ export function SettingsModal({
                               ai: { ...p.ai, ollamaBaseUrl: e.target.value }
                             }))
                           }
+                          dir="ltr"
                           placeholder="http://localhost:11434/v1"
                           className="fl-lux-input"
                         />
                       </label>
                       <label className="fl-lux-field">
-                        <span>Local Model</span>
+                        <span>{t("settings.ai.fields.localModel")}</span>
                         <input
                           type="text"
                           value={draft.ai.ollamaModel}
@@ -961,6 +980,7 @@ export function SettingsModal({
                               ai: { ...p.ai, ollamaModel: e.target.value }
                             }))
                           }
+                          dir="ltr"
                           placeholder="qwen2.5-coder:14b"
                           className="fl-lux-input"
                         />
@@ -971,11 +991,16 @@ export function SettingsModal({
 
                 {activeConfigProviders.has("custom") && (
                   <div className="fl-lux-config-drawer">
-                    <h5>Custom Agent CLI Command</h5>
+                    <h5>{t("settings.ai.drawers.custom")}</h5>
                     <label className="fl-lux-field">
                       <span>
-                        Shell command template (supports <code>{"{prompt}"}</code>{" "}
-                        or <code>{"{promptFile}"}</code>)
+                        <Trans
+                          k="settings.ai.fields.commandTemplate"
+                          values={{
+                            prompt: <code dir="ltr">{"{prompt}"}</code>,
+                            promptFile: <code dir="ltr">{"{promptFile}"}</code>
+                          }}
+                        />
                       </span>
                       <input
                         type="text"
@@ -1009,8 +1034,8 @@ export function SettingsModal({
                         }));
                       }
                     }}
-                    label="Use a separate agent for Pull Request code edits"
-                    description="Route worktree code changes to a dedicated coding agent (for example Codex, Cursor or Aider) while questions stay on your primary model."
+                    label={t("settings.ai.separateAgent.label")}
+                    description={t("settings.ai.separateAgent.description")}
                   />
 
                   {separatePrAgent && (
@@ -1031,7 +1056,7 @@ export function SettingsModal({
                               }));
                             }}
                           >
-                            {c.title}
+                            {t(`settings.ai.providers.${c.key}.title`)}
                           </button>
                         ))}
                       </div>
@@ -1047,12 +1072,16 @@ export function SettingsModal({
                           ) : (
                             <Zap size={12} />
                           )}
-                          <span>Test agent</span>
+                          <span>{t("settings.ai.testAgent")}</span>
                         </button>
                         {agentTest && (
                           <StatusDotPill
                             state={agentTest.health}
-                            text={agentTest.ok ? "Ready" : "Needs setup"}
+                            text={
+                              agentTest.ok
+                                ? t("settings.ai.status.ready")
+                                : t("settings.ai.status.needsSetup")
+                            }
                           />
                         )}
                         {agentTest && (
@@ -1097,14 +1126,14 @@ export function SettingsModal({
                         ) : (
                           <Zap size={12} />
                         )}
-                        <span>Test</span>
+                        <span>{t("settings.forges.test")}</span>
                       </button>
                       <button
                         type="button"
                         className="fl-btn fl-btn-ghost fl-btn-sm"
                         onClick={() => setGhAdvancedOpen((v) => !v)}
                       >
-                        <span>Configure</span>
+                        <span>{t("settings.forges.configure")}</span>
                         {ghAdvancedOpen ? (
                           <ChevronUp size={12} />
                         ) : (
@@ -1117,7 +1146,7 @@ export function SettingsModal({
                   {ghAdvancedOpen && (
                     <div className="fl-lux-fields-grid is-nested">
                       <label className="fl-lux-field">
-                        <span>Personal Access Token (optional)</span>
+                        <span>{t("settings.forges.tokenOptional")}</span>
                         <input
                           type={showSecrets ? "text" : "password"}
                           value={draft.forges.githubToken}
@@ -1130,12 +1159,13 @@ export function SettingsModal({
                               }
                             }))
                           }
-                          placeholder="ghp_... or github_pat_..."
+                          dir="ltr"
+                          placeholder={t("settings.forges.github.tokenPlaceholder")}
                           className="fl-lux-input"
                         />
                       </label>
                       <label className="fl-lux-field">
-                        <span>GitHub / Enterprise Host</span>
+                        <span>{t("settings.forges.github.hostLabel")}</span>
                         <input
                           type="text"
                           value={draft.forges.githubHost}
@@ -1148,6 +1178,7 @@ export function SettingsModal({
                               }
                             }))
                           }
+                          dir="ltr"
                           placeholder="github.com"
                           className="fl-lux-input"
                         />
@@ -1184,14 +1215,14 @@ export function SettingsModal({
                         ) : (
                           <Zap size={12} />
                         )}
-                        <span>Test</span>
+                        <span>{t("settings.forges.test")}</span>
                       </button>
                       <button
                         type="button"
                         className="fl-btn fl-btn-ghost fl-btn-sm"
                         onClick={() => setAzdoAdvancedOpen((v) => !v)}
                       >
-                        <span>Configure</span>
+                        <span>{t("settings.forges.configure")}</span>
                         {azdoAdvancedOpen ? (
                           <ChevronUp size={12} />
                         ) : (
@@ -1204,7 +1235,7 @@ export function SettingsModal({
                   {azdoAdvancedOpen && (
                     <div className="fl-lux-fields-grid is-nested">
                       <label className="fl-lux-field">
-                        <span>Personal Access Token (optional)</span>
+                        <span>{t("settings.forges.tokenOptional")}</span>
                         <input
                           type={showSecrets ? "text" : "password"}
                           value={draft.forges.azdoPat}
@@ -1214,12 +1245,13 @@ export function SettingsModal({
                               forges: { ...p.forges, azdoPat: e.target.value }
                             }))
                           }
-                          placeholder="Azure DevOps PAT"
+                          dir={draft.forges.azdoPat ? "ltr" : undefined}
+                          placeholder={t("settings.forges.azdo.patPlaceholder")}
                           className="fl-lux-input"
                         />
                       </label>
                       <label className="fl-lux-field">
-                        <span>Default Organization URL</span>
+                        <span>{t("settings.forges.azdo.orgUrlLabel")}</span>
                         <input
                           type="text"
                           value={draft.forges.azdoOrgUrl}
@@ -1232,6 +1264,7 @@ export function SettingsModal({
                               }
                             }))
                           }
+                          dir="ltr"
                           placeholder="https://dev.azure.com/your-org"
                           className="fl-lux-input"
                         />
@@ -1243,7 +1276,7 @@ export function SettingsModal({
                 {/* Pull Request Workflow Defaults */}
                 <div className="fl-lux-card fl-lux-stack-sm">
                   <h5 className="fl-lux-card-heading">
-                    Pull Request Workflow Defaults
+                    {t("settings.forges.workflow.heading")}
                   </h5>
 
                   <LuxurySwitch
@@ -1254,8 +1287,8 @@ export function SettingsModal({
                         forges: { ...p.forges, createPrAsDraft: checked }
                       }))
                     }
-                    label="Open agent pull requests as Draft"
-                    description="Creates newly generated PRs in Draft state so you can review the visual diff before marking Ready."
+                    label={t("settings.forges.workflow.draftLabel")}
+                    description={t("settings.forges.workflow.draftDescription")}
                   />
 
                   <LuxurySwitch
@@ -1266,12 +1299,12 @@ export function SettingsModal({
                         forges: { ...p.forges, enableAzdoMcp: checked }
                       }))
                     }
-                    label="Enable Azure DevOps MCP bridge"
-                    description="Allows local MCP hosts to inspect Azure DevOps pull request threads and metadata."
+                    label={t("settings.forges.workflow.azdoMcpLabel")}
+                    description={t("settings.forges.workflow.azdoMcpDescription")}
                   />
 
                   <label className="fl-lux-field">
-                    <span>Generated Branch Prefix</span>
+                    <span>{t("settings.forges.workflow.branchPrefix")}</span>
                     <input
                       type="text"
                       value={draft.forges.branchPrefix}
@@ -1284,6 +1317,7 @@ export function SettingsModal({
                           }
                         }))
                       }
+                      dir="ltr"
                       placeholder="molecode/"
                       className="fl-lux-input is-mono"
                     />
@@ -1301,13 +1335,14 @@ export function SettingsModal({
                 <div className="fl-lux-banner-card">
                   <div className="fl-lux-banner-copy">
                     <div className="fl-lux-banner-top">
-                      <strong>Use MoleCode inside your coding tools</strong>
+                      <strong>{t("settings.integrations.bannerTitle")}</strong>
                     </div>
                     <p>
-                      {toolStatuses.filter((t) => t.detected).length} of{" "}
-                      {INTEGRATION_TOOL_CARDS.length} tools found on this machine;
-                      MoleCode is in {toolStatuses.filter((t) => t.installed).length}.
-                      Restart a tool after installing so it loads MoleCode.
+                      {t("settings.integrations.bannerSummary", {
+                        count: INTEGRATION_TOOL_CARDS.length,
+                        detected: toolStatuses.filter((s) => s.detected).length,
+                        installed: toolStatuses.filter((s) => s.installed).length
+                      })}
                     </p>
                   </div>
                   <button
@@ -1321,14 +1356,17 @@ export function SettingsModal({
                     ) : (
                       <Plug size={12} />
                     )}
-                    <span>Install in all detected</span>
+                    <span>{t("settings.integrations.installAllDetected")}</span>
                   </button>
                 </div>
 
-                <ul className="fl-tool-list" aria-label="Coding tools">
+                <ul
+                  className="fl-tool-list"
+                  aria-label={t("settings.integrations.toolsLabel")}
+                >
                   {INTEGRATION_TOOL_CARDS.map((tool) => {
                     const status = statusOf(tool.id);
-                    const pill = toolStatusPill(status);
+                    const pill = toolStatusPill(t, status);
                     const busy = toolBusy === tool.id;
                     return (
                       <li key={tool.id} className="fl-tool-row" data-tool={tool.id}>
@@ -1341,9 +1379,18 @@ export function SettingsModal({
                               <span>{pill.text}</span>
                             </span>
                           </div>
-                          <p>{tool.description}</p>
+                          <p>
+                            <Trans
+                              k={`settings.integrations.tools.${tool.key}`}
+                              values={{ tools: <code dir="ltr">molecode_*</code> }}
+                            />
+                          </p>
                           {status?.configPath && (
-                            <code className="fl-tool-path" title={status.configPath}>
+                            <code
+                              className="fl-tool-path"
+                              dir="ltr"
+                              title={status.configPath}
+                            >
                               {status.configPath}
                             </code>
                           )}
@@ -1356,7 +1403,7 @@ export function SettingsModal({
                               disabled={toolBusy !== null}
                               onClick={() => void handleToolChange(tool.id, "uninstall")}
                             >
-                              <span>Remove</span>
+                              <span>{t("settings.integrations.remove")}</span>
                             </button>
                           )}
                           <button
@@ -1372,7 +1419,11 @@ export function SettingsModal({
                             ) : (
                               <Plug size={12} />
                             )}
-                            <span>{status?.installed ? "Update" : "Install"}</span>
+                            <span>
+                              {status?.installed
+                                ? t("settings.integrations.update")
+                                : t("settings.integrations.install")}
+                            </span>
                           </button>
                         </div>
                       </li>
@@ -1384,11 +1435,10 @@ export function SettingsModal({
                   <div className="fl-section-row-between">
                     <div>
                       <h5 className="fl-lux-card-heading">
-                        Any other MCP host
+                        {t("settings.integrations.mcp.heading")}
                       </h5>
                       <p className="fl-muted-note">
-                        Add this server to the host&apos;s MCP config to give it the
-                        MoleCode tools.
+                        {t("settings.integrations.mcp.hint")}
                       </p>
                     </div>
                     <button
@@ -1397,7 +1447,11 @@ export function SettingsModal({
                       onClick={() => void handleCopyMcp()}
                     >
                       {copiedMcp ? <Check size={12} /> : <Copy size={12} />}
-                      <span>{copiedMcp ? "Copied" : "Copy JSON"}</span>
+                      <span>
+                        {copiedMcp
+                          ? t("common.copied")
+                          : t("settings.integrations.copyJson")}
+                      </span>
                     </button>
                   </div>
 
@@ -1414,26 +1468,28 @@ export function SettingsModal({
             {tab === "preferences" && (
               <div className="fl-lux-section-stack">
                 <div>
-                  <span className="fl-lux-group-label">Appearance Theme</span>
+                  <span className="fl-lux-group-label">
+                    {t("settings.preferences.themeTitle")}
+                  </span>
                   <div className="fl-lux-choice-cards-3">
                     {(
                       [
                         {
                           id: "dark",
-                          title: "Obsidian Dark",
-                          sub: "High-contrast deep slate",
+                          title: t("settings.preferences.themes.dark.title"),
+                          sub: t("settings.preferences.themes.dark.subtitle"),
                           icon: <Moon size={15} />
                         },
                         {
                           id: "light",
-                          title: "Alabaster Light",
-                          sub: "Crisp daylight paper",
+                          title: t("settings.preferences.themes.light.title"),
+                          sub: t("settings.preferences.themes.light.subtitle"),
                           icon: <Sun size={15} />
                         },
                         {
                           id: "system",
-                          title: "Match Host / OS",
-                          sub: "Syncs with Copilot theme",
+                          title: t("settings.preferences.themes.system.title"),
+                          sub: t("settings.preferences.themes.system.subtitle"),
                           icon: <Monitor size={15} />
                         }
                       ] as Array<{
@@ -1540,8 +1596,8 @@ export function SettingsModal({
                         }
                       }))
                     }
-                    label="Live Working-Tree Watcher"
-                    description="Automatically refreshes flows via Server-Sent Events the instant files change on disk."
+                    label={t("settings.preferences.watcher.label")}
+                    description={t("settings.preferences.watcher.description")}
                   />
                 </div>
               </div>
@@ -1553,7 +1609,7 @@ export function SettingsModal({
           <div className="fl-footer-status">
             {savedBanner && (
               <span className="fl-save-toast">
-                <Check size={12} /> {savedBanner}
+                <Check size={12} /> {t("settings.footer.saved")}
               </span>
             )}
           </div>
@@ -1563,7 +1619,7 @@ export function SettingsModal({
               className="fl-btn fl-btn-ghost"
               onClick={onClose}
             >
-              Cancel
+              {t("common.cancel")}
             </button>
             <button
               type="button"
@@ -1576,7 +1632,7 @@ export function SettingsModal({
               ) : (
                 <Check size={14} />
               )}
-              <span>Save Changes</span>
+              <span>{t("settings.footer.saveChanges")}</span>
             </button>
           </div>
         </footer>

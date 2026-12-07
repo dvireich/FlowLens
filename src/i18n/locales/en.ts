@@ -147,7 +147,7 @@ export const en = {
       providers: {
         auto: {
           title: "Auto (Zero-Config)",
-          subtitle: "Uses your signed-in GitHub Copilot or Claude session automatically"
+          subtitle: "Uses the first signed-in coding agent or API key on this machine"
         },
         copilot: {
           title: "GitHub Copilot",
@@ -156,6 +156,18 @@ export const en = {
         claude: {
           title: "Claude Code",
           subtitle: "Local Anthropic Claude Code CLI agent"
+        },
+        codex: {
+          title: "OpenAI Codex",
+          subtitle: "Codex CLI ({command}) in a sandboxed worktree"
+        },
+        geminiCli: {
+          title: "Gemini CLI",
+          subtitle: "Google's Gemini CLI agent, headless"
+        },
+        cursor: {
+          title: "Cursor Agent",
+          subtitle: "Cursor's agent CLI ({command})"
         },
         openai: {
           title: "OpenAI / Compatible",
@@ -176,6 +188,10 @@ export const en = {
         custom: {
           title: "Custom Agent CLI",
           subtitle: "Bring any shell command or internal company agent"
+        },
+        aider: {
+          title: "Aider",
+          subtitle: "Aider in the worktree; changes only"
         }
       },
       drawers: {
@@ -196,8 +212,9 @@ export const en = {
       separateAgent: {
         label: "Use a separate agent for Pull Request code edits",
         description:
-          "Route automated worktree code changes to a dedicated coding CLI while keeping Q&A on your primary model."
-      }
+          "Route worktree code changes to a dedicated coding agent (for example Codex, Cursor or Aider) while questions stay on your primary model."
+      },
+      testAgent: "Test agent"
     },
     forges: {
       test: "Test",
@@ -235,30 +252,39 @@ export const en = {
       }
     },
     integrations: {
-      installFailed: "Failed to install integration.",
+      changeFailed: "Couldn't change the integration.",
+      registeredInAll: "Registered MoleCode in {names}.",
+      registeredInSomeThenFailed: "Registered MoleCode in {names}. {error}",
+      bannerTitle: "Use MoleCode inside your coding tools",
+      bannerSummary: plural({
+        one: "{detected} of {count} tool found on this machine; MoleCode is in {installed}. Restart a tool after installing so it loads MoleCode.",
+        other:
+          "{detected} of {count} tools found on this machine; MoleCode is in {installed}. Restart a tool after installing so it loads MoleCode."
+      }),
+      installAllDetected: "Install in all detected",
+      toolsLabel: "Coding tools",
       update: "Update",
       install: "Install",
-      register: "Register",
+      remove: "Remove",
       copyJson: "Copy JSON",
       status: {
         installed: "Installed",
-        notInstalled: "Not installed",
-        registered: "Registered",
-        readyToRegister: "Ready to register"
+        detected: "Detected",
+        notFound: "Not found"
       },
-      copilot: {
-        title: "GitHub Copilot Canvas & CLI",
-        description:
-          "Embeds MoleCode directly inside the GitHub Copilot side-panel Canvas and contributes {tools} tools."
-      },
-      claude: {
-        title: "Claude Code (MCP Server)",
-        description:
-          "Connects MoleCode system flow summaries, blast-radius diffs, and pinned review notes to Claude Code."
+      tools: {
+        copilot: "The MoleCode Canvas in the side panel, plus {tools} tools.",
+        claudeCode: "MCP server for the Claude Code CLI.",
+        codex: "MCP server for the Codex CLI, IDE extension and app.",
+        cursor: "MCP server for Cursor's agent and its CLI.",
+        windsurf: "MCP server for Windsurf's Cascade agent.",
+        vscode: "MCP server for agent mode in VS Code.",
+        gemini: "MCP server for Google's Gemini CLI.",
+        claudeDesktop: "MCP server for the Claude desktop app."
       },
       mcp: {
-        heading: "MCP Configuration for Cursor / Windsurf",
-        hint: "Add to your editor's {file} to expose MoleCode tools to any MCP host."
+        heading: "Any other MCP host",
+        hint: "Add this server to the host's MCP config to give it the MoleCode tools."
       }
     },
     preferences: {
@@ -1131,9 +1157,10 @@ export const en = {
       unverified: "Couldn't check forge credentials — try again."
     },
     integrations: {
-      copilotInstalled: "Installed MoleCode extension into GitHub Copilot.",
-      claudeRegistered: "Registered MoleCode MCP server in Claude Code.",
-      installed: "Installed MoleCode integration for {target}."
+      registeredIn: "Registered MoleCode in {name}.",
+      removedFrom: "Removed MoleCode from {name}.",
+      installedFor: "Installed MoleCode integration for {tool}.",
+      removedFor: "Removed MoleCode integration for {tool}."
     }
   },
   fallback: fallback.en

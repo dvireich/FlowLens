@@ -52,6 +52,38 @@ function collectRtlCode(): string[] {
     .map((el) => `${el.tagName.toLowerCase()}.${el.className}`);
 }
 
+/**
+ * Runs in the page: visible chrome text that sits partly outside the viewport (mirrored chrome
+ * pushed off-screen). Map content is excluded: it pans, so it may legitimately run off-screen.
+ */
+function collectOffscreenChromeText(): string[] {
+  const out: string[] = [];
+  const isShown = (el: HTMLElement) => {
+    for (let node: HTMLElement | null = el; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.visibility === "hidden" || style.display === "none" || Number(style.opacity) === 0) {
+        return false;
+      }
+    }
+    return true;
+  };
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("body *"))) {
+    if (el.closest(".fl-world-plane, [data-testid='world-map'] canvas")) continue;
+    const ownText = Array.from(el.childNodes).some(
+      (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim().length > 0
+    );
+    if (!ownText) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    if (r.left >= -1 && r.right <= window.innerWidth + 1 && r.top >= -1 && r.bottom <= window.innerHeight + 1) {
+      continue;
+    }
+    if (!isShown(el)) continue;
+    out.push(`${el.className || el.tagName}: "${(el.textContent ?? "").trim().slice(0, 30)}" ${Math.round(r.left)}..${Math.round(r.right)}`);
+  }
+  return out;
+}
+
 /** Runs in the page: visible English words left in the Hebrew chrome (brands and code excluded). */
 function collectUntranslatedChrome(surfaces: string[]): string[] {
   const allowed = /^(MoleCode|GitHub|Copilot|Azure|DevOps|ADO|AI|PR|PRs|API|MCP|CLI|SSE|diff|branch|head|base|merge|agent|Ollama|Claude|OpenAI|Gemini|Anthropic|Squash|Merge|Rebase|Esc|Enter)$/i;
@@ -135,6 +167,10 @@ test("Hebrew: the whole chrome is right-to-left and translated, code stays left-
       const report = await page.evaluate(collectChromeSafeZoneReport, CHROME_SURFACES);
       expect(report.clipped, `${size} ${state.name}: clipped chrome text`).toEqual([]);
       expect(report.overlaps, `${size} ${state.name}: overlaps`).toEqual([]);
+      expect(
+        await page.evaluate(collectOffscreenChromeText),
+        `${size} ${state.name}: chrome text outside the viewport`
+      ).toEqual([]);
       expect(
         await page.evaluate(collectUntranslatedChrome, CHROME_SURFACES),
         `${size} ${state.name}: English words in the Hebrew chrome`

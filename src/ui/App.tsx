@@ -916,6 +916,9 @@ export function App() {
 
   const handleSaveSettings = useCallback(
     async (next: MoleCodeSettings) => {
+      // The interface switches language from the catalog at once, before the server answers.
+      applyLanguagePreference(next.preferences);
+      applyDocumentTheme(next.preferences.theme);
       const saved = await saveSettings(next, snapshot);
       setSettings(saved);
       applyDocumentTheme(saved.preferences.theme);

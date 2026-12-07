@@ -22,6 +22,7 @@ import {
   startForgeWebLogin
 } from "../core/forge.js";
 import {
+  buildPreferencesSettingsResponse,
   buildSettingsResponse,
   type MoleCodeSettings,
   testAiProviderConnection,
@@ -612,10 +613,21 @@ export async function startMoleCodeServer(
       if (req.method === "PUT" && pathname === "/api/settings") {
         const patch = await readJsonBody<Record<string, unknown>>(req);
         updateSettings(patch);
-        invalidateConnectedAccountsCache();
-        const snap = await engine.refresh();
-        const resp = await buildSettingsResponse(snap.target.repoPath);
+        // Preferences (language, theme, watcher) change neither the analysis nor the detected
+        // tools and accounts, so saving them is instant and never re-runs either.
+        const preferencesOnly = Object.keys(patch).every((key) => key === "preferences");
+        if (!preferencesOnly) invalidateConnectedAccountsCache();
+        // Saving never waits for analysis: answer from the current snapshot and refresh behind it.
+        const snap = await engine.getSnapshot();
+        const resp = preferencesOnly
+          ? await buildPreferencesSettingsResponse(snap.target.repoPath)
+          : await buildSettingsResponse(snap.target.repoPath);
         sendJson(res, 200, resp);
+        if (!preferencesOnly) {
+          void engine.refresh().catch(() => {
+            // A failed background refresh keeps the previous snapshot; the next refresh retries.
+          });
+        }
         return;
       }
 

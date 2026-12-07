@@ -204,6 +204,28 @@ describe("MoleCode Loopback HTTP/SSE Server, Deep Q&A & Worktree Agent Loop", ()
       "Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>"
     );
 
+    // 6a. Changing only the language answers at once and never re-runs the analysis.
+    const snapshotStamp = async () =>
+      ((await (await fetch(`${srv.url}api/snapshot`)).json()) as { snapshot?: { generatedAt?: string }; generatedAt?: string });
+    const beforeLanguage = JSON.stringify(await snapshotStamp());
+    // The app reads its settings when it opens, before any save.
+    expect((await fetch(`${srv.url}api/settings`)).status).toBe(200);
+    const languageStart = performance.now();
+    const putLanguage = await fetch(`${srv.url}api/settings`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preferences: { language: "he" } })
+    });
+    const languageSaveMs = performance.now() - languageStart;
+    expect(putLanguage.status).toBe(200);
+    expect(
+      ((await putLanguage.json()) as { settings: { preferences: { language: string } } }).settings
+        .preferences.language
+    ).toBe("he");
+    expect(languageSaveMs).toBeLessThan(300);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(JSON.stringify(await snapshotStamp())).toBe(beforeLanguage);
+
     // 6. Verify Settings API masks secrets properly
     const putSettings = await fetch(`${srv.url}api/settings`, {
       method: "PUT",
@@ -220,6 +242,7 @@ describe("MoleCode Loopback HTTP/SSE Server, Deep Q&A & Worktree Agent Loop", ()
     expect(settingsPayload.maskedSecrets.hasAiApiKey).toBe(true);
     expect(settingsPayload.settings.ai.apiKey).not.toContain("supersecret");
     expect(settingsPayload.settings.ai.apiKey).toContain("••••");
+
 
     // 7. Verify system-wide Ask (Omni-Bar CommandComposer contract) & PR Merge guard
     const sysAskRes = await fetch(`${srv.url}api/ask`, {

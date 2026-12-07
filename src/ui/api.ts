@@ -3,7 +3,7 @@ import {
   DEFAULT_MCP_SNIPPET,
   DEFAULT_SETTINGS
 } from "./demoData";
-import { isLanguageCode, isLanguagePreference } from "./i18n";
+import { isLanguageCode, isLanguagePreference, translate } from "./i18n";
 import type {
   AgentRunState,
   ApplyChangesRequest,
@@ -798,7 +798,12 @@ export function normalizeAgentRun(raw: unknown): AgentRunState | undefined {
     mode: asString(raw.mode) === "local" ? "local" : "pr",
     startedAt: asString(raw.startedAt, new Date().toISOString()),
     finishedAt: raw.finishedAt ? asString(raw.finishedAt) : undefined,
-    step: asString(raw.step, status === "succeeded" ? "Completed" : "Working..."),
+    step: asString(
+      raw.step,
+      status === "succeeded"
+        ? translate("api.agentRun.completed")
+        : translate("api.agentRun.working")
+    ),
     branchName: raw.branchName ? asString(raw.branchName) : undefined,
     prUrl: raw.prUrl ? asString(raw.prUrl) : undefined,
     prNumber: typeof raw.prNumber === "number" ? raw.prNumber : undefined,
@@ -1364,7 +1369,7 @@ async function requestJson<T>(
     const errMsg =
       (isRecord(parsed) &&
         (asString(parsed.error) || asString(parsed.message))) ||
-      `Request failed (${response.status})`;
+      translate("api.errors.requestFailed", { status: String(response.status) });
     const error = new Error(errMsg) as Error & { status?: number };
     error.status = response.status;
     throw error;
@@ -1557,9 +1562,7 @@ export async function askDeepQuestion(
 ): Promise<DeepQuestionResponse> {
   if (isDemoModeRequested()) {
     return {
-      answer: containsHebrewText(req.question)
-        ? `הרכיב מרכז את זרימת האימות והביצוע עבור \`${req.elementId}\`: קריאה נכנסת עוברת דרך שכבת התיאום, מפעילה בדיקת סיכון סינכרונית ומתעדת רשומות מאוזנות לפני פנייה לשער התשלומים החיצוני.`
-        : `This element coordinates the verified execution path for \`${req.elementId}\`: inbound requests validate idempotency keys, evaluate fraud signals before ledger mutation, and commit balanced double-entry records prior to external gateway settlement.`,
+      answer: translate("api.ask.demoAnswer", { element: `\`${req.elementId}\`` }),
       provider: "copilot-cli (demo)",
       referencedFiles: [
         "src/Api/CheckoutController.cs",
@@ -1574,14 +1577,10 @@ export async function askDeepQuestion(
   });
   const obj = isRecord(data) ? data : {};
   return {
-    answer: asString(obj.answer, "No response returned by provider."),
+    answer: asString(obj.answer, translate("api.ask.noResponse")),
     provider: asString(obj.provider, "molecode"),
     referencedFiles: asStringArray(obj.referencedFiles)
   };
-}
-
-function containsHebrewText(value: string): boolean {
-  return /[\u0590-\u05FF]/.test(value);
 }
 
 export async function addPinnedChange(
@@ -1663,8 +1662,8 @@ export async function applyChanges(
         finishedAt: new Date().toISOString(),
         step:
           req.mode === "pr"
-            ? "Opened PR #43 and switched live graph to PR diff"
-            : "Applied changes cleanly to working tree",
+            ? translate("api.agentRun.demo.openedPr", { number: "43" })
+            : translate("api.agentRun.demo.appliedLocally"),
         branchName: "molecode/decouple-ledger-idempotency",
         prNumber: req.mode === "pr" ? 43 : undefined,
         prUrl:
@@ -1672,12 +1671,14 @@ export async function applyChanges(
             ? "https://github.com/dvireich/MoleCode/pull/43"
             : undefined,
         logs: [
-          "Created isolated worktree branch molecode/decouple-ledger-idempotency",
-          "Executed agent changes across 3 files",
-          "Verified build & unit tests passed",
+          translate("api.agentRun.demo.createdWorktree", {
+            branch: "molecode/decouple-ledger-idempotency"
+          }),
+          translate("api.agentRun.demo.executedChanges", { count: 3 }),
+          translate("api.agentRun.demo.verifiedBuild"),
           req.mode === "pr"
-            ? "Created Pull Request #43 on GitHub"
-            : "Synced changes into local checkout"
+            ? translate("api.agentRun.demo.createdPr", { number: "43" })
+            : translate("api.agentRun.demo.syncedLocal")
         ]
       }
     };
@@ -1709,7 +1710,10 @@ export async function mergePullRequest(params: {
     }
     return {
       merged: true,
-      message: `Merged PR #${params.prNumber ?? 42} (${params.mergeMethod ?? "squash"}).`,
+      message: translate("api.merge.demoMerged", {
+        number: String(params.prNumber ?? 42),
+        method: params.mergeMethod ?? "squash"
+      }),
       snapshot: demo
     };
   }
@@ -1720,7 +1724,7 @@ export async function mergePullRequest(params: {
   const obj = isRecord(data) ? data : {};
   return {
     merged: asBoolean(obj.merged, true),
-    message: asString(obj.message, "Pull Request merged."),
+    message: asString(obj.message, translate("api.merge.merged")),
     snapshot: isRecord(obj.snapshot) ? normalizeSnapshot(obj.snapshot) : undefined
   };
 }
@@ -1772,7 +1776,7 @@ export async function testAiConnection(
       health: "connected",
       provider: testedProvider === "auto" ? "GitHub Copilot CLI" : testedProvider,
       latencyMs: 118,
-      message: "Verified live model handshake and structured response.",
+      message: translate("api.aiTest.demoVerified"),
       checkedAt: new Date().toISOString()
     };
   }
@@ -1794,7 +1798,7 @@ export async function testAiConnection(
       latencyMs,
       message: asString(
         obj.message,
-        ok ? "AI provider responded cleanly." : "Provider rejected credentials."
+        ok ? translate("api.aiTest.ok") : translate("api.aiTest.rejected")
       ),
       checkedAt: new Date().toISOString()
     };
@@ -1808,7 +1812,7 @@ export async function testAiConnection(
       message:
         err instanceof Error
           ? err.message
-          : "Couldn't verify AI connection — check network or server.",
+          : translate("api.aiTest.unverified"),
       checkedAt: new Date().toISOString()
     };
   }
@@ -1827,8 +1831,8 @@ export async function testForgeConnection(
       latencyMs: forge === "github" ? 94 : 136,
       message:
         forge === "github"
-          ? `Authenticated to ${settings.forges.githubHost} (repo & PR scopes active).`
-          : `Authenticated to ${settings.forges.azdoOrgUrl} via Git Credential Manager.`,
+          ? translate("api.forgeTest.demoGithub", { host: settings.forges.githubHost })
+          : translate("api.forgeTest.demoAzdo", { org: settings.forges.azdoOrgUrl }),
       checkedAt: new Date().toISOString()
     };
   }
@@ -1854,7 +1858,7 @@ export async function testForgeConnection(
       ),
       message: asString(
         obj.message,
-        ok ? "Forge authentication verified." : "Forge authentication missing."
+        ok ? translate("api.forgeTest.ok") : translate("api.forgeTest.missing")
       ),
       checkedAt: new Date().toISOString()
     };
@@ -1869,7 +1873,7 @@ export async function testForgeConnection(
       message:
         err instanceof Error
           ? err.message
-          : "Couldn't check forge credentials — try again.",
+          : translate("api.forgeTest.unverified"),
       checkedAt: new Date().toISOString()
     };
   }
@@ -1890,8 +1894,8 @@ export async function changeIntegration(
       target: tool,
       message:
         action === "install"
-          ? `Registered MoleCode in ${name}.`
-          : `Removed MoleCode from ${name}.`,
+          ? translate("api.integrations.registeredIn", { name })
+          : translate("api.integrations.removedFrom", { name }),
       tools
     };
   }
@@ -1907,8 +1911,8 @@ export async function changeIntegration(
     message: asString(
       obj.message,
       action === "install"
-        ? `Installed MoleCode integration for ${tool}.`
-        : `Removed MoleCode integration for ${tool}.`
+        ? translate("api.integrations.installedFor", { tool })
+        : translate("api.integrations.removedFor", { tool })
     ),
     snippet: obj.snippet ? asString(obj.snippet) : undefined,
     tools: Array.isArray(obj.tools) ? normalizeIntegrationTools(obj.tools) : undefined

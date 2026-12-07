@@ -344,15 +344,19 @@ function toUiSettings(raw: ProviderSettings, maskSecrets: boolean): UiCompatible
       mcpConfigSnippet: DEFAULT_MCP_SNIPPET,
       tools
     },
-    preferences: {
-      language: raw.preferences.language,
-      systemLanguage: detectSystemLanguage(),
-      theme: raw.preferences.theme,
-      autoRefreshWatcher: raw.preferences.autoRefreshWatcher,
-      defaultView: "flow",
-      autoRefreshOnSave: raw.preferences.autoRefreshWatcher,
-      showImprovements: true
-    }
+    preferences: toUiPreferences(raw)
+  };
+}
+
+function toUiPreferences(raw: ProviderSettings): UiCompatibleSettings["preferences"] {
+  return {
+    language: raw.preferences.language,
+    systemLanguage: detectSystemLanguage(),
+    theme: raw.preferences.theme,
+    autoRefreshWatcher: raw.preferences.autoRefreshWatcher,
+    defaultView: "flow",
+    autoRefreshOnSave: raw.preferences.autoRefreshWatcher,
+    showImprovements: true
   };
 }
 
@@ -360,21 +364,22 @@ export function loadSettings(): UiCompatibleSettings {
   return toUiSettings(loadStoreSettings(), false);
 }
 
-export function updateSettings(patch: Record<string, unknown>): UiCompatibleSettings {
+export function updateSettings(patch: Record<string, unknown>): void {
   const providerPartial = toProviderPartial(patch);
   const next = saveStoreSettings(providerPartial);
 
-  saveStoredTokens({
-    githubToken: next.forges.githubToken,
-    azdoToken: next.forges.azureDevOpsPat
-  });
-  invalidateCapabilitiesCache();
+  // Preferences (language, theme, watcher) touch neither tokens nor the tools and accounts found.
+  if (Object.keys(patch).some((key) => key !== "preferences")) {
+    saveStoredTokens({
+      githubToken: next.forges.githubToken,
+      azdoToken: next.forges.azureDevOpsPat
+    });
+    invalidateCapabilitiesCache();
+  }
 
   if (next.forges.enableAzureDevOpsMcp) {
     process.env.MOLECODE_ENABLE_AZDO_MCP = "1";
   }
-
-  return toUiSettings(next, false);
 }
 
 export async function buildSettingsResponse(
@@ -383,6 +388,34 @@ export async function buildSettingsResponse(
   const raw = loadStoreSettings();
   const forge = await detectRepoForge(cwd);
   const envCaps = await detectEnvironmentCapabilities(cwd, forge);
+  const response = composeSettingsResponse(raw, envCaps);
+  lastSettingsResponse = { cwd, response };
+  return response;
+}
+
+let lastSettingsResponse: { cwd: string; response: MoleCodeSettingsResponse } | null = null;
+
+/**
+ * The settings response after a preferences-only change (language, theme, watcher): those never
+ * change the detected tools or accounts, so the last probe is reused and the answer is instant.
+ */
+export async function buildPreferencesSettingsResponse(
+  cwd: string
+): Promise<MoleCodeSettingsResponse> {
+  if (!lastSettingsResponse || lastSettingsResponse.cwd !== cwd) {
+    return buildSettingsResponse(cwd);
+  }
+  const { response } = lastSettingsResponse;
+  return {
+    ...response,
+    settings: { ...response.settings, preferences: toUiPreferences(loadStoreSettings()) }
+  };
+}
+
+function composeSettingsResponse(
+  raw: ReturnType<typeof loadStoreSettings>,
+  envCaps: Awaited<ReturnType<typeof detectEnvironmentCapabilities>>
+): MoleCodeSettingsResponse {
   const activeKey =
     raw.ai.openai.apiKey || raw.ai.anthropic.apiKey || raw.ai.gemini.apiKey;
   const settings = toUiSettings(raw, true);

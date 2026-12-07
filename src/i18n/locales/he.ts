@@ -150,7 +150,7 @@ export const he: typeof en = {
       providers: {
         auto: {
           title: "אוטומטי (בלי הגדרות)",
-          subtitle: "משתמש אוטומטית בחיבור הקיים ל-GitHub Copilot או ל-Claude"
+          subtitle: "משתמש בסוכן הקוד או במפתח ה-API הראשון שמחובר במחשב"
         },
         copilot: {
           title: "GitHub Copilot",
@@ -159,6 +159,18 @@ export const he: typeof en = {
         claude: {
           title: "Claude Code",
           subtitle: "סוכן Claude Code CLI מקומי של Anthropic"
+        },
+        codex: {
+          title: "OpenAI Codex",
+          subtitle: "Codex CLI ({command}) ב-worktree מבודד"
+        },
+        geminiCli: {
+          title: "Gemini CLI",
+          subtitle: "סוכן Gemini CLI של Google, במצב headless"
+        },
+        cursor: {
+          title: "Cursor Agent",
+          subtitle: "ה-agent CLI של Cursor ({command})"
         },
         openai: {
           title: "OpenAI / תואם",
@@ -179,6 +191,10 @@ export const he: typeof en = {
         custom: {
           title: "סוכן CLI מותאם",
           subtitle: "כל פקודת shell או סוכן פנימי של הארגון"
+        },
+        aider: {
+          title: "Aider",
+          subtitle: "Aider ב-worktree, לשינויים בלבד"
         }
       },
       drawers: {
@@ -199,8 +215,9 @@ export const he: typeof en = {
       separateAgent: {
         label: "סוכן נפרד לעריכות קוד ב-Pull Requests",
         description:
-          "שינויי קוד אוטומטיים ב-worktree עוברים ל-CLI ייעודי לכתיבת קוד, והשאלות והתשובות נשארות במודל הראשי."
-      }
+          "שינויי קוד ב-worktree עוברים לסוכן קוד ייעודי (למשל Codex, Cursor או Aider), והשאלות נשארות במודל הראשי."
+      },
+      testAgent: "בדיקת הסוכן"
     },
     forges: {
       test: "בדיקה",
@@ -238,30 +255,39 @@ export const he: typeof en = {
       }
     },
     integrations: {
-      installFailed: "התקנת האינטגרציה נכשלה.",
+      changeFailed: "לא ניתן לשנות את האינטגרציה.",
+      registeredInAll: "MoleCode נרשם ב-{names}.",
+      registeredInSomeThenFailed: "MoleCode נרשם ב-{names}. {error}",
+      bannerTitle: "MoleCode בתוך כלי הקוד",
+      bannerSummary: plural({
+        one: "במחשב נמצאו {detected} מתוך כלי אחד, ו-MoleCode מותקן ב-{installed}. אחרי התקנה יש להפעיל את הכלי מחדש כדי שיטען את MoleCode.",
+        other:
+          "במחשב נמצאו {detected} מתוך {count} כלים, ו-MoleCode מותקן ב-{installed} מהם. אחרי התקנה יש להפעיל את הכלי מחדש כדי שיטען את MoleCode."
+      }),
+      installAllDetected: "התקנה בכל הכלים שזוהו",
+      toolsLabel: "כלי קוד",
       update: "עדכון",
       install: "התקנה",
-      register: "רישום",
+      remove: "הסרה",
       copyJson: "העתקת JSON",
       status: {
         installed: "מותקן",
-        notInstalled: "לא מותקן",
-        registered: "רשום",
-        readyToRegister: "מוכן לרישום"
+        detected: "זוהה",
+        notFound: "לא נמצא"
       },
-      copilot: {
-        title: "GitHub Copilot Canvas ו-CLI",
-        description:
-          "מטמיע את MoleCode ישירות ב-Canvas שבחלונית הצד של GitHub Copilot ומוסיף את כלי {tools}."
-      },
-      claude: {
-        title: "Claude Code (שרת MCP)",
-        description:
-          "מחבר ל-Claude Code את סיכומי הזרימות של MoleCode, את ה-diffs עם רדיוס ההשפעה ואת הערות הסקירה המוצמדות."
+      tools: {
+        copilot: "ה-Canvas של MoleCode בחלונית הצד, וגם כלי {tools}.",
+        claudeCode: "שרת MCP ל-Claude Code CLI.",
+        codex: "שרת MCP ל-Codex: ה-CLI, התוסף ל-IDE והאפליקציה.",
+        cursor: "שרת MCP לסוכן של Cursor ול-CLI שלו.",
+        windsurf: "שרת MCP לסוכן Cascade של Windsurf.",
+        vscode: "שרת MCP למצב agent ב-VS Code.",
+        gemini: "שרת MCP ל-Gemini CLI של Google.",
+        claudeDesktop: "שרת MCP לאפליקציית Claude לדסקטופ."
       },
       mcp: {
-        heading: "הגדרת MCP ל-Cursor / Windsurf",
-        hint: "אפשר להוסיף את זה ל-{file} של העורך כדי לחשוף את הכלים של MoleCode לכל MCP host."
+        heading: "כל MCP host אחר",
+        hint: "אפשר להוסיף את השרת הזה להגדרות ה-MCP של ה-host כדי לתת לו את הכלים של MoleCode."
       }
     },
     preferences: {
@@ -1140,9 +1166,10 @@ export const he: typeof en = {
       unverified: "לא ניתן לבדוק את פרטי ההתחברות — כדאי לנסות שוב."
     },
     integrations: {
-      copilotInstalled: "התוסף של MoleCode הותקן ב-GitHub Copilot.",
-      claudeRegistered: "שרת ה-MCP של MoleCode נרשם ב-Claude Code.",
-      installed: "האינטגרציה של MoleCode הותקנה עבור {target}."
+      registeredIn: "MoleCode נרשם ב-{name}.",
+      removedFrom: "MoleCode הוסר מ-{name}.",
+      installedFor: "האינטגרציה של MoleCode הותקנה עבור {tool}.",
+      removedFor: "האינטגרציה של MoleCode הוסרה מ-{tool}."
     }
   },
   fallback: fallback.he
