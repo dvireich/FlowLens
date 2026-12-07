@@ -9124,14 +9124,27 @@ button.fl-crumb-btn:hover {
 }
 
 /* Help and close sit in the top-right corner, beside the (shorter) top step */
+/* Sticky with no height: they stay in the corner while a long outline scrolls under them */
 .fl-strata-corner-actions {
-  position: absolute;
+  position: sticky;
   top: 13px;
-  inset-inline-end: 8px;
-  z-index: 2;
+  z-index: 3;
+  height: 0;
+  flex-shrink: 0;
+  align-self: flex-end;
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 2px;
+  margin-top: 5px;
+}
+.fl-strata-corner-actions .fl-strata-help-btn {
+  background: rgba(17, 22, 36, 0.92);
+}
+.fl-strata-corner-actions .fl-strata-help-btn:hover {
+  background: rgb(38, 45, 64);
+}
+[data-theme="light"] .fl-strata-corner-actions .fl-strata-help-btn {
+  background: rgba(255, 255, 255, 0.92);
 }
 .fl-strata-help-btn {
   width: 24px;
