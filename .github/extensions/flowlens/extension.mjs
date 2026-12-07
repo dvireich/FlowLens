@@ -10451,16 +10451,22 @@ async function runArchitectureOperation(input, runner, options) {
 function cacheFileFor(signature) {
   return path15.join(getCacheDir(), `architecture-${signature}.json`);
 }
-function loadCachedArchitecture(evidence) {
+var acceptedInMemory = /* @__PURE__ */ new Map();
+function readCachedArchitecture(signature) {
+  const inMemory = acceptedInMemory.get(signature);
+  if (inMemory) return inMemory;
   try {
-    const file = cacheFileFor(evidence.signature);
+    const file = cacheFileFor(signature);
     if (!fs10.existsSync(file)) return null;
     const cached = JSON.parse(fs10.readFileSync(file, "utf8"));
-    if (cached.signature !== evidence.signature || !Array.isArray(cached.layers)) return null;
-    return finalizeArchitecture(cached.layers, evidence, new Map(cached.unitFiles), "ai");
+    return cached.signature === signature && Array.isArray(cached.layers) ? cached : null;
   } catch {
     return null;
   }
+}
+function loadCachedArchitecture(evidence) {
+  const cached = readCachedArchitecture(evidence.signature);
+  return cached ? finalizeArchitecture(cached.layers, evidence, new Map(cached.unitFiles), "ai") : null;
 }
 async function refineArchitectureWithAi(evidence, runner, options) {
   const cached = loadCachedArchitecture(evidence);
@@ -10482,6 +10488,7 @@ async function refineArchitectureWithAi(evidence, runner, options) {
     unitFiles: Array.from(unitFiles.entries()),
     layers: result.output.layers
   };
+  acceptedInMemory.set(evidence.signature, payload);
   writeJsonCacheAtomic(cacheFileFor(evidence.signature), payload);
   return finalizeArchitecture(result.output.layers, evidence, unitFiles, "ai");
 }

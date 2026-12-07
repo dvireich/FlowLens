@@ -508,17 +508,26 @@ function cacheFileFor(signature: string): string {
   return path.join(getCacheDir(), `architecture-${signature}.json`);
 }
 
-/** The AI tree for this exact module set, if one was accepted before. */
-export function loadCachedArchitecture(evidence: ArchitectureEvidence): ArchitectureModel | null {
+/** Accepted trees of this process, so a failed or read-only disk cache never loses one. */
+const acceptedInMemory = new Map<string, CachedArchitecture>();
+
+function readCachedArchitecture(signature: string): CachedArchitecture | null {
+  const inMemory = acceptedInMemory.get(signature);
+  if (inMemory) return inMemory;
   try {
-    const file = cacheFileFor(evidence.signature);
+    const file = cacheFileFor(signature);
     if (!fs.existsSync(file)) return null;
     const cached = JSON.parse(fs.readFileSync(file, "utf8")) as CachedArchitecture;
-    if (cached.signature !== evidence.signature || !Array.isArray(cached.layers)) return null;
-    return finalizeArchitecture(cached.layers, evidence, new Map(cached.unitFiles), "ai");
+    return cached.signature === signature && Array.isArray(cached.layers) ? cached : null;
   } catch {
     return null;
   }
+}
+
+/** The AI tree for this exact module set, if one was accepted before. */
+export function loadCachedArchitecture(evidence: ArchitectureEvidence): ArchitectureModel | null {
+  const cached = readCachedArchitecture(evidence.signature);
+  return cached ? finalizeArchitecture(cached.layers, evidence, new Map(cached.unitFiles), "ai") : null;
 }
 
 /**
@@ -550,6 +559,7 @@ export async function refineArchitectureWithAi(
     unitFiles: Array.from(unitFiles.entries()),
     layers: result.output.layers
   };
+  acceptedInMemory.set(evidence.signature, payload);
   writeJsonCacheAtomic(cacheFileFor(evidence.signature), payload);
   return finalizeArchitecture(result.output.layers, evidence, unitFiles, "ai");
 }

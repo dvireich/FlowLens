@@ -393,6 +393,31 @@ describe("Engine: deterministic tree first, AI tree progressively, then from cac
     expect(cachedSnap.architecture?.source).toBe("ai");
     expect(again.architectureCalls()).toBe(0);
   });
+
+  it("keeps an accepted tree across refreshes even when the disk cache cannot be written", async () => {
+    const repo = await createLayeredRepo();
+    const blockedHome = path.join(createTempDir("blocked"), "not-a-dir");
+    fs.writeFileSync(blockedHome, "a file where the cache folder would go");
+    const previousHome = process.env.FLOWLENS_HOME;
+    process.env.FLOWLENS_HOME = blockedHome;
+    try {
+      const model = draftRenamingModel();
+      const engine = new FlowLensEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: model.fn });
+      const refined = new Promise<void>((resolve) => {
+        engine.on("snapshot", (s: FlowLensSnapshot) => {
+          if (s.architecture?.source === "ai") resolve();
+        });
+      });
+      await engine.initialize();
+      await refined;
+      const afterRefresh = await engine.refresh();
+      engine.dispose();
+      expect(afterRefresh.architecture?.source).toBe("ai");
+      expect(model.architectureCalls()).toBe(1);
+    } finally {
+      process.env.FLOWLENS_HOME = previousHome;
+    }
+  });
 });
 
 describe("HTTP API: top two levels in the snapshot, deeper levels lazily", () => {
