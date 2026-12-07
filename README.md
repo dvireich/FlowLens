@@ -13,6 +13,12 @@
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-violet.svg"></a>
 </p>
 
+<p align="center">
+  <img alt="MoleCode in action: the layer map of a repository, hovering a call to see why it happens, pinching into a layer as the rest of the system blurs, turning on the Changes glass layer, selecting a layer and asking about it, then pinching back out to the big picture." src="docs/media/molecode-demo.gif" width="840">
+  <br>
+  <sub><a href="docs/media/molecode-demo.mp4">Watch it smooth, in full quality (MP4)</a></sub>
+</p>
+
 Engineers explain software in layers: this layer calls that one, and you go deeper only where it matters. **MoleCode** turns any repository into that map, from the big picture down to the code, and draws every pull request, plan and improvement as a layer over it.
 
 Dig to any depth, ask about anything you see, and change the design with a click: an agent writes the code and opens a pull request that arrives as a new layer.
@@ -30,6 +36,37 @@ Dig to any depth, ask about anything you see, and change the design with a click
 
 Pull requests on **GitHub** and **Azure DevOps**. One command adds MoleCode to every tool on your machine: `npx github:dvireich/MoleCode install` ([details](docs/integrations.md)).
 
+## 👀 See it
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img alt="The top-level layers of a repository as cards, with arrows for the calls between them." src="docs/media/molecode-overview.png">
+      <br><sub><b>The big picture.</b> Your system's top-level layers, and which layer calls which.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img alt="One layer opened in place, showing its sub-layers and their calls, with the rest of the system blurred around it." src="docs/media/molecode-dived-layer.png">
+      <br><sub><b>Dive into any layer.</b> Its sub-layers open in place while the rest of the system blurs around it.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img alt="The Where you are panel: the path of layers you dived through, and the glass layers you can turn on here." src="docs/media/molecode-where-you-are.png">
+      <br><sub><b>Where you are.</b> The path you dived through, and the glass layers you can turn on at this level.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img alt="The Changes glass layer floating beside the layer a branch changed, saying what was added." src="docs/media/molecode-glass-changes.png">
+      <br><sub><b>Changes as glass.</b> What a branch or pull request changed, right on the layers it touched.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <img alt="A selected layer with its card: what it does, what it calls, what changed, and buttons to dive in, view code, ask about it or change it." src="docs/media/molecode-context-card.png">
+      <br><sub><b>Select anything.</b> Its card says what it does, what it calls and what changed. Ask about it, or change it with a click.</sub>
+    </td>
+  </tr>
+</table>
+
 ---
 
 ## ✨ Key Capabilities
@@ -45,6 +82,7 @@ Pull requests on **GitHub** and **Azure DevOps**. One command adds MoleCode to e
 | 🛠️ | **Change by click** | Describe a change on the map. An agent makes it in an isolated copy of the repo and opens a pull request, which comes back as a layer. |
 | 🔌 | **Works with your tools** | GitHub Copilot, Claude Code, Codex, Cursor, Windsurf, VS Code, Gemini CLI, Claude Desktop and Aider ([how](docs/integrations.md)). |
 | 💻 | **Cross-platform, bring your own AI** | Runs on macOS, Linux and Windows with the AI you already use. The map itself needs no AI at all. |
+| 🌐 | **English and Hebrew** | The whole interface switches language instantly, right-to-left layout included. |
 
 ---
 
@@ -110,6 +148,8 @@ npm run build
 npm test
 npm run test:e2e
 ```
+
+The README's GIF, MP4 and screenshots come from `node scripts/capture-readme-media.mjs` (after `npm run build`). It films this repository with a small demo branch on top, using your AI provider for the layer names (`--no-ai` skips it); rerun it after UI changes.
 
 ## 📄 License
 
