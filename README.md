@@ -40,7 +40,8 @@ Pull requests on **GitHub** and **Azure DevOps**. One command adds MoleCode to e
 | 🔍 | **Dive anywhere** | Zoom into any layer to see its sub-layers, the flows that run through it, and finally the code. |
 | 🧊 | **Changes as a layer** | A pull request, branch or working tree floats over the map as glass, showing what changed and why. Works with GitHub and Azure DevOps. |
 | ✨ | **Improvement suggestions** | Another glass layer marks where the design could be better, and says what to change and why it matters. |
-| 💬 | **Ask anything in context** | Select a layer, flow or file and ask about it, in English or Hebrew. Answers are grounded in the real code. |
+| 💬 | **Ask anything in context** | Select a layer, flow or file and ask about it. Answers are grounded in the real code. |
+| 🌐 | **In your language** | Every explanation on the map, and every answer, comes in the language you choose (English or Hebrew today); code names and paths stay as written. |
 | 🛠️ | **Change by click** | Describe a change on the map. An agent makes it in an isolated copy of the repo and opens a pull request, which comes back as a layer. |
 | 🔌 | **Works with your tools** | GitHub Copilot, Claude Code, Codex, Cursor, Windsurf, VS Code, Gemini CLI, Claude Desktop and Aider ([how](docs/integrations.md)). |
 | 💻 | **Cross-platform, bring your own AI** | Runs on macOS, Linux and Windows with the AI you already use. The map itself needs no AI at all. |
