@@ -712,6 +712,94 @@ test("Diving into a layer opens it in place with its sub-layers, their calls and
   }
 });
 
+test("Glass layer sheets per architecture layer: toggles with the layer's counts, one sheet per kind over the annotated cards with what/why callouts, scoped again when you dive, peek hides changes", async ({
+  browser
+}) => {
+  test.setTimeout(180_000);
+  const context = await browser.newContext({ viewport: { width: 1520, height: 920 } });
+  await context.addInitScript(() => window.localStorage.setItem("molecode.coach.dismissed.v1", "1"));
+  const page = await context.newPage();
+  type Overlay = { kind: string; key: string; count: number; nodeAnnotations: Record<string, unknown[]> };
+  const overlaysOf = async (id: string) =>
+    ((await (await page.request.get(`${server!.url}api/layer/${id}`)).json()) as { overlays: Overlay[] })
+      .overlays;
+
+  /** Every sheet sits over the cards it annotates and never over a card it does not. */
+  const sheetReport = () =>
+    page.evaluate(() => {
+      const px = (v: string) => Number.parseFloat(v || "0");
+      const cards = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-testid='arch-layer'][data-open='false']")
+      ).map((el) => ({ id: el.dataset.layerId!, x: px(el.style.left), y: px(el.style.top), w: px(el.style.width), h: px(el.style.height) }));
+      return Array.from(document.querySelectorAll<HTMLElement>("[data-testid='layer-sheet']")).map((sheet) => {
+        const sx = px(sheet.style.left);
+        const sy = px(sheet.style.top);
+        const sw = px(sheet.style.width);
+        const sh = px(sheet.style.height);
+        const anchors = Array.from(sheet.querySelectorAll<HTMLElement>("[data-testid='layer-sheet-anchor']")).map(
+          (a) => a.dataset.anchorId!
+        );
+        const covers = cards
+          .filter((c) => !anchors.includes(c.id))
+          .filter((c) => c.x < sx + sw - 2 && c.x + c.w > sx + 2 && c.y < sy + sh - 2 && c.y + c.h > sy + 2)
+          .map((c) => c.id);
+        return { key: sheet.dataset.layerKey!, kind: sheet.dataset.layerKind!, anchors, covers };
+      });
+    });
+
+  await page.goto(server!.url, { waitUntil: "networkidle" });
+  await waitForArchMap(page);
+  const rootOverlays = (await overlaysOf("root")).filter((o) => o.count > 0);
+  expect(rootOverlays.some((o) => o.kind === "change"), "the sample branch changes code").toBe(true);
+
+  await page.getByTestId("layers-button").click();
+  for (const o of rootOverlays) {
+    await expect(page.getByTestId(`layer-toggle-${o.kind}`).locator(".fl-chip-count")).toHaveText(String(o.count));
+  }
+  const change = page.getByTestId("layer-toggle-change");
+  if ((await change.getAttribute("aria-checked")) !== "true") await change.click();
+  const sheet = page.locator("[data-testid='layer-sheet'][data-layer-kind='change']");
+  await expect(sheet).toHaveCount(1);
+  await expect(sheet).toHaveAttribute("data-layer-key", "change:layer:root");
+  await page.waitForTimeout(500);
+  const rootChange = rootOverlays.find((o) => o.kind === "change")!;
+  let report = await sheetReport();
+  const rootSheet = report.find((r) => r.kind === "change")!;
+  expect(rootSheet.anchors.sort()).toEqual(Object.keys(rootChange.nodeAnnotations).sort());
+  expect(rootSheet.covers, "change sheet over unannotated cards").toEqual([]);
+  await expect(
+    page.locator("[data-testid='layer-sheet-callout'][data-placed='1'], .fl-sheet-callout-badge[data-placed='1']").first()
+  ).toBeVisible();
+  await page.screenshot({ path: path.join(ARTIFACT_DIR, `24-architecture-sheets-root.png`) });
+
+  // Holding "Compare vs Base" peeks at the base: the change glass lifts away until you let go.
+  const peek = page.getByRole("button", { name: /Compare vs Base|Peeking base/ });
+  await peek.hover();
+  await page.mouse.down();
+  await expect(sheet).toHaveCount(0, { timeout: 2000 });
+  await page.mouse.move(760, 880);
+  await page.mouse.up();
+  await expect(sheet).toHaveCount(1);
+
+  // Dive into a changed layer: its own overlays, keyed to it, annotate its sub-layers or modules.
+  const target = Object.keys(rootChange.nodeAnnotations)[0]!;
+  await page.getByRole("button", { name: "Close navigation panel" }).click();
+  await page.locator(`[data-testid='arch-layer'][data-layer-id="${target}"]`).getByTestId("arch-dive-btn").click();
+  await expect(page.getByTestId("world-map")).toHaveAttribute("data-focus-layer", target);
+  await settle(page, 600);
+  const innerChange = (await overlaysOf(target)).find((o) => o.kind === "change" && o.count > 0);
+  expect(innerChange, "the changed layer has its own change overlay").toBeTruthy();
+  await page.getByTestId("layers-button").click();
+  await expect(page.getByTestId("layer-toggle-change").locator(".fl-chip-count")).toHaveText(String(innerChange!.count));
+  await expect(sheet).toHaveAttribute("data-layer-key", `change:layer:${target}`);
+  await page.waitForTimeout(500);
+  report = await sheetReport();
+  const inner = report.find((r) => r.kind === "change")!;
+  expect(inner.anchors.sort()).toEqual(Object.keys(innerChange!.nodeAnnotations).sort());
+  expect(inner.covers, "dived change sheet over unannotated cards").toEqual([]);
+  await page.screenshot({ path: path.join(ARTIFACT_DIR, `25-architecture-sheets-dived.png`) });
+  await context.close();
+});
 test("Context card for a layer: name, purpose, calls in and out, Dive / View code / Ask / Change; Ask and Change pre-scope the composer; clear of chrome and the layer; Esc and a map click close it (1520 and 820)", async ({
   browser
 }) => {

@@ -29,6 +29,7 @@ import {
   switchTarget
 } from "./api";
 import {
+  ARCHITECTURE_ROOT_ID,
   hasArchitecture,
   indexArchitecture,
   layerPathIds,
@@ -124,6 +125,8 @@ export function App() {
   const [layerDetails, setLayerDetails] = useState<
     Record<string, ArchitectureLayerDetail>
   >({});
+  const layerDetailsRef = useRef(layerDetails);
+  layerDetailsRef.current = layerDetails;
   const [currentDepth, setCurrentDepth] = useState<StrataDepthLevel>(0);
   const [expandedFlowIds, setExpandedFlowIds] = useState<Set<string>>(
     () => new Set()
@@ -313,6 +316,9 @@ export function App() {
     const focus = focusPath.length > 0 ? archIndex.byId.get(focusPath[focusPath.length - 1]!) : undefined;
     const shown = focus ? focus.children : archModel.layers;
     if (focus && needsChildren(focus)) void loadLayer(focus.id);
+    // The layer you are in also brings its overlays (the glass sheets and their toggles).
+    const scopeKey = focus?.id ?? ARCHITECTURE_ROOT_ID;
+    if (!layerDetailsRef.current[scopeKey]) void loadLayer(scopeKey);
     // Prefetch one level ahead so the next dive opens instantly.
     for (const child of shown) {
       if (needsChildren(child)) void loadLayer(child.id);
@@ -320,6 +326,13 @@ export function App() {
   }, [archModel, archIndex, focusPath, loadLayer]);
 
   // Diving re-renders the whole map; as a transition it never blocks the click that asked for it.
+  /** Overlays of the layer you are in (or the whole system): the architecture map's glass sheets. */
+  const archOverlays = useMemo(() => {
+    if (!archModel) return [];
+    const key = focusPath[focusPath.length - 1] ?? ARCHITECTURE_ROOT_ID;
+    return layerDetails[key]?.overlays ?? [];
+  }, [archModel, focusPath, layerDetails]);
+
   const goToLayer = useCallback(
     (layerId: string | null) => {
       const path = layerId && archIndex ? layerPathIds(archIndex, layerId) : [];
@@ -701,7 +714,7 @@ export function App() {
   const handleToggleLayerKind = useCallback(
     (kindOrId: string) => {
       setLayerState((prev) => {
-        const layerObj = layers.find(
+        const layerObj = [...archOverlays, ...layers].find(
           (l) => l.kind === kindOrId || l.id === kindOrId
         );
         const cur =
@@ -719,14 +732,14 @@ export function App() {
         };
       });
     },
-    [layers]
+    [archOverlays, layers]
   );
 
   const handleChangeLayerOpacity = useCallback(
     (kindOrId: string, opacity: number) => {
       const clamped = Math.max(0.1, Math.min(1, opacity));
       setLayerState((prev) => {
-        const layerObj = layers.find(
+        const layerObj = [...archOverlays, ...layers].find(
           (l) => l.kind === kindOrId || l.id === kindOrId
         );
         return {
@@ -739,7 +752,7 @@ export function App() {
         };
       });
     },
-    [layers]
+    [archOverlays, layers]
   );
 
   const handleSwitchTarget = useCallback(
@@ -815,7 +828,9 @@ export function App() {
           );
         }
         clearClientFlowDetailCache();
+        clearClientLayerDetailCache();
         setScopedLayersByFlowId({});
+        setLayerDetails({});
         // Automatically make the Planned Changes layer visible so the user sees their proposal sheet on the map!
         setLayerState((prev) => ({
           ...prev,
@@ -1113,6 +1128,8 @@ export function App() {
             onGoUp={goUpLayer}
             onSelectElement={handleSelectElement}
             onOpenNodeCode={handleOpenNodeCode}
+            overlays={archOverlays}
+            layerState={layerState}
           />
         ) : (
         <WorldMapCanvas
@@ -1187,7 +1204,7 @@ export function App() {
           activeStep={activeStepObj}
           codeOpen={Boolean(codeSheet)}
           systemHasChanges={systemHasChanges}
-          activeDepthLayers={archModel ? [] : activeDepthLayers}
+          activeDepthLayers={archModel ? archOverlays : activeDepthLayers}
           layerState={layerState}
           applyingAgent={applyingAgent}
           onJumpToDepth={handleJumpToDepth}

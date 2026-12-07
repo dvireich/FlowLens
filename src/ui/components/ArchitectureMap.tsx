@@ -23,6 +23,9 @@ import {
   type Box as SheetBox
 } from "../sheetPlacement";
 import { NeighbourPillList, type NeighbourPillItem } from "./NeighbourPills";
+import { ArchitectureLayerSheets } from "./LayerSheets";
+import type { LayerVisibilityState } from "./StrataNavigator";
+import type { AnchorBox, MapObstacle } from "../layerSheetModel";
 import {
   createSpringCameraController,
   type CameraState,
@@ -35,6 +38,7 @@ import type {
   DiffStatus,
   MoleCodeSnapshot,
   FlowScenario,
+  MapLayer,
   SelectedElement
 } from "../types";
 import "./ArchitectureMap.css";
@@ -76,6 +80,9 @@ export interface ArchitectureMapProps {
   onGoUp: () => void;
   onSelectElement: (el: SelectedElement | null) => void;
   onOpenNodeCode: (nodeId: string) => void;
+  /** Overlays of the layer you are in (glass sheets), from `/api/layer/:id`. */
+  overlays: MapLayer[];
+  layerState: LayerVisibilityState;
 }
 
 function plural(n: number, word: string): string {
@@ -116,6 +123,7 @@ interface LayerCardProps {
   onFlow: boolean;
   onSelect: (id: string) => void;
   onDive: (id: string) => void;
+  onHover: (id: string | null) => void;
 }
 
 const LayerCard = memo(function LayerCard({
@@ -124,7 +132,8 @@ const LayerCard = memo(function LayerCard({
   selected,
   onFlow,
   onSelect,
-  onDive
+  onDive,
+  onHover
 }: LayerCardProps) {
   const { layer, bounds } = item;
   // A single click selects only once it is clear it is not the first half of a double-click,
@@ -156,6 +165,8 @@ const LayerCard = memo(function LayerCard({
         width: `${bounds.width}px`,
         height: `${bounds.height}px`
       }}
+      onMouseEnter={() => onHover(layer.id)}
+      onMouseLeave={() => onHover(null)}
       onClick={(e) => {
         e.stopPropagation();
         if (selectTimerRef.current !== null) window.clearTimeout(selectTimerRef.current);
@@ -303,6 +314,11 @@ function diffClass(status: DiffStatus | undefined): string {
   return status && status !== "unchanged" ? `is-${status}` : "";
 }
 
+/** True when the call starts or ends at `layerId`. */
+function callTouches(call: PositionedCall, layerId: string | null): boolean {
+  return Boolean(layerId) && (call.fromId === layerId || call.toId === layerId);
+}
+
 /** The part of an open layer the call labels must not cover: its title and purpose. */
 const OPEN_HEADER_BAND = 96;
 /** Neighbouring layers shown as pills while dived. */
@@ -393,7 +409,9 @@ export function ArchitectureMap({
   onDive,
   onGoUp,
   onSelectElement,
-  onOpenNodeCode
+  onOpenNodeCode,
+  overlays,
+  layerState
 }: ArchitectureMapProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const planeRef = useRef<HTMLDivElement | null>(null);
@@ -410,6 +428,7 @@ export function ArchitectureMap({
 
   const [hoveredCallId, setHoveredCallId] = useState<string | null>(null);
   const [hoveredFlowId, setHoveredFlowId] = useState<string | null>(null);
+  const [hoveredLayerId, setHoveredLayerId] = useState<string | null>(null);
   const [allFlowsLayerIds, setAllFlowsLayerIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
@@ -790,6 +809,35 @@ export function ArchitectureMap({
   const visiblePlaceholders = inFocus(layout.placeholders);
   const visibleChips = inFocus(layout.flowChips);
   const visibleModules = inFocus(layout.modules);
+
+  // What glass sheets anchor to (sub-layer cards, or a leaf's modules) and must keep clear of.
+  const sheetGeometry = useMemo(() => {
+    const anchorBoxes = new Map<string, AnchorBox>();
+    const obstacles: MapObstacle[] = [];
+    for (const l of layout.layers) {
+      const shown = focusId ? l.id === focusId || l.parentId === focusId : true;
+      if (!shown) continue;
+      if (l.open) {
+        obstacles.push({
+          id: `${l.id}:head`,
+          bounds: { x: l.bounds.x, y: l.bounds.y, width: l.bounds.width, height: OPEN_HEADER_BAND }
+        });
+        continue;
+      }
+      anchorBoxes.set(l.id, { bounds: l.bounds, title: l.layer.name });
+      obstacles.push({ id: l.id, bounds: l.bounds });
+    }
+    for (const m of layout.modules) {
+      if (focusId && m.layerId !== focusId) continue;
+      anchorBoxes.set(m.path, { bounds: m.bounds, title: fileBaseName(m.path) });
+      obstacles.push({ id: m.path, bounds: m.bounds });
+    }
+    for (const c of layout.flowChips) {
+      if (focusId && c.layerId !== focusId) continue;
+      obstacles.push({ id: `flow:${c.layerId}:${c.flowId ?? "more"}`, bounds: c.bounds });
+    }
+    return { anchorBoxes, obstacles };
+  }, [layout, focusId]);
   const openLayers = visibleLayers.filter((l) => l.open);
   const closedLayers = visibleLayers.filter((l) => !l.open);
   const hoveredCall = hoveredCallId ? visibleCalls.find((c) => c.id === hoveredCallId) : undefined;
@@ -995,8 +1043,12 @@ export function ArchitectureMap({
             <CallEdge
               key={call.id}
               call={call}
-              hovered={hoveredCallId === call.id}
-              dimmed={Boolean(hoveredCallId) && hoveredCallId !== call.id}
+              hovered={hoveredCallId === call.id || callTouches(call, hoveredLayerId)}
+              dimmed={
+                hoveredCallId
+                  ? hoveredCallId !== call.id
+                  : Boolean(hoveredLayerId) && !callTouches(call, hoveredLayerId)
+              }
               onHover={setHoveredCallId}
             />
           ))}
@@ -1011,6 +1063,7 @@ export function ArchitectureMap({
             onFlow={Boolean(highlightFlowId && item.layer.flows.includes(highlightFlowId))}
             onSelect={handleSelectLayer}
             onDive={onDive}
+            onHover={setHoveredLayerId}
           />
         ))}
 
@@ -1126,6 +1179,15 @@ export function ArchitectureMap({
             </div>
           );
         })}
+
+        <ArchitectureLayerSheets
+          overlays={overlays}
+          layerState={layerState}
+          scopeId={focusId ?? "root"}
+          depth={Math.min(focusPath.length, 3) as 0 | 1 | 2 | 3}
+          anchorBoxes={sheetGeometry.anchorBoxes}
+          obstacles={sheetGeometry.obstacles}
+        />
 
         {hoveredCall && callLabel && (
           <div
