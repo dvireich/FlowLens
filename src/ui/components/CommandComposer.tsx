@@ -50,6 +50,8 @@ export interface CommandComposerProps {
   }>;
   onFocusMatchedScenario: (scenarioId: string, stepId?: string) => void;
   onBuildFeature: (req: ApplyChangesRequest) => Promise<void>;
+  /** Flow the user is looking at; Ask questions are grounded in it instead of the whole system. */
+  askScope?: { flowId: string; title: string } | null;
 }
 
 export function CommandComposer({
@@ -60,7 +62,8 @@ export function CommandComposer({
   externalModeTrigger,
   onAskSystem,
   onFocusMatchedScenario,
-  onBuildFeature
+  onBuildFeature,
+  askScope
 }: CommandComposerProps) {
   const [expanded, setExpanded] = useState(false);
   const [mode, setMode] = useState<"ask" | "build">("ask");
@@ -173,12 +176,11 @@ export function CommandComposer({
         const res = await onAskSystem({
           question: trimmed,
           elementType: "stage",
-          elementId: "system"
+          elementId: askScope?.flowId ?? "system"
         });
-        const matched = findMatchingScenarioForAnswer(
-          trimmed,
-          res.referencedFiles
-        );
+        const matched = askScope
+          ? null
+          : findMatchingScenarioForAnswer(trimmed, res.referencedFiles);
         if (matched) {
           onFocusMatchedScenario(matched.scenarioId, matched.stepId);
         }
@@ -186,9 +188,17 @@ export function CommandComposer({
           question: trimmed,
           answer: res.answer,
           provider: res.provider,
-          matchedFlowTitle: matched?.title
+          matchedFlowTitle: askScope?.title ?? matched?.title
         });
         setPrompt("");
+      } catch (err) {
+        setLatestAnswer({
+          question: trimmed,
+          answer: `⚠️ ${
+            err instanceof Error ? err.message : "Failed to answer question."
+          }`,
+          provider: "error"
+        });
       } finally {
         setAsking(false);
       }
@@ -220,7 +230,10 @@ export function CommandComposer({
       data-testid="chrome-composer-dock"
     >
       {latestAnswer && (
-        <div className="fl-composer-answer-card fl-glass-surface">
+        <div
+          className="fl-composer-answer-card fl-glass-surface"
+          data-testid="composer-answer"
+        >
           <div className="fl-composer-answer-header">
             <span
               className="fl-composer-answer-q"

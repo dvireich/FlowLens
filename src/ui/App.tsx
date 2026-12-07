@@ -863,6 +863,21 @@ export function App() {
     [activeFlowObj, activeStepId]
   );
 
+  const askScope = useMemo(() => {
+    const selectedFlowId =
+      selected?.kind === "scenario"
+        ? selected.id
+        : selected?.kind === "step"
+          ? selected.scenarioId
+          : null;
+    const scopedFlow = selectedFlowId
+      ? scenarios.find((s) => s.id === selectedFlowId)
+      : currentDepth >= 1
+        ? activeFlowObj
+        : null;
+    return scopedFlow ? { flowId: scopedFlow.id, title: scopedFlow.title } : null;
+  }, [selected, scenarios, currentDepth, activeFlowObj]);
+
   const allLoadedLayers = useMemo(() => {
     const out: MapLayer[] = [...layers];
     for (const fl of Object.values(scopedLayersByFlowId)) {
@@ -1064,6 +1079,7 @@ export function App() {
             if (sid) setActiveStepId(sid);
           }}
           onBuildFeature={handleApplyAgent}
+          askScope={askScope}
         />
 
         {codeSheet && (

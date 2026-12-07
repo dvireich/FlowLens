@@ -23,6 +23,8 @@ import type {
 
 const DEFAULT_PROMPT_TIMEOUT_MS = 120_000;
 const DEFAULT_AGENT_TIMEOUT_MS = 600_000;
+/** Copilot CLI alone takes ~20s to cold-start, so a shorter probe reports a working provider as failed. */
+const CONNECTION_TEST_TIMEOUT_MS = 60_000;
 const MAX_WORKTREE_CONTEXT_BYTES = 120_000;
 const MAX_SINGLE_FILE_BYTES = 32_000;
 
@@ -1520,7 +1522,7 @@ export async function testAiConnection(
   try {
     const result = await completePrompt("Reply with the single word OK.", {
       settings: effectiveSettings,
-      timeoutMs: 15_000,
+      timeoutMs: CONNECTION_TEST_TIMEOUT_MS,
     });
     const latencyMs = Math.max(1, Math.round(performance.now() - start));
     return {
