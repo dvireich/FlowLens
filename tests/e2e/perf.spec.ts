@@ -8,8 +8,11 @@ import { fileURLToPath } from "node:url";
 /**
  * Performance budget harness (CI gate).
  *
+ * Runs on two maps (see PERF_TARGETS): a 210-flow synthetic repo that exercises the layout
+ * worker and culling, and FlowLens on its own source, a small map that lays out synchronously.
+ *
  * Budget:
- *  - frame time p95 <= 16.7ms during pan, zoom, hover and dive-in/out (per interaction);
+ *  - frame time p95 <= 16.7ms during pan, zoom, hover, dive-in/out and Ctrl+wheel auto-dive;
  *  - no main-thread long task (> 50ms) while interacting;
  *  - first meaningful map (first visible map node) < 1000ms on a warm cache.
  *
@@ -28,7 +31,8 @@ import { fileURLToPath } from "node:url";
  * Env:
  *  PERF_RUNS, PERF_FRAME_TOLERANCE_MS, PERF_TRACE=always (attach traces even on pass),
  *  PERF_ONLY=dive-in-out,layer-toggle (measure only these phases; for local profiling, never in CI),
- *  PERF_REPO_DIR (reuse a generated repo), PERF_SERVER_URL (measure an already running server).
+ *  PERF_TARGETS=flowlens-self (measure only these targets), PERF_REPO_DIR (reuse a generated repo
+ *  for the synthetic target), PERF_SERVER_URL (measure an already running server).
  */
 
 const FRAME_BUDGET_MS = 16.7;
@@ -109,10 +113,41 @@ interface ServerHandle {
   logs: string[];
 }
 
-let repoDir: string | null = null;
-let ownsRepo = false;
-let flowlensHome: string | null = null;
-let server: ServerHandle | null = null;
+/**
+ * Maps the budget is enforced on. The large synthetic repo stresses the layout worker and
+ * culling (210 flows); FlowLens on its own source is a real, small map that lays out
+ * synchronously on the main thread, which is the path most repositories take.
+ */
+interface PerfTarget {
+  name: string;
+  /** Returns the repo to analyse and the CLI target arguments; cleans up in `dispose`. */
+  prepare: () => { repo: string; cliArgs: string[]; dispose: () => void };
+}
+
+const PERF_TARGETS: PerfTarget[] = [
+  {
+    name: "large-synthetic-repo",
+    prepare: () => {
+      const repo =
+        process.env.PERF_REPO_DIR ?? execFileSync(process.execPath, [GENERATOR_PATH], { encoding: "utf8" }).trim();
+      const owned = !process.env.PERF_REPO_DIR;
+      return {
+        repo,
+        cliArgs: [repo, "--branch", FEATURE_BRANCH, "--base", BASE_BRANCH],
+        dispose: () => {
+          if (owned) fs.rmSync(repo, { recursive: true, force: true, maxRetries: 3 });
+        }
+      };
+    }
+  },
+  {
+    name: "flowlens-self",
+    prepare: () => ({ repo: REPO_ROOT, cliArgs: [REPO_ROOT], dispose: () => {} })
+  }
+];
+const ONLY_TARGETS = process.env.PERF_TARGETS
+  ? new Set(process.env.PERF_TARGETS.split(",").map((t) => t.trim()))
+  : null;
 
 function installPerfRecorder(mapNodeQuery: string): void {
   const state: PerfState = { phase: null, frames: [], longTasks: [], firstMapAt: null };
@@ -187,7 +222,7 @@ async function setPhase(page: Page, phase: string | null): Promise<void> {
   );
 }
 
-async function startServer(targetRepo: string, home: string): Promise<ServerHandle> {
+async function startServer(targetRepo: string, cliArgs: string[], home: string): Promise<ServerHandle> {
   if (process.env.PERF_SERVER_URL) {
     return { url: process.env.PERF_SERVER_URL, stop: async () => {}, logs: [] };
   }
@@ -197,7 +232,7 @@ async function startServer(targetRepo: string, home: string): Promise<ServerHand
   const logs: string[] = [];
   const child: ChildProcess = spawn(
     process.execPath,
-    [CLI_PATH, targetRepo, "--branch", FEATURE_BRANCH, "--base", BASE_BRANCH, "--port", "0", "--no-open"],
+    [CLI_PATH, ...cliArgs, "--port", "0", "--no-open"],
     {
       cwd: targetRepo,
       env: {
@@ -357,6 +392,13 @@ async function controlCenter(page: Page, selectors: string[]): Promise<Point | n
   }, selectors);
 }
 
+/** Strata depth shown by the navigator ("0" is the world level). */
+async function currentDepth(page: Page): Promise<string> {
+  return page.evaluate(
+    () => document.querySelector('[data-testid="strata-here-marker"]')?.getAttribute("data-current-depth") ?? "0"
+  );
+}
+
 async function mapCenter(page: Page, fx = 0.5, fy = 0.5): Promise<Point> {
   const box = await mapBox(page);
   return { x: box.x + box.width * fx, y: box.y + box.height * fy };
@@ -487,6 +529,39 @@ const INTERACTIONS: Interaction[] = [
         });
       }
       return dives === 0 ? "no visible dive target" : undefined;
+    }
+  },
+  {
+    // Ctrl+wheel over a flow card zooms in until the map auto-dives into it, then zooms back
+    // out until it exits to the world level: the gesture users reach for first.
+    phase: "ctrl-wheel-dive",
+    run: async (page, measure) => {
+      const [target] = await visibleCenters(page, SELECTORS.diveTarget[0], 1);
+      if (!target) return "no visible flow card";
+      await page.mouse.move(target.x, target.y);
+      let divedTo = "0";
+      let exitedTo = "0";
+      await page.keyboard.down("Control");
+      try {
+        await measure(async () => {
+          for (let i = 0; i < 40 && (await currentDepth(page)) === "0"; i++) {
+            await page.mouse.wheel(0, -100);
+            await page.waitForTimeout(60);
+          }
+          divedTo = await currentDepth(page);
+          await page.waitForTimeout(800);
+          for (let i = 0; i < 40 && (await currentDepth(page)) !== "0"; i++) {
+            await page.mouse.wheel(0, 100);
+            await page.waitForTimeout(60);
+          }
+          exitedTo = await currentDepth(page);
+        });
+      } finally {
+        await page.keyboard.up("Control");
+      }
+      console.log(`    ctrl-wheel dive: depth ${divedTo} after zooming in, ${exitedTo} after zooming out`);
+      if (exitedTo !== "0") await page.keyboard.press("Escape");
+      if (divedTo === "0") return "Ctrl+wheel never dived";
     }
   },
   {
@@ -847,63 +922,57 @@ function formatReport(runs: RunResult[], best: RunResult, coldFirstMapMs: number
 
 test.describe.configure({ mode: "serial" });
 
-test.beforeAll(async () => {
-  test.setTimeout(600_000);
-  flowlensHome = fs.mkdtempSync(path.join(os.tmpdir(), "flowlens-perf-home-"));
-  if (process.env.PERF_REPO_DIR) {
-    repoDir = process.env.PERF_REPO_DIR;
-  } else if (!process.env.PERF_SERVER_URL) {
-    repoDir = execFileSync(process.execPath, [GENERATOR_PATH], { encoding: "utf8" }).trim();
-    ownsRepo = true;
-  }
-  server = await startServer(repoDir ?? REPO_ROOT, flowlensHome);
-});
+for (const target of PERF_TARGETS) {
+  test(`map interactions stay within the frame, long-task and first-map budgets: ${target.name}`, async ({ browser }, testInfo) => {
+    if (ONLY_TARGETS && !ONLY_TARGETS.has(target.name)) test.skip(true, "excluded by PERF_TARGETS");
+    if (process.env.PERF_SERVER_URL && target !== PERF_TARGETS[0]) test.skip(true, "PERF_SERVER_URL measures one server");
+    // A janky UI makes every input event wait for the renderer, so a failing run is slow.
+    test.setTimeout(30 * 60_000);
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "flowlens-perf-home-"));
+    const prepared = process.env.PERF_SERVER_URL ? null : target.prepare();
+    const server = await startServer(prepared?.repo ?? REPO_ROOT, prepared?.cliArgs ?? [], home);
+    try {
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await context.newPage();
+      await page.addInitScript(installPerfRecorder, MAP_NODE_QUERY);
+      const url = server.url;
 
-test.afterAll(async () => {
-  await server?.stop();
-  for (const dir of [ownsRepo ? repoDir : null, flowlensHome]) {
-    if (dir) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
-  }
-});
+      // Warm-up navigation fills the browser cache; the server already holds the analysed snapshot.
+      const coldFirstMapMs = await loadMap(page, url);
 
-test("map interactions stay within the frame, long-task and first-map budgets", async ({ browser }, testInfo) => {
-  // A janky UI makes every input event wait for the renderer, so a failing run is slow.
-  test.setTimeout(30 * 60_000);
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const page = await context.newPage();
-  await page.addInitScript(installPerfRecorder, MAP_NODE_QUERY);
-  const url = server!.url;
+      const runs: RunResult[] = [];
+      for (let run = 1; run <= RUNS; run++) {
+        runs.push(await measureRun(page, url, run));
+      }
+      const best = runs.find((r) => r.passed) ?? [...runs].sort((a, b) => a.violationScore - b.violationScore)[0];
 
-  // Warm-up navigation fills the browser cache; the server already holds the analysed snapshot.
-  const coldFirstMapMs = await loadMap(page, url);
+      let stacks: TraceSummary | null = null;
+      if (!best.passed || TRACE_ALWAYS) {
+        stacks = await captureTraces(browser, page, url, testInfo);
+      }
 
-  const runs: RunResult[] = [];
-  for (let run = 1; run <= RUNS; run++) {
-    runs.push(await measureRun(page, url, run));
-  }
-  const best = runs.find((r) => r.passed) ?? [...runs].sort((a, b) => a.violationScore - b.violationScore)[0];
+      const report = `Target: ${target.name}\n${formatReport(runs, best, coldFirstMapMs, stacks)}`;
+      console.log(report);
+      await attachFile(testInfo, "perf-report.md", report, "text/markdown");
+      await attachFile(
+        testInfo,
+        "perf-runs.json",
+        JSON.stringify({ coldFirstMapMs, frameToleranceMs: FRAME_TOLERANCE_MS, runs, stacks }, null, 2),
+        "application/json"
+      );
+      await context.close();
 
-  let stacks: TraceSummary | null = null;
-  if (!best.passed || TRACE_ALWAYS) {
-    stacks = await captureTraces(browser, page, url, testInfo);
-  }
-
-  const report = formatReport(runs, best, coldFirstMapMs, stacks);
-  console.log(report);
-  await attachFile(testInfo, "perf-report.md", report, "text/markdown");
-  await attachFile(
-    testInfo,
-    "perf-runs.json",
-    JSON.stringify({ coldFirstMapMs, frameToleranceMs: FRAME_TOLERANCE_MS, runs, stacks }, null, 2),
-    "application/json"
-  );
-  await context.close();
-
-  const budget = FRAME_BUDGET_MS + FRAME_TOLERANCE_MS;
-  for (const phase of best.phases.filter((p) => !p.skipped && !p.informational)) {
-    expect.soft(phase.frames, `${phase.phase}: recorded frames`).toBeGreaterThan(10);
-    expect.soft(phase.p95, `${phase.phase}: p95 frame time (ms)`).toBeLessThanOrEqual(budget);
-    expect.soft(phase.longestTaskMs, `${phase.phase}: longest main-thread task (ms)`).toBeLessThanOrEqual(LONG_TASK_BUDGET_MS);
-  }
-  expect.soft(best.firstMapMs, "first meaningful map on a warm cache (ms)").toBeLessThan(FIRST_MAP_BUDGET_MS);
-});
+      const budget = FRAME_BUDGET_MS + FRAME_TOLERANCE_MS;
+      for (const phase of best.phases.filter((p) => !p.skipped && !p.informational)) {
+        expect.soft(phase.frames, `${phase.phase}: recorded frames`).toBeGreaterThan(10);
+        expect.soft(phase.p95, `${phase.phase}: p95 frame time (ms)`).toBeLessThanOrEqual(budget);
+        expect.soft(phase.longestTaskMs, `${phase.phase}: longest main-thread task (ms)`).toBeLessThanOrEqual(LONG_TASK_BUDGET_MS);
+      }
+      expect.soft(best.firstMapMs, "first meaningful map on a warm cache (ms)").toBeLessThan(FIRST_MAP_BUDGET_MS);
+    } finally {
+      await server.stop();
+      prepared?.dispose();
+      fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+    }
+  });
+}
