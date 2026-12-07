@@ -316,6 +316,7 @@ function sampleInput(): ArchitectureOperationInput {
     ...extra
   });
   return {
+    language: "en",
     repoName: "shop",
     units: [
       unit("src/cli.ts", ["src/orders.ts"], { entryKind: "cli_command", operations: ["runCommand", "printHelp"] }),

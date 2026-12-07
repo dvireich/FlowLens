@@ -41,6 +41,7 @@ import {
 } from "../providers/settings-store.js";
 import { listIntegrationTools } from "../integrations/agent-tools.js";
 import { installIntegrations, uninstallIntegrations } from "./integrations.js";
+import { isLanguageCode } from "../i18n/index.js";
 
 export interface MoleCodeServerOptions extends MoleCodeEngineOptions {
   port?: number;
@@ -375,7 +376,11 @@ export async function startMoleCodeServer(
           sendJson(res, 400, { error: "Question is required." });
           return;
         }
-        const answer = await engine.askQuestion(body);
+        // A language sent with the question wins over the settings; anything else falls back to them.
+        const answer = await engine.askQuestion({
+          ...body,
+          language: isLanguageCode(body.language) ? body.language : undefined
+        });
         sendJson(res, 200, answer);
         return;
       }

@@ -18,8 +18,10 @@ import {
   TOOLING_LAYER_ID
 } from "./architecture-model.js";
 import { parseJsonObjectFromText } from "./comprehension-operation.js";
+import { renderLanguageInstruction } from "./language.js";
 import { loadSkillMarkdown } from "./skill-loader.js";
 import type { ArchitectureModel, TriggerKind } from "./types.js";
+import { DEFAULT_LANGUAGE, type LanguageCode } from "../i18n/index.js";
 
 /** Above this many modules the operation works on small groups of files instead of single files. */
 const MAX_UNITS = 160;
@@ -33,6 +35,8 @@ const AI_CALL_TIMEOUT_MS = 480_000;
 
 /** Typed input of the architecture operation: the deterministic evidence about the codebase. */
 export interface ArchitectureOperationInput {
+  /** Language every layer name, purpose and call reason is written in. */
+  language: LanguageCode;
   /** Repository display name. */
   repoName: string;
   /** One line on what the project is for, when known. */
@@ -224,6 +228,7 @@ export function buildArchitectureOperationInput(
   });
 
   const input: ArchitectureOperationInput = {
+    language: evidence.language ?? DEFAULT_LANGUAGE,
     repoName: evidence.repoName,
     ...(evidence.projectPurpose ? { projectPurpose: evidence.projectPurpose } : {}),
     units,
@@ -268,6 +273,13 @@ function unitVocabulary(unit: ArchitectureOperationInput["units"][number]): stri
 const MIN_SIGNIFICANT_WORD_LENGTH = 4;
 
 /**
+ * Code is written with English words, so names and purposes can be checked word by word against it
+ * only when they are written in English too; prose in another language is checked by the model's
+ * own instructions instead.
+ */
+const CODE_VOCABULARY_LANGUAGE: LanguageCode = "en";
+
+/**
  * Names and purposes must be grounded in the layer's own modules: each needs at least one word
  * (in any inflection) that those modules use in their paths, type and function names, docs, entry
  * kinds or the outside systems they touch. A textbook name or a sentence that would fit any codebase
@@ -275,6 +287,7 @@ const MIN_SIGNIFICANT_WORD_LENGTH = 4;
  * allowed; it is a floor, and the skill asks for plain words rather than echoed identifiers.
  */
 function findUngroundedProse(input: ArchitectureOperationInput, layers: readonly ArchitectureDraftLayer[]): string[] {
+  if (input.language !== CODE_VOCABULARY_LANGUAGE) return [];
   const issues: string[] = [];
   const vocabularyByUnit = new Map(input.units.map((u) => [u.id, unitVocabulary(u)]));
   const unitsUnder = (layer: ArchitectureDraftLayer): string[] =>
@@ -586,6 +599,10 @@ function renderPrompt(
 ): string {
   const [topMin, topMax] = input.limits.topLevelLayers;
   const [childMin, childMax] = input.limits.childrenPerLayer;
+  const grounding =
+    input.language === CODE_VOCABULARY_LANGUAGE
+      ? "A name or purpose that shares no word with what the layer's own units do (their files, types, functions, docs, entry kinds or outside systems) is rejected as not grounded in this code."
+      : "Each name and purpose must still say what the layer's own units do (their files, types, functions, docs, entry kinds or outside systems), never something that would fit any codebase.";
   const lines = [
     "# Mission",
     "Cut this codebase into its real architecture layers the way an engineer explains a design: the big picture first, then each layer split into the sub-layers it is made of, down to small cohesive groups of modules. Success: a newcomer reading only the layer names, purposes and calls understands how the code is structured and which part calls which.",
@@ -593,11 +610,14 @@ function renderPrompt(
     "# Skill: molecode-architecture",
     skillMarkdown,
     "",
+    "# Language",
+    renderLanguageInstruction(input.language),
+    "",
     "# Instructions",
     `1. Read the JSON input on the last line (attempt ${attempt} of ${MAX_ATTEMPTS}). \`units\` are the product's modules with what the code says about them (files, types, functions, docs, entry kinds, outside systems), \`uses\` is the real import and call graph, \`flows\` are the user journeys and \`draft\` is a machine grouping from folders and the graph: use it to see what exists, then regroup and rename freely. Tooling outside the product is already set aside. You may open the files in the repository when a unit's evidence is not enough.`,
     `2. Decide the top level first: ${topMin} to ${topMax} layers that together are the whole product.`,
     `3. Split every layer that holds more than ${input.limits.maxFilesPerLeaf} files into ${childMin} to ${childMax} sub-layers, and keep going until each leaf is a small cohesive group. Let the code decide the depth of each branch. Units marked \`sharedKernel\` are shared types: put each in a leaf of the layer whose modules use it most, never in a layer of their own.`,
-    "4. Give each layer a short name for its responsibility and a one-sentence purpose, following the skill, in plain words rather than identifiers. A name or purpose that shares no word with what the layer's own units do (their files, types, functions, docs, entry kinds or outside systems) is rejected as not grounded in this code.",
+    `4. Give each layer a short name for its responsibility and a one-sentence purpose, following the skill and the language rule, in plain words rather than identifiers. ${grounding}`,
     "5. For each layer list `calls` to the sibling layers it really depends on (one of its units uses one of theirs), each with a short plain `why`. Siblings are the layers with the same parent (for top-level layers, the other top-level layers): a sub-layer never lists a call to a layer outside its parent, because that dependency is already drawn one level up between their ancestors. Calls the graph does not back are dropped, and real ones you leave out are added for you, so spend your care on the why.",
     `6. Submit ONLY valid JSON: { "layers": [Layer] } where Layer = { "id": unique kebab-case string, "name": string, "purpose": string, "calls": [{ "toLayerId": sibling id, "why": string }], and either "children": [Layer] or "units": [unit id] }. Every unit id goes in exactly one leaf. The host repairs mechanical slips itself (a missing or repeated unit, an invalid id, a call that is not between siblings, a leaf that is too large), so spend your attempts on the structure and the words. It then either accepts the tree or rejects it with reasons. On a rejection you get your previous tree back: fix every reason in it, keep everything the reasons do not mention exactly as it was, and submit the whole tree again. You have ${MAX_ATTEMPTS} attempts in total.`,
     "7. Reply with the JSON itself as your answer, written once. Do not save it to a file, run scripts or tools to check it, or print it again after checking: the host does all the checking, faster, and sends back any reasons."
@@ -677,33 +697,42 @@ function splitOversizedLeaves(
 
 interface CachedArchitecture {
   signature: string;
+  language?: LanguageCode;
   unitFiles: Array<[string, string[]]>;
   layers: ArchitectureDraftLayer[];
 }
 
-function cacheFileFor(signature: string): string {
-  return path.join(getCacheDir(), `architecture-${signature}.json`);
+/** Trees are kept per module set and language, so switching language never discards the other one. */
+function architectureCacheKey(signature: string, language: LanguageCode): string {
+  return `${signature}-${language}`;
+}
+
+function cacheFileFor(cacheKey: string): string {
+  return path.join(getCacheDir(), `architecture-${cacheKey}.json`);
 }
 
 /** Accepted trees of this process, so a failed or read-only disk cache never loses one. */
 const acceptedInMemory = new Map<string, CachedArchitecture>();
 
-function readCachedArchitecture(signature: string): CachedArchitecture | null {
-  const inMemory = acceptedInMemory.get(signature);
+function readCachedArchitecture(signature: string, language: LanguageCode): CachedArchitecture | null {
+  const cacheKey = architectureCacheKey(signature, language);
+  const inMemory = acceptedInMemory.get(cacheKey);
   if (inMemory) return inMemory;
   try {
-    const file = cacheFileFor(signature);
+    const file = cacheFileFor(cacheKey);
     if (!fs.existsSync(file)) return null;
     const cached = JSON.parse(fs.readFileSync(file, "utf8")) as CachedArchitecture;
-    return cached.signature === signature && Array.isArray(cached.layers) ? cached : null;
+    return cached.signature === signature && (cached.language ?? DEFAULT_LANGUAGE) === language && Array.isArray(cached.layers)
+      ? cached
+      : null;
   } catch {
     return null;
   }
 }
 
-/** The AI tree for this exact module set, if one was accepted before. */
+/** The AI tree for this exact module set in the evidence's language, if one was accepted before. */
 export function loadCachedArchitecture(evidence: ArchitectureEvidence): ArchitectureModel | null {
-  const cached = readCachedArchitecture(evidence.signature);
+  const cached = readCachedArchitecture(evidence.signature, evidence.language ?? DEFAULT_LANGUAGE);
   return cached ? finalizeArchitecture(cached.layers, evidence, new Map(cached.unitFiles), "ai") : null;
 }
 
@@ -735,10 +764,12 @@ export async function refineArchitectureWithAi(
   const layers = splitOversizedLeaves(result.output.layers, evidence, unitFiles);
   const payload: CachedArchitecture = {
     signature: evidence.signature,
+    language: input.language,
     unitFiles: Array.from(unitFiles.entries()),
     layers
   };
-  acceptedInMemory.set(evidence.signature, payload);
-  writeJsonCacheAtomic(cacheFileFor(evidence.signature), payload);
+  const cacheKey = architectureCacheKey(evidence.signature, input.language);
+  acceptedInMemory.set(cacheKey, payload);
+  writeJsonCacheAtomic(cacheFileFor(cacheKey), payload);
   return finalizeArchitecture(layers, evidence, unitFiles, "ai");
 }

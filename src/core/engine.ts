@@ -35,7 +35,10 @@ import type {
   MoleCodeSnapshot,
   PinnedChangeItem
 } from "./types.js";
+import { resolvePreferredLanguage } from "./language.js";
 import { completePrompt } from "../providers/ai-provider.js";
+import { loadSettings as loadStoreSettings } from "../providers/settings-store.js";
+import { createTranslator, isLanguageCode, type LanguageCode, type Translator } from "../i18n/index.js";
 
 export interface MoleCodeEngineOptions {
   initialTarget?: ResolveTargetOptions;
@@ -44,6 +47,11 @@ export interface MoleCodeEngineOptions {
   questionRunner?: CustomQuestionRunner;
   changeApplier?: CustomChangeApplier;
   aiCompleteFn?: PromptCompletionFn;
+  /**
+   * Language of every explanation. When absent it is read from the settings on each refresh
+   * (`preferences.language`, where "auto" follows the system locale).
+   */
+  language?: LanguageCode;
 }
 
 function cleanHumanSentence(raw: string): string {
@@ -68,7 +76,8 @@ function cleanHumanSentence(raw: string): string {
 function extractHumanProjectPurpose(
   repoPath: string,
   repoName: string,
-  scenarios: NonNullable<MoleCodeSnapshot["scenarios"]>
+  scenarios: NonNullable<MoleCodeSnapshot["scenarios"]>,
+  t: Translator
 ): string {
   try {
     const pkgPath = path.join(repoPath, "package.json");
@@ -121,10 +130,10 @@ function extractHumanProjectPurpose(
     .slice(0, 3)
     .map((s) => s.title.replace(/\s+/g, " ").trim().toLowerCase());
   if (primaryTitles.length >= 2) {
-    return `${repoName} — Handles ${primaryTitles[0]} and ${primaryTitles[1]} end to end.`;
+    return t("fallback.system.handlesTwo", { repo: repoName, first: primaryTitles[0]!, second: primaryTitles[1]! });
   }
   if (primaryTitles.length === 1) {
-    return `${repoName} — Runs ${primaryTitles[0]} end to end.`;
+    return t("fallback.system.runsOne", { repo: repoName, first: primaryTitles[0]! });
   }
   return "";
 }
@@ -144,6 +153,7 @@ export class MoleCodeEngine extends EventEmitter {
   private readonly questionRunner?: CustomQuestionRunner;
   private readonly changeApplier?: CustomChangeApplier;
   private readonly aiCompleteFn?: PromptCompletionFn;
+  private readonly fixedLanguage?: LanguageCode;
   private architecture?: ArchitectureModel;
   private latestArchitectureEvidence?: ArchitectureEvidence;
   private readonly architectureRuns = new Set<string>();
@@ -156,6 +166,12 @@ export class MoleCodeEngine extends EventEmitter {
     this.questionRunner = options.questionRunner;
     this.changeApplier = options.changeApplier;
     this.aiCompleteFn = options.aiCompleteFn;
+    this.fixedLanguage = options.language;
+  }
+
+  /** The language explanations are written in now: the fixed option, else the settings. */
+  getLanguage(): LanguageCode {
+    return this.fixedLanguage ?? resolvePreferredLanguage(loadStoreSettings().preferences.language);
   }
 
   async initialize(): Promise<MoleCodeSnapshot> {
@@ -186,10 +202,13 @@ export class MoleCodeEngine extends EventEmitter {
   }
 
   async refresh(): Promise<MoleCodeSnapshot> {
+    const language = this.getLanguage();
+    const t = createTranslator(language);
     const resolvedTarget = await resolveTarget(this.currentTargetOpts);
     const [analysis, capabilities] = await Promise.all([
       analyzeRepositoryGraph(resolvedTarget, {
-        forceWorkers: this.forceWorkers
+        forceWorkers: this.forceWorkers,
+        language
       }),
       detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge)
     ]);
@@ -198,14 +217,16 @@ export class MoleCodeEngine extends EventEmitter {
     const mainFlow = synthesizeMainSystemFlow(
       resolvedTarget.repoName,
       graph.nodes,
-      graph.edges
+      graph.edges,
+      language
     );
     const improvements = detectImprovements(
       graph.nodes,
       graph.edges,
       mainFlow.stages,
       parsedHeadFiles,
-      graph.allFilePaths
+      graph.allFilePaths,
+      language
     );
 
     // Propagate improvementIds onto matching Level-2 SubFlows
@@ -224,14 +245,15 @@ export class MoleCodeEngine extends EventEmitter {
       resolvedTarget.repoName,
       graph.nodes,
       graph.edges,
-      { productNames: readProductNames(resolvedTarget.repoPath) }
+      { productNames: readProductNames(resolvedTarget.repoPath), language }
     );
 
     // Ground initial system one-line purpose in real project metadata / natural journey summary before AI finishes!
     const groundedPurpose = extractHumanProjectPurpose(
       resolvedTarget.repoPath,
       resolvedTarget.repoName,
-      scenarios
+      scenarios,
+      t
     );
     if (groundedPurpose) {
       mainFlow.narrative = groundedPurpose;
@@ -244,6 +266,7 @@ export class MoleCodeEngine extends EventEmitter {
 
     let nextSnapshot: MoleCodeSnapshot = {
       generatedAt: new Date().toISOString(),
+      language,
       target: resolvedTarget,
       capabilities,
       stats: {
@@ -340,18 +363,20 @@ export class MoleCodeEngine extends EventEmitter {
   }
 
   /**
-   * Runs the AI architecture operation once per module set and swaps the refined tree in when it
-   * lands, as long as the repository still has the same modules.
+   * Runs the AI architecture operation once per module set and language, and swaps the refined
+   * tree in when it lands, as long as the repository still has the same modules and the language
+   * has not changed in the meantime.
    */
   private refineArchitectureInBackground(evidence: ArchitectureEvidence, repoPath: string): void {
+    const runKey = `${evidence.signature}:${evidence.language ?? ""}`;
     if (
       (process.env.MOLECODE_DISABLE_BG_AI === "1" && !this.aiCompleteFn) ||
-      this.architectureRuns.has(evidence.signature) ||
-      this.architectureFailures.has(evidence.signature)
+      this.architectureRuns.has(runKey) ||
+      this.architectureFailures.has(runKey)
     ) {
       return;
     }
-    this.architectureRuns.add(evidence.signature);
+    this.architectureRuns.add(runKey);
     void refineArchitectureWithAi(evidence, this.aiCompleteFn ?? completePrompt, {
       cwd: repoPath,
       log: (message) => {
@@ -360,13 +385,20 @@ export class MoleCodeEngine extends EventEmitter {
     })
       .catch(() => null)
       .then((model) => {
-        this.architectureRuns.delete(evidence.signature);
+        this.architectureRuns.delete(runKey);
         if (!model) {
-          this.architectureFailures.add(evidence.signature);
+          this.architectureFailures.add(runKey);
           return;
         }
         const latest = this.latestArchitectureEvidence;
-        if (!latest || latest.signature !== model.signature || !this.snapshot) return;
+        if (
+          !latest ||
+          latest.signature !== model.signature ||
+          latest.language !== evidence.language ||
+          !this.snapshot
+        ) {
+          return;
+        }
         this.architecture = loadCachedArchitecture(latest) ?? model;
         this.publish(this.snapshot);
       });
@@ -411,7 +443,8 @@ export class MoleCodeEngine extends EventEmitter {
 
   async askQuestion(req: DeepQuestionRequest): Promise<DeepQuestionResponse> {
     const snap = await this.getSnapshot();
-    return answerDeepQuestion(snap, req, this.questionRunner);
+    const language = isLanguageCode(req.language) ? req.language : this.getLanguage();
+    return answerDeepQuestion(snap, { ...req, language }, this.questionRunner);
   }
 
   async applyChanges(req: ApplyChangesRequest): Promise<AgentRunState> {

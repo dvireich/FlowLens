@@ -9,6 +9,12 @@ import {
   type ComprehensionOperationInput
 } from "./comprehension-operation.js";
 import type { ArchNode, DiscoveredConcept, MoleCodeSnapshot } from "./types.js";
+import { DEFAULT_LANGUAGE, isLanguageCode, type LanguageCode } from "../i18n/index.js";
+
+/** The language a snapshot's explanations are written in; every AI input and cache key carries it. */
+export function snapshotLanguage(snapshot: MoleCodeSnapshot): LanguageCode {
+  return isLanguageCode(snapshot.language) ? snapshot.language : DEFAULT_LANGUAGE;
+}
 
 export interface CachedSemanticEnrichment {
   narrative: string;
@@ -141,6 +147,8 @@ export async function mapWithConcurrency<T, R>(
 export function computeSemanticSignature(snapshot: MoleCodeSnapshot): string {
   const hash = crypto.createHash("sha256");
   hash.update("v7-evidence-grounded:");
+  hash.update(snapshotLanguage(snapshot));
+  hash.update("|");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   hash.update(snapshot.target.baseRef ?? "");
@@ -173,6 +181,8 @@ export function computeShardSignature(
 ): string {
   const hash = crypto.createHash("sha256");
   hash.update("v6-evidence-shard:");
+  hash.update(snapshotLanguage(snapshot));
+  hash.update("|");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   const sorted = [...shardNodes].sort((a, b) =>
@@ -316,6 +326,8 @@ function logAi(message: string): void {
 function computeJourneysSignature(snapshot: MoleCodeSnapshot): string {
   const hash = crypto.createHash("sha256");
   hash.update("v1-journeys:");
+  hash.update(snapshotLanguage(snapshot));
+  hash.update("|");
   hash.update(snapshot.target.repoName);
   for (const sc of snapshot.scenarios ?? []) {
     hash.update(`${sc.id}:${sc.title}:${sc.diffStatus}:${sc.steps.map((st) => st.nodeId).join(",")};`);
@@ -343,6 +355,7 @@ function buildJourneysOperationInput(snapshot: MoleCodeSnapshot): ComprehensionO
   });
   return {
     phase: "journeys",
+    language: snapshotLanguage(snapshot),
     repoName: snapshot.target.repoName,
     prContext: snapshot.target.prMetadata
       ? {
@@ -830,6 +843,7 @@ function buildShardOperationInput(
 
   return {
     phase: "shard",
+    language: snapshotLanguage(snapshot),
     shardIndex: shard.shardIndex,
     totalShards,
     groupKey: shard.groupKey,
@@ -893,6 +907,7 @@ function buildReduceOperationInput(
 ): ComprehensionOperationInput {
   return {
     phase: "reduce",
+    language: snapshotLanguage(snapshot),
     repoName: snapshot.target.repoName,
     prContext: snapshot.target.prMetadata
       ? {

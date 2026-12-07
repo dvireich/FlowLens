@@ -695,6 +695,7 @@ public class OrdersController
     const result = await runSemanticComprehensionOperation(
       {
         phase: "shard",
+        language: "en",
         repoName: "checkout-service",
         stages: [{ id: "stage-api", layer: "api", currentTitle: "API" }],
         nodes: [
@@ -1381,7 +1382,7 @@ describe("Deep questions about a selected flow", () => {
     let prompt = "";
     const res = await answerDeepQuestion(
       fixtureWithCode(),
-      { question: "Where is the entry written?", elementType: "stage", elementId: "flow-a" },
+      { question: "Where is the entry written?", elementType: "stage", elementId: "flow-a", language: "en" },
       async (p) => {
         prompt = p;
         return "ok";
@@ -1403,7 +1404,8 @@ describe("Deep questions about a selected flow", () => {
       const res = await answerDeepQuestion(fixtureWithCode(), {
         question: "Where is the entry written?",
         elementType: "stage",
-        elementId: "flow-a"
+        elementId: "flow-a",
+        language: "en"
       });
       expect(res.provider).toBe("deterministic-structural");
       expect(res.answer).toContain("**flow-a:step:2** (`ledger.ts:1-40`)");
@@ -1442,6 +1444,7 @@ export function loadOrderRecords() { return []; }
   it("rejects AI prose that enumerates code identifiers, copies drafts or uses a layer as a role, and keeps the good fields", () => {
     const input: ComprehensionOperationInput = {
       phase: "shard",
+      language: "en",
       repoName: "shop",
       stages: [],
       nodes: [
@@ -1513,6 +1516,7 @@ export function loadOrderRecords() { return []; }
     const verdict = validateComprehensionSubmission(
       {
         phase: "shard",
+        language: "en",
         repoName: "shop",
         stages: [],
         nodes: [
@@ -1561,6 +1565,7 @@ export function loadOrderRecords() { return []; }
     const result = await runSemanticComprehensionOperation(
       {
         phase: "shard",
+        language: "en",
         repoName: "shop",
         stages: [],
         nodes: [{ id: "n1", name: "pricing", layer: "domain", file: "pricing.ts", diffStatus: "unchanged", methods: [] }]
