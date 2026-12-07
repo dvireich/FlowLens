@@ -645,6 +645,11 @@ export interface ArchitectureModel {
   source: "deterministic" | "ai";
   /** Identity of the module set the tree was built for. */
   signature: string;
+  /**
+   * Language its names, purposes and call reasons are written in: a `LanguageCode` from
+   * `src/i18n` (kept as a string here so this module stays a types-only module).
+   */
+  language?: string;
   /** The product's layers, big picture first. */
   layers: ArchitectureLayerNode[];
   /**
@@ -656,6 +661,11 @@ export interface ArchitectureModel {
 
 export interface MoleCodeSnapshot {
   generatedAt: string;
+  /**
+   * Language every explanation in this snapshot is written in, deterministic and AI text alike: a
+   * `LanguageCode` from `src/i18n` (kept as a string here so this module stays a types-only module).
+   */
+  language?: string;
   target: ResolvedTarget;
   capabilities: EnvironmentCapabilities;
   stats: {
@@ -694,6 +704,11 @@ export interface DeepQuestionRequest {
   question: string;
   elementType: "stage" | "node" | "edge" | "method" | "improvement";
   elementId: string;
+  /**
+   * Language to answer in (a `LanguageCode`, checked with `isLanguageCode`); when absent or unknown
+   * the server answers in the language chosen in the settings.
+   */
+  language?: string;
 }
 
 export interface DeepQuestionResponse {

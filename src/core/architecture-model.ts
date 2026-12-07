@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import path from "node:path";
+import { createTranslator, DEFAULT_LANGUAGE, isLanguageCode, type LanguageCode, type Translator } from "../i18n/index.js";
 import type {
   ArchEdgeKind,
   ArchNode,
@@ -115,7 +116,9 @@ export interface ArchitectureEvidence {
   dependencies: Map<string, Set<string>>;
   flows: ArchitectureFlowEvidence[];
   subsystems: Array<{ id: string; name: string; rootPath: string }>;
-  /** Identity of the module set; the AI tree is cached against it. */
+  /** Language the layer names, purposes and call reasons are written in (English when absent). */
+  language?: LanguageCode;
+  /** Identity of the module set; the AI tree is cached against it (and the language). */
   signature: string;
 }
 
@@ -370,6 +373,7 @@ export function collectArchitectureEvidence(snapshot: MoleCodeSnapshot): Archite
     dependencies,
     flows,
     subsystems,
+    ...(isLanguageCode(snapshot.language) ? { language: snapshot.language } : {}),
     signature: computeArchitectureSignature(snapshot.target.repoName, modules)
   };
 }
@@ -389,12 +393,9 @@ export function countDependencies(
   return usedTargets;
 }
 
-function joinNames(names: string[], maxNamed = 2): string {
-  if (names.length === 0) return "";
-  if (names.length === 1) return names[0]!;
-  if (names.length <= maxNamed) return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  const rest = names.length - maxNamed;
-  return `${names.slice(0, maxNamed).join(", ")} and ${rest} more`;
+function joinNames(names: string[], t: Translator, maxNamed = 2): string {
+  if (names.length <= maxNamed) return t.formatList(names);
+  return t("fallback.common.namesAndMore", { names: names.slice(0, maxNamed).join(", "), count: names.length - maxNamed });
 }
 
 /** Lower-case words of a text, splitting identifiers (`parseSourceFile`, `git-utils`) as well as prose. */
@@ -454,28 +455,31 @@ export class GroundingVocabulary {
 }
 
 /** A plain fallback reason for a call: which parts of the callee it relies on. */
-function describeCall(evidence: ArchitectureEvidence, usedTargets: Map<string, number>): string {
+function describeCall(evidence: ArchitectureEvidence, usedTargets: Map<string, number>, t: Translator): string {
   const titleByPath = new Map(evidence.modules.map((m) => [m.path, m.title]));
   const names = Array.from(usedTargets.entries())
     .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
     .map(([p]) => inSentence(titleByPath.get(p) ?? p));
-  return `Uses its ${joinNames(names)}.`;
+  return t("fallback.architecture.usesIts", { names: joinNames(names, t) });
 }
 
 /**
  * The quiet tooling node: hidden by default, kept beside the product's layers rather than among them,
  * and only present when the repository has tooling at all.
  */
-function toolingDraft(evidence: ArchitectureEvidence): ArchitectureDraftLayer | null {
+function toolingDraft(evidence: ArchitectureEvidence, t: Translator): ArchitectureDraftLayer | null {
   const tooling = evidence.modules.filter((m) => m.tooling);
   if (tooling.length === 0) return null;
   return {
     id: TOOLING_LAYER_ID,
-    name: "Tooling",
-    purpose: `Support files outside the product that nothing in it depends on: ${joinNames(
-      tooling.map((m) => path.posix.basename(m.path)),
-      3
-    )}.`,
+    name: t("fallback.architecture.toolingName"),
+    purpose: t("fallback.architecture.toolingPurpose", {
+      files: joinNames(
+        tooling.map((m) => path.posix.basename(m.path)),
+        t,
+        3
+      )
+    }),
     kind: "tooling",
     units: tooling.map((m) => m.path)
   };
@@ -493,7 +497,8 @@ export function finalizeArchitecture(
   productUnitFiles: ReadonlyMap<string, readonly string[]>,
   source: ArchitectureModel["source"]
 ): ArchitectureModel {
-  const tooling = toolingDraft(evidence);
+  const t = createTranslator(evidence.language ?? DEFAULT_LANGUAGE);
+  const tooling = toolingDraft(evidence, t);
   const draft = productDraft;
   const unitFiles = new Map(productUnitFiles);
   for (const u of tooling?.units ?? []) unitFiles.set(u, [u]);
@@ -531,7 +536,7 @@ export function finalizeArchitecture(
         for (const n of used.values()) weight += n;
         calls.push({
           toLayerId: other.id,
-          why: draftedWhy.get(other.id) || describeCall(evidence, used),
+          why: draftedWhy.get(other.id) || describeCall(evidence, used, t),
           weight
         });
       });
@@ -562,6 +567,7 @@ export function finalizeArchitecture(
   return {
     source,
     signature: evidence.signature,
+    language: t.language,
     layers: build(draft, 0, undefined),
     ...(toolingNode ? { tooling: toolingNode } : {})
   };

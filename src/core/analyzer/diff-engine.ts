@@ -19,6 +19,7 @@ import type {
   SubsystemInfo
 } from "../types.js";
 import type { ParsedFileResult } from "./polyglot-parser.js";
+import { createTranslator, DEFAULT_LANGUAGE, type LanguageCode, type Translator } from "../../i18n/index.js";
 
 export interface AnalyzedGraphResult {
   totalFiles: number;
@@ -149,7 +150,8 @@ function resolveImportToFilePath(
 }
 
 function buildGraphFromParsedFiles(
-  parsedFiles: ParsedFileResult[]
+  parsedFiles: ParsedFileResult[],
+  t: Translator = createTranslator(DEFAULT_LANGUAGE)
 ): { nodes: ArchNode[]; edges: ArchEdge[] } {
   const nodes: ArchNode[] = [];
   const nodeById = new Map<string, ArchNode>();
@@ -433,7 +435,7 @@ function buildGraphFromParsedFiles(
           endLine: 1,
           diffStatus: "unchanged",
           inBlastRadius: false,
-          summary: `External integration boundary connecting the system to ${ext.externalLabel}.`,
+          summary: t("fallback.changes.node.externalBoundary", { system: ext.externalLabel }),
           implementsInterfaces: [],
           fields: [],
           methods: [],
@@ -654,7 +656,7 @@ function humanizeNodeLabel(node: ArchNode): string {
     .join(" ");
 }
 
-function joinNaturalList(items: string[], maxItems = 3): string {
+function joinNaturalList(items: string[], t: Translator, maxItems = 3): string {
   const unique: string[] = [];
   const seen = new Set<string>();
   for (const item of items) {
@@ -671,16 +673,7 @@ function joinNaturalList(items: string[], maxItems = 3): string {
       break;
     }
   }
-  if (unique.length === 0) {
-    return "";
-  }
-  if (unique.length === 1) {
-    return unique[0]!;
-  }
-  if (unique.length === 2) {
-    return `${unique[0]} and ${unique[1]}`;
-  }
-  return `${unique.slice(0, -1).join(", ")}, and ${unique[unique.length - 1]}`;
+  return t.formatList(unique);
 }
 
 interface ConcreteHunkSignals {
@@ -753,23 +746,23 @@ function extractConcreteHunkSignals(hunks: string | undefined): ConcreteHunkSign
   return { routes, errorMessages, uiLabels, statusCodes, configKeys };
 }
 
-function summarizeChangedDecisions(node: ArchNode): string[] {
+function summarizeChangedDecisions(node: ArchNode, t: Translator): string[] {
   const changed = (node.decisions ?? []).filter((d) => d.diffStatus !== "unchanged");
   const phrases: string[] = [];
   if (changed.some((d) => d.kind === "guard")) {
-    phrases.push("input validation guards");
+    phrases.push(t("fallback.changes.decisions.guard"));
   }
   if (changed.some((d) => d.kind === "retry")) {
-    phrases.push("automatic retry checks");
+    phrases.push(t("fallback.changes.decisions.retry"));
   }
   if (changed.some((d) => d.kind === "try_catch" || d.kind === "throw")) {
-    phrases.push("error handling checks");
+    phrases.push(t("fallback.changes.decisions.errors"));
   }
   if (changed.some((d) => d.kind === "branch")) {
-    phrases.push("conditional routing rules");
+    phrases.push(t("fallback.changes.decisions.branch"));
   }
   if (changed.some((d) => d.kind === "loop")) {
-    phrases.push("batch loop processing");
+    phrases.push(t("fallback.changes.decisions.loop"));
   }
   return phrases;
 }
@@ -777,7 +770,8 @@ function summarizeChangedDecisions(node: ArchNode): string[] {
 function synthesizeConcreteNodeDiffSummary(
   node: ArchNode,
   allEdges: ArchEdge[],
-  nodeById: Map<string, ArchNode>
+  nodeById: Map<string, ArchNode>,
+  t: Translator
 ): string | undefined {
   if (node.kind === "external" || node.diffStatus === "unchanged") {
     return undefined;
@@ -799,62 +793,69 @@ function synthesizeConcreteNodeDiffSummary(
       .map((e) => nodeById.get(e.target))
       .filter((t): t is ArchNode => t !== undefined && t.kind !== "interface")
       .map((t) => humanizeNodeLabel(t));
-    const decisionPhrases = summarizeChangedDecisions(node);
+    const decisionPhrases = summarizeChangedDecisions(node, t);
 
     if (node.layer === "presentation" || node.kind === "component") {
-      const uiTarget =
+      const details = [
         hunkSignals.uiLabels.length > 0
-          ? ` for ${joinNaturalList(hunkSignals.uiLabels, 2)}`
-          : "";
-      const actionClause =
+          ? t("fallback.changes.node.viewFor", { labels: joinNaturalList(hunkSignals.uiLabels, t, 2) })
+          : "",
         methodPhrases.length > 0
-          ? ` to ${joinNaturalList(methodPhrases, 2)}`
-          : "";
-      const collabClause =
+          ? t("fallback.changes.node.viewTo", { actions: joinNaturalList(methodPhrases, t, 2) })
+          : "",
         activeTargetLabels.length > 0
-          ? ` and send actions to ${joinNaturalList(activeTargetLabels, 2)}`
-          : "";
-      return `Adds the ${title} interface view${uiTarget}${actionClause}${collabClause}.`;
+          ? t("fallback.changes.node.viewSendsTo", { targets: joinNaturalList(activeTargetLabels, t, 2) })
+          : ""
+      ].join("");
+      return t("fallback.changes.node.addsView", { title, details });
     }
 
     if (node.triggerKind === "http_route" || hunkSignals.routes.length > 0) {
-      const routeLabel = hunkSignals.routes[0] ?? "incoming HTTP";
-      const actionClause =
+      const routeLabel = hunkSignals.routes[0] ?? t("fallback.changes.node.incomingHttp");
+      const details = [
         methodPhrases.length > 0
-          ? ` to ${joinNaturalList(methodPhrases, 2)}`
-          : "";
-      const collabClause =
+          ? t("fallback.changes.node.routeTo", { actions: joinNaturalList(methodPhrases, t, 2) })
+          : "",
         activeTargetLabels.length > 0
-          ? ` through ${joinNaturalList(activeTargetLabels, 2)}`
-          : "";
-      return `Adds ${title} handling ${routeLabel} requests${actionClause}${collabClause}.`;
+          ? t("fallback.changes.node.routeThrough", { targets: joinNaturalList(activeTargetLabels, t, 2) })
+          : ""
+      ].join("");
+      return t("fallback.changes.node.addsRoute", { title, route: routeLabel, details });
     }
 
     if (methodPhrases.length > 0) {
-      const collabClause =
+      const details = [
         activeTargetLabels.length > 0
-          ? ` using ${joinNaturalList(activeTargetLabels, 2)}`
-          : "";
-      const decisionClause =
+          ? t("fallback.changes.node.using", { targets: joinNaturalList(activeTargetLabels, t, 2) })
+          : "",
         decisionPhrases.length > 0
-          ? ` while enforcing ${joinNaturalList(decisionPhrases, 2)}`
-          : "";
-      return `Introduces ${title} to ${joinNaturalList(methodPhrases, 2)}${collabClause}${decisionClause}.`;
+          ? t("fallback.changes.node.enforcing", { rules: joinNaturalList(decisionPhrases, t, 2) })
+          : ""
+      ].join("");
+      return t("fallback.changes.node.introducesActions", {
+        title,
+        actions: joinNaturalList(methodPhrases, t, 2),
+        details
+      });
     }
 
     if (node.fields.length > 0) {
       const fieldList = joinNaturalList(
         node.fields.map((f) => humanizePhrase(f.name)),
+        t,
         3
       );
-      return `Introduces ${title} data contract tracking ${fieldList}.`;
+      return t("fallback.changes.node.introducesContract", { title, fields: fieldList });
     }
 
     if (activeTargetLabels.length > 0) {
-      return `Introduces ${title} connecting workflow steps with ${joinNaturalList(activeTargetLabels, 2)}.`;
+      return t("fallback.changes.node.introducesConnecting", {
+        title,
+        targets: joinNaturalList(activeTargetLabels, t, 2)
+      });
     }
 
-    return `Introduces ${title} to handle ${humanizePhrase(node.name)} operations in the workflow.`;
+    return t("fallback.changes.node.introducesHandling", { title, what: humanizePhrase(node.name) });
   }
 
   if (node.diffStatus === "removed") {
@@ -866,15 +867,19 @@ function synthesizeConcreteNodeDiffSummary(
       .map((s) => humanizeNodeLabel(s));
 
     if (formerCallers.length > 0 && retiredActions.length > 0) {
-      return `Removes ${title} so ${joinNaturalList(formerCallers, 2)} no longer runs ${joinNaturalList(retiredActions, 2)}.`;
+      return t("fallback.changes.node.removesSoNoLonger", {
+        title,
+        callers: joinNaturalList(formerCallers, t, 2),
+        actions: joinNaturalList(retiredActions, t, 2)
+      });
     }
     if (formerCallers.length > 0) {
-      return `Removes ${title} and disconnects it from ${joinNaturalList(formerCallers, 2)}.`;
+      return t("fallback.changes.node.removesDisconnects", { title, callers: joinNaturalList(formerCallers, t, 2) });
     }
     if (retiredActions.length > 0) {
-      return `Removes ${title} and retires its ${joinNaturalList(retiredActions, 2)} logic.`;
+      return t("fallback.changes.node.removesRetires", { title, actions: joinNaturalList(retiredActions, t, 2) });
     }
-    return `Removes ${title} from the active system workflow.`;
+    return t("fallback.changes.node.removes", { title });
   }
 
   // node.diffStatus === "modified"
@@ -900,11 +905,11 @@ function synthesizeConcreteNodeDiffSummary(
 
   if (addedBypassTargets.length > 0) {
     clauses.push(
-      `now calls ${joinNaturalList(addedBypassTargets, 2)} directly across layers`
+      t("fallback.changes.clauses.callsDirectly", { targets: joinNaturalList(addedBypassTargets, t, 2) })
     );
   }
   if (addedRegularTargets.length > 0) {
-    clauses.push(`now connects to ${joinNaturalList(addedRegularTargets, 2)}`);
+    clauses.push(t("fallback.changes.clauses.nowConnectsTo", { targets: joinNaturalList(addedRegularTargets, t, 2) }));
   }
 
   const addedMethods = node.methods
@@ -918,41 +923,33 @@ function synthesizeConcreteNodeDiffSummary(
     .map((m) => humanizePhrase(m.name));
 
   if (addedMethods.length > 0) {
-    clauses.push(`adds support to ${joinNaturalList(addedMethods, 2)}`);
+    clauses.push(t("fallback.changes.clauses.addsSupport", { actions: joinNaturalList(addedMethods, t, 2) }));
   }
   if (removedMethods.length > 0) {
-    clauses.push(`removes ${joinNaturalList(removedMethods, 2)}`);
+    clauses.push(t("fallback.changes.clauses.removes", { items: joinNaturalList(removedMethods, t, 2) }));
   }
 
-  const decisionPhrases = summarizeChangedDecisions(node);
+  const decisionPhrases = summarizeChangedDecisions(node, t);
   if (decisionPhrases.length > 0) {
-    clauses.push(`adds ${joinNaturalList(decisionPhrases, 2)}`);
+    clauses.push(t("fallback.changes.clauses.adds", { items: joinNaturalList(decisionPhrases, t, 2) }));
   }
 
   if (hunkSignals.routes.length > 0) {
-    clauses.push(
-      `adds handling for ${joinNaturalList(hunkSignals.routes, 2)}`
-    );
+    clauses.push(t("fallback.changes.clauses.handlesRoutes", { routes: joinNaturalList(hunkSignals.routes, t, 2) }));
   }
   if (hunkSignals.errorMessages.length > 0 && clauses.length < 3) {
-    clauses.push(
-      `reports "${hunkSignals.errorMessages[0]}" when validation fails`
-    );
+    clauses.push(t("fallback.changes.clauses.reportsError", { message: hunkSignals.errorMessages[0]! }));
   }
   if (hunkSignals.uiLabels.length > 0 && clauses.length < 3) {
-    clauses.push(
-      `updates "${hunkSignals.uiLabels[0]}" interface controls`
-    );
+    clauses.push(t("fallback.changes.clauses.updatesControls", { label: hunkSignals.uiLabels[0]! }));
   }
   if (hunkSignals.statusCodes.length > 0 && clauses.length < 3) {
     clauses.push(
-      `updates HTTP ${joinNaturalList(hunkSignals.statusCodes, 2)} response handling`
+      t("fallback.changes.clauses.updatesStatus", { codes: joinNaturalList(hunkSignals.statusCodes, t, 2) })
     );
   }
   if (hunkSignals.configKeys.length > 0 && clauses.length < 3) {
-    clauses.push(
-      `reads ${joinNaturalList(hunkSignals.configKeys, 2)} settings`
-    );
+    clauses.push(t("fallback.changes.clauses.readsSettings", { keys: joinNaturalList(hunkSignals.configKeys, t, 2) }));
   }
 
   const coveredTargetWords = new Set(
@@ -968,15 +965,15 @@ function synthesizeConcreteNodeDiffSummary(
     .map((f) => f.namePhrase);
 
   if (addedFields.length > 0 && clauses.length < 2) {
-    clauses.push(`tracks ${joinNaturalList(addedFields, 2)}`);
+    clauses.push(t("fallback.changes.clauses.tracks", { fields: joinNaturalList(addedFields, t, 2) }));
   }
 
   if (modifiedMethods.length > 0 && clauses.length < 2) {
-    clauses.push(`updates ${joinNaturalList(modifiedMethods, 2)}`);
+    clauses.push(t("fallback.changes.clauses.updates", { actions: joinNaturalList(modifiedMethods, t, 2) }));
   }
 
   if (removedTargets.length > 0) {
-    clauses.push(`retires calls to ${joinNaturalList(removedTargets, 2)}`);
+    clauses.push(t("fallback.changes.clauses.retiresCalls", { targets: joinNaturalList(removedTargets, t, 2) }));
   }
 
   if (clauses.length === 0) {
@@ -984,17 +981,10 @@ function synthesizeConcreteNodeDiffSummary(
       node.methods.length > 0
         ? humanizePhrase(node.methods[0]!.name)
         : humanizePhrase(node.name);
-    return `Updates ${title} logic for ${primaryAction}.`;
+    return t("fallback.changes.node.updatesLogic", { title, action: primaryAction });
   }
 
-  const topClauses = clauses.slice(0, 3);
-  const body =
-    topClauses.length === 1
-      ? topClauses[0]!
-      : topClauses.length === 2
-        ? `${topClauses[0]} and ${topClauses[1]}`
-        : `${topClauses[0]}, ${topClauses[1]}, and ${topClauses[2]}`;
-
+  const body = t.formatList(clauses.slice(0, 3));
   return `${body.charAt(0).toUpperCase()}${body.slice(1)}.`;
 }
 
@@ -1036,8 +1026,9 @@ function synthesizeNodeChangeRationale(params: {
   target: ResolvedTarget;
   commitNotes: FileCommitNote[];
   allEdges: ArchEdge[];
+  t: Translator;
 }): { rationale: string; source: ChangeRationaleSource } {
-  const { node, target, commitNotes, allEdges } = params;
+  const { node, target, commitNotes, allEdges, t } = params;
 
   // 1. Pull Request context when viewing an active PR
   if (target.kind === "pr" && target.prMetadata) {
@@ -1079,7 +1070,7 @@ function synthesizeNodeChangeRationale(params: {
   // 4. Concrete plain-English intent derived from structural behavior
   if (node.diffStatus === "removed") {
     return {
-      rationale: "Retires unused legacy code so callers follow one clear active path.",
+      rationale: t("fallback.changes.rationale.retired"),
       source: "inferred"
     };
   }
@@ -1089,13 +1080,13 @@ function synthesizeNodeChangeRationale(params: {
   );
   if (changedDecisions.some((d) => d.kind === "retry" || d.kind === "try_catch")) {
     return {
-      rationale: "Keeps temporary network or service failures from crashing the request.",
+      rationale: t("fallback.changes.rationale.resilience"),
       source: "inferred"
     };
   }
   if (changedDecisions.some((d) => d.kind === "guard" || d.kind === "throw")) {
     return {
-      rationale: "Catches invalid or risky inputs early before downstream state changes.",
+      rationale: t("fallback.changes.rationale.validation"),
       source: "inferred"
     };
   }
@@ -1108,32 +1099,33 @@ function synthesizeNodeChangeRationale(params: {
   );
   if (hasAddedExt) {
     return {
-      rationale: "Connects this step to live external storage or APIs needed by the feature.",
+      rationale: t("fallback.changes.rationale.external"),
       source: "inferred"
     };
   }
 
   if (node.layer === "presentation" || node.kind === "component") {
     return {
-      rationale: "Gives the user clearer visibility and direct controls right from the screen.",
+      rationale: t("fallback.changes.rationale.screen"),
       source: "inferred"
     };
   }
 
   return {
-    rationale: "Supports the updated end-to-end behavior on this branch.",
+    rationale: t("fallback.changes.rationale.general"),
     source: "inferred"
   };
 }
 
 export async function analyzeRepositoryGraph(
   target: ResolvedTarget,
-  options?: ParallelAnalyzeOptions
+  options?: ParallelAnalyzeOptions & { language?: LanguageCode }
 ): Promise<{
   graph: AnalyzedGraphResult;
   parsedHeadFiles: ParsedFileResult[];
   diffRecords: Map<string, FileDiffRecord>;
 }> {
+  const t = createTranslator(options?.language ?? DEFAULT_LANGUAGE);
   const manifestPaths: string[] = [];
   const [headEntries, diffRecords, commitNotesByFile] = await Promise.all([
     readIndexedSourceTree(target.repoPath, target.headRef, {
@@ -1150,7 +1142,7 @@ export async function analyzeRepositoryGraph(
     options
   );
   const parsedHeadFiles = headParsedOutcome.results;
-  const headGraph = buildGraphFromParsedFiles(parsedHeadFiles);
+  const headGraph = buildGraphFromParsedFiles(parsedHeadFiles, t);
 
   // Surgical baseRef diffing: collect ONLY modified, removed, or renamed paths from diffRecords
   const baseChangedPaths = new Set<string>();
@@ -1202,7 +1194,7 @@ export async function analyzeRepositoryGraph(
       a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0
     );
 
-    const baseGraph = buildGraphFromParsedFiles(reconstructedBaseFiles);
+    const baseGraph = buildGraphFromParsedFiles(reconstructedBaseFiles, t);
     for (const bn of baseGraph.nodes) {
       baseNodesById.set(bn.id, bn);
     }
@@ -1441,13 +1433,15 @@ export async function analyzeRepositoryGraph(
       node.diffSummary = synthesizeConcreteNodeDiffSummary(
         node,
         headGraph.edges,
-        finalNodeMap
+        finalNodeMap,
+        t
       );
       const why = synthesizeNodeChangeRationale({
         node,
         target,
         commitNotes: commitNotesByFile.get(node.filePath) ?? [],
-        allEdges: headGraph.edges
+        allEdges: headGraph.edges,
+        t
       });
       node.changeRationale = why.rationale;
       node.changeRationaleSource = why.source;
