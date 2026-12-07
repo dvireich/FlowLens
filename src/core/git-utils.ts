@@ -356,7 +356,7 @@ const IGNORED_DIRS = new Set([
   ".venv",
   "venv",
   "__pycache__",
-  ".flowlens",
+  ".molecode",
   "test-results",
   "playwright-report",
   "scripts",
@@ -910,7 +910,7 @@ export interface FileCommitNote {
 
 /**
  * Runs a single fast `git log` call to map changed file paths to the commit
- * message(s) that touched them so FlowLens can explain WHY each file changed.
+ * message(s) that touched them so MoleCode can explain WHY each file changed.
  */
 export async function extractCommitNotesByFile(
   repoPath: string,

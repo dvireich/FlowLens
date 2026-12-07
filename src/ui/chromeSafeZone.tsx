@@ -36,7 +36,7 @@ export const COACH_STRIP_HEIGHT = 64;
 export const COACH_STRIP_HEIGHT_COMPACT = 112;
 export const COACH_STRIP_COMPACT_MAX_WIDTH = 760;
 
-const COACH_STORAGE_KEY = "flowlens.coach.dismissed.v1";
+const COACH_STORAGE_KEY = "molecode.coach.dismissed.v1";
 
 export type ChromeLayoutMode = "wide" | "narrow";
 

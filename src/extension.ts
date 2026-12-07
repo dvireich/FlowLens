@@ -1,11 +1,11 @@
-// FlowLens Native GitHub Copilot Extension & Canvas
+// MoleCode Native GitHub Copilot Extension & Canvas
 // IMPORTANT: stdout is reserved for JSON-RPC. Never call console.log here!
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CanvasError, createCanvas, joinSession } from "@microsoft/copilot-sdk/extension";
-import { startFlowLensServer, type RunningFlowLensServer } from "./server/http-server.js";
+import { startMoleCodeServer, type RunningMoleCodeServer } from "./server/http-server.js";
 
 function isShadowedByProjectExtension(): boolean {
   try {
@@ -13,7 +13,7 @@ function isShadowedByProjectExtension(): boolean {
       path.resolve(p.replace(/^\\\\\?\\/, "")).toLowerCase();
     const selfPath = norm(fileURLToPath(import.meta.url));
     const projectExtPath = norm(
-      path.join(process.cwd(), ".github", "extensions", "flowlens", "extension.mjs")
+      path.join(process.cwd(), ".github", "extensions", "molecode", "extension.mjs")
     );
     return selfPath !== projectExtPath && fs.existsSync(projectExtPath);
   } catch {
@@ -22,12 +22,12 @@ function isShadowedByProjectExtension(): boolean {
 }
 
 interface InstanceEntry {
-  server: RunningFlowLensServer;
+  server: RunningMoleCodeServer;
   targetInput?: string;
 }
 
 const instances = new Map<string, InstanceEntry>();
-let sharedWorkspaceServer: RunningFlowLensServer | null = null;
+let sharedWorkspaceServer: RunningMoleCodeServer | null = null;
 
 function resolveExtensionDefaultCwd(): string {
   return process.cwd();
@@ -48,7 +48,7 @@ async function getOrStartInstance(
 
   let entry = instances.get(instanceId);
   if (!entry) {
-    const server = await startFlowLensServer({
+    const server = await startMoleCodeServer({
       port: 0,
       host: "127.0.0.1",
       initialTarget: {
@@ -72,13 +72,13 @@ async function getOrStartInstance(
   return entry;
 }
 
-async function getSharedServer(): Promise<RunningFlowLensServer> {
+async function getSharedServer(): Promise<RunningMoleCodeServer> {
   const firstCanvas = instances.values().next().value as InstanceEntry | undefined;
   if (firstCanvas) {
     return firstCanvas.server;
   }
   if (!sharedWorkspaceServer) {
-    sharedWorkspaceServer = await startFlowLensServer({
+    sharedWorkspaceServer = await startMoleCodeServer({
       port: 0,
       host: "127.0.0.1",
       initialTarget: { cwd: resolveExtensionDefaultCwd() }
@@ -87,9 +87,9 @@ async function getSharedServer(): Promise<RunningFlowLensServer> {
   return sharedWorkspaceServer;
 }
 
-const flowlensCanvas = createCanvas({
-  id: "flowlens",
-  displayName: "FlowLens",
+const molecodeCanvas = createCanvas({
+  id: "molecode",
+  displayName: "MoleCode",
   description:
     "Interactive Main System Flow, Visual Architecture Diff, Violet Improvement Hotspots, Deep Q&A, and Click-to-Change PR Canvas for repositories, branches, and GitHub/Azure DevOps PRs.",
   inputSchema: {
@@ -119,7 +119,7 @@ const flowlensCanvas = createCanvas({
     {
       name: "load_target",
       description:
-        "Switch the open FlowLens canvas to another repository path, branch, branch comparison, GitHub PR, or Azure DevOps PR.",
+        "Switch the open MoleCode canvas to another repository path, branch, branch comparison, GitHub PR, or Azure DevOps PR.",
       inputSchema: {
         type: "object",
         properties: {
@@ -134,7 +134,7 @@ const flowlensCanvas = createCanvas({
         if (!entry) {
           throw new CanvasError(
             "instance_not_found",
-            `FlowLens canvas instance '${ctx.instanceId}' is not open.`
+            `MoleCode canvas instance '${ctx.instanceId}' is not open.`
           );
         }
         const input = (ctx.input ?? {}) as {
@@ -159,7 +159,7 @@ const flowlensCanvas = createCanvas({
     {
       name: "get_snapshot",
       description:
-        "Return the current Main System Flow, diff summary, and Violet Improvement Recommendations from this FlowLens canvas.",
+        "Return the current Main System Flow, diff summary, and Violet Improvement Recommendations from this MoleCode canvas.",
       inputSchema: {
         type: "object",
         properties: {},
@@ -170,7 +170,7 @@ const flowlensCanvas = createCanvas({
         if (!entry) {
           throw new CanvasError(
             "instance_not_found",
-            `FlowLens canvas instance '${ctx.instanceId}' is not open.`
+            `MoleCode canvas instance '${ctx.instanceId}' is not open.`
           );
         }
         const snap = await entry.server.engine.getSnapshot();
@@ -187,7 +187,7 @@ const flowlensCanvas = createCanvas({
     {
       name: "get_pending_feedback",
       description:
-        "Read user-pinned change instructions and queued Improvement Cards from this FlowLens canvas.",
+        "Read user-pinned change instructions and queued Improvement Cards from this MoleCode canvas.",
       inputSchema: {
         type: "object",
         properties: {
@@ -200,7 +200,7 @@ const flowlensCanvas = createCanvas({
         if (!entry) {
           throw new CanvasError(
             "instance_not_found",
-            `FlowLens canvas instance '${ctx.instanceId}' is not open.`
+            `MoleCode canvas instance '${ctx.instanceId}' is not open.`
           );
         }
         const feedback = entry.server.engine.getPendingFeedback();
@@ -213,7 +213,7 @@ const flowlensCanvas = createCanvas({
     },
     {
       name: "refresh",
-      description: "Re-analyze the target repository/PR and refresh the live FlowLens canvas.",
+      description: "Re-analyze the target repository/PR and refresh the live MoleCode canvas.",
       inputSchema: {
         type: "object",
         properties: {},
@@ -224,7 +224,7 @@ const flowlensCanvas = createCanvas({
         if (!entry) {
           throw new CanvasError(
             "instance_not_found",
-            `FlowLens canvas instance '${ctx.instanceId}' is not open.`
+            `MoleCode canvas instance '${ctx.instanceId}' is not open.`
           );
         }
         const snap = await entry.server.engine.refresh();
@@ -248,7 +248,7 @@ const flowlensCanvas = createCanvas({
     const entry = await getOrStartInstance(ctx.instanceId, input);
     const snap = await entry.server.engine.getSnapshot();
     return {
-      title: `FlowLens · ${snap.target.repoName}`,
+      title: `MoleCode · ${snap.target.repoName}`,
       status: snap.target.displayLabel,
       url: entry.server.url
     };
@@ -263,20 +263,20 @@ const flowlensCanvas = createCanvas({
 });
 
 if (isShadowedByProjectExtension()) {
-  // Project-scoped .github/extensions/flowlens is active in this workspace;
+  // Project-scoped .github/extensions/molecode is active in this workspace;
   // avoid registering duplicate tool/canvas IDs from the global user copy.
   await joinSession({});
 } else {
   await joinSession({
     canvases: {
-      definitions: [flowlensCanvas]
+      definitions: [molecodeCanvas]
     },
     tools: {
       definitions: [
         {
-          name: "flowlens_open",
+          name: "molecode_open",
         description:
-          "Start FlowLens for a repository path, branch, comparison, GitHub PR, or Azure DevOps PR and return its live loopback URL + Main System Flow overview. Also use open_canvas with canvasId 'flowlens' to embed directly in the Copilot side panel.",
+          "Start MoleCode for a repository path, branch, comparison, GitHub PR, or Azure DevOps PR and return its live loopback URL + Main System Flow overview. Also use open_canvas with canvasId 'molecode' to embed directly in the Copilot side panel.",
         parameters: {
           type: "object",
           properties: {
@@ -326,7 +326,7 @@ if (isShadowedByProjectExtension()) {
         }
       },
       {
-        name: "flowlens_summary",
+        name: "molecode_summary",
         description:
           "Extract the grounded Main System Flow, architectural Git/PR diff blast radius, and Violet Improvement Recommendations for a repository, branch, or Pull Request.",
         parameters: {
@@ -361,9 +361,9 @@ if (isShadowedByProjectExtension()) {
         }
       },
       {
-        name: "flowlens_pending_feedback",
+        name: "molecode_pending_feedback",
         description:
-          "Retrieve user-pinned change instructions and Improvement Hotspot cards queued in FlowLens so you can implement them.",
+          "Retrieve user-pinned change instructions and Improvement Hotspot cards queued in MoleCode so you can implement them.",
         parameters: {
           type: "object",
           properties: {

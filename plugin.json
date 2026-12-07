@@ -1,5 +1,5 @@
 {
-  "name": "flowlens",
+  "name": "molecode",
   "description": "Interactive System Flow, Visual Architecture Diff, Improvement Hotspots & Agent Control Plane for GitHub Copilot.",
   "version": "1.0.0",
   "extensions": ".github/extensions/",

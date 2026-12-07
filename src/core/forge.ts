@@ -9,7 +9,7 @@ import {
   resolveExecutableInPath,
   resolveHomeDirectory
 } from "../providers/settings-store.js";
-import type { FlowLensSettings as ProviderFlowLensSettings } from "../providers/types.js";
+import type { MoleCodeSettings as ProviderMoleCodeSettings } from "../providers/types.js";
 import { runCmd } from "./git-utils.js";
 import type { ForgeProviderKind, ForgeRepoRef, PullRequestSummary } from "./types.js";
 
@@ -35,7 +35,7 @@ export interface AuthStatusPayload {
 export interface ResolveConnectedAccountsOptions {
   cwd?: string;
   forge?: ForgeRepoRef;
-  settings?: ProviderFlowLensSettings;
+  settings?: ProviderMoleCodeSettings;
   fetchImpl?: typeof fetch;
   forceRefresh?: boolean;
 }
@@ -64,16 +64,16 @@ interface StoredConfig {
 }
 
 function getConfigFilePath(): string {
-  const customSettingsPath = process.env.FLOWLENS_SETTINGS_PATH?.trim();
+  const customSettingsPath = process.env.MOLECODE_SETTINGS_PATH?.trim();
   if (customSettingsPath) {
-    return path.join(path.dirname(customSettingsPath), ".flowlens-config.json");
+    return path.join(path.dirname(customSettingsPath), ".molecode-config.json");
   }
-  return path.join(resolveHomeDirectory(), ".flowlens", "config.json");
+  return path.join(resolveHomeDirectory(), ".molecode", "config.json");
 }
 
 function isProviderDisconnected(
   provider: "github" | "azdo",
-  settings?: ProviderFlowLensSettings
+  settings?: ProviderMoleCodeSettings
 ): boolean {
   const cfg = settings ?? loadProviderSettings();
   return cfg.forges.disconnectedProviders?.[provider] === true;
@@ -204,7 +204,7 @@ export async function resolveGitHubAuth(
   const stored = readStoredTokens();
   const envToken =
     stored.githubToken ||
-    process.env.FLOWLENS_GITHUB_TOKEN ||
+    process.env.MOLECODE_GITHUB_TOKEN ||
     process.env.GITHUB_TOKEN ||
     process.env.GH_TOKEN;
   if (envToken?.trim()) {
@@ -239,7 +239,7 @@ export async function resolveAzdoAuth(
   const stored = readStoredTokens();
   const pat =
     stored.azdoToken ||
-    process.env.FLOWLENS_AZDO_TOKEN ||
+    process.env.MOLECODE_AZDO_TOKEN ||
     process.env.AZURE_DEVOPS_EXT_PAT ||
     process.env.AZDO_PAT;
   if (pat?.trim()) {
@@ -580,7 +580,7 @@ export async function detectRepoForge(repoPath: string): Promise<ForgeRepoRef> {
 
 /**
  * Cross-platform local workspace matcher: checks `cwd` first, then sibling
- * directories in `path.dirname(cwd)` and any user-configured `FLOWLENS_SEARCH_DIRS`
+ * directories in `path.dirname(cwd)` and any user-configured `MOLECODE_SEARCH_DIRS`
  * (`path.delimiter`-separated) so already-cloned large repos (GitHub or Azure DevOps)
  * open instantaneously without re-cloning, with zero OS/machine hardcoding.
  */
@@ -605,8 +605,8 @@ export async function findMatchingLocalCheckout(
     }
   }
 
-  if (process.env.FLOWLENS_SEARCH_DIRS) {
-    for (const root of process.env.FLOWLENS_SEARCH_DIRS.split(path.delimiter)) {
+  if (process.env.MOLECODE_SEARCH_DIRS) {
+    for (const root of process.env.MOLECODE_SEARCH_DIRS.split(path.delimiter)) {
       if (!root.trim()) continue;
       try {
         const resolved = path.resolve(root.trim());
@@ -667,7 +667,7 @@ export async function listForgeOpenPullRequests(
       }/${forge.repoName}/pulls?state=open&per_page=20`;
       const headers: Record<string, string> = {
         Accept: "application/vnd.github+json",
-        "User-Agent": "FlowLens/1.0"
+        "User-Agent": "MoleCode/1.0"
       };
       if (auth.token) {
         headers.Authorization = `Bearer ${auth.token}`;
@@ -760,7 +760,7 @@ export async function listForgeOpenPullRequests(
           headers: {
             Accept: "application/json",
             Authorization: auth.header,
-            "User-Agent": "FlowLens/1.0"
+            "User-Agent": "MoleCode/1.0"
           },
           signal: AbortSignal.timeout(8000)
         });
@@ -857,7 +857,7 @@ export async function fetchForgePullRequestMetadata(
       }/${forge.repoName}/pulls/${prNumber}`;
       const headers: Record<string, string> = {
         Accept: "application/vnd.github+json",
-        "User-Agent": "FlowLens/1.0"
+        "User-Agent": "MoleCode/1.0"
       };
       if (auth.token) {
         headers.Authorization = `Bearer ${auth.token}`;
@@ -954,7 +954,7 @@ export async function fetchForgePullRequestMetadata(
           headers: {
             Accept: "application/json",
             Authorization: auth.header,
-            "User-Agent": "FlowLens/1.0"
+            "User-Agent": "MoleCode/1.0"
           },
           signal: AbortSignal.timeout(8000)
         });
@@ -1040,7 +1040,7 @@ export async function createForgePullRequest(
 
   if (forge.provider === "github") {
     if (isProviderDisconnected("github")) {
-      throw new Error("GitHub is disconnected. Reconnect in FlowLens before creating a PR.");
+      throw new Error("GitHub is disconnected. Reconnect in MoleCode before creating a PR.");
     }
     const auth = await resolveGitHubAuth(forge.host, repoPath);
     if (auth.token) {
@@ -1054,7 +1054,7 @@ export async function createForgePullRequest(
             Accept: "application/vnd.github+json",
             Authorization: `Bearer ${auth.token}`,
             "Content-Type": "application/json",
-            "User-Agent": "FlowLens/1.0"
+            "User-Agent": "MoleCode/1.0"
           },
           body: JSON.stringify({
             title,
@@ -1111,7 +1111,7 @@ export async function createForgePullRequest(
   if (forge.provider === "azdo") {
     if (isProviderDisconnected("azdo")) {
       throw new Error(
-        "Azure DevOps is disconnected. Reconnect in FlowLens before creating a PR."
+        "Azure DevOps is disconnected. Reconnect in MoleCode before creating a PR."
       );
     }
     const auth = await resolveAzdoAuth(forge.host, forge.ownerOrOrg, repoPath);
@@ -1123,7 +1123,7 @@ export async function createForgePullRequest(
           Accept: "application/json",
           Authorization: auth.header,
           "Content-Type": "application/json",
-          "User-Agent": "FlowLens/1.0"
+          "User-Agent": "MoleCode/1.0"
         },
         body: JSON.stringify({
           sourceRefName: sourceBranch.startsWith("refs/heads/")
@@ -1200,7 +1200,7 @@ export async function mergeForgePullRequest(params: {
 
   if (forge.provider === "github") {
     if (isProviderDisconnected("github")) {
-      throw new Error("GitHub is disconnected. Reconnect in FlowLens before merging a PR.");
+      throw new Error("GitHub is disconnected. Reconnect in MoleCode before merging a PR.");
     }
     const auth = await resolveGitHubAuth(forge.host, repoPath);
     if (auth.token) {
@@ -1213,7 +1213,7 @@ export async function mergeForgePullRequest(params: {
           Accept: "application/vnd.github+json",
           Authorization: `Bearer ${auth.token}`,
           "Content-Type": "application/json",
-          "User-Agent": "FlowLens/1.0"
+          "User-Agent": "MoleCode/1.0"
         },
         body: JSON.stringify({ merge_method: mergeMethod }),
         signal: AbortSignal.timeout(15000)
@@ -1254,7 +1254,7 @@ export async function mergeForgePullRequest(params: {
   if (forge.provider === "azdo") {
     if (isProviderDisconnected("azdo")) {
       throw new Error(
-        "Azure DevOps is disconnected. Reconnect in FlowLens before merging a PR."
+        "Azure DevOps is disconnected. Reconnect in MoleCode before merging a PR."
       );
     }
     const auth = await resolveAzdoAuth(forge.host, forge.ownerOrOrg, repoPath);
@@ -1264,7 +1264,7 @@ export async function mergeForgePullRequest(params: {
         headers: {
           Accept: "application/json",
           Authorization: auth.header,
-          "User-Agent": "FlowLens/1.0"
+          "User-Agent": "MoleCode/1.0"
         },
         signal: AbortSignal.timeout(10000)
       });
@@ -1286,7 +1286,7 @@ export async function mergeForgePullRequest(params: {
           Accept: "application/json",
           Authorization: auth.header,
           "Content-Type": "application/json",
-          "User-Agent": "FlowLens/1.0"
+          "User-Agent": "MoleCode/1.0"
         },
         body: JSON.stringify({
           status: "completed",
@@ -1462,7 +1462,7 @@ async function readGitUserIdentity(
 async function resolveGitHubConnectedProfile(params: {
   cwd: string;
   repoForge: ForgeRepoRef;
-  settings: ProviderFlowLensSettings;
+  settings: ProviderMoleCodeSettings;
   hasExplicitSettings: boolean;
   fetchFn: typeof fetch;
   hasCustomFetch: boolean;
@@ -1530,7 +1530,7 @@ async function resolveGitHubConnectedProfile(params: {
         headers: {
           Accept: "application/vnd.github+json",
           Authorization: `Bearer ${auth.token}`,
-          "User-Agent": "FlowLens/1.0",
+          "User-Agent": "MoleCode/1.0",
           "X-GitHub-Api-Version": "2022-11-28"
         },
         signal: AbortSignal.timeout(4500)
@@ -1643,7 +1643,7 @@ async function resolveGitHubConnectedProfile(params: {
 async function resolveAzdoConnectedProfile(params: {
   cwd: string;
   repoForge: ForgeRepoRef;
-  settings: ProviderFlowLensSettings;
+  settings: ProviderMoleCodeSettings;
   hasExplicitSettings: boolean;
   fetchFn: typeof fetch;
 }): Promise<ConnectedAccountProfile> {
@@ -1712,7 +1712,7 @@ async function resolveAzdoConnectedProfile(params: {
           headers: {
             Accept: "application/json",
             Authorization: auth.header,
-            "User-Agent": "FlowLens/1.0"
+            "User-Agent": "MoleCode/1.0"
           },
           signal: AbortSignal.timeout(4500)
         }

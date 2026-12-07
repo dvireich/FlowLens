@@ -17,7 +17,7 @@ const IGNORED_SEGMENTS = new Set([
   ".venv",
   "venv",
   "__pycache__",
-  ".flowlens",
+  ".molecode",
   "test-results",
   "playwright-report",
   "scripts",

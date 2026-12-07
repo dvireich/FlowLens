@@ -6,7 +6,7 @@ import type {
   AiProviderKind,
   DeepPartial,
   EnvironmentCapabilities,
-  FlowLensSettings,
+  MoleCodeSettings,
 } from "./types.js";
 
 export const MASKED_SECRET = "********";
@@ -38,7 +38,7 @@ export interface SettingsStoreOptions {
   platform?: NodeJS.Platform;
 }
 
-export function createDefaultSettings(): FlowLensSettings {
+export function createDefaultSettings(): MoleCodeSettings {
   return {
     ai: {
       understandingProvider: "auto",
@@ -70,7 +70,7 @@ export function createDefaultSettings(): FlowLensSettings {
         azdo: false,
       },
       createPrAsDraft: false,
-      branchPrefix: "flowlens/",
+      branchPrefix: "molecode/",
       enableAzureDevOpsMcp: true,
     },
     preferences: {
@@ -86,8 +86,8 @@ export function resolveHomeDirectory(options?: SettingsStoreOptions): string {
   if (options?.homeDir) {
     return options.homeDir;
   }
-  if (env.FLOWLENS_HOME && env.FLOWLENS_HOME.trim().length > 0) {
-    return env.FLOWLENS_HOME.trim();
+  if (env.MOLECODE_HOME && env.MOLECODE_HOME.trim().length > 0) {
+    return env.MOLECODE_HOME.trim();
   }
   return os.homedir();
 }
@@ -97,11 +97,11 @@ export function getSettingsFilePath(options?: SettingsStoreOptions): string {
   if (options?.settingsPath) {
     return options.settingsPath;
   }
-  if (env.FLOWLENS_SETTINGS_PATH && env.FLOWLENS_SETTINGS_PATH.trim().length > 0) {
-    return env.FLOWLENS_SETTINGS_PATH.trim();
+  if (env.MOLECODE_SETTINGS_PATH && env.MOLECODE_SETTINGS_PATH.trim().length > 0) {
+    return env.MOLECODE_SETTINGS_PATH.trim();
   }
   const homeDir = resolveHomeDirectory(options);
-  return path.join(homeDir, ".flowlens", "settings.json");
+  return path.join(homeDir, ".molecode", "settings.json");
 }
 
 function resolveSecretUpdate(
@@ -170,9 +170,9 @@ function normalizeDisconnectedProviders(
 }
 
 export function mergeSettings(
-  current: FlowLensSettings,
-  partial?: DeepPartial<FlowLensSettings>
-): FlowLensSettings {
+  current: MoleCodeSettings,
+  partial?: DeepPartial<MoleCodeSettings>
+): MoleCodeSettings {
   if (!partial) {
     return structuredClone(current);
   }
@@ -345,7 +345,7 @@ export function mergeSettings(
   };
 }
 
-export function loadSettings(options?: SettingsStoreOptions): FlowLensSettings {
+export function loadSettings(options?: SettingsStoreOptions): MoleCodeSettings {
   const defaults = createDefaultSettings();
   const filePath = getSettingsFilePath(options);
 
@@ -355,7 +355,7 @@ export function loadSettings(options?: SettingsStoreOptions): FlowLensSettings {
 
   try {
     const raw = fs.readFileSync(filePath, "utf8");
-    const parsed = JSON.parse(raw) as DeepPartial<FlowLensSettings>;
+    const parsed = JSON.parse(raw) as DeepPartial<MoleCodeSettings>;
     return mergeSettings(defaults, parsed);
   } catch {
     return defaults;
@@ -363,9 +363,9 @@ export function loadSettings(options?: SettingsStoreOptions): FlowLensSettings {
 }
 
 export function saveSettings(
-  partial: DeepPartial<FlowLensSettings>,
+  partial: DeepPartial<MoleCodeSettings>,
   options?: SettingsStoreOptions
-): FlowLensSettings {
+): MoleCodeSettings {
   const platform = options?.platform ?? process.platform;
   const filePath = getSettingsFilePath(options);
   const dirPath = path.dirname(filePath);
@@ -432,7 +432,7 @@ export function saveSettings(
   return next;
 }
 
-export function maskSettingsSecrets(settings: FlowLensSettings): FlowLensSettings {
+export function maskSettingsSecrets(settings: MoleCodeSettings): MoleCodeSettings {
   const masked = structuredClone(settings);
   if (masked.ai.openai.apiKey) {
     masked.ai.openai.apiKey = MASKED_SECRET;
@@ -454,7 +454,7 @@ export function maskSettingsSecrets(settings: FlowLensSettings): FlowLensSetting
 
 export function getMaskedSettingsForClient(
   options?: SettingsStoreOptions
-): FlowLensSettings {
+): MoleCodeSettings {
   return maskSettingsSecrets(loadSettings(options));
 }
 
@@ -521,12 +521,12 @@ export function resolveExecutableInPath(
   return undefined;
 }
 
-function hasFlowLensMcpInRecord(mcpServers: unknown): boolean {
+function hasMoleCodeMcpInRecord(mcpServers: unknown): boolean {
   if (!mcpServers || typeof mcpServers !== "object") {
     return false;
   }
   return Object.keys(mcpServers as Record<string, unknown>).some((serverName) =>
-    serverName.toLowerCase().includes("flowlens")
+    serverName.toLowerCase().includes("molecode")
   );
 }
 
@@ -540,12 +540,12 @@ function detectClaudeMcpConfigured(claudeConfigPath: string): boolean {
       mcpServers?: unknown;
       projects?: Record<string, { mcpServers?: unknown }>;
     };
-    if (hasFlowLensMcpInRecord(parsed.mcpServers)) {
+    if (hasMoleCodeMcpInRecord(parsed.mcpServers)) {
       return true;
     }
     if (parsed.projects && typeof parsed.projects === "object") {
       for (const projectConfig of Object.values(parsed.projects)) {
-        if (hasFlowLensMcpInRecord(projectConfig?.mcpServers)) {
+        if (hasMoleCodeMcpInRecord(projectConfig?.mcpServers)) {
           return true;
         }
       }
@@ -573,7 +573,7 @@ export function detectEnvironmentCapabilities(
     homeDir,
     ".copilot",
     "extensions",
-    "flowlens",
+    "molecode",
     "extension.mjs"
   );
   const copilotExtensionInstalled = fs.existsSync(copilotExtensionPath);

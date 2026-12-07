@@ -40,8 +40,8 @@ function normalizeAbsPath(absPath: string): string {
 }
 
 export function getParseCacheDir(): string {
-  const home = process.env.FLOWLENS_HOME?.trim() || os.homedir();
-  return path.join(home, ".flowlens", "cache", "parsed-blobs");
+  const home = process.env.MOLECODE_HOME?.trim() || os.homedir();
+  return path.join(home, ".molecode", "cache", "parsed-blobs");
 }
 
 export function buildParseCacheKeyHash(filePath: string, blobSha: string): string {

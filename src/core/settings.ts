@@ -12,7 +12,7 @@ import {
 import type {
   AiProviderKind,
   DeepPartial,
-  FlowLensSettings as ProviderSettings
+  MoleCodeSettings as ProviderSettings
 } from "../providers/types.js";
 import {
   detectEnvironmentCapabilities,
@@ -74,9 +74,9 @@ export interface UiCompatibleSettings {
   };
 }
 
-export type FlowLensSettings = UiCompatibleSettings;
+export type MoleCodeSettings = UiCompatibleSettings;
 
-export interface FlowLensSettingsResponse {
+export interface MoleCodeSettingsResponse {
   settings: UiCompatibleSettings;
   maskedSecrets: {
     hasAiApiKey: boolean;
@@ -105,9 +105,9 @@ export interface FlowLensSettingsResponse {
 const DEFAULT_MCP_SNIPPET = JSON.stringify(
   {
     mcpServers: {
-      flowlens: {
+      molecode: {
         command: "npx",
-        args: ["-y", "github:dvireich/FlowLens", "mcp"]
+        args: ["-y", "github:dvireich/MoleCode", "mcp"]
       }
     }
   },
@@ -275,7 +275,7 @@ function toProviderPartial(input: Record<string, unknown>): DeepPartial<Provider
 export function isCopilotExtensionInstalled(): boolean {
   const copilotHome =
     process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot");
-  const extEntry = path.join(copilotHome, "extensions", "flowlens", "extension.mjs");
+  const extEntry = path.join(copilotHome, "extensions", "molecode", "extension.mjs");
   return fs.existsSync(extEntry);
 }
 
@@ -286,7 +286,7 @@ export function isClaudeMcpInstalled(): boolean {
       const parsed = JSON.parse(fs.readFileSync(claudeJson, "utf8")) as {
         mcpServers?: Record<string, unknown>;
       };
-      if (parsed.mcpServers && "flowlens" in parsed.mcpServers) {
+      if (parsed.mcpServers && "molecode" in parsed.mcpServers) {
         return true;
       }
     } catch {
@@ -370,7 +370,7 @@ export function updateSettings(patch: Record<string, unknown>): UiCompatibleSett
   invalidateCapabilitiesCache();
 
   if (next.forges.enableAzureDevOpsMcp) {
-    process.env.FLOWLENS_ENABLE_AZDO_MCP = "1";
+    process.env.MOLECODE_ENABLE_AZDO_MCP = "1";
   }
 
   return toUiSettings(next, false);
@@ -378,7 +378,7 @@ export function updateSettings(patch: Record<string, unknown>): UiCompatibleSett
 
 export async function buildSettingsResponse(
   cwd: string
-): Promise<FlowLensSettingsResponse> {
+): Promise<MoleCodeSettingsResponse> {
   const raw = loadStoreSettings();
   const forge = await detectRepoForge(cwd);
   const envCaps = await detectEnvironmentCapabilities(cwd, forge);

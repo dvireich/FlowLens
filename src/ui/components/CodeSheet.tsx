@@ -3,13 +3,13 @@ import { ArrowLeft, Code2, X } from "lucide-react";
 import { humanizeArchTitle, resolveSnapshotScenarios, sanitizePlainTextLabel } from "../layout";
 import type {
   CodeSheetState,
-  FlowLensSnapshot,
+  MoleCodeSnapshot,
   SelectedElement
 } from "../types";
 import { PrecisionMicroscopeView } from "./PrecisionMicroscopeView";
 
 export interface CodeSheetProps {
-  snapshot: FlowLensSnapshot;
+  snapshot: MoleCodeSnapshot;
   state: CodeSheetState;
   onUpdateState: (patch: Partial<CodeSheetState>) => void;
   onClose: () => void;

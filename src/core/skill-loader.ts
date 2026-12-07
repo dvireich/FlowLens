@@ -6,7 +6,7 @@ const cache = new Map<string, string>();
 
 /**
  * Loads `skills/<name>/SKILL.md`, resolving across the source checkout, `dist/` and
- * `.github/extensions/flowlens/`, or returns `fallback` when the file is not shipped.
+ * `.github/extensions/molecode/`, or returns `fallback` when the file is not shipped.
  */
 export function loadSkillMarkdown(skillName: string, fallback: string): string {
   const cached = cache.get(skillName);

@@ -1,9 +1,9 @@
 ---
-name: flowlens-architecture
+name: molecode-architecture
 description: Principles for cutting a codebase into its real architecture layers the way an engineer explains a design, big picture first, and for naming and explaining each layer and each "this layer calls that layer" edge in plain words.
 ---
 
-# FlowLens Architecture Skill
+# MoleCode Architecture Skill
 
 ## Role & Situation
 

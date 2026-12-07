@@ -8,7 +8,7 @@ import {
   runSemanticComprehensionOperation,
   type ComprehensionOperationInput
 } from "./comprehension-operation.js";
-import type { ArchNode, DiscoveredConcept, FlowLensSnapshot } from "./types.js";
+import type { ArchNode, DiscoveredConcept, MoleCodeSnapshot } from "./types.js";
 
 export interface CachedSemanticEnrichment {
   narrative: string;
@@ -68,7 +68,7 @@ export type PromptCompletionFn = (
 
 export interface SemanticEnrichmentOptions {
   completeFn?: PromptCompletionFn;
-  onPartialSnapshot?: (snapshot: FlowLensSnapshot) => void;
+  onPartialSnapshot?: (snapshot: MoleCodeSnapshot) => void;
   concurrency?: number;
   ignoreDisableEnv?: boolean;
 }
@@ -89,8 +89,8 @@ const DEFAULT_SHARD_CONCURRENCY = 3;
 const AI_CALL_TIMEOUT_MS = 180_000;
 
 export function getCacheDir(): string {
-  const home = process.env.FLOWLENS_HOME?.trim() || os.homedir();
-  return path.join(home, ".flowlens", "cache");
+  const home = process.env.MOLECODE_HOME?.trim() || os.homedir();
+  return path.join(home, ".molecode", "cache");
 }
 
 export function writeJsonCacheAtomic(filePath: string, payload: unknown): void {
@@ -138,7 +138,7 @@ export async function mapWithConcurrency<T, R>(
   return results;
 }
 
-export function computeSemanticSignature(snapshot: FlowLensSnapshot): string {
+export function computeSemanticSignature(snapshot: MoleCodeSnapshot): string {
   const hash = crypto.createHash("sha256");
   hash.update("v7-evidence-grounded:");
   hash.update(snapshot.target.repoName);
@@ -168,7 +168,7 @@ export function computeSemanticSignature(snapshot: FlowLensSnapshot): string {
 }
 
 export function computeShardSignature(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   shardNodes: ArchNode[]
 ): string {
   const hash = crypto.createHash("sha256");
@@ -191,7 +191,7 @@ export function computeShardSignature(
 }
 
 export function partitionSnapshotIntoShards(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   maxNodesPerShard = DEFAULT_SHARD_SIZE
 ): SemanticShardPlan[] {
   const shardCap = Math.max(1, maxNodesPerShard);
@@ -309,11 +309,11 @@ export function partitionSnapshotIntoShards(
 }
 
 function logAi(message: string): void {
-  if (process.env.FLOWLENS_AI_LOG === "0") return;
-  process.stderr.write(`[flowlens:ai] ${message}\n`);
+  if (process.env.MOLECODE_AI_LOG === "0") return;
+  process.stderr.write(`[molecode:ai] ${message}\n`);
 }
 
-function computeJourneysSignature(snapshot: FlowLensSnapshot): string {
+function computeJourneysSignature(snapshot: MoleCodeSnapshot): string {
   const hash = crypto.createHash("sha256");
   hash.update("v1-journeys:");
   hash.update(snapshot.target.repoName);
@@ -326,7 +326,7 @@ function computeJourneysSignature(snapshot: FlowLensSnapshot): string {
   return hash.digest("hex").slice(0, 24);
 }
 
-function buildJourneysOperationInput(snapshot: FlowLensSnapshot): ComprehensionOperationInput {
+function buildJourneysOperationInput(snapshot: MoleCodeSnapshot): ComprehensionOperationInput {
   const graph = buildEvidenceGraph(snapshot);
   const scenarios = (buildScenariosForOperationInput(snapshot) ?? []).map((sc) => {
     const full = (snapshot.scenarios ?? []).find((s) => s.id === sc.id);
@@ -361,7 +361,7 @@ function buildJourneysOperationInput(snapshot: FlowLensSnapshot): ComprehensionO
  * that runs before the per-part shards; waiting for the final reduce pass took ~10 minutes.
  */
 async function runJourneysPass(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   runner: PromptCompletionFn
 ): Promise<CachedSemanticEnrichment | null> {
   if ((snapshot.scenarios ?? []).length === 0) return null;
@@ -521,9 +521,9 @@ function mergeEnrichmentInto(
 }
 
 export function applySemanticEnrichmentToSnapshot(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   enrichment: CachedSemanticEnrichment
-): FlowLensSnapshot {
+): MoleCodeSnapshot {
   const next = structuredClone(snapshot);
   if (isValidTextBounds(enrichment.narrative)) {
     next.mainFlow.narrative = enrichment.narrative.trim();
@@ -689,7 +689,7 @@ export function applySemanticEnrichmentToSnapshot(
 }
 
 function buildScenariosForOperationInput(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   mergedNodes?: CachedSemanticEnrichment["nodes"]
 ): ComprehensionOperationInput["scenarios"] {
   const scenarios = snapshot.scenarios ?? [];
@@ -744,7 +744,7 @@ const MAX_DECISIONS_IN_EVIDENCE = 5;
 const MAX_CODE_EXCERPT_CHARS = 700;
 const MAX_BODY_LINES_IN_EXCERPT = 24;
 
-function buildEvidenceGraph(snapshot: FlowLensSnapshot): EvidenceGraph {
+function buildEvidenceGraph(snapshot: MoleCodeSnapshot): EvidenceGraph {
   const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
   const callersById = new Map<string, Set<string>>();
   const calleesById = new Map<string, Set<string>>();
@@ -820,7 +820,7 @@ function describeNodeEvidence(
 }
 
 function buildShardOperationInput(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   shard: SemanticShardPlan,
   totalShards: number
 ): ComprehensionOperationInput {
@@ -886,7 +886,7 @@ function buildShardOperationInput(
 }
 
 function buildReduceOperationInput(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   shardNarratives: Array<{ groupKey: string; narrative: string }>,
   mergedStages: CachedSemanticEnrichment["stages"],
   mergedNodes: CachedSemanticEnrichment["nodes"]
@@ -920,12 +920,12 @@ function buildReduceOperationInput(
 }
 
 export async function runBackgroundSemanticEnrichment(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   signature?: string,
   options?: SemanticEnrichmentOptions
 ): Promise<CachedSemanticEnrichment | null> {
   if (
-    process.env.FLOWLENS_DISABLE_BG_AI === "1" &&
+    process.env.MOLECODE_DISABLE_BG_AI === "1" &&
     !options?.completeFn &&
     !options?.ignoreDisableEnv
   ) {

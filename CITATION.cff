@@ -12,8 +12,8 @@ authors:
   - given-names: Dvir
     family-names: Reich
     alias: dvireich
-repository-code: "https://github.com/dvireich/FlowLens"
-url: "https://github.com/dvireich/FlowLens/blob/main/docs/layer-driven-design.md"
+repository-code: "https://github.com/dvireich/MoleCode"
+url: "https://github.com/dvireich/MoleCode/blob/main/docs/layer-driven-design.md"
 license: MIT
 date-released: "2026-12-07"
 keywords:

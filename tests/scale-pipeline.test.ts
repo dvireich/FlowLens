@@ -7,7 +7,7 @@ import {
   partitionSnapshotIntoShards,
   runBackgroundSemanticEnrichment
 } from "../src/core/ai-enricher.js";
-import { FlowLensEngine } from "../src/core/engine.js";
+import { MoleCodeEngine } from "../src/core/engine.js";
 import { readGitBlobsBatch, readIndexedSourceTree, runCmd } from "../src/core/git-utils.js";
 import { analyzeRepositoryFilesParallel } from "../src/core/parallel-analyzer.js";
 import {
@@ -16,11 +16,11 @@ import {
   getParseCacheStats,
   resetParseCacheStatsForTests
 } from "../src/core/parse-cache.js";
-import type { ArchNode, FlowLensSnapshot } from "../src/core/types.js";
+import type { ArchNode, MoleCodeSnapshot } from "../src/core/types.js";
 
-const scratchRoot = path.join(process.cwd(), ".flowlens", "scale-test-tmp");
+const scratchRoot = path.join(process.cwd(), ".molecode", "scale-test-tmp");
 const createdDirs: string[] = [];
-const originalFlowLensHome = process.env.FLOWLENS_HOME;
+const originalMoleCodeHome = process.env.MOLECODE_HOME;
 
 function createScratchDir(prefix: string): string {
   fs.mkdirSync(scratchRoot, { recursive: true });
@@ -34,22 +34,22 @@ function createScratchDir(prefix: string): string {
 async function initGitRepo(dir: string): Promise<void> {
   await runCmd("git", ["init", "-b", "main"], dir);
   await runCmd("git", ["config", "user.name", "Scale Pipeline Test"], dir);
-  await runCmd("git", ["config", "user.email", "scale@flowlens.dev"], dir);
+  await runCmd("git", ["config", "user.email", "scale@molecode.dev"], dir);
 }
 
 beforeEach(() => {
-  const isolatedHome = createScratchDir("flowlens-home");
-  process.env.FLOWLENS_HOME = isolatedHome;
+  const isolatedHome = createScratchDir("molecode-home");
+  process.env.MOLECODE_HOME = isolatedHome;
   clearParseCache();
   resetParseCacheStatsForTests();
 });
 
 afterEach(() => {
   clearMemoryParseCache();
-  if (originalFlowLensHome === undefined) {
-    delete process.env.FLOWLENS_HOME;
+  if (originalMoleCodeHome === undefined) {
+    delete process.env.MOLECODE_HOME;
   } else {
-    process.env.FLOWLENS_HOME = originalFlowLensHome;
+    process.env.MOLECODE_HOME = originalMoleCodeHome;
   }
   for (const dir of createdDirs.splice(0, createdDirs.length)) {
     try {
@@ -168,7 +168,7 @@ export class LedgerRepository {
     clearParseCache();
     resetParseCacheStatsForTests();
 
-    const engine1 = new FlowLensEngine({
+    const engine1 = new MoleCodeEngine({
       watch: false,
       initialTarget: { cwd: repoDir, kind: "branch", branch: "main" }
     });
@@ -183,7 +183,7 @@ export class LedgerRepository {
 
     // 2nd run: 100% memory cache hits, 0 misses / 0 reparses
     resetParseCacheStatsForTests();
-    const engine2 = new FlowLensEngine({
+    const engine2 = new MoleCodeEngine({
       watch: false,
       initialTarget: { cwd: repoDir, kind: "branch", branch: "main" }
     });
@@ -198,7 +198,7 @@ export class LedgerRepository {
     clearMemoryParseCache();
     resetParseCacheStatsForTests();
 
-    const engine3 = new FlowLensEngine({
+    const engine3 = new MoleCodeEngine({
       watch: false,
       initialTarget: { cwd: repoDir, kind: "branch", branch: "main" }
     });
@@ -211,7 +211,7 @@ export class LedgerRepository {
 
     // Verify WORKING tree stat fast-map also achieves 0 misses on unchanged files
     resetParseCacheStatsForTests();
-    const workEngine1 = new FlowLensEngine({
+    const workEngine1 = new MoleCodeEngine({
       watch: false,
       initialTarget: { cwd: repoDir, kind: "working" }
     });
@@ -219,7 +219,7 @@ export class LedgerRepository {
     workEngine1.dispose();
 
     resetParseCacheStatsForTests();
-    const workEngine2 = new FlowLensEngine({
+    const workEngine2 = new MoleCodeEngine({
       watch: false,
       initialTarget: { cwd: repoDir, kind: "working" }
     });
@@ -331,7 +331,7 @@ export class OrderController1 {
     clearParseCache();
     resetParseCacheStatsForTests();
 
-    const engine = new FlowLensEngine({
+    const engine = new MoleCodeEngine({
       watch: false,
       initialTarget: {
         cwd: repoDir,
@@ -391,7 +391,7 @@ export class OrderController1 {
     await runCmd("git", ["add", "-A"], repoDir);
     await runCmd("git", ["commit", "-m", "Add FraudRuleGuard and retire Service20"], repoDir);
 
-    const engineAddRem = new FlowLensEngine({
+    const engineAddRem = new MoleCodeEngine({
       watch: false,
       initialTarget: {
         cwd: repoDir,
@@ -474,7 +474,7 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
 
       // Run 1: full engine analysis from cold cache using Worker pool
       clearParseCache();
-      const engineRun1 = new FlowLensEngine({
+      const engineRun1 = new MoleCodeEngine({
         watch: false,
         forceWorkers: true,
         initialTarget: { cwd: repoDir, kind: "working" }
@@ -484,7 +484,7 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
 
       // Run 2: clear cache again to force fresh multi-threaded Worker execution and compare determinism
       clearParseCache();
-      const engineRun2 = new FlowLensEngine({
+      const engineRun2 = new MoleCodeEngine({
         watch: false,
         forceWorkers: true,
         initialTarget: { cwd: repoDir, kind: "working" }
@@ -518,7 +518,7 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
   );
 
   it("Test 4: enriches >32 nodes (55 nodes across 3 shards + 5-shard concurrency cap <= 4) with per-shard caching and diffSummary scenario propagation", async () => {
-    const buildSyntheticSnapshot = (nodeCount: number): FlowLensSnapshot => {
+    const buildSyntheticSnapshot = (nodeCount: number): MoleCodeSnapshot => {
       const nodes: ArchNode[] = [];
       const stageNodeIds: [string[], string[], string[]] = [[], [], []];
 
@@ -755,7 +755,7 @@ ${fieldLine}  public executeStep${pad}(payloadId: string): string {
     let shardCallCount = 0;
     let reduceCallCount = 0;
     let journeysCallCount = 0;
-    const partialSnapshots: FlowLensSnapshot[] = [];
+    const partialSnapshots: MoleCodeSnapshot[] = [];
 
     const mockCompleteFn = async (prompt: string): Promise<{ text: string }> => {
       activeCalls += 1;

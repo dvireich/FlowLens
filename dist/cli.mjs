@@ -49,7 +49,7 @@ function createDefaultSettings() {
         azdo: false
       },
       createPrAsDraft: false,
-      branchPrefix: "flowlens/",
+      branchPrefix: "molecode/",
       enableAzureDevOpsMcp: true
     },
     preferences: {
@@ -64,8 +64,8 @@ function resolveHomeDirectory(options) {
   if (options?.homeDir) {
     return options.homeDir;
   }
-  if (env.FLOWLENS_HOME && env.FLOWLENS_HOME.trim().length > 0) {
-    return env.FLOWLENS_HOME.trim();
+  if (env.MOLECODE_HOME && env.MOLECODE_HOME.trim().length > 0) {
+    return env.MOLECODE_HOME.trim();
   }
   return os.homedir();
 }
@@ -74,11 +74,11 @@ function getSettingsFilePath(options) {
   if (options?.settingsPath) {
     return options.settingsPath;
   }
-  if (env.FLOWLENS_SETTINGS_PATH && env.FLOWLENS_SETTINGS_PATH.trim().length > 0) {
-    return env.FLOWLENS_SETTINGS_PATH.trim();
+  if (env.MOLECODE_SETTINGS_PATH && env.MOLECODE_SETTINGS_PATH.trim().length > 0) {
+    return env.MOLECODE_SETTINGS_PATH.trim();
   }
   const homeDir = resolveHomeDirectory(options);
-  return path.join(homeDir, ".flowlens", "settings.json");
+  return path.join(homeDir, ".molecode", "settings.json");
 }
 function resolveSecretUpdate(incoming, existing) {
   if (incoming === void 0 || incoming === MASKED_SECRET) {
@@ -619,7 +619,7 @@ async function completeWithOpenAiCompatible(providerKind, prompt, settings, opti
   const apiKey = providerKind === "openai" ? resolveOpenAiApiKey(settings, env) : void 0;
   if (providerKind === "openai" && !apiKey && baseUrl.includes("api.openai.com")) {
     throw new Error(
-      "OpenAI API key is not configured in FlowLens settings or OPENAI_API_KEY."
+      "OpenAI API key is not configured in MoleCode settings or OPENAI_API_KEY."
     );
   }
   const messages = [];
@@ -665,7 +665,7 @@ async function completeWithAnthropic(prompt, settings, options) {
   const apiKey = resolveAnthropicApiKey(settings, env);
   if (!apiKey) {
     throw new Error(
-      "Anthropic API key is not configured in FlowLens settings or ANTHROPIC_API_KEY."
+      "Anthropic API key is not configured in MoleCode settings or ANTHROPIC_API_KEY."
     );
   }
   const baseUrl = normalizeBaseUrl(settings.ai.anthropic.baseUrl);
@@ -714,7 +714,7 @@ async function completeWithGemini(prompt, settings, options) {
   const apiKey = resolveGeminiApiKey(settings, env);
   if (!apiKey) {
     throw new Error(
-      "Gemini API key is not configured in FlowLens settings or GEMINI_API_KEY."
+      "Gemini API key is not configured in MoleCode settings or GEMINI_API_KEY."
     );
   }
   const rawBaseUrl = settings.ai.gemini.baseUrl?.trim() || env.GEMINI_BASE_URL?.trim() || "https://generativelanguage.googleapis.com";
@@ -788,7 +788,7 @@ async function executeCustomCliTemplate(commandTemplate, fullPrompt, options) {
   if (usesPromptFile) {
     tempPromptFilePath = path2.join(
       os2.tmpdir(),
-      `flowlens-prompt-${process.pid}-${crypto2.randomUUID()}.txt`
+      `molecode-prompt-${process.pid}-${crypto2.randomUUID()}.txt`
     );
     fs2.writeFileSync(tempPromptFilePath, fullPrompt, {
       encoding: "utf8",
@@ -860,7 +860,7 @@ async function withCliSafePrompt(executable, fullPrompt, env, run) {
   }
   const promptFile = path2.join(
     os2.tmpdir(),
-    `flowlens-prompt-${crypto2.randomBytes(6).toString("hex")}.md`
+    `molecode-prompt-${crypto2.randomBytes(6).toString("hex")}.md`
   );
   fs2.writeFileSync(promptFile, reflowLongLines(fullPrompt), "utf8");
   try {
@@ -1401,7 +1401,7 @@ async function executeWithSingleAgentProvider(provider, params, settings) {
   onLog?.(`Gathering worktree context for ${provider} structured file editor...`);
   const contextText = collectWorktreeContext(worktreePath, prompt);
   const systemPrompt = [
-    "You are FlowLens's deterministic coding agent.",
+    "You are MoleCode's deterministic coding agent.",
     "Inspect the provided workspace files and produce a precise file edit plan as a strict JSON object with the exact schema:",
     '{ "summary": "concise summary of changes", "edits": [ { "filePath": "relative/path/inside/worktree.ts", "operation": "modify" | "create" | "delete", "search": "exact substring to replace (for modify)", "replace": "replacement substring (for modify)", "fullContent": "complete file contents (for create, or full-file modify)" } ] }',
     "Rules:",
@@ -1503,7 +1503,7 @@ var init_ai_provider = __esm({
       ".venv",
       "venv",
       "__pycache__",
-      ".flowlens"
+      ".molecode"
     ]);
     BINARY_EXTENSIONS = /* @__PURE__ */ new Set([
       ".png",
@@ -1554,8 +1554,8 @@ function normalizeAbsPath(absPath) {
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 function getParseCacheDir() {
-  const home = process.env.FLOWLENS_HOME?.trim() || os3.homedir();
-  return path3.join(home, ".flowlens", "cache", "parsed-blobs");
+  const home = process.env.MOLECODE_HOME?.trim() || os3.homedir();
+  return path3.join(home, ".molecode", "cache", "parsed-blobs");
 }
 function buildParseCacheKeyHash(filePath, blobSha) {
   const normPath = normalizeRelPath(filePath);
@@ -1892,7 +1892,7 @@ var init_subsystem_detector = __esm({
       ".venv",
       "venv",
       "__pycache__",
-      ".flowlens",
+      ".molecode",
       "test-results",
       "playwright-report",
       "scripts",
@@ -2559,7 +2559,7 @@ var init_git_utils = __esm({
       ".venv",
       "venv",
       "__pycache__",
-      ".flowlens",
+      ".molecode",
       "test-results",
       "playwright-report",
       "scripts",
@@ -2590,11 +2590,11 @@ import crypto4 from "node:crypto";
 import fs5 from "node:fs";
 import path6 from "node:path";
 function getConfigFilePath() {
-  const customSettingsPath = process.env.FLOWLENS_SETTINGS_PATH?.trim();
+  const customSettingsPath = process.env.MOLECODE_SETTINGS_PATH?.trim();
   if (customSettingsPath) {
-    return path6.join(path6.dirname(customSettingsPath), ".flowlens-config.json");
+    return path6.join(path6.dirname(customSettingsPath), ".molecode-config.json");
   }
-  return path6.join(resolveHomeDirectory(), ".flowlens", "config.json");
+  return path6.join(resolveHomeDirectory(), ".molecode", "config.json");
 }
 function isProviderDisconnected(provider, settings) {
   const cfg = settings ?? loadSettings();
@@ -2700,7 +2700,7 @@ async function resolveGitHubAuth(host = "github.com", cwd = process.cwd()) {
     return { source: "unauthenticated" };
   }
   const stored = readStoredTokens();
-  const envToken = stored.githubToken || process.env.FLOWLENS_GITHUB_TOKEN || process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+  const envToken = stored.githubToken || process.env.MOLECODE_GITHUB_TOKEN || process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
   if (envToken?.trim()) {
     return { token: envToken.trim(), source: "env" };
   }
@@ -2719,7 +2719,7 @@ async function resolveAzdoAuth(host = "dev.azure.com", orgPath = "", cwd = proce
     return { source: "unauthenticated" };
   }
   const stored = readStoredTokens();
-  const pat = stored.azdoToken || process.env.FLOWLENS_AZDO_TOKEN || process.env.AZURE_DEVOPS_EXT_PAT || process.env.AZDO_PAT;
+  const pat = stored.azdoToken || process.env.MOLECODE_AZDO_TOKEN || process.env.AZURE_DEVOPS_EXT_PAT || process.env.AZDO_PAT;
   if (pat?.trim()) {
     const basic = Buffer.from(`:${pat.trim()}`).toString("base64");
     return { header: `Basic ${basic}`, source: "env" };
@@ -3019,8 +3019,8 @@ async function findMatchingLocalCheckout(targetForge, cwd) {
     } catch {
     }
   }
-  if (process.env.FLOWLENS_SEARCH_DIRS) {
-    for (const root of process.env.FLOWLENS_SEARCH_DIRS.split(path6.delimiter)) {
+  if (process.env.MOLECODE_SEARCH_DIRS) {
+    for (const root of process.env.MOLECODE_SEARCH_DIRS.split(path6.delimiter)) {
       if (!root.trim()) continue;
       try {
         const resolved = path6.resolve(root.trim());
@@ -3067,7 +3067,7 @@ async function listForgeOpenPullRequests(repoPath, forge) {
       const apiUrl = `${getGitHubApiBase(forge.host)}/repos/${forge.ownerOrOrg}/${forge.repoName}/pulls?state=open&per_page=20`;
       const headers = {
         Accept: "application/vnd.github+json",
-        "User-Agent": "FlowLens/1.0"
+        "User-Agent": "MoleCode/1.0"
       };
       if (auth.token) {
         headers.Authorization = `Bearer ${auth.token}`;
@@ -3139,7 +3139,7 @@ async function listForgeOpenPullRequests(repoPath, forge) {
           headers: {
             Accept: "application/json",
             Authorization: auth.header,
-            "User-Agent": "FlowLens/1.0"
+            "User-Agent": "MoleCode/1.0"
           },
           signal: AbortSignal.timeout(8e3)
         });
@@ -3209,7 +3209,7 @@ async function fetchForgePullRequestMetadata(repoPath, forge, prNumber) {
       const apiUrl = `${getGitHubApiBase(forge.host)}/repos/${forge.ownerOrOrg}/${forge.repoName}/pulls/${prNumber}`;
       const headers = {
         Accept: "application/vnd.github+json",
-        "User-Agent": "FlowLens/1.0"
+        "User-Agent": "MoleCode/1.0"
       };
       if (auth.token) {
         headers.Authorization = `Bearer ${auth.token}`;
@@ -3279,7 +3279,7 @@ async function fetchForgePullRequestMetadata(repoPath, forge, prNumber) {
           headers: {
             Accept: "application/json",
             Authorization: auth.header,
-            "User-Agent": "FlowLens/1.0"
+            "User-Agent": "MoleCode/1.0"
           },
           signal: AbortSignal.timeout(8e3)
         });
@@ -3341,7 +3341,7 @@ async function createForgePullRequest(input) {
   const { repoPath, forge, sourceBranch, targetBranch, title, body } = input;
   if (forge.provider === "github") {
     if (isProviderDisconnected("github")) {
-      throw new Error("GitHub is disconnected. Reconnect in FlowLens before creating a PR.");
+      throw new Error("GitHub is disconnected. Reconnect in MoleCode before creating a PR.");
     }
     const auth = await resolveGitHubAuth(forge.host, repoPath);
     if (auth.token) {
@@ -3353,7 +3353,7 @@ async function createForgePullRequest(input) {
             Accept: "application/vnd.github+json",
             Authorization: `Bearer ${auth.token}`,
             "Content-Type": "application/json",
-            "User-Agent": "FlowLens/1.0"
+            "User-Agent": "MoleCode/1.0"
           },
           body: JSON.stringify({
             title,
@@ -3402,7 +3402,7 @@ async function createForgePullRequest(input) {
   if (forge.provider === "azdo") {
     if (isProviderDisconnected("azdo")) {
       throw new Error(
-        "Azure DevOps is disconnected. Reconnect in FlowLens before creating a PR."
+        "Azure DevOps is disconnected. Reconnect in MoleCode before creating a PR."
       );
     }
     const auth = await resolveAzdoAuth(forge.host, forge.ownerOrOrg, repoPath);
@@ -3414,7 +3414,7 @@ async function createForgePullRequest(input) {
           Accept: "application/json",
           Authorization: auth.header,
           "Content-Type": "application/json",
-          "User-Agent": "FlowLens/1.0"
+          "User-Agent": "MoleCode/1.0"
         },
         body: JSON.stringify({
           sourceRefName: sourceBranch.startsWith("refs/heads/") ? sourceBranch : `refs/heads/${sourceBranch}`,
@@ -3477,7 +3477,7 @@ async function mergeForgePullRequest(params) {
   const { repoPath, forge, prNumber, mergeMethod = "squash" } = params;
   if (forge.provider === "github") {
     if (isProviderDisconnected("github")) {
-      throw new Error("GitHub is disconnected. Reconnect in FlowLens before merging a PR.");
+      throw new Error("GitHub is disconnected. Reconnect in MoleCode before merging a PR.");
     }
     const auth = await resolveGitHubAuth(forge.host, repoPath);
     if (auth.token) {
@@ -3488,7 +3488,7 @@ async function mergeForgePullRequest(params) {
           Accept: "application/vnd.github+json",
           Authorization: `Bearer ${auth.token}`,
           "Content-Type": "application/json",
-          "User-Agent": "FlowLens/1.0"
+          "User-Agent": "MoleCode/1.0"
         },
         body: JSON.stringify({ merge_method: mergeMethod }),
         signal: AbortSignal.timeout(15e3)
@@ -3522,7 +3522,7 @@ async function mergeForgePullRequest(params) {
   if (forge.provider === "azdo") {
     if (isProviderDisconnected("azdo")) {
       throw new Error(
-        "Azure DevOps is disconnected. Reconnect in FlowLens before merging a PR."
+        "Azure DevOps is disconnected. Reconnect in MoleCode before merging a PR."
       );
     }
     const auth = await resolveAzdoAuth(forge.host, forge.ownerOrOrg, repoPath);
@@ -3532,7 +3532,7 @@ async function mergeForgePullRequest(params) {
         headers: {
           Accept: "application/json",
           Authorization: auth.header,
-          "User-Agent": "FlowLens/1.0"
+          "User-Agent": "MoleCode/1.0"
         },
         signal: AbortSignal.timeout(1e4)
       });
@@ -3547,7 +3547,7 @@ async function mergeForgePullRequest(params) {
           Accept: "application/json",
           Authorization: auth.header,
           "Content-Type": "application/json",
-          "User-Agent": "FlowLens/1.0"
+          "User-Agent": "MoleCode/1.0"
         },
         body: JSON.stringify({
           status: "completed",
@@ -3725,7 +3725,7 @@ async function resolveGitHubConnectedProfile(params) {
         headers: {
           Accept: "application/vnd.github+json",
           Authorization: `Bearer ${auth.token}`,
-          "User-Agent": "FlowLens/1.0",
+          "User-Agent": "MoleCode/1.0",
           "X-GitHub-Api-Version": "2022-11-28"
         },
         signal: AbortSignal.timeout(4500)
@@ -3851,7 +3851,7 @@ async function resolveAzdoConnectedProfile(params) {
           headers: {
             Accept: "application/json",
             Authorization: auth.header,
-            "User-Agent": "FlowLens/1.0"
+            "User-Agent": "MoleCode/1.0"
           },
           signal: AbortSignal.timeout(4500)
         }
@@ -4513,7 +4513,7 @@ async function detectEnvironmentCapabilities(cwd, forge) {
       cwd
     );
     const azAuthPromise = forge.provider === "azdo" ? resolveAzdoAuth(forge.host, forge.ownerOrOrg, cwd) : Promise.resolve({
-      source: process.env.FLOWLENS_AZDO_TOKEN || process.env.AZURE_DEVOPS_EXT_PAT || process.env.AZDO_PAT || process.env.SYSTEM_ACCESSTOKEN ? "env" : "unauthenticated"
+      source: process.env.MOLECODE_AZDO_TOKEN || process.env.AZURE_DEVOPS_EXT_PAT || process.env.AZDO_PAT || process.env.SYSTEM_ACCESSTOKEN ? "env" : "unauthenticated"
     });
     const [ghAuth, azAuth] = await Promise.all([ghAuthPromise, azAuthPromise]);
     ghSource = ghAuth.source;
@@ -4792,13 +4792,13 @@ ${node.summary}
   return {
     contextMarkdown: sections.filter(Boolean).join("\n\n"),
     referencedFiles: Array.from(referencedFiles),
-    deterministicFallback: deterministicSummary || `FlowLens structural context for \`${req.elementId}\` in ${snapshot.target.repoName}.`
+    deterministicFallback: deterministicSummary || `MoleCode structural context for \`${req.elementId}\` in ${snapshot.target.repoName}.`
   };
 }
 async function answerDeepQuestion(snapshot, req, customRunner) {
   const { contextMarkdown, referencedFiles, deterministicFallback } = buildElementContext(snapshot, req);
   const fullPrompt = [
-    "You are FlowLens, an architectural intelligence assistant.",
+    "You are MoleCode, an architectural intelligence assistant.",
     "Answer the developer's question concisely and accurately using ONLY the grounded repository code, call graph, and Git diff context below.",
     "Reply in the same language as the developer's question (e.g., Hebrew if asked in Hebrew, English if asked in English).",
     "Cite exact symbol names and file:line locations where relevant.",
@@ -4813,7 +4813,7 @@ async function answerDeepQuestion(snapshot, req, customRunner) {
     const answer = await customRunner(fullPrompt, snapshot, req);
     return { answer, provider: "custom-agent", referencedFiles };
   }
-  if (process.env.FLOWLENS_DISABLE_CLI_AGENT !== "1") {
+  if (process.env.MOLECODE_DISABLE_CLI_AGENT !== "1") {
     try {
       const result = await completePrompt(fullPrompt, {
         cwd: snapshot.target.repoPath,
@@ -4833,7 +4833,7 @@ async function answerDeepQuestion(snapshot, req, customRunner) {
     answer: `${deterministicFallback}
 
 > **Question:** ${req.question}
-> *Synthesized directly from FlowLens static AST, DI call graph, and Git diff.*`,
+> *Synthesized directly from MoleCode static AST, DI call graph, and Git diff.*`,
     provider: "deterministic-structural",
     referencedFiles
   };
@@ -4845,7 +4845,7 @@ function buildPrDescriptionWithAssessment(commitSha, items, forge) {
   if (forge.provider !== "github") {
     return [
       "## Summary",
-      "Automated architectural update generated from interactive **FlowLens** graph review.",
+      "Automated architectural update generated from interactive **MoleCode** graph review.",
       "",
       "### Applied Graph Instructions",
       bulletSummary
@@ -4861,10 +4861,10 @@ function buildPrDescriptionWithAssessment(commitSha, items, forge) {
     "",
     "| Dimension | Assessment | Rationale |",
     "|---|---|---|",
-    "| Change confidence | 8/10 | \u2191 Changes were generated against grounded FlowLens call-graph and file-span context in an isolated Git worktree.<br>\u2193 Downstream runtime integration and CI checks remain pending review. |",
+    "| Change confidence | 8/10 | \u2191 Changes were generated against grounded MoleCode call-graph and file-span context in an isolated Git worktree.<br>\u2193 Downstream runtime integration and CI checks remain pending review. |",
     "<!-- /copilot-assessment -->",
     "",
-    "## FlowLens Visual Architecture Update",
+    "## MoleCode Visual Architecture Update",
     "",
     bulletSummary
   ].join("\n");
@@ -4964,10 +4964,10 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier) {
   }
   const repoPath = snapshot.target.repoPath;
   const baseBranch = snapshot.target.prMetadata?.baseRefName ?? snapshot.target.defaultBranch;
-  const branchName = `flowlens/${slugifyBranchSegment(
+  const branchName = `molecode/${slugifyBranchSegment(
     req.title ?? items[0].targetLabel
   )}-${runId}`;
-  const worktreeDir = path8.join(os4.tmpdir(), "flowlens-worktrees", `wt-${runId}`);
+  const worktreeDir = path8.join(os4.tmpdir(), "molecode-worktrees", `wt-${runId}`);
   fs6.mkdirSync(path8.dirname(worktreeDir), { recursive: true });
   try {
     emit(
@@ -4997,7 +4997,7 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier) {
     }
     emit("Committing changes...", "Staging and committing changes with Co-authored-by trailer.");
     await runCmd("git", ["add", "-A"], worktreeDir);
-    const commitTitle = req.title?.trim() || `FlowLens: ${items[0].targetLabel}`.slice(0, 72);
+    const commitTitle = req.title?.trim() || `MoleCode: ${items[0].targetLabel}`.slice(0, 72);
     const commitMsg = `${commitTitle}
 
 Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
@@ -5005,9 +5005,9 @@ Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
       "git",
       [
         "-c",
-        "user.name=FlowLens Agent",
+        "user.name=MoleCode Agent",
         "-c",
-        "user.email=flowlens@users.noreply.github.com",
+        "user.email=molecode@users.noreply.github.com",
         "commit",
         "-m",
         commitMsg
@@ -5130,7 +5130,7 @@ var init_skill_loader = __esm({
 // src/core/comprehension-operation.ts
 function loadComprehensionSkillMarkdown() {
   return loadSkillMarkdown(
-    "flowlens-comprehension",
+    "molecode-comprehension",
     "Explain behavior and real-world effect using concrete everyday verbs, pair every change with both What Changed and Why It Changed, and surface helpful concept definitions."
   );
 }
@@ -5479,12 +5479,12 @@ function renderOperationPrompt(input, skillMarkdown, attempt, priorIssues) {
     "# Mission",
     mission,
     "",
-    "# Skill: flowlens-comprehension",
+    "# Skill: molecode-comprehension",
     skillMarkdown,
     "",
     "# Instructions",
     `1. Read the structured JSON input at the end of this prompt (Attempt ${attempt} of ${MAX_ATTEMPTS}).`,
-    "2. Apply the flowlens-comprehension principles to write concrete, everyday whiteboard English. Ground every claim in the evidence fields (authorDoc, codeExcerpt, calledBy, calls, externalSystems, decisions, diffExcerpt, commitNotes, prContext, shardHighlights). Fields named current* are machine drafts: use them only to know what exists, never copy their wording. You may read files in the repository (paths are given) when the excerpt is not enough to tell what a part does.",
+    "2. Apply the molecode-comprehension principles to write concrete, everyday whiteboard English. Ground every claim in the evidence fields (authorDoc, codeExcerpt, calledBy, calls, externalSystems, decisions, diffExcerpt, commitNotes, prContext, shardHighlights). Fields named current* are machine drafts: use them only to know what exists, never copy their wording. You may read files in the repository (paths are given) when the excerpt is not enough to tell what a part does.",
     input.phase === "journeys" ? journeysSchema : input.phase === "reduce" ? `3. Submit ONLY valid JSON matching exact IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }${scenarioSchemaNote} }.` : '3. For changed items (diffStatus !== "unchanged"), include both "diffSummary" (what changed behaviorally) and "changeRationale" (why it changed, grounded in commitNotes, prContext, and diffExcerpt). Also include up to 4 domain/technical "concepts" worth hover-defining.',
     input.phase !== "shard" ? "4. Do not wrap JSON in commentary." : `4. Submit ONLY valid JSON matching exact input IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }, "subFlows": { [subFlowId]: { "title": string, "role": string, "description": string } }, "nodes": { [nodeId]: { "title": string, "role": string, "summary": string, "diffSummary"?: string, "changeRationale"?: string } }${scenarioSchemaNote}, "concepts"?: [{ "term": string, "fullName": string, "category": string, "shortTip": string, "detailedExplanation": string, "concreteExample": string }] }.`
   ];
@@ -5631,8 +5631,8 @@ import fs8 from "node:fs";
 import os5 from "node:os";
 import path10 from "node:path";
 function getCacheDir() {
-  const home = process.env.FLOWLENS_HOME?.trim() || os5.homedir();
-  return path10.join(home, ".flowlens", "cache");
+  const home = process.env.MOLECODE_HOME?.trim() || os5.homedir();
+  return path10.join(home, ".molecode", "cache");
 }
 function writeJsonCacheAtomic(filePath, payload) {
   const dir = path10.dirname(filePath);
@@ -5800,8 +5800,8 @@ function partitionSnapshotIntoShards(snapshot, maxNodesPerShard = DEFAULT_SHARD_
   });
 }
 function logAi(message) {
-  if (process.env.FLOWLENS_AI_LOG === "0") return;
-  process.stderr.write(`[flowlens:ai] ${message}
+  if (process.env.MOLECODE_AI_LOG === "0") return;
+  process.stderr.write(`[molecode:ai] ${message}
 `);
 }
 function computeJourneysSignature(snapshot) {
@@ -6272,7 +6272,7 @@ function buildReduceOperationInput(snapshot, shardNarratives, mergedStages, merg
   };
 }
 async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
-  if (process.env.FLOWLENS_DISABLE_BG_AI === "1" && !options?.completeFn && !options?.ignoreDisableEnv) {
+  if (process.env.MOLECODE_DISABLE_BG_AI === "1" && !options?.completeFn && !options?.ignoreDisableEnv) {
     return null;
   }
   const effectiveSig = signature || computeSemanticSignature(snapshot);
@@ -8783,7 +8783,7 @@ function resolveWorkerScriptPath() {
     }
     const extFromSrc = path12.resolve(
       hereDir,
-      "../../.github/extensions/flowlens/parse-worker.mjs"
+      "../../.github/extensions/molecode/parse-worker.mjs"
     );
     if (fs9.existsSync(extFromSrc)) {
       return extFromSrc;
@@ -10714,7 +10714,7 @@ import fs10 from "node:fs";
 import path15 from "node:path";
 function loadArchitectureSkillMarkdown() {
   return loadSkillMarkdown(
-    "flowlens-architecture",
+    "molecode-architecture",
     "Explain the codebase like an engineer's design doc: big picture first, each layer has one clear responsibility, dependencies mostly point one way, name layers by responsibility and not by folder, 3 to 7 children per level."
   );
 }
@@ -11067,7 +11067,7 @@ function renderPrompt(input, skillMarkdown, attempt, priorIssues, priorSubmissio
     "# Mission",
     "Cut this codebase into its real architecture layers the way an engineer explains a design: the big picture first, then each layer split into the sub-layers it is made of, down to small cohesive groups of modules. Success: a newcomer reading only the layer names, purposes and calls understands how the code is structured and which part calls which.",
     "",
-    "# Skill: flowlens-architecture",
+    "# Skill: molecode-architecture",
     skillMarkdown,
     "",
     "# Instructions",
@@ -12409,7 +12409,7 @@ function produceCoverageLayer(snapshot) {
   };
 }
 function loadUserFileLayers(repoPath) {
-  const layersDir = path16.join(repoPath, ".flowlens", "layers");
+  const layersDir = path16.join(repoPath, ".molecode", "layers");
   if (!fs11.existsSync(layersDir)) {
     return [];
   }
@@ -12446,7 +12446,7 @@ function loadUserFileLayers(repoPath) {
           depthLevel: typeof raw.depthLevel === "number" && [0, 1, 2, 3].includes(raw.depthLevel) ? raw.depthLevel : 0,
           scopeId: typeof raw.scopeId === "string" ? raw.scopeId : "system",
           title: raw.title,
-          subtitle: typeof raw.subtitle === "string" ? raw.subtitle : `Custom layer from .flowlens/layers/${file}`,
+          subtitle: typeof raw.subtitle === "string" ? raw.subtitle : `Custom layer from .molecode/layers/${file}`,
           source: "file",
           defaultVisible: Boolean(raw.defaultVisible ?? true),
           defaultOpacity: typeof raw.defaultOpacity === "number" ? raw.defaultOpacity : 1,
@@ -14640,7 +14640,7 @@ async function ensureCachedRemoteRepo(forge, cacheRoot) {
 }
 async function fetchPrDetailsAndRefs(repoPath, forge, prNumber) {
   let metadata = await fetchForgePullRequestMetadata(repoPath, forge, prNumber);
-  const localPrRef = `refs/flowlens/pr-${prNumber}`;
+  const localPrRef = `refs/molecode/pr-${prNumber}`;
   let resolvedHeadRef;
   if (forge.provider === "azdo" && metadata?.headRefName) {
     const fetchAzBranch = await runCmd(
@@ -14741,7 +14741,7 @@ async function resolveGitRef(repoPath, refName) {
 }
 async function resolveTarget(options) {
   const cwd = path17.resolve(options.cwd ?? process.cwd());
-  const cacheDir = options.cacheDir ?? path17.join(os7.homedir(), ".flowlens", "repos");
+  const cacheDir = options.cacheDir ?? path17.join(os7.homedir(), ".molecode", "repos");
   let rawInput = options.input?.trim() ?? "";
   if (!rawInput && options.pr !== void 0) {
     rawInput = `#${String(options.pr).replace(/^#/, "")}`;
@@ -14901,7 +14901,7 @@ var init_target_resolver = __esm({
 // src/core/engine.ts
 var engine_exports = {};
 __export(engine_exports, {
-  FlowLensEngine: () => FlowLensEngine
+  MoleCodeEngine: () => MoleCodeEngine
 });
 import { randomUUID as randomUUID4 } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -14952,7 +14952,7 @@ function extractHumanProjectPurpose(repoPath, repoName, scenarios) {
   }
   return "";
 }
-var FlowLensEngine;
+var MoleCodeEngine;
 var init_engine = __esm({
   "src/core/engine.ts"() {
     "use strict";
@@ -14969,7 +14969,7 @@ var init_engine = __esm({
     init_scenario_synthesizer();
     init_target_resolver();
     init_ai_provider();
-    FlowLensEngine = class extends EventEmitter {
+    MoleCodeEngine = class extends EventEmitter {
       currentTargetOpts;
       snapshot = null;
       /** Last snapshot `refresh` emitted and its content, to skip emitting identical ones. */
@@ -15153,14 +15153,14 @@ var init_engine = __esm({
        * lands, as long as the repository still has the same modules.
        */
       refineArchitectureInBackground(evidence, repoPath) {
-        if (process.env.FLOWLENS_DISABLE_BG_AI === "1" && !this.aiCompleteFn || this.architectureRuns.has(evidence.signature) || this.architectureFailures.has(evidence.signature)) {
+        if (process.env.MOLECODE_DISABLE_BG_AI === "1" && !this.aiCompleteFn || this.architectureRuns.has(evidence.signature) || this.architectureFailures.has(evidence.signature)) {
           return;
         }
         this.architectureRuns.add(evidence.signature);
         void refineArchitectureWithAi(evidence, this.aiCompleteFn ?? completePrompt, {
           cwd: repoPath,
           log: (message) => {
-            if (process.env.FLOWLENS_AI_LOG !== "0") process.stderr.write(`[flowlens:ai] ${message}
+            if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode:ai] ${message}
 `);
           }
         }).catch(() => null).then((model) => {
@@ -15926,7 +15926,7 @@ async function testForgeConnection(kind, targetUrlOrOrg, options) {
       const response = await fetchFn(`${apiBaseUrl}/user`, {
         method: "GET",
         headers: {
-          "user-agent": "FlowLens/1.0",
+          "user-agent": "MoleCode/1.0",
           accept: "application/vnd.github+json",
           "x-github-api-version": "2022-11-28",
           authorization: cred2.authorizationHeader
@@ -15987,7 +15987,7 @@ async function testForgeConnection(kind, targetUrlOrOrg, options) {
       {
         method: "GET",
         headers: {
-          "user-agent": "FlowLens/1.0",
+          "user-agent": "MoleCode/1.0",
           accept: "application/json",
           authorization: cred.authorizationHeader
         },
@@ -16000,7 +16000,7 @@ async function testForgeConnection(kind, targetUrlOrOrg, options) {
         {
           method: "GET",
           headers: {
-            "user-agent": "FlowLens/1.0",
+            "user-agent": "MoleCode/1.0",
             accept: "application/json",
             authorization: cred.authorizationHeader
           },
@@ -16053,9 +16053,9 @@ init_forge();
 var DEFAULT_MCP_SNIPPET = JSON.stringify(
   {
     mcpServers: {
-      flowlens: {
+      molecode: {
         command: "npx",
-        args: ["-y", "github:dvireich/FlowLens", "mcp"]
+        args: ["-y", "github:dvireich/MoleCode", "mcp"]
       }
     }
   },
@@ -16144,7 +16144,7 @@ function toProviderPartial(input) {
 }
 function isCopilotExtensionInstalled() {
   const copilotHome = process.env.COPILOT_HOME || path19.join(os8.homedir(), ".copilot");
-  const extEntry = path19.join(copilotHome, "extensions", "flowlens", "extension.mjs");
+  const extEntry = path19.join(copilotHome, "extensions", "molecode", "extension.mjs");
   return fs14.existsSync(extEntry);
 }
 function isClaudeMcpInstalled() {
@@ -16152,7 +16152,7 @@ function isClaudeMcpInstalled() {
   if (fs14.existsSync(claudeJson)) {
     try {
       const parsed = JSON.parse(fs14.readFileSync(claudeJson, "utf8"));
-      if (parsed.mcpServers && "flowlens" in parsed.mcpServers) {
+      if (parsed.mcpServers && "molecode" in parsed.mcpServers) {
         return true;
       }
     } catch {
@@ -16212,7 +16212,7 @@ function updateSettings(patch) {
   });
   invalidateCapabilitiesCache();
   if (next.forges.enableAzureDevOpsMcp) {
-    process.env.FLOWLENS_ENABLE_AZDO_MCP = "1";
+    process.env.MOLECODE_ENABLE_AZDO_MCP = "1";
   }
   return toUiSettings(next, false);
 }
@@ -16293,7 +16293,7 @@ function findPackageRoot() {
 }
 function installCopilotExtension(customDestRoot) {
   const pkgRoot = findPackageRoot();
-  const srcExtDir = path20.join(pkgRoot, ".github", "extensions", "flowlens");
+  const srcExtDir = path20.join(pkgRoot, ".github", "extensions", "molecode");
   const srcExtFile = path20.join(srcExtDir, "extension.mjs");
   if (!fs15.existsSync(srcExtFile)) {
     throw new Error(
@@ -16301,7 +16301,7 @@ function installCopilotExtension(customDestRoot) {
     );
   }
   const copilotHome = customDestRoot || process.env.COPILOT_HOME || path20.join(os9.homedir(), ".copilot");
-  const destExtDir = path20.join(copilotHome, "extensions", "flowlens");
+  const destExtDir = path20.join(copilotHome, "extensions", "molecode");
   if (path20.resolve(srcExtDir) !== path20.resolve(destExtDir)) {
     fs15.mkdirSync(path20.dirname(destExtDir), { recursive: true });
     fs15.rmSync(destExtDir, { recursive: true, force: true });
@@ -16336,12 +16336,12 @@ function installClaudeMcpConfig(customClaudeJsonPath) {
     }
   }
   const mcpServers = existing.mcpServers ?? {};
-  mcpServers.flowlens = fs15.existsSync(cliPath) ? {
+  mcpServers.molecode = fs15.existsSync(cliPath) ? {
     command: process.execPath,
     args: [cliPath, "mcp"]
   } : {
     command: "npx",
-    args: ["-y", "github:dvireich/FlowLens", "mcp"]
+    args: ["-y", "github:dvireich/MoleCode", "mcp"]
   };
   existing.mcpServers = mcpServers;
   fs15.mkdirSync(path20.dirname(configPath), { recursive: true });
@@ -16354,13 +16354,13 @@ function installIntegrations(target) {
   if (target === "copilot" || target === "both") {
     const res = installCopilotExtension();
     messages.push(
-      `Installed FlowLens Copilot Canvas Extension to ${res.installedPath} (${res.filesCopied} files).`
+      `Installed MoleCode Copilot Canvas Extension to ${res.installedPath} (${res.filesCopied} files).`
     );
     paths.push(res.installedPath);
   }
   if (target === "claude" || target === "both") {
     const res = installClaudeMcpConfig();
-    messages.push(`Registered FlowLens MCP server in ${res.configPath}.`);
+    messages.push(`Registered MoleCode MCP server in ${res.configPath}.`);
     paths.push(res.configPath);
   }
   return {
@@ -16442,22 +16442,22 @@ function fallbackHtml(repoName) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>FlowLens \u2014 ${repoName}</title>
+  <title>MoleCode \u2014 ${repoName}</title>
   <style>
     :root { --status-bar-color: var(--background-color-default, #0f172a); }
     body { margin: 0; padding: 2rem; font-family: var(--font-sans, system-ui, sans-serif); background: var(--background-color-default, #0f172a); color: var(--text-color-default, #f8fafc); }
   </style>
 </head>
 <body>
-  <h1>FlowLens</h1>
+  <h1>MoleCode</h1>
   <p>API active for <strong>${repoName}</strong>. Build static UI via <code>npm run build</code>.</p>
 </body>
 </html>`;
 }
-async function startFlowLensServer(options = {}) {
+async function startMoleCodeServer(options = {}) {
   const host = options.host ?? "127.0.0.1";
   const requestedPort = options.port ?? 0;
-  const engine = new FlowLensEngine(options);
+  const engine = new MoleCodeEngine(options);
   await engine.initialize();
   const sseClients = /* @__PURE__ */ new Set();
   const broadcastSse = (eventName, data) => {
@@ -16941,8 +16941,8 @@ data: ${JSON.stringify(toClientSnapshot(currentSnap))}
 // src/mcp/mcp-server.ts
 var MCP_TOOLS = [
   {
-    name: "flowlens_open",
-    description: "Start or update the interactive FlowLens visual server for a repository path, branch, branch comparison, GitHub PR URL, or Azure DevOps PR URL, returning the live loopback URL and Main System Flow summary.",
+    name: "molecode_open",
+    description: "Start or update the interactive MoleCode visual server for a repository path, branch, branch comparison, GitHub PR URL, or Azure DevOps PR URL, returning the live loopback URL and Main System Flow summary.",
     inputSchema: {
       type: "object",
       properties: {
@@ -16958,7 +16958,7 @@ var MCP_TOOLS = [
     }
   },
   {
-    name: "flowlens_summary",
+    name: "molecode_summary",
     description: "Analyze a repository, branch, or Pull Request (GitHub or Azure DevOps) and return its Main System Flow stages, architectural diff blast radius (+added / ~modified / -removed), and Violet Improvement Recommendations.",
     inputSchema: {
       type: "object",
@@ -16975,8 +16975,8 @@ var MCP_TOOLS = [
     }
   },
   {
-    name: "flowlens_pending_feedback",
-    description: "Retrieve user-pinned change instructions and Improvement Hotspot recommendations from the active FlowLens visual graph so the coding agent can implement them.",
+    name: "molecode_pending_feedback",
+    description: "Retrieve user-pinned change instructions and Improvement Hotspot recommendations from the active MoleCode visual graph so the coding agent can implement them.",
     inputSchema: {
       type: "object",
       properties: {
@@ -16988,8 +16988,8 @@ var MCP_TOOLS = [
     }
   },
   {
-    name: "flowlens_ask",
-    description: "Ask a grounded deep architectural question about a specific stage, class/module node, method, dependency arrow, or improvement hotspot in FlowLens.",
+    name: "molecode_ask",
+    description: "Ask a grounded deep architectural question about a specific stage, class/module node, method, dependency arrow, or improvement hotspot in MoleCode.",
     inputSchema: {
       type: "object",
       properties: {
@@ -17010,8 +17010,8 @@ var MCP_TOOLS = [
     }
   },
   {
-    name: "flowlens_refresh",
-    description: "Refresh the live FlowLens architectural graph and broadcast the updated diff over SSE to all connected browser/Canvas viewers.",
+    name: "molecode_refresh",
+    description: "Refresh the live MoleCode architectural graph and broadcast the updated diff over SSE to all connected browser/Canvas viewers.",
     inputSchema: {
       type: "object",
       properties: {}
@@ -17020,7 +17020,7 @@ var MCP_TOOLS = [
 ];
 function formatSnapshotSummaryMarkdown(snap, url) {
   const lines = [
-    `# FlowLens: ${snap.target.displayLabel}`,
+    `# MoleCode: ${snap.target.displayLabel}`,
     url ? `Live Interactive Graph: ${url}` : "",
     `Forge: ${snap.target.forge.provider.toUpperCase()} (${snap.target.forge.fullName})`,
     `Stats: ${snap.stats.totalNodes} components, ${snap.stats.totalEdges} edges | Diff: +${snap.stats.addedNodes} added, ~${snap.stats.modifiedNodes} modified, -${snap.stats.removedNodes} removed | \u2728 ${snap.stats.improvementsCount} improvements`,
@@ -17048,7 +17048,7 @@ async function runMcpStdioServer(initialCwd = process.cwd()) {
   let framingMode = null;
   const ensureServer = async (target, baseRef) => {
     if (!activeServer) {
-      activeServer = await startFlowLensServer({
+      activeServer = await startMoleCodeServer({
         initialTarget: {
           cwd: initialCwd,
           input: target,
@@ -17092,7 +17092,7 @@ ${json}`);
               tools: {}
             },
             serverInfo: {
-              name: "flowlens",
+              name: "molecode",
               version: "1.0.0"
             }
           }
@@ -17114,7 +17114,7 @@ ${json}`);
       if (req.method === "tools/call") {
         const toolName = String(req.params?.name ?? "");
         const args = req.params?.arguments ?? {};
-        if (toolName === "flowlens_open") {
+        if (toolName === "molecode_open") {
           const srv = await ensureServer(
             args.target,
             args.baseRef
@@ -17134,7 +17134,7 @@ ${json}`);
           });
           return;
         }
-        if (toolName === "flowlens_summary") {
+        if (toolName === "molecode_summary") {
           const srv = await ensureServer(
             args.target,
             args.baseRef
@@ -17154,7 +17154,7 @@ ${json}`);
           });
           return;
         }
-        if (toolName === "flowlens_pending_feedback") {
+        if (toolName === "molecode_pending_feedback") {
           const srv = await ensureServer();
           const feedback = srv.engine.getPendingFeedback();
           if (args.clearAfterRead === true) {
@@ -17174,7 +17174,7 @@ ${json}`);
           });
           return;
         }
-        if (toolName === "flowlens_ask") {
+        if (toolName === "molecode_ask") {
           const srv = await ensureServer();
           const answer = await srv.engine.askQuestion({
             elementType: args.elementType,
@@ -17195,7 +17195,7 @@ ${json}`);
           });
           return;
         }
-        if (toolName === "flowlens_refresh") {
+        if (toolName === "molecode_refresh") {
           const srv = await ensureServer();
           const snap = await srv.engine.refresh();
           writeResponse({
@@ -17296,7 +17296,7 @@ ${json}`);
 
 // src/cli.ts
 function openBrowserCrossPlatform(url) {
-  if (process.env.FLOWLENS_NO_OPEN === "1" || process.env.CI) {
+  if (process.env.MOLECODE_NO_OPEN === "1" || process.env.CI) {
     return;
   }
   try {
@@ -17312,13 +17312,13 @@ function openBrowserCrossPlatform(url) {
 }
 function printHelp() {
   process.stdout.write(`
-FlowLens \u2014 Interactive System Flow, Visual Architecture Diff & Agent Control Plane
+MoleCode \u2014 Interactive System Flow, Visual Architecture Diff & Agent Control Plane
 
 Usage:
-  flowlens [target] [options]
-  flowlens mcp [repo-path]
-  flowlens install [--copilot | --claude | --both]
-  flowlens summary [target]
+  molecode [target] [options]
+  molecode mcp [repo-path]
+  molecode install [--copilot | --claude | --both]
+  molecode summary [target]
 
 Targets:
   .                                                    Current repository (Working Tree vs HEAD)
@@ -17366,7 +17366,7 @@ async function main() {
   let branch;
   let base;
   let pr;
-  let port = Number.parseInt(process.env.FLOWLENS_PORT ?? "4477", 10);
+  let port = Number.parseInt(process.env.MOLECODE_PORT ?? "4477", 10);
   let noOpen = false;
   for (let i = 0; i < effectiveArgs.length; i++) {
     const arg = effectiveArgs[i];
@@ -17386,8 +17386,8 @@ async function main() {
   }
   const kind = pr ? "pr" : branch && base ? "compare" : branch ? "branch" : void 0;
   if (isSummaryOnly) {
-    const { FlowLensEngine: FlowLensEngine2 } = await Promise.resolve().then(() => (init_engine(), engine_exports));
-    const engine = new FlowLensEngine2({
+    const { MoleCodeEngine: MoleCodeEngine2 } = await Promise.resolve().then(() => (init_engine(), engine_exports));
+    const engine = new MoleCodeEngine2({
       watch: false,
       initialTarget: {
         cwd: process.cwd(),
@@ -17417,7 +17417,7 @@ async function main() {
   }
   let running;
   try {
-    running = await startFlowLensServer({
+    running = await startMoleCodeServer({
       port,
       initialTarget: {
         cwd: process.cwd(),
@@ -17429,7 +17429,7 @@ async function main() {
       }
     });
   } catch {
-    running = await startFlowLensServer({
+    running = await startMoleCodeServer({
       port: 0,
       initialTarget: {
         cwd: process.cwd(),
@@ -17444,7 +17444,7 @@ async function main() {
   const snap = await running.engine.getSnapshot();
   process.stdout.write(
     `
-\u2728 FlowLens running at ${running.url}
+\u2728 MoleCode running at ${running.url}
    Target: ${snap.target.displayLabel}
    Graph:  ${snap.mainFlow.stages.length} flow stages \xB7 ${snap.stats.totalNodes} components \xB7 \u2728 ${snap.stats.improvementsCount} improvements
    Press Ctrl+C to stop.
@@ -17467,7 +17467,7 @@ async function main() {
 }
 main().catch((err) => {
   process.stderr.write(
-    `FlowLens error: ${err instanceof Error ? err.message : String(err)}
+    `MoleCode error: ${err instanceof Error ? err.message : String(err)}
 `
   );
   process.exit(1);

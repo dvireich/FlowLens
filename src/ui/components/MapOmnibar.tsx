@@ -17,13 +17,15 @@ import { parseOmniboxPreview, sanitizePlainTextLabel } from "../layout";
 import { useFittingPlaceholder } from "../useFittingPlaceholder";
 import type {
   AuthStatusPayload,
-  FlowLensSnapshot,
+  MoleCodeSnapshot,
   FlowScenario
 } from "../types";
 import { AccountMenu } from "./AccountMenu";
 
 /** Longest target label (repo · branch) the top bar shows in each layout mode. */
 const TARGET_LABEL_MAX_CHARS = { wide: 44, narrow: 22 } as const;
+
+const MOLECODE_MARK_URL = new URL("../../../assets/brand/molecode-mark.svg", import.meta.url).href;
 
 const SEARCH_PLACEHOLDERS = [
   "Search flows, files, or concepts…",
@@ -40,7 +42,7 @@ export function abbreviateMiddle(text: string, maxChars: number): string {
 }
 
 export interface MapOmnibarProps {
-  snapshot: FlowLensSnapshot;
+  snapshot: MoleCodeSnapshot;
   scenarios: FlowScenario[];
   authStatus: AuthStatusPayload | null;
   searchQuery: string;
@@ -52,7 +54,7 @@ export interface MapOmnibarProps {
   onSelectStep: (flowId: string, stepId: string) => void;
   onSwitchTarget: (payload: {
     input?: string;
-    kind?: FlowLensSnapshot["target"]["kind"];
+    kind?: MoleCodeSnapshot["target"]["kind"];
     branch?: string;
     base?: string;
     pr?: number | string;
@@ -224,8 +226,9 @@ export function MapOmnibar({
     >
       {/* Unified Centered visionOS Glass Command Bar */}
       <div className="fl-map-search-card fl-glass-surface" data-testid="chrome-topbar">
-        <div className="fl-map-brand-badge" aria-label="FlowLens">
-          <span className="fl-brand-name">FlowLens</span>
+        <div className="fl-map-brand-badge" aria-label="MoleCode">
+          <img className="fl-map-brand-mark" src={MOLECODE_MARK_URL} alt="" aria-hidden="true" />
+          {mode === "wide" && <span className="fl-brand-name">MoleCode</span>}
         </div>
 
         <button

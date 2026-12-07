@@ -8550,6 +8550,12 @@ button.fl-crumb-btn:hover {
 [data-theme="light"] .fl-map-brand-badge {
   border-inline-end-color: rgba(15, 23, 42, 0.1);
 }
+.fl-map-brand-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  flex-shrink: 0;
+}
 
 .fl-live-dot-only {
   width: 7px;

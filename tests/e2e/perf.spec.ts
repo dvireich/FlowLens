@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
  * Performance budget harness (CI gate).
  *
  * Runs on two maps (see PERF_TARGETS): a 210-flow synthetic repo that exercises the layout
- * worker and culling, and FlowLens on its own source, a small map that lays out synchronously.
+ * worker and culling, and MoleCode on its own source, a small map that lays out synchronously.
  *
  * Budget:
  *  - frame time p95 <= 16.7ms during pan, zoom, hover, dive-in/out and Ctrl+wheel auto-dive;
@@ -31,7 +31,7 @@ import { fileURLToPath } from "node:url";
  * Env:
  *  PERF_RUNS, PERF_FRAME_TOLERANCE_MS, PERF_TRACE=always (attach traces even on pass),
  *  PERF_ONLY=dive-in-out,layer-toggle (measure only these phases; for local profiling, never in CI),
- *  PERF_TARGETS=flowlens-self (measure only these targets), PERF_REPO_DIR (reuse a generated repo
+ *  PERF_TARGETS=molecode-self (measure only these targets), PERF_REPO_DIR (reuse a generated repo
  *  for the synthetic target), PERF_SERVER_URL (measure an already running server).
  */
 
@@ -116,7 +116,7 @@ interface ServerHandle {
 
 /**
  * Maps the budget is enforced on. The large synthetic repo stresses the layout worker and
- * culling (210 flows); FlowLens on its own source is a real, small map that lays out
+ * culling (210 flows); MoleCode on its own source is a real, small map that lays out
  * synchronously on the main thread, which is the path most repositories take.
  */
 interface PerfTarget {
@@ -142,7 +142,7 @@ const PERF_TARGETS: PerfTarget[] = [
     }
   },
   {
-    name: "flowlens-self",
+    name: "molecode-self",
     prepare: () => ({ repo: REPO_ROOT, cliArgs: [REPO_ROOT], dispose: () => {} })
   }
 ];
@@ -238,11 +238,11 @@ async function startServer(targetRepo: string, cliArgs: string[], home: string):
       cwd: targetRepo,
       env: {
         ...process.env,
-        FLOWLENS_HOME: home,
-        FLOWLENS_SETTINGS_PATH: path.join(home, "settings.json"),
-        FLOWLENS_NO_OPEN: "1",
-        FLOWLENS_DISABLE_BG_AI: "1",
-        FLOWLENS_DISABLE_CLI_AGENT: "1"
+        MOLECODE_HOME: home,
+        MOLECODE_SETTINGS_PATH: path.join(home, "settings.json"),
+        MOLECODE_NO_OPEN: "1",
+        MOLECODE_DISABLE_BG_AI: "1",
+        MOLECODE_DISABLE_CLI_AGENT: "1"
       },
       stdio: ["ignore", "pipe", "pipe"]
     }
@@ -256,7 +256,7 @@ async function startServer(targetRepo: string, cliArgs: string[], home: string):
     };
     child.stdout?.on("data", onData);
     child.stderr?.on("data", (chunk: Buffer) => logs.push(chunk.toString()));
-    child.on("exit", (code) => reject(new Error(`FlowLens server exited (${code}):\n${logs.join("")}`)));
+    child.on("exit", (code) => reject(new Error(`MoleCode server exited (${code}):\n${logs.join("")}`)));
   });
   return {
     url: url.endsWith("/") ? url : `${url}/`,
@@ -929,7 +929,7 @@ for (const target of PERF_TARGETS) {
     if (process.env.PERF_SERVER_URL && target !== PERF_TARGETS[0]) test.skip(true, "PERF_SERVER_URL measures one server");
     // A janky UI makes every input event wait for the renderer, so a failing run is slow.
     test.setTimeout(30 * 60_000);
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), "flowlens-perf-home-"));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "molecode-perf-home-"));
     const prepared = process.env.PERF_SERVER_URL ? null : target.prepare();
     const server = await startServer(prepared?.repo ?? REPO_ROOT, prepared?.cliArgs ?? [], home);
     try {

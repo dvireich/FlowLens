@@ -10,7 +10,7 @@ import type {
   ArchitectureModel,
   ArchitectureOverlayKind,
   DiffStatus,
-  FlowLensSnapshot,
+  MoleCodeSnapshot,
   FlowScenario,
   LayerAnnotationState,
   LayerDepthLevel,
@@ -24,7 +24,7 @@ import type {
   ScenarioStep
 } from "./types.js";
 
-export type MapLayerProducer = (snapshot: FlowLensSnapshot) => MapLayer | null;
+export type MapLayerProducer = (snapshot: MoleCodeSnapshot) => MapLayer | null;
 
 const customProducers: MapLayerProducer[] = [];
 
@@ -97,7 +97,7 @@ interface PlanStatus {
   badge: string;
 }
 
-function resolvePlanStatus(snapshot: FlowLensSnapshot): PlanStatus {
+function resolvePlanStatus(snapshot: MoleCodeSnapshot): PlanStatus {
   const run = snapshot.activeAgentRun;
   const isMerged =
     snapshot.target.prMetadata?.state === "MERGED" ||
@@ -131,7 +131,7 @@ function pinTouchesStep(pin: PinnedChangeItem, st: ScenarioStep): boolean {
 }
 
 function planAnnotation(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   status: PlanStatus,
   id: string,
   headline: string,
@@ -151,7 +151,7 @@ function planAnnotation(
 }
 
 /** L0 change overlay: one annotation per changed flow, nothing below flow level. */
-function produceChangeLayer(snapshot: FlowLensSnapshot): MapLayer {
+function produceChangeLayer(snapshot: MoleCodeSnapshot): MapLayer {
   const nodeAnnotations: Record<string, LayerNodeAnnotationItem[]> = {};
   const edgeOverlays: LayerEdgeOverlay[] = [];
   const scenarios = snapshot.scenarios ?? [];
@@ -226,7 +226,7 @@ function produceChangeLayer(snapshot: FlowLensSnapshot): MapLayer {
 }
 
 /** L0 planned overlay: each proposal is shown on the flows it touches, never on unrelated ones. */
-function producePlannedChangesLayer(snapshot: FlowLensSnapshot): MapLayer {
+function producePlannedChangesLayer(snapshot: MoleCodeSnapshot): MapLayer {
   const nodeAnnotations: Record<string, LayerNodeAnnotationItem[]> = {};
   const pins = snapshot.pinnedChanges ?? [];
   const run = snapshot.activeAgentRun;
@@ -331,7 +331,7 @@ function producePlannedChangesLayer(snapshot: FlowLensSnapshot): MapLayer {
 }
 
 /** L0 improvements overlay: each hotspot on the flows it affects; hotspots outside flows in a region. */
-function produceImprovementsLayer(snapshot: FlowLensSnapshot): MapLayer {
+function produceImprovementsLayer(snapshot: MoleCodeSnapshot): MapLayer {
   const nodeAnnotations: Record<string, LayerNodeAnnotationItem[]> = {};
   const improvements = snapshot.improvements ?? [];
   const impById = new Map(improvements.map((i) => [i.id, i]));
@@ -396,7 +396,7 @@ function produceImprovementsLayer(snapshot: FlowLensSnapshot): MapLayer {
     regionOverlays
   };
 }
-function produceJourneysLayer(snapshot: FlowLensSnapshot): MapLayer {
+function produceJourneysLayer(snapshot: MoleCodeSnapshot): MapLayer {
   const edgeOverlays: LayerEdgeOverlay[] = [];
   const byTarget = new Map<string, string[]>();
 
@@ -447,7 +447,7 @@ function produceJourneysLayer(snapshot: FlowLensSnapshot): MapLayer {
   };
 }
 
-function produceExternalServicesLayer(snapshot: FlowLensSnapshot): MapLayer {
+function produceExternalServicesLayer(snapshot: MoleCodeSnapshot): MapLayer {
   const nodeAnnotations: Record<string, LayerNodeAnnotationItem[]> = {};
   const uniqueServices = new Set<string>();
 
@@ -491,7 +491,7 @@ function produceExternalServicesLayer(snapshot: FlowLensSnapshot): MapLayer {
   };
 }
 
-function produceCoverageLayer(snapshot: FlowLensSnapshot): MapLayer {
+function produceCoverageLayer(snapshot: MoleCodeSnapshot): MapLayer {
   const cov = snapshot.flowCoverage;
   const unreached = cov?.unreachedModules ?? [];
 
@@ -542,7 +542,7 @@ function produceCoverageLayer(snapshot: FlowLensSnapshot): MapLayer {
 }
 
 function loadUserFileLayers(repoPath: string): MapLayer[] {
-  const layersDir = path.join(repoPath, ".flowlens", "layers");
+  const layersDir = path.join(repoPath, ".molecode", "layers");
   if (!fs.existsSync(layersDir)) {
     return [];
   }
@@ -611,7 +611,7 @@ function loadUserFileLayers(repoPath: string): MapLayer[] {
           subtitle:
             typeof raw.subtitle === "string"
               ? raw.subtitle
-              : `Custom layer from .flowlens/layers/${file}`,
+              : `Custom layer from .molecode/layers/${file}`,
           source: "file",
           defaultVisible: Boolean(raw.defaultVisible ?? true),
           defaultOpacity:
@@ -633,7 +633,7 @@ function loadUserFileLayers(repoPath: string): MapLayer[] {
       }
     }
   } catch {
-    // Ignore unreadable .flowlens/layers directory
+    // Ignore unreadable .molecode/layers directory
   }
   return loaded;
 }
@@ -647,7 +647,7 @@ const BUILTIN_PRODUCERS: readonly MapLayerProducer[] = [
   produceCoverageLayer
 ];
 
-export function produceAllMapLayers(snapshot: FlowLensSnapshot): MapLayer[] {
+export function produceAllMapLayers(snapshot: MoleCodeSnapshot): MapLayer[] {
   const layers: MapLayer[] = [];
   for (const prod of BUILTIN_PRODUCERS) {
     const built = prod(snapshot);
@@ -726,7 +726,7 @@ function plural(n: number, word: string): string {
 }
 
 /** L1: overlays inside one flow, annotated on its steps (and the calls between them). */
-function produceFlowLevelLayers(snapshot: FlowLensSnapshot, flow: FlowScenario): MapLayer[] {
+function produceFlowLevelLayers(snapshot: MoleCodeSnapshot, flow: FlowScenario): MapLayer[] {
   const layers: Array<MapLayer | null> = [];
   const isPr = snapshot.target.kind === "pr";
 
@@ -890,7 +890,7 @@ function produceFlowLevelLayers(snapshot: FlowLensSnapshot, flow: FlowScenario):
 }
 
 /** L2: overlays inside one step's design, annotated on its rules (decisions) and contracts. */
-function produceDesignLevelLayers(snapshot: FlowLensSnapshot, step: ScenarioStep): MapLayer[] {
+function produceDesignLevelLayers(snapshot: MoleCodeSnapshot, step: ScenarioStep): MapLayer[] {
   const layers: Array<MapLayer | null> = [];
 
   const changeNodes: Record<string, LayerNodeAnnotationItem[]> = {};
@@ -1005,7 +1005,7 @@ function produceDesignLevelLayers(snapshot: FlowLensSnapshot, step: ScenarioStep
 }
 
 /** L3: overlays on the code of one step, annotated on its methods with exact line spans. */
-function produceCodeLevelLayers(snapshot: FlowLensSnapshot, step: ScenarioStep): MapLayer[] {
+function produceCodeLevelLayers(snapshot: MoleCodeSnapshot, step: ScenarioStep): MapLayer[] {
   const layers: Array<MapLayer | null> = [];
   const node = snapshot.nodes.find((n) => n.id === step.nodeId);
   const file = { path: step.filePath, startLine: step.startLine, endLine: step.endLine };
@@ -1085,7 +1085,7 @@ function produceCodeLevelLayers(snapshot: FlowLensSnapshot, step: ScenarioStep):
 }
 
 function findStep(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   stepId: string
 ): ScenarioStep | undefined {
   for (const sc of snapshot.scenarios ?? []) {
@@ -1101,7 +1101,7 @@ function findStep(
  * nothing to show return no overlay of that kind.
  */
 export function produceScopedLayers(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   level: LayerDepthLevel,
   scopeId: string
 ): MapLayer[] {
@@ -1127,7 +1127,7 @@ export function produceScopedLayers(
  * An unchanged flow gets no `change` overlay at any level.
  */
 export function produceScopedFlowLayers(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   flowId: string
 ): MapLayer[] {
   const flow = (snapshot.scenarios ?? []).find((s) => s.id === flowId);
@@ -1163,7 +1163,7 @@ function normalizeFilePath(p: string): string {
 
 /** What each overlay kind would show on the architecture, resolved down to the files it touches. */
 function collectArchitectureOverlayItems(
-  snapshot: FlowLensSnapshot
+  snapshot: MoleCodeSnapshot
 ): Record<ArchitectureOverlayKind, ArchitectureOverlayItem[]> {
   const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
   const fileOfNode = (nodeId: string): string | undefined => {
@@ -1279,7 +1279,7 @@ function itemIdsTouching(
  * planned changes, hotspots and possibly dead modules sit in it or any of its descendants. An item
  * that spans two sub-layers counts once for their parent.
  */
-export function withArchitectureOverlayCounts(snapshot: FlowLensSnapshot): ArchitectureModel | undefined {
+export function withArchitectureOverlayCounts(snapshot: MoleCodeSnapshot): ArchitectureModel | undefined {
   const model = snapshot.architecture;
   if (!model) return undefined;
   const items = collectArchitectureOverlayItems(snapshot);
@@ -1334,7 +1334,7 @@ function architectureOverlaySubtitle(kind: ArchitectureOverlayKind, count: numbe
  * `${kind}:layer:${layerId}`. Annotations sit on the layer's sub-layers, or on its modules (file
  * paths) for a leaf, and the count covers the layer and all its descendants. Empty kinds are left out.
  */
-export function produceArchitectureLayerOverlays(snapshot: FlowLensSnapshot, layerId: string): MapLayer[] {
+export function produceArchitectureLayerOverlays(snapshot: MoleCodeSnapshot, layerId: string): MapLayer[] {
   const model = snapshot.architecture;
   if (!model) return [];
   const isRoot = layerId === ARCHITECTURE_ROOT_ID;

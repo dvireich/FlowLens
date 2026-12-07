@@ -13,7 +13,7 @@ import {
 import type { ChromeSafeInsets } from "./chromeSafeZone";
 import type {
   ArchitectureLayerNode,
-  FlowLensSnapshot,
+  MoleCodeSnapshot,
   FlowScenario,
   ImprovementRecommendation,
   PinnedChangeItem,
@@ -73,7 +73,7 @@ function nonEmpty(text: string | undefined): string | undefined {
 }
 
 function pickImprovements(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   predicate: (imp: ImprovementRecommendation) => boolean
 ): ContextCardModel["improvements"] {
   return snapshot.improvements
@@ -97,7 +97,7 @@ export function loadedFilesInLayer(layer: ArchitectureLayerNode): string[] {
 }
 
 /** The map node that represents a source file, if the file is on the map. */
-export function findNodeForFile(snapshot: FlowLensSnapshot, filePath: string) {
+export function findNodeForFile(snapshot: MoleCodeSnapshot, filePath: string) {
   const want = filePath.replace(/\\/g, "/");
   return snapshot.nodes.find(
     (n) => n.kind !== "external" && n.filePath && n.filePath.replace(/\\/g, "/") === want
@@ -105,7 +105,7 @@ export function findNodeForFile(snapshot: FlowLensSnapshot, filePath: string) {
 }
 
 export function resolveContextCard(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   selected: SelectedElement,
   scenarios: FlowScenario[] = resolveSnapshotScenarios(snapshot)
 ): ContextCardModel | null {

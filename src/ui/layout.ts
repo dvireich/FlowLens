@@ -7,7 +7,7 @@ import type {
   DecisionKind,
   DiffStatus,
   FlowCoverageSummary,
-  FlowLensSnapshot,
+  MoleCodeSnapshot,
   FlowScenario,
   GraphDirection,
   ImprovementRecommendation,
@@ -318,7 +318,7 @@ export function computeBlastRadiusNodeIds(
 
 export function filterArchitectureElements(
   snapshot: Pick<
-    FlowLensSnapshot,
+    MoleCodeSnapshot,
     "nodes" | "edges" | "improvements" | "mainFlow"
   >,
   filter: ArchitectureFilterState
@@ -1067,7 +1067,7 @@ export interface ArchComponentNodeData extends Record<string, unknown> {
 }
 
 export function buildMainFlowGraph(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   options: {
     selectedStageId?: string | null;
     focusStageId?: string | null;
@@ -1386,7 +1386,7 @@ export function buildMainFlowGraph(
 }
 
 export function buildArchitectureGraph(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   filter: ArchitectureFilterState,
   options: {
     direction?: GraphDirection;
@@ -1777,7 +1777,7 @@ export function resolveSemanticZoomLevel(
 }
 
 function ensureStageSubFlows(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   stage: MainFlowStage,
   visibleNodeMap: Map<string, ArchNode>
 ): SubFlowCluster[] {
@@ -1854,7 +1854,7 @@ export interface SemanticZoomBuildResult {
  * - `component` (L3): Stage Container Frames revealing constituent `ArchComponentNode`s in-place!
  */
 export function buildSemanticZoomGraph(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   zoomLevel: SemanticZoomLevel,
   filter: SemanticZoomFilterOptions = {},
   callbacks: {
@@ -2862,7 +2862,7 @@ export function sanitizePlainTextLabel(raw: string): string {
 }
 
 export function resolveSnapshotScenarios(
-  snapshot: FlowLensSnapshot
+  snapshot: MoleCodeSnapshot
 ): FlowScenario[] {
   const existing = snapshot.scenarios ?? [];
   const base =
@@ -2881,7 +2881,7 @@ export function resolveSnapshotScenarios(
 }
 
 export function computeEffectiveFlowCoverage(
-  snapshot: FlowLensSnapshot
+  snapshot: MoleCodeSnapshot
 ): FlowCoverageSummary {
   if (snapshot.flowCoverage) {
     return snapshot.flowCoverage;
@@ -3035,7 +3035,7 @@ export interface UnreachedGroupNodeData extends Record<string, unknown> {
 }
 
 export function buildScenarioOverviewGraph(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   filter: {
     onlyChanged?: boolean;
     searchQuery?: string;
@@ -3649,7 +3649,7 @@ export interface StepCollaboratorItem {
 
 export function resolveStepCollaborators(
   step: ScenarioStep,
-  snapshot: FlowLensSnapshot
+  snapshot: MoleCodeSnapshot
 ): StepCollaboratorItem[] {
   const nodeById = new Map((snapshot.nodes ?? []).map((n) => [n.id, n]));
   const ids = Array.from(
@@ -3741,7 +3741,7 @@ export interface ScenarioStepNodeData extends Record<string, unknown> {
 }
 
 export function buildScenarioSpineGraph(
-  snapshot: FlowLensSnapshot,
+  snapshot: MoleCodeSnapshot,
   scenarioId: string | null | undefined,
   options: {
     expanded: boolean;

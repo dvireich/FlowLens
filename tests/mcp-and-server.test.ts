@@ -12,15 +12,15 @@ import {
 } from "../src/core/forge.js";
 import { runCmd } from "../src/core/git-utils.js";
 import { loadSettings, resolveForgeCredential } from "../src/providers/index.js";
-import { startFlowLensServer, type RunningFlowLensServer } from "../src/server/http-server.js";
+import { startMoleCodeServer, type RunningMoleCodeServer } from "../src/server/http-server.js";
 
-process.env.FLOWLENS_DISABLE_BG_AI = "1";
+process.env.MOLECODE_DISABLE_BG_AI = "1";
 
 const tempDirs: string[] = [];
-const activeServers: RunningFlowLensServer[] = [];
+const activeServers: RunningMoleCodeServer[] = [];
 
 function createTempDir(prefix: string): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `flowlens-srv-${prefix}-`));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `molecode-srv-${prefix}-`));
   tempDirs.push(dir);
   return dir;
 }
@@ -38,15 +38,15 @@ afterEach(async () => {
   }
 });
 
-describe("FlowLens Loopback HTTP/SSE Server, Deep Q&A & Worktree Agent Loop", () => {
+describe("MoleCode Loopback HTTP/SSE Server, Deep Q&A & Worktree Agent Loop", () => {
   it("serves snapshot, answers deep questions, executes isolated worktree branch changes, and broadcasts SSE refresh", async () => {
     const repoDir = createTempDir("ts-service");
     const settingsFile = path.join(repoDir, ".test-settings.json");
-    process.env.FLOWLENS_SETTINGS_PATH = settingsFile;
+    process.env.MOLECODE_SETTINGS_PATH = settingsFile;
 
     await runCmd("git", ["init", "-b", "main"], repoDir);
-    await runCmd("git", ["config", "user.name", "FlowLens Test"], repoDir);
-    await runCmd("git", ["config", "user.email", "test@flowlens.dev"], repoDir);
+    await runCmd("git", ["config", "user.name", "MoleCode Test"], repoDir);
+    await runCmd("git", ["config", "user.email", "test@molecode.dev"], repoDir);
 
     fs.mkdirSync(path.join(repoDir, "src", "services"), { recursive: true });
     fs.writeFileSync(
@@ -62,7 +62,7 @@ describe("FlowLens Loopback HTTP/SSE Server, Deep Q&A & Worktree Agent Loop", ()
     await runCmd("git", ["add", "-A"], repoDir);
     await runCmd("git", ["commit", "-m", "Initial billing service"], repoDir);
 
-    const srv = await startFlowLensServer({
+    const srv = await startMoleCodeServer({
       port: 0,
       watch: false,
       initialTarget: { cwd: repoDir },
@@ -174,7 +174,7 @@ describe("FlowLens Loopback HTTP/SSE Server, Deep Q&A & Worktree Agent Loop", ()
     };
 
     expect(applyBody.run.status).toBe("succeeded");
-    expect(applyBody.run.branchName).toMatch(/^flowlens\/add-loyalty-discount-/);
+    expect(applyBody.run.branchName).toMatch(/^molecode\/add-loyalty-discount-/);
     expect(applyBody.run.commitSha).toMatch(/^[0-9a-f]{40}$/);
 
     // Verify user's main checkout was NEVER dirtied or switched!
@@ -254,18 +254,18 @@ describe("FlowLens Loopback HTTP/SSE Server, Deep Q&A & Worktree Agent Loop", ()
   it("manages connected user profiles, sign-out suppression of ambient credentials, and sign-in recovery", async () => {
     const repoDir = createTempDir("auth-status");
     const settingsFile = path.join(repoDir, ".auth-settings.json");
-    const prevSettingsPath = process.env.FLOWLENS_SETTINGS_PATH;
+    const prevSettingsPath = process.env.MOLECODE_SETTINGS_PATH;
     const prevGithubToken = process.env.GITHUB_TOKEN;
     const prevAzdoPat = process.env.AZURE_DEVOPS_EXT_PAT;
 
-    process.env.FLOWLENS_SETTINGS_PATH = settingsFile;
+    process.env.MOLECODE_SETTINGS_PATH = settingsFile;
     process.env.GITHUB_TOKEN = "ghp_ambient_machine_token_test";
     process.env.AZURE_DEVOPS_EXT_PAT = "azdo_ambient_machine_pat_test";
 
     try {
       await runCmd("git", ["init", "-b", "main"], repoDir);
       await runCmd("git", ["config", "user.name", "Ada Lovelace"], repoDir);
-      await runCmd("git", ["config", "user.email", "ada@flowlens.dev"], repoDir);
+      await runCmd("git", ["config", "user.email", "ada@molecode.dev"], repoDir);
 
       fs.mkdirSync(path.join(repoDir, "src"), { recursive: true });
       fs.writeFileSync(
@@ -275,7 +275,7 @@ describe("FlowLens Loopback HTTP/SSE Server, Deep Q&A & Worktree Agent Loop", ()
       await runCmd("git", ["add", "-A"], repoDir);
       await runCmd("git", ["commit", "-m", "Initial commit"], repoDir);
 
-      const srv = await startFlowLensServer({
+      const srv = await startMoleCodeServer({
         port: 0,
         watch: false,
         initialTarget: { cwd: repoDir }
@@ -436,9 +436,9 @@ describe("FlowLens Loopback HTTP/SSE Server, Deep Q&A & Worktree Agent Loop", ()
       expect(missingCliWeb.message).toContain("gh");
     } finally {
       if (prevSettingsPath === undefined) {
-        delete process.env.FLOWLENS_SETTINGS_PATH;
+        delete process.env.MOLECODE_SETTINGS_PATH;
       } else {
-        process.env.FLOWLENS_SETTINGS_PATH = prevSettingsPath;
+        process.env.MOLECODE_SETTINGS_PATH = prevSettingsPath;
       }
       if (prevGithubToken === undefined) {
         delete process.env.GITHUB_TOKEN;
@@ -502,7 +502,7 @@ describe("MCP Stdio JSON-RPC 2.0 Server", () => {
     );
     const initResp = await waitForId(1);
     expect((initResp.result as { serverInfo: { name: string } }).serverInfo.name).toBe(
-      "flowlens"
+      "molecode"
     );
 
     child.stdin.write(
@@ -510,16 +510,16 @@ describe("MCP Stdio JSON-RPC 2.0 Server", () => {
     );
     const listResp = await waitForId(2);
     const tools = (listResp.result as { tools: Array<{ name: string }> }).tools;
-    expect(tools.some((t) => t.name === "flowlens_open")).toBe(true);
-    expect(tools.some((t) => t.name === "flowlens_summary")).toBe(true);
-    expect(tools.some((t) => t.name === "flowlens_pending_feedback")).toBe(true);
+    expect(tools.some((t) => t.name === "molecode_open")).toBe(true);
+    expect(tools.some((t) => t.name === "molecode_summary")).toBe(true);
+    expect(tools.some((t) => t.name === "molecode_pending_feedback")).toBe(true);
 
     child.stdin.write(
       JSON.stringify({
         jsonrpc: "2.0",
         id: 3,
         method: "tools/call",
-        params: { name: "flowlens_summary", arguments: {} }
+        params: { name: "molecode_summary", arguments: {} }
       }) + "\n"
     );
     const summaryResp = await waitForId(3);

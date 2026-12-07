@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process";
 import { runMcpStdioServer } from "./mcp/mcp-server.js";
-import { startFlowLensServer } from "./server/http-server.js";
+import { startMoleCodeServer } from "./server/http-server.js";
 import { installIntegrations } from "./server/integrations.js";
 import type { TargetKind } from "./core/types.js";
 
 function openBrowserCrossPlatform(url: string): void {
-  if (process.env.FLOWLENS_NO_OPEN === "1" || process.env.CI) {
+  if (process.env.MOLECODE_NO_OPEN === "1" || process.env.CI) {
     return;
   }
   try {
@@ -23,13 +23,13 @@ function openBrowserCrossPlatform(url: string): void {
 
 function printHelp(): void {
   process.stdout.write(`
-FlowLens — Interactive System Flow, Visual Architecture Diff & Agent Control Plane
+MoleCode — Interactive System Flow, Visual Architecture Diff & Agent Control Plane
 
 Usage:
-  flowlens [target] [options]
-  flowlens mcp [repo-path]
-  flowlens install [--copilot | --claude | --both]
-  flowlens summary [target]
+  molecode [target] [options]
+  molecode mcp [repo-path]
+  molecode install [--copilot | --claude | --both]
+  molecode summary [target]
 
 Targets:
   .                                                    Current repository (Working Tree vs HEAD)
@@ -83,7 +83,7 @@ async function main(): Promise<void> {
   let branch: string | undefined;
   let base: string | undefined;
   let pr: string | undefined;
-  let port = Number.parseInt(process.env.FLOWLENS_PORT ?? "4477", 10);
+  let port = Number.parseInt(process.env.MOLECODE_PORT ?? "4477", 10);
   let noOpen = false;
 
   for (let i = 0; i < effectiveArgs.length; i++) {
@@ -112,8 +112,8 @@ async function main(): Promise<void> {
         : undefined;
 
   if (isSummaryOnly) {
-    const { FlowLensEngine } = await import("./core/engine.js");
-    const engine = new FlowLensEngine({
+    const { MoleCodeEngine } = await import("./core/engine.js");
+    const engine = new MoleCodeEngine({
       watch: false,
       initialTarget: {
         cwd: process.cwd(),
@@ -144,7 +144,7 @@ async function main(): Promise<void> {
 
   let running;
   try {
-    running = await startFlowLensServer({
+    running = await startMoleCodeServer({
       port,
       initialTarget: {
         cwd: process.cwd(),
@@ -157,7 +157,7 @@ async function main(): Promise<void> {
     });
   } catch {
     // Fallback to ephemeral OS port if 4477 is already in use
-    running = await startFlowLensServer({
+    running = await startMoleCodeServer({
       port: 0,
       initialTarget: {
         cwd: process.cwd(),
@@ -172,7 +172,7 @@ async function main(): Promise<void> {
 
   const snap = await running.engine.getSnapshot();
   process.stdout.write(
-    `\n✨ FlowLens running at ${running.url}\n` +
+    `\n✨ MoleCode running at ${running.url}\n` +
       `   Target: ${snap.target.displayLabel}\n` +
       `   Graph:  ${snap.mainFlow.stages.length} flow stages · ${snap.stats.totalNodes} components · ✨ ${snap.stats.improvementsCount} improvements\n` +
       `   Press Ctrl+C to stop.\n\n`
@@ -197,7 +197,7 @@ async function main(): Promise<void> {
 
 main().catch((err: unknown) => {
   process.stderr.write(
-    `FlowLens error: ${err instanceof Error ? err.message : String(err)}\n`
+    `MoleCode error: ${err instanceof Error ? err.message : String(err)}\n`
   );
   process.exit(1);
 });

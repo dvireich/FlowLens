@@ -6,7 +6,7 @@ import type {
   LayoutWorkerMessage,
   ListPatch
 } from "./layoutWorker";
-import type { FlowLensSnapshot, FlowScenario } from "./types";
+import type { MoleCodeSnapshot, FlowScenario } from "./types";
 import type {
   PositionedFlowRegion,
   PositionedStepItem,
@@ -15,7 +15,7 @@ import type {
   WorldMapLayoutResult
 } from "./worldLayoutEngine";
 
-type SnapshotNode = FlowLensSnapshot["nodes"][number];
+type SnapshotNode = MoleCodeSnapshot["nodes"][number];
 
 export interface WorkerLayoutParams {
   /** When false the worker is idle and the hook returns null (small maps lay out synchronously). */
@@ -24,7 +24,7 @@ export interface WorkerLayoutParams {
   /** Flows that rendered regions point at; may be memoized more coarsely than `scenarios`. */
   scenarioById: Map<string, FlowScenario>;
   nodes: SnapshotNode[];
-  edges: FlowLensSnapshot["edges"];
+  edges: MoleCodeSnapshot["edges"];
   coverageItemCount: number;
   delta: LayoutDelta;
 }
@@ -35,7 +35,7 @@ interface SentBase {
   scenarioById: Map<string, FlowScenario>;
   nodes: SnapshotNode[];
   nodeById: Map<string, SnapshotNode>;
-  edges: FlowLensSnapshot["edges"];
+  edges: MoleCodeSnapshot["edges"];
   coverageItemCount: number;
 }
 

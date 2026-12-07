@@ -170,12 +170,12 @@ export interface ComprehensionOperationResult {
 const MAX_ATTEMPTS = 2;
 
 /**
- * Loads the principle-driven `skills/flowlens-comprehension/SKILL.md` rubric from disk
- * (resolving across source checkout, `dist/`, and `.github/extensions/flowlens/`).
+ * Loads the principle-driven `skills/molecode-comprehension/SKILL.md` rubric from disk
+ * (resolving across source checkout, `dist/`, and `.github/extensions/molecode/`).
  */
 export function loadComprehensionSkillMarkdown(): string {
   return loadSkillMarkdown(
-    "flowlens-comprehension",
+    "molecode-comprehension",
     "Explain behavior and real-world effect using concrete everyday verbs, pair every change with both What Changed and Why It Changed, and surface helpful concept definitions."
   );
 }
@@ -661,12 +661,12 @@ function renderOperationPrompt(
     "# Mission",
     mission,
     "",
-    "# Skill: flowlens-comprehension",
+    "# Skill: molecode-comprehension",
     skillMarkdown,
     "",
     "# Instructions",
     `1. Read the structured JSON input at the end of this prompt (Attempt ${attempt} of ${MAX_ATTEMPTS}).`,
-    "2. Apply the flowlens-comprehension principles to write concrete, everyday whiteboard English. Ground every claim in the evidence fields (authorDoc, codeExcerpt, calledBy, calls, externalSystems, decisions, diffExcerpt, commitNotes, prContext, shardHighlights). Fields named current* are machine drafts: use them only to know what exists, never copy their wording. You may read files in the repository (paths are given) when the excerpt is not enough to tell what a part does.",
+    "2. Apply the molecode-comprehension principles to write concrete, everyday whiteboard English. Ground every claim in the evidence fields (authorDoc, codeExcerpt, calledBy, calls, externalSystems, decisions, diffExcerpt, commitNotes, prContext, shardHighlights). Fields named current* are machine drafts: use them only to know what exists, never copy their wording. You may read files in the repository (paths are given) when the excerpt is not enough to tell what a part does.",
     input.phase === "journeys"
       ? journeysSchema
       : input.phase === "reduce"
@@ -738,7 +738,7 @@ function mergeAcceptedFields(
 
 /**
  * Self-contained Agentic Operation (`ComprehensionOperationInput` -> `ComprehensionOperationResult`).
- * Loads `skills/flowlens-comprehension/SKILL.md`, validates objective structural invariants,
+ * Loads `skills/molecode-comprehension/SKILL.md`, validates objective structural invariants,
  * retries with rejection reasons up to `MAX_ATTEMPTS`, and never throws.
  */
 export async function runSemanticComprehensionOperation(

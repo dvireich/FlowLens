@@ -184,7 +184,7 @@ async function fetchPrDetailsAndRefs(
 }> {
   let metadata = await fetchForgePullRequestMetadata(repoPath, forge, prNumber);
 
-  const localPrRef = `refs/flowlens/pr-${prNumber}`;
+  const localPrRef = `refs/molecode/pr-${prNumber}`;
   let resolvedHeadRef: string | undefined;
 
   if (forge.provider === "azdo" && metadata?.headRefName) {
@@ -302,7 +302,7 @@ async function resolveGitRef(repoPath: string, refName: string): Promise<string>
 export async function resolveTarget(options: ResolveTargetOptions): Promise<ResolvedTarget> {
   const cwd = path.resolve(options.cwd ?? process.cwd());
   const cacheDir =
-    options.cacheDir ?? path.join(os.homedir(), ".flowlens", "repos");
+    options.cacheDir ?? path.join(os.homedir(), ".molecode", "repos");
 
   let rawInput = options.input?.trim() ?? "";
   if (!rawInput && options.pr !== undefined) {

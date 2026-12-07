@@ -3,7 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { invalidateCapabilitiesCache } from "../core/agent-bridge.js";
-import { FlowLensEngine, type FlowLensEngineOptions } from "../core/engine.js";
+import { MoleCodeEngine, type MoleCodeEngineOptions } from "../core/engine.js";
 import { buildArchitectureLayerDetail, trimArchitecture } from "../core/architecture-model.js";
 import {
   produceArchitectureLayerOverlays,
@@ -11,7 +11,7 @@ import {
   produceScopedLayers,
   SYSTEM_SCOPE_ID
 } from "../core/map-layers.js";
-import type { FlowLensSnapshot, LayerDepthLevel } from "../core/types.js";
+import type { MoleCodeSnapshot, LayerDepthLevel } from "../core/types.js";
 import {
   invalidateConnectedAccountsCache,
   mergeForgePullRequest,
@@ -23,7 +23,7 @@ import {
 } from "../core/forge.js";
 import {
   buildSettingsResponse,
-  type FlowLensSettings,
+  type MoleCodeSettings,
   testAiProviderConnection,
   testForgeProviderConnection,
   updateSettings
@@ -40,14 +40,14 @@ import {
 } from "../providers/settings-store.js";
 import { installIntegrations } from "./integrations.js";
 
-export interface FlowLensServerOptions extends FlowLensEngineOptions {
+export interface MoleCodeServerOptions extends MoleCodeEngineOptions {
   port?: number;
   host?: string;
   staticDir?: string;
 }
 
-export interface RunningFlowLensServer {
-  engine: FlowLensEngine;
+export interface RunningMoleCodeServer {
+  engine: MoleCodeEngine;
   server: http.Server;
   port: number;
   url: string;
@@ -127,7 +127,7 @@ function sendJson(
 const SNAPSHOT_ARCHITECTURE_LEVELS = 2;
 
 /** The snapshot as clients receive it: the architecture carries only its top two levels. */
-function toClientSnapshot(snap: FlowLensSnapshot): FlowLensSnapshot {
+function toClientSnapshot(snap: MoleCodeSnapshot): MoleCodeSnapshot {
   return snap.architecture
     ? { ...snap, architecture: trimArchitecture(snap.architecture, SNAPSHOT_ARCHITECTURE_LEVELS) }
     : snap;
@@ -139,25 +139,25 @@ function fallbackHtml(repoName: string): string {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>FlowLens — ${repoName}</title>
+  <title>MoleCode — ${repoName}</title>
   <style>
     :root { --status-bar-color: var(--background-color-default, #0f172a); }
     body { margin: 0; padding: 2rem; font-family: var(--font-sans, system-ui, sans-serif); background: var(--background-color-default, #0f172a); color: var(--text-color-default, #f8fafc); }
   </style>
 </head>
 <body>
-  <h1>FlowLens</h1>
+  <h1>MoleCode</h1>
   <p>API active for <strong>${repoName}</strong>. Build static UI via <code>npm run build</code>.</p>
 </body>
 </html>`;
 }
 
-export async function startFlowLensServer(
-  options: FlowLensServerOptions = {}
-): Promise<RunningFlowLensServer> {
+export async function startMoleCodeServer(
+  options: MoleCodeServerOptions = {}
+): Promise<RunningMoleCodeServer> {
   const host = options.host ?? "127.0.0.1";
   const requestedPort = options.port ?? 0;
-  const engine = new FlowLensEngine(options);
+  const engine = new MoleCodeEngine(options);
   await engine.initialize();
 
   const sseClients = new Set<http.ServerResponse>();
@@ -173,7 +173,7 @@ export async function startFlowLensServer(
     }
   };
 
-  engine.on("snapshot", (snap: FlowLensSnapshot) => {
+  engine.on("snapshot", (snap: MoleCodeSnapshot) => {
     broadcastSse("snapshot", toClientSnapshot(snap));
   });
 

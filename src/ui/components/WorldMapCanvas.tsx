@@ -59,7 +59,7 @@ import {
 import type {
   ExternalServiceKind,
   FlowCoverageSummary,
-  FlowLensSnapshot,
+  MoleCodeSnapshot,
   FlowScenario,
   LayerNodeAnnotationItem,
   MapLayer,
@@ -497,7 +497,7 @@ const L0ScenarioTile = memo(
 );
 
 export interface WorldMapCanvasProps {
-  snapshot: FlowLensSnapshot;
+  snapshot: MoleCodeSnapshot;
   scenarios: FlowScenario[];
   coverage: FlowCoverageSummary;
   layers: MapLayer[];

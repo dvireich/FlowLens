@@ -154,7 +154,7 @@ function extractDomainSubjectTitle(node: ArchNode): string {
 }
 
 /**
- * Pre-AI journey title: what someone does with the product, said from their side ("Use FlowLens
+ * Pre-AI journey title: what someone does with the product, said from their side ("Use MoleCode
  * from the terminal"), not the name of the function that happens to start it.
  */
 function buildScenarioTitle(params: {

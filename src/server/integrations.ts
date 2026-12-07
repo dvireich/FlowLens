@@ -21,7 +21,7 @@ export function installCopilotExtension(customDestRoot?: string): {
   filesCopied: number;
 } {
   const pkgRoot = findPackageRoot();
-  const srcExtDir = path.join(pkgRoot, ".github", "extensions", "flowlens");
+  const srcExtDir = path.join(pkgRoot, ".github", "extensions", "molecode");
   const srcExtFile = path.join(srcExtDir, "extension.mjs");
 
   if (!fs.existsSync(srcExtFile)) {
@@ -32,7 +32,7 @@ export function installCopilotExtension(customDestRoot?: string): {
 
   const copilotHome =
     customDestRoot || process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot");
-  const destExtDir = path.join(copilotHome, "extensions", "flowlens");
+  const destExtDir = path.join(copilotHome, "extensions", "molecode");
 
   // Do not overwrite self if src and dest happen to be identical
   if (path.resolve(srcExtDir) !== path.resolve(destExtDir)) {
@@ -82,14 +82,14 @@ export function installClaudeMcpConfig(customClaudeJsonPath?: string): {
   const mcpServers =
     (existing.mcpServers as Record<string, unknown> | undefined) ?? {};
 
-  mcpServers.flowlens = fs.existsSync(cliPath)
+  mcpServers.molecode = fs.existsSync(cliPath)
     ? {
         command: process.execPath,
         args: [cliPath, "mcp"]
       }
     : {
         command: "npx",
-        args: ["-y", "github:dvireich/FlowLens", "mcp"]
+        args: ["-y", "github:dvireich/MoleCode", "mcp"]
       };
 
   existing.mcpServers = mcpServers;
@@ -108,14 +108,14 @@ export function installIntegrations(
   if (target === "copilot" || target === "both") {
     const res = installCopilotExtension();
     messages.push(
-      `Installed FlowLens Copilot Canvas Extension to ${res.installedPath} (${res.filesCopied} files).`
+      `Installed MoleCode Copilot Canvas Extension to ${res.installedPath} (${res.filesCopied} files).`
     );
     paths.push(res.installedPath);
   }
 
   if (target === "claude" || target === "both") {
     const res = installClaudeMcpConfig();
-    messages.push(`Registered FlowLens MCP server in ${res.configPath}.`);
+    messages.push(`Registered MoleCode MCP server in ${res.configPath}.`);
     paths.push(res.configPath);
   }
 

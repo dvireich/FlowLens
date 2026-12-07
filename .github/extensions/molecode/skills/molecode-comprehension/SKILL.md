@@ -1,9 +1,9 @@
 ---
-name: flowlens-comprehension
+name: molecode-comprehension
 description: Principles for explaining system flows, component responsibilities, code changes (What + Why), and technical concepts in clear, customer-friendly English grounded in the code.
 ---
 
-# FlowLens Architectural Comprehension Skill
+# MoleCode Architectural Comprehension Skill
 
 ## Role & Situation
 
