@@ -341,6 +341,98 @@ async function assertZeroChromeIntersections(
   }
 }
 
+/** After a dive: every shown neighbour pill sits in free space, clear of map nodes and chrome. */
+async function assertNeighbourPillsInFreeSpace(
+  page: import("@playwright/test").Page
+) {
+  const report = await page.evaluate((chromeSelectors) => {
+    const pills = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-testid='peripheral-neighbor']")
+    ).filter((el) => getComputedStyle(el).visibility !== "hidden");
+    const nodes = Array.from(
+      document.querySelectorAll(
+        "[data-flow-region-id], [data-expanded-container-id], .fl-step-card, .fl-world-system-banner"
+      )
+    ).map((el) => ({
+      name: el.getAttribute("data-flow-region-id") ?? el.className.toString().split(" ")[0],
+      r: el.getBoundingClientRect()
+    }));
+    const chrome = chromeSelectors.flatMap((sel) =>
+      Array.from(document.querySelectorAll(sel)).map((el) => ({
+        name: sel,
+        r: el.getBoundingClientRect()
+      }))
+    );
+    const hit = (a: DOMRect, b: DOMRect) =>
+      a.width > 0 &&
+      a.height > 0 &&
+      b.width > 0 &&
+      b.height > 0 &&
+      a.left < b.right - 1 &&
+      a.right - 1 > b.left &&
+      a.top < b.bottom - 1 &&
+      a.bottom - 1 > b.top;
+    const overlaps: string[] = [];
+    pills.forEach((pill, i) => {
+      const r = pill.getBoundingClientRect();
+      for (const o of [...nodes, ...chrome]) {
+        if (hit(r, o.r)) overlaps.push(`${pill.textContent} x ${o.name}`);
+      }
+      pills.slice(i + 1).forEach((other) => {
+        if (hit(r, other.getBoundingClientRect())) overlaps.push("pill x pill");
+      });
+    });
+    return { shown: pills.length, overlaps };
+  }, [...CHROME_SURFACES, "[data-testid='chrome-place-card']", "[data-testid='strata-navigator']"]);
+  expect(report.overlaps).toEqual([]);
+  return report.shown;
+}
+
+/** The system banner shows at most 2 lines and never cuts its text mid-word. */
+async function assertSystemBannerNotClipped(
+  page: import("@playwright/test").Page,
+  baseUrl: string = server!.url
+) {
+  const report = await page.evaluate(() => {
+    const p = document.querySelector<HTMLElement>("[data-testid='system-banner-narrative']");
+    if (!p) return null;
+    const lineHeight = Number.parseFloat(getComputedStyle(p).lineHeight);
+    const banner = p.closest(".fl-world-system-banner")!.getBoundingClientRect();
+    const overlapsCard = Array.from(document.querySelectorAll("[data-flow-region-id]")).some(
+      (el) => {
+        const r = el.getBoundingClientRect();
+        return (
+          banner.left < r.right && banner.right > r.left && banner.top < r.bottom && banner.bottom > r.top
+        );
+      }
+    );
+    return {
+      overlapsCard,
+      text: (p.textContent ?? "").trim(),
+      scrollWidth: p.scrollWidth,
+      clientWidth: p.clientWidth,
+      scrollHeight: p.scrollHeight,
+      clientHeight: p.clientHeight,
+      lines: Math.round(p.clientHeight / lineHeight)
+    };
+  });
+  expect(report).not.toBeNull();
+  expect(report!.overlapsCard).toBe(false);
+  const snap = (await (
+    await page.request.get(`${baseUrl}api/snapshot`)
+  ).json()) as { mainFlow?: { narrative?: string } };
+  const narrative = (snap.mainFlow?.narrative ?? "").replace(/\s+/g, " ").trim();
+  expect(report!.scrollWidth).toBeLessThanOrEqual(report!.clientWidth + 1);
+  expect(report!.scrollHeight).toBeLessThanOrEqual(report!.clientHeight + 1);
+  expect(report!.lines).toBeLessThanOrEqual(2);
+  const shown = report!.text.replace(/\s+/g, " ");
+  const prefix = shown.replace(/\u2026$/, "").trimEnd();
+  expect(narrative.startsWith(prefix)).toBe(true);
+  // Either the whole narrative, or a prefix that ends exactly at a word boundary.
+  const nextChar = narrative.charAt(prefix.length);
+  expect(nextChar === "" || /\s/.test(nextChar)).toBe(true);
+}
+
 test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones, Per-Level Overlays, 3D Glass Staircase, Coach Guide, Rubber-Band Pan, Scrubbable Auto-Dive & Video", async ({
   browser
 }) => {
@@ -439,6 +531,7 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones,
   await assertZeroNodeOverlaps(page);
   await assertZeroEdgeNodeIntersections(page);
   await assertZeroChromeIntersections(page);
+  await assertSystemBannerNotClipped(page);
 
   // Verify inline overlay counts inside Step 0!
   await expect(page.getByTestId("layer-toggle-improvements")).toContainText(
@@ -568,6 +661,7 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones,
   await expect(page.locator(".fl-step-card").first()).toBeVisible();
   await assertZeroNodeOverlaps(page);
   await assertZeroEdgeNodeIntersections(page);
+  await assertNeighbourPillsInFreeSpace(page);
 
   // CheckoutPage is unchanged -> verify ZERO L1 change sheet on CheckoutPage, while diving into changed flow loads ITS L1 change sheet!
   const unchangedFlow = fixtureSnap.scenarios.find(
@@ -766,6 +860,15 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones,
     path: path.join(ARTIFACT_DIR, "09-copilot-820-overview.png")
   });
 
+  // Narrow dive: neighbour pills only in free space (or hidden when there is none).
+  if (await page.getByLabel("Close navigation panel").isVisible()) {
+    await page.getByLabel("Close navigation panel").click();
+  }
+  await page.keyboard.press("Escape");
+  await page.locator(".fl-dive-mini-btn").first().click();
+  await page.waitForTimeout(620);
+  await assertNeighbourPillsInFreeSpace(page);
+
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
 
@@ -860,6 +963,7 @@ test("FlowLens visualizes its own codebase cleanly with 2.5D containers, 100% li
     await assertZeroNodeOverlaps(page);
     await assertZeroEdgeNodeIntersections(page);
     await assertZeroChromeIntersections(page);
+    await assertSystemBannerNotClipped(page, selfServer.url);
     await page.screenshot({
       path: path.join(ARTIFACT_DIR, "13-self-overview.png")
     });
@@ -913,6 +1017,7 @@ test("FlowLens visualizes its own codebase cleanly with 2.5D containers, 100% li
 
     await assertZeroNodeOverlaps(page);
     await assertZeroEdgeNodeIntersections(page);
+    await assertNeighbourPillsInFreeSpace(page);
 
     await page.screenshot({
       path: path.join(ARTIFACT_DIR, "14-self-flow.png")
