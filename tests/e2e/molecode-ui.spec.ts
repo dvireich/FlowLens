@@ -21,6 +21,9 @@ import {
   layerCards,
   settle,
   waitForArchMap,
+  expectCallLabelClear,
+  expectDivedFocus,
+  expectLegibleCards,
   type ArchLayerJson
 } from "./archMapHelpers.js";
 
@@ -520,6 +523,7 @@ test("Architecture map, big picture first: one card per top-level layer, one arr
     }
 
     await expectArchInvariants(page, `${size} L0`);
+    await expectLegibleCards(page, "root", `${size} L0`);
     await expectCentered(page, "[data-testid='arch-layer'][data-parent-id='root']", `${size} L0`);
     await expectInsideSafeArea(page, "[data-testid='arch-layer'][data-parent-id='root']", `${size} L0`);
 
@@ -550,6 +554,8 @@ test("Architecture map, big picture first: one card per top-level layer, one arr
 test("Diving into a layer opens it in place with its sub-layers, their calls and its flows; leaves list modules and open code; the navigator path follows; zoom and Esc go back up", async ({
   browser
 }) => {
+  // Two viewports of dives and fits: allow for a busy machine.
+  test.setTimeout(180_000);
   const selfServer = await startMoleCodeServer({
     port: 0,
     watch: false,
@@ -587,8 +593,25 @@ test("Diving into a layer opens it in place with its sub-layers, their calls and
       await expect(open).toHaveAttribute("data-open", "true");
       await expect(layerCards(page, parent.id)).toHaveCount(parent.childCount);
       expect(await drawnCallPairs(page, parent.id)).toEqual(expectedCallPairs(parent.children));
-      // The big picture stays around it: every other top-level layer is still on the map.
-      await expect(layerCards(page)).toHaveCount(top.length);
+      // Only this level is sharp; the rest of the big picture is the blurred backdrop, and the
+      // layers next to it are pills in free space that fly there.
+      await page.waitForTimeout(300);
+      await expectDivedFocus(
+        page,
+        parent.id,
+        top.filter((l) => l.id !== parent.id).map((l) => l.id),
+        `${size} dived into ${parent.name}`
+      );
+      // A wide screen fits a whole sub-layer level legibly; a narrow one pans for the rest.
+      if (viewport.width >= 1200) {
+        await expectLegibleCards(page, parent.id, `${size} dived into ${parent.name}`);
+      }
+      const innerPairs = expectedCallPairs(parent.children);
+      if (innerPairs.length > 0) {
+        const [from, to] = innerPairs[0]!.split("->") as [string, string];
+        await expectCallLabelClear(page, from, to, `${size} dived call label`);
+        await page.mouse.move(4, viewport.height / 2);
+      }
       const flowIds = new Set((snap.scenarios ?? []).map((s) => s.id));
       const expectedFlows = parent.flows.filter((f) => flowIds.has(f));
       if (expectedFlows.length > 0 && expectedFlows.length <= 12) {
@@ -692,6 +715,8 @@ test("Diving into a layer opens it in place with its sub-layers, their calls and
 test("Context card for a layer: name, purpose, calls in and out, Dive / View code / Ask / Change; Ask and Change pre-scope the composer; clear of chrome and the layer; Esc and a map click close it (1520 and 820)", async ({
   browser
 }) => {
+  // Two viewports of dives and fits: allow for a busy machine.
+  test.setTimeout(180_000);
   for (const viewport of [
     { width: 1520, height: 920 },
     { width: 820, height: 900 }
@@ -833,6 +858,8 @@ test("Context card for a layer: name, purpose, calls in and out, Dive / View cod
 test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chrome text, zero overlaps with each other or the default-fit map (1520 and 820)", async ({
   browser
 }) => {
+  // Two viewports of dives and fits: allow for a busy machine.
+  test.setTimeout(180_000);
   const selfServer = await startMoleCodeServer({
     port: 0,
     watch: false,
@@ -882,6 +909,9 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
         expect(report.clipped, `${size} ${state.name}: clipped chrome text`).toEqual([]);
         expect(report.overlaps, `${size} ${state.name}: overlaps`).toEqual([]);
         await expectCentered(page, "[data-testid='arch-layer'][data-parent-id='root']", `${size} ${state.name}`);
+        if (state.name === "coach dismissed") {
+          await expectLegibleCards(page, "root", `${size} default fit`);
+        }
         if (state.name.startsWith("outline open")) {
           expect(
             await page.evaluate(collectMultiLineNavigatorRows),
@@ -927,6 +957,8 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
 test("MoleCode maps its own codebase cleanly: every top-level layer opens with zero overlaps and zero arrows through cards", async ({
   browser
 }) => {
+  // Dives into every top-level layer: allow for a busy machine.
+  test.setTimeout(180_000);
   const selfServer = await startMoleCodeServer({
     port: 0,
     watch: false,
@@ -946,6 +978,7 @@ test("MoleCode maps its own codebase cleanly: every top-level layer opens with z
     await expect(layerCards(page)).toHaveCount(top.length);
     expect(await drawnCallPairs(page)).toEqual(expectedCallPairs(top));
     await expectArchInvariants(page, "self L0");
+    await expectLegibleCards(page, "root", "self L0");
 
     for (const layer of top) {
       await page
@@ -964,6 +997,21 @@ test("MoleCode maps its own codebase cleanly: every top-level layer opens with z
       }
       await expectArchInvariants(page, `self ${layer.name}`);
       await expectInsideSafeArea(page, `[data-testid='arch-layer'][data-layer-id="${layer.id}"]`, `self ${layer.name}`);
+      await page.waitForTimeout(300);
+      await expectDivedFocus(
+        page,
+        layer.id,
+        top.filter((l) => l.id !== layer.id).map((l) => l.id),
+        `self ${layer.name}`
+      );
+      if (layer.childCount > 0) {
+        await expectLegibleCards(page, layer.id, `self ${layer.name}`);
+        for (const pair of expectedCallPairs(layer.children)) {
+          const [from, to] = pair.split("->") as [string, string];
+          await expectCallLabelClear(page, from, to, `self ${layer.name} ${pair}`);
+        }
+        await page.mouse.move(4, 460);
+      }
       await page.screenshot({ path: path.join(ARTIFACT_DIR, `23-self-${layer.id}.png`) });
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("world-map")).toHaveAttribute("data-focus-layer", "root");

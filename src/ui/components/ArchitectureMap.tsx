@@ -6,6 +6,7 @@ import { fileBaseName } from "../architecture";
 import {
   callPathD,
   computeArchitectureLayout,
+  MAX_FIT_ZOOM,
   unionBoxes,
   type ArchitectureLayoutResult,
   type Box,
@@ -13,6 +14,15 @@ import {
   type PositionedLayer
 } from "../architectureLayout";
 import { sanitizePlainTextLabel } from "../layout";
+import {
+  boxOf,
+  findSpotAroundAnchor,
+  grow,
+  intersects,
+  PLACEMENT_CLEARANCE,
+  type Box as SheetBox
+} from "../sheetPlacement";
+import { NeighbourPillList, type NeighbourPillItem } from "./NeighbourPills";
 import {
   createSpringCameraController,
   type CameraState,
@@ -293,6 +303,57 @@ function diffClass(status: DiffStatus | undefined): string {
   return status && status !== "unchanged" ? `is-${status}` : "";
 }
 
+/** The part of an open layer the call labels must not cover: its title and purpose. */
+const OPEN_HEADER_BAND = 96;
+/** Neighbouring layers shown as pills while dived. */
+const MAX_NEIGHBOURS = 4;
+const LABEL_CHAR_WIDTH = 6.6;
+const LABEL_PAD_X = 22;
+const LABEL_PAD_Y = 12;
+const LABEL_LINE_HEIGHT = 16;
+const LABEL_ONE_LINE_MAX = 300;
+const LABEL_MAX_WIDTH = 340;
+
+interface CallLabelPlacement {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** False when no free spot exists and the label sits on its arrow anyway (it is hover-only). */
+  placed: boolean;
+}
+
+/**
+ * Where a call's "why" goes: one line when short, two lines otherwise, on the arrow when that
+ * spot is free, else in the nearest free space around it.
+ */
+function placeCallLabel(call: PositionedCall, obstacles: SheetBox[]): CallLabelPlacement {
+  const textWidth = call.why.length * LABEL_CHAR_WIDTH;
+  const oneLine = textWidth + LABEL_PAD_X <= LABEL_ONE_LINE_MAX;
+  const width = Math.round(
+    oneLine ? textWidth + LABEL_PAD_X : Math.min(LABEL_MAX_WIDTH, textWidth / 2 + LABEL_PAD_X + 12)
+  );
+  const height = (oneLine ? 1 : 2) * LABEL_LINE_HEIGHT + LABEL_PAD_Y;
+  const center = { left: call.labelAt.x - width / 2, top: call.labelAt.y - height / 2 };
+  const box = (s: { left: number; top: number }): SheetBox => ({
+    left: s.left,
+    top: s.top,
+    right: s.left + width,
+    bottom: s.top + height
+  });
+  if (!obstacles.some((o) => intersects(box(center), o))) {
+    return { ...center, width, height, placed: true };
+  }
+  const anchor: SheetBox = {
+    left: call.labelAt.x - 6,
+    top: call.labelAt.y - 6,
+    right: call.labelAt.x + 6,
+    bottom: call.labelAt.y + 6
+  };
+  const spot = findSpotAroundAnchor(anchor, width, height, obstacles);
+  return spot ? { ...spot, width, height, placed: true } : { ...center, width, height, placed: false };
+}
+
 /** The selected item's box and the boxes of the layers it calls or is called by. */
 function resolveSelectionFocus(
   selected: SelectedElement,
@@ -369,14 +430,15 @@ export function ArchitectureMap({
   }, [snapshot.nodes]);
 
   const maxPerRow = viewportWidth < NARROW_VIEWPORT ? 2 : 4;
-  // The shape of the map area between the chrome rows, rounded so small resizes keep the layout.
+  // The map area between the chrome rows (without the panels that open on demand), rounded so
+  // small resizes keep the layout.
   const baseInsets = getChromeSafeInsets(viewportWidth, viewportHeight);
-  const viewportAspect =
-    Math.round(
-      ((viewportWidth - baseInsets.left - baseInsets.right) /
-        Math.max(1, viewportHeight - baseInsets.top - baseInsets.bottom)) *
-        4
-    ) / 4;
+  const screenWidth = Math.round((viewportWidth - baseInsets.left - baseInsets.right) / 40) * 40;
+  const screenHeight = Math.round((viewportHeight - baseInsets.top - baseInsets.bottom) / 40) * 40;
+  const screen = useMemo(
+    () => ({ width: Math.max(320, screenWidth), height: Math.max(240, screenHeight) }),
+    [screenWidth, screenHeight]
+  );
   const layout: ArchitectureLayoutResult = useMemo(
     () =>
       computeArchitectureLayout({
@@ -385,9 +447,9 @@ export function ArchitectureMap({
         knownFlowIds,
         allFlowsLayerIds,
         maxPerRow,
-        viewportAspect
+        screen
       }),
-    [model.layers, focusPath, knownFlowIds, allFlowsLayerIds, maxPerRow, viewportAspect]
+    [model.layers, focusPath, knownFlowIds, allFlowsLayerIds, maxPerRow, screen]
   );
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -455,7 +517,7 @@ export function ArchitectureMap({
       fitWhilePanelRef.current = rightPanelInsetRef.current > 0;
       levelFitZoomRef.current = cam.fitWorldBounds(cur.focusBounds, vw, vh, {
         padding: cur.focusId ? 0.02 : 0.04,
-        maxZoom: 1.15,
+        maxZoom: MAX_FIT_ZOOM,
         minZoom: 0.08,
         insets: insetsRef.current,
         immediate
@@ -715,10 +777,88 @@ export function ArchitectureMap({
   const highlightFlowId = hoveredFlowId ?? selectedFlowId;
   const selectedNodeId = selected?.kind === "node" ? selected.id : null;
 
-  const openLayers = layout.layers.filter((l) => l.open);
-  const closedLayers = layout.layers.filter((l) => !l.open);
-  const hoveredCall = hoveredCallId ? layout.calls.find((c) => c.id === hoveredCallId) : undefined;
+  const focusId = layout.focusId;
+  // While dived only the layer you are in and its sub-layers are drawn; the rest of the map is the
+  // blurred backdrop and the neighbour pills.
+  const visibleLayers = focusId
+    ? layout.layers.filter((l) => l.id === focusId || l.parentId === focusId)
+    : layout.layers;
+  const visibleCalls = focusId ? layout.calls.filter((c) => c.parentId === focusId) : layout.calls;
+  const inFocus = <T extends { layerId: string }>(items: T[]) =>
+    focusId ? items.filter((i) => i.layerId === focusId) : items;
+  const visibleSections = inFocus(layout.sections);
+  const visiblePlaceholders = inFocus(layout.placeholders);
+  const visibleChips = inFocus(layout.flowChips);
+  const visibleModules = inFocus(layout.modules);
+  const openLayers = visibleLayers.filter((l) => l.open);
+  const closedLayers = visibleLayers.filter((l) => !l.open);
+  const hoveredCall = hoveredCallId ? visibleCalls.find((c) => c.id === hoveredCallId) : undefined;
   const sectionCaption = { flows: "Flows", modules: "Modules" } as const;
+
+  const callLabel = useMemo(() => {
+    if (!hoveredCall?.why) return null;
+    const obstacles = [
+      ...visibleLayers.map((l) =>
+        l.open
+          ? { x: l.bounds.x, y: l.bounds.y, width: l.bounds.width, height: OPEN_HEADER_BAND }
+          : l.bounds
+      ),
+      ...visibleChips.map((c) => c.bounds),
+      ...visibleModules.map((m) => m.bounds)
+    ].map((b) => grow(boxOf(b), PLACEMENT_CLEARANCE));
+    return placeCallLabel(hoveredCall, obstacles);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hoveredCall, layout]);
+
+  const neighbours = useMemo<NeighbourPillItem[]>(() => {
+    if (!focusId) return [];
+    const focus = layout.layers.find((l) => l.id === focusId);
+    if (!focus) return [];
+    const siblings = layout.layers.filter((l) => l.parentId === focus.parentId && l.id !== focusId);
+    const callsOut = new Set(focus.layer.calls.map((c) => c.toLayerId));
+    const relation = (s: PositionedLayer): "Calls" | "Called by" | "Beside" =>
+      callsOut.has(s.id)
+        ? "Calls"
+        : s.layer.calls.some((c) => c.toLayerId === focusId)
+          ? "Called by"
+          : "Beside";
+    const rank = { Calls: 0, "Called by": 1, Beside: 2 } as const;
+    return siblings
+      .map((s) => ({ s, rel: relation(s) }))
+      .sort((a, b) => rank[a.rel] - rank[b.rel])
+      .slice(0, MAX_NEIGHBOURS)
+      .map(({ s, rel }) => ({
+        id: s.id,
+        title: s.layer.name,
+        eyebrow: rel,
+        tooltip: `Fly to ${s.layer.name}`
+      }));
+  }, [focusId, layout]);
+
+  // The outer level, drawn once per dive as blurred silhouettes behind the layer you are in.
+  const backdropRef = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = backdropRef.current;
+    if (!focusId || !canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const { width: w, height: h } = canvas;
+    const world = layout.worldBounds;
+    const scale = Math.min(w / Math.max(1, world.width), h / Math.max(1, world.height));
+    const ox = (w - world.width * scale) / 2;
+    const oy = (h - world.height * scale) / 2;
+    ctx.clearRect(0, 0, w, h);
+    for (const l of layout.layers) {
+      if (l.id === focusId || l.parentId === focusId) continue;
+      ctx.fillStyle = l.open ? "rgba(99, 102, 241, 0.08)" : "rgba(129, 140, 248, 0.22)";
+      ctx.fillRect(
+        ox + l.bounds.x * scale,
+        oy + l.bounds.y * scale,
+        Math.max(3, l.bounds.width * scale),
+        Math.max(2, l.bounds.height * scale)
+      );
+    }
+  }, [focusId, layout]);
 
   const zoomControls = (
     <div
@@ -774,6 +914,25 @@ export function ArchitectureMap({
       onPointerUp={onPointerUp}
     >
       <div className="fl-world-dot-grid" aria-hidden="true" />
+      {focusId && (
+        <>
+          <canvas
+            ref={backdropRef}
+            width={160}
+            height={100}
+            className="fl-outer-world-backdrop fl-arch-backdrop"
+            data-testid="outer-world-backdrop"
+            aria-hidden="true"
+          />
+          <div className="fl-dive-vignette" aria-hidden="true" />
+          <NeighbourPillList
+            items={neighbours}
+            viewportRef={viewportRef}
+            onPick={onDive}
+            ariaLabel="Neighbouring layers"
+          />
+        </>
+      )}
       <div
         ref={hintPillRef}
         className="fl-zoom-resistance-pill fl-glass-surface"
@@ -794,7 +953,7 @@ export function ArchitectureMap({
           />
         ))}
 
-        {layout.sections.map((s) => (
+        {visibleSections.map((s) => (
           <span
             key={`${s.layerId}:${s.kind}`}
             className="fl-arch-section-caption"
@@ -804,7 +963,7 @@ export function ArchitectureMap({
           </span>
         ))}
 
-        {layout.placeholders.map((p) => (
+        {visiblePlaceholders.map((p) => (
           <div
             key={p.layerId}
             className="fl-arch-placeholder"
@@ -832,7 +991,7 @@ export function ArchitectureMap({
               <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" className="fl-arch-arrow-head" />
             </marker>
           </defs>
-          {layout.calls.map((call) => (
+          {visibleCalls.map((call) => (
             <CallEdge
               key={call.id}
               call={call}
@@ -855,7 +1014,7 @@ export function ArchitectureMap({
           />
         ))}
 
-        {layout.flowChips.map((chip) => {
+        {visibleChips.map((chip) => {
           const box = {
             left: `${chip.bounds.x}px`,
             top: `${chip.bounds.y}px`,
@@ -914,7 +1073,7 @@ export function ArchitectureMap({
           );
         })}
 
-        {layout.modules.map((mod) => {
+        {visibleModules.map((mod) => {
           const node = nodeByFile.get(mod.path);
           const name = fileBaseName(mod.path);
           return (
@@ -968,11 +1127,18 @@ export function ArchitectureMap({
           );
         })}
 
-        {hoveredCall && hoveredCall.why && (
+        {hoveredCall && callLabel && (
           <div
             className="fl-arch-call-label"
             data-testid="arch-call-why"
-            style={{ left: `${hoveredCall.labelAt.x}px`, top: `${hoveredCall.labelAt.y}px` }}
+            data-placed={callLabel.placed ? "1" : "0"}
+            title={hoveredCall.why}
+            style={{
+              left: `${callLabel.left}px`,
+              top: `${callLabel.top}px`,
+              width: `${callLabel.width}px`,
+              height: `${callLabel.height}px`
+            }}
           >
             {hoveredCall.why}
           </div>

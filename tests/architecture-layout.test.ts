@@ -6,6 +6,7 @@ import {
 } from "../src/ui/architecture.js";
 import {
   computeArchitectureLayout,
+  MAX_FIT_ZOOM,
   segmentHitsBox,
   type ArchitectureLayoutResult
 } from "../src/ui/architectureLayout.js";
@@ -148,23 +149,75 @@ describe("architecture layout", () => {
     expectCallsClearOfCards(result);
   });
 
-  it("runs a sub-layer chain left to right on a wide screen, still clear of every card", () => {
+  it("uses the screen's width for a long chain so the big picture stays legible, with calls clear of cards", () => {
+    const chain = ["a", "b", "c", "d", "e"].map((id, i, all) =>
+      layer(id, i < all.length - 1 ? [all[i + 1]!] : [])
+    );
+    for (const screen of [
+      { width: 1488, height: 772 },
+      { width: 788, height: 748 }
+    ]) {
+      const result = computeArchitectureLayout({ layers: chain, focusPath: [], screen });
+      const rows = new Set(result.layers.map((l) => l.bounds.y));
+      expect(rows.size, `${screen.width}: not a single column`).toBeLessThan(chain.length);
+      const fit = Math.min(
+        MAX_FIT_ZOOM,
+        screen.width / result.focusBounds.width,
+        screen.height / result.focusBounds.height
+      );
+      // Card titles are 16px and purposes 12.5px in world units.
+      expect(16 * fit, `${screen.width}: title px`).toBeGreaterThanOrEqual(14);
+      expect(12.5 * fit, `${screen.width}: purpose px`).toBeGreaterThanOrEqual(12);
+      expectNoOverlaps(result.layers);
+      expectCallsClearOfCards(result);
+    }
+  });
+
+  it("routes calls that skip rows or run backwards along gaps and corridors, never through a card", () => {
+    const tangled = [
+      layer("a", ["b", "e", "c"]),
+      layer("b", ["c", "a"]),
+      layer("c", ["d", "f"]),
+      layer("d", ["e", "a"]),
+      layer("e", ["f", "b"]),
+      layer("f", ["a"])
+    ];
+    for (const screen of [
+      { width: 1488, height: 772 },
+      { width: 788, height: 748 },
+      { width: 2400, height: 500 }
+    ]) {
+      const result = computeArchitectureLayout({ layers: tangled, focusPath: [], screen });
+      expect(result.calls).toHaveLength(12);
+      expectNoOverlaps(result.layers);
+      expectCallsClearOfCards(result);
+    }
+  });
+
+  it("keeps a group's shape when one of its layers opens, and lays sub-layers out for the screen", () => {
     const chain = ["a", "b", "c", "d"].map((id, i, all) =>
       layer(id, i < all.length - 1 ? [all[i + 1]!] : [], { depth: 1, parentId: "p" })
     );
     const parent = { ...layer("p"), childCount: 4, modules: [], children: chain };
-    const wide = computeArchitectureLayout({ layers: [parent], focusPath: ["p"], viewportAspect: 1.8 });
-    const x = (id: string) => wide.layers.find((l) => l.id === id)!.bounds.x;
-    expect(x("a")).toBeLessThan(x("b"));
-    expect(x("c")).toBeLessThan(x("d"));
-    expect(wide.calls.every((c) => c.axis === "horizontal")).toBe(true);
-    expectNoOverlaps(wide.layers.filter((l) => l.parentId === "p"));
+    const screen = { width: 1488, height: 772 };
+    const wide = computeArchitectureLayout({ layers: [parent], focusPath: ["p"], screen });
+    const kids = wide.layers.filter((l) => l.parentId === "p");
+    expect(new Set(kids.map((k) => k.bounds.y)).size).toBeLessThan(4);
+    expectNoOverlaps(kids);
     expectCallsClearOfCards(wide);
-    const tall = computeArchitectureLayout({ layers: [parent], focusPath: ["p"], viewportAspect: 0.9 });
-    expect(tall.calls.every((c) => c.axis === "vertical")).toBe(true);
-    // The top level always reads top-down, like a layer diagram.
-    const top = computeArchitectureLayout({ layers: chain, focusPath: [], viewportAspect: 3 });
-    expect(top.calls.every((c) => c.axis === "vertical")).toBe(true);
+
+    const top = ["x", "y", "z", "w", "v"].map((id, i, all) =>
+      layer(id, i < all.length - 1 ? [all[i + 1]!] : [])
+    );
+    const before = computeArchitectureLayout({ layers: top, focusPath: [], screen });
+    const opened = computeArchitectureLayout({ layers: top, focusPath: ["z"], screen });
+    const order = (r: typeof before) =>
+      [...r.layers.filter((l) => l.parentId === null)]
+        .sort((a, b) => a.bounds.y - b.bounds.y || a.bounds.x - b.bounds.x)
+        .map((l) => l.id);
+    expect(order(opened)).toEqual(order(before));
+    expectNoOverlaps(opened.layers.filter((l) => l.parentId === null));
+    expectCallsClearOfCards(opened);
   });
 
   it("shows a leaf's modules when you dive into it, and a placeholder while sub-layers load", () => {
