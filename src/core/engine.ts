@@ -24,7 +24,7 @@ import { synthesizeMainSystemFlow } from "./flow-synthesizer.js";
 import { isInAnalysisIgnoredDir } from "./git-utils.js";
 import { detectImprovements } from "./improvements.js";
 import { produceAllMapLayers, withArchitectureOverlayCounts } from "./map-layers.js";
-import { synthesizeScenariosWithCoverage } from "./scenario-synthesizer.js";
+import { readProductNames, synthesizeScenariosWithCoverage } from "./scenario-synthesizer.js";
 import { type ResolveTargetOptions, resolveTarget } from "./target-resolver.js";
 import type {
   AgentRunState,
@@ -223,7 +223,8 @@ export class MoleCodeEngine extends EventEmitter {
     const { scenarios, flowCoverage } = synthesizeScenariosWithCoverage(
       resolvedTarget.repoName,
       graph.nodes,
-      graph.edges
+      graph.edges,
+      { productNames: readProductNames(resolvedTarget.repoPath) }
     );
 
     // Ground initial system one-line purpose in real project metadata / natural journey summary before AI finishes!
@@ -274,6 +275,12 @@ export class MoleCodeEngine extends EventEmitter {
       Boolean(this.aiCompleteFn) ||
       (this.watchEnabled && capabilities.agents.preferredProvider !== "deterministic-structural");
 
+    // The architecture call is the slowest one and the map is drawn from its tree, so it starts
+    // first; the semantic enrichment runs alongside it.
+    if (this.architecture.source === "deterministic" && aiAvailable) {
+      this.refineArchitectureInBackground(evidence, resolvedTarget.repoPath);
+    }
+
     const sig = computeSemanticSignature(nextSnapshot);
     const cachedAi = loadCachedSemanticEnrichment(sig);
     if (cachedAi) {
@@ -294,10 +301,6 @@ export class MoleCodeEngine extends EventEmitter {
           }
         }
       });
-    }
-
-    if (this.architecture.source === "deterministic" && aiAvailable) {
-      this.refineArchitectureInBackground(evidence, resolvedTarget.repoPath);
     }
 
     // A refresh that changes nothing (a save without edits, a file the analysis ignores)
