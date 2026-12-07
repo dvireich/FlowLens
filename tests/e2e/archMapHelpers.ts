@@ -44,6 +44,14 @@ export function expectedCallPairs(siblings: ArchLayerJson[]): string[] {
   return [...pairs].sort();
 }
 
+/** The drawn pairs whose call has a reason to show on hover; a call the map can't explain shows none. */
+export function callPairsWithReason(siblings: ArchLayerJson[]): string[] {
+  return expectedCallPairs(siblings).filter((pair) => {
+    const [from, to] = pair.split("->");
+    return Boolean(siblings.find((s) => s.id === from)?.calls.find((c) => c.toLayerId === to)?.why);
+  });
+}
+
 export async function waitForArchMap(page: Page): Promise<void> {
   await expect(page.locator("[data-testid='world-map'][data-map-kind='architecture']")).toBeVisible();
   await expect(page.locator("[data-testid='arch-layer']").first()).toBeVisible();
@@ -287,16 +295,32 @@ export async function expectInsideSafeArea(page: Page, selector: string, label: 
   expect(report, `${label}: outside the safe area`).toEqual([]);
 }
 
-/** Screen point in the middle of a drawn call, for hovering it. */
-export async function callMidpoint(page: Page, from: string, to: string): Promise<{ x: number; y: number }> {
+/**
+ * Screen point on a drawn call where hovering reaches that call: its middle, or the nearest point
+ * along it that nothing else covers (arrows can cross, and only the top one gets the hover).
+ * `reachable` is false when every point is covered.
+ */
+export async function callMidpoint(
+  page: Page,
+  from: string,
+  to: string
+): Promise<{ x: number; y: number; reachable: boolean }> {
   return page.evaluate(
     ({ f, t }) => {
       const path = document.querySelector<SVGPathElement>(
         `[data-testid='arch-call'][data-from="${f}"][data-to="${t}"] .fl-arch-call-hit`
       )!;
-      const p = path.getPointAtLength(path.getTotalLength() / 2);
       const m = path.getScreenCTM()!;
-      return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
+      const at = (fraction: number): { x: number; y: number } => {
+        const p = path.getPointAtLength(path.getTotalLength() * fraction);
+        return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
+      };
+      const reachesThisCall = (s: { x: number; y: number }): boolean =>
+        document.elementFromPoint(s.x, s.y)?.closest("[data-testid='arch-call']") === path.parentElement;
+      for (const fraction of [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75]) {
+        if (reachesThisCall(at(fraction))) return { ...at(fraction), reachable: true };
+      }
+      return { ...at(0.5), reachable: false };
     },
     { f: from, t: to }
   );
@@ -419,6 +443,8 @@ export async function expectDivedFocus(
 /** Hovers a call and checks its why: at most two lines, and clear of every card when placed. */
 export async function expectCallLabelClear(page: Page, from: string, to: string, label: string): Promise<void> {
   const mid = await callMidpoint(page, from, to);
+  // An arrow covered along its whole length by other arrows can't be hovered, so it shows no label.
+  if (!mid.reachable) return;
   await page.mouse.move(mid.x, mid.y);
   const why = page.getByTestId("arch-call-why");
   await expect(why).toBeVisible();

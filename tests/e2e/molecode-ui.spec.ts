@@ -10,6 +10,7 @@ import {
 import { sanitizePlainTextLabel } from "../../src/ui/layout.js";
 import {
   callMidpoint,
+  callPairsWithReason,
   diveToModules,
   drawnCallPairs,
   expectArchInvariants,
@@ -405,8 +406,8 @@ test("Architecture map, big picture first: one card per top-level layer, one arr
     const map = (await page.getByTestId("world-map").boundingBox())!;
     expect(map.width * map.height).toBeGreaterThanOrEqual(viewport.width * viewport.height * 0.85);
 
-    // Hovering an arrow says why the caller needs the callee.
-    const pairs = expectedCallPairs(top);
+    // Hovering an arrow says why the caller needs the callee (when the map has a reason for it).
+    const pairs = callPairsWithReason(top);
     if (pairs.length > 0) {
       const [from, to] = pairs[0]!.split("->") as [string, string];
       const why = top.find((l) => l.id === from)!.calls.find((c) => c.toLayerId === to)!.why;
@@ -480,7 +481,7 @@ test("Diving into a layer opens it in place with its sub-layers, their calls and
       if (viewport.width >= 1200) {
         await expectLegibleCards(page, parent.id, `${size} dived into ${parent.name}`);
       }
-      const innerPairs = expectedCallPairs(parent.children);
+      const innerPairs = callPairsWithReason(parent.children);
       if (innerPairs.length > 0) {
         const [from, to] = innerPairs[0]!.split("->") as [string, string];
         await expectCallLabelClear(page, from, to, `${size} dived call label`);
@@ -1083,7 +1084,7 @@ test("MoleCode maps its own codebase cleanly: every top-level layer opens with z
       }
       if (layer.childCount > 0) {
         await expectLegibleCards(page, layer.id, `self ${layer.name}`);
-        for (const pair of expectedCallPairs(layer.children)) {
+        for (const pair of callPairsWithReason(layer.children)) {
           const [from, to] = pair.split("->") as [string, string];
           await expectCallLabelClear(page, from, to, `self ${layer.name} ${pair}`);
         }

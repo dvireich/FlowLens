@@ -4,7 +4,8 @@ import { getCacheDir, type PromptCompletionFn, writeJsonCacheAtomic } from "./ai
 import {
   ARCHITECTURE_LIMITS,
   buildDeterministicArchitectureDraft,
-  buildDeterministicSubLayers
+  buildDeterministicSubLayers,
+  plainCallReasons
 } from "./architecture-clustering.js";
 import {
   ARCHITECTURE_ROOT_ID,
@@ -733,7 +734,9 @@ function readCachedArchitecture(signature: string, language: LanguageCode): Cach
 /** The AI tree for this exact module set in the evidence's language, if one was accepted before. */
 export function loadCachedArchitecture(evidence: ArchitectureEvidence): ArchitectureModel | null {
   const cached = readCachedArchitecture(evidence.signature, evidence.language ?? DEFAULT_LANGUAGE);
-  return cached ? finalizeArchitecture(cached.layers, evidence, new Map(cached.unitFiles), "ai") : null;
+  return cached
+    ? finalizeArchitecture(cached.layers, evidence, new Map(cached.unitFiles), "ai", plainCallReasons(evidence))
+    : null;
 }
 
 /**
@@ -771,5 +774,5 @@ export async function refineArchitectureWithAi(
   const cacheKey = architectureCacheKey(evidence.signature, input.language);
   acceptedInMemory.set(cacheKey, payload);
   writeJsonCacheAtomic(cacheFileFor(cacheKey), payload);
-  return finalizeArchitecture(layers, evidence, unitFiles, "ai");
+  return finalizeArchitecture(layers, evidence, unitFiles, "ai", plainCallReasons(evidence));
 }

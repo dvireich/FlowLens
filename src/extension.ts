@@ -6,6 +6,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CanvasError, createCanvas, joinSession } from "@microsoft/copilot-sdk/extension";
 import { startMoleCodeServer, type RunningMoleCodeServer } from "./server/http-server.js";
+import { trimArchitecture } from "./core/architecture-model.js";
+import type { MoleCodeSnapshot } from "./core/types.js";
+
+/** The map an agent reads: the one-line overview and the top two levels of layers, with their calls. */
+function mapOverview(snap: MoleCodeSnapshot): { overview: string; architecture: MoleCodeSnapshot["architecture"] } {
+  return { overview: snap.mainFlow.narrative, architecture: trimArchitecture(snap.architecture, 2) };
+}
 
 function isShadowedByProjectExtension(): boolean {
   try {
@@ -92,7 +99,7 @@ const molecodeCanvas = createCanvas({
   id: "molecode",
   displayName: "MoleCode",
   description:
-    "Interactive Main System Flow, Visual Architecture Diff, Violet Improvement Hotspots, Deep Q&A, and Click-to-Change PR Canvas for repositories, branches, and GitHub/Azure DevOps PRs.",
+    "The repository as a map of architecture layers (Layer-Driven Design): dive into any layer, and see changes, planned work, improvements and dead code as glass layers over it, for repositories, branches and GitHub/Azure DevOps PRs.",
   inputSchema: {
     type: "object",
     properties: {
@@ -159,7 +166,7 @@ const molecodeCanvas = createCanvas({
     {
       name: "get_snapshot",
       description:
-        "Return the current Main System Flow, diff summary, and Violet Improvement Recommendations from this MoleCode canvas.",
+        "Return the current map (overview and top two levels of layers with their calls), diff stats and improvements from this MoleCode canvas.",
       inputSchema: {
         type: "object",
         properties: {},
@@ -178,7 +185,7 @@ const molecodeCanvas = createCanvas({
           target: snap.target.displayLabel,
           forge: snap.target.forge,
           stats: snap.stats,
-          mainFlow: snap.mainFlow,
+          ...mapOverview(snap),
           improvements: snap.improvements,
           pinnedChanges: snap.pinnedChanges
         };
@@ -276,7 +283,7 @@ if (isShadowedByProjectExtension()) {
         {
           name: "molecode_open",
         description:
-          "Start MoleCode for a repository path, branch, comparison, GitHub PR, or Azure DevOps PR and return its live loopback URL + Main System Flow overview. Also use open_canvas with canvasId 'molecode' to embed directly in the Copilot side panel.",
+          "Start MoleCode for a repository path, branch, comparison, GitHub PR, or Azure DevOps PR and return its live loopback URL and an overview of its architecture layers. Also use open_canvas with canvasId 'molecode' to embed directly in the Copilot side panel.",
         parameters: {
           type: "object",
           properties: {
@@ -310,13 +317,8 @@ if (isShadowedByProjectExtension()) {
               target: snap.target.displayLabel,
               forge: snap.target.forge,
               stats: snap.stats,
-              mainFlowNarrative: snap.mainFlow.narrative,
-              stages: snap.mainFlow.stages.map((s) => ({
-                id: s.id,
-                title: s.title,
-                diffCounts: s.diffCounts,
-                improvements: s.improvementIds.length
-              })),
+              overview: snap.mainFlow.narrative,
+              layers: (snap.architecture?.layers ?? []).map((l) => ({ id: l.id, name: l.name, purpose: l.purpose })),
               improvementsCount: snap.improvements.length
             },
             null,
@@ -327,7 +329,7 @@ if (isShadowedByProjectExtension()) {
       {
         name: "molecode_summary",
         description:
-          "Extract the grounded Main System Flow, architectural Git/PR diff blast radius, and Violet Improvement Recommendations for a repository, branch, or Pull Request.",
+          "Return the architecture layers (top two levels, with why each calls the other), diff stats and improvements for a repository, branch, or Pull Request.",
         parameters: {
           type: "object",
           properties: {
@@ -350,7 +352,7 @@ if (isShadowedByProjectExtension()) {
               target: snap.target.displayLabel,
               forge: snap.target.forge,
               stats: snap.stats,
-              mainFlow: snap.mainFlow,
+              ...mapOverview(snap),
               improvements: snap.improvements
             },
             null,

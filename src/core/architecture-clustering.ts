@@ -4,6 +4,8 @@ import {
   type ArchitectureEvidence,
   type ArchitectureModuleEvidence,
   ARCHITECTURE_ROOT_ID,
+  type CallReasonWriter,
+  CodeNames,
   EXTERNAL_SYSTEM_LABELS,
   finalizeArchitecture,
   GroundingVocabulary,
@@ -422,6 +424,8 @@ class ResponsibilityNamer {
   private readonly leadingWordCount = new Map<string, number>();
   /** Every module, type and function name of the repository as plain words ("world map canvas"). */
   private readonly codeNames = new Set<string>();
+  /** The same names, to find them said word by word in a sentence. */
+  private readonly spelledCodeNames: CodeNames;
   /** Words some function or type name is about (its last word): things, not descriptions of them. */
   private readonly thingWords = new Set<string>();
   /** Names of the project and of the outside systems: proper nouns, not code. */
@@ -453,6 +457,7 @@ class ResponsibilityNamer {
         }
       }
     }
+    this.spelledCodeNames = new CodeNames(this.codeNames);
     for (const m of evidence.modules) {
       const weights = new Map<string, number>();
       const add = (text: string, weight: number): void => {
@@ -836,6 +841,21 @@ class ResponsibilityNamer {
     return modules.map((ms, i) => this.describe(ms, topics[i]!, dependencies, depth));
   }
 
+  /**
+   * Why one layer calls another, in plain words: what the callee's functions that the caller really
+   * calls do ("Loads and saves your settings."). When that can't be said without naming code, it
+   * says nothing: the arrow already shows that one relies on the other, and a list of the callee's
+   * files or functions says where code lives, not what the caller gets.
+   */
+  describeUse(callerFiles: ReadonlySet<string>, calleeFiles: readonly string[]): string {
+    const used = calleeFiles
+      .map((f) => this.moduleByPath.get(f))
+      .filter((m): m is ArchitectureModuleEvidence => Boolean(m))
+      .map((m) => ({ ...m, operations: [], actions: m.actions.filter((a) => a.callerFiles.some((f) => callerFiles.has(f))) }))
+      .filter((m) => m.actions.length > 0);
+    return (used.length > 0 ? this.actionSentence(used, 1) : undefined) ?? "";
+  }
+
   private behaviourModules(files: readonly string[]): ArchitectureModuleEvidence[] {
     const all = files.map((f) => this.moduleByPath.get(f)).filter((m): m is ArchitectureModuleEvidence => Boolean(m));
     return all.some((m) => !m.sharedKernel) ? all.filter((m) => !m.sharedKernel) : all;
@@ -951,7 +971,7 @@ class ResponsibilityNamer {
    * acted on (by distinct verbs, by how many modules and by calls from outside the layer) is the
    * object, said with the catalog's words for it or, in the code's language, the code's own words.
    */
-  private actionSentence(ms: readonly ArchitectureModuleEvidence[]): string | undefined {
+  private actionSentence(ms: readonly ArchitectureModuleEvidence[], minVerbs = 2): string | undefined {
     const inGroup = new Set(ms.map((m) => m.path));
     const things = new Map<string, ActedOn>();
     for (const m of ms) {
@@ -979,8 +999,9 @@ class ResponsibilityNamer {
       }
     }
     const candidates = Array.from(things.values())
-      // One verb with its object would only spell a function's name back ("groups the journeys").
-      .filter((e) => (e.verbs.size >= 2 || e.ownThing) && (e.noun || (this.speaksCodeWords && !this.namesCode(e))))
+      // One verb with its object would only spell a function's name back ("groups the journeys");
+      // the guard below still rejects that, so a call may say what it uses with one verb.
+      .filter((e) => (e.verbs.size >= minVerbs || e.ownThing) && (e.noun || (this.speaksCodeWords && !this.namesCode(e))))
       .map((e) => ({ e, score: e.verbs.size * e.modules.size * (1 + Math.log(1 + e.outsideCalls)) }))
       .sort((a, b) => b.score - a.score)
       .map(({ e }) => e);
@@ -1018,14 +1039,7 @@ class ResponsibilityNamer {
 
   /** Whether a sentence, articles aside, spells one of the repository's names word by word ("applies the changes"). */
   private spellsCodeName(sentence: string): boolean {
-    const words = splitWords(sentence).filter((w) => !DETERMINERS.has(w));
-    for (const name of this.codeNames) {
-      const parts = name.split(" ");
-      for (let at = 0; at + parts.length <= words.length; at += 1) {
-        if (parts.every((p, k) => sameWordFamily(words[at + k]!, p))) return true;
-      }
-    }
-    return false;
+    return this.spelledCodeNames.spelledIn(sentence, DETERMINERS);
   }
 
   /** The words the code most often uses for a thing it acts on ("parsed file"). */
@@ -1309,10 +1323,22 @@ export function buildDeterministicSubLayers(
   return children.length >= 2 ? children : [];
 }
 
+/** Plain-words reasons for calls between layers, for any tree (the deterministic one or the model's). */
+export function plainCallReasons(evidence: ArchitectureEvidence): CallReasonWriter {
+  const namer = new ResponsibilityNamer(evidence);
+  return (callerFiles, calleeFiles) => namer.describeUse(callerFiles, calleeFiles);
+}
+
 /** The fallback model used immediately and whenever no AI is available. */
 export function buildDeterministicArchitecture(evidence: ArchitectureEvidence): ArchitectureModel {
   const unitFiles = new Map(evidence.modules.map((m) => [m.path, [m.path]]));
-  return finalizeArchitecture(buildDeterministicArchitectureDraft(evidence), evidence, unitFiles, "deterministic");
+  return finalizeArchitecture(
+    buildDeterministicArchitectureDraft(evidence),
+    evidence,
+    unitFiles,
+    "deterministic",
+    plainCallReasons(evidence)
+  );
 }
 
 /** `main` for `src/ui/main.tsx`: the stem of a file that starts a program, or undefined. */

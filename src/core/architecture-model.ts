@@ -164,12 +164,16 @@ export function inSentence(name: string): string {
 
 const SOURCE_ROOT_DIRS = new Set(["", ".", "src", "lib", "source", "app", "pkg"]);
 
-function moduleTitle(filePath: string): string {
+/**
+ * A module's plain name from its file name. An entry file at the source root ("src/index.ts") is
+ * named for the package it opens, in the translator's language.
+ */
+function moduleTitle(filePath: string, t: Translator): string {
   const stem = path.posix.basename(filePath).replace(/\.[^.]+$/, "");
   if (/^(index|main|mod|__init__|program)$/i.test(stem)) {
     const dir = path.posix.basename(path.posix.dirname(filePath));
     return SOURCE_ROOT_DIRS.has(dir.toLowerCase())
-      ? `Package ${stem.toLowerCase()}`
+      ? t("fallback.architecture.packageEntry", { stem: stem.toLowerCase() })
       : `${humanizeName(dir)} ${stem.toLowerCase()}`;
   }
   return humanizeName(stem);
@@ -272,6 +276,8 @@ export function collectArchitectureEvidence(snapshot: MoleCodeSnapshot): Archite
   const fileOfNode = new Map<string, string>();
   const byPath = new Map<string, ArchitectureModuleEvidence>();
   const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
+  // Titles are the code's own words in every language, so a layer named after one keeps its id.
+  const codeWords = createTranslator(DEFAULT_LANGUAGE);
   const typeOnlyByPath = new Map<string, boolean>();
   const presentationVotes = new Map<string, number>();
   for (const node of snapshot.nodes) {
@@ -283,7 +289,7 @@ export function collectArchitectureEvidence(snapshot: MoleCodeSnapshot): Archite
       mod = {
         path: filePath,
         nodeIds: [],
-        title: moduleTitle(filePath),
+        title: moduleTitle(filePath, codeWords),
         symbols: [],
         diffStatus: node.diffStatus,
         operations: [],
@@ -394,17 +400,6 @@ export function countDependencies(
   return usedTargets;
 }
 
-function joinNames(names: string[], t: Translator, maxNamed = 2): string {
-  if (names.length <= maxNamed) return t.formatList(names);
-  return t("fallback.common.namesAndMore", { names: names.slice(0, maxNamed).join(", "), count: names.length - maxNamed });
-}
-
-/** The same names as a short list of terms ("a, b"), for languages that list code words after a colon. */
-function joinTerms(names: string[], t: Translator, maxNamed = 2): string {
-  if (names.length <= maxNamed) return names.join(", ");
-  return t("fallback.common.namesAndMore", { names: names.slice(0, maxNamed).join(", "), count: names.length - maxNamed });
-}
-
 /** Lower-case words of a text, splitting identifiers (`parseSourceFile`, `git-utils`) as well as prose. */
 export function splitWords(text: string): string[] {
   return text
@@ -461,14 +456,48 @@ export class GroundingVocabulary {
   }
 }
 
-/** A plain fallback reason for a call: which parts of the callee it relies on. */
-function describeCall(evidence: ArchitectureEvidence, usedTargets: Map<string, number>, t: Translator): string {
-  const titleByPath = new Map(evidence.modules.map((m) => [m.path, m.title]));
-  const names = Array.from(usedTargets.entries())
-    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
-    .map(([p]) => inSentence(titleByPath.get(p) ?? p));
-  return t("fallback.architecture.usesIts", { names: joinNames(names, t), terms: joinTerms(names, t) });
+/**
+ * The repository's own module, type and function names (two words or more), to tell a plain sentence
+ * from one that names code: "the layout worker bundle" spells `layoutWorker`, in any inflection.
+ */
+export class CodeNames {
+  private readonly names: string[][] = [];
+
+  constructor(rawNames: Iterable<string>) {
+    const seen = new Set<string>();
+    for (const raw of rawNames) {
+      const words = splitWords(raw);
+      const key = words.join(" ");
+      if (words.length >= 2 && !seen.has(key)) {
+        seen.add(key);
+        this.names.push(words);
+      }
+    }
+  }
+
+  /** Whether the text, leaving out `skipped` words (articles by default), says one of the names word by word. */
+  spelledIn(text: string, skipped: ReadonlySet<string> = ARTICLES): boolean {
+    const words = splitWords(text).filter((w) => !skipped.has(w));
+    return this.names.some((name) =>
+      words.some((_, at) => name.every((part, k) => words[at + k] !== undefined && sameWordFamily(words[at + k]!, part)))
+    );
+  }
 }
+
+const ARTICLES: ReadonlySet<string> = new Set(["the", "an"]);
+
+/** Whether a sentence names no code: no file name, no camelCase or snake_case identifier, none of `names`. */
+export function readsWithoutCodeNames(text: string, names: CodeNames): boolean {
+  if (/[`_]|\w\.\w|\b[a-z]+[A-Z]/.test(text)) return false;
+  return !names.spelledIn(text);
+}
+
+/**
+ * Writes the reason for a call between layers when the tree gives none: what the caller gets from
+ * the callee, in plain words, or "" when that can't be said. `calleeFiles` are the callee's files
+ * the caller really uses.
+ */
+export type CallReasonWriter = (callerFiles: ReadonlySet<string>, calleeFiles: readonly string[]) => string;
 
 /**
  * The quiet tooling node: hidden by default, kept beside the product's layers rather than among them,
@@ -480,13 +509,7 @@ function toolingDraft(evidence: ArchitectureEvidence, t: Translator): Architectu
   return {
     id: TOOLING_LAYER_ID,
     name: t("fallback.architecture.toolingName"),
-    purpose: t("fallback.architecture.toolingPurpose", {
-      files: joinNames(
-        tooling.map((m) => path.posix.basename(m.path)),
-        t,
-        3
-      )
-    }),
+    purpose: t("fallback.architecture.toolingPurpose"),
     kind: "tooling",
     units: tooling.map((m) => m.path)
   };
@@ -494,15 +517,16 @@ function toolingDraft(evidence: ArchitectureEvidence, t: Translator): Architectu
 
 /**
  * Turns a drafted tree into the model: resolves units to files, derives every "calls" edge between
- * siblings from the real dependency graph (keeping a drafted reason when one is backed), and
- * attaches the journeys that run through each layer. Using a shared-kernel module is not a call,
- * and tooling is returned beside the layers as 	ooling.
+ * siblings from the real dependency graph (keeping a drafted reason when one is backed, else asking
+ * `describeCall`), and attaches the journeys that run through each layer. Using a shared-kernel
+ * module is not a call, and tooling is returned beside the layers as `tooling`.
  */
 export function finalizeArchitecture(
   productDraft: ArchitectureDraftLayer[],
   evidence: ArchitectureEvidence,
   productUnitFiles: ReadonlyMap<string, readonly string[]>,
-  source: ArchitectureModel["source"]
+  source: ArchitectureModel["source"],
+  describeCall: CallReasonWriter
 ): ArchitectureModel {
   const t = createTranslator(evidence.language ?? DEFAULT_LANGUAGE);
   const tooling = toolingDraft(evidence, t);
@@ -543,7 +567,7 @@ export function finalizeArchitecture(
         for (const n of used.values()) weight += n;
         calls.push({
           toLayerId: other.id,
-          why: draftedWhy.get(other.id) || describeCall(evidence, used, t),
+          why: draftedWhy.get(other.id) || describeCall(fileSet, Array.from(used.keys())),
           weight
         });
       });
@@ -647,6 +671,7 @@ export function buildArchitectureLayerDetail(
   const model = snapshot.architecture;
   if (!model) return null;
   const isRoot = layerId === ARCHITECTURE_ROOT_ID;
+  const t = createTranslator(isLanguageCode(snapshot.language) ? snapshot.language : DEFAULT_LANGUAGE);
   const layer = isRoot ? undefined : findArchitectureLayer(model, layerId);
   if (!isRoot && !layer) return null;
 
@@ -670,7 +695,7 @@ export function buildArchitectureLayerDetail(
         const fileNodes = nodesByFile.get(p) ?? [];
         modules.push({
           path: p,
-          title: moduleTitle(p),
+          title: moduleTitle(p, t),
           nodeIds: fileNodes.map((n) => n.id),
           diffStatus: fileNodes.find((n) => n.diffStatus !== "unchanged")?.diffStatus ?? "unchanged",
           leafId: l.id

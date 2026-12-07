@@ -884,7 +884,7 @@ export const en = {
       detailedExplanation:
         "Clean architectures separate HTTP/UI handling from business rules and database storage. When a controller bypasses the orchestration layer to touch storage directly, validation rules, retries, and audit logs get skipped.",
       concreteExample:
-        "If `CheckoutController` calls `SqlLedgerRepository` directly instead of going through `OrderOrchestrator`, MoleCode flags it as a Violet Improvement Hotspot."
+        "If `CheckoutController` calls `SqlLedgerRepository` directly instead of going through `OrderOrchestrator`, MoleCode shows it on the Improvements layer."
     },
     blastRadius: {
       shortTip:
@@ -1369,13 +1369,6 @@ export const en = {
     }
   },
   fallback: {
-    common: {
-      namesAndMore: plural({ one: "{names} and {count} more", other: "{names} and {count} more" }),
-      namesAndOtherParts: plural({
-        one: "{names} and {count} other part",
-        other: "{names} and {count} other parts"
-      })
-    },
     system: {
       handlesTwo: "{repo} — Handles {first} and {second} end to end.",
       runsOne: "{repo} — Runs {first} end to end.",
@@ -1440,9 +1433,9 @@ export const en = {
       orchestrator: "other code"
     },
     architecture: {
-      usesIts: "Uses its {names}.",
+      packageEntry: "Package {stem}",
       toolingName: "Tooling",
-      toolingPurpose: "Support files outside the product that nothing in it depends on: {files}.",
+      toolingPurpose: "Support files outside the product that nothing in it depends on.",
       integrationsName: "Integrations",
       integrationsNameWithKinds: "Integrations ({kinds})",
       uiName: "{name} UI",
@@ -1542,8 +1535,7 @@ export const en = {
         payments: "checkout and payment processing",
         orders: "order lifecycle and invoice calculation",
         ledger: "durable ledger and database persistence",
-        gitInspection: "non-destructive Git object and diff inspection",
-        stemProcessing: "{stem} processing"
+        gitInspection: "non-destructive Git object and diff inspection"
       },
       defaultStems: {
         request: "Request",
@@ -1746,14 +1738,9 @@ export const en = {
         tryCatch: "It catches failures so one error does not stop the whole run."
       },
       steps: {
-        removed: "{title} used to take part in this journey; this change removes it.",
-        startsAndMovesOn: "The journey starts here and moves on to {callees}.",
+        removed: "This step used to run in this journey; this change removes it.",
         endsReaching: "The journey ends here, where it reaches {systems}.",
         startsHere: "The journey starts here.",
-        handsWorkTo: "It hands the work to {callees}.",
-        usedByAndCalls: "Used by {callers}, it calls on {callees}.",
-        usedBy: "Used by {callers}.",
-        callsOn: "It calls on {callees}.",
         worksWith: "It works with {systems}."
       },
       triggers: {
