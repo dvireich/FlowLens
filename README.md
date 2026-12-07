@@ -62,11 +62,12 @@ npx github:dvireich/MoleCode https://dev.azure.com/org/project/_git/repo/pullreq
 
 ```bash
 npx github:dvireich/MoleCode install                # every tool found on this machine
-npx github:dvireich/MoleCode install --tool codex   # or one: copilot, claude-code, codex, cursor, windsurf, vscode, gemini, claude-desktop
+npx github:dvireich/MoleCode install --tool codex   # or just one tool (see below)
 copilot plugin install dvireich/MoleCode            # or as a GitHub Copilot plugin
 ```
 
-Then ask your agent: *"Open MoleCode on this repo"* or *"Open MoleCode for PR #42"*.
+`--tool` takes `copilot`, `claude-code`, `codex`, `cursor`, `windsurf`, `vscode`, `gemini` or `claude-desktop`. Then ask your agent: *"Open MoleCode on this repo"* or *"Open MoleCode for PR #42"*.
+
 In GitHub Copilot the map opens as a canvas beside the chat (tools `molecode_open`, `molecode_summary`, `molecode_pending_feedback`).
 Config locations, and how each tool can run as MoleCode's coding agent: [docs/integrations.md](docs/integrations.md).
 
@@ -75,17 +76,14 @@ Config locations, and how each tool can run as MoleCode's coding agent: [docs/in
 ## 🗺️ How the map works
 
 ```mermaid
-flowchart LR
-  subgraph depth["Dive deeper"]
+flowchart TB
+  subgraph glass["Glass layers: turn them on at any depth"]
+    direction LR
+    CH["Changes"] ~~~ PL["Planned"] ~~~ IM["Improvements"] ~~~ DC["Dead code"]
+  end
+  subgraph depth["The map: dive deeper"]
     direction LR
     L0["Big picture"] --> L1["Layer"] --> L2["Sub-layer"] --> FL["Flows"] --> CD["Code"]
-  end
-  subgraph glass["Glass layers, at any depth"]
-    direction TB
-    CH["Changes"]
-    PL["Planned"]
-    IM["Improvements"]
-    DC["Dead code"]
   end
   glass -. float over .-> depth
 ```
