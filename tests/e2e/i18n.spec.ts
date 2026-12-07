@@ -332,6 +332,80 @@ test("Closing the context card flies the camera back to where it was before it o
   await saveLanguage("en");
 });
 
+test("Toggling the context card five times quickly, then slowly, never ratchets the camera (LTR and RTL, 1520 and 820)", async ({
+  browser
+}) => {
+  test.setTimeout(300_000);
+  const rootLayers = "[data-testid='arch-layer'][data-parent-id='root']";
+  const camera = (page: Page) =>
+    page.evaluate(() => {
+      const tf = document.querySelector<HTMLElement>(".fl-world-plane")?.style.transform ?? "";
+      const m = /translate3d\(([-\d.]+)px, ([-\d.]+)px, 0(?:px)?\) scale\(([-\d.]+)\)/.exec(tf);
+      return m ? { x: Number(m[1]), y: Number(m[2]), zoom: Number(m[3]) } : null;
+    });
+  const safe = (page: Page) =>
+    page.evaluate(() => {
+      const rs = getComputedStyle(document.documentElement);
+      return {
+        left: Number.parseFloat(rs.getPropertyValue("--fl-safe-left")),
+        right: Number.parseFloat(rs.getPropertyValue("--fl-safe-right"))
+      };
+    });
+
+  for (const language of ["en", "he"] as const) {
+    await saveLanguage(language);
+    for (const viewport of [
+      { width: 1520, height: 920 },
+      { width: 820, height: 900 }
+    ]) {
+      const label = `${language} ${viewport.width}x${viewport.height}`;
+      const context = await browser.newContext({ viewport });
+      await context.addInitScript(() => window.localStorage.setItem("molecode.coach.dismissed.v1", "1"));
+      const page = await context.newPage();
+      await page.goto(server!.url, { waitUntil: "networkidle" });
+      await waitForArchMap(page);
+      await settle(page, 700);
+      const home = (await camera(page))!;
+      const homeSafe = await safe(page);
+      // The layer nearest the card's side, so every open moves the camera.
+      const side = language === "he" ? "left" : "right";
+      const layerId = await page.evaluate(
+        ({ sel, side: s }) =>
+          Array.from(document.querySelectorAll<HTMLElement>(sel)).sort((a, b) => {
+            const edge = (el: HTMLElement) => {
+              const r = el.getBoundingClientRect();
+              return s === "left" ? -r.left : r.right;
+            };
+            return edge(b) - edge(a);
+          })[0]!.dataset.layerId!,
+        { sel: rootLayers, side }
+      );
+      const purpose = page.locator(`${rootLayers}[data-layer-id="${layerId}"] .fl-arch-layer-purpose`);
+      const card = page.getByTestId("context-card");
+
+      for (const pace of ["quick", "slow"] as const) {
+        for (let i = 0; i < 5; i += 1) {
+          await purpose.click();
+          await expect(card).toHaveCount(1);
+          if (pace === "slow") await settle(page, 500);
+          await page.keyboard.press("Escape");
+          await expect(card).toHaveCount(0);
+          if (pace === "slow") await settle(page, 500);
+        }
+        await settle(page, 900);
+        const now = (await camera(page))!;
+        expect(Math.abs(now.x - home.x), `${label} ${pace}: camera x`).toBeLessThanOrEqual(1);
+        expect(Math.abs(now.y - home.y), `${label} ${pace}: camera y`).toBeLessThanOrEqual(1);
+        expect(Math.abs(now.zoom - home.zoom), `${label} ${pace}: camera zoom`).toBeLessThanOrEqual(0.001);
+        expect(await safe(page), `${label} ${pace}: the card's band is released`).toEqual(homeSafe);
+        await expectCentered(page, rootLayers, `${label} ${pace}`);
+      }
+      await context.close();
+    }
+  }
+  await saveLanguage("en");
+});
+
 test("Zooming out of a level is one continuous morph: the card takes over its shell's rect, then the camera only zooms out (LTR and RTL)", async ({
   browser
 }) => {
