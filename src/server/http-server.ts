@@ -4,12 +4,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { invalidateCapabilitiesCache } from "../core/agent-bridge.js";
 import { FlowLensEngine, type FlowLensEngineOptions } from "../core/engine.js";
+import { buildArchitectureLayerDetail, trimArchitecture } from "../core/architecture-model.js";
 import {
+  produceArchitectureLayerOverlays,
   produceScopedFlowLayers,
   produceScopedLayers,
   SYSTEM_SCOPE_ID
 } from "../core/map-layers.js";
-import type { LayerDepthLevel } from "../core/types.js";
+import type { FlowLensSnapshot, LayerDepthLevel } from "../core/types.js";
 import {
   invalidateConnectedAccountsCache,
   mergeForgePullRequest,
@@ -121,6 +123,16 @@ function sendJson(
   res.end(body);
 }
 
+/** Levels of the architecture tree sent with every snapshot; deeper levels load from `/api/layer/:id`. */
+const SNAPSHOT_ARCHITECTURE_LEVELS = 2;
+
+/** The snapshot as clients receive it: the architecture carries only its top two levels. */
+function toClientSnapshot(snap: FlowLensSnapshot): FlowLensSnapshot {
+  return snap.architecture
+    ? { ...snap, architecture: trimArchitecture(snap.architecture, SNAPSHOT_ARCHITECTURE_LEVELS) }
+    : snap;
+}
+
 function fallbackHtml(repoName: string): string {
   return `<!doctype html>
 <html lang="en">
@@ -161,8 +173,8 @@ export async function startFlowLensServer(
     }
   };
 
-  engine.on("snapshot", (snap) => {
-    broadcastSse("snapshot", snap);
+  engine.on("snapshot", (snap: FlowLensSnapshot) => {
+    broadcastSse("snapshot", toClientSnapshot(snap));
   });
 
   engine.on("agent-progress", (run) => {
@@ -195,7 +207,7 @@ export async function startFlowLensServer(
         const currentSnap = await engine.getSnapshot();
         res.write(`event: status\ndata: ${JSON.stringify({ connected: true })}\n\n`);
         if (reqUrl.searchParams.get("initial") !== "0") {
-          res.write(`event: snapshot\ndata: ${JSON.stringify(currentSnap)}\n\n`);
+          res.write(`event: snapshot\ndata: ${JSON.stringify(toClientSnapshot(currentSnap))}\n\n`);
         }
         sseClients.add(res);
         req.on("close", () => {
@@ -216,7 +228,7 @@ export async function startFlowLensServer(
       }
 
       if (req.method === "GET" && pathname === "/api/snapshot") {
-        const snap = await engine.getSnapshot();
+        const snap = toClientSnapshot(await engine.getSnapshot());
         const lodParam = reqUrl.searchParams.get("lod");
         if (lodParam === "0" && snap.nodes.length > 120) {
           const compactSnap = {
@@ -286,6 +298,23 @@ export async function startFlowLensServer(
         const nodes = snap.nodes.filter((n) => refNodeIds.has(n.id));
         const layers = produceScopedFlowLayers(snap, flow.id);
         sendJson(res, 200, { flow, nodes, layers });
+        return;
+      }
+
+      // Architecture layer, lazily: its sub-layers, calls, flows, modules and scoped overlays.
+      if (req.method === "GET" && pathname.startsWith("/api/layer/")) {
+        const layerId = decodeURIComponent(pathname.slice("/api/layer/".length));
+        const snap = await engine.getSnapshot();
+        const detail = buildArchitectureLayerDetail(
+          snap,
+          layerId,
+          produceArchitectureLayerOverlays(snap, layerId)
+        );
+        if (!detail) {
+          sendJson(res, 404, { error: `Layer '${layerId}' not found.` });
+          return;
+        }
+        sendJson(res, 200, detail);
         return;
       }
 

@@ -566,8 +566,13 @@ export interface MapLayer {
   kind: MapLayerKind;
   depthLevel?: LayerDepthLevel;
   scopeId?: string;
-  /** Stable identity `${kind}:L${depthLevel}:${scopeId}`; one overlay per kind, level and scope. */
+  /**
+   * Stable identity `${kind}:L${depthLevel}:${scopeId}`; one overlay per kind, level and scope.
+   * Overlays scoped to an architecture layer use `${kind}:layer:${architectureLayerId}`.
+   */
   key?: string;
+  /** Set when the overlay is scoped to an architecture layer (or `root` for the top level). */
+  architectureLayerId?: string;
   extent?: LayerExtent;
   bounds?: { x: number; y: number; width: number; height: number };
   title: string;
@@ -581,6 +586,54 @@ export interface MapLayer {
   edgeOverlays: LayerEdgeOverlay[];
   regionOverlays: LayerRegionOverlay[];
   proposedNodes?: ProposedLayerNode[];
+}
+
+/** A "this layer calls this layer" edge between two sibling layers, backed by real imports or calls. */
+export interface ArchitectureLayerCall {
+  toLayerId: string;
+  /** Short plain reason the caller needs the callee. */
+  why: string;
+  /** Distinct module-to-module dependencies behind this edge. */
+  weight: number;
+}
+
+/** Overlay kinds that can be scoped to an architecture layer. */
+export type ArchitectureOverlayKind = "change" | "planned" | "improvements" | "coverage";
+
+/**
+ * One layer of the codebase as an engineer would draw it in a design doc. The top level is the big
+ * picture; each layer splits into sub-layers until small cohesive groups of modules, the leaves.
+ */
+export interface ArchitectureLayerNode {
+  id: string;
+  /** Short engineer-style name, e.g. "Interfaces" or "Analysis engine". */
+  name: string;
+  /** One sentence: the single responsibility of this layer. */
+  purpose: string;
+  /** 0 for the top level. */
+  depth: number;
+  parentId?: string;
+  /** Sub-layers. May be empty in a trimmed payload even when `childCount` > 0. */
+  children: ArchitectureLayerNode[];
+  childCount: number;
+  /** Files owned directly; only leaves own files, so every module sits in exactly one leaf. */
+  modules: string[];
+  /** Files in this layer and all its descendants. */
+  moduleCount: number;
+  /** Ids of the journeys (FlowScenario ids) that run through this layer. */
+  flows: string[];
+  /** Edges to sibling layers at the same level. */
+  calls: ArchitectureLayerCall[];
+  /** Overlay item counts for this layer and its descendants. */
+  overlayCounts?: Partial<Record<ArchitectureOverlayKind, number>>;
+}
+
+export interface ArchitectureModel {
+  /** `deterministic` until the AI operation refines the tree. */
+  source: "deterministic" | "ai";
+  /** Identity of the module set the tree was built for. */
+  signature: string;
+  layers: ArchitectureLayerNode[];
 }
 
 export interface FlowLensSnapshot {
@@ -608,6 +661,8 @@ export interface FlowLensSnapshot {
   nodes: ArchNode[];
   edges: ArchEdge[];
   subsystems?: SubsystemInfo[];
+  /** The codebase's real architecture layers, big picture first. */
+  architecture?: ArchitectureModel;
   scenarios?: FlowScenario[];
   flowCoverage?: FlowCoverageSummary;
   layers?: MapLayer[];

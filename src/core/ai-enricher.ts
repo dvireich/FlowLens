@@ -88,12 +88,12 @@ const DEFAULT_SHARD_CONCURRENCY = 3;
 // Evidence-grounded prompts make the model read real code, which takes longer than paraphrasing names.
 const AI_CALL_TIMEOUT_MS = 180_000;
 
-function getCacheDir(): string {
+export function getCacheDir(): string {
   const home = process.env.FLOWLENS_HOME?.trim() || os.homedir();
   return path.join(home, ".flowlens", "cache");
 }
 
-function writeJsonCacheAtomic(filePath: string, payload: unknown): void {
+export function writeJsonCacheAtomic(filePath: string, payload: unknown): void {
   const dir = path.dirname(filePath);
   const tmpFile = `${filePath}.${process.pid}.${crypto.randomBytes(5).toString("hex")}.tmp`;
   try {
