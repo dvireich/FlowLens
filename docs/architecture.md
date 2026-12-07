@@ -4,6 +4,19 @@ How MoleCode models a codebase and draws it. For what it looks like in use, see 
 
 MoleCode separates **Zoom Depth (LOD)** from **Thematic Map Layers** over a single GPU-accelerated coordinate space:
 
+```mermaid
+flowchart TB
+  subgraph glass["Glass layers: turn them on at any depth"]
+    direction LR
+    CH["Changes"] ~~~ PL["Planned"] ~~~ IM["Improvements"] ~~~ DC["Dead code"]
+  end
+  subgraph depth["The map: dive deeper"]
+    direction LR
+    L0["Big picture"] --> L1["Layer"] --> L2["Sub-layer"] --> FL["Flows"] --> CD["Code"]
+  end
+  glass -. float over .-> depth
+```
+
 ## Architecture layer model (`snapshot.architecture`)
 
 The codebase cut into its real layers the way an engineer explains a design: a few top-level layers (3–7) for the big picture, each split into sub-layers until small cohesive groups of modules. Depth varies per branch and is decided by the code.
