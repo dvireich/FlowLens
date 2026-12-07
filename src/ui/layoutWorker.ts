@@ -123,62 +123,77 @@ function toCompactRegion(region: PositionedFlowRegion): CompactRegionGeometry {
   };
 }
 
-let scenarios: ResidentList<ScenarioItem> | null = null;
-let nodes: ResidentList<NodeItem> | null = null;
-let edges: LayoutBase["edges"] = [];
-let coverageItemCount = 0;
-/** Serialized geometry last sent per region, to send only regions that changed. */
-let sentRegionJson = new Map<string, string>();
-let sentEdgesJson = "";
+/**
+ * The worker's state machine, separate from the worker global so it can be tested directly:
+ * keeps the base resident, applies patches, and diffs each layout against the previous reply.
+ */
+export function createLayoutWorkerSession(): (
+  msg: LayoutWorkerMessage
+) => CompactWorkerLayoutResponse | null {
+  let scenarios: ResidentList<ScenarioItem> | null = null;
+  let nodes: ResidentList<NodeItem> | null = null;
+  let edges: LayoutBase["edges"] = [];
+  let coverageItemCount = 0;
+  /** Serialized geometry last sent per region, to send only regions that changed. */
+  let sentRegionJson = new Map<string, string>();
+  let sentEdgesJson = "";
 
-self.onmessage = (event: MessageEvent<LayoutWorkerMessage>) => {
-  const msg = event.data;
-  if (msg.kind === "init") {
-    scenarios = residentList(msg.base.scenarios);
-    nodes = residentList(msg.base.nodes);
-    edges = msg.base.edges;
-    coverageItemCount = msg.base.coverageItemCount;
-    sentRegionJson = new Map();
-    sentEdgesJson = "";
-  } else {
-    if (!scenarios || !nodes) return;
-    if (msg.scenarios) scenarios = applyListPatch(scenarios, msg.scenarios);
-    if (msg.nodes) nodes = applyListPatch(nodes, msg.nodes);
-    if (msg.edges) edges = msg.edges;
-    if (msg.coverageItemCount !== undefined) coverageItemCount = msg.coverageItemCount;
-  }
+  return (msg) => {
+    if (msg.kind === "init") {
+      scenarios = residentList(msg.base.scenarios);
+      nodes = residentList(msg.base.nodes);
+      edges = msg.base.edges;
+      coverageItemCount = msg.base.coverageItemCount;
+      sentRegionJson = new Map();
+      sentEdgesJson = "";
+    } else {
+      if (!scenarios || !nodes) return null;
+      if (msg.scenarios) scenarios = applyListPatch(scenarios, msg.scenarios);
+      if (msg.nodes) nodes = applyListPatch(nodes, msg.nodes);
+      if (msg.edges) edges = msg.edges;
+      if (msg.coverageItemCount !== undefined) coverageItemCount = msg.coverageItemCount;
+    }
 
-  const result = computeWorldMapLayout({
-    scenarios: scenarios.items,
-    nodes: nodes.items,
-    edges,
-    coverageItemCount,
-    ...msg.delta
-  });
+    const result = computeWorldMapLayout({
+      scenarios: scenarios.items,
+      nodes: nodes.items,
+      edges,
+      coverageItemCount,
+      ...msg.delta
+    });
 
-  const order: string[] = [];
-  const changedRegions: CompactRegionGeometry[] = [];
-  const nextSent = new Map<string, string>();
-  for (const region of result.regions) {
-    const compact = toCompactRegion(region);
-    const json = JSON.stringify(compact);
-    order.push(compact.scenarioId);
-    nextSent.set(compact.scenarioId, json);
-    if (sentRegionJson.get(compact.scenarioId) !== json) changedRegions.push(compact);
-  }
-  sentRegionJson = nextSent;
+    const order: string[] = [];
+    const changedRegions: CompactRegionGeometry[] = [];
+    const nextSent = new Map<string, string>();
+    for (const region of result.regions) {
+      const compact = toCompactRegion(region);
+      const json = JSON.stringify(compact);
+      order.push(compact.scenarioId);
+      nextSent.set(compact.scenarioId, json);
+      if (sentRegionJson.get(compact.scenarioId) !== json) changedRegions.push(compact);
+    }
+    sentRegionJson = nextSent;
 
-  const edgesJson = JSON.stringify(result.edges);
-  const edgesChanged = edgesJson !== sentEdgesJson;
-  sentEdgesJson = edgesJson;
+    const edgesJson = JSON.stringify(result.edges);
+    const edgesChanged = edgesJson !== sentEdgesJson;
+    sentEdgesJson = edgesJson;
 
-  const response: CompactWorkerLayoutResponse = {
-    seq: msg.seq,
-    order,
-    changedRegions,
-    edges: edgesChanged ? result.edges : undefined,
-    coverageBounds: result.coverageBounds,
-    worldBounds: result.worldBounds
+    return {
+      seq: msg.seq,
+      order,
+      changedRegions,
+      edges: edgesChanged ? result.edges : undefined,
+      coverageBounds: result.coverageBounds,
+      worldBounds: result.worldBounds
+    };
   };
-  self.postMessage(response);
-};
+}
+
+// Only wire up the message loop inside a real worker (the module is also imported by tests).
+if (typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope !== "undefined") {
+  const handle = createLayoutWorkerSession();
+  self.onmessage = (event: MessageEvent<LayoutWorkerMessage>) => {
+    const response = handle(event.data);
+    if (response) self.postMessage(response);
+  };
+}
