@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeSettings, normalizeSnapshot } from "../src/ui/api";
+import { placeContextCard, resolveContextCard } from "../src/ui/contextCard";
 import { createDemoSnapshot } from "../src/ui/demoData";
 import {
   aggregateParallelEdges,
@@ -997,5 +998,79 @@ describe("Chrome safe zones & the Where-you-are outline", () => {
       ["Entry points", ["ui", "cli"]],
       ["Background", ["http-called-by-cli", "worker"]]
     ]);
+  });
+});
+
+describe("Single contextual card", () => {
+  const insets = { top: 76, right: 16, bottom: 76, left: 16 };
+  const viewport = { width: 1520, height: 920 };
+  const card = { width: 360, height: 300 };
+
+  it("anchors at the right of the safe zone when the selected item is elsewhere", () => {
+    const placed = placeContextCard({
+      viewport,
+      insets,
+      card,
+      avoid: { x: 100, y: 200, width: 280, height: 120 }
+    });
+    expect(placed).toMatchObject({ side: "right", left: 1144, top: 76, maxHeight: 768 });
+  });
+
+  it("moves off the selected item: right-bottom first, then the left column", () => {
+    const underTopRight = placeContextCard({
+      viewport,
+      insets,
+      card,
+      avoid: { x: 1200, y: 120, width: 200, height: 100 }
+    });
+    expect(underTopRight).toMatchObject({ side: "right", top: 844 - 300 });
+
+    const tallOnRight = placeContextCard({
+      viewport,
+      insets,
+      card,
+      avoid: { x: 1200, y: 100, width: 200, height: 700 }
+    });
+    expect(tallOnRight).toMatchObject({ side: "left", left: 16 });
+  });
+
+  it("stays above the bottom chrome it is given", () => {
+    const placed = placeContextCard({
+      viewport,
+      insets,
+      card: { width: 360, height: 2000 },
+      bottomLimit: 700
+    });
+    expect(placed.maxHeight).toBe(700 - 76);
+  });
+
+  it("tells a flow's name, one sentence, what changed and why, and scopes actions to it", () => {
+    const snapshot = createDemoSnapshot();
+    const flow = (snapshot.scenarios ?? []).find(
+      (s) => s.behavioralDiffSummary && s.changeRationale
+    ) ?? (snapshot.scenarios ?? [])[0]!;
+    const model = resolveContextCard(snapshot, { kind: "scenario", id: flow.id })!;
+    expect(model.title.length).toBeGreaterThan(0);
+    expect(model.sentence).toMatch(/[.!?]$/);
+    expect(model.sentence.split(/[.!?](?:\s|$)/).filter(Boolean)).toHaveLength(1);
+    if (flow.behavioralDiffSummary) expect(model.whatChanged).toBe(flow.behavioralDiffSummary);
+    if (flow.changeRationale) expect(model.why).toBe(flow.changeRationale);
+    expect(model.scope).toMatchObject({ targetType: "stage", targetId: flow.id, label: model.title });
+    expect(model.canDive).toBe(true);
+  });
+
+  it("resolves a rule inside a step to its step's code location", () => {
+    const snapshot = createDemoSnapshot();
+    const flow = (snapshot.scenarios ?? []).find((s) => s.steps.some((st) => st.decisions.length > 0))!;
+    const step = flow.steps.find((st) => st.decisions.length > 0)!;
+    const rule = step.decisions[0]!;
+    const model = resolveContextCard(snapshot, {
+      kind: "rule",
+      scenarioId: flow.id,
+      stepId: step.id,
+      ruleId: rule.id
+    })!;
+    expect(model.kindLabel).toBe("Rule");
+    expect(model.scope).toMatchObject({ filePath: step.filePath, line: rule.line || step.startLine });
   });
 });

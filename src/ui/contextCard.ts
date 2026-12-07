@@ -1,0 +1,378 @@
+import {
+  humanizeArchTitle,
+  resolveSnapshotScenarios,
+  sanitizePlainTextLabel,
+  TRIGGER_KIND_LABELS
+} from "./layout";
+import type { ChromeSafeInsets } from "./chromeSafeZone";
+import type {
+  FlowLensSnapshot,
+  FlowScenario,
+  ImprovementRecommendation,
+  PinnedChangeItem,
+  SelectedElement
+} from "./types";
+
+/**
+ * What the single contextual card says about the selected place on the map, and the
+ * target the composer's Ask / Change actions are scoped to.
+ */
+export interface ContextCardModel {
+  kindLabel: string;
+  title: string;
+  /** One plain sentence: what this does for someone and why it matters. */
+  sentence: string;
+  whatChanged?: string;
+  why?: string;
+  improvements: Array<Pick<ImprovementRecommendation, "id" | "title">>;
+  canDive: boolean;
+  canViewCode: boolean;
+  scope: ComposerScope;
+}
+
+/** The place an Ask or Change from the composer is about. */
+export interface ComposerScope {
+  targetType: PinnedChangeItem["targetType"];
+  targetId: string;
+  label: string;
+  filePath?: string;
+  line?: number;
+}
+
+const MAX_IMPROVEMENTS = 3;
+
+/** First complete sentence of a prose block, so the card always reads as one line of meaning. */
+export function firstSentence(text: string | undefined): string {
+  const clean = (text ?? "").replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  const match = clean.match(/^.+?[.!?](?=\s|$)/);
+  return (match ? match[0] : clean).trim();
+}
+
+function nonEmpty(text: string | undefined): string | undefined {
+  const clean = (text ?? "").trim();
+  return clean.length > 0 ? clean : undefined;
+}
+
+function pickImprovements(
+  snapshot: FlowLensSnapshot,
+  predicate: (imp: ImprovementRecommendation) => boolean
+): ContextCardModel["improvements"] {
+  return snapshot.improvements
+    .filter(predicate)
+    .slice(0, MAX_IMPROVEMENTS)
+    .map((imp) => ({ id: imp.id, title: imp.title }));
+}
+
+function findStep(scenarios: FlowScenario[], scenarioId: string, stepId: string) {
+  const scenario = scenarios.find((s) => s.id === scenarioId);
+  const step =
+    scenario?.steps.find((st) => st.id === stepId) ??
+    scenarios.flatMap((s) => s.steps).find((st) => st.id === stepId);
+  return { scenario, step };
+}
+
+export function resolveContextCard(
+  snapshot: FlowLensSnapshot,
+  selected: SelectedElement,
+  scenarios: FlowScenario[] = resolveSnapshotScenarios(snapshot)
+): ContextCardModel | null {
+  switch (selected.kind) {
+    case "scenario": {
+      const scenario = scenarios.find((s) => s.id === selected.id);
+      if (!scenario) return null;
+      const firstStep = scenario.steps[0];
+      const title = sanitizePlainTextLabel(scenario.title);
+      return {
+        kindLabel: TRIGGER_KIND_LABELS[scenario.triggerKind] ?? "Flow",
+        title,
+        sentence: firstSentence(scenario.story) || firstSentence(scenario.outcome),
+        whatChanged: nonEmpty(scenario.behavioralDiffSummary ?? scenario.diffSummary),
+        why: nonEmpty(scenario.changeRationale),
+        improvements: pickImprovements(snapshot, (imp) =>
+          scenario.improvementIds.includes(imp.id)
+        ),
+        canDive: true,
+        canViewCode: Boolean(firstStep),
+        scope: {
+          targetType: "stage",
+          targetId: scenario.id,
+          label: title,
+          filePath: firstStep?.filePath,
+          line: firstStep?.startLine
+        }
+      };
+    }
+
+    case "step": {
+      const { step } = findStep(scenarios, selected.scenarioId, selected.stepId);
+      if (!step) return null;
+      const node = snapshot.nodes.find((n) => n.id === step.nodeId);
+      const title = sanitizePlainTextLabel(step.title);
+      return {
+        kindLabel: `Step ${String(step.order).padStart(2, "0")}`,
+        title,
+        sentence: firstSentence(step.story),
+        whatChanged: nonEmpty(step.behavioralChange ?? step.diffSummary),
+        why: nonEmpty(step.changeRationale ?? node?.changeRationale),
+        improvements: pickImprovements(
+          snapshot,
+          (imp) =>
+            step.improvementIds.includes(imp.id) ||
+            (node ? imp.affectedNodeIds.includes(node.id) : false)
+        ),
+        canDive: true,
+        canViewCode: Boolean(step.filePath),
+        scope: {
+          targetType: step.methodId ? "method" : "node",
+          targetId: step.methodId || step.nodeId || step.id,
+          label: title,
+          filePath: step.filePath,
+          line: step.startLine
+        }
+      };
+    }
+
+    case "rule": {
+      const { step } = findStep(scenarios, selected.scenarioId, selected.stepId);
+      const rule = step?.decisions.find((d) => d.id === selected.ruleId);
+      if (!step || !rule) return null;
+      const title = firstSentence(rule.plainLanguage) || rule.predicateSource;
+      return {
+        kindLabel: "Rule",
+        title,
+        sentence: `Checked in ${sanitizePlainTextLabel(step.title)} before the work can continue.`,
+        whatChanged:
+          rule.diffStatus === "unchanged"
+            ? undefined
+            : `This rule was ${rule.diffStatus} in this change.`,
+        why: nonEmpty(step.changeRationale),
+        improvements: pickImprovements(snapshot, (imp) =>
+          step.improvementIds.includes(imp.id)
+        ),
+        canDive: true,
+        canViewCode: Boolean(step.filePath),
+        scope: {
+          targetType: step.methodId ? "method" : "node",
+          targetId: step.methodId || step.nodeId || step.id,
+          label: title,
+          filePath: step.filePath,
+          line: rule.line || step.startLine
+        }
+      };
+    }
+
+    case "stage": {
+      const stage = snapshot.mainFlow.stages.find((s) => s.id === selected.id);
+      if (!stage) return null;
+      return {
+        kindLabel: "Area",
+        title: stage.title,
+        sentence: firstSentence(stage.description || stage.subtitle),
+        improvements: pickImprovements(
+          snapshot,
+          (imp) =>
+            stage.improvementIds.includes(imp.id) ||
+            imp.affectedStageIds.includes(stage.id)
+        ),
+        canDive: false,
+        canViewCode: stage.nodeIds.length > 0,
+        scope: {
+          targetType: "stage",
+          targetId: stage.id,
+          label: stage.title,
+          filePath: stage.primaryFiles[0]
+        }
+      };
+    }
+
+    case "subflow": {
+      const sf = (snapshot.mainFlow.subFlows ?? []).find((s) => s.id === selected.id);
+      if (!sf) return null;
+      return {
+        kindLabel: "Sub-flow",
+        title: sf.title,
+        sentence: firstSentence(sf.description),
+        improvements: pickImprovements(snapshot, (imp) =>
+          sf.improvementIds.includes(imp.id)
+        ),
+        canDive: false,
+        canViewCode: false,
+        scope: { targetType: "stage", targetId: sf.stageId || sf.id, label: sf.title }
+      };
+    }
+
+    case "node": {
+      const node = snapshot.nodes.find((n) => n.id === selected.id);
+      if (!node) return null;
+      const title = humanizeArchTitle(node);
+      return {
+        kindLabel: "File",
+        title,
+        sentence: firstSentence(node.summary),
+        whatChanged: nonEmpty(node.diffSummary),
+        why: nonEmpty(node.changeRationale),
+        improvements: pickImprovements(
+          snapshot,
+          (imp) =>
+            node.improvementIds.includes(imp.id) ||
+            imp.affectedNodeIds.includes(node.id)
+        ),
+        canDive: false,
+        canViewCode: Boolean(node.filePath) && node.filePath !== "external",
+        scope: {
+          targetType: "node",
+          targetId: node.id,
+          label: title,
+          filePath: node.filePath,
+          line: node.startLine
+        }
+      };
+    }
+
+    case "method": {
+      const node = snapshot.nodes.find((n) => n.id === selected.nodeId);
+      const method = node?.methods.find((m) => m.id === selected.methodId);
+      if (!node || !method) return null;
+      const title = `${node.name}.${method.name}()`;
+      return {
+        kindLabel: "Method",
+        title,
+        sentence: firstSentence(method.summary || node.summary),
+        whatChanged: nonEmpty(node.diffSummary),
+        why: nonEmpty(node.changeRationale),
+        improvements: pickImprovements(
+          snapshot,
+          (imp) =>
+            node.improvementIds.includes(imp.id) ||
+            imp.affectedNodeIds.includes(node.id)
+        ),
+        canDive: false,
+        canViewCode: true,
+        scope: {
+          targetType: "method",
+          targetId: method.id,
+          label: title,
+          filePath: node.filePath,
+          line: method.startLine
+        }
+      };
+    }
+
+    case "edge": {
+      const title = selected.label || "Handoff";
+      return {
+        kindLabel: "Handoff",
+        title,
+        sentence: firstSentence(selected.summary) || "Where one part hands the work to the next.",
+        improvements: [],
+        canDive: false,
+        canViewCode: false,
+        scope: { targetType: "edge", targetId: selected.id, label: title }
+      };
+    }
+
+    case "improvement": {
+      const imp = snapshot.improvements.find((i) => i.id === selected.id);
+      if (!imp) return null;
+      return {
+        kindLabel: "Suggestion",
+        title: imp.title,
+        sentence: firstSentence(imp.whyItMatters) || firstSentence(imp.whatToChange),
+        improvements: [],
+        canDive: false,
+        canViewCode: false,
+        scope: {
+          targetType: "improvement",
+          targetId: imp.id,
+          label: imp.title,
+          filePath: imp.affectedFiles[0]
+        }
+      };
+    }
+  }
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type ContextCardSide = "right" | "left";
+
+export interface ContextCardPlacement {
+  left: number;
+  top: number;
+  maxHeight: number;
+  side: ContextCardSide;
+}
+
+function overlapArea(a: Rect, b: Rect): number {
+  const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+/**
+ * Anchors the card at the right of the safe zone, and moves it (right-bottom, then the left
+ * column) only when it would cover the selected item. With no clear spot it takes the one
+ * that hides the least of the item.
+ */
+export function placeContextCard(params: {
+  viewport: { width: number; height: number };
+  insets: ChromeSafeInsets;
+  card: { width: number; height: number };
+  /** Lowest y the card may reach (top of the bottom chrome); defaults to the safe bottom. */
+  bottomLimit?: number;
+  avoid?: Rect | null;
+  clearance?: number;
+}): ContextCardPlacement {
+  const { viewport, insets, card } = params;
+  const clearance = params.clearance ?? 8;
+  const top = insets.top;
+  const bottom = Math.min(
+    viewport.height - insets.bottom,
+    params.bottomLimit ?? Number.POSITIVE_INFINITY
+  );
+  const maxHeight = Math.max(0, bottom - top);
+  const height = Math.min(card.height, maxHeight);
+
+  const rightX = viewport.width - insets.right - card.width;
+  const leftX = insets.left;
+  const candidates: Array<{ side: ContextCardSide; left: number; top: number }> = [
+    { side: "right", left: rightX, top },
+    { side: "right", left: rightX, top: bottom - height },
+    { side: "left", left: leftX, top },
+    { side: "left", left: leftX, top: bottom - height }
+  ];
+
+  const avoid = params.avoid;
+  if (!avoid) {
+    return { ...candidates[0]!, maxHeight };
+  }
+  const padded: Rect = {
+    x: avoid.x - clearance,
+    y: avoid.y - clearance,
+    width: avoid.width + clearance * 2,
+    height: avoid.height + clearance * 2
+  };
+
+  let best = candidates[0]!;
+  let bestArea = Number.POSITIVE_INFINITY;
+  for (const c of candidates) {
+    const area = overlapArea(
+      { x: c.left, y: c.top, width: card.width, height },
+      padded
+    );
+    if (area === 0) {
+      return { ...c, maxHeight };
+    }
+    if (area < bestArea) {
+      bestArea = area;
+      best = c;
+    }
+  }
+  return { ...best, maxHeight };
+}

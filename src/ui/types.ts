@@ -750,17 +750,5 @@ export type SelectedElement =
   | { kind: "node"; id: string }
   | { kind: "method"; nodeId: string; methodId: string }
   | { kind: "edge"; id: string; isMainFlow?: boolean; label?: string; summary?: string; diffStatus?: DiffStatus }
-  | { kind: "improvement"; id: string };
-
-export interface QuestionThreadItem {
-  id: string;
-  elementType: DeepQuestionRequest["elementType"];
-  elementId: string;
-  question: string;
-  answer?: string;
-  provider?: string;
-  referencedFiles: string[];
-  loading?: boolean;
-  error?: string;
-  askedAt: string;
-}
+  | { kind: "improvement"; id: string }
+  | { kind: "rule"; scenarioId: string; stepId: string; ruleId: string };

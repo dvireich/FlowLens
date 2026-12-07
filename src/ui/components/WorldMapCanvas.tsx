@@ -2209,9 +2209,23 @@ export function WorldMapCanvas({
                 </div>
                 <div className="fl-step-decisions-list">
                   {step.decisions.slice(0, 4).map((dec) => (
-                    <div key={dec.id} className="fl-step-decision-item">
+                    <button
+                      key={dec.id}
+                      type="button"
+                      className="fl-step-decision-item"
+                      data-rule-id={dec.id}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectElement({
+                          kind: "rule",
+                          scenarioId: flow.id,
+                          stepId: step.id,
+                          ruleId: dec.id
+                        });
+                      }}
+                    >
                       <span>{dec.plainLanguage}</span>
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
