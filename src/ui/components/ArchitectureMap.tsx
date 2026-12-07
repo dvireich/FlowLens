@@ -55,6 +55,25 @@ const REVEAL_MARGIN = 16;
 const MIN_REVEAL_ZOOM = 0.3;
 /** How long a click waits to see whether it becomes a double-click (dive). */
 const DOUBLE_CLICK_MS = 220;
+/** The dived backdrop's bitmap width, its blur in screen pixels and its CSS opacity. */
+const BACKDROP_WIDTH = 160;
+const BACKDROP_BLUR_PX = 6;
+const BACKDROP_OPACITY = 0.5;
+/** The dive vignette (formerly .fl-dive-vignette) per theme. */
+const VIGNETTE_DARK = { rgb: "4, 7, 14", clearUntil: 0.52, edgeAlpha: 0.34 };
+const VIGNETTE_LIGHT = { rgb: "15, 23, 42", clearUntil: 0.56, edgeAlpha: 0.08 };
+
+/** The document's resolved theme (data-theme on <html>), kept current when it changes. */
+function useDocumentTheme(): string | null {
+  const [theme, setTheme] = useState(() => document.documentElement.getAttribute("data-theme"));
+  useEffect(() => {
+    const root = document.documentElement;
+    const observer = new MutationObserver(() => setTheme(root.getAttribute("data-theme")));
+    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
+  return theme;
+}
 
 const OVERLAY_BADGES: Array<{
   kind: ArchitectureOverlayKind;
@@ -883,11 +902,22 @@ export function ArchitectureMap({
       }));
   }, [focusId, layout]);
 
-  // The outer level, drawn once per dive as blurred silhouettes behind the layer you are in.
-  const backdropRef = useRef<HTMLCanvasElement | null>(null);
+  // The outer level, drawn once per dive as blurred silhouettes behind the layer you are in, with
+  // the dive vignette. Both are baked into one static image painted into the root layer: a live
+  // canvas is always its own compositor layer (a CSS blur on it is re-applied every frame), and a
+  // full-screen CSS gradient costs tens of ms to raster right when the dive's tiles are needed.
+  const [backdropUrl, setBackdropUrl] = useState<string | null>(null);
+  const theme = useDocumentTheme();
   useEffect(() => {
-    const canvas = backdropRef.current;
-    if (!focusId || !canvas) return;
+    if (!focusId) {
+      setBackdropUrl(null);
+      return;
+    }
+    const vw = Math.max(1, viewportWidth || window.innerWidth);
+    const vh = Math.max(1, viewportHeight || window.innerHeight);
+    const canvas = document.createElement("canvas");
+    canvas.width = BACKDROP_WIDTH;
+    canvas.height = Math.max(40, Math.round((BACKDROP_WIDTH * vh) / vw));
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     const { width: w, height: h } = canvas;
@@ -895,7 +925,8 @@ export function ArchitectureMap({
     const scale = Math.min(w / Math.max(1, world.width), h / Math.max(1, world.height));
     const ox = (w - world.width * scale) / 2;
     const oy = (h - world.height * scale) / 2;
-    ctx.clearRect(0, 0, w, h);
+    // The screen-space blur, scaled down to the bitmap's resolution.
+    ctx.filter = `blur(${((BACKDROP_BLUR_PX * w) / vw).toFixed(2)}px)`;
     for (const l of layout.layers) {
       if (l.id === focusId || l.parentId === focusId) continue;
       ctx.fillStyle = l.open ? "rgba(99, 102, 241, 0.08)" : "rgba(129, 140, 248, 0.22)";
@@ -906,7 +937,18 @@ export function ArchitectureMap({
         Math.max(2, l.bounds.height * scale)
       );
     }
-  }, [focusId, layout]);
+    // The vignette: radial-gradient(ellipse farthest-corner at 50% 50%), as an ellipse squashed
+    // from a circle. Its alpha is doubled because the whole backdrop shows at 50% opacity.
+    const vignette = theme === "light" ? VIGNETTE_LIGHT : VIGNETTE_DARK;
+    ctx.filter = "none";
+    ctx.setTransform(1, 0, 0, h / w, 0, 0);
+    const gradient = ctx.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, (w / 2) * Math.SQRT2);
+    gradient.addColorStop(vignette.clearUntil, `rgba(${vignette.rgb}, 0)`);
+    gradient.addColorStop(1, `rgba(${vignette.rgb}, ${vignette.edgeAlpha / BACKDROP_OPACITY})`);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, w, w);
+    setBackdropUrl(canvas.toDataURL());
+  }, [focusId, layout, theme, viewportWidth, viewportHeight]);
 
   const zoomControls = (
     <div
@@ -964,15 +1006,12 @@ export function ArchitectureMap({
       <div className="fl-world-dot-grid" aria-hidden="true" />
       {focusId && (
         <>
-          <canvas
-            ref={backdropRef}
-            width={160}
-            height={100}
+          <div
             className="fl-outer-world-backdrop fl-arch-backdrop"
             data-testid="outer-world-backdrop"
             aria-hidden="true"
+            style={backdropUrl ? { backgroundImage: `url(${backdropUrl})` } : undefined}
           />
-          <div className="fl-dive-vignette" aria-hidden="true" />
           <NeighbourPillList
             items={neighbours}
             viewportRef={viewportRef}
@@ -1027,17 +1066,21 @@ export function ArchitectureMap({
 
         <svg className="fl-world-edges-svg fl-arch-calls" aria-hidden="true">
           <defs>
-            <marker
-              id="flArchArrow"
-              viewBox="0 0 10 10"
-              refX="8.5"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" className="fl-arch-arrow-head" />
-            </marker>
+            {/* One arrow per call state (CSS picks it): calls fade without SVG opacity. */}
+            {["flArchArrow", "flArchArrowHot", "flArchArrowDim"].map((id) => (
+              <marker
+                key={id}
+                id={id}
+                viewBox="0 0 10 10"
+                refX="8.5"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" className="fl-arch-arrow-head" />
+              </marker>
+            ))}
           </defs>
           {visibleCalls.map((call) => (
             <CallEdge

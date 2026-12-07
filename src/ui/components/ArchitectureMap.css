@@ -22,6 +22,23 @@ html.fl-map-interacting .fl-arch-plane * {
   box-shadow: none !important;
 }
 
+/*
+ * The opaque full-bleed map hides the app background's two full-screen gradients completely, yet
+ * they cost ~30ms to raster whenever a root tile repaints (e.g. on a dive); skip them here.
+ */
+.fl-app-root:has(.fl-arch-viewport) {
+  background-image: none;
+}
+
+/*
+ * The dot grid never moves on this map, so it paints into the page's root layer. As its own
+ * composited layer (the world map's parallax grid sets will-change) it is a full-screen quad the
+ * compositor blends on every camera frame: the largest per-frame cost in software compositing.
+ */
+.fl-arch-viewport .fl-world-dot-grid {
+  will-change: auto;
+}
+
 .fl-arch-plane .fl-arch-layer-card,
 .fl-arch-plane .fl-arch-layer-open,
 .fl-arch-plane .fl-arch-module,
@@ -203,7 +220,8 @@ html.fl-map-interacting .fl-arch-plane * {
 .fl-arch-layer-open {
   border-radius: 26px;
   border: 1.5px solid var(--fl-violet-border);
-  background: linear-gradient(170deg, rgba(99, 102, 241, 0.08) 0%, rgba(99, 102, 241, 0.03) 100%);
+  /* A flat tint: a gradient this size costs tens of ms to raster at a dive's zoom. */
+  background: rgba(99, 102, 241, 0.055);
   z-index: 1;
 }
 .fl-arch-layer-open.is-ancestor {
@@ -409,23 +427,37 @@ html.fl-map-interacting .fl-arch-plane * {
   pointer-events: stroke;
   cursor: help;
 }
+/*
+ * Calls fade with stroke-opacity and per-state arrow markers, never `opacity`: an SVG opacity
+ * effect stops the compositor from keeping the plane in one layer, so every card above a call
+ * becomes its own layer and the camera redraws each of them on every frame.
+ */
 .fl-arch-call-line {
   fill: none;
   stroke: #818cf8;
   stroke-linecap: round;
-  opacity: 0.8;
+  stroke-opacity: 0.8;
   pointer-events: none;
-  transition: opacity 0.12s ease;
+  transition: stroke-opacity 0.12s ease;
 }
 .fl-arch-arrow-head {
   fill: #818cf8;
+  fill-opacity: 0.8;
+}
+#flArchArrowHot .fl-arch-arrow-head {
+  fill-opacity: 1;
+}
+#flArchArrowDim .fl-arch-arrow-head {
+  fill-opacity: 0.3;
 }
 .fl-arch-call.is-hovered .fl-arch-call-line {
   stroke: #a5b4fc;
-  opacity: 1;
+  stroke-opacity: 1;
+  marker-end: url(#flArchArrowHot);
 }
 .fl-arch-call.is-dimmed .fl-arch-call-line {
-  opacity: 0.3;
+  stroke-opacity: 0.3;
+  marker-end: url(#flArchArrowDim);
 }
 .fl-arch-call-label {
   position: absolute;
@@ -448,8 +480,14 @@ html.fl-map-interacting .fl-arch-plane * {
   box-shadow: var(--fl-shadow-card);
 }
 
-/* The outer level while dived: low-res silhouettes, blurred once (the canvas never moves). */
+/*
+ * The outer level while dived: low-res silhouettes and the dive vignette, baked into one static
+ * image (see ArchitectureMap.tsx). No CSS filter, gradient or animation here: each one is either
+ * redone by the compositor on every frame or rastered full-screen in the middle of the dive.
+ * The opacity matches BACKDROP_OPACITY.
+ */
 .fl-arch-backdrop {
-  filter: blur(6px);
+  background-size: cover;
+  background-position: center;
   opacity: 0.5;
 }

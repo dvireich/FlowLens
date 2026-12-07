@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
  * worker and culling, and MoleCode on its own source, a small map that lays out synchronously.
  *
  * Budget:
- *  - frame time p95 <= 16.7ms during pan, zoom, hover, dive-in/out and Ctrl+wheel auto-dive;
+ *  - frame time p95 <= 16.7ms during pan, zoom, hover, dive-in/out, Ctrl+wheel auto-dive, call
+ *    hover, navigator jumps and fit-to-view;
  *  - no main-thread long task (> 50ms) while interacting;
  *  - first meaningful map (first visible map node) < 1000ms on a warm cache.
  *
@@ -393,6 +394,41 @@ async function controlCenter(page: Page, selectors: string[]): Promise<Point | n
   }, selectors);
 }
 
+/** On-screen midpoints of the architecture map's calls, read from the SVG geometry. */
+async function callMidpoints(page: Page, limit: number): Promise<Point[]> {
+  const box = await mapBox(page);
+  return page.evaluate(
+    ({ limit, box }) => {
+      const out: Array<{ x: number; y: number }> = [];
+      for (const path of Array.from(document.querySelectorAll<SVGPathElement>('[data-testid="arch-call"] .fl-arch-call-hit'))) {
+        const ctm = path.getScreenCTM();
+        const length = path.getTotalLength();
+        if (!ctm || length < 8) continue;
+        const mid = path.getPointAtLength(length / 2).matrixTransform(ctm);
+        const inside = mid.x > box.x + 8 && mid.y > box.y + 8 && mid.x < box.x + box.width - 8 && mid.y < box.y + box.height - 8;
+        const hit = document.elementFromPoint(mid.x, mid.y);
+        if (inside && hit && path.parentElement?.contains(hit)) out.push({ x: mid.x, y: mid.y });
+        if (out.length >= limit) break;
+      }
+      return out;
+    },
+    { limit, box }
+  );
+}
+
+/**
+ * Waits until the map has finished its last camera motion: while it moves (and briefly after)
+ * the map ignores pointer events, so target lookups would miss every card.
+ */
+async function waitForCameraIdle(page: Page): Promise<void> {
+  await page
+    .waitForFunction(() => !document.documentElement.classList.contains("fl-map-interacting"), undefined, {
+      timeout: 5000,
+      polling: 50
+    })
+    .catch(() => console.warn("Camera never settled within 5s; locating targets anyway."));
+}
+
 /** Strata depth shown by the navigator ("0" is the world level). */
 async function currentDepth(page: Page): Promise<string> {
   return page.evaluate(
@@ -566,6 +602,111 @@ const INTERACTIONS: Interaction[] = [
     }
   },
   {
+    // Architecture map: double-click a layer that has sub-layers, then one of those sub-layers,
+    // and climb back out one level at a time with Escape.
+    phase: "layer-dive",
+    run: async (page, measure) => {
+      const [outer] = await visibleCenters(page, ".fl-arch-layer-card.is-top:has(.fl-arch-stack)", 1);
+      if (!outer) return "no architecture layer with sub-layers";
+      const dive = async (target: Point) =>
+        measure(async () => {
+          await page.mouse.move(target.x, target.y, { steps: 4 });
+          await page.mouse.dblclick(target.x, target.y);
+          await page.waitForTimeout(1200);
+        });
+      await dive(outer);
+      let depth = Number(await currentDepth(page));
+      const [inner] = await visibleCenters(page, ".fl-arch-layer-card.is-nested", 1);
+      if (inner) {
+        await dive(inner);
+        depth = Number(await currentDepth(page));
+      }
+      console.log(`    layer dive: reached depth ${depth}`);
+      for (let level = depth; level > 0; level--) {
+        await measure(async () => {
+          await page.keyboard.press("Escape");
+          await page.waitForTimeout(1000);
+        });
+      }
+      const back = await currentDepth(page);
+      if (back !== "0") throw new Error(`layer-dive: Escape left the map at depth ${back}, not 0`);
+    }
+  },
+  {
+    // Hovering calls between layers highlights one and dims the rest (re-renders every call).
+    phase: "call-hover",
+    run: async (page, measure) => {
+      const points = await callMidpoints(page, 8);
+      if (points.length === 0) return "no visible calls";
+      await measure(async () => {
+        for (const p of points) {
+          await page.mouse.move(p.x, p.y, { steps: 4 });
+          await page.waitForTimeout(120);
+        }
+        await page.mouse.move(points[0]!.x, points[0]!.y - 120, { steps: 4 });
+      });
+    }
+  },
+  {
+    // The navigator's outline: jump straight into a layer, then back to the system level.
+    phase: "navigator-jump",
+    run: async (page, measure) => {
+      const opener = await controlCenter(page, ['[data-testid="layers-button"]']);
+      if (!opener) return "layers-button not exposed";
+      await page.mouse.click(opener.x, opener.y);
+      await page.waitForTimeout(400);
+      let jumps = 0;
+      try {
+        for (let i = 0; i < 3; i++) {
+          const rows = await visibleCenters(page, '[data-testid="layer-path-rows"][data-level-id="root"] [data-testid="layer-path-row"]', 6);
+          const row = rows[i * 2] ?? rows[rows.length - 1];
+          if (!row) break;
+          await measure(async () => {
+            await page.mouse.click(row.x, row.y);
+            await page.waitForTimeout(1000);
+          });
+          jumps++;
+          const top = await controlCenter(page, ['[data-testid="strata-slab-0"]']);
+          if (!top) break;
+          await measure(async () => {
+            await page.mouse.click(top.x, top.y);
+            await page.waitForTimeout(1000);
+          });
+        }
+      } finally {
+        const closer = await controlCenter(page, ['[data-testid="layers-button"]']);
+        if (closer) await page.mouse.click(closer.x, closer.y);
+        await page.waitForTimeout(300);
+      }
+      if (jumps === 0) return "no layer-path rows";
+    }
+  },
+  {
+    // Zoomed and panned away, "Fit to view" flies the camera back to the whole level.
+    phase: "fit-to-view",
+    run: async (page, measure) => {
+      const fit = await controlCenter(page, ['[aria-label="Fit to view"]']);
+      if (!fit) return "no Fit to view control";
+      const start = await emptyPanePoint(page);
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x - 260, start.y - 140, { steps: 10 });
+      await page.mouse.up();
+      await page.keyboard.down("Control");
+      try {
+        await trackpadWheel(page, 3, 0, -100, 60);
+      } finally {
+        await page.keyboard.up("Control");
+      }
+      await page.waitForTimeout(600);
+      if ((await currentDepth(page)) !== "0") await page.keyboard.press("Escape");
+      await measure(async () => {
+        await page.mouse.click(fit.x, fit.y);
+        await page.waitForTimeout(1000);
+      });
+    }
+  },
+  {
     phase: "layer-toggle",
     run: async (page, measure) => {
       const layersButton = await controlCenter(page, ['[data-testid="layers-button"]']);
@@ -601,6 +742,7 @@ async function runInteractions(page: Page): Promise<{ skipped: Map<string, strin
       skipped.set(interaction.phase, "excluded by PERF_ONLY");
       continue;
     }
+    await waitForCameraIdle(page);
     const startedAt = Date.now();
     const measure: Measure = async (body) => {
       await setPhase(page, interaction.phase);
@@ -921,8 +1063,7 @@ function formatReport(runs: RunResult[], best: RunResult, coldFirstMapMs: number
   return lines.join("\n");
 }
 
-test.describe.configure({ mode: "serial" });
-
+// Not serial: a budget failure on one map must not skip measuring the next one.
 for (const target of PERF_TARGETS) {
   test(`map interactions stay within the frame, long-task and first-map budgets: ${target.name}`, async ({ browser }, testInfo) => {
     if (ONLY_TARGETS && !ONLY_TARGETS.has(target.name)) test.skip(true, "excluded by PERF_TARGETS");

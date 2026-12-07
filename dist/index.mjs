@@ -7517,6 +7517,8 @@ function synthesizeMainSystemFlow(repoName, nodes, edges) {
 }
 
 // src/core/scenario-synthesizer.ts
+import fs7 from "node:fs";
+import path10 from "node:path";
 var TRIGGER_PRIORITY = {
   ui_action: 1,
   http_route: 2,
@@ -7581,6 +7583,37 @@ function getCleanNodeTitle(node) {
     return raw.replace(/\(\)/g, "").replace(/\.[A-Za-z0-9]{1,4}\b/g, "").trim();
   }
   return sanitizeHumanText(raw) || toTitleCaseWords(node.name);
+}
+function keepProductNames(text, names) {
+  const spellings = /* @__PURE__ */ new Map();
+  for (const name of names) {
+    const trimmed = name.trim();
+    const key = trimmed.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (!key) continue;
+    const known = spellings.get(key);
+    if (!known || !/[a-z][A-Z]/.test(known) && /[a-z][A-Z]/.test(trimmed)) spellings.set(key, trimmed);
+  }
+  let result = text;
+  for (const spelling of spellings.values()) {
+    const parts = spelling.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean);
+    if (parts.length < 2) continue;
+    result = result.replace(new RegExp(`\\b${parts.join("[\\s_-]+")}\\b`, "gi"), spelling);
+  }
+  return result;
+}
+function readProductNames(repoPath) {
+  const names = [];
+  try {
+    const pkg = JSON.parse(fs7.readFileSync(path10.join(repoPath, "package.json"), "utf8"));
+    if (typeof pkg.name === "string") names.push(pkg.name.replace(/^@[^/]+\//, ""));
+  } catch {
+  }
+  try {
+    const heading = fs7.readFileSync(path10.join(repoPath, "README.md"), "utf8").match(/^#\s+(.+)$/m)?.[1];
+    if (heading) names.push(heading.replace(/[*_`[\]]/g, "").trim());
+  } catch {
+  }
+  return names;
 }
 function joinHumanList(items) {
   const unique = Array.from(new Set(items.filter(Boolean)));
@@ -7948,7 +7981,7 @@ function buildScenarioBehavioralDiffSummary(steps, scenarioEdges, nodeById) {
 function synthesizeScenarios(repoName, nodes, edges) {
   return synthesizeScenariosWithCoverage(repoName, nodes, edges).scenarios;
 }
-function synthesizeScenariosWithCoverage(repoName, nodes, edges) {
+function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
   const codeNodes = nodes.filter((n) => n.kind !== "external");
   if (codeNodes.length === 0) {
     return {
@@ -8529,7 +8562,7 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges) {
       (s) => s.diffStatus !== "unchanged"
     ).length;
     const scenarioDiffStatus = steps[0]?.diffStatus === "added" || steps.every((s) => s.diffStatus === "added") ? "added" : changedStepsCount > 0 || scenarioEdges.some((e) => e.diffStatus !== "unchanged") ? "modified" : "unchanged";
-    const title = buildScenarioTitle({
+    const title = keepProductNames(buildScenarioTitle({
       repoName,
       triggerLabel,
       triggerNode,
@@ -8537,7 +8570,7 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges) {
       focusMethod,
       activeSteps: orderedActiveNodes,
       externalDeps: scenarioExternals
-    });
+    }), [repoName, ...options?.productNames ?? []]);
     const { story, outcome } = buildScenarioStoryAndOutcome({
       triggerKind,
       triggerLabel,
@@ -9089,16 +9122,16 @@ function detectImprovements(nodes, edges, stages, parsedFiles, allFilePaths) {
 
 // src/core/agent-bridge.ts
 import { randomUUID as randomUUID3 } from "node:crypto";
-import fs8 from "node:fs";
+import fs9 from "node:fs";
 import os6 from "node:os";
-import path12 from "node:path";
+import path13 from "node:path";
 
 // src/providers/ai-provider.ts
 import { spawn as spawn3 } from "node:child_process";
 import * as crypto4 from "node:crypto";
-import * as fs7 from "node:fs";
+import * as fs8 from "node:fs";
 import * as os5 from "node:os";
-import * as path10 from "node:path";
+import * as path11 from "node:path";
 
 // src/providers/agent-clis.ts
 var AGENT_CLI_SPECS = {
@@ -9642,11 +9675,11 @@ async function executeCustomCliTemplate(commandTemplate, fullPrompt, options) {
   const usesPromptFile = rawTokens.some((tok) => tok.includes("{promptFile}"));
   let tempPromptFilePath;
   if (usesPromptFile) {
-    tempPromptFilePath = path10.join(
+    tempPromptFilePath = path11.join(
       os5.tmpdir(),
       `molecode-prompt-${process.pid}-${crypto4.randomUUID()}.txt`
     );
-    fs7.writeFileSync(tempPromptFilePath, fullPrompt, {
+    fs8.writeFileSync(tempPromptFilePath, fullPrompt, {
       encoding: "utf8",
       mode: 384
     });
@@ -9678,9 +9711,9 @@ async function executeCustomCliTemplate(commandTemplate, fullPrompt, options) {
     }
     return result.stdout.trim();
   } finally {
-    if (tempPromptFilePath && fs7.existsSync(tempPromptFilePath)) {
+    if (tempPromptFilePath && fs8.existsSync(tempPromptFilePath)) {
       try {
-        fs7.unlinkSync(tempPromptFilePath);
+        fs8.unlinkSync(tempPromptFilePath);
       } catch {
       }
     }
@@ -9716,27 +9749,27 @@ async function withCliSafePrompt(executable, fullPrompt, env, run) {
   if (fullPrompt.length <= maxInline) {
     return run(fullPrompt);
   }
-  const promptFile = path10.join(
+  const promptFile = path11.join(
     os5.tmpdir(),
     `molecode-prompt-${crypto4.randomBytes(6).toString("hex")}.md`
   );
-  fs7.writeFileSync(promptFile, reflowLongLines(fullPrompt), "utf8");
+  fs8.writeFileSync(promptFile, reflowLongLines(fullPrompt), "utf8");
   try {
     return await run(
       `Your complete task is written in the file ${promptFile}. Read that whole file and follow its instructions exactly. Reply only with what it asks for.`
     );
   } finally {
     try {
-      fs7.unlinkSync(promptFile);
+      fs8.unlinkSync(promptFile);
     } catch {
     }
   }
 }
 function listAiderFiles(dir) {
-  if (!dir || !fs7.existsSync(dir)) {
+  if (!dir || !fs8.existsSync(dir)) {
     return [];
   }
-  return fs7.readdirSync(dir).filter((name) => name.startsWith(".aider"));
+  return fs8.readdirSync(dir).filter((name) => name.startsWith(".aider"));
 }
 async function runAgentCli(kind, mode, prompt, options) {
   const spec = AGENT_CLI_SPECS[kind];
@@ -9757,19 +9790,19 @@ async function runAgentCli(kind, mode, prompt, options) {
     return res.stdout.trim();
   };
   if (kind === "aider") {
-    const promptFile = path10.join(
+    const promptFile = path11.join(
       os5.tmpdir(),
       `molecode-task-${crypto4.randomBytes(6).toString("hex")}.md`
     );
-    fs7.writeFileSync(promptFile, prompt, { encoding: "utf8", mode: 384 });
+    fs8.writeFileSync(promptFile, prompt, { encoding: "utf8", mode: 384 });
     const aiderFilesBefore = new Set(listAiderFiles(options.cwd));
     try {
       return await run(prompt, promptFile);
     } finally {
-      fs7.rmSync(promptFile, { force: true });
+      fs8.rmSync(promptFile, { force: true });
       for (const name of listAiderFiles(options.cwd)) {
         if (!aiderFilesBefore.has(name)) {
-          fs7.rmSync(path10.join(options.cwd, name), { recursive: true, force: true });
+          fs8.rmSync(path11.join(options.cwd, name), { recursive: true, force: true });
         }
       }
     }
@@ -9955,37 +9988,37 @@ function resolveSafeWorktreePath(worktreePath, candidateFilePath) {
       `Refusing to modify .git metadata inside worktree: "${candidateFilePath}"`
     );
   }
-  const realWorktreeRoot = fs7.realpathSync(worktreePath);
-  const resolvedTarget = path10.resolve(realWorktreeRoot, ...cleanSegments);
-  const relativeFromRoot = path10.relative(realWorktreeRoot, resolvedTarget);
-  if (!relativeFromRoot || relativeFromRoot.startsWith("..") || path10.isAbsolute(relativeFromRoot)) {
+  const realWorktreeRoot = fs8.realpathSync(worktreePath);
+  const resolvedTarget = path11.resolve(realWorktreeRoot, ...cleanSegments);
+  const relativeFromRoot = path11.relative(realWorktreeRoot, resolvedTarget);
+  if (!relativeFromRoot || relativeFromRoot.startsWith("..") || path11.isAbsolute(relativeFromRoot)) {
     throw new Error(
       `Resolved path escapes worktree boundary: "${candidateFilePath}"`
     );
   }
   let probePath = resolvedTarget;
-  while (!fs7.existsSync(probePath)) {
-    const parent = path10.dirname(probePath);
+  while (!fs8.existsSync(probePath)) {
+    const parent = path11.dirname(probePath);
     if (parent === probePath) {
       break;
     }
     probePath = parent;
   }
-  if (fs7.existsSync(probePath)) {
-    const realAncestor = fs7.realpathSync(probePath);
-    const ancestorRel = path10.relative(realWorktreeRoot, realAncestor);
-    if (ancestorRel.startsWith("..") || path10.isAbsolute(ancestorRel)) {
+  if (fs8.existsSync(probePath)) {
+    const realAncestor = fs8.realpathSync(probePath);
+    const ancestorRel = path11.relative(realWorktreeRoot, realAncestor);
+    if (ancestorRel.startsWith("..") || path11.isAbsolute(ancestorRel)) {
       throw new Error(
         `Symlink escape outside worktree rejected: "${candidateFilePath}"`
       );
     }
   }
   try {
-    const stat = fs7.lstatSync(resolvedTarget);
+    const stat = fs8.lstatSync(resolvedTarget);
     if (stat.isSymbolicLink()) {
-      const realLinkTarget = fs7.realpathSync(resolvedTarget);
-      const linkRel = path10.relative(realWorktreeRoot, realLinkTarget);
-      if (linkRel.startsWith("..") || path10.isAbsolute(linkRel)) {
+      const realLinkTarget = fs8.realpathSync(resolvedTarget);
+      const linkRel = path11.relative(realWorktreeRoot, realLinkTarget);
+      if (linkRel.startsWith("..") || path11.isAbsolute(linkRel)) {
         throw new Error(
           `Target symlink points outside worktree: "${candidateFilePath}"`
         );
@@ -10086,10 +10119,10 @@ function applyStructuredEditPlan(worktreePath, plan, onLog) {
         const cached = virtualFiles.get(resolvedPath);
         return cached === null ? void 0 : cached;
       }
-      if (!fs7.existsSync(resolvedPath)) {
+      if (!fs8.existsSync(resolvedPath)) {
         return void 0;
       }
-      return fs7.readFileSync(resolvedPath, "utf8");
+      return fs8.readFileSync(resolvedPath, "utf8");
     };
     if (edit.operation === "create") {
       const content = edit.fullContent ?? edit.replace ?? "";
@@ -10141,22 +10174,22 @@ function applyStructuredEditPlan(worktreePath, plan, onLog) {
   }
   for (const action of stagedActions) {
     if (action.kind === "write") {
-      fs7.mkdirSync(path10.dirname(action.resolvedPath), { recursive: true });
-      fs7.writeFileSync(action.resolvedPath, action.content, "utf8");
+      fs8.mkdirSync(path11.dirname(action.resolvedPath), { recursive: true });
+      fs8.writeFileSync(action.resolvedPath, action.content, "utf8");
       onLog?.(`[${action.op}] ${action.relPath}`);
-    } else if (fs7.existsSync(action.resolvedPath)) {
-      fs7.unlinkSync(action.resolvedPath);
+    } else if (fs8.existsSync(action.resolvedPath)) {
+      fs8.unlinkSync(action.resolvedPath);
       onLog?.(`[delete] ${action.relPath}`);
     }
   }
 }
 function collectWorktreeContext(worktreePath, prompt) {
-  const realRoot = fs7.realpathSync(worktreePath);
+  const realRoot = fs8.realpathSync(worktreePath);
   const allRelativeFiles = [];
   const walk = (dir) => {
     let entries;
     try {
-      entries = fs7.readdirSync(dir, { withFileTypes: true });
+      entries = fs8.readdirSync(dir, { withFileTypes: true });
     } catch {
       return;
     }
@@ -10164,18 +10197,18 @@ function collectWorktreeContext(worktreePath, prompt) {
       if (IGNORED_WORKTREE_DIRS.has(entry.name)) {
         continue;
       }
-      const fullPath = path10.join(dir, entry.name);
+      const fullPath = path11.join(dir, entry.name);
       if (entry.isSymbolicLink()) {
         continue;
       }
       if (entry.isDirectory()) {
         walk(fullPath);
       } else if (entry.isFile()) {
-        const ext = path10.extname(entry.name).toLowerCase();
+        const ext = path11.extname(entry.name).toLowerCase();
         if (BINARY_EXTENSIONS.has(ext)) {
           continue;
         }
-        const rel = path10.relative(realRoot, fullPath).replace(/\\/g, "/");
+        const rel = path11.relative(realRoot, fullPath).replace(/\\/g, "/");
         allRelativeFiles.push(rel);
       }
     }
@@ -10190,7 +10223,7 @@ function collectWorktreeContext(worktreePath, prompt) {
   );
   const scoredFiles = allRelativeFiles.map((relPath) => {
     const lowerPath = relPath.toLowerCase();
-    const baseName = path10.posix.basename(lowerPath);
+    const baseName = path11.posix.basename(lowerPath);
     let score = 0;
     if (lowerPrompt.includes(lowerPath)) {
       score += 100;
@@ -10210,10 +10243,10 @@ function collectWorktreeContext(worktreePath, prompt) {
     if (totalBytes >= MAX_WORKTREE_CONTEXT_BYTES) {
       break;
     }
-    const absPath = path10.join(realRoot, ...relPath.split("/"));
+    const absPath = path11.join(realRoot, ...relPath.split("/"));
     let buf;
     try {
-      buf = fs7.readFileSync(absPath);
+      buf = fs8.readFileSync(absPath);
     } catch {
       continue;
     }
@@ -10242,7 +10275,7 @@ ${truncated}`;
 async function executeWithSingleAgentProvider(provider, params, settings) {
   const { worktreePath, prompt, onLog } = params;
   const timeoutMs = params.timeoutMs ?? DEFAULT_AGENT_TIMEOUT_MS;
-  if (!fs7.existsSync(worktreePath) || !fs7.statSync(worktreePath).isDirectory()) {
+  if (!fs8.existsSync(worktreePath) || !fs8.statSync(worktreePath).isDirectory()) {
     throw new Error(`Worktree path does not exist or is not a directory: ${worktreePath}`);
   }
   if (provider === "copilot") {
@@ -10428,7 +10461,7 @@ async function testAiConnection(overrideSettings, options) {
 
 // src/core/architecture-model.ts
 import crypto5 from "node:crypto";
-import path11 from "node:path";
+import path12 from "node:path";
 var TOOLING_LAYER_ID = "tooling";
 var EXTERNAL_SYSTEM_LABELS = {
   "azure-eventhub": "Event Hubs",
@@ -10507,9 +10540,9 @@ function inSentence(name) {
 }
 var SOURCE_ROOT_DIRS = /* @__PURE__ */ new Set(["", ".", "src", "lib", "source", "app", "pkg"]);
 function moduleTitle(filePath) {
-  const stem = path11.posix.basename(filePath).replace(/\.[^.]+$/, "");
+  const stem = path12.posix.basename(filePath).replace(/\.[^.]+$/, "");
   if (/^(index|main|mod|__init__|program)$/i.test(stem)) {
-    const dir = path11.posix.basename(path11.posix.dirname(filePath));
+    const dir = path12.posix.basename(path12.posix.dirname(filePath));
     return SOURCE_ROOT_DIRS.has(dir.toLowerCase()) ? `Package ${stem.toLowerCase()}` : `${humanizeName(dir)} ${stem.toLowerCase()}`;
   }
   return humanizeName(stem);
@@ -10692,6 +10725,20 @@ function joinNames(names, maxNamed = 2) {
 function splitWords(text) {
   return text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 2);
 }
+function moduleVocabulary(m) {
+  return splitWords(
+    [
+      m.path,
+      m.title,
+      ...m.symbols,
+      ...m.operations,
+      ...m.actions.map((a) => a.name),
+      m.doc ?? "",
+      m.triggerKind ? ENTRY_KIND_LABELS[m.triggerKind] : "",
+      ...m.externalSystems.map((k) => EXTERNAL_SYSTEM_LABELS[k])
+    ].join(" ")
+  );
+}
 function commonPrefixLength(a, b) {
   let i = 0;
   while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
@@ -10727,7 +10774,7 @@ function toolingDraft(evidence) {
     id: TOOLING_LAYER_ID,
     name: "Tooling",
     purpose: `Support files outside the product that nothing in it depends on: ${joinNames(
-      tooling.map((m) => path11.posix.basename(m.path)),
+      tooling.map((m) => path12.posix.basename(m.path)),
       3
     )}.`,
     kind: "tooling",
@@ -10982,7 +11029,7 @@ function firstLines(text, maxLines) {
 \u2026` : text;
 }
 function codeFenceLanguage(filePath) {
-  return path12.extname(filePath).replace(/^\./, "") || "text";
+  return path13.extname(filePath).replace(/^\./, "") || "text";
 }
 function buildScenarioContext(snapshot, scenario) {
   const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
@@ -11383,8 +11430,8 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier) {
   const branchName = `molecode/${slugifyBranchSegment(
     req.title ?? items[0].targetLabel
   )}-${runId}`;
-  const worktreeDir = path12.join(os6.tmpdir(), "molecode-worktrees", `wt-${runId}`);
-  fs8.mkdirSync(path12.dirname(worktreeDir), { recursive: true });
+  const worktreeDir = path13.join(os6.tmpdir(), "molecode-worktrees", `wt-${runId}`);
+  fs9.mkdirSync(path13.dirname(worktreeDir), { recursive: true });
   try {
     emit(
       `Creating isolated Git worktree (${branchName})...`,
@@ -11485,21 +11532,21 @@ Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
   } finally {
     await runCmd("git", ["worktree", "remove", "--force", worktreeDir], repoPath, 15e3);
     try {
-      fs8.rmSync(worktreeDir, { recursive: true, force: true });
+      fs9.rmSync(worktreeDir, { recursive: true, force: true });
     } catch {
     }
   }
 }
 
 // src/integrations/agent-tools.ts
-import fs10 from "node:fs";
+import fs11 from "node:fs";
 import os7 from "node:os";
-import path14 from "node:path";
+import path15 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/integrations/config-files.ts
-import fs9 from "node:fs";
-import path13 from "node:path";
+import fs10 from "node:fs";
+import path14 from "node:path";
 function skipString(text, start) {
   let i = start + 1;
   while (i < text.length) {
@@ -11537,7 +11584,7 @@ function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function readTextIfExists(filePath) {
-  return fs9.existsSync(filePath) ? fs9.readFileSync(filePath, "utf8") : void 0;
+  return fs10.existsSync(filePath) ? fs10.readFileSync(filePath, "utf8") : void 0;
 }
 function readJsonConfig(filePath) {
   const raw = readTextIfExists(filePath)?.replace(/^\uFEFF/, "");
@@ -11559,15 +11606,15 @@ function readJsonConfig(filePath) {
   return parsed;
 }
 function writeFileAtomically(filePath, content) {
-  const target = fs9.existsSync(filePath) ? fs9.realpathSync(filePath) : filePath;
-  fs9.mkdirSync(path13.dirname(target), { recursive: true });
-  const existingMode = fs9.existsSync(target) ? fs9.statSync(target).mode & 511 : void 0;
+  const target = fs10.existsSync(filePath) ? fs10.realpathSync(filePath) : filePath;
+  fs10.mkdirSync(path14.dirname(target), { recursive: true });
+  const existingMode = fs10.existsSync(target) ? fs10.statSync(target).mode & 511 : void 0;
   const tempPath = `${target}.molecode-${process.pid}-${Date.now()}.tmp`;
-  fs9.writeFileSync(tempPath, content, { encoding: "utf8", mode: existingMode ?? 420 });
+  fs10.writeFileSync(tempPath, content, { encoding: "utf8", mode: existingMode ?? 420 });
   try {
-    fs9.renameSync(tempPath, target);
+    fs10.renameSync(tempPath, target);
   } catch (error) {
-    fs9.rmSync(tempPath, { force: true });
+    fs10.rmSync(tempPath, { force: true });
     throw error;
   }
 }
@@ -11590,7 +11637,7 @@ function editJsonConfigEntry(filePath, containerKey, entryName, entry) {
   const originalText = original?.replace(/^\uFEFF/, "");
   if (originalText !== void 0 && stripJsonComments(originalText) !== originalText) {
     backupPath = `${filePath}.molecode.bak`;
-    fs9.writeFileSync(backupPath, original, "utf8");
+    fs10.writeFileSync(backupPath, original, "utf8");
   }
   writeFileAtomically(filePath, `${JSON.stringify(config, null, 2)}
 `);
@@ -11665,25 +11712,25 @@ var INTEGRATION_TOOL_IDS = [
 var MCP_SERVER_NAME = "molecode";
 function appConfigDir(env) {
   if (env.platform === "win32") {
-    return env.env.APPDATA?.trim() || path14.join(env.homeDir, "AppData", "Roaming");
+    return env.env.APPDATA?.trim() || path15.join(env.homeDir, "AppData", "Roaming");
   }
   if (env.platform === "darwin") {
-    return path14.join(env.homeDir, "Library", "Application Support");
+    return path15.join(env.homeDir, "Library", "Application Support");
   }
-  return env.env.XDG_CONFIG_HOME?.trim() || path14.join(env.homeDir, ".config");
+  return env.env.XDG_CONFIG_HOME?.trim() || path15.join(env.homeDir, ".config");
 }
 function copilotHome(env) {
-  return env.env.COPILOT_HOME?.trim() || path14.join(env.homeDir, ".copilot");
+  return env.env.COPILOT_HOME?.trim() || path15.join(env.homeDir, ".copilot");
 }
 function codexHome(env) {
-  return env.env.CODEX_HOME?.trim() || path14.join(env.homeDir, ".codex");
+  return env.env.CODEX_HOME?.trim() || path15.join(env.homeDir, ".codex");
 }
 var TOOL_SPECS = {
   copilot: {
     id: "copilot",
     name: "GitHub Copilot",
     kind: "extension",
-    configPath: (env) => path14.join(copilotHome(env), "extensions", MCP_SERVER_NAME),
+    configPath: (env) => path15.join(copilotHome(env), "extensions", MCP_SERVER_NAME),
     homeDirs: (env) => [copilotHome(env)],
     binaries: ["copilot"]
   },
@@ -11692,8 +11739,8 @@ var TOOL_SPECS = {
     name: "Claude Code",
     kind: "mcp",
     format: "mcpServers-json",
-    configPath: (env) => path14.join(env.homeDir, ".claude.json"),
-    homeDirs: (env) => [path14.join(env.homeDir, ".claude")],
+    configPath: (env) => path15.join(env.homeDir, ".claude.json"),
+    homeDirs: (env) => [path15.join(env.homeDir, ".claude")],
     binaries: ["claude"]
   },
   codex: {
@@ -11701,7 +11748,7 @@ var TOOL_SPECS = {
     name: "OpenAI Codex",
     kind: "mcp",
     format: "codex-toml",
-    configPath: (env) => path14.join(codexHome(env), "config.toml"),
+    configPath: (env) => path15.join(codexHome(env), "config.toml"),
     homeDirs: (env) => [codexHome(env)],
     binaries: ["codex"]
   },
@@ -11710,8 +11757,8 @@ var TOOL_SPECS = {
     name: "Cursor",
     kind: "mcp",
     format: "mcpServers-json",
-    configPath: (env) => path14.join(env.homeDir, ".cursor", "mcp.json"),
-    homeDirs: (env) => [path14.join(env.homeDir, ".cursor")],
+    configPath: (env) => path15.join(env.homeDir, ".cursor", "mcp.json"),
+    homeDirs: (env) => [path15.join(env.homeDir, ".cursor")],
     binaries: ["cursor", "cursor-agent"]
   },
   windsurf: {
@@ -11719,8 +11766,8 @@ var TOOL_SPECS = {
     name: "Windsurf",
     kind: "mcp",
     format: "mcpServers-json",
-    configPath: (env) => path14.join(env.homeDir, ".codeium", "windsurf", "mcp_config.json"),
-    homeDirs: (env) => [path14.join(env.homeDir, ".codeium", "windsurf")],
+    configPath: (env) => path15.join(env.homeDir, ".codeium", "windsurf", "mcp_config.json"),
+    homeDirs: (env) => [path15.join(env.homeDir, ".codeium", "windsurf")],
     binaries: ["windsurf"]
   },
   vscode: {
@@ -11728,8 +11775,8 @@ var TOOL_SPECS = {
     name: "VS Code",
     kind: "mcp",
     format: "vscode-servers-json",
-    configPath: (env) => path14.join(appConfigDir(env), "Code", "User", "mcp.json"),
-    homeDirs: (env) => [path14.join(appConfigDir(env), "Code", "User")],
+    configPath: (env) => path15.join(appConfigDir(env), "Code", "User", "mcp.json"),
+    homeDirs: (env) => [path15.join(appConfigDir(env), "Code", "User")],
     binaries: ["code"]
   },
   gemini: {
@@ -11737,8 +11784,8 @@ var TOOL_SPECS = {
     name: "Gemini CLI",
     kind: "mcp",
     format: "mcpServers-json",
-    configPath: (env) => path14.join(env.homeDir, ".gemini", "settings.json"),
-    homeDirs: (env) => [path14.join(env.homeDir, ".gemini")],
+    configPath: (env) => path15.join(env.homeDir, ".gemini", "settings.json"),
+    homeDirs: (env) => [path15.join(env.homeDir, ".gemini")],
     binaries: ["gemini"]
   },
   "claude-desktop": {
@@ -11746,8 +11793,8 @@ var TOOL_SPECS = {
     name: "Claude Desktop",
     kind: "mcp",
     format: "mcpServers-json",
-    configPath: (env) => path14.join(appConfigDir(env), "Claude", "claude_desktop_config.json"),
-    homeDirs: (env) => [path14.join(appConfigDir(env), "Claude")],
+    configPath: (env) => path15.join(appConfigDir(env), "Claude", "claude_desktop_config.json"),
+    homeDirs: (env) => [path15.join(appConfigDir(env), "Claude")],
     binaries: []
   }
 };
@@ -11779,12 +11826,12 @@ function resolveEnvironment(partial) {
   };
 }
 function findPackageRoot() {
-  let dir = path14.dirname(fileURLToPath2(import.meta.url));
+  let dir = path15.dirname(fileURLToPath2(import.meta.url));
   for (let i = 0; i < 5; i += 1) {
-    if (fs10.existsSync(path14.join(dir, "package.json"))) {
+    if (fs11.existsSync(path15.join(dir, "package.json"))) {
       return dir;
     }
-    const parent = path14.dirname(dir);
+    const parent = path15.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -11792,9 +11839,9 @@ function findPackageRoot() {
 }
 function resolveMcpServerLaunch() {
   const packageRoot = findPackageRoot();
-  const cliPath = path14.join(packageRoot, "dist", "cli.mjs");
+  const cliPath = path15.join(packageRoot, "dist", "cli.mjs");
   const isNpxCache = packageRoot.split(/[\\/]/).includes("_npx");
-  if (fs10.existsSync(cliPath) && !isNpxCache) {
+  if (fs11.existsSync(cliPath) && !isNpxCache) {
     return { command: process.execPath, args: [cliPath, "mcp"] };
   }
   const npxArgs = ["-y", "github:dvireich/MoleCode", "mcp"];
@@ -11816,15 +11863,15 @@ function jsonContainerKey(format) {
 function isInstalled(spec, env) {
   const configPath = spec.configPath(env);
   if (spec.kind === "extension") {
-    return fs10.existsSync(path14.join(configPath, "extension.mjs"));
+    return fs11.existsSync(path15.join(configPath, "extension.mjs"));
   }
   if (spec.format === "codex-toml") {
-    return fs10.existsSync(configPath) && hasTomlTableEntry(fs10.readFileSync(configPath, "utf8"), "mcp_servers", MCP_SERVER_NAME);
+    return fs11.existsSync(configPath) && hasTomlTableEntry(fs11.readFileSync(configPath, "utf8"), "mcp_servers", MCP_SERVER_NAME);
   }
   return hasJsonConfigEntry(configPath, jsonContainerKey(spec.format), MCP_SERVER_NAME);
 }
 function isDetected(spec, env) {
-  return [...spec.homeDirs(env), spec.configPath(env)].some((p) => fs10.existsSync(p)) || spec.binaries.some(
+  return [...spec.homeDirs(env), spec.configPath(env)].some((p) => fs11.existsSync(p)) || spec.binaries.some(
     (bin) => Boolean(resolveExecutableInPath(bin, { env: env.env, platform: env.platform }))
   );
 }
@@ -11845,22 +11892,22 @@ function listIntegrationTools(options) {
 }
 function countFiles(dir) {
   let count = 0;
-  for (const entry of fs10.readdirSync(dir, { withFileTypes: true })) {
-    count += entry.isDirectory() ? countFiles(path14.join(dir, entry.name)) : 1;
+  for (const entry of fs11.readdirSync(dir, { withFileTypes: true })) {
+    count += entry.isDirectory() ? countFiles(path15.join(dir, entry.name)) : 1;
   }
   return count;
 }
 function installCopilotExtensionAt(destDir, sourceDir) {
-  const srcDir = sourceDir ?? path14.join(findPackageRoot(), ".github", "extensions", MCP_SERVER_NAME);
-  if (!fs10.existsSync(path14.join(srcDir, "extension.mjs"))) {
+  const srcDir = sourceDir ?? path15.join(findPackageRoot(), ".github", "extensions", MCP_SERVER_NAME);
+  if (!fs11.existsSync(path15.join(srcDir, "extension.mjs"))) {
     throw new Error(
-      `Built Copilot extension not found at ${path14.join(srcDir, "extension.mjs")}. Run 'npm run build' first.`
+      `Built Copilot extension not found at ${path15.join(srcDir, "extension.mjs")}. Run 'npm run build' first.`
     );
   }
-  if (path14.resolve(srcDir) !== path14.resolve(destDir)) {
-    fs10.mkdirSync(path14.dirname(destDir), { recursive: true });
-    fs10.rmSync(destDir, { recursive: true, force: true });
-    fs10.cpSync(srcDir, destDir, { recursive: true });
+  if (path15.resolve(srcDir) !== path15.resolve(destDir)) {
+    fs11.mkdirSync(path15.dirname(destDir), { recursive: true });
+    fs11.rmSync(destDir, { recursive: true, force: true });
+    fs11.cpSync(srcDir, destDir, { recursive: true });
   }
   return { changed: true };
 }
@@ -11912,8 +11959,8 @@ function uninstallIntegrationTool(id, options) {
   let changed;
   let backupPath;
   if (spec.kind === "extension") {
-    changed = fs10.existsSync(configPath);
-    fs10.rmSync(configPath, { recursive: true, force: true });
+    changed = fs11.existsSync(configPath);
+    fs11.rmSync(configPath, { recursive: true, force: true });
   } else {
     const edit = editToolConfig(spec, configPath, void 0);
     changed = edit.changed;
@@ -12887,34 +12934,34 @@ async function testForgeProviderConnection(_cwd, targetProvider = "github", over
 // src/core/engine.ts
 import { randomUUID as randomUUID4 } from "node:crypto";
 import { EventEmitter } from "node:events";
-import fs15 from "node:fs";
-import path20 from "node:path";
+import fs16 from "node:fs";
+import path21 from "node:path";
 
 // src/core/ai-enricher.ts
 import crypto6 from "node:crypto";
-import fs12 from "node:fs";
+import fs13 from "node:fs";
 import os8 from "node:os";
-import path16 from "node:path";
+import path17 from "node:path";
 
 // src/core/skill-loader.ts
-import fs11 from "node:fs";
-import path15 from "node:path";
+import fs12 from "node:fs";
+import path16 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 var cache = /* @__PURE__ */ new Map();
 function loadSkillMarkdown(skillName, fallback) {
   const cached = cache.get(skillName);
   if (cached !== void 0) return cached;
-  const here = path15.dirname(fileURLToPath3(import.meta.url));
+  const here = path16.dirname(fileURLToPath3(import.meta.url));
   const candidates = [
-    path15.resolve(here, "skills", skillName, "SKILL.md"),
-    path15.resolve(here, "..", "skills", skillName, "SKILL.md"),
-    path15.resolve(here, "..", "..", "skills", skillName, "SKILL.md"),
-    path15.resolve(process.cwd(), "skills", skillName, "SKILL.md")
+    path16.resolve(here, "skills", skillName, "SKILL.md"),
+    path16.resolve(here, "..", "skills", skillName, "SKILL.md"),
+    path16.resolve(here, "..", "..", "skills", skillName, "SKILL.md"),
+    path16.resolve(process.cwd(), "skills", skillName, "SKILL.md")
   ];
   for (const candidate of candidates) {
     try {
-      if (fs11.existsSync(candidate)) {
-        const text = fs11.readFileSync(candidate, "utf8").trim();
+      if (fs12.existsSync(candidate)) {
+        const text = fs12.readFileSync(candidate, "utf8").trim();
         cache.set(skillName, text);
         return text;
       }
@@ -13423,19 +13470,19 @@ var DEFAULT_SHARD_CONCURRENCY = 3;
 var AI_CALL_TIMEOUT_MS = 18e4;
 function getCacheDir() {
   const home = process.env.MOLECODE_HOME?.trim() || os8.homedir();
-  return path16.join(home, ".molecode", "cache");
+  return path17.join(home, ".molecode", "cache");
 }
 function writeJsonCacheAtomic(filePath, payload) {
-  const dir = path16.dirname(filePath);
+  const dir = path17.dirname(filePath);
   const tmpFile = `${filePath}.${process.pid}.${crypto6.randomBytes(5).toString("hex")}.tmp`;
   try {
-    fs12.mkdirSync(dir, { recursive: true });
-    fs12.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), "utf8");
-    fs12.renameSync(tmpFile, filePath);
+    fs13.mkdirSync(dir, { recursive: true });
+    fs13.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), "utf8");
+    fs13.renameSync(tmpFile, filePath);
   } catch {
     try {
-      if (fs12.existsSync(tmpFile)) {
-        fs12.unlinkSync(tmpFile);
+      if (fs13.existsSync(tmpFile)) {
+        fs13.unlinkSync(tmpFile);
       }
     } catch {
     }
@@ -13635,11 +13682,11 @@ function buildJourneysOperationInput(snapshot) {
 async function runJourneysPass(snapshot, runner) {
   if ((snapshot.scenarios ?? []).length === 0) return null;
   const signature = computeJourneysSignature(snapshot);
-  const cacheFile = path16.join(getCacheDir(), `semantic-journeys-${signature}.json`);
+  const cacheFile = path17.join(getCacheDir(), `semantic-journeys-${signature}.json`);
   try {
-    if (fs12.existsSync(cacheFile)) {
+    if (fs13.existsSync(cacheFile)) {
       logAi("journeys: cache hit");
-      return JSON.parse(fs12.readFileSync(cacheFile, "utf8"));
+      return JSON.parse(fs13.readFileSync(cacheFile, "utf8"));
     }
   } catch {
   }
@@ -13665,28 +13712,28 @@ async function runJourneysPass(snapshot, runner) {
 }
 function loadCachedSemanticEnrichment(signature) {
   try {
-    const file = path16.join(getCacheDir(), `semantic-${signature}.json`);
-    if (!fs12.existsSync(file)) return null;
-    return JSON.parse(fs12.readFileSync(file, "utf8"));
+    const file = path17.join(getCacheDir(), `semantic-${signature}.json`);
+    if (!fs13.existsSync(file)) return null;
+    return JSON.parse(fs13.readFileSync(file, "utf8"));
   } catch {
     return null;
   }
 }
 function loadCachedSemanticShard(shardHash) {
   try {
-    const file = path16.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
-    if (!fs12.existsSync(file)) return null;
-    return JSON.parse(fs12.readFileSync(file, "utf8"));
+    const file = path17.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
+    if (!fs13.existsSync(file)) return null;
+    return JSON.parse(fs13.readFileSync(file, "utf8"));
   } catch {
     return null;
   }
 }
 function saveCachedSemanticEnrichment(signature, data) {
-  const file = path16.join(getCacheDir(), `semantic-${signature}.json`);
+  const file = path17.join(getCacheDir(), `semantic-${signature}.json`);
   writeJsonCacheAtomic(file, data);
 }
 function saveCachedSemanticShard(shardHash, data) {
-  const file = path16.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
+  const file = path17.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
   writeJsonCacheAtomic(file, data);
 }
 function isValidTextBounds(text, minLen = 10, maxLen = 480) {
@@ -14239,7 +14286,7 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
 }
 
 // src/core/architecture-clustering.ts
-import path17 from "node:path";
+import path18 from "node:path";
 var ARCHITECTURE_LIMITS = {
   /** The top level is the big picture: 3 to 7 layers. */
   topMinChildren: 3,
@@ -14363,7 +14410,7 @@ function clusterSeeds(seeds, roles, dependencies, minCount, maxCount) {
   const twoM = degree.reduce((x, y) => x + y, 0);
   const members = seeds.map((_, i) => [i]);
   const size = seeds.map((s) => s.files.length);
-  const dirOf = seeds.map((s) => s.dir ?? path17.posix.dirname(s.files[0] ?? ""));
+  const dirOf = seeds.map((s) => s.dir ?? path18.posix.dirname(s.files[0] ?? ""));
   const active = new Set(seeds.map((_, i) => i));
   const hasAnchor = roles.map((r) => r === "anchor");
   const closed = roles.map((r) => r === "foundation");
@@ -14518,6 +14565,22 @@ var ResponsibilityNamer = class {
   constructor(evidence) {
     this.evidence = evidence;
     this.moduleByPath = new Map(evidence.modules.map((m) => [m.path, m]));
+    this.properNames = new Set(
+      [evidence.repoName, ...Object.values(EXTERNAL_SYSTEM_LABELS)].flatMap((n) => n.toLowerCase().split(/\s+/))
+    );
+    for (const m of evidence.modules) {
+      const functionNames = /* @__PURE__ */ new Set([...m.operations, ...m.actions.map((a) => a.name)]);
+      for (const name of [m.title, path18.posix.basename(m.path).replace(/\.[^.]+$/, ""), ...m.symbols, ...functionNames]) {
+        const words = splitWords(name);
+        if (words.length >= 2) this.codeNames.add(words.join(" "));
+      }
+      for (const name of functionNames) {
+        const words = splitWords(name);
+        if (/^[a-z]/.test(name) && words.length >= 2) {
+          this.leadingWordCount.set(words[0], (this.leadingWordCount.get(words[0]) ?? 0) + 1);
+        }
+      }
+    }
     for (const m of evidence.modules) {
       const weights = /* @__PURE__ */ new Map();
       const add = (text, weight) => {
@@ -14530,10 +14593,6 @@ var ResponsibilityNamer = class {
           this.surfaceForms.set(key, forms);
         }
       };
-      for (const action of m.actions) {
-        const lead = splitWords(action.name)[0];
-        if (lead) this.leadingWordCount.set(lead, (this.leadingWordCount.get(lead) ?? 0) + 1);
-      }
       add(m.title, 3);
       m.symbols.forEach((s) => add(s, 2));
       m.operations.forEach((o) => add(o, 0.5));
@@ -14547,8 +14606,12 @@ var ResponsibilityNamer = class {
   /** How many modules use each word: words most modules use (get, build) say nothing. */
   moduleFrequency = /* @__PURE__ */ new Map();
   surfaceForms = /* @__PURE__ */ new Map();
-  /** How many action names across the repository start with each word. */
+  /** How many function names across the repository start with each word. */
   leadingWordCount = /* @__PURE__ */ new Map();
+  /** Every module, type and function name of the repository as plain words ("world map canvas"). */
+  codeNames = /* @__PURE__ */ new Set();
+  /** Names of the project and of the outside systems: proper nouns, not code. */
+  properNames;
   familyKey(word) {
     return word.length > 5 ? word.slice(0, 5) : word;
   }
@@ -14650,86 +14713,215 @@ var ResponsibilityNamer = class {
     }
     return void 0;
   }
-  /**
-   * What a group does, as `[verb, ...object words]` phrases best first: at most one per module, led
-   * by the functions other parts call (from outside the group first), with rarer words breaking ties.
-   * A leading word counts as a verb when it starts several action names across the repository.
-   */
-  distinctiveActions(modules, dependencies) {
-    const total = Math.max(1, this.evidence.modules.length);
-    const group = new Set(modules.map((m) => m.path));
-    const central = rankByCentrality(modules.map((m) => m.path), dependencies);
-    const rankOf = new Map(central.map((p, i) => [p, i]));
-    const best = [];
-    for (const m of modules) {
-      let top;
-      for (const action of m.actions) {
-        const words = splitWords(action.name);
-        if (words.length < 2 || !this.isVerb(words[0])) continue;
-        const outside = action.callerFiles.filter((f) => !group.has(f)).length;
-        const inside = action.callerFiles.length - outside;
-        const rarity = words.reduce((sum, w) => sum + Math.log(total / (this.moduleFrequency.get(this.familyKey(w)) ?? 1)), 0);
-        const score = outside * 10 + inside * 3 + rarity / words.length + 1 / (1 + (rankOf.get(m.path) ?? 0));
-        if (!top || score > top.score) top = { words, score };
-      }
-      if (top) best.push(top);
-    }
-    const seenVerbs = /* @__PURE__ */ new Set();
-    return best.sort((a, b) => b.score - a.score || a.words.join(" ").localeCompare(b.words.join(" "))).filter((s) => seenVerbs.has(s.words[0]) ? false : (seenVerbs.add(s.words[0]), true)).map((s) => s.words);
-  }
+  /** A function's leading word is a verb when several of the repository's function names start with it. */
   isVerb(word) {
-    return word.length >= 3 && (this.leadingWordCount.get(word) ?? 0) >= 2;
+    return (this.leadingWordCount.get(word) ?? 0) >= 2;
   }
   /**
-   * One sentence saying what the layer does for someone, from what its modules show: the ways in it
-   * offers, the screens it draws, the outside systems it talks to, or what its functions do.
+   * The things a module's API is about, as noun phrases: each offered function without its leading
+   * verb and cut before a joining word ("getCachedParsedFile" -> cached parsed file,
+   * "resolveLayersFromSnapshot" -> layers), and the types and components it declares.
    */
-  describe(files, dependencies) {
+  apiNouns(m) {
+    const names = /* @__PURE__ */ new Set([...m.operations, ...m.actions.map((a) => a.name)]);
+    for (const s of m.symbols) if (/[A-Z]/.test(s)) names.add(s);
+    const phrases = [];
+    for (const name of names) {
+      let words = splitWords(name);
+      if (/^use[A-Z]/.test(name)) {
+        words = words.slice(1);
+      } else if (/^[a-z]/.test(name)) {
+        if (words.length < 2) continue;
+        if (this.isVerb(words[0])) words = words.slice(1);
+      }
+      const joint = words.findIndex((w) => JOINING_WORDS.has(w));
+      if (joint >= 0) words = words.slice(0, joint);
+      words = words.filter((w) => w.length >= 3);
+      if (words.length > 0) phrases.push({ name, words });
+    }
+    return phrases;
+  }
+  /**
+   * What each sibling group's API is about, best first: the nouns its offered functions and types
+   * share, weighted by how often other parts call the functions they come from, and said with the
+   * modifier the code keeps using with them ("parsed file") or the one the project's own description
+   * uses ("interactive map"). In a group of three or more modules a noun must recur in two of them,
+   * so one module's inner workings never speak for the whole layer; only when no noun recurs does
+   * the module the group is organised around speak for it. Nouns the siblings share, or that most of
+   * the repository uses, say little and rank low.
+   */
+  topicsOf(groups, dependencies, depth) {
+    const total = Math.max(1, this.evidence.modules.length);
+    const perGroup = groups.map((ms) => {
+      const inGroup = new Set(ms.map((m) => m.path));
+      const nouns = /* @__PURE__ */ new Map();
+      for (const m of ms) {
+        for (const { words, name } of this.apiNouns(m)) {
+          const callers = m.actions.find((a) => a.name === name)?.callerFiles.filter((f) => !inGroup.has(f)).length ?? 0;
+          words.forEach((word, at) => {
+            const isHead = at === words.length - 1;
+            const key = this.familyKey(word);
+            const entry = nouns.get(key) ?? { modules: /* @__PURE__ */ new Set(), uses: 0, heads: 0, forms: /* @__PURE__ */ new Map(), tails: /* @__PURE__ */ new Map() };
+            entry.modules.add(m.path);
+            entry.uses += (isHead ? 1 : 0.5) * (1 + callers);
+            entry.forms.set(word, (entry.forms.get(word) ?? 0) + 1);
+            if (isHead) {
+              entry.heads += 1;
+              for (let n = 2; n <= Math.min(3, words.length); n += 1) {
+                const tail = words.slice(-n).join(" ");
+                entry.tails.set(tail, (entry.tails.get(tail) ?? 0) + 1);
+              }
+            }
+            nouns.set(key, entry);
+          });
+        }
+      }
+      return nouns;
+    });
+    return perGroup.map((nouns, i) => {
+      const ms = groups[i];
+      const central = rankByCentrality(ms.map((m) => m.path), dependencies)[0];
+      const rank = (keep) => {
+        const scored2 = [];
+        for (const [key, entry] of nouns) {
+          const spread = entry.modules.size;
+          if (entry.heads === 0) continue;
+          if (keep === "recurring" ? spread < 2 : keep === "central" && !entry.modules.has(central ?? "")) continue;
+          const repoWide = Math.log(1 + total / (this.moduleFrequency.get(key) ?? 1));
+          const siblingsWithIt = perGroup.filter((other) => other.has(key)).length;
+          const amongSiblings = Math.log(1 + groups.length / siblingsWithIt);
+          const described = depth === 0 && Array.from(entry.forms.keys()).some((w) => this.describedAs(w));
+          const head = Array.from(entry.forms.entries()).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0][0];
+          scored2.push({ text: this.sayTopic(entry), head, described, score: spread * (1 + Math.log(1 + entry.uses)) * repoWide * amongSiblings });
+        }
+        return scored2.sort(
+          (a, b) => Number(b.described) - Number(a.described) || b.score - a.score || (a.text < b.text ? -1 : 1)
+        );
+      };
+      const recurring = ms.length >= 3 ? rank("recurring") : [];
+      const scored = ms.length < 3 ? rank("all") : recurring.length > 0 ? recurring : rank("central");
+      const [best, ...rest] = scored;
+      if (!best) return [];
+      const bestWords = best.text.split(" ");
+      const distinct = (t) => !t.text.split(" ").some((w) => bestWords.some((b) => sameWordFamily(w, b)));
+      const runnerUp = rest.find((t) => t.described === best.described && t.score >= 0.8 * best.score && distinct(t)) ?? (best.head.length < MIN_GROUNDING_WORD ? rest.find((t) => t.head.length >= MIN_GROUNDING_WORD && distinct(t)) : void 0);
+      return runnerUp ? [best.text, runnerUp.text] : [best.text];
+    });
+  }
+  /**
+   * A noun with the modifier the project's own description gives it, or else the one the code keeps
+   * using with it, unless that phrase is itself a code name.
+   */
+  sayTopic(entry) {
+    const forms = Array.from(entry.forms.keys());
+    const word = Array.from(entry.forms.entries()).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0][0];
+    const described = this.describedAs(word);
+    if (described) return described;
+    const plural2 = forms.find((f) => f === `${word}s` || f === `${word}es`) ?? word;
+    const tail = Array.from(entry.tails.entries()).filter(([text, n]) => n >= 2 && !this.containsCodeName(text)).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]?.[0];
+    return tail ? tail.replace(new RegExp(`${word}$`), plural2) : plural2;
+  }
+  /** "map" -> "interactive map" when the project's description says "an interactive map". */
+  describedAs(word) {
+    const words = (this.evidence.projectPurpose ?? "").toLowerCase().split(/[^a-z-]+/).filter(Boolean);
+    const at = words.findIndex((w, i) => i > 0 && sameWordFamily(w, word) && w.length - word.length <= 2);
+    if (at < 1) return void 0;
+    const modifier = words[at - 1];
+    return modifier.length >= 4 && !DETERMINERS.has(modifier) && !JOINING_WORDS.has(modifier) ? `${modifier} ${words[at]}` : void 0;
+  }
+  /** Describes every group of one level; siblings are compared so each says what sets it apart. */
+  describeAll(groups, dependencies, depth) {
+    const modules = groups.map((files) => this.behaviourModules(files));
+    const topics = this.topicsOf(modules, dependencies, depth);
+    return modules.map((ms, i) => this.describe(ms, topics[i], dependencies, depth));
+  }
+  behaviourModules(files) {
     const all = files.map((f) => this.moduleByPath.get(f)).filter((m) => Boolean(m));
-    const ms = all.some((m) => !m.sharedKernel) ? all.filter((m) => !m.sharedKernel) : all;
+    return all.some((m) => !m.sharedKernel) ? all.filter((m) => !m.sharedKernel) : all;
+  }
+  /**
+   * One short sentence saying what the layer is responsible for, from evidence that describes
+   * behaviour rather than code names: the author's own doc, the ways in it offers, the screens it
+   * draws, the system's own description for the layer that runs its main work, the outside systems
+   * it talks to, otherwise the things its API is about. When the evidence is thin it says less.
+   */
+  describe(ms, topics, dependencies, depth) {
     const repo = this.evidence.repoName;
-    const docs = ms.filter((m) => m.nodeIds.length === 1).map((m) => m.doc).filter((d) => Boolean(d));
-    if (ms.length === 1 && docs[0]) return docs[0];
+    const ownDoc = (m) => m && m.nodeIds.length === 1 && m.doc && this.readsAsProse(m.doc) ? m.doc : void 0;
+    if (ms.length === 1 && ownDoc(ms[0])) return ownDoc(ms[0]);
     const audiences = integrationAudiences(ms);
     if (audiences.length > 0) return `Lets you use ${repo} from ${joinPlain(audiences)}.`;
-    const actions = this.distinctiveActions(ms, dependencies);
-    const doing = actions.slice(0, 3).map(([verb, ...rest]) => `${thirdPerson(verb)} the ${rest.join(" ")}`);
-    const screens = ms.filter((m) => m.drawsScreen);
-    if (ms.length === 1 && screens.length === 1) {
-      const parts = Array.from(dependencies.get(ms[0].path) ?? []).map((p) => this.moduleByPath.get(p)).filter((m) => Boolean(m?.drawsScreen)).map((m) => `the ${inSentence(m.title)}`);
-      if (parts.length >= 2) {
-        const named = parts.slice(0, 3);
-        const more = parts.length - named.length;
-        return `Puts the ${inSentence(ms[0].title)} together from ${named.join(", ")}${more > 0 ? ` and ${more} more ${more === 1 ? "part" : "parts"}` : ""}.`;
-      }
+    const topic = joinPlain(topics);
+    const screens = ms.filter((m) => m.drawsScreen).length;
+    const presentation = ms.filter((m) => m.presentation || m.drawsScreen).length;
+    if (screens / ms.length >= 0.5 || screens > 0 && presentation / ms.length >= 0.6) {
+      return topic ? `Draws the ${topic} on screen.` : "Draws what you see on screen.";
     }
-    if (screens.length / Math.max(1, ms.length) >= 0.5) {
-      const parts = rankByCentrality(screens.map((m) => m.path), dependencies).slice(0, 3).map((p) => `the ${inSentence(this.moduleByPath.get(p)?.title ?? p)}`);
-      return `Shows you ${joinPlain(parts)}.`;
-    }
+    const systemPurpose = this.systemPurpose();
+    if (depth === 0 && systemPurpose && ms.some((m) => m.triggerKind === "orchestrator")) return systemPurpose;
     const systems = accessedSystems(ms);
     if (systems.length > 0) {
-      const can = actions.slice(0, 2).map(([verb, ...rest]) => `${verb} the ${rest.join(" ")}`);
-      return can.length > 0 ? `Talks to ${joinPlain(systems)} for the rest of ${repo}, so it can ${joinPlain(can)}.` : `Talks to ${joinPlain(systems)} for the rest of ${repo}.`;
+      const talks = `Talks to ${joinPlain(systems)} for the rest of ${repo}.`;
+      return this.grounded(talks, ms) || !topic ? talks : `Talks to ${joinPlain(systems)} to work with the ${topic}.`;
     }
-    if (doing.length > 0) return `${capitalize(joinPlain(doing))}.`;
-    if (docs[0]) return docs[0];
-    const titles = ms.map((m) => `the ${inSentence(m.title)}`);
-    return `Holds ${joinPlain(titles.slice(0, 3))}${titles.length > 3 ? ` and ${titles.length - 3} more` : ""}.`;
+    const centralDoc = ownDoc(this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? ""));
+    if (centralDoc) return centralDoc;
+    if (topic) return `Handles the ${topic}.`;
+    const central = this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? "");
+    const word = central ? splitWords(central.title).pop() : void 0;
+    return word ? `Holds the ${word} code.` : `Supports the rest of ${repo}.`;
+  }
+  /** The project's own one-line description, without the leading project name, when it is short prose. */
+  systemPurpose() {
+    const repo = this.evidence.repoName;
+    const raw = (this.evidence.projectPurpose ?? "").trim();
+    const withoutName = raw.toLowerCase().startsWith(repo.toLowerCase()) ? raw.slice(repo.length).replace(/^\s*[—–:-]\s*/, "") : raw;
+    const sentence = capitalize(withoutName.match(/^(.+?[.!?])(?:\s|$)/)?.[1] ?? withoutName);
+    return sentence.length >= 12 && this.readsAsProse(sentence) ? sentence : void 0;
+  }
+  /**
+   * Prose a newcomer can read: short, and free of code names (a camelCase or PascalCase word, a
+   * snake_case or dotted name, or any of this repository's own module or function names).
+   */
+  readsAsProse(text) {
+    if (text.length > MAX_PURPOSE_CHARS || /[`_(){}<>]|\w\.\w/.test(text)) return false;
+    return !text.split(/[^A-Za-z0-9-]+/).some((token) => this.isCodeToken(token));
+  }
+  /**
+   * Whether a sentence uses a word (of four letters or more, in any inflection) that the modules
+   * themselves use: the same floor the architecture operation holds the AI's purposes to.
+   */
+  grounded(text, ms) {
+    const vocabulary = new GroundingVocabulary(ms.flatMap((m) => moduleVocabulary(m)));
+    return splitWords(text).some((w) => w.length >= MIN_GROUNDING_WORD && vocabulary.has(w));
+  }
+  /** Whether any run of two or more of the words is one of the repository's module, type or function names. */
+  containsCodeName(text) {
+    const words = splitWords(text);
+    for (let from = 0; from < words.length; from += 1) {
+      for (let to = from + 2; to <= words.length; to += 1) {
+        if (this.codeNames.has(words.slice(from, to).join(" "))) return true;
+      }
+    }
+    return false;
+  }
+  isCodeToken(token) {
+    if (!token || this.properNames.has(token.toLowerCase())) return false;
+    if (/[a-z][A-Z]/.test(token)) return true;
+    return /-/.test(token) && this.codeNames.has(splitWords(token).join(" "));
   }
 };
-function thirdPerson(verb) {
-  if (/[^aeiou]y$/.test(verb)) return `${verb.slice(0, -1)}ies`;
-  if (/(?:s|x|z|ch|sh)$/.test(verb)) return `${verb}es`;
-  return `${verb}s`;
-}
+var JOINING_WORDS = /* @__PURE__ */ new Set(["from", "to", "for", "with", "in", "into", "on", "of", "by", "at", "as", "and", "or", "if"]);
+var DETERMINERS = /* @__PURE__ */ new Set(["the", "a", "an", "any", "every", "each", "all", "some", "this", "that", "its", "your", "our", "their"]);
+var MIN_GROUNDING_WORD = 4;
+var MAX_PURPOSE_CHARS = 140;
 function integrationAudiences(modules) {
   const kinds = /* @__PURE__ */ new Map();
   for (const m of modules) {
     if (m.triggerKind && INTEGRATION_ENTRY_KINDS.has(m.triggerKind)) kinds.set(m.triggerKind, (kinds.get(m.triggerKind) ?? 0) + 1);
   }
   const entries = Array.from(kinds.values()).reduce((a, b) => a + b, 0);
-  if (kinds.size < 2 || entries / Math.max(1, modules.length) < 0.4) return [];
+  if (kinds.size === 0 || entries / Math.max(1, modules.length) < 0.4) return [];
   return Array.from(kinds.entries()).sort((a, b) => b[1] - a[1]).map(([k]) => ENTRY_KIND_AUDIENCE[k]);
 }
 function accessedSystems(modules) {
@@ -14775,8 +14967,8 @@ var DeterministicArchitectureBuilder = class {
   /** The group that owns a shared-kernel module: the one whose modules use it most. */
   ownerOf(kernelFile, groups) {
     const users = groups.map((g) => g.files.filter((f) => this.evidence.dependencies.get(f)?.has(kernelFile)).length);
-    const folder = path17.posix.dirname(kernelFile);
-    const sameFolder = groups.map((g) => g.files.filter((f) => path17.posix.dirname(f) === folder).length);
+    const folder = path18.posix.dirname(kernelFile);
+    const sameFolder = groups.map((g) => g.files.filter((f) => path18.posix.dirname(f) === folder).length);
     return groups.map((_, i) => i).sort((a, b) => users[b] - users[a] || sameFolder[b] - sameFolder[a] || groups[b].files.length - groups[a].files.length)[0];
   }
   buildLevel(files, scopeDir, depth, parentId, ancestorNames) {
@@ -14806,6 +14998,7 @@ var DeterministicArchitectureBuilder = class {
       groups.forEach((g) => g.files.sort());
     }
     const names = this.namer.nameAll(ownGroups, ancestorNames, this.evidence.dependencies);
+    const purposes = this.namer.describeAll(groups.map((g) => g.files), this.evidence.dependencies, depth);
     const callable = groups.map((g) => new Set(g.files.filter((f) => !this.kernel.has(f))));
     const dependsOn = groups.map(
       (g, i) => callable.map(
@@ -14821,7 +15014,7 @@ var DeterministicArchitectureBuilder = class {
       if (id === ARCHITECTURE_ROOT_ID || id === TOOLING_LAYER_ID) id = `${id}-layer`;
       while (usedIds.has(id)) id = `${id}-${i + 1}`;
       usedIds.add(id);
-      const purpose = this.namer.describe(group.files, this.evidence.dependencies);
+      const purpose = purposes[i];
       const canSplit = group.files.length > ARCHITECTURE_LIMITS.leafTargetFiles && depth + 1 < ARCHITECTURE_LIMITS.maxDepth;
       const children = canSplit ? this.buildLevel(group.files, commonDir(group.files), depth + 1, id, /* @__PURE__ */ new Set([...ancestorNames, name])) : [];
       return children.length >= 2 ? { id, name, purpose, children } : { id, name, purpose, units: group.files };
@@ -14841,8 +15034,8 @@ function buildDeterministicArchitecture(evidence) {
 }
 
 // src/core/architecture-operation.ts
-import fs13 from "node:fs";
-import path18 from "node:path";
+import fs14 from "node:fs";
+import path19 from "node:path";
 var MAX_UNITS = 160;
 var MAX_ATTEMPTS2 = 4;
 var MAX_NAME_LENGTH = 40;
@@ -15018,7 +15211,7 @@ var CodeNameEvidence = class {
     const names = /* @__PURE__ */ new Set();
     for (const u of input.units) {
       for (const s of u.symbols ?? []) if (s.length >= 4 && /[a-z0-9][A-Z]|_/.test(s)) names.add(s);
-      for (const f of u.files) names.add(path18.posix.basename(f));
+      for (const f of u.files) names.add(path19.posix.basename(f));
     }
     this.patterns = Array.from(names).map(
       (n) => new RegExp(`(?<![\\w$.-])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`)
@@ -15128,7 +15321,7 @@ function repairSubmittedTree(input, layers) {
     collect(tidied);
     const behaviourLeaves = leaves.filter((l) => (l.units ?? []).some((u) => !withoutBehaviour(unitById.get(u))));
     const candidates = behaviourLeaves.length > 0 ? behaviourLeaves : leaves;
-    const folderOf = (unitId) => path18.posix.dirname(unitById.get(unitId)?.files[0] ?? unitId);
+    const folderOf = (unitId) => path19.posix.dirname(unitById.get(unitId)?.files[0] ?? unitId);
     for (const u of homeless) {
       const unit = unitById.get(u);
       const related = /* @__PURE__ */ new Set([...unit.uses, ...unit.usedBy ?? []]);
@@ -15231,7 +15424,8 @@ function renderPrompt(input, skillMarkdown, attempt, priorIssues, priorSubmissio
     `3. Split every layer that holds more than ${input.limits.maxFilesPerLeaf} files into ${childMin} to ${childMax} sub-layers, and keep going until each leaf is a small cohesive group. Let the code decide the depth of each branch. Units marked \`sharedKernel\` are shared types: put each in a leaf of the layer whose modules use it most, never in a layer of their own.`,
     "4. Give each layer a short name for its responsibility and a one-sentence purpose, following the skill, in plain words rather than identifiers. A name or purpose that shares no word with what the layer's own units do (their files, types, functions, docs, entry kinds or outside systems) is rejected as not grounded in this code.",
     "5. For each layer list `calls` to the sibling layers it really depends on (one of its units uses one of theirs), each with a short plain `why`. Siblings are the layers with the same parent (for top-level layers, the other top-level layers): a sub-layer never lists a call to a layer outside its parent, because that dependency is already drawn one level up between their ancestors. Calls the graph does not back are dropped, and real ones you leave out are added for you, so spend your care on the why.",
-    `6. Submit ONLY valid JSON: { "layers": [Layer] } where Layer = { "id": unique kebab-case string, "name": string, "purpose": string, "calls": [{ "toLayerId": sibling id, "why": string }], and either "children": [Layer] or "units": [unit id] }. Every unit id goes in exactly one leaf. The host repairs mechanical slips itself (a missing or repeated unit, an invalid id, a call that is not between siblings, a leaf that is too large), so spend your attempts on the structure and the words. It then either accepts the tree or rejects it with reasons. On a rejection you get your previous tree back: fix every reason in it, keep everything the reasons do not mention exactly as it was, and submit the whole tree again. You have ${MAX_ATTEMPTS2} attempts in total.`
+    `6. Submit ONLY valid JSON: { "layers": [Layer] } where Layer = { "id": unique kebab-case string, "name": string, "purpose": string, "calls": [{ "toLayerId": sibling id, "why": string }], and either "children": [Layer] or "units": [unit id] }. Every unit id goes in exactly one leaf. The host repairs mechanical slips itself (a missing or repeated unit, an invalid id, a call that is not between siblings, a leaf that is too large), so spend your attempts on the structure and the words. It then either accepts the tree or rejects it with reasons. On a rejection you get your previous tree back: fix every reason in it, keep everything the reasons do not mention exactly as it was, and submit the whole tree again. You have ${MAX_ATTEMPTS2} attempts in total.`,
+    "7. Reply with the JSON itself as your answer, written once. Do not save it to a file, run scripts or tools to check it, or print it again after checking: the host does all the checking, faster, and sends back any reasons."
   ];
   if (priorIssues.length > 0) {
     const remaining = MAX_ATTEMPTS2 - attempt + 1;
@@ -15285,7 +15479,7 @@ function splitOversizedLeaves(layers, evidence, unitFiles) {
   });
 }
 function cacheFileFor(signature) {
-  return path18.join(getCacheDir(), `architecture-${signature}.json`);
+  return path19.join(getCacheDir(), `architecture-${signature}.json`);
 }
 var acceptedInMemory = /* @__PURE__ */ new Map();
 function readCachedArchitecture(signature) {
@@ -15293,8 +15487,8 @@ function readCachedArchitecture(signature) {
   if (inMemory) return inMemory;
   try {
     const file = cacheFileFor(signature);
-    if (!fs13.existsSync(file)) return null;
-    const cached = JSON.parse(fs13.readFileSync(file, "utf8"));
+    if (!fs14.existsSync(file)) return null;
+    const cached = JSON.parse(fs14.readFileSync(file, "utf8"));
     return cached.signature === signature && Array.isArray(cached.layers) ? cached : null;
   } catch {
     return null;
@@ -15331,8 +15525,8 @@ async function refineArchitectureWithAi(evidence, runner, options) {
 }
 
 // src/core/map-layers.ts
-import fs14 from "node:fs";
-import path19 from "node:path";
+import fs15 from "node:fs";
+import path20 from "node:path";
 var customProducers = [];
 function pushAnnotation(map, targetId, item) {
   if (!targetId) return;
@@ -15731,17 +15925,17 @@ function produceCoverageLayer(snapshot) {
   };
 }
 function loadUserFileLayers(repoPath) {
-  const layersDir = path19.join(repoPath, ".molecode", "layers");
-  if (!fs14.existsSync(layersDir)) {
+  const layersDir = path20.join(repoPath, ".molecode", "layers");
+  if (!fs15.existsSync(layersDir)) {
     return [];
   }
   const loaded = [];
   try {
-    const entries = fs14.readdirSync(layersDir).filter((f) => f.toLowerCase().endsWith(".json")).sort();
+    const entries = fs15.readdirSync(layersDir).filter((f) => f.toLowerCase().endsWith(".json")).sort();
     for (const file of entries) {
       try {
         const raw = JSON.parse(
-          fs14.readFileSync(path19.join(layersDir, file), "utf8")
+          fs15.readFileSync(path20.join(layersDir, file), "utf8")
         );
         if (!raw || typeof raw !== "object" || typeof raw.title !== "string") {
           continue;
@@ -16442,9 +16636,9 @@ function cleanHumanSentence(raw) {
 }
 function extractHumanProjectPurpose(repoPath, repoName, scenarios) {
   try {
-    const pkgPath = path20.join(repoPath, "package.json");
-    if (fs15.existsSync(pkgPath)) {
-      const pkg = JSON.parse(fs15.readFileSync(pkgPath, "utf8"));
+    const pkgPath = path21.join(repoPath, "package.json");
+    if (fs16.existsSync(pkgPath)) {
+      const pkg = JSON.parse(fs16.readFileSync(pkgPath, "utf8"));
       if (typeof pkg.description === "string" && pkg.description.trim().length >= 16) {
         return `${repoName} \u2014 ${cleanHumanSentence(pkg.description)}`;
       }
@@ -16454,9 +16648,9 @@ function extractHumanProjectPurpose(repoPath, repoName, scenarios) {
   try {
     const readmeCandidates = ["README.md", "readme.md", "Readme.md"];
     for (const name of readmeCandidates) {
-      const p = path20.join(repoPath, name);
-      if (!fs15.existsSync(p)) continue;
-      const lines = fs15.readFileSync(p, "utf8").split(/\r?\n/);
+      const p = path21.join(repoPath, name);
+      if (!fs16.existsSync(p)) continue;
+      const lines = fs16.readFileSync(p, "utf8").split(/\r?\n/);
       for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("![") || trimmed.startsWith("[![") || trimmed.startsWith(">") || trimmed.startsWith("```") || trimmed.startsWith("|") || trimmed.startsWith("-")) {
@@ -16565,7 +16759,8 @@ var MoleCodeEngine = class extends EventEmitter {
     const { scenarios, flowCoverage } = synthesizeScenariosWithCoverage(
       resolvedTarget.repoName,
       graph.nodes,
-      graph.edges
+      graph.edges,
+      { productNames: readProductNames(resolvedTarget.repoPath) }
     );
     const groundedPurpose = extractHumanProjectPurpose(
       resolvedTarget.repoPath,
@@ -16607,6 +16802,9 @@ var MoleCodeEngine = class extends EventEmitter {
     this.latestArchitectureEvidence = evidence;
     this.architecture = loadCachedArchitecture(evidence) ?? buildDeterministicArchitecture(evidence);
     const aiAvailable = Boolean(this.aiCompleteFn) || this.watchEnabled && capabilities.agents.preferredProvider !== "deterministic-structural";
+    if (this.architecture.source === "deterministic" && aiAvailable) {
+      this.refineArchitectureInBackground(evidence, resolvedTarget.repoPath);
+    }
     const sig = computeSemanticSignature(nextSnapshot);
     const cachedAi = loadCachedSemanticEnrichment(sig);
     if (cachedAi) {
@@ -16627,9 +16825,6 @@ var MoleCodeEngine = class extends EventEmitter {
           }
         }
       });
-    }
-    if (this.architecture.source === "deterministic" && aiAvailable) {
-      this.refineArchitectureInBackground(evidence, resolvedTarget.repoPath);
     }
     const composed = this.compose(nextSnapshot);
     const contentKey = JSON.stringify({ ...composed, generatedAt: void 0 });
@@ -16752,11 +16947,11 @@ var MoleCodeEngine = class extends EventEmitter {
   }
   setupWatcher(repoPath) {
     this.stopWatcher();
-    if (!fs15.existsSync(repoPath)) {
+    if (!fs16.existsSync(repoPath)) {
       return;
     }
     try {
-      this.watcher = fs15.watch(
+      this.watcher = fs16.watch(
         repoPath,
         { recursive: true },
         (_eventType, filename) => {
@@ -16800,9 +16995,9 @@ var MoleCodeEngine = class extends EventEmitter {
 };
 
 // src/server/http-server.ts
-import fs16 from "node:fs";
+import fs17 from "node:fs";
 import http from "node:http";
-import path21 from "node:path";
+import path22 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/server/integrations.ts
@@ -16876,15 +17071,15 @@ var MIME_TYPES = {
   ".woff2": "font/woff2"
 };
 function resolveDefaultStaticDir() {
-  const here = path21.dirname(fileURLToPath4(import.meta.url));
+  const here = path22.dirname(fileURLToPath4(import.meta.url));
   const candidates = [
-    path21.join(here, "public"),
-    path21.join(here, "..", "dist", "public"),
-    path21.join(here, "..", "..", "dist", "public"),
-    path21.join(process.cwd(), "dist", "public")
+    path22.join(here, "public"),
+    path22.join(here, "..", "dist", "public"),
+    path22.join(here, "..", "..", "dist", "public"),
+    path22.join(process.cwd(), "dist", "public")
   ];
   for (const dir of candidates) {
-    if (fs16.existsSync(path21.join(dir, "index.html"))) {
+    if (fs17.existsSync(path22.join(dir, "index.html"))) {
       return dir;
     }
   }
@@ -17383,24 +17578,24 @@ data: ${JSON.stringify(toClientSnapshot(currentSnap))}
       const staticDir = options.staticDir ?? resolveDefaultStaticDir();
       if (staticDir) {
         const relReq = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-        const resolvedAsset = path21.resolve(staticDir, relReq);
-        if (resolvedAsset.startsWith(path21.resolve(staticDir)) && fs16.existsSync(resolvedAsset) && fs16.statSync(resolvedAsset).isFile()) {
-          const ext = path21.extname(resolvedAsset).toLowerCase();
+        const resolvedAsset = path22.resolve(staticDir, relReq);
+        if (resolvedAsset.startsWith(path22.resolve(staticDir)) && fs17.existsSync(resolvedAsset) && fs17.statSync(resolvedAsset).isFile()) {
+          const ext = path22.extname(resolvedAsset).toLowerCase();
           res.writeHead(200, {
             "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
             "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600"
           });
-          fs16.createReadStream(resolvedAsset).pipe(res);
+          fs17.createReadStream(resolvedAsset).pipe(res);
           return;
         }
         if (!pathname.startsWith("/api/")) {
-          const indexFile = path21.join(staticDir, "index.html");
-          if (fs16.existsSync(indexFile)) {
+          const indexFile = path22.join(staticDir, "index.html");
+          if (fs17.existsSync(indexFile)) {
             res.writeHead(200, {
               "Content-Type": "text/html; charset=utf-8",
               "Cache-Control": "no-cache"
             });
-            fs16.createReadStream(indexFile).pipe(res);
+            fs17.createReadStream(indexFile).pipe(res);
             return;
           }
         }
@@ -17834,6 +18029,7 @@ export {
   invalidateConnectedAccountsCache,
   isInAnalysisIgnoredDir,
   isSupportedSourceFile,
+  keepProductNames,
   listBranches,
   listForgeOpenPullRequests,
   listIntegrationTools,
@@ -17850,6 +18046,7 @@ export {
   queryGitCredentialFill,
   readGitBlobsBatch,
   readIndexedSourceTree,
+  readProductNames,
   readSourceTree,
   readStoredTokens,
   resolveAzdoAuth,

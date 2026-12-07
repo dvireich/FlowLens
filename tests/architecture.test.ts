@@ -13,13 +13,16 @@ import {
   type ArchitectureModuleEvidence,
   collectArchitectureEvidence,
   computeArchitectureSignature,
+  EXTERNAL_SYSTEM_LABELS,
   GroundingVocabulary,
   humanizeName,
   moduleVocabulary,
+  sameWordFamily,
   splitWords,
   walkArchitecture
 } from "../src/core/architecture-model.js";
 import { MoleCodeEngine } from "../src/core/engine.js";
+import { keepProductNames, readProductNames } from "../src/core/scenario-synthesizer.js";
 import { runCmd } from "../src/core/git-utils.js";
 import { produceArchitectureLayerOverlays, withArchitectureOverlayCounts } from "../src/core/map-layers.js";
 import type { ArchitectureDraftLayer } from "../src/core/architecture-model.js";
@@ -135,11 +138,53 @@ describe("Architecture layers of the real MoleCode repository (no AI)", () => {
         const words = files.flatMap((f) => moduleVocabulary(moduleByPath.get(f)!));
         const vocabulary = new GroundingVocabulary(words);
         const significant = words.some((w) => w.length >= 4) ? 4 : 2;
-        expect(splitWords(layer.purpose).filter((w) => w.length >= significant).some((w) => vocabulary.has(w))).toBe(true);
+        expect(splitWords(layer.purpose).filter((w) => w.length >= significant).some((w) => vocabulary.has(w)), layer.purpose).toBe(true);
         visit(layer.children);
       }
     };
     visit(model.layers);
+  });
+
+  it("writes every purpose as one short plain sentence with no code names in it", () => {
+    const model = realSnapshot.architecture!;
+    const evidence = collectArchitectureEvidence(realSnapshot);
+    // Product names (the project, the outside systems) are proper nouns, not code.
+    const properNames = new Set(
+      [evidence.repoName, ...Object.values(EXTERNAL_SYSTEM_LABELS)].flatMap((n) => n.split(/\s+/))
+    );
+    // Every module, type and function name of the repository, as word sequences.
+    const codeNames = evidence.modules
+      .flatMap((m) => [
+        m.title,
+        path.posix.basename(m.path).replace(/\.[^.]+$/, ""),
+        ...m.symbols,
+        ...m.operations,
+        ...m.actions.map((a) => a.name)
+      ])
+      .map((name) => splitWords(name))
+      .filter((words) => words.length >= 2);
+    const spells = (words: string[], at: number, name: string[]): boolean =>
+      name.every((w, k) => words[at + k] !== undefined && sameWordFamily(words[at + k]!, w));
+
+    for (const layer of walkArchitecture(model.layers)) {
+      const purpose = layer.purpose;
+      expect(purpose.length, purpose).toBeLessThanOrEqual(140);
+      expect(purpose, purpose).not.toMatch(/[`_(){}<>]|\w\.\w/);
+      const identifiers = purpose
+        .split(/[^A-Za-z0-9]+/)
+        .filter((token) => /[a-z][A-Z]/.test(token) && !properNames.has(token));
+      expect(identifiers, purpose).toEqual([]);
+      // Articles are dropped so "invalidates the capabilities cache" still spells invalidateCapabilitiesCache.
+      const words = splitWords(purpose).filter((w) => !["the", "an"].includes(w));
+      const spelled = codeNames.filter((name) => words.some((_, at) => spells(words, at, name)));
+      expect(spelled.map((n) => n.join(" ")), purpose).toEqual([]);
+    }
+  });
+
+  it("keeps the product's own name whole in journey titles", () => {
+    const titles = (realSnapshot.scenarios ?? []).map((s) => s.title);
+    expect(titles.some((t) => t.includes("MoleCode"))).toBe(true);
+    expect(titles.filter((t) => /\bMole\s+Code\b/i.test(t))).toEqual([]);
   });
 
   it("folds shared type modules into the layer that uses them instead of making them a layer", () => {
@@ -650,4 +695,18 @@ describe("HTTP API: top two levels in the snapshot, deeper levels lazily", () =>
       await srv.close();
     }
   }, 120_000);
+});
+
+describe("Product names in deterministic titles", () => {
+  it("joins a product name split by identifier humanizing back into the project's spelling", () => {
+    const dir = createTempDir("names");
+    fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "@acme/payflow" }));
+    fs.writeFileSync(path.join(dir, "README.md"), "# PayFlow\n\nMoves money.\n");
+    const names = readProductNames(dir);
+    expect(names).toEqual(["payflow", "PayFlow"]);
+    expect(keepProductNames("Run the core Pay Flow work", names)).toBe("Run the core PayFlow work");
+    expect(keepProductNames("Use pay-flow on screen", names)).toBe("Use PayFlow on screen");
+    // Unrelated words that merely start alike stay as they are.
+    expect(keepProductNames("Pay flowers and Flow pay", names)).toBe("Pay flowers and Flow pay");
+  });
 });
