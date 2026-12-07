@@ -45,6 +45,17 @@ export interface SpringCameraController {
       immediate?: boolean;
     }
   ) => void;
+  /**
+   * Smallest pan (no zoom change) that brings a world rect inside the safe area; returns
+   * false when it is already there.
+   */
+  revealWorldRect: (
+    bounds: { x: number; y: number; width: number; height: number },
+    containerWidth: number,
+    containerHeight: number,
+    insets: ChromeSafeInsets,
+    margin?: number
+  ) => boolean;
   fitWorldBounds: (
     bounds: { x: number; y: number; width: number; height: number },
     containerWidth: number,
@@ -63,6 +74,25 @@ export interface SpringCameraController {
     }
   ) => number;
   dispose: () => void;
+}
+
+/**
+ * Screen-space shift that moves `rect` inside `safe` by the least distance. A rect larger
+ * than the safe area on an axis is aligned to its start edge on that axis.
+ */
+export function computeRevealDelta(
+  rect: { x: number; y: number; width: number; height: number },
+  safe: { left: number; top: number; right: number; bottom: number }
+): { dx: number; dy: number } {
+  const axis = (start: number, size: number, min: number, max: number) => {
+    if (size > max - min || start < min) return min - start;
+    if (start + size > max) return max - (start + size);
+    return 0;
+  };
+  return {
+    dx: axis(rect.x, rect.width, safe.left, safe.right),
+    dy: axis(rect.y, rect.height, safe.top, safe.bottom)
+  };
 }
 
 export function prefersReducedMotion(): boolean {
@@ -309,6 +339,33 @@ export function createSpringCameraController(params: {
         target = dest;
         ensureRunning();
       }
+    },
+
+    revealWorldRect: (bounds, containerWidth, containerHeight, insets, margin = 16) => {
+      const z = target.zoom;
+      const { dx, dy } = computeRevealDelta(
+        {
+          x: target.x + bounds.x * z,
+          y: target.y + bounds.y * z,
+          width: bounds.width * z,
+          height: bounds.height * z
+        },
+        {
+          left: insets.left + margin,
+          top: insets.top + margin,
+          right: (containerWidth || 1440) - insets.right - margin,
+          bottom: (containerHeight || 900) - insets.bottom - margin
+        }
+      );
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return false;
+      const dest: CameraState = { x: target.x + dx, y: target.y + dy, zoom: z };
+      if (prefersReducedMotion()) {
+        settleImmediately(dest);
+      } else {
+        target = dest;
+        ensureRunning();
+      }
+      return true;
     },
 
     fitWorldBounds: (bounds, containerWidth, containerHeight, options) => {

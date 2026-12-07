@@ -19,7 +19,8 @@ import {
  *
  * The first-run coach is a strip under the top row. Opening the outline (a click,
  * never hover) drops it under the pill and reserves a left band; while it is open
- * the coach moves into that band too.
+ * the coach moves into that band too. An open contextual card docks at the right edge
+ * and reserves a right band the same way (`setRightPanelWidth`).
  */
 
 export const CHROME_EDGE = 16;
@@ -49,6 +50,8 @@ export interface ChromeSafeInsets {
 export interface ChromeSafeZoneState {
   coachOpen: boolean;
   navigatorExpanded: boolean;
+  /** Width of a panel docked at the right edge (the contextual card); 0 when none is open. */
+  rightPanelWidth: number;
 }
 
 export function getChromeLayoutMode(viewportWidth: number): ChromeLayoutMode {
@@ -96,6 +99,11 @@ export function getChromeBarGeometry(viewportWidth: number): {
   return { left: start + Math.round((available - width) / 2), width };
 }
 
+/** Extra right inset a docked right panel reserves: its width plus the usual gap. */
+export function getRightPanelInset(panelWidth: number | undefined): number {
+  return panelWidth && panelWidth > 0 ? panelWidth + CHROME_GAP : 0;
+}
+
 /**
  * Screen area (CSS px from each viewport edge) the map must keep its content out of.
  * The world map is full-bleed, so these are also offsets inside the map element.
@@ -105,10 +113,11 @@ export function getChromeSafeInsets(
   _viewportHeight: number,
   state: Partial<ChromeSafeZoneState> = {}
 ): ChromeSafeInsets {
+  const right = CHROME_EDGE + getRightPanelInset(state.rightPanelWidth);
   if (state.navigatorExpanded) {
     return {
       top: ROW_BAND,
-      right: CHROME_EDGE,
+      right,
       bottom: ROW_BAND,
       left: CHROME_EDGE + getNavigatorPanelWidth(viewportWidth) + CHROME_GAP
     };
@@ -118,7 +127,7 @@ export function getChromeSafeInsets(
     : 0;
   return {
     top: ROW_BAND + coachBand,
-    right: CHROME_EDGE,
+    right,
     bottom: ROW_BAND,
     left: CHROME_EDGE
   };
@@ -154,6 +163,9 @@ export interface ChromeSafeZone extends ChromeSafeZoneState {
   insets: ChromeSafeInsets;
   viewportWidth: number;
   viewportHeight: number;
+  /** Part of `insets.right` reserved by the docked right panel (0 when none is open). */
+  rightPanelInset: number;
+  setRightPanelWidth: (width: number) => void;
   /** Element inside the composer bar where the map's zoom controls are portaled. */
   zoomSlot: HTMLElement | null;
   setZoomSlot: (el: HTMLElement | null) => void;
@@ -185,6 +197,9 @@ function createStaticSafeZone(): ChromeSafeZone {
     viewportHeight: height,
     coachOpen: false,
     navigatorExpanded: false,
+    rightPanelWidth: 0,
+    rightPanelInset: 0,
+    setRightPanelWidth: () => {},
     zoomSlot: null,
     setZoomSlot: () => {},
     setCoachOpen: () => {},
@@ -199,6 +214,7 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
   const [viewport, setViewport] = useState(readViewport);
   const [coachOpen, setCoachOpen] = useState(readCoachInitiallyOpen);
   const [navigatorExpanded, setNavigatorExpanded] = useState(false);
+  const [rightPanelWidth, setRightPanelWidth] = useState(0);
   const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -218,7 +234,8 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
 
   const raw = getChromeSafeInsets(viewport.width, viewport.height, {
     coachOpen,
-    navigatorExpanded
+    navigatorExpanded,
+    rightPanelWidth
   });
   const insets = useMemo<ChromeSafeInsets>(
     () => ({ top: raw.top, right: raw.right, bottom: raw.bottom, left: raw.left }),
@@ -229,6 +246,9 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
     () => ({
       coachOpen,
       navigatorExpanded,
+      rightPanelWidth,
+      rightPanelInset: getRightPanelInset(rightPanelWidth),
+      setRightPanelWidth,
       mode: getChromeLayoutMode(viewport.width),
       insets,
       viewportWidth: viewport.width,
@@ -239,19 +259,20 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
       dismissCoach,
       setNavigatorExpanded
     }),
-    [viewport, coachOpen, navigatorExpanded, insets, zoomSlot, dismissCoach]
+    [viewport, coachOpen, navigatorExpanded, rightPanelWidth, insets, zoomSlot, dismissCoach]
   );
 
   useLayoutEffect(() => {
     const vars = getChromeSafeZoneCssVars(viewport.width, viewport.height, {
       coachOpen,
-      navigatorExpanded
+      navigatorExpanded,
+      rightPanelWidth
     });
     const rootStyle = document.documentElement.style;
     for (const [name, v] of Object.entries(vars)) {
       rootStyle.setProperty(name, v);
     }
-  }, [viewport, coachOpen, navigatorExpanded]);
+  }, [viewport, coachOpen, navigatorExpanded, rightPanelWidth]);
 
   return (
     <ChromeSafeZoneContext.Provider value={value}>

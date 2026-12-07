@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeSettings, normalizeSnapshot } from "../src/ui/api";
 import { placeContextCard, resolveContextCard } from "../src/ui/contextCard";
+import { computeRevealDelta } from "../src/ui/springCamera";
 import { createDemoSnapshot } from "../src/ui/demoData";
 import {
   aggregateParallelEdges,
@@ -1057,6 +1058,20 @@ describe("Single contextual card", () => {
     if (flow.changeRationale) expect(model.why).toBe(flow.changeRationale);
     expect(model.scope).toMatchObject({ targetType: "stage", targetId: flow.id, label: model.title });
     expect(model.canDive).toBe(true);
+  });
+
+  it("an open card reserves its width plus a gap as a right inset, and releases it when closed", () => {
+    expect(getChromeSafeInsets(1520, 920, { rightPanelWidth: 360 }).right).toBe(16 + 360 + 12);
+    expect(getChromeSafeInsets(1520, 920, { rightPanelWidth: 360, navigatorExpanded: true }).right).toBe(388);
+    expect(getChromeSafeInsets(1520, 920, { rightPanelWidth: 0 }).right).toBe(16);
+  });
+
+  it("reveals a rect with the smallest pan, aligning oversized rects to the start edge", () => {
+    const safe = { left: 16, top: 76, right: 1116, bottom: 844 };
+    expect(computeRevealDelta({ x: 100, y: 200, width: 300, height: 100 }, safe)).toEqual({ dx: 0, dy: 0 });
+    expect(computeRevealDelta({ x: 1000, y: 200, width: 300, height: 100 }, safe)).toEqual({ dx: -184, dy: 0 });
+    expect(computeRevealDelta({ x: -50, y: 800, width: 300, height: 100 }, safe)).toEqual({ dx: 66, dy: -56 });
+    expect(computeRevealDelta({ x: 400, y: 200, width: 1500, height: 100 }, safe)).toEqual({ dx: -384, dy: 0 });
   });
 
   it("resolves a rule inside a step to its step's code location", () => {
