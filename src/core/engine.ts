@@ -40,6 +40,89 @@ export interface FlowLensEngineOptions {
   aiCompleteFn?: PromptCompletionFn;
 }
 
+function cleanHumanSentence(raw: string): string {
+  const stripped = raw
+    .replace(/!\[[^\]]*]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)]\([^)]*\)/g, "$1")
+    .replace(/<[^>]+>/g, "")
+    .replace(/`+/g, "")
+    .replace(/\*\*|__/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!stripped) return "";
+  const firstSentence =
+    stripped.match(/^(.{18,165}?[.!?])(?:\s|$)/)?.[1] ?? stripped.slice(0, 160);
+  return firstSentence.endsWith(".") ||
+    firstSentence.endsWith("!") ||
+    firstSentence.endsWith("?")
+    ? firstSentence
+    : `${firstSentence}.`;
+}
+
+function extractHumanProjectPurpose(
+  repoPath: string,
+  repoName: string,
+  scenarios: NonNullable<FlowLensSnapshot["scenarios"]>
+): string {
+  try {
+    const pkgPath = path.join(repoPath, "package.json");
+    if (fs.existsSync(pkgPath)) {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as {
+        description?: unknown;
+      };
+      if (typeof pkg.description === "string" && pkg.description.trim().length >= 16) {
+        return `${repoName} — ${cleanHumanSentence(pkg.description)}`;
+      }
+    }
+  } catch {
+    // Ignore malformed package.json
+  }
+
+  try {
+    const readmeCandidates = ["README.md", "readme.md", "Readme.md"];
+    for (const name of readmeCandidates) {
+      const p = path.join(repoPath, name);
+      if (!fs.existsSync(p)) continue;
+      const lines = fs.readFileSync(p, "utf8").split(/\r?\n/);
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (
+          !trimmed ||
+          trimmed.startsWith("#") ||
+          trimmed.startsWith("![") ||
+          trimmed.startsWith("[![") ||
+          trimmed.startsWith(">") ||
+          trimmed.startsWith("```") ||
+          trimmed.startsWith("|") ||
+          trimmed.startsWith("-")
+        ) {
+          continue;
+        }
+        const cleaned = cleanHumanSentence(trimmed);
+        if (cleaned.length >= 24) {
+          return cleaned.toLowerCase().startsWith(repoName.toLowerCase())
+            ? cleaned
+            : `${repoName} — ${cleaned}`;
+        }
+      }
+    }
+  } catch {
+    // Ignore unreadable README
+  }
+
+  const primaryTitles = scenarios
+    .filter((s) => !s.parentFlowId)
+    .slice(0, 3)
+    .map((s) => s.title.replace(/\s+/g, " ").trim().toLowerCase());
+  if (primaryTitles.length >= 2) {
+    return `${repoName} — Handles ${primaryTitles[0]} and ${primaryTitles[1]} end to end.`;
+  }
+  if (primaryTitles.length === 1) {
+    return `${repoName} — Runs ${primaryTitles[0]} end to end.`;
+  }
+  return "";
+}
+
 export class FlowLensEngine extends EventEmitter {
   private currentTargetOpts: ResolveTargetOptions;
   private snapshot: FlowLensSnapshot | null = null;
@@ -130,6 +213,16 @@ export class FlowLensEngine extends EventEmitter {
       graph.nodes,
       graph.edges
     );
+
+    // Ground initial system one-line purpose in real project metadata / natural journey summary before AI finishes!
+    const groundedPurpose = extractHumanProjectPurpose(
+      resolvedTarget.repoPath,
+      resolvedTarget.repoName,
+      scenarios
+    );
+    if (groundedPurpose) {
+      mainFlow.narrative = groundedPurpose;
+    }
 
     const addedNodes = graph.nodes.filter((n) => n.diffStatus === "added").length;
     const modifiedNodes = graph.nodes.filter((n) => n.diffStatus === "modified").length;

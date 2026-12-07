@@ -7,6 +7,11 @@ export interface CameraState {
 export interface SpringCameraController {
   getState: () => CameraState;
   setImmediate: (next: CameraState) => void;
+  setContentBounds: (
+    bounds: { x: number; y: number; width: number; height: number },
+    containerWidth: number,
+    containerHeight: number
+  ) => void;
   panBy: (dxScreen: number, dyScreen: number) => void;
   zoomAtScreenPoint: (
     zoomFactor: number,
@@ -24,8 +29,15 @@ export interface SpringCameraController {
     bounds: { x: number; y: number; width: number; height: number },
     containerWidth: number,
     containerHeight: number,
-    options?: { padding?: number; maxZoom?: number; minZoom?: number; immediate?: boolean }
-  ) => void;
+    options?: {
+      padding?: number;
+      maxZoom?: number;
+      minZoom?: number;
+      topInset?: number;
+      bottomInset?: number;
+      immediate?: boolean;
+    }
+  ) => number;
   dispose: () => void;
 }
 
@@ -73,6 +85,13 @@ export function createSpringCameraController(params: {
     : { x: 80, y: 80, zoom: 0.85 };
   let target: CameraState = { ...cur };
   let vel = { x: 0, y: 0, zoom: 0 };
+  let contentBounds: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null = null;
+  let viewportSize = { width: 1440, height: 900 };
 
   let rafId = 0;
   let running = false;
@@ -81,12 +100,51 @@ export function createSpringCameraController(params: {
 
   const clampZoom = (z: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
 
+  const clampTargetPan = (
+    tx: number,
+    ty: number,
+    zoom: number
+  ): { x: number; y: number } => {
+    if (!contentBounds) {
+      return { x: tx, y: ty };
+    }
+    const cw = Math.max(320, viewportSize.width);
+    const ch = Math.max(280, viewportSize.height);
+    const keepX = Math.min(280, cw * 0.36);
+    const keepY = Math.min(240, ch * 0.34);
+
+    const minX = keepX - (contentBounds.x + contentBounds.width) * zoom;
+    const maxX = cw - keepX - contentBounds.x * zoom;
+    const minY = keepY - (contentBounds.y + contentBounds.height) * zoom;
+    const maxY = ch - keepY - contentBounds.y * zoom;
+
+    const clampedX =
+      minX <= maxX ? Math.max(minX, Math.min(maxX, tx)) : (minX + maxX) / 2;
+    const clampedY =
+      minY <= maxY ? Math.max(minY, Math.min(maxY, ty)) : (minY + maxY) / 2;
+
+    return { x: clampedX, y: clampedY };
+  };
+
+  const scheduleFrame = (cb: (ts: number) => void): number =>
+    typeof requestAnimationFrame === "function"
+      ? requestAnimationFrame(cb)
+      : (setTimeout(() => cb(performance.now()), 16) as unknown as number);
+
+  const cancelFrame = (id: number): void => {
+    if (typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(id);
+    } else {
+      clearTimeout(id as unknown as ReturnType<typeof setTimeout>);
+    }
+  };
+
   const settleImmediately = (next: CameraState) => {
     cur = { x: next.x, y: next.y, zoom: clampZoom(next.zoom) };
     target = { ...cur };
     vel = { x: 0, y: 0, zoom: 0 };
     if (rafId) {
-      cancelAnimationFrame(rafId);
+      cancelFrame(rafId);
       rafId = 0;
     }
     running = false;
@@ -124,7 +182,7 @@ export function createSpringCameraController(params: {
       onApplyFrame(cur);
       onSettle?.(cur);
     } else {
-      rafId = requestAnimationFrame(tick);
+      rafId = scheduleFrame(tick);
     }
   };
 
@@ -137,7 +195,7 @@ export function createSpringCameraController(params: {
     if (!running) {
       running = true;
       lastTs = performance.now();
-      rafId = requestAnimationFrame(tick);
+      rafId = scheduleFrame(tick);
     }
   };
 
@@ -148,12 +206,33 @@ export function createSpringCameraController(params: {
       settleImmediately(next);
     },
 
+    setContentBounds: (bounds, containerWidth, containerHeight) => {
+      contentBounds = { ...bounds };
+      viewportSize = {
+        width: containerWidth || 1440,
+        height: containerHeight || 900
+      };
+    },
+
     panBy: (dxScreen, dyScreen) => {
-      // Direct 1:1 responsive pan tracking with gentle spring tail
-      target.x += dxScreen;
-      target.y += dyScreen;
-      cur.x += dxScreen * 0.72;
-      cur.y += dyScreen * 0.72;
+      // Direct responsive pan inside bounds + soft Apple rubber-band resistance at the edge!
+      const rawTx = target.x + dxScreen;
+      const rawTy = target.y + dyScreen;
+      const clamped = clampTargetPan(rawTx, rawTy, target.zoom);
+
+      const overX = rawTx - clamped.x;
+      const overY = rawTy - clamped.y;
+      const rubberX = Math.max(-72, Math.min(72, overX * 0.22));
+      const rubberY = Math.max(-72, Math.min(72, overY * 0.22));
+
+      const appliedDx = clamped.x - target.x;
+      const appliedDy = clamped.y - target.y;
+
+      target.x = clamped.x;
+      target.y = clamped.y;
+      cur.x = clamped.x + (cur.x - (target.x - appliedDx)) * 0.28 + rubberX;
+      cur.y = clamped.y + (cur.y - (target.y - appliedDy)) * 0.28 + rubberY;
+
       onApplyFrame(cur);
       ensureRunning();
     },
@@ -163,9 +242,12 @@ export function createSpringCameraController(params: {
       // Keep the world coordinate directly under `(screenX, screenY)` anchored!
       const worldX = (screenX - target.x) / target.zoom;
       const worldY = (screenY - target.y) / target.zoom;
+      const rawX = screenX - worldX * nextZoom;
+      const rawY = screenY - worldY * nextZoom;
+      const clamped = clampTargetPan(rawX, rawY, nextZoom);
       target.zoom = nextZoom;
-      target.x = screenX - worldX * nextZoom;
-      target.y = screenY - worldY * nextZoom;
+      target.x = clamped.x;
+      target.y = clamped.y;
       ensureRunning();
     },
 
@@ -176,31 +258,65 @@ export function createSpringCameraController(params: {
       containerWidth,
       containerHeight
     ) => {
+      viewportSize = {
+        width: containerWidth || 1440,
+        height: containerHeight || 900
+      };
       const z = clampZoom(targetZoom);
+      const rawX = containerWidth / 2 - worldX * z;
+      const rawY = containerHeight / 2 - worldY * z;
+      const clamped = clampTargetPan(rawX, rawY, z);
       target = {
-        x: containerWidth / 2 - worldX * z,
-        y: containerHeight / 2 - worldY * z,
+        x: clamped.x,
+        y: clamped.y,
         zoom: z
       };
       ensureRunning();
     },
 
     fitWorldBounds: (bounds, containerWidth, containerHeight, options) => {
-      const pad = options?.padding ?? 0.14;
-      const maxZoom = options?.maxZoom ?? 0.96;
-      const minZoom = options?.minZoom ?? 0.34;
-      const usableW = Math.max(240, containerWidth * (1 - pad * 2));
-      const usableH = Math.max(200, containerHeight * (1 - pad * 2));
+      viewportSize = {
+        width: containerWidth || 1440,
+        height: containerHeight || 900
+      };
+      const pad = options?.padding ?? 0.06;
+      const topInset =
+        options?.topInset ?? (containerWidth >= 1120 ? 70 : 138);
+      const bottomInset = options?.bottomInset ?? 72;
+      const leftInset = containerWidth >= 1120 ? 304 : 18;
+      const rightInset = 20;
+      const maxZoom = options?.maxZoom ?? 1.0;
+      const minZoom = options?.minZoom ?? 0.8;
+      const availW = Math.max(
+        260,
+        (containerWidth - leftInset - rightInset) * (1 - pad)
+      );
+      const availH = Math.max(
+        220,
+        (containerHeight - topInset - bottomInset) * (1 - pad)
+      );
       const scale = Math.min(
-        usableW / Math.max(1, bounds.width),
-        usableH / Math.max(1, bounds.height)
+        availW / Math.max(1, bounds.width),
+        availH / Math.max(1, bounds.height)
       );
       const z = clampZoom(Math.max(minZoom, Math.min(maxZoom, scale)));
       const cx = bounds.x + bounds.width / 2;
       const cy = bounds.y + bounds.height / 2;
+      const centerScreenX =
+        leftInset + (containerWidth - leftInset - rightInset) / 2;
+      const centerScreenY =
+        topInset + (containerHeight - topInset - bottomInset) / 2;
+
+      // On very large repos where z is clamped to minZoom, anchor cleanly to the top-left landmark region
+      const fitsWidth = bounds.width * z <= availW * 1.08;
+      const fitsHeight = bounds.height * z <= availH * 1.08;
       const dest: CameraState = {
-        x: containerWidth / 2 - cx * z,
-        y: containerHeight / 2 - cy * z,
+        x: fitsWidth
+          ? centerScreenX - cx * z
+          : leftInset + 12 - bounds.x * z,
+        y: fitsHeight
+          ? centerScreenY - cy * z
+          : topInset + 14 - bounds.y * z,
         zoom: z
       };
       if (options?.immediate || prefersReducedMotion()) {
@@ -209,12 +325,13 @@ export function createSpringCameraController(params: {
         target = dest;
         ensureRunning();
       }
+      return z;
     },
 
     dispose: () => {
       disposed = true;
       if (rafId) {
-        cancelAnimationFrame(rafId);
+        cancelFrame(rafId);
         rafId = 0;
       }
       running = false;

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FlowLensEngine } from "../src/core/engine.js";
+import { produceScopedFlowLayers } from "../src/core/map-layers.js";
 import {
   loadComprehensionSkillMarkdown,
   runSemanticComprehensionOperation
@@ -644,6 +645,28 @@ public class OrdersController
     expect(primary.changeRationaleSource).toBe("commit");
     expect(fraudStep.changeRationale).toContain("fraud validator");
 
+    // Verify L0 `change` layer contains ONLY flow-level annotations (no step IDs bloated into L0!)
+    const l0ChangeLayer = (snap.layers ?? []).find((l) => l.kind === "change");
+    expect(l0ChangeLayer).toBeDefined();
+    expect(l0ChangeLayer!.depthLevel).toBe(0);
+    expect(l0ChangeLayer!.scopeId).toBe("system");
+    const scenarioIdSet = new Set(scenarios.map((s) => s.id));
+    for (const targetKey of Object.keys(l0ChangeLayer!.nodeAnnotations)) {
+      expect(scenarioIdSet.has(targetKey)).toBe(true);
+    }
+
+    // Verify lazy per-flow L1/L2 overlays: changed flow emits L1 + L2 change overlays!
+    const scopedChanged = produceScopedFlowLayers(snap, primary.id);
+    const l1Change = scopedChanged.find(
+      (l) => l.kind === "change" && l.depthLevel === 1
+    );
+    const l2Change = scopedChanged.find(
+      (l) => l.kind === "change" && l.depthLevel === 2
+    );
+    expect(l1Change).toBeDefined();
+    expect(l1Change!.scopeId).toBe(primary.id);
+    expect(l2Change).toBeDefined();
+
     engine.dispose();
   });
 
@@ -846,11 +869,11 @@ public class OrdersController
       scenarios.some((s) => s.entrypointId?.startsWith("src/ui/concepts.ts"))
     ).toBe(false);
 
-    // Verify Defect 2 fix: internal module helper functions are NOT promoted to flows!
+    // Verify Defect 2 fix: internal module helper functions & UI layout helpers are NEVER promoted to flows!
     const flowEntryIds = scenarios.map((s) => s.entrypointId ?? "");
     expect(
       flowEntryIds.some((id) =>
-        /getSharedServer|resolveDefaultStaticDir|resolveExtensionDefaultCwd|formatSnapshotSummaryMarkdown|initialize$/i.test(
+        /getSharedServer|resolveDefaultStaticDir|resolveExtensionDefaultCwd|formatSnapshotSummaryMarkdown|initialize$|worldLayoutEngine|humanizeNodeName|pointsToRoundedOrthogonal|simplifyCollinearPoints|resolveFallbackLayers/i.test(
           id
         )
       )
@@ -868,7 +891,7 @@ public class OrdersController
       expect(dead.evidence).toBeDefined();
     }
 
-    // Verify `snapshot.layers` exposes all first-class thematic MapLayers
+    // Verify `snapshot.layers` exposes L0 thematic MapLayers with real counts, and unchanged flows emit NO L1 change overlay!
     expect(snap.layers).toBeDefined();
     const layerKinds = (snap.layers ?? []).map((l) => l.kind);
     expect(layerKinds).toEqual([
@@ -879,6 +902,19 @@ public class OrdersController
       "external-services",
       "coverage"
     ]);
+    const impLayer = (snap.layers ?? []).find((l) => l.kind === "improvements");
+    expect(impLayer!.count).toBe(snap.improvements.length);
+    expect(impLayer!.count).toBeGreaterThan(0);
+
+    const unchangedFlow = scenarios.find(
+      (s) => s.diffStatus === "unchanged" && s.changedStepsCount === 0
+    );
+    if (unchangedFlow) {
+      const scopedForUnchanged = produceScopedFlowLayers(snap, unchangedFlow.id);
+      expect(
+        scopedForUnchanged.some((l) => l.kind === "change")
+      ).toBe(false);
+    }
 
     // UI App flow step links directly into the HTTP server flow via `continuesInto`, and HTTP server records `calledFrom`
     const uiAppFlow = scenarios.find((s) => s.entrypointId === appNode!.id);

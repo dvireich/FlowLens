@@ -86,6 +86,8 @@ export interface WorldLayoutInput {
   expandedFlowIds: string[];
   expandedDesignStepIds: string[];
   measuredStepHeights?: Record<string, number>;
+  measuredRegionHeights?: Record<string, number>;
+  skipJourneyRouting?: boolean;
   isNarrowViewport?: boolean;
 }
 
@@ -146,15 +148,15 @@ function estimateStepBoxHeight(
   designExpanded: boolean,
   collabCount: number
 ): number {
-  const baseHeight = 232 + ((step.continuesInto?.length ?? 0) > 0 ? 36 : 0);
+  const baseHeight = 148 + ((step.continuesInto?.length ?? 0) > 0 ? 30 : 0);
   if (!designExpanded) {
     return baseHeight;
   }
-  const collabH = collabCount > 0 ? 42 + Math.min(5, collabCount) * 32 : 0;
+  const collabH = collabCount > 0 ? 38 + Math.min(5, collabCount) * 30 : 0;
   const rulesH =
-    step.decisions.length > 0 ? 42 + Math.min(5, step.decisions.length) * 44 : 24;
-  const codeH = step.codeSnippet ? 196 : 0;
-  return baseHeight + collabH + rulesH + codeH + 36;
+    step.decisions.length > 0 ? 38 + Math.min(5, step.decisions.length) * 40 : 18;
+  const codeH = step.codeSnippet ? 186 : 0;
+  return baseHeight + collabH + rulesH + codeH + 28;
 }
 
 function segmentIntersectsRect(
@@ -535,28 +537,35 @@ export function computeWorldMapLayout(
     u.push(sc);
   }
 
-  // Scale max rows per column dynamically so both 6-flow repos and 200-flow repos form a balanced ~16:10 grid!
-  const totalPrimaryUnits = unitByPrimary.size;
-  const targetUnitsPerCol =
-    totalPrimaryUnits <= 6
-      ? 2
-      : Math.max(2, Math.ceil(Math.sqrt(totalPrimaryUnits * 0.7)));
-
-  const flowsByCol = new Map<number, FlowScenario[]>();
-  let colCursor = 0;
+  // Pack primary units ordered by `(tier, rank)` into compact widescreen columns
+  // so 3–12 flow repos fill the viewport cleanly at ~85%–100% zoom without sparse 1-card columns!
+  const orderedUnits: FlowScenario[][] = [];
   for (const tier of Array.from(unitsByTier.keys()).sort((a, b) => a - b)) {
-    const units = unitsByTier.get(tier) ?? [];
-    for (let i = 0; i < units.length; i += targetUnitsPerCol) {
-      flowsByCol.set(colCursor, units.slice(i, i + targetUnitsPerCol).flat());
-      colCursor += 1;
+    for (const u of unitsByTier.get(tier) ?? []) {
+      orderedUnits.push(u);
     }
   }
 
-  const HEADER_H = 156;
-  const PAD_X = 28;
-  const PAD_BOTTOM = 34;
-  const STEP_COL_GAP = 64;
-  const STEP_ROW_GAP = 64;
+  const totalPrimaryUnits = orderedUnits.length;
+  const targetCols = input.isNarrowViewport
+    ? Math.min(2, Math.max(1, totalPrimaryUnits))
+    : totalPrimaryUnits <= 12
+      ? Math.min(3, Math.max(1, totalPrimaryUnits))
+      : Math.max(3, Math.ceil(Math.sqrt(totalPrimaryUnits * 1.25)));
+  const unitsPerCol = Math.max(1, Math.ceil(totalPrimaryUnits / targetCols));
+
+  const flowsByCol = new Map<number, FlowScenario[]>();
+  let colCursor = 0;
+  for (let i = 0; i < orderedUnits.length; i += unitsPerCol) {
+    flowsByCol.set(colCursor, orderedUnits.slice(i, i + unitsPerCol).flat());
+    colCursor += 1;
+  }
+
+  const HEADER_H = 128;
+  const PAD_X = 24;
+  const PAD_BOTTOM = 22;
+  const STEP_COL_GAP = 56;
+  const STEP_ROW_GAP = 48;
 
   interface RegionDraft {
     scenario: FlowScenario;
@@ -603,9 +612,12 @@ export function computeWorldMapLayout(
           : tier === "standard"
             ? STANDARD_CARD_WIDTH
             : VARIANT_PILL_WIDTH;
+      const estimatedH =
+        tier === "variant" ? 58 : tier === "landmark" ? 132 : 124;
+      const measuredR = input.measuredRegionHeights?.[sc.id];
       const height =
-        tier === "variant" ? 66 : tier === "landmark" ? 184 : 170;
-      const stackOverhang = !isVariant && contained.length > 0 ? 22 : 0;
+        measuredR && measuredR > 40 ? measuredR : estimatedH;
+      const stackOverhang = !isVariant && contained.length > 0 ? 18 : 0;
 
       draftById.set(sc.id, {
         scenario: sc,
@@ -638,31 +650,28 @@ export function computeWorldMapLayout(
       collabsMap.set(st.id, collabs);
       const dOpen = expandedDesignSet.has(st.id);
       const estimated = estimateStepBoxHeight(st, dOpen, collabs.length);
-      const measured = input.measuredStepHeights?.[st.id] ?? 0;
-      stepHeights.set(st.id, Math.max(estimated, measured));
+      const measured = input.measuredStepHeights?.[st.id];
+      stepHeights.set(st.id, measured && measured > 40 ? measured : estimated);
     }
 
     const rowMaxH = Array.from({ length: totalStepRows }, () => 0);
     orderedSteps.forEach((st, idx) => {
       const r = Math.floor(idx / safeCols);
-      rowMaxH[r] = Math.max(rowMaxH[r] ?? 0, stepHeights.get(st.id) ?? 232);
+      rowMaxH[r] = Math.max(rowMaxH[r] ?? 0, stepHeights.get(st.id) ?? 148);
     });
 
     const rowRelY: number[] = [];
     let relY = HEADER_H;
     for (let r = 0; r < totalStepRows; r += 1) {
       rowRelY.push(relY);
-      relY += (rowMaxH[r] ?? 232) + STEP_ROW_GAP;
+      relY += (rowMaxH[r] ?? 148) + STEP_ROW_GAP;
     }
 
-    const subFlowsDeckH = contained.length > 0 ? 114 : 0;
+    const subFlowsDeckH = contained.length > 0 ? 96 : 0;
     const innerStepsW =
       safeCols * stepW + Math.max(0, safeCols - 1) * STEP_COL_GAP;
-    const regionW = Math.max(LANDMARK_CARD_WIDTH + 32, innerStepsW + PAD_X * 2);
-    const regionH = Math.max(
-      360,
-      relY - STEP_ROW_GAP + subFlowsDeckH + PAD_BOTTOM
-    );
+    const regionW = Math.max(LANDMARK_CARD_WIDTH, innerStepsW + PAD_X * 2);
+    const regionH = relY - STEP_ROW_GAP + subFlowsDeckH + PAD_BOTTOM;
 
     const stepDrafts: RegionDraft["stepDrafts"] = orderedSteps.map((st, idx) => {
       const r = Math.floor(idx / safeCols);
@@ -699,9 +708,9 @@ export function computeWorldMapLayout(
     });
   }
 
-  const COL_GAP = 120;
-  const ROW_GAP = 96;
-  const VARIANT_GAP = 22;
+  const COL_GAP = 88;
+  const ROW_GAP = 76;
+  const VARIANT_GAP = 20;
 
   const regions: PositionedFlowRegion[] = [];
   const regionById = new Map<string, PositionedFlowRegion>();
@@ -854,95 +863,101 @@ export function computeWorldMapLayout(
   }
 
   // Route cross-flow Journey links strictly around ALL non-endpoint region collision boxes!
-  const incomingCountByTarget = new Map<string, number>();
-  const incomingIndexByTarget = new Map<string, number>();
+  if (!input.skipJourneyRouting) {
+    const incomingCountByTarget = new Map<string, number>();
+    const incomingIndexByTarget = new Map<string, number>();
 
-  for (const srcSc of allScenarios) {
-    if (srcSc.parentFlowId) continue;
-    for (const dstId of srcSc.continuesInto ?? []) {
-      if (dstId !== srcSc.id && regionById.has(dstId)) {
-        incomingCountByTarget.set(
-          dstId,
-          (incomingCountByTarget.get(dstId) ?? 0) + 1
-        );
+    for (const srcSc of allScenarios) {
+      if (srcSc.parentFlowId) continue;
+      for (const dstId of srcSc.continuesInto ?? []) {
+        if (dstId !== srcSc.id && regionById.has(dstId)) {
+          incomingCountByTarget.set(
+            dstId,
+            (incomingCountByTarget.get(dstId) ?? 0) + 1
+          );
+        }
       }
     }
-  }
 
-  for (const srcSc of allScenarios) {
-    if (srcSc.parentFlowId) continue;
-    const srcRegion = regionById.get(srcSc.id);
-    if (!srcRegion) continue;
+    for (const srcSc of allScenarios) {
+      if (srcSc.parentFlowId) continue;
+      const srcRegion = regionById.get(srcSc.id);
+      if (!srcRegion) continue;
 
-    const dstIds = (srcSc.continuesInto ?? []).filter(
-      (id) => id !== srcSc.id && regionById.has(id)
-    );
+      const dstIds = (srcSc.continuesInto ?? []).filter(
+        (id) => id !== srcSc.id && regionById.has(id)
+      );
 
-    dstIds.forEach((dstId, outIdx) => {
-      const dstRegion = regionById.get(dstId)!;
-      const inTotal = incomingCountByTarget.get(dstId) ?? 1;
-      const inIdx = incomingIndexByTarget.get(dstId) ?? 0;
-      incomingIndexByTarget.set(dstId, inIdx + 1);
+      dstIds.forEach((dstId, outIdx) => {
+        const dstRegion = regionById.get(dstId)!;
+        const inTotal = incomingCountByTarget.get(dstId) ?? 1;
+        const inIdx = incomingIndexByTarget.get(dstId) ?? 0;
+        incomingIndexByTarget.set(dstId, inIdx + 1);
 
-      const srcPortOffset =
-        dstIds.length > 1 ? (outIdx - (dstIds.length - 1) / 2) * 14 : 0;
+        const srcPortOffset =
+          dstIds.length > 1 ? (outIdx - (dstIds.length - 1) / 2) * 14 : 0;
 
-      const sourcePt: Point2D = {
-        x: srcRegion.bounds.x + srcRegion.bounds.width,
-        y: srcRegion.bounds.y + srcRegion.bounds.height * 0.5 + srcPortOffset
-      };
-      // Shared bundled arrival port on target's left edge
-      const targetPt: Point2D = {
-        x: dstRegion.bounds.x,
-        y: dstRegion.bounds.y + dstRegion.bounds.height * 0.5
-      };
+        const sourcePt: Point2D = {
+          x: srcRegion.bounds.x + srcRegion.bounds.width,
+          y: srcRegion.bounds.y + srcRegion.bounds.height * 0.5 + srcPortOffset
+        };
+        // Shared bundled arrival port on target's left edge
+        const targetPt: Point2D = {
+          x: dstRegion.bounds.x,
+          y: dstRegion.bounds.y + dstRegion.bounds.height * 0.5
+        };
 
-      const nonEndpointObstacles: RectBox[] = [];
-      for (const reg of regions) {
-        if (reg.scenario.id === srcSc.id || reg.scenario.id === dstId) {
-          continue;
+        const nonEndpointObstacles: RectBox[] = [];
+        for (const reg of regions) {
+          if (reg.scenario.id === srcSc.id || reg.scenario.id === dstId) {
+            continue;
+          }
+          nonEndpointObstacles.push({
+            x: reg.collisionBounds.x - 14,
+            y: reg.collisionBounds.y - 14,
+            width: reg.collisionBounds.width + 28,
+            height: reg.collisionBounds.height + 28
+          });
         }
-        nonEndpointObstacles.push({
-          x: reg.collisionBounds.x - 14,
-          y: reg.collisionBounds.y - 14,
-          width: reg.collisionBounds.width + 28,
-          height: reg.collisionBounds.height + 28
+
+        const preferredGutterX =
+          srcRegion.collisionBounds.x +
+          srcRegion.collisionBounds.width +
+          36 +
+          outIdx * 10;
+        const pts = routeOrthogonalAroundObstacles({
+          sourcePt,
+          targetPt,
+          exitDir: "right",
+          entryDir: "left",
+          obstacles: nonEndpointObstacles,
+          preferredMidX: preferredGutterX
         });
-      }
 
-      const preferredGutterX = srcRegion.collisionBounds.x + srcRegion.collisionBounds.width + 36 + outIdx * 10;
-      const pts = routeOrthogonalAroundObstacles({
-        sourcePt,
-        targetPt,
-        exitDir: "right",
-        entryDir: "left",
-        obstacles: nonEndpointObstacles,
-        preferredMidX: preferredGutterX
+        const midPt = pts[Math.floor(pts.length / 2)] ?? targetPt;
+        const diffStatus: DiffStatus =
+          srcSc.diffStatus !== "unchanged" &&
+          dstRegion.scenario.diffStatus !== "unchanged"
+            ? "modified"
+            : "unchanged";
+
+        routedEdges.push({
+          id: `journey:${srcSc.id}->${dstId}`,
+          kind: "journey",
+          sourceId: srcSc.id,
+          targetId: dstId,
+          points: pts,
+          svgPath: pointsToRoundedOrthogonalSvgPath(pts, 12),
+          label: inIdx === 0 && inTotal > 1 ? `${inTotal} flows →` : undefined,
+          labelPos:
+            inIdx === 0 && inTotal > 1
+              ? { x: targetPt.x - 48, y: targetPt.y - 16 }
+              : midPt,
+          bundleCount: inTotal,
+          diffStatus
+        });
       });
-
-      const midPt = pts[Math.floor(pts.length / 2)] ?? targetPt;
-      const diffStatus: DiffStatus =
-        srcSc.diffStatus !== "unchanged" &&
-        dstRegion.scenario.diffStatus !== "unchanged"
-          ? "modified"
-          : "unchanged";
-
-      routedEdges.push({
-        id: `journey:${srcSc.id}->${dstId}`,
-        kind: "journey",
-        sourceId: srcSc.id,
-        targetId: dstId,
-        points: pts,
-        svgPath: pointsToRoundedOrthogonalSvgPath(pts, 12),
-        label: inIdx === 0 && inTotal > 1 ? `${inTotal} flows →` : undefined,
-        labelPos:
-          inIdx === 0 && inTotal > 1
-            ? { x: targetPt.x - 48, y: targetPt.y - 16 }
-            : midPt,
-        bundleCount: inTotal,
-        diffStatus
-      });
-    });
+    }
   }
 
   // Stable Coverage / "Possibly dead code" anchor below the base map (never shifts base coordinates!)

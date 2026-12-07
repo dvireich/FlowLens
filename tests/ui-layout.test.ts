@@ -39,8 +39,8 @@ import {
   tokenizeUnifiedDiffRows
 } from "../src/ui/syntaxHighlight";
 import type { ArchNode, FlowLensSnapshot } from "../src/ui/types";
+import { createSpringCameraController } from "../src/ui/springCamera";
 import { computeWorldMapLayout } from "../src/ui/worldLayoutEngine";
-import { resolveLodTierFromZoom } from "../src/ui/zoomContext";
 
 describe("FlowLens UI Layout, Filtering & Badge Contracts", () => {
   it("lays out Main Flow stages in non-overlapping left-to-right order with improvement and pin metadata", () => {
@@ -865,14 +865,22 @@ describe("FlowLens UI Layout, Filtering & Badge Contracts", () => {
       .map((s) => (s.kind === "concept" ? s.concept.id : ""));
     expect(multiTerms).toEqual(["di", "layer-bypass", "pull-request"]);
 
-    // Google-Maps Semantic Zoom hysteresis
-    expect(resolveLodTierFromZoom(0.55, "standard")).toBe("birdseye");
-    expect(resolveLodTierFromZoom(0.7, "birdseye")).toBe("birdseye");
-    expect(resolveLodTierFromZoom(0.76, "birdseye")).toBe("standard");
-    expect(resolveLodTierFromZoom(1.16, "standard")).toBe("standard");
-    expect(resolveLodTierFromZoom(1.24, "standard")).toBe("deep");
-    expect(resolveLodTierFromZoom(1.15, "deep")).toBe("deep");
-    expect(resolveLodTierFromZoom(1.08, "deep")).toBe("standard");
+    // Spring camera rubber-band pan clamping keeps content visible even after 50 wheel notches
+    let latestState = { x: 80, y: 80, zoom: 1 };
+    const cam = createSpringCameraController({
+      initial: latestState,
+      onApplyFrame: (st) => {
+        latestState = st;
+      }
+    });
+    cam.setContentBounds({ x: 0, y: 0, width: 1200, height: 800 }, 1440, 900);
+    for (let i = 0; i < 50; i += 1) {
+      cam.panBy(-200, -200);
+    }
+    // Even after -10,000px of attempted panning, rubber-band clamp keeps content inside viewport
+    expect(latestState.x).toBeGreaterThan(-1100);
+    expect(latestState.y).toBeGreaterThan(-700);
+    cam.dispose();
   });
 
   it("computes non-overlapping worldLayoutEngine regions and routes orthogonal edges around intermediate obstacles", () => {

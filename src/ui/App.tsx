@@ -55,6 +55,7 @@ import type {
   DeepQuestionRequest,
   FlowLensSettings,
   FlowLensSnapshot,
+  MapLayer,
   PinnedChangeItem,
   QuestionThreadItem,
   SelectedElement,
@@ -120,6 +121,11 @@ export function App() {
     opacityById: {},
     peekingBase: false
   });
+  const [scopedLayersByFlowId, setScopedLayersByFlowId] = useState<
+    Record<string, MapLayer[]>
+  >({});
+  const scopedLayersRef = useRef<Record<string, MapLayer[]>>({});
+  scopedLayersRef.current = scopedLayersByFlowId;
 
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [activeTriggerFilter, setActiveTriggerFilter] = useState<
@@ -157,7 +163,7 @@ export function App() {
     setLoading(true);
     setLoadError(null);
     try {
-      const { snapshot: snap } = await fetchSnapshot();
+      const { snapshot: snap } = await fetchSnapshot({ lod: 0 });
       setSnapshot(snap);
       if (snap.activeAgentRun) {
         setAgentRun(snap.activeAgentRun);
@@ -199,6 +205,7 @@ export function App() {
     const unsubscribe = subscribeToLiveEvents({
       onSnapshot: (nextSnap) => {
         clearClientFlowDetailCache();
+        setScopedLayersByFlowId({});
         setSnapshot(nextSnap);
         if (nextSnap.activeAgentRun) {
           setAgentRun(nextSnap.activeAgentRun);
@@ -262,38 +269,51 @@ export function App() {
     });
   }, [scenarios]);
 
-  const hydrateFlowDetail = useCallback(async (flowId: string) => {
-    const existing = scenariosRef.current.find((s) => s.id === flowId);
-    if (
-      existing &&
-      existing.steps.length > 0 &&
-      existing.steps.every((st) => Boolean(st.codeSnippet))
-    ) {
-      return;
-    }
-    const detail = await fetchFlowDetail(flowId);
-    if (!detail) return;
-    startTransition(() => {
-      setSnapshot((prev) => {
-        if (!prev) return prev;
-        const nextScenarios = (prev.scenarios ?? []).map((sc) =>
-          sc.id === detail.flow.id ? detail.flow : sc
-        );
-        const detailNodeById = new Map(detail.nodes.map((n) => [n.id, n]));
-        const nextNodes = prev.nodes.map((n) => detailNodeById.get(n.id) ?? n);
-        return {
+  const hydrateFlowDetail = useCallback(
+    async (flowId: string, forceReload = false) => {
+      if (!forceReload && scopedLayersRef.current[flowId] !== undefined) {
+        return;
+      }
+      const detail = await fetchFlowDetail(flowId);
+      if (!detail) return;
+      const existing = scenariosRef.current.find((s) => s.id === flowId);
+      const alreadyHasCode = Boolean(
+        existing &&
+          existing.steps.length > 0 &&
+          existing.steps.every((st) => Boolean(st.codeSnippet))
+      );
+      startTransition(() => {
+        setScopedLayersByFlowId((prev) => ({
           ...prev,
-          scenarios: nextScenarios,
-          nodes: nextNodes
-        };
+          [flowId]: detail.layers
+        }));
+        if (!alreadyHasCode) {
+          setSnapshot((prev) => {
+            if (!prev) return prev;
+            const nextScenarios = (prev.scenarios ?? []).map((sc) =>
+              sc.id === detail.flow.id ? detail.flow : sc
+            );
+            const detailNodeById = new Map(detail.nodes.map((n) => [n.id, n]));
+            const nextNodes = prev.nodes.map(
+              (n) => detailNodeById.get(n.id) ?? n
+            );
+            return {
+              ...prev,
+              scenarios: nextScenarios,
+              nodes: nextNodes
+            };
+          });
+        }
       });
-    });
-  }, []);
+    },
+    []
+  );
 
   const handleDiveIntoFlow = useCallback(
     (flowId: string) => {
       setActiveFlowId(flowId);
       setExpandedFlowIds((prev) => {
+        if (prev.has(flowId)) return prev;
         const next = new Set(prev);
         next.add(flowId);
         return next;
@@ -305,9 +325,7 @@ export function App() {
       if (firstStep) {
         setActiveStepId(firstStep.id);
       }
-      if (scen && scen.steps[0] && !scen.steps[0].codeSnippet) {
-        void hydrateFlowDetail(flowId);
-      }
+      void hydrateFlowDetail(flowId);
       setCurrentDepth(1);
       setCodeSheet(null);
       setNavigationSeq((s) => s + 1);
@@ -327,13 +345,30 @@ export function App() {
     setNavigationSeq((s) => s + 1);
   }, []);
 
+  const handleAutoFoldDepth = useCallback((targetDepth: 0 | 1) => {
+    if (targetDepth === 1) {
+      setExpandedDesignStepIds((prev) => (prev.size === 0 ? prev : new Set()));
+      setCurrentDepth(1);
+      setNavigationSeq((s) => s + 1);
+      return;
+    }
+    setExpandedDesignStepIds((prev) => (prev.size === 0 ? prev : new Set()));
+    setExpandedFlowIds((prev) => (prev.size === 0 ? prev : new Set()));
+    setCurrentDepth(0);
+    setNavigationSeq((s) => s + 1);
+  }, []);
+
   const handleToggleStepDesign = useCallback(
-    (flowId: string, stepId: string) => {
+    (
+      flowId: string,
+      stepId: string,
+      options?: { forceOpen?: boolean }
+    ) => {
       setActiveFlowId(flowId);
       setActiveStepId(stepId);
       setExpandedDesignStepIds((prev) => {
         const next = new Set(prev);
-        if (next.has(stepId)) {
+        if (next.has(stepId) && !options?.forceOpen) {
           next.delete(stepId);
           setCurrentDepth(1);
         } else {
@@ -466,11 +501,28 @@ export function App() {
       if (settingsOpen) {
         return;
       }
-      setSelected(null);
+      if (selected) {
+        setSelected(null);
+        return;
+      }
+      if (expandedDesignStepIds.size > 0) {
+        handleAutoFoldDepth(1);
+        return;
+      }
+      if (expandedFlowIds.size > 0) {
+        handleAutoFoldDepth(0);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [codeSheet, settingsOpen]);
+  }, [
+    codeSheet,
+    settingsOpen,
+    selected,
+    expandedDesignStepIds.size,
+    expandedFlowIds.size,
+    handleAutoFoldDepth
+  ]);
 
   const handleSelectElement = useCallback(
     (
@@ -498,16 +550,23 @@ export function App() {
     []
   );
 
-  const handleToggleLayer = useCallback(
-    (layerId: string) => {
+  const handleToggleLayerKind = useCallback(
+    (kindOrId: string) => {
       setLayerState((prev) => {
-        const layerObj = layers.find((l) => l.id === layerId);
-        const cur = prev.visibleById[layerId] ?? layerObj?.defaultVisible ?? false;
+        const layerObj = layers.find(
+          (l) => l.kind === kindOrId || l.id === kindOrId
+        );
+        const cur =
+          prev.visibleById[kindOrId] ??
+          (layerObj ? prev.visibleById[layerObj.id] : undefined) ??
+          layerObj?.defaultVisible ??
+          false;
         return {
           ...prev,
           visibleById: {
             ...prev.visibleById,
-            [layerId]: !cur
+            [kindOrId]: !cur,
+            ...(layerObj ? { [layerObj.id]: !cur } : {})
           }
         };
       });
@@ -516,16 +575,23 @@ export function App() {
   );
 
   const handleChangeLayerOpacity = useCallback(
-    (layerId: string, opacity: number) => {
-      setLayerState((prev) => ({
-        ...prev,
-        opacityById: {
-          ...prev.opacityById,
-          [layerId]: Math.max(0.1, Math.min(1, opacity))
-        }
-      }));
+    (kindOrId: string, opacity: number) => {
+      const clamped = Math.max(0.1, Math.min(1, opacity));
+      setLayerState((prev) => {
+        const layerObj = layers.find(
+          (l) => l.kind === kindOrId || l.id === kindOrId
+        );
+        return {
+          ...prev,
+          opacityById: {
+            ...prev.opacityById,
+            [kindOrId]: clamped,
+            ...(layerObj ? { [layerObj.id]: clamped } : {})
+          }
+        };
+      });
     },
-    []
+    [layers]
   );
 
   const handleSwitchTarget = useCallback(
@@ -641,14 +707,20 @@ export function App() {
               : prev
           );
         }
+        clearClientFlowDetailCache();
+        setScopedLayersByFlowId({});
         // Automatically make the Planned Changes layer visible so the user sees their proposal sheet on the map!
         setLayerState((prev) => ({
           ...prev,
           visibleById: {
             ...prev.visibleById,
+            planned: true,
             "layer-planned": true
           }
         }));
+        if (activeFlowId && expandedFlowIds.has(activeFlowId)) {
+          void hydrateFlowDetail(activeFlowId, true);
+        }
       } catch (err) {
         showTransientError(
           err instanceof Error ? err.message : "Failed to pin change."
@@ -779,6 +851,53 @@ export function App() {
     [snapshot?.target.prMetadata?.number, showTransientError]
   );
 
+  const activeFlowObj = useMemo(
+    () => scenarios.find((s) => s.id === activeFlowId) ?? scenarios[0] ?? null,
+    [scenarios, activeFlowId]
+  );
+  const activeStepObj = useMemo(
+    () =>
+      activeFlowObj?.steps.find((st) => st.id === activeStepId) ??
+      activeFlowObj?.steps[0] ??
+      null,
+    [activeFlowObj, activeStepId]
+  );
+
+  const allLoadedLayers = useMemo(() => {
+    const out: MapLayer[] = [...layers];
+    for (const fl of Object.values(scopedLayersByFlowId)) {
+      out.push(...fl);
+    }
+    return out;
+  }, [layers, scopedLayersByFlowId]);
+
+  const activeDepthLayers = useMemo(() => {
+    if (currentDepth >= 1 && activeFlowObj) {
+      const flowScoped = scopedLayersByFlowId[activeFlowObj.id];
+      if (flowScoped) {
+        const l1Layers = flowScoped.filter((l) => l.depthLevel === 1);
+        const byKind = new Set(l1Layers.map((l) => l.kind));
+        const globalExtras = layers.filter(
+          (l) =>
+            (l.kind === "journeys" || l.kind === "coverage") &&
+            !byKind.has(l.kind)
+        );
+        return [...l1Layers, ...globalExtras];
+      }
+    }
+    return layers;
+  }, [currentDepth, activeFlowObj, scopedLayersByFlowId, layers]);
+
+  const systemHasChanges = useMemo(
+    () =>
+      layers.some((l) => l.kind === "change" && l.count > 0) ||
+      (snapshot?.stats.addedNodes ?? 0) +
+        (snapshot?.stats.modifiedNodes ?? 0) +
+        (snapshot?.stats.removedNodes ?? 0) >
+        0,
+    [layers, snapshot?.stats]
+  );
+
   if (loading && !snapshot) {
     return (
       <div className="fl-fullscreen-state">
@@ -824,12 +943,6 @@ export function App() {
   }
 
   const language = settings.preferences.language;
-  const activeFlowObj =
-    scenarios.find((s) => s.id === activeFlowId) ?? scenarios[0] ?? null;
-  const activeStepObj =
-    activeFlowObj?.steps.find((st) => st.id === activeStepId) ??
-    activeFlowObj?.steps[0] ??
-    null;
 
   return (
     <div
@@ -864,7 +977,7 @@ export function App() {
           snapshot={snapshot}
           scenarios={scenarios}
           coverage={coverage}
-          layers={layers}
+          layers={allLoadedLayers}
           layerState={layerState}
           expandedFlowIds={expandedFlowIds}
           expandedDesignStepIds={expandedDesignStepIds}
@@ -878,6 +991,7 @@ export function App() {
           onDepthChange={setCurrentDepth}
           onDiveIntoFlow={handleDiveIntoFlow}
           onCollapseFlow={handleCollapseFlow}
+          onAutoFoldDepth={handleAutoFoldDepth}
           onToggleStepDesign={handleToggleStepDesign}
           onSelectElement={handleSelectElement}
           onOpenStepCode={handleOpenStepCode}
@@ -885,19 +999,17 @@ export function App() {
           onPrefetchFlowDetail={(flowId) => void hydrateFlowDetail(flowId)}
         />
 
-        {/* Floating Surface 1: Top-Left Google-Maps Search & Target Omnibar + Filter Strip */}
+        {/* Floating Surface 1: Top Centered Glass Command Bar */}
         <MapOmnibar
           snapshot={snapshot}
           scenarios={scenarios}
           authStatus={authStatus}
           searchQuery={searchQuery}
           onChangeSearchQuery={setSearchQuery}
-          activeTriggerFilter={activeTriggerFilter}
-          onChangeTriggerFilter={setActiveTriggerFilter}
           sseConnected={sseConnected}
           refreshing={refreshing}
           switchingTarget={switchingTarget}
-          onSelectFlow={handleDiveIntoFlow}
+          onSelectFlow={(fid) => handleDiveIntoFlow(fid)}
           onSelectStep={(fid, sid) => {
             handleDiveIntoFlow(fid);
             setActiveStepId(sid);
@@ -910,18 +1022,23 @@ export function App() {
           onDisconnectAccount={handleDisconnectAccount}
         />
 
-        {/* Floating Surface 2: Bottom-Left 3D Geological Strata Depth Navigator + Thematic Layer Stack */}
+        {/* Floating Surface 2: Top-Left 3D Isometric Glass Staircase ("Where you are" + Inline Overlays + Start Here) */}
         <StrataNavigator
           repoName={snapshot.target.repoName}
+          scenarios={scenarios}
           currentDepth={currentDepth}
           activeFlow={activeFlowObj}
           activeStep={activeStepObj}
           codeOpen={Boolean(codeSheet)}
-          layers={layers}
+          systemHasChanges={systemHasChanges}
+          activeDepthLayers={activeDepthLayers}
           layerState={layerState}
           applyingAgent={applyingAgent}
           onJumpToDepth={handleJumpToDepth}
-          onToggleLayer={handleToggleLayer}
+          onSelectFlow={(fid) => handleDiveIntoFlow(fid)}
+          onToggleStepDesign={(fid, sid) => handleToggleStepDesign(fid, sid)}
+          onOpenStepCode={(fid, sid) => handleOpenStepCode(fid, sid)}
+          onToggleLayerKind={handleToggleLayerKind}
           onChangeLayerOpacity={handleChangeLayerOpacity}
           onSetPeekingBase={(peeking) =>
             setLayerState((prev) => ({ ...prev, peekingBase: peeking }))
@@ -934,22 +1051,20 @@ export function App() {
           }
         />
 
-        {/* Floating Surface 3 (Contextual): Place Card when an item is selected, else compact Ask/Build pill */}
-        {!selected && !codeSheet && (
-          <CommandComposer
-            snapshot={snapshot}
-            codeSheetOpen={Boolean(codeSheet)}
-            language={language}
-            applyingAgent={applyingAgent}
-            externalModeTrigger={composerTrigger}
-            onAskSystem={askDeepQuestion}
-            onFocusMatchedScenario={(fid, sid) => {
-              handleDiveIntoFlow(fid);
-              if (sid) setActiveStepId(sid);
-            }}
-            onBuildFeature={handleApplyAgent}
-          />
-        )}
+        {/* Permanent Reserved Bottom Glass AI Composer Dock */}
+        <CommandComposer
+          snapshot={snapshot}
+          codeSheetOpen={Boolean(codeSheet)}
+          language={language}
+          applyingAgent={applyingAgent}
+          externalModeTrigger={composerTrigger}
+          onAskSystem={askDeepQuestion}
+          onFocusMatchedScenario={(fid, sid) => {
+            handleDiveIntoFlow(fid);
+            if (sid) setActiveStepId(sid);
+          }}
+          onBuildFeature={handleApplyAgent}
+        />
 
         {codeSheet && (
           <CodeSheet

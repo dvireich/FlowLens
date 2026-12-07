@@ -62,36 +62,25 @@ function produceChangeLayer(snapshot: FlowLensSnapshot): MapLayer {
         rationale: sc.changeRationale
       });
     }
-
-    for (const st of sc.steps) {
-      if (st.diffStatus === "unchanged") continue;
-      pushAnnotation(nodeAnnotations, st.id, {
-        id: `chg-step:${st.id}`,
-        state: st.diffStatus,
-        badge:
-          st.diffStatus === "added"
-            ? "+ ADDED"
-            : st.diffStatus === "removed"
-              ? "− REMOVED"
-              : "~ MODIFIED",
-        headline:
-          st.behavioralChange ||
-          st.diffSummary ||
-          `Modified ${st.title}`,
-        rationale: st.changeRationale
-      });
-    }
   }
 
-  for (const e of snapshot.edges ?? []) {
-    if (e.diffStatus === "unchanged") continue;
-    edgeOverlays.push({
-      id: `chg-edge:${e.id}`,
-      sourceId: e.source,
-      targetId: e.target,
-      state: e.diffStatus,
-      label: e.label
-    });
+  for (const sc of snapshot.scenarios ?? []) {
+    if (sc.parentFlowId) continue;
+    for (const dstId of sc.continuesInto ?? []) {
+      const dst = (snapshot.scenarios ?? []).find((s) => s.id === dstId);
+      if (
+        dst &&
+        (sc.diffStatus !== "unchanged" || sc.changedStepsCount > 0) &&
+        (dst.diffStatus !== "unchanged" || dst.changedStepsCount > 0)
+      ) {
+        edgeOverlays.push({
+          id: `chg-journey:${sc.id}->${dstId}`,
+          sourceId: sc.id,
+          targetId: dstId,
+          state: "modified"
+        });
+      }
+    }
   }
 
   const totalDiffItems =
@@ -103,6 +92,8 @@ function produceChangeLayer(snapshot: FlowLensSnapshot): MapLayer {
   return {
     id: "layer-change",
     kind: "change",
+    depthLevel: 0,
+    scopeId: "system",
     title:
       snapshot.target.kind === "pr" && snapshot.target.prMetadata?.number
         ? `PR #${snapshot.target.prMetadata.number} Changes`
@@ -178,17 +169,7 @@ function producePlannedChangesLayer(snapshot: FlowLensSnapshot): MapLayer {
           st.collaboratorNodeIds.includes(pin.targetId) ||
           (pin.filePath !== undefined && pin.filePath === st.filePath);
         if (matchesStep) {
-          pushAnnotation(nodeAnnotations, st.id, {
-            id: `plan:${pin.id}:${st.id}`,
-            state: currentState,
-            badge: statusBadge,
-            headline: pin.instruction,
-            rationale: run?.step,
-            prUrl: run?.prUrl,
-            prNumber: run?.prNumber,
-            linkedId: pin.id
-          });
-          // Also surface on parent flow at L0 overview zoom!
+          // L0 layer contains flow-level rollup only; step-level overlays load lazily at L1!
           pushAnnotation(nodeAnnotations, sc.id, {
             id: `plan-rollup:${pin.id}:${sc.id}`,
             state: currentState,
@@ -200,6 +181,7 @@ function producePlannedChangesLayer(snapshot: FlowLensSnapshot): MapLayer {
             linkedId: pin.id
           });
           matchedAny = true;
+          break;
         }
       }
     }
@@ -238,6 +220,8 @@ function producePlannedChangesLayer(snapshot: FlowLensSnapshot): MapLayer {
   return {
     id: "layer-planned",
     kind: "planned",
+    depthLevel: 0,
+    scopeId: "system",
     title: "Planned Changes",
     subtitle:
       "Pending proposals & autonomous agent runs anchored directly to the flows they touch",
@@ -275,26 +259,13 @@ function produceImprovementsLayer(snapshot: FlowLensSnapshot): MapLayer {
         linkedId: imp.id
       });
     }
-    for (const st of sc.steps) {
-      for (const impId of st.improvementIds) {
-        const imp = impById.get(impId);
-        if (!imp) continue;
-        pushAnnotation(nodeAnnotations, st.id, {
-          id: `imp:${imp.id}:${st.id}`,
-          state: "hotspot",
-          badge: `✦ ${imp.severity.toUpperCase()}`,
-          headline: imp.title,
-          rationale: imp.whyItMatters,
-          severity: imp.severity,
-          linkedId: imp.id
-        });
-      }
-    }
   }
 
   return {
     id: "layer-improvements",
     kind: "improvements",
+    depthLevel: 0,
+    scopeId: "system",
     title: "Improvements",
     subtitle: "Architectural hotspot suggestions placed at their exact flow & step",
     source: "builtin",
@@ -344,6 +315,8 @@ function produceJourneysLayer(snapshot: FlowLensSnapshot): MapLayer {
   return {
     id: "layer-journeys",
     kind: "journeys",
+    depthLevel: 0,
+    scopeId: "system",
     title: "Journey Links",
     subtitle: "Cross-flow continuation routes bundling how entry flows hand off downstream",
     source: "builtin",
@@ -381,25 +354,13 @@ function produceExternalServicesLayer(snapshot: FlowLensSnapshot): MapLayer {
         }))
       });
     }
-    for (const st of sc.steps) {
-      if (st.externalDependencies.length > 0) {
-        pushAnnotation(nodeAnnotations, st.id, {
-          id: `ext:${st.id}`,
-          state: "external",
-          headline: st.externalDependencies.map((d) => d.label).join(" · "),
-          tags: st.externalDependencies.map((d) => ({
-            id: `${d.kind}-${d.label}`,
-            label: d.label,
-            kind: d.kind
-          }))
-        });
-      }
-    }
   }
 
   return {
     id: "layer-external-services",
     kind: "external-services",
+    depthLevel: 0,
+    scopeId: "system",
     title: "External Services",
     subtitle: "Databases, queues, cloud APIs, and Git forges touched by each flow",
     source: "builtin",
@@ -424,6 +385,8 @@ function produceCoverageLayer(snapshot: FlowLensSnapshot): MapLayer {
   return {
     id: "layer-coverage",
     kind: "coverage",
+    depthLevel: 0,
+    scopeId: "system",
     title: "Coverage & Dead Code",
     subtitle:
       unreached.length > 0
@@ -525,6 +488,12 @@ function loadUserFileLayers(repoPath: string): MapLayer[] {
         loaded.push({
           id,
           kind: typeof raw.kind === "string" ? raw.kind : "proposed-design",
+          depthLevel:
+            typeof raw.depthLevel === "number" &&
+            [0, 1, 2, 3].includes(raw.depthLevel)
+              ? (raw.depthLevel as 0 | 1 | 2 | 3)
+              : 0,
+          scopeId: typeof raw.scopeId === "string" ? raw.scopeId : "system",
           title: raw.title,
           subtitle:
             typeof raw.subtitle === "string"
@@ -579,4 +548,279 @@ export function produceAllMapLayers(snapshot: FlowLensSnapshot): MapLayer[] {
     layers.push(...loadUserFileLayers(snapshot.target.repoPath));
   }
   return layers;
+}
+
+/**
+ * Lazily produces regional `MapLayer` overlays (`L1` Flow + `L2` Step Design)
+ * strictly for a single Flow when diving into it (`/api/flow/:id/detail`).
+ * Emits ONLY layers with real content inside `flowId` — an unchanged flow has ZERO `change` overlay!
+ */
+export function produceScopedFlowLayers(
+  snapshot: FlowLensSnapshot,
+  flowId: string
+): MapLayer[] {
+  const flow = (snapshot.scenarios ?? []).find((s) => s.id === flowId);
+  if (!flow) return [];
+
+  const scoped: MapLayer[] = [];
+
+  // 1. L1 Flow-Scoped Change Overlay (ONLY if this flow has changed steps or diffStatus !== 'unchanged')
+  const l1ChangeNodes: Record<string, LayerNodeAnnotationItem[]> = {};
+  const l1ChangeEdges: LayerEdgeOverlay[] = [];
+  let changedStepCount = 0;
+
+  for (const st of flow.steps) {
+    if (st.diffStatus === "unchanged") continue;
+    changedStepCount += 1;
+    pushAnnotation(l1ChangeNodes, st.id, {
+      id: `chg-l1:${st.id}`,
+      state: st.diffStatus,
+      badge:
+        st.diffStatus === "added"
+          ? "+ ADDED"
+          : st.diffStatus === "removed"
+            ? "− REMOVED"
+            : "~ MODIFIED",
+      headline:
+        st.behavioralChange || st.diffSummary || `Updated ${st.title}`,
+      rationale: st.changeRationale
+    });
+  }
+
+  for (let i = 0; i < flow.steps.length - 1; i += 1) {
+    const a = flow.steps[i]!;
+    const b = flow.steps[i + 1]!;
+    if (a.diffStatus !== "unchanged" || b.diffStatus !== "unchanged") {
+      l1ChangeEdges.push({
+        id: `chg-step-edge:${a.id}->${b.id}`,
+        sourceId: a.id,
+        targetId: b.id,
+        state:
+          b.diffStatus === "added" || a.diffStatus === "added"
+            ? "added"
+            : "modified"
+      });
+    }
+  }
+
+  if (changedStepCount > 0 || flow.diffStatus !== "unchanged") {
+    scoped.push({
+      id: `layer-change:L1:${flow.id}`,
+      kind: "change",
+      depthLevel: 1,
+      scopeId: flow.id,
+      title: `Changes in ${flow.title}`,
+      subtitle: `${changedStepCount || 1} changed step${
+        changedStepCount === 1 ? "" : "s"
+      } inside this journey`,
+      source: "builtin",
+      defaultVisible: snapshot.target.kind === "pr",
+      defaultOpacity: 1,
+      style: { tint: "amber", borderStyle: "solid", badgeLabel: "DIFF" },
+      count: Math.max(1, changedStepCount),
+      nodeAnnotations: l1ChangeNodes,
+      edgeOverlays: l1ChangeEdges,
+      regionOverlays: []
+    });
+  }
+
+  // 2. L1 Flow-Scoped Planned Changes Overlay (ONLY if pins target this flow or its steps)
+  const l1PlannedNodes: Record<string, LayerNodeAnnotationItem[]> = {};
+  const run = snapshot.activeAgentRun;
+  const isMerged =
+    snapshot.target.prMetadata?.state === "MERGED" ||
+    snapshot.target.prMetadata?.state === "COMPLETED";
+  const planState: LayerAnnotationState =
+    run?.status === "running"
+      ? "in_progress"
+      : run?.status === "succeeded" && run.prUrl
+        ? isMerged
+          ? "merged"
+          : "pr_open"
+        : "planned";
+  const planBadge =
+    planState === "in_progress"
+      ? "● IN PROGRESS"
+      : planState === "pr_open"
+        ? `PR #${run?.prNumber ?? ""} OPEN`.trim()
+        : planState === "merged"
+          ? "✓ MERGED"
+          : "PLANNED";
+
+  let plannedHitCount = 0;
+  for (const pin of snapshot.pinnedChanges ?? []) {
+    const flowDirect = pin.targetId === flow.id;
+    for (let idx = 0; idx < flow.steps.length; idx += 1) {
+      const st = flow.steps[idx]!;
+      const stepMatch =
+        pin.targetId === st.id ||
+        pin.targetId === st.nodeId ||
+        st.collaboratorNodeIds.includes(pin.targetId) ||
+        (pin.filePath !== undefined && pin.filePath === st.filePath) ||
+        (flowDirect && idx === 0);
+      if (stepMatch) {
+        plannedHitCount += 1;
+        pushAnnotation(l1PlannedNodes, st.id, {
+          id: `plan-l1:${pin.id}:${st.id}`,
+          state: planState,
+          badge: planBadge,
+          headline: pin.instruction,
+          rationale: run?.step,
+          prUrl: run?.prUrl,
+          prNumber: run?.prNumber,
+          linkedId: pin.id
+        });
+      }
+    }
+  }
+
+  if (plannedHitCount > 0) {
+    scoped.push({
+      id: `layer-planned:L1:${flow.id}`,
+      kind: "planned",
+      depthLevel: 1,
+      scopeId: flow.id,
+      title: `Planned in ${flow.title}`,
+      subtitle: "Pending proposals inside this journey",
+      source: "builtin",
+      defaultVisible: true,
+      defaultOpacity: 1,
+      style: { tint: "indigo", borderStyle: "dashed", badgeLabel: planBadge },
+      count: plannedHitCount,
+      nodeAnnotations: l1PlannedNodes,
+      edgeOverlays: [],
+      regionOverlays: []
+    });
+  }
+
+  // 3. L1 Flow-Scoped Improvements Overlay (ONLY if steps in this flow have hotspots)
+  const l1ImpNodes: Record<string, LayerNodeAnnotationItem[]> = {};
+  const impById = new Map(
+    (snapshot.improvements ?? []).map((imp) => [imp.id, imp])
+  );
+  let impCount = 0;
+  for (const st of flow.steps) {
+    for (const iid of st.improvementIds) {
+      const imp = impById.get(iid);
+      if (!imp) continue;
+      impCount += 1;
+      pushAnnotation(l1ImpNodes, st.id, {
+        id: `imp-l1:${imp.id}:${st.id}`,
+        state: "hotspot",
+        badge: `✦ ${imp.severity.toUpperCase()}`,
+        headline: imp.title,
+        rationale: imp.whyItMatters,
+        severity: imp.severity,
+        linkedId: imp.id
+      });
+    }
+  }
+  if (impCount > 0) {
+    scoped.push({
+      id: `layer-improvements:L1:${flow.id}`,
+      kind: "improvements",
+      depthLevel: 1,
+      scopeId: flow.id,
+      title: `Improvements in ${flow.title}`,
+      subtitle: "Hotspot suggestions inside this journey",
+      source: "builtin",
+      defaultVisible: false,
+      defaultOpacity: 1,
+      style: { tint: "violet", borderStyle: "solid", badgeLabel: "INSIGHT" },
+      count: impCount,
+      nodeAnnotations: l1ImpNodes,
+      edgeOverlays: [],
+      regionOverlays: []
+    });
+  }
+
+  // 4. L1 Flow-Scoped External Services Overlay
+  const l1ExtNodes: Record<string, LayerNodeAnnotationItem[]> = {};
+  let extStepCount = 0;
+  for (const st of flow.steps) {
+    if (st.externalDependencies.length === 0) continue;
+    extStepCount += 1;
+    pushAnnotation(l1ExtNodes, st.id, {
+      id: `ext-l1:${st.id}`,
+      state: "external",
+      headline: st.externalDependencies.map((d) => d.label).join(" · "),
+      tags: st.externalDependencies.map((d) => ({
+        id: `${d.kind}-${d.label}`,
+        label: d.label,
+        kind: d.kind
+      }))
+    });
+  }
+  if (extStepCount > 0) {
+    scoped.push({
+      id: `layer-external-services:L1:${flow.id}`,
+      kind: "external-services",
+      depthLevel: 1,
+      scopeId: flow.id,
+      title: `External I/O in ${flow.title}`,
+      subtitle: "External dependencies touched by steps in this journey",
+      source: "builtin",
+      defaultVisible: false,
+      defaultOpacity: 1,
+      style: { tint: "teal", borderStyle: "solid", badgeLabel: "I/O" },
+      count: extStepCount,
+      nodeAnnotations: l1ExtNodes,
+      edgeOverlays: [],
+      regionOverlays: []
+    });
+  }
+
+  // 5. L2 Step-Design Scoped Change Overlays (ONLY for steps whose rules/contracts/collaborators changed!)
+  for (const st of flow.steps) {
+    if (st.diffStatus === "unchanged") continue;
+    const changedRules = st.decisions.filter((d) => d.diffStatus !== "unchanged");
+    const changedContracts = st.contracts.filter(
+      (c) => c.diffStatus !== "unchanged"
+    );
+    const l2SummaryParts: string[] = [];
+    if (changedRules.length > 0) {
+      l2SummaryParts.push(
+        `${changedRules.length} rule${changedRules.length === 1 ? "" : "s"} changed`
+      );
+    }
+    if (changedContracts.length > 0) {
+      l2SummaryParts.push(
+        `${changedContracts.length} contract${
+          changedContracts.length === 1 ? "" : "s"
+        } changed`
+      );
+    }
+    if (l2SummaryParts.length === 0) {
+      l2SummaryParts.push(st.behavioralChange || st.diffSummary || "Internal implementation updated");
+    }
+
+    scoped.push({
+      id: `layer-change:L2:${st.id}`,
+      kind: "change",
+      depthLevel: 2,
+      scopeId: st.id,
+      title: `Step Design Changes · ${st.title}`,
+      subtitle: l2SummaryParts.join(" · "),
+      source: "builtin",
+      defaultVisible: snapshot.target.kind === "pr",
+      defaultOpacity: 1,
+      style: { tint: "amber", borderStyle: "solid", badgeLabel: "DESIGN DIFF" },
+      count: Math.max(1, changedRules.length + changedContracts.length),
+      nodeAnnotations: {
+        [st.id]: [
+          {
+            id: `chg-l2:${st.id}`,
+            state: st.diffStatus,
+            badge: "DESIGN DIFF",
+            headline: l2SummaryParts.join(" · "),
+            rationale: st.changeRationale
+          }
+        ]
+      },
+      edgeOverlays: [],
+      regionOverlays: []
+    });
+  }
+
+  return scoped;
 }

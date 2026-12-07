@@ -189,32 +189,17 @@ export function CommandComposer({
     });
   };
 
-  if (!expanded && !latestAnswer) {
-    if (codeSheetOpen) {
-      return null;
-    }
-    return (
-      <div className="fl-composer-dock is-compact">
-        <button
-          type="button"
-          className="fl-composer-pill-trigger"
-          onClick={() => {
-            setExpanded(true);
-            window.setTimeout(() => inputRef.current?.focus(), 30);
-          }}
-          title="Ask any question or build a feature with AI (Ctrl+J)"
-        >
-          <Sparkles size={14} className="is-violet-icon" />
-          <span>Ask anything or describe a change to build...</span>
-        </button>
-      </div>
-    );
+  if (codeSheetOpen) {
+    return null;
   }
 
   return (
-    <div className="fl-composer-dock is-expanded">
+    <div
+      className="fl-composer-dock is-permanent-glass"
+      data-testid="chrome-composer-dock"
+    >
       {latestAnswer && (
-        <div className="fl-composer-answer-card">
+        <div className="fl-composer-answer-card fl-glass-surface">
           <div className="fl-composer-answer-header">
             <span
               className="fl-composer-answer-q"
@@ -249,7 +234,12 @@ export function CommandComposer({
         </div>
       )}
 
-      <form className="fl-composer-bar" onSubmit={(e) => void handleSubmit(e)}>
+      <form
+        className={`fl-composer-bar fl-glass-surface ${
+          expanded ? "is-focused" : ""
+        }`}
+        onSubmit={(e) => void handleSubmit(e)}
+      >
         <div className="fl-composer-mode-switch" role="tablist">
           <button
             type="button"
@@ -280,10 +270,12 @@ export function CommandComposer({
           type="text"
           dir="auto"
           value={prompt}
+          onFocus={() => setExpanded(true)}
+          onBlur={() => setExpanded(false)}
           onChange={(e) => setPrompt(e.target.value)}
           placeholder={
             mode === "ask"
-              ? "Ask how any flow works, what changed, or where a rule lives..."
+              ? "Ask how any journey works, what changed, or where a rule lives..."
               : "Describe a feature or architectural change for the AI agent to build..."
           }
           className="fl-composer-input"
@@ -334,15 +326,6 @@ export function CommandComposer({
                     ? "Build & PR"
                     : "Apply"}
           </span>
-        </button>
-
-        <button
-          type="button"
-          className="fl-icon-ghost-btn"
-          onClick={() => setExpanded(false)}
-          aria-label="Minimize command bar"
-        >
-          <X size={14} />
         </button>
       </form>
     </div>

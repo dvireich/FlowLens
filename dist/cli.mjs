@@ -9737,10 +9737,9 @@ function synthesizeMainSystemFlow(repoName, nodes, edges) {
   const changedStages = stages.filter(
     (s) => s.diffCounts.added + s.diffCounts.modified + s.diffCounts.removed > 0
   );
-  const firstTitle = stages[0]?.title.toLowerCase() ?? "entrypoints";
-  const lastTitle = stages[stages.length - 1]?.title.toLowerCase() ?? "downstream systems";
-  const diffSentence = changedStages.length > 0 ? ` Right now, ${changedStages.length} area${changedStages.length === 1 ? " has" : "s have"} active changes (${changedStages.slice(0, 3).map((s) => s.title.toLowerCase()).join(", ")}).` : " Everything currently matches the clean baseline branch.";
-  const narrative = `${repoName} connects ${firstTitle} to ${lastTitle} through clean step-by-step workflows.${diffSentence}`;
+  const cleanStageSample = stages.slice(0, 2).map((s) => s.subtitle.toLowerCase()).join(" and ");
+  const diffNote = changedStages.length > 0 ? ` (${changedStages.length} area${changedStages.length === 1 ? "" : "s"} modified in this diff)` : "";
+  const narrative = `${repoName} \u2014 Coordinates ${cleanStageSample || "core application workflows"} end to end${diffNote}.`;
   const collectExtBadgesForNodeIds = (memberIds) => {
     const memberSet = new Set(memberIds);
     const seenKinds = /* @__PURE__ */ new Set();
@@ -10070,31 +10069,27 @@ function produceChangeLayer(snapshot) {
         rationale: sc.changeRationale
       });
     }
-    for (const st of sc.steps) {
-      if (st.diffStatus === "unchanged") continue;
-      pushAnnotation(nodeAnnotations, st.id, {
-        id: `chg-step:${st.id}`,
-        state: st.diffStatus,
-        badge: st.diffStatus === "added" ? "+ ADDED" : st.diffStatus === "removed" ? "\u2212 REMOVED" : "~ MODIFIED",
-        headline: st.behavioralChange || st.diffSummary || `Modified ${st.title}`,
-        rationale: st.changeRationale
-      });
-    }
   }
-  for (const e of snapshot.edges ?? []) {
-    if (e.diffStatus === "unchanged") continue;
-    edgeOverlays.push({
-      id: `chg-edge:${e.id}`,
-      sourceId: e.source,
-      targetId: e.target,
-      state: e.diffStatus,
-      label: e.label
-    });
+  for (const sc of snapshot.scenarios ?? []) {
+    if (sc.parentFlowId) continue;
+    for (const dstId of sc.continuesInto ?? []) {
+      const dst = (snapshot.scenarios ?? []).find((s) => s.id === dstId);
+      if (dst && (sc.diffStatus !== "unchanged" || sc.changedStepsCount > 0) && (dst.diffStatus !== "unchanged" || dst.changedStepsCount > 0)) {
+        edgeOverlays.push({
+          id: `chg-journey:${sc.id}->${dstId}`,
+          sourceId: sc.id,
+          targetId: dstId,
+          state: "modified"
+        });
+      }
+    }
   }
   const totalDiffItems = changedFlowCount || snapshot.stats.addedNodes + snapshot.stats.modifiedNodes + snapshot.stats.removedNodes;
   return {
     id: "layer-change",
     kind: "change",
+    depthLevel: 0,
+    scopeId: "system",
     title: snapshot.target.kind === "pr" && snapshot.target.prMetadata?.number ? `PR #${snapshot.target.prMetadata.number} Changes` : "Branch / Working Changes",
     subtitle: totalDiffItems > 0 ? "Tracing-paper diff overlay: added, modified, and removed behavior over the base map" : "Clean baseline \u2014 zero uncommitted or branch changes",
     source: "builtin",
@@ -10138,16 +10133,6 @@ function producePlannedChangesLayer(snapshot) {
       for (const st of sc.steps) {
         const matchesStep = pin.targetId === st.id || pin.targetId === st.nodeId || st.collaboratorNodeIds.includes(pin.targetId) || pin.filePath !== void 0 && pin.filePath === st.filePath;
         if (matchesStep) {
-          pushAnnotation(nodeAnnotations, st.id, {
-            id: `plan:${pin.id}:${st.id}`,
-            state: currentState,
-            badge: statusBadge,
-            headline: pin.instruction,
-            rationale: run?.step,
-            prUrl: run?.prUrl,
-            prNumber: run?.prNumber,
-            linkedId: pin.id
-          });
           pushAnnotation(nodeAnnotations, sc.id, {
             id: `plan-rollup:${pin.id}:${sc.id}`,
             state: currentState,
@@ -10159,6 +10144,7 @@ function producePlannedChangesLayer(snapshot) {
             linkedId: pin.id
           });
           matchedAny = true;
+          break;
         }
       }
     }
@@ -10191,6 +10177,8 @@ function producePlannedChangesLayer(snapshot) {
   return {
     id: "layer-planned",
     kind: "planned",
+    depthLevel: 0,
+    scopeId: "system",
     title: "Planned Changes",
     subtitle: "Pending proposals & autonomous agent runs anchored directly to the flows they touch",
     source: "builtin",
@@ -10225,25 +10213,12 @@ function produceImprovementsLayer(snapshot) {
         linkedId: imp.id
       });
     }
-    for (const st of sc.steps) {
-      for (const impId of st.improvementIds) {
-        const imp = impById.get(impId);
-        if (!imp) continue;
-        pushAnnotation(nodeAnnotations, st.id, {
-          id: `imp:${imp.id}:${st.id}`,
-          state: "hotspot",
-          badge: `\u2726 ${imp.severity.toUpperCase()}`,
-          headline: imp.title,
-          rationale: imp.whyItMatters,
-          severity: imp.severity,
-          linkedId: imp.id
-        });
-      }
-    }
   }
   return {
     id: "layer-improvements",
     kind: "improvements",
+    depthLevel: 0,
+    scopeId: "system",
     title: "Improvements",
     subtitle: "Architectural hotspot suggestions placed at their exact flow & step",
     source: "builtin",
@@ -10289,6 +10264,8 @@ function produceJourneysLayer(snapshot) {
   return {
     id: "layer-journeys",
     kind: "journeys",
+    depthLevel: 0,
+    scopeId: "system",
     title: "Journey Links",
     subtitle: "Cross-flow continuation routes bundling how entry flows hand off downstream",
     source: "builtin",
@@ -10324,24 +10301,12 @@ function produceExternalServicesLayer(snapshot) {
         }))
       });
     }
-    for (const st of sc.steps) {
-      if (st.externalDependencies.length > 0) {
-        pushAnnotation(nodeAnnotations, st.id, {
-          id: `ext:${st.id}`,
-          state: "external",
-          headline: st.externalDependencies.map((d) => d.label).join(" \xB7 "),
-          tags: st.externalDependencies.map((d) => ({
-            id: `${d.kind}-${d.label}`,
-            label: d.label,
-            kind: d.kind
-          }))
-        });
-      }
-    }
   }
   return {
     id: "layer-external-services",
     kind: "external-services",
+    depthLevel: 0,
+    scopeId: "system",
     title: "External Services",
     subtitle: "Databases, queues, cloud APIs, and Git forges touched by each flow",
     source: "builtin",
@@ -10364,6 +10329,8 @@ function produceCoverageLayer(snapshot) {
   return {
     id: "layer-coverage",
     kind: "coverage",
+    depthLevel: 0,
+    scopeId: "system",
     title: "Coverage & Dead Code",
     subtitle: unreached.length > 0 ? `${cov?.coveredCount ?? 0}/${cov?.totalNonTrivialModules ?? 0} modules covered \xB7 ${unreached.length} possibly dead` : `100% coverage \xB7 All ${cov?.totalNonTrivialModules ?? 0} modules reached by flows`,
     source: "builtin",
@@ -10430,6 +10397,8 @@ function loadUserFileLayers(repoPath) {
         loaded.push({
           id,
           kind: typeof raw.kind === "string" ? raw.kind : "proposed-design",
+          depthLevel: typeof raw.depthLevel === "number" && [0, 1, 2, 3].includes(raw.depthLevel) ? raw.depthLevel : 0,
+          scopeId: typeof raw.scopeId === "string" ? raw.scopeId : "system",
           title: raw.title,
           subtitle: typeof raw.subtitle === "string" ? raw.subtitle : `Custom layer from .flowlens/layers/${file}`,
           source: "file",
@@ -10467,6 +10436,220 @@ function produceAllMapLayers(snapshot) {
     layers.push(...loadUserFileLayers(snapshot.target.repoPath));
   }
   return layers;
+}
+function produceScopedFlowLayers(snapshot, flowId) {
+  const flow = (snapshot.scenarios ?? []).find((s) => s.id === flowId);
+  if (!flow) return [];
+  const scoped = [];
+  const l1ChangeNodes = {};
+  const l1ChangeEdges = [];
+  let changedStepCount = 0;
+  for (const st of flow.steps) {
+    if (st.diffStatus === "unchanged") continue;
+    changedStepCount += 1;
+    pushAnnotation(l1ChangeNodes, st.id, {
+      id: `chg-l1:${st.id}`,
+      state: st.diffStatus,
+      badge: st.diffStatus === "added" ? "+ ADDED" : st.diffStatus === "removed" ? "\u2212 REMOVED" : "~ MODIFIED",
+      headline: st.behavioralChange || st.diffSummary || `Updated ${st.title}`,
+      rationale: st.changeRationale
+    });
+  }
+  for (let i = 0; i < flow.steps.length - 1; i += 1) {
+    const a = flow.steps[i];
+    const b = flow.steps[i + 1];
+    if (a.diffStatus !== "unchanged" || b.diffStatus !== "unchanged") {
+      l1ChangeEdges.push({
+        id: `chg-step-edge:${a.id}->${b.id}`,
+        sourceId: a.id,
+        targetId: b.id,
+        state: b.diffStatus === "added" || a.diffStatus === "added" ? "added" : "modified"
+      });
+    }
+  }
+  if (changedStepCount > 0 || flow.diffStatus !== "unchanged") {
+    scoped.push({
+      id: `layer-change:L1:${flow.id}`,
+      kind: "change",
+      depthLevel: 1,
+      scopeId: flow.id,
+      title: `Changes in ${flow.title}`,
+      subtitle: `${changedStepCount || 1} changed step${changedStepCount === 1 ? "" : "s"} inside this journey`,
+      source: "builtin",
+      defaultVisible: snapshot.target.kind === "pr",
+      defaultOpacity: 1,
+      style: { tint: "amber", borderStyle: "solid", badgeLabel: "DIFF" },
+      count: Math.max(1, changedStepCount),
+      nodeAnnotations: l1ChangeNodes,
+      edgeOverlays: l1ChangeEdges,
+      regionOverlays: []
+    });
+  }
+  const l1PlannedNodes = {};
+  const run = snapshot.activeAgentRun;
+  const isMerged = snapshot.target.prMetadata?.state === "MERGED" || snapshot.target.prMetadata?.state === "COMPLETED";
+  const planState = run?.status === "running" ? "in_progress" : run?.status === "succeeded" && run.prUrl ? isMerged ? "merged" : "pr_open" : "planned";
+  const planBadge = planState === "in_progress" ? "\u25CF IN PROGRESS" : planState === "pr_open" ? `PR #${run?.prNumber ?? ""} OPEN`.trim() : planState === "merged" ? "\u2713 MERGED" : "PLANNED";
+  let plannedHitCount = 0;
+  for (const pin of snapshot.pinnedChanges ?? []) {
+    const flowDirect = pin.targetId === flow.id;
+    for (let idx = 0; idx < flow.steps.length; idx += 1) {
+      const st = flow.steps[idx];
+      const stepMatch = pin.targetId === st.id || pin.targetId === st.nodeId || st.collaboratorNodeIds.includes(pin.targetId) || pin.filePath !== void 0 && pin.filePath === st.filePath || flowDirect && idx === 0;
+      if (stepMatch) {
+        plannedHitCount += 1;
+        pushAnnotation(l1PlannedNodes, st.id, {
+          id: `plan-l1:${pin.id}:${st.id}`,
+          state: planState,
+          badge: planBadge,
+          headline: pin.instruction,
+          rationale: run?.step,
+          prUrl: run?.prUrl,
+          prNumber: run?.prNumber,
+          linkedId: pin.id
+        });
+      }
+    }
+  }
+  if (plannedHitCount > 0) {
+    scoped.push({
+      id: `layer-planned:L1:${flow.id}`,
+      kind: "planned",
+      depthLevel: 1,
+      scopeId: flow.id,
+      title: `Planned in ${flow.title}`,
+      subtitle: "Pending proposals inside this journey",
+      source: "builtin",
+      defaultVisible: true,
+      defaultOpacity: 1,
+      style: { tint: "indigo", borderStyle: "dashed", badgeLabel: planBadge },
+      count: plannedHitCount,
+      nodeAnnotations: l1PlannedNodes,
+      edgeOverlays: [],
+      regionOverlays: []
+    });
+  }
+  const l1ImpNodes = {};
+  const impById = new Map(
+    (snapshot.improvements ?? []).map((imp) => [imp.id, imp])
+  );
+  let impCount = 0;
+  for (const st of flow.steps) {
+    for (const iid of st.improvementIds) {
+      const imp = impById.get(iid);
+      if (!imp) continue;
+      impCount += 1;
+      pushAnnotation(l1ImpNodes, st.id, {
+        id: `imp-l1:${imp.id}:${st.id}`,
+        state: "hotspot",
+        badge: `\u2726 ${imp.severity.toUpperCase()}`,
+        headline: imp.title,
+        rationale: imp.whyItMatters,
+        severity: imp.severity,
+        linkedId: imp.id
+      });
+    }
+  }
+  if (impCount > 0) {
+    scoped.push({
+      id: `layer-improvements:L1:${flow.id}`,
+      kind: "improvements",
+      depthLevel: 1,
+      scopeId: flow.id,
+      title: `Improvements in ${flow.title}`,
+      subtitle: "Hotspot suggestions inside this journey",
+      source: "builtin",
+      defaultVisible: false,
+      defaultOpacity: 1,
+      style: { tint: "violet", borderStyle: "solid", badgeLabel: "INSIGHT" },
+      count: impCount,
+      nodeAnnotations: l1ImpNodes,
+      edgeOverlays: [],
+      regionOverlays: []
+    });
+  }
+  const l1ExtNodes = {};
+  let extStepCount = 0;
+  for (const st of flow.steps) {
+    if (st.externalDependencies.length === 0) continue;
+    extStepCount += 1;
+    pushAnnotation(l1ExtNodes, st.id, {
+      id: `ext-l1:${st.id}`,
+      state: "external",
+      headline: st.externalDependencies.map((d) => d.label).join(" \xB7 "),
+      tags: st.externalDependencies.map((d) => ({
+        id: `${d.kind}-${d.label}`,
+        label: d.label,
+        kind: d.kind
+      }))
+    });
+  }
+  if (extStepCount > 0) {
+    scoped.push({
+      id: `layer-external-services:L1:${flow.id}`,
+      kind: "external-services",
+      depthLevel: 1,
+      scopeId: flow.id,
+      title: `External I/O in ${flow.title}`,
+      subtitle: "External dependencies touched by steps in this journey",
+      source: "builtin",
+      defaultVisible: false,
+      defaultOpacity: 1,
+      style: { tint: "teal", borderStyle: "solid", badgeLabel: "I/O" },
+      count: extStepCount,
+      nodeAnnotations: l1ExtNodes,
+      edgeOverlays: [],
+      regionOverlays: []
+    });
+  }
+  for (const st of flow.steps) {
+    if (st.diffStatus === "unchanged") continue;
+    const changedRules = st.decisions.filter((d) => d.diffStatus !== "unchanged");
+    const changedContracts = st.contracts.filter(
+      (c) => c.diffStatus !== "unchanged"
+    );
+    const l2SummaryParts = [];
+    if (changedRules.length > 0) {
+      l2SummaryParts.push(
+        `${changedRules.length} rule${changedRules.length === 1 ? "" : "s"} changed`
+      );
+    }
+    if (changedContracts.length > 0) {
+      l2SummaryParts.push(
+        `${changedContracts.length} contract${changedContracts.length === 1 ? "" : "s"} changed`
+      );
+    }
+    if (l2SummaryParts.length === 0) {
+      l2SummaryParts.push(st.behavioralChange || st.diffSummary || "Internal implementation updated");
+    }
+    scoped.push({
+      id: `layer-change:L2:${st.id}`,
+      kind: "change",
+      depthLevel: 2,
+      scopeId: st.id,
+      title: `Step Design Changes \xB7 ${st.title}`,
+      subtitle: l2SummaryParts.join(" \xB7 "),
+      source: "builtin",
+      defaultVisible: snapshot.target.kind === "pr",
+      defaultOpacity: 1,
+      style: { tint: "amber", borderStyle: "solid", badgeLabel: "DESIGN DIFF" },
+      count: Math.max(1, changedRules.length + changedContracts.length),
+      nodeAnnotations: {
+        [st.id]: [
+          {
+            id: `chg-l2:${st.id}`,
+            state: st.diffStatus,
+            badge: "DESIGN DIFF",
+            headline: l2SummaryParts.join(" \xB7 "),
+            rationale: st.changeRationale
+          }
+        ]
+      },
+      edgeOverlays: [],
+      regionOverlays: []
+    });
+  }
+  return scoped;
 }
 var customProducers, BUILTIN_PRODUCERS;
 var init_map_layers = __esm({
@@ -12323,6 +12506,52 @@ __export(engine_exports, {
 import { randomUUID as randomUUID4 } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs12 from "node:fs";
+import path15 from "node:path";
+function cleanHumanSentence(raw) {
+  const stripped = raw.replace(/!\[[^\]]*]\([^)]*\)/g, "").replace(/\[([^\]]+)]\([^)]*\)/g, "$1").replace(/<[^>]+>/g, "").replace(/`+/g, "").replace(/\*\*|__/g, "").replace(/\s+/g, " ").trim();
+  if (!stripped) return "";
+  const firstSentence = stripped.match(/^(.{18,165}?[.!?])(?:\s|$)/)?.[1] ?? stripped.slice(0, 160);
+  return firstSentence.endsWith(".") || firstSentence.endsWith("!") || firstSentence.endsWith("?") ? firstSentence : `${firstSentence}.`;
+}
+function extractHumanProjectPurpose(repoPath, repoName, scenarios) {
+  try {
+    const pkgPath = path15.join(repoPath, "package.json");
+    if (fs12.existsSync(pkgPath)) {
+      const pkg = JSON.parse(fs12.readFileSync(pkgPath, "utf8"));
+      if (typeof pkg.description === "string" && pkg.description.trim().length >= 16) {
+        return `${repoName} \u2014 ${cleanHumanSentence(pkg.description)}`;
+      }
+    }
+  } catch {
+  }
+  try {
+    const readmeCandidates = ["README.md", "readme.md", "Readme.md"];
+    for (const name of readmeCandidates) {
+      const p = path15.join(repoPath, name);
+      if (!fs12.existsSync(p)) continue;
+      const lines = fs12.readFileSync(p, "utf8").split(/\r?\n/);
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("![") || trimmed.startsWith("[![") || trimmed.startsWith(">") || trimmed.startsWith("```") || trimmed.startsWith("|") || trimmed.startsWith("-")) {
+          continue;
+        }
+        const cleaned = cleanHumanSentence(trimmed);
+        if (cleaned.length >= 24) {
+          return cleaned.toLowerCase().startsWith(repoName.toLowerCase()) ? cleaned : `${repoName} \u2014 ${cleaned}`;
+        }
+      }
+    }
+  } catch {
+  }
+  const primaryTitles = scenarios.filter((s) => !s.parentFlowId).slice(0, 3).map((s) => s.title.replace(/\s+/g, " ").trim().toLowerCase());
+  if (primaryTitles.length >= 2) {
+    return `${repoName} \u2014 Handles ${primaryTitles[0]} and ${primaryTitles[1]} end to end.`;
+  }
+  if (primaryTitles.length === 1) {
+    return `${repoName} \u2014 Runs ${primaryTitles[0]} end to end.`;
+  }
+  return "";
+}
 var FlowLensEngine;
 var init_engine = __esm({
   "src/core/engine.ts"() {
@@ -12416,6 +12645,14 @@ var init_engine = __esm({
           graph.nodes,
           graph.edges
         );
+        const groundedPurpose = extractHumanProjectPurpose(
+          resolvedTarget.repoPath,
+          resolvedTarget.repoName,
+          scenarios
+        );
+        if (groundedPurpose) {
+          mainFlow.narrative = groundedPurpose;
+        }
         const addedNodes = graph.nodes.filter((n) => n.diffStatus === "added").length;
         const modifiedNodes = graph.nodes.filter((n) => n.diffStatus === "modified").length;
         const removedNodes = graph.nodes.filter((n) => n.diffStatus === "removed").length;
@@ -12636,17 +12873,18 @@ import { execFile as execFile2 } from "node:child_process";
 // src/server/http-server.ts
 init_agent_bridge();
 init_engine();
+init_map_layers();
 init_forge();
 import fs15 from "node:fs";
 import http from "node:http";
-import path17 from "node:path";
+import path18 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/core/settings.ts
 init_ai_provider();
 import fs13 from "node:fs";
 import os8 from "node:os";
-import path15 from "node:path";
+import path16 from "node:path";
 
 // src/providers/forge-provider.ts
 init_settings_store();
@@ -13480,12 +13718,12 @@ function toProviderPartial(input) {
   return partial;
 }
 function isCopilotExtensionInstalled() {
-  const copilotHome = process.env.COPILOT_HOME || path15.join(os8.homedir(), ".copilot");
-  const extEntry = path15.join(copilotHome, "extensions", "flowlens", "extension.mjs");
+  const copilotHome = process.env.COPILOT_HOME || path16.join(os8.homedir(), ".copilot");
+  const extEntry = path16.join(copilotHome, "extensions", "flowlens", "extension.mjs");
   return fs13.existsSync(extEntry);
 }
 function isClaudeMcpInstalled() {
-  const claudeJson = path15.join(os8.homedir(), ".claude.json");
+  const claudeJson = path16.join(os8.homedir(), ".claude.json");
   if (fs13.existsSync(claudeJson)) {
     try {
       const parsed = JSON.parse(fs13.readFileSync(claudeJson, "utf8"));
@@ -13614,15 +13852,15 @@ init_settings_store();
 // src/server/integrations.ts
 import fs14 from "node:fs";
 import os9 from "node:os";
-import path16 from "node:path";
+import path17 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 function findPackageRoot() {
-  let dir = path16.dirname(fileURLToPath3(import.meta.url));
+  let dir = path17.dirname(fileURLToPath3(import.meta.url));
   for (let i = 0; i < 5; i++) {
-    if (fs14.existsSync(path16.join(dir, "package.json"))) {
+    if (fs14.existsSync(path17.join(dir, "package.json"))) {
       return dir;
     }
-    const parent = path16.dirname(dir);
+    const parent = path17.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -13630,17 +13868,17 @@ function findPackageRoot() {
 }
 function installCopilotExtension(customDestRoot) {
   const pkgRoot = findPackageRoot();
-  const srcExtDir = path16.join(pkgRoot, ".github", "extensions", "flowlens");
-  const srcExtFile = path16.join(srcExtDir, "extension.mjs");
+  const srcExtDir = path17.join(pkgRoot, ".github", "extensions", "flowlens");
+  const srcExtFile = path17.join(srcExtDir, "extension.mjs");
   if (!fs14.existsSync(srcExtFile)) {
     throw new Error(
       `Built Copilot extension not found at ${srcExtFile}. Run 'npm run build' first.`
     );
   }
-  const copilotHome = customDestRoot || process.env.COPILOT_HOME || path16.join(os9.homedir(), ".copilot");
-  const destExtDir = path16.join(copilotHome, "extensions", "flowlens");
-  if (path16.resolve(srcExtDir) !== path16.resolve(destExtDir)) {
-    fs14.mkdirSync(path16.dirname(destExtDir), { recursive: true });
+  const copilotHome = customDestRoot || process.env.COPILOT_HOME || path17.join(os9.homedir(), ".copilot");
+  const destExtDir = path17.join(copilotHome, "extensions", "flowlens");
+  if (path17.resolve(srcExtDir) !== path17.resolve(destExtDir)) {
+    fs14.mkdirSync(path17.dirname(destExtDir), { recursive: true });
     fs14.rmSync(destExtDir, { recursive: true, force: true });
     fs14.cpSync(srcExtDir, destExtDir, { recursive: true });
   }
@@ -13648,7 +13886,7 @@ function installCopilotExtension(customDestRoot) {
     let count = 0;
     for (const ent of fs14.readdirSync(d, { withFileTypes: true })) {
       if (ent.isDirectory()) {
-        count += countFiles(path16.join(d, ent.name));
+        count += countFiles(path17.join(d, ent.name));
       } else {
         count += 1;
       }
@@ -13662,8 +13900,8 @@ function installCopilotExtension(customDestRoot) {
 }
 function installClaudeMcpConfig(customClaudeJsonPath) {
   const pkgRoot = findPackageRoot();
-  const cliPath = path16.join(pkgRoot, "dist", "cli.mjs");
-  const configPath = customClaudeJsonPath || path16.join(os9.homedir(), ".claude.json");
+  const cliPath = path17.join(pkgRoot, "dist", "cli.mjs");
+  const configPath = customClaudeJsonPath || path17.join(os9.homedir(), ".claude.json");
   let existing = {};
   if (fs14.existsSync(configPath)) {
     try {
@@ -13681,7 +13919,7 @@ function installClaudeMcpConfig(customClaudeJsonPath) {
     args: ["-y", "github:dvireich/FlowLens", "mcp"]
   };
   existing.mcpServers = mcpServers;
-  fs14.mkdirSync(path16.dirname(configPath), { recursive: true });
+  fs14.mkdirSync(path17.dirname(configPath), { recursive: true });
   fs14.writeFileSync(configPath, JSON.stringify(existing, null, 2), "utf8");
   return { configPath };
 }
@@ -13720,15 +13958,15 @@ var MIME_TYPES = {
   ".woff2": "font/woff2"
 };
 function resolveDefaultStaticDir() {
-  const here = path17.dirname(fileURLToPath4(import.meta.url));
+  const here = path18.dirname(fileURLToPath4(import.meta.url));
   const candidates = [
-    path17.join(here, "public"),
-    path17.join(here, "..", "dist", "public"),
-    path17.join(here, "..", "..", "dist", "public"),
-    path17.join(process.cwd(), "dist", "public")
+    path18.join(here, "public"),
+    path18.join(here, "..", "dist", "public"),
+    path18.join(here, "..", "..", "dist", "public"),
+    path18.join(process.cwd(), "dist", "public")
   ];
   for (const dir of candidates) {
-    if (fs15.existsSync(path17.join(dir, "index.html"))) {
+    if (fs15.existsSync(path18.join(dir, "index.html"))) {
       return dir;
     }
   }
@@ -13837,10 +14075,12 @@ data: ${JSON.stringify(data)}
 data: ${JSON.stringify({ connected: true })}
 
 `);
-        res.write(`event: snapshot
+        if (reqUrl.searchParams.get("initial") !== "0") {
+          res.write(`event: snapshot
 data: ${JSON.stringify(currentSnap)}
 
 `);
+        }
         sseClients.add(res);
         req.on("close", () => {
           sseClients.delete(res);
@@ -13859,7 +14099,7 @@ data: ${JSON.stringify(currentSnap)}
       if (req.method === "GET" && pathname === "/api/snapshot") {
         const snap = await engine.getSnapshot();
         const lodParam = reqUrl.searchParams.get("lod");
-        if (lodParam === "0") {
+        if (lodParam === "0" && snap.nodes.length > 120) {
           const compactSnap = {
             ...snap,
             nodes: snap.nodes.map((n) => ({
@@ -13907,7 +14147,8 @@ data: ${JSON.stringify(currentSnap)}
           }
         }
         const nodes = snap.nodes.filter((n) => refNodeIds.has(n.id));
-        sendJson(res, 200, { flow, nodes });
+        const layers = produceScopedFlowLayers(snap, flow.id);
+        sendJson(res, 200, { flow, nodes, layers });
         return;
       }
       if (req.method === "GET" && pathname.startsWith("/api/node/") && pathname.endsWith("/detail")) {
@@ -14180,9 +14421,9 @@ data: ${JSON.stringify(currentSnap)}
       const staticDir = options.staticDir ?? resolveDefaultStaticDir();
       if (staticDir) {
         const relReq = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-        const resolvedAsset = path17.resolve(staticDir, relReq);
-        if (resolvedAsset.startsWith(path17.resolve(staticDir)) && fs15.existsSync(resolvedAsset) && fs15.statSync(resolvedAsset).isFile()) {
-          const ext = path17.extname(resolvedAsset).toLowerCase();
+        const resolvedAsset = path18.resolve(staticDir, relReq);
+        if (resolvedAsset.startsWith(path18.resolve(staticDir)) && fs15.existsSync(resolvedAsset) && fs15.statSync(resolvedAsset).isFile()) {
+          const ext = path18.extname(resolvedAsset).toLowerCase();
           res.writeHead(200, {
             "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
             "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600"
@@ -14191,7 +14432,7 @@ data: ${JSON.stringify(currentSnap)}
           return;
         }
         if (!pathname.startsWith("/api/")) {
-          const indexFile = path17.join(staticDir, "index.html");
+          const indexFile = path18.join(staticDir, "index.html");
           if (fs15.existsSync(indexFile)) {
             res.writeHead(200, {
               "Content-Type": "text/html; charset=utf-8",

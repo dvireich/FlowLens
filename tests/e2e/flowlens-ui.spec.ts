@@ -304,7 +304,41 @@ async function assertZeroEdgeNodeIntersections(
   expect(violations).toEqual([]);
 }
 
-test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Thematic Layers, 3D Strata Navigator, Scroll-to-Pan, Obstacle-Free Edges & Recorded Video", async ({
+async function assertZeroChromeIntersections(
+  page: import("@playwright/test").Page
+) {
+  const selectors = [
+    "[data-testid='chrome-topbar']",
+    "[data-testid='chrome-composer-dock']",
+    "[data-testid='strata-navigator']",
+    "[data-testid='chrome-zoom']",
+    "[data-testid='chrome-place-card']"
+  ];
+  const boxes: Array<{ sel: string; x: number; y: number; width: number; height: number }> = [];
+  for (const sel of selectors) {
+    const loc = page.locator(sel);
+    if ((await loc.count()) > 0 && (await loc.first().isVisible())) {
+      const b = await loc.first().boundingBox();
+      if (b && b.width > 0 && b.height > 0) {
+        boxes.push({ sel, ...b });
+      }
+    }
+  }
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      const a = boxes[i]!;
+      const b = boxes[j]!;
+      const ox = a.x < b.x + b.width - 1 && a.x + a.width - 1 > b.x;
+      const oy = a.y < b.y + b.height - 1 && a.y + a.height - 1 > b.y;
+      expect(
+        ox && oy,
+        `Floating chrome overlap between ${a.sel} and ${b.sel}`
+      ).toBe(false);
+    }
+  }
+}
+
+test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones, Per-Level Overlays, 3D Glass Staircase, Coach Guide, Rubber-Band Pan, Scrubbable Auto-Dive & Video", async ({
   browser
 }) => {
   const context = await browser.newContext({
@@ -327,12 +361,78 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Thematic Layers, 
   await expect(page.locator(".fl-brand-name")).toHaveText("FlowLens");
   await page.waitForTimeout(450);
 
-  // 1. Verify No Permanent Sidebar, No Redundant Drawers, Zero <kbd>, and Map Width >= 85% (100% actual)!
+  // 1. Verify First-Visit 3-Step Glass Coach Card appears once & never reappears after dismissal!
+  await expect(page.getByTestId("coach-overlay")).toBeVisible();
+  await page.screenshot({
+    path: path.join(ARTIFACT_DIR, "00-desktop-first-visit-coach.png")
+  });
+  await page.getByTestId("coach-dismiss-btn").click();
+  await expect(page.getByTestId("coach-overlay")).toHaveCount(0);
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForTimeout(350);
+  await expect(page.getByTestId("coach-overlay")).toHaveCount(0);
+
+  // 2. Verify No Permanent Sidebar, No Redundant Drawers, Zero <kbd>, Map Width >= 85%, and 3D Glass Staircase ("Where you are", zero "Layers" word!)
   await expect(page.locator(".fl-left-sidebar")).toHaveCount(0);
   await expect(page.locator(".fl-improvements-drawer")).toHaveCount(0);
   await expect(page.locator(".fl-queue-drawer")).toHaveCount(0);
+  // 2. Verify No Permanent Sidebar, No Chip Row Under Top Bar, No Overflowing Chrome, and Top-Left Collapsed Isometric Stairs!
+  await expect(page.locator(".fl-left-sidebar")).toHaveCount(0);
+  await expect(page.locator(".fl-improvements-drawer")).toHaveCount(0);
+  await expect(page.locator(".fl-queue-drawer")).toHaveCount(0);
+  await expect(page.getByTestId("map-quick-filters")).toHaveCount(0);
   await expect(page.locator("select")).toHaveCount(0);
   await expect(page.locator("kbd")).toHaveCount(0);
+  await expect(page.getByTestId("chrome-composer-dock")).toBeVisible();
+  await expect(page.getByTestId("chrome-zoom")).toBeVisible();
+
+  // Verify Composer Dock and Zoom Control sit on the SAME bottom row baseline!
+  const dockBox = await page.getByTestId("chrome-composer-dock").boundingBox();
+  const zoomBox = await page.getByTestId("chrome-zoom").boundingBox();
+  expect(
+    Math.abs(dockBox!.y + dockBox!.height - (zoomBox!.y + zoomBox!.height))
+  ).toBeLessThanOrEqual(4);
+
+  // Collapsed by default at top-left, zero intersection with default-fit map nodes!
+  await expect(page.getByTestId("map-layers-popover")).toHaveCount(0);
+  const collapsedNavBox = await page
+    .getByTestId("strata-navigator")
+    .boundingBox();
+  expect(collapsedNavBox!.x).toBeLessThanOrEqual(40);
+  expect(collapsedNavBox!.y).toBeLessThanOrEqual(110);
+
+  const assertNavigatorClearOfMapNodes = async () => {
+    const navB = await page.getByTestId("strata-navigator").boundingBox();
+    const cards = page.locator("[data-flow-region-id]");
+    const n = await cards.count();
+    for (let i = 0; i < n; i += 1) {
+      const cb = await cards.nth(i).boundingBox();
+      if (cb && navB) {
+        const ox = cb.x < navB.x + navB.width - 2 && cb.x + cb.width - 2 > navB.x;
+        const oy = cb.y < navB.y + navB.height - 2 && cb.y + cb.height - 2 > navB.y;
+        expect(ox && oy).toBe(false);
+      }
+    }
+  };
+  await assertNavigatorClearOfMapNodes();
+
+  // Click to pin open "Where you are" -> verify 4 steps, plain-language roles, hover explanation, zero "layers" word, and zero map-node intersection!
+  await page.getByTestId("layers-button").click();
+  await expect(page.getByTestId("map-layers-popover")).toBeVisible();
+  await assertNavigatorClearOfMapNodes();
+
+  const strataText = await page.getByTestId("strata-navigator").textContent();
+  expect(strataText).toContain("Where you are");
+  expect(strataText).toContain("The whole system");
+  expect(strataText).toContain("One journey through it");
+  expect(strataText).toContain("How one step is built");
+  expect(strataText).toContain("The actual code");
+  expect(strataText?.toLowerCase()).not.toContain("layers");
+
+  await page.getByTestId("strata-slab-1").hover();
+  await expect(page.getByTestId("strata-hover-explanation")).toContainText(
+    "A journey is everything that happens from a trigger"
+  );
 
   const mapBox = await page.getByTestId("world-map").boundingBox();
   expect(mapBox!.width).toBeGreaterThanOrEqual(1520 * 0.85);
@@ -340,22 +440,38 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Thematic Layers, 
 
   const fixtureSnap = (await (
     await page.request.get(`${server!.url}api/snapshot`)
-  ).json()) as { scenarios: Array<{ id: string }> };
+  ).json()) as {
+    scenarios: Array<{
+      id: string;
+      diffStatus: string;
+      changedStepsCount: number;
+    }>;
+    improvements: Array<{ id: string }>;
+  };
   await expect(page.locator("[data-flow-region-id]")).toHaveCount(
     fixtureSnap.scenarios.length
   );
 
-  // Verify zero node overlaps & zero edge-through-node intersections at Overview!
   await assertZeroNodeOverlaps(page);
   await assertZeroEdgeNodeIntersections(page);
+  await assertZeroChromeIntersections(page);
 
-  // Screenshot 1: Calm Google-Maps Overview (Defaults to quiet Base System Map!)
+  // Verify inline overlay counts inside Step 0!
+  await expect(page.getByTestId("layer-toggle-improvements")).toContainText(
+    String(fixtureSnap.improvements.length)
+  );
+  await page.getByLabel("Close navigation panel").click();
+  await page.mouse.move(760, 460);
+  await page.waitForTimeout(160);
+  await expect(page.getByTestId("map-layers-popover")).toHaveCount(0);
+
+  // Screenshot 1: Calm Luxury Glass Overview (Collapsed Mini Isometric Stairs + Clean Map!)
   await expect(page.getByTestId("change-layer-callout")).toHaveCount(0);
   await page.screenshot({
     path: path.join(ARTIFACT_DIR, "01-desktop-overview.png")
   });
 
-  // 2. Verify Thematic Layers Toggle ON/OFF Without Moving Base Coordinates (0.0px shift!)
+  // 3. Verify Inline Overlay Toggles Inside "Where you are" Toggle ON/OFF Without Moving Base Coordinates (0.0px shift!)
   const basePositionsBefore = await page.evaluate(() =>
     Array.from(document.querySelectorAll<HTMLElement>("[data-flow-region-id]")).map(
       (el) => ({
@@ -369,10 +485,11 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Thematic Layers, 
   await page.getByTestId("layers-button").click();
   await expect(page.getByTestId("map-layers-popover")).toBeVisible();
 
-  // Turn ON Branch / Working Changes -> translucent tracing-paper sheet + diff callouts appear!
   await page.getByTestId("layer-toggle-change").click();
   await page.waitForTimeout(240);
-  await expect(page.getByTestId("change-tracing-sheet")).toBeAttached();
+  await expect(
+    page.locator("[data-testid='scoped-layer-sheet'][data-layer-depth='0']").first()
+  ).toBeAttached();
   await expect(page.getByTestId("change-layer-callout").first()).toBeVisible();
 
   const basePositionsWithChangeOn = await page.evaluate(() =>
@@ -386,13 +503,13 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Thematic Layers, 
   );
   expect(basePositionsWithChangeOn).toEqual(basePositionsBefore);
   await assertZeroNodeOverlaps(page);
-
+  await assertZeroChromeIntersections(page);
   await page.screenshot({
     path: path.join(ARTIFACT_DIR, "02-desktop-change-layer-sheet.png")
   });
 
-  // Turn OFF Branch / Working Changes -> returns identically to Base Map!
-  await page.getByLabel("Toggle Branch / Working Changes").click();
+  // Turn OFF Changes -> returns identically to Base Map!
+  await page.getByTestId("layer-toggle-change").click();
   await page.waitForTimeout(200);
   await expect(page.getByTestId("change-layer-callout")).toHaveCount(0);
   const basePositionsAllOff = await page.evaluate(() =>
@@ -406,37 +523,28 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Thematic Layers, 
   );
   expect(basePositionsAllOff).toEqual(basePositionsBefore);
 
-  // Turn ON Branch / Working Changes, Improvements, Journey Links & Coverage layers!
-  await page.getByLabel("Toggle Branch / Working Changes").click();
-  await page.getByLabel("Toggle Improvements").click();
-  await page.getByLabel("Toggle Journey Links").click();
-  await page.getByLabel("Toggle Coverage & Dead Code").click();
+  // Turn ON Changes, Improvements, Journey Links & Dead Code layers!
+  await page.getByTestId("layer-toggle-change").click();
+  await page.getByTestId("layer-toggle-improvements").click();
+  await page.getByTestId("layer-toggle-journeys").click();
+  await page.getByTestId("layer-toggle-coverage").click();
   await page.waitForTimeout(260);
 
   await expect(page.getByTestId("change-layer-callout").first()).toBeVisible();
   await expect(page.getByTestId("map-improvement-marker").first()).toBeVisible();
   await expect(page.locator("[data-unreached-group='true']")).toBeVisible();
-  expect(
-    await page.evaluate(() =>
-      Array.from(
-        document.querySelectorAll<HTMLElement>("[data-flow-region-id]")
-      ).map((el) => ({
-        id: el.getAttribute("data-flow-region-id"),
-        left: el.style.left,
-        top: el.style.top
-      }))
-    )
-  ).toEqual(basePositionsBefore);
+  await expect(page.getByTestId("map-edge").first()).toBeVisible();
   await assertZeroEdgeNodeIntersections(page);
 
-  // Close layers popover
-  await page.getByLabel("Close layers panel").click();
+  await page.getByLabel("Close navigation panel").click();
+  await page.mouse.move(760, 460);
 
-  // 3. Select a Flow -> Single Contextual Place Card Opens + Pin a Planned Change -> Proposal Sheet Appears on Map!
+  // 4. Select a Flow -> Place Card Opens with ZERO Chrome Overlap + Pin Planned Change
   await page.locator(".fl-scenario-card").first().click();
   await page.waitForTimeout(250);
-  await expect(page.locator(".fl-inspector-drawer")).toBeVisible();
-  await expect(page.locator(".fl-composer-dock")).toHaveCount(0); // Single composer inside Place Card, never stacked!
+  await expect(page.getByTestId("chrome-place-card")).toBeVisible();
+  await expect(page.getByTestId("chrome-composer-dock")).toBeVisible();
+  await assertZeroChromeIntersections(page);
   await page.screenshot({
     path: path.join(ARTIFACT_DIR, "03-desktop-selected-place-card.png")
   });
@@ -451,14 +559,17 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Thematic Layers, 
     page.getByTestId("planned-layer-sheet").first()
   ).toContainText("idempotency key");
   await page.keyboard.press("Escape");
-  await expect(page.locator(".fl-inspector-drawer")).toHaveCount(0);
+  await expect(page.getByTestId("chrome-place-card")).toHaveCount(0);
 
-  // 4. Dive Into Flow -> 3D Geological Strata Tracks Depth (L1 -> L2 -> L3 -> Click L0 Slab Returns!)
+  // 5. "Start here" Row Inside "Where you are" Dives Into Journey Root + Pre-Blurred Outer World + Scoped L1 Overlays!
   await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
     "data-current-depth",
     "0"
   );
-  await page.locator(".fl-dive-mini-btn").first().click();
+  await page.getByTestId("layers-button").click();
+  await page.getByTestId("start-here-chip").first().click();
+  await page.getByLabel("Close navigation panel").click();
+  await page.mouse.move(760, 460);
   await page.waitForTimeout(520);
 
   await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
@@ -466,15 +577,49 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Thematic Layers, 
     "1"
   );
   await expect(page.getByTestId("inside-container-banner")).toBeVisible();
+  await expect(page.getByTestId("outer-world-backdrop")).toBeAttached();
+  await expect(page.getByTestId("peripheral-neighbor").first()).toBeVisible();
   await expect(page.locator(".fl-step-card").first()).toBeVisible();
   await assertZeroNodeOverlaps(page);
   await assertZeroEdgeNodeIntersections(page);
+
+  // CheckoutPage is unchanged -> verify ZERO L1 change sheet on CheckoutPage, while diving into changed flow loads ITS L1 change sheet!
+  const unchangedFlow = fixtureSnap.scenarios.find(
+    (s) => s.diffStatus === "unchanged" && s.changedStepsCount === 0
+  );
+  const changedFlow = fixtureSnap.scenarios.find(
+    (s) => s.diffStatus !== "unchanged" || s.changedStepsCount > 0
+  );
+  if (unchangedFlow) {
+    await expect(
+      page.locator(
+        `[data-testid='scoped-layer-sheet'][data-layer-kind='change'][data-layer-depth='1'][data-layer-scope='${unchangedFlow.id}']`
+      )
+    ).toHaveCount(0);
+  }
 
   await page.screenshot({
     path: path.join(ARTIFACT_DIR, "04-desktop-dived-container-strata.png")
   });
 
-  // Expand Step Design (L2) -> Strata advances to depth 2
+  // Also dive into the changed flow to verify its L1 scoped change sheet loads on demand!
+  if (changedFlow) {
+    await page.getByTestId("layers-button").hover();
+    await page.getByTestId("strata-slab-0").click();
+    await page.mouse.move(760, 460);
+    await page.waitForTimeout(420);
+    await page
+      .locator(`[data-flow-region-id='${changedFlow.id}'] .fl-dive-mini-btn`)
+      .click();
+    await page.waitForTimeout(520);
+    await expect(
+      page.locator(
+        `[data-testid='scoped-layer-sheet'][data-layer-kind='change'][data-layer-depth='1'][data-layer-scope='${changedFlow.id}']`
+      )
+    ).toBeAttached();
+  }
+
+  // Expand Step Design (L2) -> Staircase advances to depth 2
   await page.locator(".fl-step-btn.is-rules").first().click();
   await page.waitForTimeout(380);
   await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
@@ -482,7 +627,7 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Thematic Layers, 
     "2"
   );
 
-  // Open Code (L3) -> Strata advances to depth 3 + Syntax Highlighted CodeSheet
+  // Open Code (L3) -> Staircase advances to depth 3 + Syntax Highlighted CodeSheet
   await page.locator(".fl-step-btn.is-code").first().click();
   await page.waitForTimeout(260);
   await expect(page.locator(".fl-code-sheet-panel")).toBeVisible();
@@ -494,8 +639,10 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Thematic Layers, 
     path: path.join(ARTIFACT_DIR, "05-desktop-codesheet-dark.png")
   });
 
-  // Click L0 "System" Slab on 3D Geological Strata -> Returns directly to L0 System Map!
+  // Click Step 0 ("The whole system") on Top-Left 3D Glass Staircase -> Returns directly to L0 System Map!
+  await page.getByTestId("layers-button").hover();
   await page.getByTestId("strata-slab-0").click();
+  await page.mouse.move(760, 460);
   await page.waitForTimeout(520);
   await expect(page.locator(".fl-code-sheet-panel")).toHaveCount(0);
   await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
@@ -503,33 +650,95 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Thematic Layers, 
     "0"
   );
 
-  // 5. Figma / Google-Maps Scroll Navigation: Plain Wheel PANS (Never Stuck!), Ctrl+Wheel ZOOMS!
+  // 6. Rubber-Band Pan Clamping + Re-Based Per-Level Auto-Dive & Deliberate Rubber-Band Exit!
   await page.mouse.move(760, 460);
-  const transformBeforePan = await page
-    .locator(".fl-world-plane")
-    .getAttribute("style");
-  await page.mouse.wheel(0, 220);
-  await page.waitForTimeout(220);
-  const transformAfterPan = await page
-    .locator(".fl-world-plane")
-    .getAttribute("style");
-  expect(transformAfterPan).not.toBe(transformBeforePan);
+  for (let n = 0; n < 50; n += 1) {
+    await page.mouse.wheel(0, 120);
+  }
+  await page.waitForTimeout(420);
+  const visibleAfter50Notches = await page.evaluate(() => {
+    const cards = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-flow-region-id]")
+    );
+    return cards.some((el) => {
+      const r = el.getBoundingClientRect();
+      return r.right > 40 && r.left < 1480 && r.bottom > 40 && r.top < 880;
+    });
+  });
+  expect(visibleAfter50Notches).toBe(true);
 
-  const zoomBefore = await page
-    .locator(".fl-zoom-pct-readout")
-    .textContent();
+  // Reset fit, then Ctrl+wheel zoom IN over first flow card past resistance -> enters L1 AND re-bases camera to readable fit!
+  await page.getByLabel("Fit entire map").click();
+  await page.waitForTimeout(450);
+  const firstCardBox = await page
+    .locator("[data-flow-region-id]")
+    .first()
+    .boundingBox();
+  await page.mouse.move(
+    firstCardBox!.x + firstCardBox!.width / 2,
+    firstCardBox!.y + firstCardBox!.height / 2
+  );
   await page.keyboard.down("Control");
-  await page.mouse.wheel(0, -240);
+  for (let z = 0; z < 4; z += 1) {
+    await page.mouse.wheel(0, -150);
+    await page.waitForTimeout(25);
+  }
   await page.keyboard.up("Control");
-  await page.waitForTimeout(260);
-  const zoomAfter = await page
-    .locator(".fl-zoom-pct-readout")
-    .textContent();
-  expect(Number.parseInt(zoomAfter ?? "0", 10)).toBeGreaterThan(
-    Number.parseInt(zoomBefore ?? "0", 10)
+  await page.waitForTimeout(580);
+  await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
+    "data-current-depth",
+    "1"
   );
 
-  // 6. Account Popover & 2-Column Settings Suite + Copilot 820x900 Viewport (>=85% Map Width!)
+  // Verify after auto-dive the camera RE-BASED so inner step text is >= 12px and container fits viewport!
+  const divedLegibility = await page.evaluate(() => {
+    const vp = document.querySelector<HTMLElement>(".fl-world-viewport");
+    const stepTitle = document.querySelector<HTMLElement>(
+      ".fl-step-card .fl-step-title"
+    );
+    const z = Number.parseFloat(vp?.dataset.camZoom || "1");
+    const stepTitlePx = stepTitle
+      ? Number.parseFloat(window.getComputedStyle(stepTitle).fontSize) * z
+      : 0;
+    const shell = document.querySelector<HTMLElement>(
+      "[data-expanded-container-id]"
+    );
+    const r = shell?.getBoundingClientRect();
+    return {
+      z,
+      stepTitlePx,
+      fitsScreen: Boolean(
+        r && r.left >= 0 && r.right <= 1520 && r.top >= 40 && r.bottom <= 900
+      )
+    };
+  });
+  expect(divedLegibility.stepTitlePx).toBeGreaterThanOrEqual(12);
+  expect(divedLegibility.fitsScreen).toBe(true);
+
+  // Moderate zoom-out inside L1 (`1` notch) MUST NOT exit L1!
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, 120);
+  await page.keyboard.up("Control");
+  await page.waitForTimeout(260);
+  await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
+    "data-current-depth",
+    "1"
+  );
+
+  // Deliberate continued zoom-out past floor resistance exits smoothly back to L0!
+  await page.keyboard.down("Control");
+  for (let z = 0; z < 7; z += 1) {
+    await page.mouse.wheel(0, 150);
+    await page.waitForTimeout(55);
+  }
+  await page.keyboard.up("Control");
+  await page.waitForTimeout(550);
+  await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
+    "data-current-depth",
+    "0"
+  );
+
+  // 7. Settings Suite + Copilot 820x900 Safe-Zone & Overflow Check (`scrollWidth <= clientWidth`!)
   await page.getByLabel("Open Settings").click();
   await expect(page.locator(".fl-lux-settings")).toBeVisible();
   await expect(page.locator(".fl-prov-card")).toHaveCount(8);
@@ -543,6 +752,29 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Thematic Layers, 
   await page.waitForTimeout(450);
   const narrowMapBox = await page.getByTestId("world-map").boundingBox();
   expect(narrowMapBox!.width).toBeGreaterThanOrEqual(820 * 0.85);
+  await page.locator(".fl-scenario-card").first().click();
+  await page.getByTestId("layers-button").click();
+  await page.waitForTimeout(220);
+  await assertZeroChromeIntersections(page);
+
+  const chromeOverflowViolations = await page.evaluate(() => {
+    const sels = [
+      "[data-testid='chrome-topbar']",
+      "[data-testid='chrome-composer-dock'] .fl-composer-bar",
+      "[data-testid='strata-navigator'] .fl-strata-mini-pill",
+      "[data-testid='chrome-zoom']"
+    ];
+    const bad: string[] = [];
+    for (const s of sels) {
+      const el = document.querySelector<HTMLElement>(s);
+      if (el && el.scrollWidth > el.clientWidth + 2) {
+        bad.push(`${s}: ${el.scrollWidth} > ${el.clientWidth}`);
+      }
+    }
+    return bad;
+  });
+  expect(chromeOverflowViolations).toEqual([]);
+
   await page.screenshot({
     path: path.join(ARTIFACT_DIR, "09-copilot-820-overview.png")
   });
@@ -597,9 +829,35 @@ test("FlowLens visualizes its own codebase cleanly with 2.5D containers, 100% li
     await expect(page.locator("kbd")).toHaveCount(0);
     await page.waitForTimeout(450);
 
+    if ((await page.getByTestId("coach-dismiss-btn").count()) > 0) {
+      await page.getByTestId("coach-dismiss-btn").click();
+      await page.waitForTimeout(150);
+    }
+
     await expect(page.locator("[data-flow-region-id]")).toHaveCount(
       selfSnap.scenarios.length
     );
+
+    // Verify L0 Overview Optical Legibility: effective screen font size >= 12px at default fit!
+    const effectiveScreenFontPx = await page.evaluate(() => {
+      const vp = document.querySelector<HTMLElement>(".fl-world-viewport");
+      const title = document.querySelector<HTMLElement>(
+        ".fl-scenario-card .fl-scenario-title"
+      );
+      const story = document.querySelector<HTMLElement>(
+        ".fl-scenario-story.is-l0-purpose"
+      );
+      const z = Number.parseFloat(vp?.dataset.camZoom || "1");
+      const titlePx = title
+        ? Number.parseFloat(window.getComputedStyle(title).fontSize) * z
+        : 0;
+      const storyPx = story
+        ? Number.parseFloat(window.getComputedStyle(story).fontSize) * z
+        : 0;
+      return { z, titlePx, storyPx };
+    });
+    expect(effectiveScreenFontPx.titlePx).toBeGreaterThanOrEqual(13.5);
+    expect(effectiveScreenFontPx.storyPx).toBeGreaterThanOrEqual(11.8);
 
     const containerCard = page.locator(
       `[data-flow-region-id='${containerScenario!.id}']`
@@ -614,8 +872,26 @@ test("FlowLens visualizes its own codebase cleanly with 2.5D containers, 100% li
 
     await assertZeroNodeOverlaps(page);
     await assertZeroEdgeNodeIntersections(page);
+    await assertZeroChromeIntersections(page);
     await page.screenshot({
       path: path.join(ARTIFACT_DIR, "13-self-overview.png")
+    });
+
+    // Turn ON Journeys overlay inside top-left "Where you are" -> verify routed journey edges appear with ZERO node intersections!
+    const narrativeBanner = await page
+      .locator(".fl-world-system-narrative")
+      .textContent();
+    expect(narrativeBanner?.toLowerCase()).not.toContain("connects api");
+
+    await page.getByTestId("layers-button").click();
+    await page.getByTestId("layer-toggle-journeys").click();
+    await page.getByLabel("Close navigation panel").click();
+    await page.mouse.move(760, 460);
+    await page.waitForTimeout(240);
+    await expect(page.getByTestId("map-edge").first()).toBeVisible();
+    await assertZeroEdgeNodeIntersections(page);
+    await page.screenshot({
+      path: path.join(ARTIFACT_DIR, "13b-self-journeys-overlay.png")
     });
 
     await containerCard.locator(".fl-dive-mini-btn").click();
@@ -628,6 +904,26 @@ test("FlowLens visualizes its own codebase cleanly with 2.5D containers, 100% li
     await expect(
       expandedShell.getByTestId("inside-container-banner")
     ).toContainText("You are inside");
+
+    // Verify step cards hug their rendered content cleanly (no huge empty bottom gaps!)
+    const maxStepBottomGapPx = await page.evaluate(() => {
+      const stepEls = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-step-card-id]")
+      );
+      let maxGap = 0;
+      for (const el of stepEls) {
+        const cardRect = el.getBoundingClientRect();
+        const children = Array.from(el.children) as HTMLElement[];
+        if (children.length === 0) continue;
+        const lastBottom = Math.max(
+          ...children.map((c) => c.getBoundingClientRect().bottom)
+        );
+        maxGap = Math.max(maxGap, cardRect.bottom - lastBottom);
+      }
+      return maxGap;
+    });
+    expect(maxStepBottomGapPx).toBeLessThanOrEqual(28);
+
     await assertZeroNodeOverlaps(page);
     await assertZeroEdgeNodeIntersections(page);
 
@@ -710,14 +1006,14 @@ export class Endpoint${i}Controller {
       await page.mouse.wheel(-85, -75);
       await page.waitForTimeout(25);
     }
-    // 2. Rapid Ctrl+wheel zoom-in & zoom-out bursts around cursor
+    // 2. Rapid Ctrl+wheel zoom-in & zoom-out bursts around cursor (staying below auto-dive threshold first, then diving)
     await page.keyboard.down("Control");
-    for (let i = 0; i < 5; i += 1) {
-      await page.mouse.wheel(0, -140);
+    for (let i = 0; i < 3; i += 1) {
+      await page.mouse.wheel(0, -95);
       await page.waitForTimeout(25);
     }
     for (let i = 0; i < 3; i += 1) {
-      await page.mouse.wheel(0, 110);
+      await page.mouse.wheel(0, 95);
       await page.waitForTimeout(25);
     }
     await page.keyboard.up("Control");

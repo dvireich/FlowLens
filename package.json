@@ -1,7 +1,7 @@
 {
   "name": "flowlens",
   "version": "1.0.0",
-  "description": "Interactive System Flow, Visual Architecture Diff & Agent Control Plane for GitHub Copilot and Claude Code.",
+  "description": "Turns any repository, branch, or pull request into an interactive map of end-to-end journeys, glass diff overlays, and one-click AI changes.",
   "type": "module",
   "license": "MIT",
   "author": "Dvir Reich",

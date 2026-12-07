@@ -757,20 +757,20 @@ export function synthesizeMainSystemFlow(
   const changedStages = stages.filter(
     (s) => s.diffCounts.added + s.diffCounts.modified + s.diffCounts.removed > 0
   );
-  const firstTitle = stages[0]?.title.toLowerCase() ?? "entrypoints";
-  const lastTitle =
-    stages[stages.length - 1]?.title.toLowerCase() ?? "downstream systems";
-  const diffSentence =
+  const cleanStageSample = stages
+    .slice(0, 2)
+    .map((s) => s.subtitle.toLowerCase())
+    .join(" and ");
+  const diffNote =
     changedStages.length > 0
-      ? ` Right now, ${changedStages.length} area${
-          changedStages.length === 1 ? " has" : "s have"
-        } active changes (${changedStages
-          .slice(0, 3)
-          .map((s) => s.title.toLowerCase())
-          .join(", ")}).`
-      : " Everything currently matches the clean baseline branch.";
+      ? ` (${changedStages.length} area${
+          changedStages.length === 1 ? "" : "s"
+        } modified in this diff)`
+      : "";
 
-  const narrative = `${repoName} connects ${firstTitle} to ${lastTitle} through clean step-by-step workflows.${diffSentence}`;
+  const narrative = `${repoName} — Coordinates ${
+    cleanStageSample || "core application workflows"
+  } end to end${diffNote}.`;
 
   // Attach recognizable External Dependency badges to every Stage & SubFlow that interacts with external services
   const collectExtBadgesForNodeIds = (

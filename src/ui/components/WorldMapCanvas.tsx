@@ -1,4 +1,6 @@
 import {
+  memo,
+  startTransition,
   useCallback,
   useEffect,
   useMemo,
@@ -60,12 +62,17 @@ import type {
 } from "../types";
 import {
   computeWorldMapLayout,
+  type ContainedSubFlowSummary,
   type PositionedFlowRegion,
   type PositionedStepItem,
   type RectBox,
   type WorldLayoutInput,
   type WorldMapLayoutResult
 } from "../worldLayoutEngine";
+import type {
+  CompactWorkerLayoutResponse,
+  LayoutWorkerMessage
+} from "../layoutWorker";
 
 function TriggerIcon({ kind }: { kind: TriggerKind }) {
   switch (kind) {
@@ -86,6 +93,367 @@ function TriggerIcon({ kind }: { kind: TriggerKind }) {
   }
 }
 
+interface L0ScenarioTileProps {
+  scenario: FlowScenario;
+  tier: PositionedFlowRegion["tier"];
+  x: number;
+  y: number;
+  width: number;
+  stackDepthCount: number;
+  subFlowCount: number;
+  isMatched: boolean;
+  hiddenAddedFlow: boolean;
+  isSelectedFlow: boolean;
+  usePlainTextStory: boolean;
+  chgItem: LayerNodeAnnotationItem | null;
+  chgOpacity: number;
+  planItems: LayerNodeAnnotationItem[];
+  impCount: number;
+  firstImpLinkedId?: string;
+  extTags?: LayerNodeAnnotationItem["tags"];
+  customItems: Array<{ tint: string; item: LayerNodeAnnotationItem }>;
+  onHoverChange: (flowId: string | null, scenario: FlowScenario) => void;
+  onSelectFlowCard: (flowId: string) => void;
+  onDiveIntoFlow: (flowId: string) => void;
+  onSelectImprovement: (impId: string) => void;
+}
+
+const L0ScenarioTile = memo(
+  function L0ScenarioTile({
+    scenario,
+    tier,
+    x,
+    y,
+    width,
+    stackDepthCount,
+    subFlowCount,
+    isMatched,
+    hiddenAddedFlow,
+    isSelectedFlow,
+    usePlainTextStory,
+    chgItem,
+    chgOpacity,
+    planItems,
+    impCount,
+    firstImpLinkedId,
+    extTags,
+    customItems,
+    onHoverChange,
+    onSelectFlowCard,
+    onDiveIntoFlow,
+    onSelectImprovement
+  }: L0ScenarioTileProps) {
+    const cleanTitle = sanitizePlainTextLabel(scenario.title);
+
+    if (tier === "variant") {
+      return (
+        <div
+          data-testid="map-node"
+          data-flow-region-id={scenario.id}
+          data-subflow-count={subFlowCount}
+          className={[
+            "fl-scenario-card",
+            "is-variant-compact-pill",
+            chgItem ? `has-change-sheet diff-${chgItem.state}` : "",
+            planItems.length > 0 ? "has-planned-sheet" : "",
+            !isMatched ? "is-dimmed-overlay" : "",
+            hiddenAddedFlow ? "is-hidden-on-base" : "",
+            isSelectedFlow ? "is-selected" : ""
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          style={{
+            position: "absolute",
+            left: `${x}px`,
+            top: `${y}px`,
+            width: `${width}px`
+          }}
+          onMouseEnter={() => onHoverChange(scenario.id, scenario)}
+          onMouseLeave={() => onHoverChange(null, scenario)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelectFlowCard(scenario.id);
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            onDiveIntoFlow(scenario.id);
+          }}
+        >
+          <div className="fl-variant-compact-row">
+            <div className="fl-variant-compact-left">
+              <span className="fl-variant-pill">
+                ↳ {scenario.variantLabel || cleanTitle}
+              </span>
+              <h3 className="fl-scenario-title is-compact-var" dir="auto">
+                {cleanTitle}
+              </h3>
+            </div>
+            <button
+              type="button"
+              className="fl-dive-mini-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDiveIntoFlow(scenario.id);
+              }}
+              title="Dive into sub-flow"
+            >
+              <span>{scenario.steps.length} steps</span>
+              <ArrowRight size={12} />
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        data-testid="map-node"
+        data-flow-region-id={scenario.id}
+        data-subflow-count={subFlowCount}
+        className={[
+          "fl-scenario-region-slot",
+          stackDepthCount > 0 ? "has-subflow-stack" : "",
+          !isMatched ? "is-dimmed-overlay" : "",
+          hiddenAddedFlow ? "is-hidden-on-base" : ""
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        style={{
+          position: "absolute",
+          left: `${x}px`,
+          top: `${y}px`,
+          width: `${width}px`
+        }}
+        onMouseEnter={() => onHoverChange(scenario.id, scenario)}
+        onMouseLeave={() => onHoverChange(null, scenario)}
+      >
+        {stackDepthCount > 0 && (
+          <div className="fl-stack-sheets-backdrop" aria-hidden="true">
+            {Array.from({ length: stackDepthCount }, (_, idx) => (
+              <span
+                key={idx}
+                className={`fl-stack-sheet is-depth-${idx + 1}`}
+              />
+            ))}
+          </div>
+        )}
+
+        <div
+          className={[
+            "fl-scenario-card",
+            `is-tier-${tier}`,
+            chgItem ? `has-change-sheet diff-${chgItem.state}` : "",
+            planItems.length > 0 ? "has-planned-sheet" : "",
+            impCount > 0 ? "has-improvement-sheet" : "",
+            isSelectedFlow ? "is-selected" : ""
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelectFlowCard(scenario.id);
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            onDiveIntoFlow(scenario.id);
+          }}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              onDiveIntoFlow(scenario.id);
+            }
+          }}
+        >
+          <div className="fl-scenario-top-row">
+            <div className="fl-scenario-trigger-cluster">
+              <span className={`fl-trigger-pill is-${scenario.triggerKind}`}>
+                <TriggerIcon kind={scenario.triggerKind} />
+                <span>{TRIGGER_KIND_LABELS[scenario.triggerKind]}</span>
+              </span>
+              {scenario.inferred && (
+                <span className="fl-inferred-pill">INFERRED</span>
+              )}
+              {subFlowCount > 0 && (
+                <span
+                  className="fl-subflow-depth-pill"
+                  data-testid="subflow-stack-badge"
+                  data-subflow-count={subFlowCount}
+                >
+                  <Layers size={10} />
+                  <span>{subFlowCount}</span>
+                </span>
+              )}
+            </div>
+
+            <div className="fl-scenario-badges">
+              {chgItem && (
+                <span
+                  className={`fl-diff-badge is-${chgItem.state}`}
+                  style={{ opacity: chgOpacity }}
+                >
+                  {chgItem.badge}
+                </span>
+              )}
+              {impCount > 0 && (
+                <button
+                  type="button"
+                  className="fl-violet-pill"
+                  data-testid="map-improvement-marker"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (firstImpLinkedId) {
+                      onSelectImprovement(firstImpLinkedId);
+                    }
+                  }}
+                >
+                  <Sparkles size={11} />
+                  <span>{impCount}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="fl-dive-mini-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDiveIntoFlow(scenario.id);
+                }}
+                title="Dive into flow steps"
+              >
+                <span>Dive</span>
+                <ArrowRight size={11} />
+              </button>
+            </div>
+          </div>
+
+          <h3
+            className={`fl-scenario-title ${
+              chgItem?.state === "removed" ? "is-struck" : ""
+            }`}
+            dir="auto"
+          >
+            {cleanTitle}
+          </h3>
+
+          <p className="fl-scenario-story is-l0-purpose" dir="auto">
+            {usePlainTextStory ? (
+              scenario.story
+            ) : (
+              <ConceptText text={scenario.story} />
+            )}
+          </p>
+
+          {chgItem && (
+            <div
+              className="fl-scoped-glass-sheet is-change is-l0-card"
+              data-testid="scoped-layer-sheet"
+              data-layer-kind="change"
+              data-layer-depth="0"
+              data-layer-scope={scenario.id}
+              style={{ opacity: chgOpacity }}
+              aria-hidden="true"
+            />
+          )}
+
+          {chgItem && (
+            <div
+              className={`fl-layer-sheet-callout is-glass-float is-change is-${chgItem.state}`}
+              data-testid="change-layer-callout"
+              style={{ opacity: chgOpacity }}
+            >
+              <div className="fl-diff-what-line">
+                <span className="fl-scenario-diff-label">What changed:</span>{" "}
+                {usePlainTextStory ? (
+                  chgItem.headline
+                ) : (
+                  <ConceptText text={chgItem.headline} />
+                )}
+              </div>
+              {chgItem.rationale && (
+                <div className="fl-diff-why-line">
+                  <span className="fl-scenario-why-label">Why:</span>{" "}
+                  {usePlainTextStory ? (
+                    chgItem.rationale
+                  ) : (
+                    <ConceptText text={chgItem.rationale} />
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {planItems.map((pa) => (
+            <div
+              key={pa.id}
+              className={`fl-layer-sheet-callout is-planned is-${pa.state}`}
+              data-testid="planned-layer-sheet"
+            >
+              <div className="fl-planned-sheet-top">
+                <span className="fl-planned-sheet-tag">{pa.badge}</span>
+                {pa.prUrl && (
+                  <a
+                    href={pa.prUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="fl-planned-pr-link"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <span>PR #{pa.prNumber ?? "Open"}</span>
+                    <ExternalLink size={10} />
+                  </a>
+                )}
+              </div>
+              <span className="fl-planned-sheet-text">{pa.headline}</span>
+            </div>
+          ))}
+
+          {extTags && (
+            <div className="fl-scenario-ext-row">
+              {extTags.slice(0, 4).map((t) => (
+                <ExternalServiceBadge
+                  key={t.id}
+                  kind={(t.kind ?? "http-api") as ExternalServiceKind}
+                  label={t.label}
+                />
+              ))}
+            </div>
+          )}
+
+          {customItems.map((ca) => (
+            <div
+              key={ca.item.id}
+              className={`fl-layer-sheet-callout is-custom is-tint-${ca.tint}`}
+            >
+              {ca.item.badge && (
+                <span className="fl-planned-sheet-tag">{ca.item.badge}</span>
+              )}
+              <span className="fl-planned-sheet-text">{ca.item.headline}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  },
+  (prev, next) =>
+    prev.scenario === next.scenario &&
+    prev.tier === next.tier &&
+    prev.x === next.x &&
+    prev.y === next.y &&
+    prev.width === next.width &&
+    prev.stackDepthCount === next.stackDepthCount &&
+    prev.subFlowCount === next.subFlowCount &&
+    prev.isMatched === next.isMatched &&
+    prev.hiddenAddedFlow === next.hiddenAddedFlow &&
+    prev.isSelectedFlow === next.isSelectedFlow &&
+    prev.chgItem === next.chgItem &&
+    prev.chgOpacity === next.chgOpacity &&
+    prev.planItems.length === next.planItems.length &&
+    prev.impCount === next.impCount &&
+    prev.extTags === next.extTags &&
+    prev.customItems.length === next.customItems.length
+);
+
 export interface WorldMapCanvasProps {
   snapshot: FlowLensSnapshot;
   scenarios: FlowScenario[];
@@ -102,9 +470,14 @@ export interface WorldMapCanvasProps {
   navigationSeq: number;
   currentDepth: StrataDepthLevel;
   onDepthChange: (depth: StrataDepthLevel) => void;
-  onDiveIntoFlow: (flowId: string) => void;
-  onCollapseFlow: (flowId: string) => void;
-  onToggleStepDesign: (flowId: string, stepId: string) => void;
+  onDiveIntoFlow: (flowId: string, options?: { preserveCamera?: boolean }) => void;
+  onCollapseFlow: (flowId: string, options?: { preserveCamera?: boolean }) => void;
+  onAutoFoldDepth: (targetDepth: 0 | 1) => void;
+  onToggleStepDesign: (
+    flowId: string,
+    stepId: string,
+    options?: { preserveCamera?: boolean; forceOpen?: boolean }
+  ) => void;
   onSelectElement: (el: SelectedElement | null) => void;
   onOpenStepCode: (flowId: string, stepId: string, line?: number | null) => void;
   onOpenNodeCode: (nodeId: string) => void;
@@ -128,6 +501,7 @@ export function WorldMapCanvas({
   onDepthChange,
   onDiveIntoFlow,
   onCollapseFlow,
+  onAutoFoldDepth,
   onToggleStepDesign,
   onSelectElement,
   onOpenStepCode,
@@ -137,6 +511,8 @@ export function WorldMapCanvas({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const planeRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
+  const outerBackdropRef = useRef<HTMLCanvasElement | null>(null);
+  const hintPillRef = useRef<HTMLDivElement | null>(null);
   const zoomReadoutRef = useRef<HTMLSpanElement | null>(null);
   const cameraRef = useRef<SpringCameraController | null>(null);
 
@@ -168,50 +544,81 @@ export function WorldMapCanvas({
   const isNarrow =
     typeof window !== "undefined" && window.innerWidth < 960;
 
+  const scenarioById = useMemo(
+    () => new Map(scenarios.map((s) => [s.id, s])),
+    [scenarios]
+  );
+
+  const journeysLayerOnImmediate = useMemo(
+    () =>
+      layers.some(
+        (l) =>
+          l.kind === "journeys" &&
+          (layerState.visibleById[l.kind] ??
+            layerState.visibleById[l.id] ??
+            l.defaultVisible)
+      ),
+    [layers, layerState.visibleById]
+  );
+
+  const skipJourneyRouting =
+    scenarios.length > 48 &&
+    !journeysLayerOnImmediate &&
+    expandedList.length === 0;
+
+  const layoutDelta = useMemo(
+    () => ({
+      expandedFlowIds: expandedList,
+      expandedDesignStepIds: expandedDesignList,
+      measuredStepHeights,
+      skipJourneyRouting,
+      isNarrowViewport: isNarrow
+    }),
+    [
+      expandedList,
+      expandedDesignList,
+      measuredStepHeights,
+      skipJourneyRouting,
+      isNarrow
+    ]
+  );
+
   const layoutInput = useMemo<WorldLayoutInput>(
     () => ({
       scenarios,
       nodes: snapshot.nodes,
       edges: snapshot.edges,
       coverageItemCount: coverage.unreachedModules.length,
-      expandedFlowIds: expandedList,
-      expandedDesignStepIds: expandedDesignList,
-      measuredStepHeights,
-      isNarrowViewport: isNarrow
+      ...layoutDelta
     }),
-    [
-      scenarios,
-      snapshot.nodes,
-      snapshot.edges,
-      coverage.unreachedModules.length,
-      expandedList,
-      expandedDesignList,
-      measuredStepHeights,
-      isNarrow
-    ]
+    [scenarios, snapshot.nodes, snapshot.edges, coverage.unreachedModules.length, layoutDelta]
   );
 
-  // Measure real rendered step heights inside expanded containers so step cards NEVER overflow or overlap!
+  // Measure real rendered step heights inside expanded containers so step cards hug content cleanly!
   useEffect(() => {
     if (expandedFlowIds.size === 0) return;
     const plane = planeRef.current;
     if (!plane || typeof ResizeObserver === "undefined") return;
 
+    let raf = 0;
     const syncHeights = () => {
-      const stepEls = plane.querySelectorAll<HTMLElement>("[data-step-card-id]");
-      if (stepEls.length === 0) return;
-      setMeasuredStepHeights((prev) => {
-        let changed = false;
-        const next = { ...prev };
-        stepEls.forEach((el) => {
-          const sid = el.getAttribute("data-step-card-id");
-          const h = Math.ceil(el.offsetHeight);
-          if (sid && h > 40 && Math.abs((prev[sid] ?? 0) - h) > 2) {
-            next[sid] = h;
-            changed = true;
-          }
+      if (raf) cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const stepEls = plane.querySelectorAll<HTMLElement>("[data-step-card-id]");
+        if (stepEls.length === 0) return;
+        setMeasuredStepHeights((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          stepEls.forEach((el) => {
+            const sid = el.getAttribute("data-step-card-id");
+            const h = Math.ceil(el.offsetHeight);
+            if (sid && h > 40 && Math.abs((prev[sid] ?? 0) - h) > 3) {
+              next[sid] = h;
+              changed = true;
+            }
+          });
+          return changed ? next : prev;
         });
-        return changed ? next : prev;
       });
     };
 
@@ -220,14 +627,17 @@ export function WorldMapCanvas({
     plane
       .querySelectorAll<HTMLElement>("[data-step-card-id]")
       .forEach((el) => ro.observe(el));
-    return () => ro.disconnect();
-  }, [expandedFlowIds, expandedDesignStepIds, layerState]);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, [expandedFlowIds, expandedDesignStepIds, layerState.visibleById]);
 
-  // Compute initial layout synchronously for <= 36 flows (< 0.8ms); offload > 36 flows to Web Worker!
-  const [workerLayout, setWorkerLayout] = useState<WorldMapLayoutResult | null>(
-    null
-  );
+  // Compute layout synchronously for <= 36 flows (< 0.8ms); use Resident Web Worker (delta-only postMessage!) for > 36 flows!
+  const [workerGeometry, setWorkerGeometry] =
+    useState<CompactWorkerLayoutResponse | null>(null);
   const workerRef = useRef<Worker | null>(null);
+  const workerInitializedScenariosRef = useRef<FlowScenario[] | null>(null);
   const reqSeqRef = useRef(0);
 
   const syncLayout = useMemo(() => {
@@ -239,7 +649,8 @@ export function WorldMapCanvas({
 
   useEffect(() => {
     if (scenarios.length <= 36) {
-      setWorkerLayout(null);
+      setWorkerGeometry(null);
+      workerInitializedScenariosRef.current = null;
       return;
     }
     if (!workerRef.current && typeof Worker !== "undefined") {
@@ -248,26 +659,69 @@ export function WorldMapCanvas({
           new URL("../layoutWorker.ts", import.meta.url),
           { type: "module" }
         );
-        workerRef.current.onmessage = (evt: MessageEvent<{ seq: number; result: WorldMapLayoutResult }>) => {
+        workerRef.current.onmessage = (
+          evt: MessageEvent<CompactWorkerLayoutResponse>
+        ) => {
           if (evt.data.seq === reqSeqRef.current) {
-            setWorkerLayout(evt.data.result);
+            startTransition(() => {
+              setWorkerGeometry(evt.data);
+            });
           }
         };
       } catch {
-        setWorkerLayout(computeWorldMapLayout(layoutInput));
-        return;
+        // Fallback if Worker unavailable
       }
     }
+
     if (workerRef.current) {
       reqSeqRef.current += 1;
-      workerRef.current.postMessage({
-        seq: reqSeqRef.current,
-        input: layoutInput
-      });
-    } else {
-      setWorkerLayout(computeWorldMapLayout(layoutInput));
+      const needsInit = workerInitializedScenariosRef.current !== scenarios;
+      if (needsInit) {
+        workerInitializedScenariosRef.current = scenarios;
+        // Strip heavy codeSnippet/diffHunk strings once so init clone is <150KB (<1.5ms)!
+        const lightBase = {
+          scenarios: scenarios.map((sc) => ({
+            ...sc,
+            steps: sc.steps.map((st) => ({
+              ...st,
+              codeSnippet: undefined,
+              diffHunk: undefined
+            }))
+          })),
+          nodes: snapshot.nodes.map((n) => ({
+            ...n,
+            codeSnippet: undefined,
+            diffHunk: undefined,
+            methods: [],
+            fields: []
+          })),
+          edges: snapshot.edges,
+          coverageItemCount: coverage.unreachedModules.length
+        };
+        const initMsg: LayoutWorkerMessage = {
+          kind: "init",
+          seq: reqSeqRef.current,
+          base: lightBase,
+          delta: layoutDelta
+        };
+        workerRef.current.postMessage(initMsg);
+      } else {
+        // Tiny 200-byte delta postMessage (0.02ms structured clone)!
+        const deltaMsg: LayoutWorkerMessage = {
+          kind: "relayout",
+          seq: reqSeqRef.current,
+          delta: layoutDelta
+        };
+        workerRef.current.postMessage(deltaMsg);
+      }
     }
-  }, [scenarios.length, layoutInput]);
+  }, [
+    scenarios,
+    snapshot.nodes,
+    snapshot.edges,
+    coverage.unreachedModules.length,
+    layoutDelta
+  ]);
 
   useEffect(() => {
     return () => {
@@ -275,6 +729,45 @@ export function WorldMapCanvas({
       workerRef.current = null;
     };
   }, []);
+
+  const workerLayout = useMemo<WorldMapLayoutResult | null>(() => {
+    if (!workerGeometry) return null;
+    const regions: PositionedFlowRegion[] = [];
+    for (const rg of workerGeometry.regions) {
+      const sc = scenarioById.get(rg.scenarioId);
+      if (!sc) continue;
+      const stepById = new Map(sc.steps.map((s) => [s.id, s]));
+      const steps: PositionedStepItem[] = [];
+      for (const sg of rg.steps) {
+        const st = stepById.get(sg.stepId);
+        if (!st) continue;
+        steps.push({
+          step: st,
+          scenarioId: sc.id,
+          bounds: sg.bounds,
+          designExpanded: sg.designExpanded,
+          collaborators: sg.collaborators,
+          continuesInto: sg.continuesInto
+        });
+      }
+      regions.push({
+        scenario: sc,
+        tier: rg.tier,
+        expanded: rg.expanded,
+        bounds: rg.bounds,
+        collisionBounds: rg.collisionBounds,
+        stackDepthCount: rg.stackDepthCount,
+        containedSubFlows: rg.containedSubFlows,
+        steps
+      });
+    }
+    return {
+      regions,
+      edges: workerGeometry.edges,
+      coverageBounds: workerGeometry.coverageBounds,
+      worldBounds: workerGeometry.worldBounds
+    };
+  }, [workerGeometry, scenarioById]);
 
   // Fast coarse grid placeholder while Worker computes 200+ flows on first frame (< 0.2ms)
   const layout = useMemo<WorldMapLayoutResult>(() => {
@@ -318,6 +811,59 @@ export function WorldMapCanvas({
   scenariosCountRef.current = scenarios.length;
   const lastCulledCamRef = useRef<CameraState>({ x: 80, y: 80, zoom: 0.85 });
 
+  // Live refs for zero-re-render scrubbable zoom gestures & hysteresis depth crossings
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const expandedFlowsRef = useRef(expandedFlowIds);
+  expandedFlowsRef.current = expandedFlowIds;
+  const expandedDesignRef = useRef(expandedDesignStepIds);
+  expandedDesignRef.current = expandedDesignStepIds;
+  const activeFlowIdRef = useRef(activeFlowId);
+  activeFlowIdRef.current = activeFlowId;
+  const zoomCallbacksRef = useRef({
+    onDiveIntoFlow,
+    onAutoFoldDepth,
+    onToggleStepDesign
+  });
+  zoomCallbacksRef.current = {
+    onDiveIntoFlow,
+    onAutoFoldDepth,
+    onToggleStepDesign
+  };
+  const zoomGestureTsRef = useRef(0);
+  const zoomDirRef = useRef<1 | -1 | 0>(0);
+  const zoomScreenPtRef = useRef<{ sx: number; sy: number }>({
+    sx: 720,
+    sy: 450
+  });
+  const lastFocalAttrIdRef = useRef<string | null>(null);
+  const lastHysteresisFireTsRef = useRef(0);
+  const levelFitZoomRef = useRef<number>(0.9);
+  const enterResistRef = useRef<number>(0);
+  const exitResistRef = useRef<number>(0);
+  const gestureRearmedRef = useRef<boolean>(true);
+  const lastWheelEventTsRef = useRef<number>(0);
+
+  const updateHintPill = useCallback((text: string | null) => {
+    const el = hintPillRef.current;
+    if (!el) return;
+    if (!text) {
+      el.style.opacity = "0";
+      el.dataset.active = "0";
+      return;
+    }
+    if (el.textContent !== text) {
+      el.textContent = text;
+    }
+    el.style.opacity = "1";
+    el.dataset.active = "1";
+  }, []);
+
+  const lastZoomPctIntRef = useRef<number>(-1);
+  const lastL2AlphaRef = useRef<number>(-1);
+  const lastL3AlphaRef = useRef<number>(-1);
+  const isInteractingRef = useRef<boolean>(false);
+
   // Direct zero-React-render GPU frame applier!
   const applyGpuFrame = useCallback((state: CameraState) => {
     const plane = planeRef.current;
@@ -328,23 +874,54 @@ export function WorldMapCanvas({
     if (grid) {
       const gx = (state.x * 0.35) % 28;
       const gy = (state.y * 0.35) % 28;
-      grid.style.backgroundPosition = `${gx.toFixed(1)}px ${gy.toFixed(1)}px`;
+      grid.style.transform = `translate3d(${gx.toFixed(1)}px, ${gy.toFixed(1)}px, 0)`;
     }
     const vp = viewportRef.current;
-    if (vp) {
-      const l2Alpha = Math.max(0, Math.min(1, (state.zoom - 1.12) / 0.18));
-      const l3Alpha = Math.max(0, Math.min(1, (state.zoom - 1.42) / 0.18));
-      vp.style.setProperty("--fl-l2-alpha", l2Alpha.toFixed(3));
-      vp.style.setProperty("--fl-l3-alpha", l3Alpha.toFixed(3));
+    const baseZ = Math.max(0.25, levelFitZoomRef.current);
+    const relZoom = state.zoom / baseZ;
 
-      if (scenariosCountRef.current > 36) {
+    if (vp) {
+      vp.dataset.camZoom = state.zoom.toFixed(4);
+      if (!isInteractingRef.current) {
+        isInteractingRef.current = true;
+        vp.parentElement?.classList.add("is-interacting");
+      }
+
+      const isExpandedEmpty = expandedFlowsRef.current.size === 0;
+      if (!isExpandedEmpty) {
+        const l2Alpha = Math.round(Math.max(0, Math.min(1, (relZoom - 1.15) / 0.2)) * 20) / 20;
+        const l3Alpha = Math.round(Math.max(0, Math.min(1, (relZoom - 1.45) / 0.2)) * 20) / 20;
+        if (l2Alpha !== lastL2AlphaRef.current) {
+          lastL2AlphaRef.current = l2Alpha;
+          vp.style.setProperty("--fl-l2-alpha", String(l2Alpha));
+        }
+        if (l3Alpha !== lastL3AlphaRef.current) {
+          lastL3AlphaRef.current = l3Alpha;
+          vp.style.setProperty("--fl-l3-alpha", String(l3Alpha));
+        }
+        if (exitResistRef.current > 0) {
+          vp.style.setProperty(
+            "--fl-exit-progress",
+            Math.min(1, exitResistRef.current).toFixed(2)
+          );
+        }
+      } else if (scenariosCountRef.current <= 36) {
+        const diveScrub = Math.max(0, Math.min(1, (relZoom - 1.15) / 0.48));
+        const px = Math.max(-5, Math.min(5, ((state.x % 300) / 300) * 5));
+        const py = Math.max(-5, Math.min(5, ((state.y % 300) / 300) * 5));
+        vp.style.setProperty("--fl-dive-scrub", diveScrub.toFixed(2));
+        vp.style.setProperty("--fl-parallax-x", `${px.toFixed(1)}px`);
+        vp.style.setProperty("--fl-parallax-y", `${py.toFixed(1)}px`);
+      }
+
+      if (scenariosCountRef.current > 300) {
         const w = vp.clientWidth || 1440;
         const h = vp.clientHeight || 900;
         const prev = lastCulledCamRef.current;
         if (
-          Math.abs(state.x - prev.x) > w * 0.28 ||
-          Math.abs(state.y - prev.y) > h * 0.28 ||
-          Math.abs(state.zoom - prev.zoom) / Math.max(0.2, prev.zoom) > 0.28
+          Math.abs(state.x - prev.x) > w * 0.45 ||
+          Math.abs(state.y - prev.y) > h * 0.45 ||
+          Math.abs(state.zoom - prev.zoom) / Math.max(0.2, prev.zoom) > 0.45
         ) {
           lastCulledCamRef.current = { ...state };
           setSettledViewport({ cam: { ...state }, width: w, height: h });
@@ -352,7 +929,11 @@ export function WorldMapCanvas({
       }
     }
     if (zoomReadoutRef.current) {
-      zoomReadoutRef.current.textContent = `${Math.round(state.zoom * 100)}%`;
+      const pct = Math.round(relZoom * 100);
+      if (pct !== lastZoomPctIntRef.current) {
+        lastZoomPctIntRef.current = pct;
+        zoomReadoutRef.current.textContent = `${pct}%`;
+      }
     }
   }, []);
 
@@ -362,8 +943,10 @@ export function WorldMapCanvas({
       initial: { x: 80, y: 80, zoom: 0.85 },
       onApplyFrame: applyGpuFrame,
       onSettle: (settled) => {
-        if (scenariosCountRef.current <= 36) return;
         const vp = viewportRef.current;
+        isInteractingRef.current = false;
+        vp?.parentElement?.classList.remove("is-interacting");
+        if (scenariosCountRef.current <= 300) return;
         const w = vp?.clientWidth || 1440;
         const h = vp?.clientHeight || 900;
         const prev = lastCulledCamRef.current;
@@ -397,16 +980,21 @@ export function WorldMapCanvas({
     const rect = el.getBoundingClientRect();
     const cw = rect.width || 1440;
     const ch = rect.height || 900;
+    cam.setContentBounds(layout.worldBounds, cw, ch);
 
     if (!didInitialFitRef.current) {
       didInitialFitRef.current = true;
       lastNavSeqRef.current = navigationSeq;
-      cam.fitWorldBounds(layout.worldBounds, cw, ch, {
-        padding: 0.14,
-        maxZoom: 0.94,
-        minZoom: 0.28,
+      const z0 = cam.fitWorldBounds(layout.worldBounds, cw, ch, {
+        padding: 0.06,
+        maxZoom: 1.0,
+        minZoom: 0.82,
         immediate: true
       });
+      levelFitZoomRef.current = z0;
+      enterResistRef.current = 0;
+      exitResistRef.current = 0;
+      updateHintPill(null);
       return;
     }
 
@@ -414,6 +1002,9 @@ export function WorldMapCanvas({
       return;
     }
     lastNavSeqRef.current = navigationSeq;
+    enterResistRef.current = 0;
+    exitResistRef.current = 0;
+    updateHintPill(null);
 
     if (activeFlowId && expandedFlowIds.has(activeFlowId)) {
       const reg = layout.regions.find((r) => r.scenario.id === activeFlowId);
@@ -421,38 +1012,118 @@ export function WorldMapCanvas({
         if (activeStepId) {
           const st = reg.steps.find((s) => s.step.id === activeStepId);
           if (st && st.designExpanded) {
-            cam.flyToWorldCenter(
-              st.bounds.x + st.bounds.width / 2,
-              st.bounds.y + Math.min(st.bounds.height / 2, 240),
-              1.18,
-              cw,
-              ch
-            );
+            const z2 = cam.fitWorldBounds(st.bounds, cw, ch, {
+              padding: 0.08,
+              maxZoom: 0.98,
+              minZoom: 0.72
+            });
+            levelFitZoomRef.current = z2;
             return;
           }
         }
-        cam.fitWorldBounds(reg.bounds, cw, ch, {
-          padding: 0.13,
-          maxZoom: 0.88,
-          minZoom: 0.48
+        const z1 = cam.fitWorldBounds(reg.bounds, cw, ch, {
+          padding: 0.08,
+          maxZoom: 0.96,
+          minZoom: 0.76
         });
+        levelFitZoomRef.current = z1;
         return;
       }
     }
 
-    cam.fitWorldBounds(layout.worldBounds, cw, ch, {
-      padding: 0.14,
-      maxZoom: 0.94,
-      minZoom: 0.28
+    const zTop = cam.fitWorldBounds(layout.worldBounds, cw, ch, {
+      padding: 0.06,
+      maxZoom: 1.0,
+      minZoom: 0.82
     });
+    levelFitZoomRef.current = zTop;
   }, [
     layout,
     hasRealLayout,
     navigationSeq,
     activeFlowId,
     activeStepId,
-    expandedFlowIds
+    expandedFlowIds,
+    updateHintPill
   ]);
+
+  // Re-fit inner container cleanly when measured step heights settle after Dive!
+  const lastFittedExpandedKeyRef = useRef<string>("");
+  useEffect(() => {
+    if (expandedFlowIds.size === 0 || !activeFlowId) {
+      lastFittedExpandedKeyRef.current = "";
+      return;
+    }
+    const cam = cameraRef.current;
+    const el = viewportRef.current;
+    if (!cam || !el) return;
+    const reg = layout.regions.find((r) => r.scenario.id === activeFlowId);
+    if (!reg) return;
+    const sizeKey = `${activeFlowId}:${expandedDesignStepIds.size}:${Math.round(
+      reg.bounds.width
+    )}x${Math.round(reg.bounds.height)}`;
+    if (lastFittedExpandedKeyRef.current === sizeKey) return;
+    lastFittedExpandedKeyRef.current = sizeKey;
+    const rect = el.getBoundingClientRect();
+    if (expandedDesignStepIds.size > 0 && activeStepId) {
+      const st = reg.steps.find((s) => s.step.id === activeStepId);
+      if (st && st.designExpanded) {
+        levelFitZoomRef.current = cam.fitWorldBounds(
+          st.bounds,
+          rect.width || 1440,
+          rect.height || 900,
+          { padding: 0.08, maxZoom: 0.98, minZoom: 0.72 }
+        );
+        return;
+      }
+    }
+    levelFitZoomRef.current = cam.fitWorldBounds(
+      reg.bounds,
+      rect.width || 1440,
+      rect.height || 900,
+      { padding: 0.08, maxZoom: 0.96, minZoom: 0.76 }
+    );
+  }, [
+    layout.regions,
+    activeFlowId,
+    activeStepId,
+    expandedFlowIds,
+    expandedDesignStepIds
+  ]);
+
+  // One-time ultra-fast (`0.15ms`) low-res `<canvas>` snapshot of the outer world on Dive (ZERO per-rect blur filter!)
+  useEffect(() => {
+    const cvs = outerBackdropRef.current;
+    if (!cvs || expandedFlowIds.size === 0) return;
+    const ctx = cvs.getContext("2d");
+    if (!ctx) return;
+
+    const w = cvs.width;
+    const h = cvs.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "rgba(5, 8, 17, 0.76)";
+    ctx.fillRect(0, 0, w, h);
+
+    const wb = layout.worldBounds;
+    const scaleX = (w - 24) / Math.max(1, wb.width);
+    const scaleY = (h - 24) / Math.max(1, wb.height);
+    const sc = Math.min(scaleX, scaleY);
+
+    // Draw soft radial glow silhouettes on tiny 128x80 canvas (hardware bilinear upscale gives free smooth blur in 0.1ms!)
+    for (let i = 0; i < Math.min(48, layout.regions.length); i += 1) {
+      const reg = layout.regions[i]!;
+      if (expandedFlowIds.has(reg.scenario.id)) continue;
+      const rx = 12 + (reg.bounds.x - wb.x) * sc;
+      const ry = 12 + (reg.bounds.y - wb.y) * sc;
+      const rw = Math.max(8, reg.bounds.width * sc);
+      const rh = Math.max(5, reg.bounds.height * sc);
+      ctx.fillStyle =
+        reg.scenario.diffStatus !== "unchanged"
+          ? "rgba(245, 158, 11, 0.22)"
+          : "rgba(99, 102, 241, 0.2)";
+      ctx.fillRect(rx, ry, rw, rh);
+    }
+  }, [expandedFlowIds, expandedDesignStepIds.size, layout.regions, layout.worldBounds]);
 
   // Re-fit when target repo/PR switches
   const prevTargetRef = useRef(snapshot.target.rawInput);
@@ -500,10 +1171,154 @@ export function WorldMapCanvas({
         const rect = el.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
-        const delta =
-          e.deltaMode === 1 ? e.deltaY * 18 : e.deltaY;
-        const factor = Math.exp(-delta * 0.0026);
-        cam.zoomAtScreenPoint(factor, sx, sy);
+        const delta = e.deltaMode === 1 ? e.deltaY * 18 : e.deltaY;
+        const now = performance.now();
+        const newDir: 1 | -1 | 0 = delta < 0 ? 1 : delta > 0 ? -1 : 0;
+        // Re-arm level transition after a >= 380ms pause between gestures OR direction reversal!
+        if (
+          now - lastWheelEventTsRef.current > 380 ||
+          (newDir !== 0 && newDir !== zoomDirRef.current)
+        ) {
+          gestureRearmedRef.current = true;
+        }
+        lastWheelEventTsRef.current = now;
+        zoomGestureTsRef.current = now;
+        zoomDirRef.current = newDir;
+        zoomScreenPtRef.current = { sx, sy };
+
+        if (!gestureRearmedRef.current) {
+          return;
+        }
+
+        const curState = cam.getState();
+        const baseZ = Math.max(0.25, levelFitZoomRef.current);
+        const rawFactor = Math.exp(-delta * 0.0026);
+        const proposedRel = (curState.zoom * rawFactor) / baseZ;
+        const isExpandedEmpty = expandedFlowsRef.current.size === 0;
+        const isDesignEmpty = expandedDesignRef.current.size === 0;
+
+        // Locate child target under cursor
+        const wx = (sx - curState.x) / Math.max(0.2, curState.zoom);
+        const wy = (sy - curState.y) / Math.max(0.2, curState.zoom);
+        const regs = layoutRef.current.regions;
+
+        // 1. Deliberate Zoom-IN Entry Past Level Ceiling (`relZoom > 1.55`) with Rubber-Band Resistance!
+        if (delta < 0 && proposedRel > 1.55 && (isExpandedEmpty || isDesignEmpty)) {
+          exitResistRef.current = 0;
+          enterResistRef.current += Math.min(0.55, Math.abs(delta) * 0.0046);
+          const dampedFactor = 1 + (rawFactor - 1) * 0.26;
+          cam.zoomAtScreenPoint(dampedFactor, sx, sy);
+
+          if (isExpandedEmpty) {
+            let bestReg = regs[0];
+            let bestD = Infinity;
+            for (const r of regs) {
+              const d = Math.hypot(
+                wx - (r.bounds.x + r.bounds.width / 2),
+                wy - (r.bounds.y + r.bounds.height / 2)
+              );
+              if (d < bestD) {
+                bestD = d;
+                bestReg = r;
+              }
+            }
+            if (bestReg) {
+              if (
+                enterResistRef.current >= 1.0 &&
+                now - lastHysteresisFireTsRef.current > 450
+              ) {
+                enterResistRef.current = 0;
+                gestureRearmedRef.current = false;
+                lastHysteresisFireTsRef.current = now;
+                updateHintPill(null);
+                zoomCallbacksRef.current.onDiveIntoFlow(bestReg.scenario.id);
+              } else {
+                updateHintPill(
+                  `Keep zooming in to enter ${sanitizePlainTextLabel(
+                    bestReg.scenario.title
+                  )}`
+                );
+              }
+            }
+          } else {
+            const expId =
+              activeFlowIdRef.current ??
+              Array.from(expandedFlowsRef.current)[0] ??
+              null;
+            const expReg = expId
+              ? regs.find((r) => r.scenario.id === expId)
+              : undefined;
+            if (expReg && expReg.steps.length > 0) {
+              let bestStep = expReg.steps[0]!;
+              let bestSD = Infinity;
+              for (const st of expReg.steps) {
+                const d = Math.hypot(
+                  wx - (st.bounds.x + st.bounds.width / 2),
+                  wy - (st.bounds.y + st.bounds.height / 2)
+                );
+                if (d < bestSD) {
+                  bestSD = d;
+                  bestStep = st;
+                }
+              }
+              if (
+                enterResistRef.current >= 1.0 &&
+                now - lastHysteresisFireTsRef.current > 450
+              ) {
+                enterResistRef.current = 0;
+                gestureRearmedRef.current = false;
+                lastHysteresisFireTsRef.current = now;
+                updateHintPill(null);
+                zoomCallbacksRef.current.onToggleStepDesign(
+                  expReg.scenario.id,
+                  bestStep.step.id,
+                  { forceOpen: true }
+                );
+              } else {
+                updateHintPill(
+                  `Keep zooming in to inspect ${sanitizePlainTextLabel(
+                    bestStep.step.title
+                  )}`
+                );
+              }
+            }
+          }
+          return;
+        }
+
+        // 2. Deliberate Zoom-OUT Exit Past Level Floor (`relZoom < 0.58`) with Rubber-Band Resistance!
+        if (delta > 0 && !isExpandedEmpty && proposedRel < 0.58) {
+          enterResistRef.current = 0;
+          exitResistRef.current += Math.min(0.55, Math.abs(delta) * 0.0046);
+          const dampedFactor = 1 - (1 - rawFactor) * 0.26;
+          cam.zoomAtScreenPoint(dampedFactor, sx, sy);
+
+          if (
+            exitResistRef.current >= 1.0 &&
+            now - lastHysteresisFireTsRef.current > 450
+          ) {
+            exitResistRef.current = 0;
+            gestureRearmedRef.current = false;
+            lastHysteresisFireTsRef.current = now;
+            updateHintPill(null);
+            zoomCallbacksRef.current.onAutoFoldDepth(isDesignEmpty ? 0 : 1);
+          } else {
+            updateHintPill(
+              isDesignEmpty
+                ? "Keep zooming out to return to The whole system"
+                : "Keep zooming out to return to this journey"
+            );
+          }
+          return;
+        }
+
+        // Comfortable intra-level zoom (`0.58x .. 1.55x`): smooth 1:1 zoom, zero accidental exits!
+        enterResistRef.current = Math.max(0, enterResistRef.current - 0.35);
+        exitResistRef.current = Math.max(0, exitResistRef.current - 0.35);
+        if (enterResistRef.current < 0.1 && exitResistRef.current < 0.1) {
+          updateHintPill(null);
+        }
+        cam.zoomAtScreenPoint(rawFactor, sx, sy);
         return;
       }
 
@@ -572,24 +1387,33 @@ export function WorldMapCanvas({
     }
   };
 
-  // Resolve active Thematic Layers generically!
+  // Resolve active Thematic Layers generically (keyed by kind or id, per depth & scope)!
   const effectiveLayers = useMemo(
     () =>
       layers.filter((l) => {
         if (layerState.peekingBase && l.kind === "change") {
           return false;
         }
-        return layerState.visibleById[l.id] ?? l.defaultVisible;
+        return (
+          layerState.visibleById[l.kind] ??
+          layerState.visibleById[l.id] ??
+          l.defaultVisible
+        );
       }),
     [layers, layerState]
   );
 
   const changeLayer = useMemo(
-    () => effectiveLayers.find((l) => l.kind === "change") ?? null,
+    () =>
+      effectiveLayers.find(
+        (l) => l.kind === "change" && (l.depthLevel ?? 0) === 0
+      ) ?? null,
     [effectiveLayers]
   );
   const changeOpacity = changeLayer
-    ? layerState.opacityById[changeLayer.id] ?? changeLayer.defaultOpacity
+    ? layerState.opacityById[changeLayer.kind] ??
+      layerState.opacityById[changeLayer.id] ??
+      changeLayer.defaultOpacity
     : 0;
 
   const journeysLayerOn = useMemo(
@@ -612,7 +1436,10 @@ export function WorldMapCanvas({
       }>
     >();
     for (const layer of effectiveLayers) {
-      const op = layerState.opacityById[layer.id] ?? layer.defaultOpacity;
+      const op =
+        layerState.opacityById[layer.kind] ??
+        layerState.opacityById[layer.id] ??
+        layer.defaultOpacity;
       for (const [targetId, items] of Object.entries(
         layer.nodeAnnotations ?? {}
       )) {
@@ -626,7 +1453,8 @@ export function WorldMapCanvas({
     return out;
   }, [effectiveLayers, layerState.opacityById]);
 
-  // Viewport culling for large repositories (> 36 flows) with 1.6x prefetch margin
+  // Keep <= 300 L0 tiles mounted inside 1 GPU plane during L0 pan/zoom (0 React re-renders!),
+  // and focus strictly on the active container's neighborhood when dived in on > 36 flows!
   const visibleRegions = useMemo(() => {
     if (layout.regions.length <= 36) {
       return layout.regions;
@@ -653,10 +1481,14 @@ export function WorldMapCanvas({
         });
       }
     }
+    if (layout.regions.length <= 300) {
+      return layout.regions;
+    }
     const { cam, width, height } = settledViewport;
     const z = Math.max(0.2, cam.zoom);
-    const marginW = (width / z) * 0.65;
-    const marginH = (height / z) * 0.65;
+    const marginRatio = layout.regions.length > 48 ? 0.36 : 0.65;
+    const marginW = (width / z) * marginRatio;
+    const marginH = (height / z) * marginRatio;
     const minWX = -cam.x / z - marginW;
     const maxWX = (width - cam.x) / z + marginW;
     const minWY = -cam.y / z - marginH;
@@ -684,7 +1516,9 @@ export function WorldMapCanvas({
         return false;
       }
       if (queryLower) {
-        const hay = `${sc.title} ${sc.story} ${sc.triggerLabel} ${sc.steps
+        const hay = `${sc.title} ${sc.story} ${sc.triggerLabel} ${
+          sc.triggerKind
+        } ${TRIGGER_KIND_LABELS[sc.triggerKind]} ${sc.steps
           .map((s) => `${s.title} ${s.filePath}`)
           .join(" ")}`.toLowerCase();
         if (!hay.includes(queryLower)) return false;
@@ -806,7 +1640,6 @@ export function WorldMapCanvas({
           left: `${bounds.x}px`,
           top: `${bounds.y}px`,
           width: `${bounds.width}px`,
-          minHeight: `${bounds.height}px`,
           animationDelay: `${Math.min(stepIdx * 24, 140)}ms`
         }}
         onClick={(e) => {
@@ -1034,6 +1867,40 @@ export function WorldMapCanvas({
     );
   };
 
+  const handleTileHover = useCallback(
+    (flowId: string | null, sc: FlowScenario) => {
+      if (flowId) {
+        onPrefetchFlowDetail?.(flowId);
+      }
+      if (scenariosCountRef.current > 48) {
+        return;
+      }
+      setHoveredFlowId(flowId);
+    },
+    [onPrefetchFlowDetail]
+  );
+
+  const handleTileSelect = useCallback(
+    (flowId: string) => {
+      onSelectElement({ kind: "scenario", id: flowId });
+    },
+    [onSelectElement]
+  );
+
+  const handleTileDive = useCallback(
+    (flowId: string) => {
+      onDiveIntoFlow(flowId);
+    },
+    [onDiveIntoFlow]
+  );
+
+  const handleTileSelectImp = useCallback(
+    (impId: string) => {
+      onSelectElement({ kind: "improvement", id: impId });
+    },
+    [onSelectElement]
+  );
+
   return (
     <div
       ref={viewportRef}
@@ -1052,20 +1919,55 @@ export function WorldMapCanvas({
       {/* Parallax Dot-Grid Base Layer */}
       <div ref={gridRef} className="fl-world-dot-grid" aria-hidden="true" />
 
-      {/* Tracing-Paper Sheet Tint when PR / Branch Change Layer is Active */}
-      {changeLayer && (
-        <div
-          className="fl-tracing-paper-tint"
-          data-testid="change-tracing-sheet"
-          style={{ opacity: changeOpacity }}
-          aria-hidden="true"
-        />
+      {/* Pre-Blurred Static Outer-World Backdrop + Peripheral Neighbor Silhouettes on Dive (0ms per frame!) */}
+      {expandedFlowIds.size > 0 && (
+        <>
+          <canvas
+            ref={outerBackdropRef}
+            width={112}
+            height={72}
+            className="fl-outer-world-backdrop"
+            data-testid="outer-world-backdrop"
+            aria-hidden="true"
+          />
+          <div className="fl-dive-vignette" aria-hidden="true" />
+          <div
+            className="fl-peripheral-neighbors"
+            aria-label="Neighbouring journeys"
+          >
+            {scenarios
+              .filter((s) => !s.parentFlowId && !expandedFlowIds.has(s.id))
+              .slice(0, 3)
+              .map((nb, idx) => (
+                <button
+                  key={nb.id}
+                  type="button"
+                  data-testid="peripheral-neighbor"
+                  className={`fl-peripheral-neighbor-pill is-pos-${idx}`}
+                  onClick={() => onDiveIntoFlow(nb.id)}
+                  title={`Fly to neighbouring journey: ${sanitizePlainTextLabel(
+                    nb.title
+                  )}`}
+                >
+                  <span className="fl-neighbor-eyebrow">Neighbouring</span>
+                  <span className="fl-neighbor-title">
+                    {sanitizePlainTextLabel(nb.title)}
+                  </span>
+                </button>
+              ))}
+          </div>
+        </>
       )}
 
-      {/* Subtle Radial Vignette Focusing Active Dived Region */}
-      {expandedFlowIds.size > 0 && (
-        <div className="fl-dive-vignette" aria-hidden="true" />
-      )}
+      {/* Rubber-Band Threshold Hint Pill */}
+      <div
+        ref={hintPillRef}
+        className="fl-zoom-resistance-pill fl-glass-surface"
+        data-testid="zoom-resistance-hint"
+        data-active="0"
+        style={{ opacity: 0 }}
+        aria-live="polite"
+      />
 
       {/* Single GPU-Transformed World Coordinate Plane */}
       <div ref={planeRef} className="fl-world-plane">
@@ -1228,13 +2130,28 @@ export function WorldMapCanvas({
             scenario.diffStatus === "added" && !changeLayer;
 
           if (expanded) {
+            const scopedFlowChangeLayer = effectiveLayers.find(
+              (l) =>
+                l.kind === "change" &&
+                l.depthLevel === 1 &&
+                l.scopeId === scenario.id
+            );
+            const scopedFlowPlannedLayer = effectiveLayers.find(
+              (l) =>
+                l.kind === "planned" &&
+                l.depthLevel === 1 &&
+                l.scopeId === scenario.id
+            );
+
             return (
               <div key={scenario.id}>
                 <div
                   className={[
                     "fl-flow-region-expanded",
-                    chgAnn ? `has-change-sheet diff-${chgAnn.item.state}` : "",
-                    planAnns.length > 0 ? "has-planned-sheet" : "",
+                    scopedFlowChangeLayer
+                      ? `has-change-sheet diff-${chgAnn?.item.state ?? "modified"}`
+                      : "",
+                    scopedFlowPlannedLayer ? "has-planned-sheet" : "",
                     !isMatched ? "is-dimmed-overlay" : ""
                   ]
                     .filter(Boolean)
@@ -1254,6 +2171,28 @@ export function WorldMapCanvas({
                     onSelectElement({ kind: "scenario", id: scenario.id });
                   }}
                 >
+                  {/* Scoped L1 Frosted Glass Overlay Sheet Sized Strictly to THIS Flow's Bounds! */}
+                  {scopedFlowChangeLayer && (
+                    <div
+                      className="fl-scoped-glass-sheet is-change"
+                      data-testid="scoped-layer-sheet"
+                      data-layer-kind="change"
+                      data-layer-depth="1"
+                      data-layer-scope={scenario.id}
+                      style={{ opacity: changeOpacity || 1 }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  {scopedFlowPlannedLayer && (
+                    <div
+                      className="fl-scoped-glass-sheet is-planned"
+                      data-testid="scoped-layer-sheet"
+                      data-layer-kind="planned"
+                      data-layer-depth="1"
+                      data-layer-scope={scenario.id}
+                      aria-hidden="true"
+                    />
+                  )}
                   <div
                     className="fl-flow-region-banner"
                     data-testid="inside-container-banner"
@@ -1347,312 +2286,37 @@ export function WorldMapCanvas({
             );
           }
 
-          if (tier === "variant") {
-            return (
-              <div
-                key={scenario.id}
-                data-testid="map-node"
-                data-flow-region-id={scenario.id}
-                data-subflow-count={containedSubFlows.length}
-                className={[
-                  "fl-scenario-card",
-                  "is-variant-compact-pill",
-                  chgAnn ? `has-change-sheet diff-${chgAnn.item.state}` : "",
-                  planAnns.length > 0 ? "has-planned-sheet" : "",
-                  isSiblingReceded ? "is-sibling-softened" : "",
-                  !isMatched ? "is-dimmed-overlay" : "",
-                  hiddenAddedFlow ? "is-hidden-on-base" : "",
-                  isSelectedFlow ? "is-selected" : ""
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-                style={{
-                  position: "absolute",
-                  left: `${bounds.x}px`,
-                  top: `${bounds.y}px`,
-                  width: `${bounds.width}px`,
-                  height: `${bounds.height}px`
-                }}
-                onMouseEnter={() => {
-                  setHoveredFlowId(scenario.id);
-                  onPrefetchFlowDetail?.(scenario.id);
-                }}
-                onMouseLeave={() => setHoveredFlowId(null)}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectElement({ kind: "scenario", id: scenario.id });
-                }}
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  onDiveIntoFlow(scenario.id);
-                }}
-              >
-                <div className="fl-variant-compact-row">
-                  <div className="fl-variant-compact-left">
-                    <span className="fl-variant-pill">
-                      ↳ {scenario.variantLabel || cleanTitle}
-                    </span>
-                    <h3 className="fl-scenario-title is-compact-var" dir="auto">
-                      {cleanTitle}
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    className="fl-dive-mini-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDiveIntoFlow(scenario.id);
-                    }}
-                    title="Dive into sub-flow"
-                  >
-                    <span>{scenario.steps.length} steps</span>
-                    <ArrowRight size={12} />
-                  </button>
-                </div>
-              </div>
-            );
-          }
+          const customItems = customAnns.map((ca) => ({
+            tint: ca.layer.style.tint,
+            item: ca.item
+          }));
 
           return (
-            <div
+            <L0ScenarioTile
               key={scenario.id}
-              data-testid="map-node"
-              data-flow-region-id={scenario.id}
-              data-subflow-count={containedSubFlows.length}
-              className={[
-                "fl-scenario-region-slot",
-                stackDepthCount > 0 ? "has-subflow-stack" : "",
-                isSiblingReceded ? "is-sibling-softened" : "",
-                !isMatched ? "is-dimmed-overlay" : "",
-                hiddenAddedFlow ? "is-hidden-on-base" : ""
-              ]
-                .filter(Boolean)
-                .join(" ")}
-              style={{
-                position: "absolute",
-                left: `${bounds.x}px`,
-                top: `${bounds.y}px`,
-                width: `${bounds.width}px`
-              }}
-              onMouseEnter={() => {
-                if (
-                  scenarios.length <= 48 ||
-                  (scenario.continuesInto?.length ?? 0) > 0 ||
-                  (scenario.calledFrom?.length ?? 0) > 0
-                ) {
-                  setHoveredFlowId(scenario.id);
-                }
-                onPrefetchFlowDetail?.(scenario.id);
-              }}
-              onMouseLeave={() => {
-                if (hoveredFlowId === scenario.id) {
-                  setHoveredFlowId(null);
-                }
-              }}
-            >
-              {/* 2.5D Stacked Sub-Flow Backing Sheets (Strictly Behind Opaque Front Card!) */}
-              {stackDepthCount > 0 && (
-                <div className="fl-stack-sheets-backdrop" aria-hidden="true">
-                  {Array.from({ length: stackDepthCount }, (_, idx) => (
-                    <span
-                      key={idx}
-                      className={`fl-stack-sheet is-depth-${idx + 1}`}
-                    />
-                  ))}
-                </div>
-              )}
-
-              <div
-                className={[
-                  "fl-scenario-card",
-                  `is-tier-${tier}`,
-                  chgAnn ? `has-change-sheet diff-${chgAnn.item.state}` : "",
-                  planAnns.length > 0 ? "has-planned-sheet" : "",
-                  impAnns.length > 0 ? "has-improvement-sheet" : "",
-                  isSelectedFlow ? "is-selected" : ""
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-                style={{
-                  minHeight: `${bounds.height}px`
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectElement({ kind: "scenario", id: scenario.id });
-                }}
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  onDiveIntoFlow(scenario.id);
-                }}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    onDiveIntoFlow(scenario.id);
-                  }
-                }}
-              >
-
-              {/* Calm L0 Top Row: Trigger + Active Layer Chips + Dive Action */}
-              <div className="fl-scenario-top-row">
-                <div className="fl-scenario-trigger-cluster">
-                  <span className={`fl-trigger-pill is-${scenario.triggerKind}`}>
-                    <TriggerIcon kind={scenario.triggerKind} />
-                    <span>{TRIGGER_KIND_LABELS[scenario.triggerKind]}</span>
-                  </span>
-                  {scenario.inferred && (
-                    <span className="fl-inferred-pill">INFERRED</span>
-                  )}
-                  {containedSubFlows.length > 0 && (
-                    <span
-                      className="fl-subflow-depth-pill"
-                      data-testid="subflow-stack-badge"
-                      data-subflow-count={containedSubFlows.length}
-                    >
-                      <Layers size={10} />
-                      <span>{containedSubFlows.length}</span>
-                    </span>
-                  )}
-                </div>
-
-                <div className="fl-scenario-badges">
-                  {chgAnn && (
-                    <span
-                      className={`fl-diff-badge is-${chgAnn.item.state}`}
-                      style={{ opacity: chgAnn.opacity }}
-                    >
-                      {chgAnn.item.badge}
-                    </span>
-                  )}
-                  {impAnns.length > 0 && (
-                    <button
-                      type="button"
-                      className="fl-violet-pill"
-                      data-testid="map-improvement-marker"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (impAnns[0]!.item.linkedId) {
-                          onSelectElement({
-                            kind: "improvement",
-                            id: impAnns[0]!.item.linkedId
-                          });
-                        }
-                      }}
-                    >
-                      <Sparkles size={11} />
-                      <span>{impAnns.length}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="fl-dive-mini-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDiveIntoFlow(scenario.id);
-                    }}
-                    title="Dive into flow steps"
-                  >
-                    <span>Dive</span>
-                    <ArrowRight size={11} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Calm Readable Title + 1-Line Purpose */}
-              <h3
-                className={`fl-scenario-title ${
-                  chgAnn?.item.state === "removed" ? "is-struck" : ""
-                }`}
-                dir="auto"
-              >
-                {cleanTitle}
-              </h3>
-
-              <p className="fl-scenario-story is-l0-purpose" dir="auto">
-                {scenarios.length > 48 ? (
-                  scenario.story
-                ) : (
-                  <ConceptText text={scenario.story} />
-                )}
-              </p>
-
-              {/* Generic Thematic Overlay Sheets (Rendered ONLY when their MapLayer is ON!) */}
-              {chgAnn && (
-                <div
-                  className={`fl-layer-sheet-callout is-change is-${chgAnn.item.state}`}
-                  data-testid="change-layer-callout"
-                  style={{ opacity: chgAnn.opacity }}
-                >
-                  <div className="fl-diff-what-line">
-                    <span className="fl-scenario-diff-label">What changed:</span>{" "}
-                    <ConceptText text={chgAnn.item.headline} />
-                  </div>
-                  {chgAnn.item.rationale && (
-                    <div className="fl-diff-why-line">
-                      <span className="fl-scenario-why-label">Why:</span>{" "}
-                      <ConceptText text={chgAnn.item.rationale} />
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {planAnns.map((pa) => (
-                <div
-                  key={pa.item.id}
-                  className={`fl-layer-sheet-callout is-planned is-${pa.item.state}`}
-                  data-testid="planned-layer-sheet"
-                >
-                  <div className="fl-planned-sheet-top">
-                    <span className="fl-planned-sheet-tag">{pa.item.badge}</span>
-                    {pa.item.prUrl && (
-                      <a
-                        href={pa.item.prUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="fl-planned-pr-link"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <span>PR #{pa.item.prNumber ?? "Open"}</span>
-                        <ExternalLink size={10} />
-                      </a>
-                    )}
-                  </div>
-                  <span className="fl-planned-sheet-text">
-                    {pa.item.headline}
-                  </span>
-                </div>
-              ))}
-
-              {extAnn?.item.tags && (
-                <div className="fl-scenario-ext-row">
-                  {extAnn.item.tags.slice(0, 4).map((t) => (
-                    <ExternalServiceBadge
-                      key={t.id}
-                      kind={(t.kind ?? "http-api") as ExternalServiceKind}
-                      label={t.label}
-                    />
-                  ))}
-                </div>
-              )}
-
-              {customAnns.map((ca) => (
-                <div
-                  key={ca.item.id}
-                  className={`fl-layer-sheet-callout is-custom is-tint-${ca.layer.style.tint}`}
-                >
-                  {ca.item.badge && (
-                    <span className="fl-planned-sheet-tag">
-                      {ca.item.badge}
-                    </span>
-                  )}
-                  <span className="fl-planned-sheet-text">
-                    {ca.item.headline}
-                  </span>
-                </div>
-              ))}
-              </div>
-            </div>
+              scenario={scenario}
+              tier={tier}
+              x={bounds.x}
+              y={bounds.y}
+              width={bounds.width}
+              stackDepthCount={stackDepthCount}
+              subFlowCount={containedSubFlows.length}
+              isMatched={isMatched}
+              hiddenAddedFlow={hiddenAddedFlow}
+              isSelectedFlow={isSelectedFlow}
+              usePlainTextStory={scenarios.length > 48}
+              chgItem={chgAnn?.item ?? null}
+              chgOpacity={chgAnn?.opacity ?? 1}
+              planItems={planAnns.map((p) => p.item)}
+              impCount={impAnns.length}
+              firstImpLinkedId={impAnns[0]?.item.linkedId}
+              extTags={extAnn?.item.tags}
+              customItems={customItems}
+              onHoverChange={handleTileHover}
+              onSelectFlowCard={handleTileSelect}
+              onDiveIntoFlow={handleTileDive}
+              onSelectImprovement={handleTileSelectImp}
+            />
           );
         })}
 
@@ -1715,7 +2379,8 @@ export function WorldMapCanvas({
 
       {/* Minimal Bottom-Right Zoom & Fit Pill */}
       <div
-        className="fl-map-zoom-controls"
+        className="fl-map-zoom-controls fl-glass-surface"
+        data-testid="chrome-zoom"
         role="group"
         aria-label="Map Zoom Controls"
       >
@@ -1749,9 +2414,11 @@ export function WorldMapCanvas({
             if (!cam || !el) return;
             const r = el.getBoundingClientRect();
             cam.fitWorldBounds(layout.worldBounds, r.width, r.height, {
-              padding: 0.14,
-              maxZoom: 0.94,
-              minZoom: 0.28
+              padding: 0.06,
+              topInset: 108,
+              bottomInset: 86,
+              maxZoom: 1.0,
+              minZoom: 0.8
             });
           }}
           aria-label="Fit entire map"

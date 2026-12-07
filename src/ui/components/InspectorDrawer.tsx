@@ -638,7 +638,11 @@ export function InspectorDrawer({
     : resolvedContext.stageNodes.slice(0, 5);
 
   return (
-    <aside className="fl-inspector-drawer" aria-label="Component Inspector">
+    <aside
+      className="fl-inspector-drawer fl-glass-surface"
+      data-testid="chrome-place-card"
+      aria-label="Component Inspector"
+    >
       <div className="fl-drawer-header">
         <div className="fl-drawer-title-wrap">
           <div className="fl-drawer-eyebrow-row">

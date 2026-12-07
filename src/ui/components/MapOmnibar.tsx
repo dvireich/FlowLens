@@ -1,30 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Clock,
-  Cpu,
   ExternalLink,
   FolderGit2,
   GitBranch,
   GitCompare,
   GitMerge,
   GitPullRequest,
-  Globe,
-  MousePointerClick,
-  Radio,
   RefreshCw,
   Search,
   Settings,
-  Terminal,
   TerminalSquare,
-  Workflow,
   X
 } from "lucide-react";
 import { parseOmniboxPreview, sanitizePlainTextLabel } from "../layout";
 import type {
   AuthStatusPayload,
   FlowLensSnapshot,
-  FlowScenario,
-  TriggerKind
+  FlowScenario
 } from "../types";
 import { AccountMenu } from "./AccountMenu";
 
@@ -34,8 +26,6 @@ export interface MapOmnibarProps {
   authStatus: AuthStatusPayload | null;
   searchQuery: string;
   onChangeSearchQuery: (q: string) => void;
-  activeTriggerFilter: TriggerKind | "all";
-  onChangeTriggerFilter: (filter: TriggerKind | "all") => void;
   sseConnected: boolean;
   refreshing: boolean;
   switchingTarget: boolean;
@@ -62,27 +52,12 @@ export interface MapOmnibarProps {
   onDisconnectAccount: (provider: "github" | "azdo") => Promise<void>;
 }
 
-const TRIGGER_CHIP_META: Record<
-  TriggerKind,
-  { label: string; icon: React.ReactNode }
-> = {
-  ui_action: { label: "UI", icon: <MousePointerClick size={11} /> },
-  http_route: { label: "HTTP", icon: <Globe size={11} /> },
-  cli_command: { label: "CLI", icon: <Terminal size={11} /> },
-  mcp_tool: { label: "MCP", icon: <Cpu size={11} /> },
-  event_consumer: { label: "Events", icon: <Radio size={11} /> },
-  scheduled_job: { label: "Scheduled", icon: <Clock size={11} /> },
-  orchestrator: { label: "Workflow", icon: <Workflow size={11} /> }
-};
-
 export function MapOmnibar({
   snapshot,
   scenarios,
   authStatus,
   searchQuery,
   onChangeSearchQuery,
-  activeTriggerFilter,
-  onChangeTriggerFilter,
   sseConnected,
   refreshing,
   switchingTarget,
@@ -155,25 +130,6 @@ export function MapOmnibar({
     return `${t.repoName} · ${t.branchName || t.currentBranch}`;
   }, [snapshot.target]);
 
-  const presentTriggers = useMemo(() => {
-    const seen = new Set<TriggerKind>();
-    for (const sc of scenarios) {
-      if (!sc.parentFlowId) {
-        seen.add(sc.triggerKind);
-      }
-    }
-    const order: TriggerKind[] = [
-      "ui_action",
-      "http_route",
-      "cli_command",
-      "mcp_tool",
-      "event_consumer",
-      "scheduled_job",
-      "orchestrator"
-    ];
-    return order.filter((k) => seen.has(k));
-  }, [scenarios]);
-
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
@@ -238,98 +194,102 @@ export function MapOmnibar({
   };
 
   return (
-    <>
-      <div className="fl-map-omnibar-zone" data-testid="map-omnibar">
-        <div className="fl-map-search-card">
-          <div className="fl-map-brand-badge" aria-label="FlowLens">
-            <span className="fl-brand-name">FlowLens</span>
+    <div
+      className="fl-map-omnibar-zone"
+      data-testid="map-omnibar"
+    >
+      {/* Unified Centered visionOS Glass Command Bar */}
+      <div className="fl-map-search-card fl-glass-surface" data-testid="chrome-topbar">
+        <div className="fl-map-brand-badge" aria-label="FlowLens">
+          <span className="fl-brand-name">FlowLens</span>
+        </div>
+
+        <button
+          type="button"
+          className={`fl-map-target-chip ${targetOpen ? "is-open" : ""}`}
+          onClick={() => setTargetOpen((v) => !v)}
+          disabled={switchingTarget}
+          title="Switch repository, branch, or Pull Request"
+        >
+          {snapshot.target.kind === "pr" ? (
+            <GitPullRequest size={12} />
+          ) : snapshot.target.kind === "compare" ? (
+            <GitCompare size={12} />
+          ) : (
+            <GitBranch size={12} />
+          )}
+          <span className="fl-map-target-chip-text">
+            {switchingTarget ? "Switching..." : targetSummary}
+          </span>
+        </button>
+
+        <div className="fl-map-search-input-wrap">
+          <Search size={13} className="fl-map-search-icon" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchQuery}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() =>
+              window.setTimeout(() => setSearchFocused(false), 160)
+            }
+            onChange={(e) => onChangeSearchQuery(e.target.value)}
+            placeholder="Search flows, files, or concepts..."
+            className="fl-map-search-input"
+            aria-label="Search map"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              className="fl-pill-clear-btn"
+              onClick={() => onChangeSearchQuery("")}
+              aria-label="Clear search"
+            >
+              <X size={12} />
+            </button>
+          )}
+        </div>
+
+        {/* Inline Right Cluster: Clickable Live-Sync Refresh + Settings + Account Avatar */}
+        <div className="fl-omnibar-right-cluster">
+          <button
+            type="button"
+            className={`fl-omnibar-sync-pill ${sseConnected ? "is-online" : ""}`}
+            onClick={onRefresh}
+            disabled={refreshing}
+            title={
+              sseConnected
+                ? "Live sync active — click to refresh snapshot"
+                : "Refresh snapshot"
+            }
+            aria-label="Refresh snapshot"
+          >
             <span
               className={`fl-live-dot-only ${sseConnected ? "is-online" : ""}`}
-              title={sseConnected ? "Live sync active" : "Offline snapshot"}
             />
-          </div>
+            <RefreshCw size={12} className={refreshing ? "fl-spin" : ""} />
+          </button>
 
           <button
             type="button"
-            className={`fl-map-target-chip ${targetOpen ? "is-open" : ""}`}
-            onClick={() => setTargetOpen((v) => !v)}
-            disabled={switchingTarget}
-            title="Switch repository, branch, or Pull Request"
+            className="fl-map-utility-btn"
+            onClick={onOpenSettings}
+            title="Settings & AI Providers"
+            aria-label="Open Settings"
           >
-            {snapshot.target.kind === "pr" ? (
-              <GitPullRequest size={12} />
-            ) : snapshot.target.kind === "compare" ? (
-              <GitCompare size={12} />
-            ) : (
-              <GitBranch size={12} />
-            )}
-            <span className="fl-map-target-chip-text">
-              {switchingTarget ? "Switching..." : targetSummary}
-            </span>
+            <Settings size={15} />
           </button>
 
-          <div className="fl-map-search-input-wrap">
-            <Search size={13} className="fl-map-search-icon" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={searchQuery}
-              onFocus={() => setSearchFocused(true)}
-              onBlur={() =>
-                window.setTimeout(() => setSearchFocused(false), 160)
-              }
-              onChange={(e) => onChangeSearchQuery(e.target.value)}
-              placeholder="Search flows, files, or concepts..."
-              className="fl-map-search-input"
-              aria-label="Search map"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                className="fl-pill-clear-btn"
-                onClick={() => onChangeSearchQuery("")}
-                aria-label="Clear search"
-              >
-                <X size={12} />
-              </button>
-            )}
-          </div>
+          <AccountMenu
+            authStatus={authStatus}
+            collapsed={true}
+            onConnect={onConnectAccount}
+            onDisconnect={onDisconnectAccount}
+          />
         </div>
+      </div>
 
-        {/* Quiet Google-Maps Trigger Filter Chips */}
-        <div
-          className="fl-map-filter-strip"
-          data-testid="map-quick-filters"
-          role="toolbar"
-          aria-label="Filter flows by trigger kind"
-        >
-          <button
-            type="button"
-            className={`fl-map-filter-chip ${
-              activeTriggerFilter === "all" ? "is-active" : ""
-            }`}
-            onClick={() => onChangeTriggerFilter("all")}
-          >
-            <span>All</span>
-          </button>
-          {presentTriggers.map((tk) => (
-            <button
-              key={tk}
-              type="button"
-              className={`fl-map-filter-chip ${
-                activeTriggerFilter === tk ? "is-active" : ""
-              }`}
-              onClick={() =>
-                onChangeTriggerFilter(activeTriggerFilter === tk ? "all" : tk)
-              }
-            >
-              {TRIGGER_CHIP_META[tk].icon}
-              <span>{TRIGGER_CHIP_META[tk].label}</span>
-            </button>
-          ))}
-        </div>
-
-        {/* Search Fly-To Dropdown */}
+      {/* Search Fly-To Dropdown */}
         {searchFocused && searchResults.length > 0 && (
           <div className="fl-map-search-dropdown" role="listbox">
             {searchResults.map((hit) => (
@@ -597,36 +557,6 @@ export function MapOmnibar({
             )}
           </div>
         )}
-      </div>
-
-      {/* Compact Top-Right Utility Bar (Account Avatar + Refresh + Settings) */}
-      <div className="fl-map-topright-controls">
-        <AccountMenu
-          authStatus={authStatus}
-          collapsed={true}
-          onConnect={onConnectAccount}
-          onDisconnect={onDisconnectAccount}
-        />
-        <button
-          type="button"
-          className="fl-map-utility-btn"
-          onClick={onRefresh}
-          disabled={refreshing}
-          title="Refresh Snapshot"
-          aria-label="Refresh snapshot"
-        >
-          <RefreshCw size={15} className={refreshing ? "fl-spin" : ""} />
-        </button>
-        <button
-          type="button"
-          className="fl-map-utility-btn"
-          onClick={onOpenSettings}
-          title="Open FlowLens Settings"
-          aria-label="Open Settings"
-        >
-          <Settings size={15} />
-        </button>
-      </div>
-    </>
+    </div>
   );
 }

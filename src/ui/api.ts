@@ -25,6 +25,7 @@ import type {
   IntegrationInstallResult,
   MainFlowEdge,
   MainFlowStage,
+  MapLayer,
   PinnedChangeItem,
   ScenarioStep,
   SubFlowCluster,
@@ -1267,11 +1268,11 @@ async function requestJson<T>(
 
 const flowDetailCache = new Map<
   string,
-  { flow: FlowScenario; nodes: ArchNode[] }
+  { flow: FlowScenario; nodes: ArchNode[]; layers: MapLayer[] }
 >();
 const inFlightFlowDetail = new Map<
   string,
-  Promise<{ flow: FlowScenario; nodes: ArchNode[] } | null>
+  Promise<{ flow: FlowScenario; nodes: ArchNode[]; layers: MapLayer[] } | null>
 >();
 
 export function clearClientFlowDetailCache(): void {
@@ -1281,7 +1282,11 @@ export function clearClientFlowDetailCache(): void {
 
 export async function fetchFlowDetail(
   flowId: string
-): Promise<{ flow: FlowScenario; nodes: ArchNode[] } | null> {
+): Promise<{
+  flow: FlowScenario;
+  nodes: ArchNode[];
+  layers: MapLayer[];
+} | null> {
   if (!flowId || isDemoModeRequested()) {
     return null;
   }
@@ -1293,14 +1298,17 @@ export async function fetchFlowDetail(
   if (inflight) {
     return inflight;
   }
-  const req = requestJson<{ flow?: unknown; nodes?: unknown[] }>(
-    `/api/flow/${encodeURIComponent(flowId)}/detail`
-  )
+  const req = requestJson<{
+    flow?: unknown;
+    nodes?: unknown[];
+    layers?: unknown[];
+  }>(`/api/flow/${encodeURIComponent(flowId)}/detail`)
     .then(({ data }) => {
       if (!data?.flow) return null;
       const normalized = {
         flow: normalizeScenario(data.flow, 0),
-        nodes: Array.isArray(data.nodes) ? data.nodes.map(normalizeNode) : []
+        nodes: Array.isArray(data.nodes) ? data.nodes.map(normalizeNode) : [],
+        layers: Array.isArray(data.layers) ? (data.layers as MapLayer[]) : []
       };
       flowDetailCache.set(flowId, normalized);
       return normalized;
@@ -1909,7 +1917,7 @@ export function subscribeToLiveEvents(handlers: LiveEventHandlers): () => void {
       return;
     }
     try {
-      es = new EventSource("/api/events");
+      es = new EventSource("/api/events?initial=0");
       es.onopen = () => {
         handlers.onConnectionChange(true);
       };

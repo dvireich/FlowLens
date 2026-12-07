@@ -547,9 +547,14 @@ export interface ProposedLayerNode {
   rationale?: string;
 }
 
+export type LayerDepthLevel = 0 | 1 | 2 | 3;
+
 export interface MapLayer {
   id: string;
   kind: MapLayerKind;
+  depthLevel?: LayerDepthLevel;
+  scopeId?: string;
+  bounds?: { x: number; y: number; width: number; height: number };
   title: string;
   subtitle: string;
   source: "builtin" | "ai" | "file" | "user";

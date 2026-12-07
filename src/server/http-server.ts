@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { invalidateCapabilitiesCache } from "../core/agent-bridge.js";
 import { FlowLensEngine, type FlowLensEngineOptions } from "../core/engine.js";
+import { produceScopedFlowLayers } from "../core/map-layers.js";
 import {
   invalidateConnectedAccountsCache,
   mergeForgePullRequest,
@@ -188,7 +189,9 @@ export async function startFlowLensServer(
         });
         const currentSnap = await engine.getSnapshot();
         res.write(`event: status\ndata: ${JSON.stringify({ connected: true })}\n\n`);
-        res.write(`event: snapshot\ndata: ${JSON.stringify(currentSnap)}\n\n`);
+        if (reqUrl.searchParams.get("initial") !== "0") {
+          res.write(`event: snapshot\ndata: ${JSON.stringify(currentSnap)}\n\n`);
+        }
         sseClients.add(res);
         req.on("close", () => {
           sseClients.delete(res);
@@ -210,7 +213,7 @@ export async function startFlowLensServer(
       if (req.method === "GET" && pathname === "/api/snapshot") {
         const snap = await engine.getSnapshot();
         const lodParam = reqUrl.searchParams.get("lod");
-        if (lodParam === "0") {
+        if (lodParam === "0" && snap.nodes.length > 120) {
           const compactSnap = {
             ...snap,
             nodes: snap.nodes.map((n) => ({
@@ -263,7 +266,8 @@ export async function startFlowLensServer(
           }
         }
         const nodes = snap.nodes.filter((n) => refNodeIds.has(n.id));
-        sendJson(res, 200, { flow, nodes });
+        const layers = produceScopedFlowLayers(snap, flow.id);
+        sendJson(res, 200, { flow, nodes, layers });
         return;
       }
 
