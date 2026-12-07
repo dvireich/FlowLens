@@ -97,6 +97,14 @@ describe("FlowLens Loopback HTTP/SSE Server, Deep Q&A & Worktree Agent Loop", ()
     const billingNode = snap.nodes.find((n) => n.name === "BillingService");
     expect(billingNode).toBeDefined();
 
+    // Overlays load one (level, scope) at a time; the system scope only carries flow-level overlays.
+    const l0Res = await fetch(`${srv.url}api/layers?level=0&scope=system`);
+    expect(l0Res.status).toBe(200);
+    const l0 = (await l0Res.json()) as { layers: Array<{ depthLevel: number; key: string }> };
+    expect(l0.layers.length).toBeGreaterThan(0);
+    expect(l0.layers.every((l) => l.depthLevel === 0 && l.key.endsWith(":L0:system"))).toBe(true);
+    expect((await fetch(`${srv.url}api/layers?level=7&scope=system`)).status).toBe(400);
+
     // 2. Subscribe to SSE stream to verify live broadcast
     const sseEvents: string[] = [];
     const sseAbort = new AbortController();

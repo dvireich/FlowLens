@@ -3,15 +3,30 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FlowLensEngine } from "../src/core/engine.js";
-import { produceScopedFlowLayers } from "../src/core/map-layers.js";
 import {
+  produceAllMapLayers,
+  produceScopedFlowLayers,
+  produceScopedLayers
+} from "../src/core/map-layers.js";
+import type {
+  ArchNode,
+  DiffStatus,
+  FlowLensSnapshot,
+  FlowScenario,
+  MemberMethod,
+  ScenarioStep
+} from "../src/core/types.js";
+import {
+  type ComprehensionOperationInput,
   loadComprehensionSkillMarkdown,
-  runSemanticComprehensionOperation
+  runSemanticComprehensionOperation,
+  validateComprehensionSubmission
 } from "../src/core/comprehension-operation.js";
 import { findMatchingLocalCheckout, parseForgeUrlOrRemote } from "../src/core/forge.js";
 import { parseUnifiedDiff, runCmd } from "../src/core/git-utils.js";
 import { parseSourceFile } from "../src/core/analyzer/polyglot-parser.js";
 import { parseTargetInput } from "../src/core/target-resolver.js";
+import { reflowLongLines } from "../src/providers/ai-provider.js";
 
 process.env.FLOWLENS_DISABLE_BG_AI = "1";
 
@@ -884,6 +899,33 @@ public class OrdersController
     expect(unreachedPaths).not.toContain("src/ui/main.tsx");
     expect(unreachedPaths).not.toContain("src/index.ts");
     expect(unreachedPaths).not.toContain("src/providers/index.ts");
+
+    // Every flow starts at a real trigger: never at a barrel, a helper, or an inferred root.
+    const nodeByIdForFlows = new Map(snap.nodes.map((n) => [n.id, n]));
+    for (const sc of scenarios) {
+      const entryNode = nodeByIdForFlows.get(sc.entrypointId?.split("::").slice(0, 2).join("::") ?? "");
+      expect(sc.inferred ?? false).toBe(false);
+      expect(entryNode?.triggerKind ?? entryNode?.isBootstrapRoot).toBeTruthy();
+      expect(entryNode?.isBarrel ?? false).toBe(false);
+      expect(sc.entrypointId).not.toMatch(/(^|\/)index\.ts::/);
+    }
+
+    // Pre-AI prose never lists function names and never labels a step with a symbol name.
+    for (const sc of scenarios) {
+      for (const st of sc.steps) {
+        const stepNode = nodeByIdForFlows.get(st.nodeId);
+        const methodPhrases = (stepNode?.methods ?? [])
+          .map((m) => m.name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase())
+          .filter((phrase) => phrase.includes(" "));
+        const namedMethods = methodPhrases.filter((phrase) =>
+          st.story.toLowerCase().includes(phrase)
+        );
+        expect(namedMethods.length).toBeLessThanOrEqual(1);
+        expect(st.story).not.toMatch(/\bincluding\b/);
+        expect(st.role.toLowerCase()).not.toContain(stepNode!.name.toLowerCase());
+      }
+      expect(sc.story).not.toMatch(/\bincluding\b/);
+    }
     expect(
       coverage.coveredModuleIds.some((id) => id.startsWith("src/ui/main.tsx::"))
     ).toBe(true);
@@ -1064,5 +1106,389 @@ export class NightlyReconciliationScheduler {
     expect(cov.coveredCount + cov.unreachedModules.length).toBe(
       cov.totalNonTrivialModules
     );
+  });
+});
+
+function buildLayerFixture(): FlowLensSnapshot {
+  const step = (
+    id: string,
+    nodeId: string,
+    diffStatus: DiffStatus,
+    extra: Partial<ScenarioStep> = {}
+  ): ScenarioStep => ({
+    id,
+    order: 1,
+    title: id,
+    role: "Request handler",
+    story: "Takes the order.",
+    diffStatus,
+    nodeId,
+    collaboratorNodeIds: [],
+    filePath: `${nodeId}.ts`,
+    startLine: 1,
+    endLine: 40,
+    decisions: [],
+    contracts: [],
+    externalDependencies: [],
+    improvementIds: [],
+    ...extra
+  });
+  const node = (id: string, diffStatus: DiffStatus, methods: MemberMethod[] = []): ArchNode => ({
+    id,
+    name: id,
+    kind: "module",
+    language: "typescript",
+    layer: "application",
+    filePath: `${id}.ts`,
+    startLine: 1,
+    endLine: 40,
+    diffStatus,
+    inBlastRadius: false,
+    summary: "",
+    implementsInterfaces: [],
+    fields: [],
+    methods,
+    improvementIds: []
+  });
+  const method = (id: string, diffStatus: DiffStatus, startLine: number): MemberMethod => ({
+    id,
+    name: id.split("#")[1]!,
+    signature: `${id}()`,
+    startLine,
+    endLine: startLine + 5,
+    diffStatus,
+    callsInternal: [],
+    callsExternal: []
+  });
+  const flow = (id: string, steps: ScenarioStep[], extra: Partial<FlowScenario> = {}): FlowScenario => ({
+    id,
+    rank: 1,
+    title: id,
+    triggerKind: "http_route",
+    triggerLabel: "HTTP",
+    story: "",
+    outcome: "",
+    diffStatus: "unchanged",
+    steps,
+    externalDependencies: [],
+    improvementIds: [],
+    decisionsCount: 0,
+    changedStepsCount: steps.filter((s) => s.diffStatus !== "unchanged").length,
+    ...extra
+  });
+
+  const changedStep = step("flow-a:step:1", "checkout", "modified", {
+    decisions: [
+      { id: "rule-sku", kind: "guard", predicateSource: "!sku", plainLanguage: "Stops when the SKU is missing", line: 3, diffStatus: "added" },
+      { id: "rule-old", kind: "guard", predicateSource: "x", plainLanguage: "Unchanged rule", line: 9, diffStatus: "unchanged" }
+    ],
+    contracts: [
+      {
+        id: "checkout:contract",
+        name: "Order",
+        displayName: "Order Payload",
+        diffStatus: "modified",
+        fields: [{ name: "coupon", typeName: "string", diffStatus: "added" }]
+      }
+    ],
+    improvementIds: ["imp-coupling"],
+    diffHunk: "@@ -1 +1 @@"
+  });
+  const steadyStep = step("flow-a:step:2", "ledger", "unchanged");
+  const otherStep = step("flow-b:step:1", "reports", "unchanged");
+
+  return {
+    generatedAt: "",
+    target: { kind: "pr", repoPath: path.join(os.tmpdir(), "flowlens-no-such-repo") } as FlowLensSnapshot["target"],
+    capabilities: {} as FlowLensSnapshot["capabilities"],
+    stats: { totalFiles: 3, totalNodes: 3, totalEdges: 1, addedNodes: 0, modifiedNodes: 7, removedNodes: 0, blastRadiusNodes: 0, improvementsCount: 1 },
+    mainFlow: { narrative: "", source: "deterministic", stages: [], edges: [] },
+    nodes: [
+      node("checkout", "modified", [method("checkout#placeOrder", "modified", 2), method("checkout#helper", "unchanged", 20)]),
+      node("ledger", "unchanged"),
+      node("reports", "unchanged")
+    ],
+    edges: [
+      { id: "e1", source: "checkout", target: "ledger", kind: "calls", diffStatus: "added" },
+      { id: "e1b", source: "checkout", target: "ledger", kind: "calls", targetMethod: "post", diffStatus: "added" },
+      { id: "e1c", source: "checkout", target: "ledger", kind: "imports", diffStatus: "added" }
+    ],
+    scenarios: [
+      flow("flow-a", [changedStep, steadyStep], { diffStatus: "modified", improvementIds: ["imp-coupling"] }),
+      flow("flow-b", [otherStep])
+    ],
+    improvements: [
+      {
+        id: "imp-coupling",
+        title: "Split checkout",
+        severity: "medium",
+        category: "high_coupling",
+        whatToChange: "Extract pricing",
+        whyItMatters: "Checkout changes too often",
+        affectedNodeIds: ["checkout"],
+        affectedStageIds: [],
+        affectedFiles: ["checkout.ts"],
+        suggestedPrompt: "",
+        source: "static"
+      },
+      {
+        id: "imp-orphan",
+        title: "Remove dead exporter",
+        severity: "opportunity",
+        category: "god_component",
+        whatToChange: "Delete it",
+        whyItMatters: "Nobody calls it",
+        affectedNodeIds: ["exporter"],
+        affectedStageIds: [],
+        affectedFiles: ["exporter.ts"],
+        suggestedPrompt: "",
+        source: "static"
+      }
+    ],
+    pinnedChanges: [
+      { id: "pin-ledger", targetType: "node", targetId: "ledger", targetLabel: "Ledger", instruction: "Batch ledger writes", createdAt: "" },
+      { id: "pin-line", targetType: "method", targetId: "checkout#placeOrder", targetLabel: "placeOrder", filePath: "checkout.ts", line: 3, instruction: "Log the SKU", createdAt: "" }
+    ]
+  };
+}
+
+describe("Per-level, region-scoped map overlays", () => {
+  it("keeps the L0 overlays at flow level with counts of what they show", () => {
+    const snap = buildLayerFixture();
+    const layers = produceAllMapLayers(snap);
+    const change = layers.find((l) => l.kind === "change")!;
+    expect(change.key).toBe("change:L0:system");
+    expect(Object.keys(change.nodeAnnotations)).toEqual(["flow-a"]);
+    expect(change.count).toBe(1);
+    expect(change.extent?.anchorIds).toEqual(["flow-a"]);
+
+    const flowIds = new Set(["flow-a", "flow-b"]);
+    for (const layer of layers.filter((l) => ["change", "planned", "improvements"].includes(l.kind))) {
+      expect(layer.depthLevel).toBe(0);
+      for (const anchor of Object.keys(layer.nodeAnnotations)) {
+        expect(flowIds.has(anchor)).toBe(true);
+      }
+    }
+
+    const planned = layers.find((l) => l.kind === "planned")!;
+    expect(Object.keys(planned.nodeAnnotations)).toEqual(["flow-a"]);
+    expect(planned.count).toBe(2);
+
+    // One hotspot sits on a flow, the other is outside every flow; both are counted, neither is misplaced.
+    const improvements = layers.find((l) => l.kind === "improvements")!;
+    expect(Object.keys(improvements.nodeAnnotations)).toEqual(["flow-a"]);
+    expect(improvements.regionOverlays[0]?.items.map((i) => i.id)).toEqual(["imp-orphan"]);
+    expect(improvements.count).toBe(2);
+  });
+
+  it("diving into a changed flow loads only that flow's overlays, sized to each level", () => {
+    const snap = buildLayerFixture();
+    const scoped = produceScopedFlowLayers(snap, "flow-a");
+    const inScope = new Set(["flow-a", "flow-a:step:1", "flow-a:step:2"]);
+    for (const layer of scoped) {
+      expect(inScope.has(layer.scopeId!)).toBe(true);
+      expect(layer.key).toBe(`${layer.kind}:L${layer.depthLevel}:${layer.scopeId}`);
+      expect(layer.count).toBeGreaterThan(0);
+    }
+    expect(new Set(scoped.map((l) => l.key)).size).toBe(scoped.length);
+
+    const l1Change = scoped.find((l) => l.key === "change:L1:flow-a")!;
+    expect(Object.keys(l1Change.nodeAnnotations)).toEqual(["flow-a:step:1"]);
+    expect(l1Change.edgeOverlays.map((e) => `${e.sourceId}->${e.targetId}`)).toEqual([
+      "flow-a:step:1->flow-a:step:2"
+    ]);
+    expect(l1Change.count).toBe(2);
+
+    const l2Change = scoped.find((l) => l.key === "change:L2:flow-a:step:1")!;
+    expect(Object.keys(l2Change.nodeAnnotations).sort()).toEqual(["checkout:contract", "rule-sku"]);
+    expect(l2Change.count).toBe(2);
+
+    const l3Change = scoped.find((l) => l.key === "change:L3:flow-a:step:1")!;
+    expect(Object.keys(l3Change.nodeAnnotations)).toEqual(["checkout#placeOrder"]);
+    expect(l3Change.extent?.file).toEqual({ path: "checkout.ts", startLine: 1, endLine: 40 });
+
+    // The unchanged step in a changed flow gets no change overlay at any level.
+    expect(scoped.some((l) => l.kind === "change" && l.scopeId === "flow-a:step:2")).toBe(false);
+
+    expect(Object.keys(scoped.find((l) => l.key === "planned:L1:flow-a")!.nodeAnnotations).sort()).toEqual([
+      "flow-a:step:1",
+      "flow-a:step:2"
+    ]);
+    expect(Object.keys(scoped.find((l) => l.key === "planned:L3:flow-a:step:1")!.nodeAnnotations)).toEqual([
+      "checkout#placeOrder"
+    ]);
+    expect(scoped.find((l) => l.key === "improvements:L1:flow-a")!.count).toBe(1);
+  });
+
+  it("an unchanged flow has no change overlay at any level, and lookups by (level, scope) agree", () => {
+    const snap = buildLayerFixture();
+    const scoped = produceScopedFlowLayers(snap, "flow-b");
+    expect(scoped.some((l) => l.kind === "change")).toBe(false);
+    expect(produceScopedLayers(snap, 1, "flow-b")).toEqual([]);
+    expect(produceScopedLayers(snap, 2, "flow-a:step:1").map((l) => l.key).sort()).toEqual([
+      "change:L2:flow-a:step:1",
+      "improvements:L2:flow-a:step:1"
+    ]);
+    expect(produceScopedLayers(snap, 0, "flow-a")).toEqual([]);
+    expect(produceScopedLayers(snap, 0, "system").every((l) => l.depthLevel === 0)).toBe(true);
+  });
+});
+
+describe("Explanations read like a person, not like a symbol table", () => {
+  it("never lists function names in pre-AI module summaries, and quotes the author's header when present", () => {
+    const undocumented = parseSourceFile(
+      "src/core/order-engine.ts",
+      `export function loadOrderRecords() { return []; }
+export function computeOrderTotals(x: number) { if (!x) return 0; return x; }
+export function persistOrderSnapshot() { return true; }
+`
+    ).nodes[0]!;
+    expect(undocumented.summarySource).toBe("structural");
+    expect(undocumented.summary).not.toMatch(/load order records|compute order totals|persist order snapshot|including/i);
+    expect(undocumented.summary.toLowerCase()).not.toContain("order engine");
+    expect(undocumented.role!.toLowerCase()).not.toContain("order");
+
+    const documented = parseSourceFile(
+      "src/core/order-engine.ts",
+      `// Turns a customer's basket into a priced order that can be paid for.
+export function loadOrderRecords() { return []; }
+`
+    ).nodes[0]!;
+    expect(documented.summarySource).toBe("doc");
+    expect(documented.summary).toBe("Turns a customer's basket into a priced order that can be paid for.");
+  });
+
+  it("rejects AI prose that enumerates code identifiers, copies drafts or uses a layer as a role, and keeps the good fields", () => {
+    const input: ComprehensionOperationInput = {
+      phase: "shard",
+      repoName: "shop",
+      stages: [],
+      nodes: [
+        {
+          id: "n1",
+          name: "orderEngine",
+          currentTitle: "Order Engine",
+          layer: "application",
+          file: "order-engine.ts",
+          diffStatus: "unchanged",
+          methods: [
+            { name: "loadOrderRecords", diffStatus: "unchanged" },
+            { name: "computeOrderTotals", diffStatus: "unchanged" },
+            { name: "persistOrderSnapshot", diffStatus: "unchanged" }
+          ]
+        },
+        {
+          id: "n2",
+          name: "basket",
+          layer: "presentation",
+          file: "basket.tsx",
+          diffStatus: "unchanged",
+          methods: []
+        }
+      ],
+      scenarios: [
+        {
+          id: "sc1",
+          currentTitle: "Checkout",
+          triggerLabel: "HTTP",
+          diffStatus: "unchanged",
+          currentStory: "Starts when an HTTP request arrives.",
+          steps: []
+        }
+      ]
+    };
+    const verdict = validateComprehensionSubmission(input, {
+      narrative: "Lets shoppers pay for what is in their basket.",
+      nodes: {
+        n1: {
+          title: "Order pricing",
+          role: "application",
+          summary: "Handles load order records, computeOrderTotals and persist order snapshot."
+        },
+        n2: {
+          title: "Basket",
+          role: "Shows your basket",
+          summary: "Shows what you are about to buy and lets you change quantities before paying."
+        }
+      },
+      scenarios: {
+        sc1: { title: "Pay for your basket", story: "Starts when an HTTP request arrives." }
+      }
+    });
+
+    expect(verdict.approved).toBe(false);
+    expect(verdict.issues.join(" ")).toMatch(/n1' summary names more than two functions/);
+    expect(verdict.issues.join(" ")).toMatch(/n1' role 'application' only repeats the architecture layer/);
+    expect(verdict.issues.join(" ")).toMatch(/sc1' story repeats the machine draft/);
+    expect(verdict.normalized!.nodes.n1).toEqual(
+      expect.objectContaining({ title: "Order pricing", role: undefined, summary: "" })
+    );
+    expect(verdict.normalized!.nodes.n2!.summary).toContain("lets you change quantities");
+    expect(verdict.normalized!.scenarios.sc1!.title).toBe("Pay for your basket");
+    expect(verdict.normalized!.scenarios.sc1!.story).toBe("");
+  });
+
+  it("does not mistake everyday verbs or product names for code identifiers", () => {
+    const verdict = validateComprehensionSubmission(
+      {
+        phase: "shard",
+        repoName: "shop",
+        stages: [],
+        nodes: [
+          {
+            id: "n1",
+            name: "catalog",
+            layer: "application",
+            file: "catalog.ts",
+            diffStatus: "unchanged",
+            methods: ["create", "update", "delete", "handle"].map((name) => ({ name, diffStatus: "unchanged" }))
+          }
+        ]
+      },
+      {
+        nodes: {
+          n1: {
+            role: "Manages your catalogue",
+            summary: "Lets a shop owner create, update or delete products, and talks to gRPC services from iOS and macOS clients."
+          }
+        }
+      }
+    );
+    expect(verdict.issues).toEqual([]);
+  });
+
+  it("reads a multi-line Python docstring as the module's doc and stops at its closing quotes", () => {
+    const node = parseSourceFile(
+      "app/settings.py",
+      `"""\nShared limits for every outgoing request.\n"""\nfrom . import utils\nTIMEOUT = 30\n\ndef load_limits():\n    return TIMEOUT\n`
+    ).nodes[0]!;
+    expect(node.summarySource).toBe("doc");
+    expect(node.summary).toBe("Shared limits for every outgoing request.");
+  });
+
+  it("breaks long prompt lines only between JSON tokens, so the payload still parses", () => {
+    const payload = { codeExcerpt: "merge(a,{b:1}); f(y,[1,2]);", note: 'say "hi", then {go}', pad: "x".repeat(2000) };
+    const reflowed = reflowLongLines(JSON.stringify(payload));
+    expect(reflowed.split("\n").length).toBeGreaterThan(1);
+    expect(JSON.parse(reflowed)).toEqual(payload);
+  });
+  it("takes the agent's final JSON answer when it narrates and repeats itself", async () => {
+    const answer = {
+      narrative: "Lets shoppers pay for what is in their basket.",
+      nodes: { n1: { summary: "Works out what the basket costs, including tax and discounts." } }
+    };
+    const result = await runSemanticComprehensionOperation(
+      {
+        phase: "shard",
+        repoName: "shop",
+        stages: [],
+        nodes: [{ id: "n1", name: "pricing", layer: "domain", file: "pricing.ts", diffStatus: "unchanged", methods: [] }]
+      },
+      async () => ({
+        text: `Let me read the {file} first.\n\n\`\`\`json\n${JSON.stringify(answer, null, 2)}\n\`\`\`\n\n\`\`\`json\n${JSON.stringify(answer)}\n\`\`\`\nDone.`
+      })
+    );
+    expect(result.approved).toBe(true);
+    expect(result.output?.nodes.n1?.summary).toBe(answer.nodes.n1.summary);
   });
 });

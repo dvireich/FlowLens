@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import type { ParsedFileResult } from "./analyzer/polyglot-parser.js";
 
-export const PARSE_CACHE_VERSION = "v8-parse-ast";
+export const PARSE_CACHE_VERSION = "v9-parse-purpose";
 
 const MAX_MEMORY_CACHE_ENTRIES = 4000;
 const MAX_WORKING_STAT_ENTRIES = 8000;

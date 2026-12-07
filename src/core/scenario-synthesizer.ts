@@ -160,36 +160,6 @@ function buildScenarioTitle(params: {
   externalDeps: ExternalDependencyBadgeInfo[];
 }): string {
   const { triggerNode, triggerKind, focusMethod, activeSteps, externalDeps } = params;
-  const lowerName = triggerNode.name.toLowerCase();
-
-  if (!focusMethod) {
-    const builtinTitles: Record<string, string> = {
-      "http-server": "Start Interactive Flow Server & Stream Updates",
-      "mcp-server": "Serve Agent Protocol Tools & Query Architecture",
-      cli: "Launch Command-Line Workspace & Open Live View",
-      extension: "Connect Copilot Canvas & Sync Live Graph",
-      flowlensengine: "Analyze Repository Graph & Synthesize System Flows",
-      "agent-bridge": "Execute Isolated Worktree Agent & Open Pull Request",
-      app: "Drive Interactive Workspace Shell & Inspect Flows"
-    };
-    if (builtinTitles[lowerName]) {
-      return builtinTitles[lowerName];
-    }
-  } else {
-    const lowerMethod = focusMethod.name.toLowerCase();
-    if (lowerName === "flowlensengine" && lowerMethod === "applychanges") {
-      return "Execute Isolated Worktree Agent & Open Pull Request";
-    }
-    if (lowerName === "flowlensengine" && lowerMethod === "askquestion") {
-      return "Answer Deep Architecture Question With Code Evidence";
-    }
-    if (lowerName === "flowlensengine" && lowerMethod === "refresh") {
-      return "Analyze Repository Diff & Synthesize Architecture Snapshot";
-    }
-    if (lowerName === "flowlensengine" && lowerMethod === "loadtarget") {
-      return "Switch Repository, Branch, or Pull Request Target";
-    }
-  }
 
   let leadPhrase = "";
   if (focusMethod && isMeaningfulEntryMethod(focusMethod.name)) {
@@ -207,19 +177,19 @@ function buildScenarioTitle(params: {
     if (primaryMethod && triggerNode.methods.length <= 3) {
       leadPhrase = humanizeMethodAction(primaryMethod.name);
     } else if (triggerKind === "http_route") {
-      leadPhrase = `Process ${domainSubject}`;
+      leadPhrase = `Handle ${domainSubject} Requests`;
     } else if (triggerKind === "cli_command") {
-      leadPhrase = `Execute ${domainSubject} Command`;
+      leadPhrase = `Run the ${domainSubject} Command`;
     } else if (triggerKind === "mcp_tool") {
-      leadPhrase = `Handle ${domainSubject} Tool Request`;
+      leadPhrase = `Answer ${domainSubject} Tool Calls`;
     } else if (triggerKind === "event_consumer") {
-      leadPhrase = `Consume ${domainSubject} Events`;
+      leadPhrase = `Process ${domainSubject} Events`;
     } else if (triggerKind === "scheduled_job") {
       leadPhrase = `Run Scheduled ${domainSubject}`;
     } else if (triggerKind === "ui_action") {
-      leadPhrase = `Handle ${domainSubject} Interaction`;
+      leadPhrase = `Use the ${domainSubject} Screen`;
     } else {
-      leadPhrase = `Coordinate ${domainSubject} Workflow`;
+      leadPhrase = `Run the ${domainSubject} Workflow`;
     }
   }
 
@@ -311,12 +281,42 @@ function extractFirstCleanSentence(rawSummary: string | undefined): string {
   return first.endsWith(".") ? first : `${first}.`;
 }
 
+function summarizeNames(names: string[], max = 2): string {
+  const unique = Array.from(new Set(names.filter(Boolean)));
+  if (unique.length <= max) return joinHumanList(unique);
+  const rest = unique.length - max;
+  return `${unique.slice(0, max).join(", ")} and ${rest} other part${rest === 1 ? "" : "s"}`;
+}
+
+function describeDecisionHabit(
+  decisions: DecisionFact[],
+  hasBypassOut: boolean
+): string {
+  if (hasBypassOut) {
+    return "It writes straight to storage, skipping the layer that normally sits in between.";
+  }
+  if (decisions.some((d) => d.kind === "retry")) {
+    return "It retries calls that fail instead of giving up at once.";
+  }
+  if (decisions.some((d) => d.kind === "guard")) {
+    return "It stops early when the input is not usable.";
+  }
+  if (decisions.some((d) => d.kind === "try_catch")) {
+    return "It catches failures so one error does not stop the whole run.";
+  }
+  return "";
+}
+
+/**
+ * Pre-AI step story: the part's purpose (from the author's doc comment when available), then where
+ * it sits in this journey, then at most one observed behaviour. Never a list of function names.
+ */
 function buildStepStory(params: {
   node: ArchNode;
   stepIndex: number;
   totalSteps: number;
-  prevTitle?: string;
-  nextTitle?: string;
+  callerTitles: string[];
+  calleeTitles: string[];
   decisions: DecisionFact[];
   externalDeps: ExternalDependencyBadgeInfo[];
   hasBypassOut: boolean;
@@ -325,8 +325,8 @@ function buildStepStory(params: {
     node,
     stepIndex,
     totalSteps,
-    prevTitle,
-    nextTitle,
+    callerTitles,
+    calleeTitles,
     decisions,
     externalDeps,
     hasBypassOut
@@ -334,79 +334,52 @@ function buildStepStory(params: {
   const title = getCleanNodeTitle(node);
 
   if (node.diffStatus === "removed") {
-    return `${title} previously participated in this workflow and has been retired in the current change.`;
+    return `${title} used to take part in this journey; this change removes it.`;
   }
 
-  const guardCount = decisions.filter((d) => d.kind === "guard").length;
-  const recoveryCount = decisions.filter(
-    (d) => d.kind === "try_catch" || d.kind === "retry"
-  ).length;
-
-  const cleanNodeSummary = extractFirstCleanSentence(node.summary);
   const parts: string[] = [];
+  const isFirst = stepIndex === 0;
+  const isLast = stepIndex === totalSteps - 1;
+  const extNames = joinHumanList(externalDeps.slice(0, 3).map((e) => e.label));
+  const purpose = extractFirstCleanSentence(node.summary);
 
-  if (cleanNodeSummary.length >= 16) {
-    parts.push(cleanNodeSummary);
-    if (stepIndex === 0 && nextTitle) {
-      parts.push(`Passes validated work forward to ${nextTitle}.`);
-    } else if (stepIndex === totalSteps - 1 && externalDeps.length > 0) {
-      const extNames = joinHumanList(externalDeps.map((e) => e.label));
-      if (!cleanNodeSummary.toLowerCase().includes(extNames.toLowerCase())) {
-        parts.push(`Talks to ${extNames} and returns the final result.`);
-      }
-    }
-  } else if (stepIndex === 0) {
-    parts.push(
-      nextTitle
-        ? `Entry point: receives the request in ${title} and passes it to ${nextTitle}.`
-        : `Entry point: receives and handles the request directly inside ${title}.`
-    );
-  } else if (stepIndex === totalSteps - 1) {
-    if (externalDeps.length > 0) {
-      const extNames = joinHumanList(externalDeps.map((e) => e.label));
-      parts.push(
-        `Final step: ${title} talks to ${extNames} and returns the result.`
-      );
-    } else {
-      parts.push(
-        prevTitle
-          ? `Final step: finishes the work passed from ${prevTitle} inside ${title}.`
-          : `Finishes the flow inside ${title}.`
-      );
+  const callers = summarizeNames(callerTitles);
+  const callees = summarizeNames(calleeTitles);
+
+  if (node.summarySource === "doc" && purpose) {
+    // The author explained this part; lead with their words, then place it in the journey.
+    parts.push(purpose);
+    if (isFirst && callees) {
+      parts.push(`The journey starts here and moves on to ${callees}.`);
+    } else if (isLast && extNames) {
+      parts.push(`The journey ends here, where it reaches ${extNames}.`);
     }
   } else {
-    parts.push(
-      nextTitle
-        ? `Runs the ${title} logic and hands the result to ${nextTitle}.`
-        : `Processes the intermediate step inside ${title}.`
-    );
+    // No author explanation: say only what the call graph proves - who uses this part, what it
+    // calls on, and which outside systems it touches. Never invent a purpose.
+    if (isFirst) {
+      parts.push(purpose || "The journey starts here.");
+      if (callees) parts.push(`It hands the work to ${callees}.`);
+    } else if (callers && callees) {
+      parts.push(`Used by ${callers}, it calls on ${callees}.`);
+    } else if (callers) {
+      parts.push(`Used by ${callers}.`);
+    } else if (callees) {
+      parts.push(`It calls on ${callees}.`);
+    }
+    if (extNames) {
+      parts.push(`It works with ${extNames}.`);
+    } else if (!isFirst && purpose) {
+      parts.push(purpose);
+    }
   }
-
-  if (hasBypassOut) {
-    parts.push(
-      "Uses a direct Layer Bypass shortcut straight into storage instead of going through the Orchestrator."
-    );
-  } else if (guardCount > 0 && recoveryCount > 0 && parts.length < 2) {
-    parts.push(
-      "Checks inputs up front and wraps external calls with Retry / error recovery."
-    );
-  } else if (guardCount > 0 && parts.length < 2) {
-    parts.push("Checks input rules first and stops early if something is invalid.");
-  } else if (recoveryCount > 0 && parts.length < 2) {
-    parts.push("Catches errors cleanly so a failure here does not crash the whole flow.");
-  } else if (
-    externalDeps.length > 0 &&
-    stepIndex < totalSteps - 1 &&
-    parts.length < 2
-  ) {
-    parts.push(
-      `Talks directly to ${joinHumanList(externalDeps.map((e) => e.label))}.`
-    );
+  const habit = describeDecisionHabit(decisions, hasBypassOut);
+  if (habit && parts.length < 3) {
+    parts.push(habit);
   }
 
   return parts.join(" ");
 }
-
 function humanizeCamelWords(name: string): string {
   return name
     .replace(/^_+/, "")
@@ -501,6 +474,31 @@ function buildStepBehavioralChange(params: {
   return `Refines the request and data handling inside ${getCleanNodeTitle(node)}`;
 }
 
+function describeTriggerMoment(triggerKind: TriggerKind, routeDetail: string): string {
+  switch (triggerKind) {
+    case "ui_action":
+      return "Starts when the user does something on screen.";
+    case "http_route":
+      return routeDetail
+        ? `Starts when a request arrives at ${routeDetail}.`
+        : "Starts when an HTTP request arrives.";
+    case "cli_command":
+      return "Starts when someone runs the command line.";
+    case "mcp_tool":
+      return "Starts when an AI agent calls one of its tools.";
+    case "event_consumer":
+      return "Starts when a new event or message arrives.";
+    case "scheduled_job":
+      return "Starts on a schedule, without anyone asking.";
+    default:
+      return "Starts when another part of the system asks for this work.";
+  }
+}
+
+/**
+ * Pre-AI flow story: what starts the journey, the author's own description of its entry point when
+ * the code has one, and how far the work travels (steps and the outside systems it reaches).
+ */
 function buildScenarioStoryAndOutcome(params: {
   triggerKind: TriggerKind;
   triggerLabel: string;
@@ -509,117 +507,46 @@ function buildScenarioStoryAndOutcome(params: {
   externalDeps: ExternalDependencyBadgeInfo[];
   decisionsCount: number;
 }): { story: string; outcome: string } {
-  const {
-    triggerKind,
-    triggerLabel,
-    steps,
-    orderedNodes,
-    externalDeps,
-    decisionsCount
-  } = params;
+  const { triggerKind, triggerLabel, steps, orderedNodes, externalDeps } = params;
 
   const activeSteps = steps.filter((s) => s.diffStatus !== "removed");
+  const firstStep = activeSteps[0] ?? steps[0];
   const lastStep = activeSteps[activeSteps.length - 1] ?? steps[0];
-
   const entryNode = orderedNodes[0];
-  const terminalNode =
-    orderedNodes.length > 1
-      ? orderedNodes[orderedNodes.length - 1]
-      : undefined;
-  const entrySummary = extractFirstCleanSentence(entryNode?.summary);
-  const terminalSummary =
-    terminalNode && terminalNode.id !== entryNode?.id
-      ? extractFirstCleanSentence(terminalNode.summary)
-      : "";
 
   const routeDetail = triggerLabel.includes("·")
     ? triggerLabel.split("·").slice(1).join("·").trim()
     : "";
-  const sentences: string[] = [];
+  const routeLooksLikePath = /^(?:GET|POST|PUT|PATCH|DELETE)?\s*\//i.test(routeDetail);
+  const sentences: string[] = [
+    describeTriggerMoment(triggerKind, routeLooksLikePath ? routeDetail : "")
+  ];
 
-  if (entrySummary.length >= 18) {
-    sentences.push(entrySummary);
-    if (
-      terminalSummary.length >= 18 &&
-      terminalSummary.toLowerCase() !== entrySummary.toLowerCase()
-    ) {
-      sentences.push(terminalSummary);
-    }
-  } else {
-    const actionPhrases: string[] = [];
-    for (const node of orderedNodes) {
-      for (const m of node.methods) {
-        if (!isMeaningfulEntryMethod(m.name)) continue;
-        const phrase = humanizeCamelWords(m.name);
-        if (phrase && !actionPhrases.some((existing) => existing === phrase)) {
-          actionPhrases.push(phrase);
-        }
-        if (actionPhrases.length >= 2) break;
-      }
-      if (actionPhrases.length >= 2) break;
-    }
-
-    const actionsText =
-      actionPhrases.length > 0
-        ? joinHumanList(actionPhrases.slice(0, 2))
-        : "validate inputs and process the request";
-
-    switch (triggerKind) {
-      case "ui_action":
-        sentences.push(
-          `Handles on-screen user actions to ${actionsText} and updates the view.`
-        );
-        break;
-      case "http_route":
-        sentences.push(
-          `Accepts ${routeDetail || "incoming HTTP API"} requests to ${actionsText}.`
-        );
-        break;
-      case "cli_command":
-        sentences.push(
-          `Runs from the command line to ${actionsText} and reports live status.`
-        );
-        break;
-      case "mcp_tool":
-        sentences.push(
-          `Handles AI agent tool calls over MCP to ${actionsText} and returns structured results.`
-        );
-        break;
-      case "event_consumer":
-        sentences.push(
-          `Listens for incoming stream events to ${actionsText} in the background.`
-        );
-        break;
-      default:
-        sentences.push(
-          `Coordinates the end-to-end workflow to ${actionsText} and returns the updated state.`
-        );
-        break;
-    }
+  if (entryNode?.summarySource === "doc") {
+    sentences.push(extractFirstCleanSentence(entryNode.summary));
   }
 
   const extLabels = externalDeps.slice(0, 3).map((d) => d.label);
-  if (extLabels.length > 0 && sentences.length < 2) {
+  const reach = extLabels.length > 0 ? `, reaching ${joinHumanList(extLabels)}` : "";
+  const remaining = activeSteps.length - 1;
+  if (firstStep && remaining > 0 && lastStep && lastStep.id !== firstStep.id) {
     sentences.push(
-      `Reads and writes external state across ${joinHumanList(extLabels)}.`
+      `${firstStep.title} picks it up and the work travels through ${remaining} more step${remaining === 1 ? "" : "s"} to ${lastStep.title}${reach}.`
     );
-  } else if (decisionsCount > 0 && sentences.length < 2) {
-    sentences.push(
-      "Checks validation rules and handles error cases before returning."
-    );
+  } else if (firstStep) {
+    sentences.push(`${firstStep.title} handles it from start to finish${reach}.`);
   }
 
   const outcome =
     extLabels.length > 0
-      ? `Completes external work across ${joinHumanList(extLabels)} and returns the updated state.`
-      : `Returns the processed result from ${lastStep?.title ?? "the workflow"} to the caller.`;
+      ? `Finishes after working with ${joinHumanList(extLabels)}, and the result goes back to whoever started it.`
+      : `The result from ${lastStep?.title ?? "the last step"} goes back to whoever started it.`;
 
   return {
     story: sentences.join(" "),
     outcome
   };
 }
-
 function buildScenarioBehavioralDiffSummary(
   steps: ScenarioStep[],
   scenarioEdges: ArchEdge[],
@@ -1368,12 +1295,27 @@ export function synthesizeScenariosWithCoverage(
       (e) => includedNodeIds.has(e.source) && includedNodeIds.has(e.target)
     );
 
+    const stepNodeIds = new Set(finalStepNodes.map((n) => n.id));
+    const titlesOfStepNeighbours = (
+      nodeId: string,
+      direction: "callers" | "callees"
+    ): string[] =>
+      scenarioEdges
+        .filter(
+          (e) =>
+            e.kind !== "implements" &&
+            e.kind !== "external_io" &&
+            e.source !== e.target &&
+            (direction === "callers" ? e.target === nodeId : e.source === nodeId)
+        )
+        .map((e) => (direction === "callers" ? e.source : e.target))
+        .filter((id) => stepNodeIds.has(id))
+        .map((id) => nodeById.get(id))
+        .filter((n): n is ArchNode => n !== undefined)
+        .map((n) => getCleanNodeTitle(n));
+
     // Build ScenarioStep[]
     const steps: ScenarioStep[] = finalStepNodes.map((stepNode, idx) => {
-      const prevNode = idx > 0 ? finalStepNodes[idx - 1] : undefined;
-      const nextNode =
-        idx < finalStepNodes.length - 1 ? finalStepNodes[idx + 1] : undefined;
-
       const collabSet = collaboratorsByStepNode.get(stepNode.id) ?? new Set<string>();
       const collaboratorIds = Array.from(collabSet).filter(
         (cid) => cid !== stepNode.id && !includedNodeIds.has(cid)
@@ -1484,10 +1426,10 @@ export function synthesizeScenariosWithCoverage(
           node: stepNode,
           stepIndex: idx,
           totalSteps: finalStepNodes.length,
-          prevTitle: prevNode ? getCleanNodeTitle(prevNode) : undefined,
-          nextTitle: nextNode ? getCleanNodeTitle(nextNode) : undefined,
+          callerTitles: titlesOfStepNeighbours(stepNode.id, "callers"),
+          calleeTitles: titlesOfStepNeighbours(stepNode.id, "callees"),
           decisions: stepDecisions,
-          externalDeps: stepExternals,
+          externalDeps: externalBadgesByNode.get(stepNode.id) ?? [],
           hasBypassOut: bypassTargetTitles.length > 0
         }),
         diffStatus: stepNode.diffStatus,

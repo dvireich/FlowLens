@@ -31,6 +31,7 @@ export interface CachedSemanticEnrichment {
   nodes: Record<
     string,
     {
+      title?: string;
       role?: string;
       summary: string;
       diffSummary?: string;
@@ -82,7 +83,10 @@ export interface SemanticShardPlan {
 }
 
 const DEFAULT_SHARD_SIZE = 14;
+const MAX_SHARD_EVIDENCE_CHARS = 12_000;
 const DEFAULT_SHARD_CONCURRENCY = 2;
+// Evidence-grounded prompts make the model read real code, which takes longer than paraphrasing names.
+const AI_CALL_TIMEOUT_MS = 180_000;
 
 function getCacheDir(): string {
   const home = process.env.FLOWLENS_HOME?.trim() || os.homedir();
@@ -136,7 +140,7 @@ export async function mapWithConcurrency<T, R>(
 
 export function computeSemanticSignature(snapshot: FlowLensSnapshot): string {
   const hash = crypto.createHash("sha256");
-  hash.update("v6-complete-journeys:");
+  hash.update("v7-evidence-grounded:");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   hash.update(snapshot.target.baseRef ?? "");
@@ -168,7 +172,7 @@ export function computeShardSignature(
   shardNodes: ArchNode[]
 ): string {
   const hash = crypto.createHash("sha256");
-  hash.update("v5-semantic-shard:");
+  hash.update("v6-evidence-shard:");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   const sorted = [...shardNodes].sort((a, b) =>
@@ -224,6 +228,15 @@ export function partitionSnapshotIntoShards(
     buckets.set(key, list);
   }
 
+  // Shards are capped by evidence size as well as node count, so each prompt stays small enough
+  // to pass inline to CLI providers and to be read by the model in one go.
+  const graph = buildEvidenceGraph(snapshot);
+  const weightById = new Map(
+    codeNodes.map((n) => [n.id, JSON.stringify(describeNodeEvidence(n, graph)).length + 300])
+  );
+  const weightOf = (nodes: ArchNode[]): number =>
+    nodes.reduce((sum, n) => sum + (weightById.get(n.id) ?? 0), 0);
+
   const packedGroups: Array<{ groupKey: string; nodes: ArchNode[] }> = [];
   let pendingNodes: ArchNode[] = [];
   let pendingKeys: string[] = [];
@@ -240,19 +253,32 @@ export function partitionSnapshotIntoShards(
   };
 
   for (const [key, bucketNodes] of buckets.entries()) {
-    if (bucketNodes.length > shardCap) {
+    if (bucketNodes.length > shardCap || weightOf(bucketNodes) > MAX_SHARD_EVIDENCE_CHARS) {
       flushPending();
-      for (let i = 0; i < bucketNodes.length; i += shardCap) {
-        const chunk = bucketNodes.slice(i, i + shardCap);
-        packedGroups.push({
-          groupKey: `${key}#${Math.floor(i / shardCap) + 1}`,
-          nodes: chunk
-        });
+      let chunk: ArchNode[] = [];
+      let chunkIndex = 1;
+      for (const node of bucketNodes) {
+        if (
+          chunk.length > 0 &&
+          (chunk.length >= shardCap ||
+            weightOf(chunk) + (weightById.get(node.id) ?? 0) > MAX_SHARD_EVIDENCE_CHARS)
+        ) {
+          packedGroups.push({ groupKey: `${key}#${chunkIndex}`, nodes: chunk });
+          chunkIndex += 1;
+          chunk = [];
+        }
+        chunk.push(node);
+      }
+      if (chunk.length > 0) {
+        packedGroups.push({ groupKey: `${key}#${chunkIndex}`, nodes: chunk });
       }
       continue;
     }
 
-    if (pendingNodes.length + bucketNodes.length > shardCap) {
+    if (
+      pendingNodes.length + bucketNodes.length > shardCap ||
+      weightOf(pendingNodes) + weightOf(bucketNodes) > MAX_SHARD_EVIDENCE_CHARS
+    ) {
       flushPending();
     }
     pendingNodes.push(...bucketNodes);
@@ -439,11 +465,15 @@ export function applySemanticEnrichmentToSnapshot(
   for (const node of next.nodes) {
     const n = enrichment.nodes?.[node.id];
     if (n) {
+      if (typeof n.title === "string" && n.title.trim().length >= 3) {
+        node.displayName = n.title.trim();
+      }
       if (typeof n.role === "string" && n.role.trim().length >= 3) {
         node.role = n.role.trim();
       }
       if (isValidTextBounds(n.summary)) {
         node.summary = n.summary.trim();
+        node.summarySource = "ai";
       }
       if (node.diffStatus !== "unchanged") {
         if (isValidTextBounds(n.diffSummary)) {
@@ -464,6 +494,9 @@ export function applySemanticEnrichmentToSnapshot(
       const n = enrichment.nodes?.[step.nodeId];
       if (n) {
         anyStepNodeEnriched = true;
+        if (typeof n.title === "string" && n.title.trim().length >= 3) {
+          step.title = n.title.trim();
+        }
         if (typeof n.role === "string" && n.role.trim().length >= 3) {
           step.role = n.role.trim();
         }
@@ -528,23 +561,8 @@ export function applySemanticEnrichmentToSnapshot(
         }
       }
     } else if (anyStepNodeEnriched && scenario.steps.length > 0) {
-      // Partial-shard fallback before Reduce finishes: compose story & diff rollup from enriched steps
-      const firstStory = scenario.steps[0]?.story?.trim() ?? "";
-      const activeSteps = scenario.steps.filter((s) => s.diffStatus !== "removed");
-      const lastStep = activeSteps[activeSteps.length - 1];
-      const lastStory =
-        lastStep && lastStep.id !== scenario.steps[0]?.id
-          ? lastStep.story?.trim() ?? ""
-          : "";
-      if (firstStory.length >= 12) {
-        const combined =
-          lastStory.length >= 12 &&
-          lastStory.toLowerCase() !== firstStory.toLowerCase()
-            ? `${firstStory} ${lastStory}`
-            : firstStory;
-        scenario.story = combined.slice(0, 520);
-      }
-
+      // Before the reduce pass writes the journey story, keep the structural journey story (it is
+      // about the whole flow); gluing two step summaries together reads as two unrelated facts.
       if (scenario.diffStatus !== "unchanged") {
         const leadDiff = scenario.steps.find(
           (s) => s.diffStatus !== "unchanged" && Boolean(s.diffSummary)
@@ -598,7 +616,8 @@ function buildScenariosForOperationInput(
       return {
         id: st.id,
         nodeId: st.nodeId,
-        currentTitle: st.title,
+        currentTitle: enrichedNode?.title || st.title,
+        currentRole: enrichedNode?.role || st.role,
         diffStatus: st.diffStatus,
         currentStory: enrichedNode?.summary || st.story,
         ...(st.diffStatus !== "unchanged"
@@ -616,6 +635,92 @@ function buildScenariosForOperationInput(
   }));
 }
 
+interface EvidenceGraph {
+  nodeById: Map<string, ArchNode>;
+  callersById: Map<string, Set<string>>;
+  calleesById: Map<string, Set<string>>;
+}
+
+const MAX_NEIGHBOURS_IN_EVIDENCE = 6;
+const MAX_DECISIONS_IN_EVIDENCE = 5;
+const MAX_CODE_EXCERPT_CHARS = 700;
+const MAX_BODY_LINES_IN_EXCERPT = 24;
+
+function buildEvidenceGraph(snapshot: FlowLensSnapshot): EvidenceGraph {
+  const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
+  const callersById = new Map<string, Set<string>>();
+  const calleesById = new Map<string, Set<string>>();
+  for (const edge of snapshot.edges) {
+    if (edge.kind === "implements" || edge.source === edge.target) continue;
+    const callers = callersById.get(edge.target) ?? new Set<string>();
+    callers.add(edge.source);
+    callersById.set(edge.target, callers);
+    const callees = calleesById.get(edge.source) ?? new Set<string>();
+    callees.add(edge.target);
+    calleesById.set(edge.source, callees);
+  }
+  return { nodeById, callersById, calleesById };
+}
+
+function titleOf(node: ArchNode): string {
+  return node.displayName || node.name;
+}
+
+/**
+ * The code itself, trimmed to what explains it: doc lines and signatures of every function, then
+ * the body of the largest one. Import lines and blank lines carry no meaning and are dropped.
+ */
+function buildCodeExcerpt(node: ArchNode): string {
+  const lines: string[] = [];
+  for (const m of node.methods.slice(0, 8)) {
+    const doc = m.summary && m.summary.length >= 22 && /\s/.test(m.summary) ? ` // ${m.summary}` : "";
+    lines.push(`${m.signature}${doc}`);
+  }
+  const mainMethod = [...node.methods]
+    .filter((m) => Boolean(m.codeSnippet))
+    .sort((a, b) => b.endLine - b.startLine - (a.endLine - a.startLine))[0];
+  const body = (mainMethod?.codeSnippet ?? node.codeSnippet ?? "")
+    .split(/\r?\n/)
+    .filter((l) => l.trim() && !/^\s*(?:import|using|from\s+\S+\s+import)\b/.test(l))
+    .slice(0, MAX_BODY_LINES_IN_EXCERPT);
+  if (body.length > 0) {
+    lines.push("---", ...body);
+  }
+  return lines.join("\n").slice(0, MAX_CODE_EXCERPT_CHARS);
+}
+
+function describeNodeEvidence(
+  node: ArchNode,
+  graph: EvidenceGraph
+): Pick<
+  NonNullable<ComprehensionOperationInput["nodes"]>[number],
+  "authorDoc" | "calledBy" | "calls" | "externalSystems" | "decisions" | "codeExcerpt"
+> {
+  const neighbourTitles = (ids: Set<string> | undefined, externals: boolean): string[] =>
+    Array.from(ids ?? [])
+      .map((id) => graph.nodeById.get(id))
+      .filter((n): n is ArchNode => n !== undefined && (n.kind === "external") === externals)
+      .map(titleOf)
+      .slice(0, MAX_NEIGHBOURS_IN_EVIDENCE);
+
+  const calledBy = neighbourTitles(graph.callersById.get(node.id), false);
+  const calls = neighbourTitles(graph.calleesById.get(node.id), false);
+  const externalSystems = neighbourTitles(graph.calleesById.get(node.id), true);
+  const decisions = (node.decisions ?? [])
+    .map((d) => d.plainLanguage)
+    .filter(Boolean)
+    .slice(0, MAX_DECISIONS_IN_EVIDENCE);
+
+  return {
+    ...(node.summarySource === "doc" ? { authorDoc: node.summary } : {}),
+    ...(calledBy.length > 0 ? { calledBy } : {}),
+    ...(calls.length > 0 ? { calls } : {}),
+    ...(externalSystems.length > 0 ? { externalSystems } : {}),
+    ...(decisions.length > 0 ? { decisions } : {}),
+    codeExcerpt: buildCodeExcerpt(node)
+  };
+}
+
 function buildShardOperationInput(
   snapshot: FlowLensSnapshot,
   shard: SemanticShardPlan,
@@ -623,6 +728,7 @@ function buildShardOperationInput(
 ): ComprehensionOperationInput {
   const stageSet = new Set(shard.stageIds);
   const subFlowSet = new Set(shard.subFlowIds);
+  const graph = buildEvidenceGraph(snapshot);
 
   return {
     phase: "shard",
@@ -656,10 +762,13 @@ function buildShardOperationInput(
     nodes: shard.nodes.map((n) => ({
       id: n.id,
       name: n.name,
+      currentTitle: n.displayName,
+      currentRole: n.role,
       layer: n.layer,
       subsystemId: n.subsystemId,
       file: n.filePath,
       diffStatus: n.diffStatus,
+      ...describeNodeEvidence(n, graph),
       methods: n.methods.slice(0, 6).map((m) => ({
         name: m.name,
         diffStatus: m.diffStatus
@@ -791,9 +900,9 @@ export async function runBackgroundSemanticEnrichment(
           runner(prompt, {
             cwd: snapshot.target.repoPath,
             jsonMode: true,
-            timeoutMs: opts?.timeoutMs ?? 110_000
+            timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
           }),
-        { timeoutMs: 110_000 }
+        { timeoutMs: AI_CALL_TIMEOUT_MS }
       );
       if (!opResult.output) {
         return;
@@ -860,9 +969,9 @@ export async function runBackgroundSemanticEnrichment(
         runner(prompt, {
           cwd: snapshot.target.repoPath,
           jsonMode: true,
-          timeoutMs: opts?.timeoutMs ?? 110_000
+          timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
         }),
-      { timeoutMs: 110_000 }
+      { timeoutMs: AI_CALL_TIMEOUT_MS }
     );
     if (reduceResult.output) {
       if (isValidTextBounds(reduceResult.output.narrative)) {
