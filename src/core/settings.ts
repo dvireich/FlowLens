@@ -294,10 +294,40 @@ function findTool(tools: IntegrationToolStatus[], id: IntegrationToolId): boolea
   return tools.some((tool) => tool.id === id && tool.installed);
 }
 
+/**
+ * How long a probe of the machine (installed agent tools, the repository's forge) is reused: each
+ * probe runs several commands (over a second on Windows), and saving a setting such as the
+ * language must answer at once.
+ */
+const SETTINGS_PROBE_TTL_MS = 30_000;
+let integrationProbe: { at: number; tools: IntegrationToolStatus[] } | null = null;
+const forgeProbes = new Map<string, { at: number; forge: Awaited<ReturnType<typeof detectRepoForge>> }>();
+
+function probeIntegrationTools(): IntegrationToolStatus[] {
+  if (!integrationProbe || Date.now() - integrationProbe.at > SETTINGS_PROBE_TTL_MS) {
+    integrationProbe = { at: Date.now(), tools: listIntegrationTools() };
+  }
+  return integrationProbe.tools;
+}
+
+async function probeRepoForge(cwd: string): Promise<Awaited<ReturnType<typeof detectRepoForge>>> {
+  const cached = forgeProbes.get(cwd);
+  if (cached && Date.now() - cached.at <= SETTINGS_PROBE_TTL_MS) return cached.forge;
+  const forge = await detectRepoForge(cwd);
+  forgeProbes.set(cwd, { at: Date.now(), forge });
+  return forge;
+}
+
+/** Forgets the probes after tools are installed or removed, or the forge settings change. */
+export function invalidateSettingsProbes(): void {
+  integrationProbe = null;
+  forgeProbes.clear();
+}
+
 function toUiSettings(raw: ProviderSettings, maskSecrets: boolean): UiCompatibleSettings {
   const activeKey =
     raw.ai.openai.apiKey || raw.ai.anthropic.apiKey || raw.ai.gemini.apiKey;
-  const tools = listIntegrationTools();
+  const tools = probeIntegrationTools();
   return {
     ai: {
       provider: raw.ai.understandingProvider as AiProviderMode,
@@ -366,15 +396,21 @@ export function loadSettings(): UiCompatibleSettings {
 
 export function updateSettings(patch: Record<string, unknown>): void {
   const providerPartial = toProviderPartial(patch);
+  const previous = loadStoreSettings();
   const next = saveStoreSettings(providerPartial);
 
-  // Preferences (language, theme, watcher) touch neither tokens nor the tools and accounts found.
-  if (Object.keys(patch).some((key) => key !== "preferences")) {
+  // Probing providers and forge logins again is slow; only AI or forge changes can alter them
+  // (a language or theme change must save instantly).
+  if (
+    JSON.stringify(previous.ai) !== JSON.stringify(next.ai) ||
+    JSON.stringify(previous.forges) !== JSON.stringify(next.forges)
+  ) {
     saveStoredTokens({
       githubToken: next.forges.githubToken,
       azdoToken: next.forges.azureDevOpsPat
     });
     invalidateCapabilitiesCache();
+    invalidateSettingsProbes();
   }
 
   if (next.forges.enableAzureDevOpsMcp) {
@@ -386,7 +422,7 @@ export async function buildSettingsResponse(
   cwd: string
 ): Promise<MoleCodeSettingsResponse> {
   const raw = loadStoreSettings();
-  const forge = await detectRepoForge(cwd);
+  const forge = await probeRepoForge(cwd);
   const envCaps = await detectEnvironmentCapabilities(cwd, forge);
   const response = composeSettingsResponse(raw, envCaps);
   lastSettingsResponse = { cwd, response };

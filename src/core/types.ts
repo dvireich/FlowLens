@@ -1,4 +1,4 @@
-import type { LanguageCode } from "../i18n/language-code.js";
+import type { LanguageCode } from "../i18n/types.js";
 
 export type DiffStatus = "added" | "modified" | "removed" | "unchanged";
 

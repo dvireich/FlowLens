@@ -24,6 +24,7 @@ import {
 import {
   buildPreferencesSettingsResponse,
   buildSettingsResponse,
+  invalidateSettingsProbes,
   type MoleCodeSettings,
   testAiProviderConnection,
   testForgeProviderConnection,
@@ -134,6 +135,16 @@ function toClientSnapshot(snap: MoleCodeSnapshot): MoleCodeSnapshot {
   return snap.architecture
     ? { ...snap, architecture: trimArchitecture(snap.architecture, SNAPSHOT_ARCHITECTURE_LEVELS) }
     : snap;
+}
+
+/** Two stored settings that differ at most in the explanation language. */
+function sameApartFromLanguage(
+  a: ReturnType<typeof loadStoreSettings>,
+  b: ReturnType<typeof loadStoreSettings>
+): boolean {
+  const withoutLanguage = (s: ReturnType<typeof loadStoreSettings>): string =>
+    JSON.stringify({ ...s, preferences: { ...s.preferences, language: undefined } });
+  return withoutLanguage(a) === withoutLanguage(b);
 }
 
 function fallbackHtml(repoName: string): string {
@@ -617,18 +628,25 @@ export async function startMoleCodeServer(
 
       if (req.method === "PUT" && pathname === "/api/settings") {
         const patch = await readJsonBody<Record<string, unknown>>(req);
+        const before = loadStoreSettings();
         updateSettings(patch);
         // Preferences (language, theme, watcher) change neither the analysis nor the detected
         // tools and accounts, so saving them is instant and never re-runs either.
         const preferencesOnly = Object.keys(patch).every((key) => key === "preferences");
         if (!preferencesOnly) invalidateConnectedAccountsCache();
+        const languageOnly = sameApartFromLanguage(before, loadStoreSettings());
         // Saving never waits for analysis: answer from the current snapshot and refresh behind it.
         const snap = await engine.getSnapshot();
         const resp = preferencesOnly
           ? await buildPreferencesSettingsResponse(snap.target.repoPath)
           : await buildSettingsResponse(snap.target.repoPath);
         sendJson(res, 200, resp);
-        if (!preferencesOnly) {
+        if (languageOnly) {
+          // Only the prose depends on the language: after answering, it is re-derived from the
+          // current analysis (cached or fallback text at once, AI text streamed in over SSE later),
+          // and the code is never analysed again for it.
+          setImmediate(() => void engine.switchLanguage().catch(() => undefined));
+        } else if (!preferencesOnly) {
           void engine.refresh().catch(() => {
             // A failed background refresh keeps the previous snapshot; the next refresh retries.
           });
@@ -694,6 +712,8 @@ export async function startMoleCodeServer(
           const message = err instanceof Error ? err.message : String(err);
           sendJson(res, 400, { ok: false, message, error: message });
           return;
+        } finally {
+          invalidateSettingsProbes();
         }
         sendJson(res, 200, {
           ok: result.ok,

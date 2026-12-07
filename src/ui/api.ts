@@ -3,11 +3,12 @@ import {
   DEFAULT_MCP_SNIPPET,
   DEFAULT_SETTINGS
 } from "./demoData";
-<<<<<<< HEAD
-import { isLanguageCode, isLanguagePreference, translate } from "./i18n";
-=======
-import { getActiveTranslator, isLanguageCode, isLanguagePreference } from "./i18n";
->>>>>>> 602d57b (Pass the chosen language to every AI operation and key caches by it)
+import {
+  getActiveTranslator,
+  isLanguageCode,
+  isLanguagePreference,
+  translate
+} from "./i18n";
 import type {
   AgentRunState,
   ApplyChangesRequest,
