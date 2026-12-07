@@ -48,7 +48,12 @@ const FEATURE_BRANCH = "feature/perf-diff";
 const SELECTORS = {
   map: ['[data-testid="world-map"]', ".react-flow"],
   node: ['[data-testid="map-node"]', ".react-flow__node"],
-  diveTarget: ['[data-testid="map-node"]', ".fl-scenario-card .fl-scenario-title", ".react-flow__node"]
+  diveTarget: [
+    '[data-testid="map-node"][data-flow-region-id]',
+    '[data-testid="map-node"]',
+    ".fl-scenario-card .fl-scenario-title",
+    ".react-flow__node"
+  ]
 };
 const MAP_NODE_QUERY = SELECTORS.node.join(", ");
 
@@ -168,9 +173,14 @@ async function firstPresent(page: Page, candidates: string[]): Promise<string> {
 }
 
 async function setPhase(page: Page, phase: string | null): Promise<void> {
-  await page.evaluate((p) => {
-    (window as unknown as { __perf: PerfState }).__perf.phase = p;
-  }, phase);
+  await page.evaluate(
+    ({ p, prefix }) => {
+      (window as unknown as { __perf: PerfState }).__perf.phase = p;
+      // Marks delimit the measured windows inside the Chrome trace.
+      performance.mark(`${prefix}${p ?? "end"}`);
+    },
+    { p: phase, prefix: PHASE_MARK_PREFIX }
+  );
 }
 
 async function startServer(targetRepo: string, home: string): Promise<ServerHandle> {
@@ -321,9 +331,10 @@ type Interaction = {
 
 type Point = { x: number; y: number };
 
+/** Controls that return to the world (system) level, most specific first; Escape is the fallback. */
 const BACK_CONTROLS = [
-  '[data-testid="strata-navigator"] button',
-  '[data-testid="strata-navigator"] a',
+  '[data-testid="strata-slab-0"]',
+  '[data-testid="strata-navigator"] [role="navigation"] button',
   '[aria-label="All Flows Overview"]'
 ];
 
@@ -358,26 +369,16 @@ const INTERACTIONS: Interaction[] = [
     }
   },
   {
-    phase: "wheel-zoom",
+    // Trackpad pinch: browsers deliver it as many small ctrlKey wheel events.
+    phase: "trackpad-pinch-zoom",
     run: async (page, measure) => {
       const center = await mapCenter(page);
-      await page.mouse.move(center.x, center.y);
-      await measure(async () => {
-        await trackpadWheel(page, 45, 0, -5);
-        await trackpadWheel(page, 45, 0, 5);
-      });
-    }
-  },
-  {
-    phase: "ctrl-wheel-zoom",
-    run: async (page, measure) => {
-      const center = await mapCenter(page, 0.45, 0.45);
       await page.mouse.move(center.x, center.y);
       await page.keyboard.down("Control");
       try {
         await measure(async () => {
-          await trackpadWheel(page, 35, 0, -6);
-          await trackpadWheel(page, 35, 0, 6);
+          await trackpadWheel(page, 45, 0, -5);
+          await trackpadWheel(page, 45, 0, 5);
         });
       } finally {
         await page.keyboard.up("Control");
@@ -385,19 +386,39 @@ const INTERACTIONS: Interaction[] = [
     }
   },
   {
+    // Mouse wheel notches with Ctrl held (large, sparse deltas).
+    phase: "ctrl-wheel-zoom",
+    run: async (page, measure) => {
+      const center = await mapCenter(page, 0.45, 0.45);
+      await page.mouse.move(center.x, center.y);
+      await page.keyboard.down("Control");
+      try {
+        await measure(async () => {
+          await trackpadWheel(page, 6, 0, -100, 60);
+          await trackpadWheel(page, 6, 0, 100, 60);
+        });
+      } finally {
+        await page.keyboard.up("Control");
+      }
+    }
+  },
+  {
+    // Two-finger trackpad scroll on both axes, plus Shift+wheel horizontal scrolling.
     phase: "wheel-pan",
     run: async (page, measure) => {
       const center = await mapCenter(page);
       await page.mouse.move(center.x, center.y);
       await measure(async () => {
-        await trackpadWheel(page, 40, 6, 0);
-        await trackpadWheel(page, 40, -6, 0);
+        await trackpadWheel(page, 30, 0, 6);
+        await trackpadWheel(page, 30, 0, -6);
+        await trackpadWheel(page, 30, 6, 0);
+        await trackpadWheel(page, 30, -6, 0);
       });
       await page.keyboard.down("Shift");
       try {
         await measure(async () => {
-          await trackpadWheel(page, 30, 0, 6);
-          await trackpadWheel(page, 30, 0, -6);
+          await trackpadWheel(page, 20, 0, 6);
+          await trackpadWheel(page, 20, 0, -6);
         });
       } finally {
         await page.keyboard.up("Shift");
@@ -442,10 +463,15 @@ const INTERACTIONS: Interaction[] = [
         const target = targets[Math.min(i * 2, targets.length - 1)];
         await measure(async () => {
           await page.mouse.move(target.x, target.y, { steps: 4 });
-          await page.mouse.click(target.x, target.y);
+          // Double-click dives into a flow on the world map; a single click only selects it.
+          await page.mouse.dblclick(target.x, target.y);
           await page.waitForTimeout(1200);
         });
         dives++;
+        const depth = await page.evaluate(
+          () => document.querySelector('[data-testid="strata-here-marker"]')?.getAttribute("data-current-depth") ?? "n/a"
+        );
+        console.log(`    dive ${i + 1}: strata depth after double-click = ${depth}`);
         const back = await controlCenter(page, BACK_CONTROLS);
         await measure(async () => {
           if (back) {
@@ -481,8 +507,9 @@ const INTERACTIONS: Interaction[] = [
           await page.mouse.click(toggle.x, toggle.y);
           await page.waitForTimeout(250);
         }
+        await page.mouse.click(layersButton.x, layersButton.y);
       });
-      await page.keyboard.press("Escape");
+      if (toggles.length === 0) return "no layer-toggle-* controls";
     }
   }
 ];
@@ -584,13 +611,25 @@ interface TraceEvent {
   };
 }
 
-interface TraceSummary {
-  longTasks: Array<{ startMs: number; durationMs: number }>;
+interface TaskSummary {
+  thresholdMs: number;
+  tasks: number;
+  totalMs: number;
+  byPhase: Record<string, { tasks: number; totalMs: number; longestMs: number }>;
   breakdownMs: Record<string, number>;
   topSelf: Array<{ frame: string; ms: number }>;
   topInclusive: Array<{ frame: string; ms: number }>;
   topStacks: Array<{ ms: number; stack: string[] }>;
 }
+
+interface TraceSummary {
+  /** Main-thread tasks over 50ms inside measured interaction windows. */
+  longTasks: TaskSummary;
+  /** Main-thread tasks longer than one frame (16.7ms): what drops frames without being a long task. */
+  overFrameTasks: TaskSummary;
+}
+
+const PHASE_MARK_PREFIX = "perf-phase:";
 
 const BREAKDOWN_EVENTS = new Set([
   "FunctionCall", "EvaluateScript", "EventDispatch", "TimerFire", "FireAnimationFrame",
@@ -598,30 +637,37 @@ const BREAKDOWN_EVENTS = new Set([
   "HitTest", "ParseHTML", "MinorGC", "MajorGC", "BlinkGC.AtomicPhase"
 ]);
 
+type CallFrame = { functionName: string; url: string; lineNumber: number; columnNumber: number };
+
 function summarizeChromeTrace(raw: unknown): TraceSummary {
-  const events: TraceEvent[] = (Array.isArray(raw) ? raw : (raw as { traceEvents: TraceEvent[] }).traceEvents) ?? [];
+  const events: TraceEvent[] = ((Array.isArray(raw) ? raw : (raw as { traceEvents: TraceEvent[] }).traceEvents) ?? [])
+    .slice()
+    .sort((a, b) => a.ts - b.ts);
   const mainThreads = new Set(
     events
       .filter((e) => e.ph === "M" && e.name === "thread_name" && e.args?.name === "CrRendererMain")
       .map((e) => `${e.pid}:${e.tid}`)
   );
   const onMain = (e: TraceEvent): boolean => mainThreads.has(`${e.pid}:${e.tid}`);
-  const tasks = events
-    .filter((e) => e.ph === "X" && e.name === "RunTask" && onMain(e) && (e.dur ?? 0) > LONG_TASK_BUDGET_MS * 1000)
-    .sort((a, b) => a.ts - b.ts);
-  const inTask = (pid: number, ts: number): boolean =>
-    tasks.some((t) => t.pid === pid && ts >= t.ts && ts <= t.ts + (t.dur ?? 0));
 
-  const breakdown: Record<string, number> = {};
+  // Measured windows come from performance.mark() calls made by setPhase().
+  const windows: Array<{ phase: string; start: number; end: number }> = [];
+  let open: { phase: string; start: number } | null = null;
   for (const e of events) {
-    if (e.ph === "X" && BREAKDOWN_EVENTS.has(e.name) && onMain(e) && inTask(e.pid, e.ts)) {
-      breakdown[e.name] = (breakdown[e.name] ?? 0) + (e.dur ?? 0) / 1000;
-    }
+    if (!e.name.startsWith(PHASE_MARK_PREFIX) || (e.ph !== "R" && e.ph !== "I" && e.ph !== "n")) continue;
+    const phase = e.name.slice(PHASE_MARK_PREFIX.length);
+    if (open) windows.push({ ...open, end: e.ts });
+    open = phase === "end" ? null : { phase, start: e.ts };
   }
+  const phaseAt = (ts: number): string | null =>
+    windows.length === 0 ? "all" : windows.find((w) => ts >= w.start && ts <= w.end)?.phase ?? null;
 
-  type Frame = { functionName: string; url: string; lineNumber: number; columnNumber: number };
-  const profiles = new Map<string, { pid: number; lastTs: number; nodes: Map<number, { parent?: number; frame: Frame }>; samples: Array<{ ts: number; node: number }> }>();
-  for (const e of [...events].sort((a, b) => a.ts - b.ts)) {
+  const runTasks = events.filter((e) => e.ph === "X" && e.name === "RunTask" && onMain(e) && phaseAt(e.ts) !== null);
+  const timeline = events.filter((e) => e.ph === "X" && BREAKDOWN_EVENTS.has(e.name) && onMain(e));
+
+  // CPU samples of the renderer main threads only (worker threads share the pid).
+  const profiles = new Map<string, { tid?: number; pid: number; lastTs: number; nodes: Map<number, { parent?: number; frame: CallFrame }>; samples: Array<{ ts: number; node: number }> }>();
+  for (const e of events) {
     if (e.name !== "Profile" && e.name !== "ProfileChunk") continue;
     const key = `${e.pid}:${e.id}`;
     let profile = profiles.get(key);
@@ -630,9 +676,11 @@ function summarizeChromeTrace(raw: unknown): TraceSummary {
       profiles.set(key, profile);
     }
     if (e.name === "Profile") {
+      profile.tid = e.tid;
       profile.lastTs = e.args?.data?.startTime ?? profile.lastTs;
       continue;
     }
+    profile.tid ??= e.tid;
     const cpu = e.args?.data?.cpuProfile;
     for (const node of cpu?.nodes ?? []) profile.nodes.set(node.id, { parent: node.parent, frame: node.callFrame });
     const deltas = e.args?.data?.timeDeltas ?? [];
@@ -641,47 +689,73 @@ function summarizeChromeTrace(raw: unknown): TraceSummary {
       profile!.samples.push({ ts: profile!.lastTs, node: nodeId });
     });
   }
+  const mainProfiles = [...profiles.values()].filter((p) => mainThreads.has(`${p.pid}:${p.tid}`));
 
-  const describe = (f: Frame): string => {
+  const describe = (f: CallFrame): string => {
     const file = f.url ? f.url.split("/").pop()?.split("?")[0] : "";
     return `${f.functionName || "(anonymous)"}${file ? ` ${file}:${f.lineNumber + 1}:${f.columnNumber + 1}` : ""}`;
   };
-  const self = new Map<string, number>();
-  const inclusive = new Map<string, number>();
-  const stacks = new Map<string, { ms: number; stack: string[] }>();
-  for (const profile of profiles.values()) {
-    profile.samples.forEach((sample, i) => {
-      if (!inTask(profile.pid, sample.ts)) return;
-      const next = profile.samples[i + 1];
-      const ms = Math.min(next ? next.ts - sample.ts : 1000, 10_000) / 1000;
-      const chain: string[] = [];
-      let current = profile.nodes.get(sample.node);
-      let guard = 0;
-      while (current && guard++ < 200) {
-        if (current.frame.functionName !== "(root)") chain.push(describe(current.frame));
-        current = current.parent !== undefined ? profile.nodes.get(current.parent) : undefined;
-      }
-      if (chain.length === 0) return;
-      self.set(chain[0], (self.get(chain[0]) ?? 0) + ms);
-      for (const frame of new Set(chain)) inclusive.set(frame, (inclusive.get(frame) ?? 0) + ms);
-      const top = chain.slice(0, 8);
-      const sig = top.join(" <- ");
-      const entry = stacks.get(sig) ?? { ms: 0, stack: top };
-      entry.ms += ms;
-      stacks.set(sig, entry);
-    });
-  }
   const top = (m: Map<string, number>): Array<{ frame: string; ms: number }> =>
     [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([frame, ms]) => ({ frame, ms: round(ms) }));
-  return {
-    longTasks: tasks.map((t) => ({ startMs: round(t.ts / 1000), durationMs: round((t.dur ?? 0) / 1000) })),
-    breakdownMs: Object.fromEntries(Object.entries(breakdown).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, round(v)])),
-    topSelf: top(self),
-    topInclusive: top(inclusive),
-    topStacks: [...stacks.values()].sort((a, b) => b.ms - a.ms).slice(0, 6).map((s) => ({ ms: round(s.ms), stack: s.stack }))
-  };
-}
 
+  const summarizeOver = (thresholdMs: number): TaskSummary => {
+    const tasks = runTasks.filter((t) => (t.dur ?? 0) > thresholdMs * 1000);
+    const inTask = (pid: number, ts: number): boolean =>
+      tasks.some((t) => t.pid === pid && ts >= t.ts && ts <= t.ts + (t.dur ?? 0));
+
+    const byPhase: TaskSummary["byPhase"] = {};
+    for (const t of tasks) {
+      const phase = phaseAt(t.ts) ?? "?";
+      const entry = (byPhase[phase] ??= { tasks: 0, totalMs: 0, longestMs: 0 });
+      entry.tasks++;
+      entry.totalMs = round(entry.totalMs + (t.dur ?? 0) / 1000);
+      entry.longestMs = Math.max(entry.longestMs, round((t.dur ?? 0) / 1000));
+    }
+
+    const breakdown: Record<string, number> = {};
+    for (const e of timeline) {
+      if (inTask(e.pid, e.ts)) breakdown[e.name] = (breakdown[e.name] ?? 0) + (e.dur ?? 0) / 1000;
+    }
+
+    const self = new Map<string, number>();
+    const inclusive = new Map<string, number>();
+    const stacks = new Map<string, { ms: number; stack: string[] }>();
+    for (const profile of mainProfiles) {
+      profile.samples.forEach((sample, i) => {
+        if (!inTask(profile.pid, sample.ts)) return;
+        const next = profile.samples[i + 1];
+        const ms = Math.min(next ? next.ts - sample.ts : 1000, 10_000) / 1000;
+        const chain: string[] = [];
+        let current = profile.nodes.get(sample.node);
+        let guard = 0;
+        while (current && guard++ < 200) {
+          if (current.frame.functionName !== "(root)") chain.push(describe(current.frame));
+          current = current.parent !== undefined ? profile.nodes.get(current.parent) : undefined;
+        }
+        if (chain.length === 0) return;
+        self.set(chain[0], (self.get(chain[0]) ?? 0) + ms);
+        for (const frame of new Set(chain)) inclusive.set(frame, (inclusive.get(frame) ?? 0) + ms);
+        const stackTop = chain.slice(0, 8);
+        const sig = stackTop.join(" <- ");
+        const entry = stacks.get(sig) ?? { ms: 0, stack: stackTop };
+        entry.ms += ms;
+        stacks.set(sig, entry);
+      });
+    }
+    return {
+      thresholdMs,
+      tasks: tasks.length,
+      totalMs: round(tasks.reduce((sum, t) => sum + (t.dur ?? 0) / 1000, 0)),
+      byPhase,
+      breakdownMs: Object.fromEntries(Object.entries(breakdown).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, round(v)])),
+      topSelf: top(self),
+      topInclusive: top(inclusive),
+      topStacks: [...stacks.values()].sort((a, b) => b.ms - a.ms).slice(0, 6).map((s) => ({ ms: round(s.ms), stack: s.stack }))
+    };
+  };
+
+  return { longTasks: summarizeOver(LONG_TASK_BUDGET_MS), overFrameTasks: summarizeOver(FRAME_BUDGET_MS) };
+}
 /** Writes the artifact into the test output dir (uploaded by CI) and attaches it to the report. */
 async function attachFile(testInfo: TestInfo, name: string, body: string, contentType: string): Promise<void> {
   const filePath = testInfo.outputPath(name);
@@ -746,11 +820,19 @@ function formatReport(runs: RunResult[], best: RunResult, coldFirstMapMs: number
   }
   lines.push("", `Load-time long tasks (not gated): ${best.loadLongTasks.map((t) => `${round(t.duration)}ms`).join(", ") || "none"}`);
   if (stacks) {
-    lines.push("", "Long-task breakdown (inclusive ms):", JSON.stringify(stacks.breakdownMs));
-    lines.push("", "Top self-time frames inside long tasks:");
-    for (const f of stacks.topSelf.slice(0, 8)) lines.push(`  ${f.ms}ms  ${f.frame}`);
-    lines.push("", "Top stacks inside long tasks:");
-    for (const s of stacks.topStacks.slice(0, 4)) lines.push(`  ${s.ms}ms  ${s.stack.join(" <- ")}`);
+    lines.push("", "Trace of a replayed sequence (tracing on, so absolute times are inflated):");
+    for (const summary of [stacks.longTasks, stacks.overFrameTasks]) {
+      lines.push(
+        "",
+        `Main-thread tasks > ${summary.thresholdMs}ms during interactions: ${summary.tasks} (${summary.totalMs}ms)`,
+        `  by phase: ${JSON.stringify(summary.byPhase)}`,
+        `  breakdown (inclusive ms): ${JSON.stringify(summary.breakdownMs)}`,
+        "  top self-time frames:"
+      );
+      for (const f of summary.topSelf.slice(0, 8)) lines.push(`    ${f.ms}ms  ${f.frame}`);
+      lines.push("  top stacks:");
+      for (const s of summary.topStacks.slice(0, 4)) lines.push(`    ${s.ms}ms  ${s.stack.join(" <- ")}`);
+    }
   }
   return lines.join("\n");
 }
