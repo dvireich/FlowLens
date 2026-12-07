@@ -28,6 +28,8 @@ import { isInAnalysisIgnoredDir, parseUnifiedDiff, runCmd } from "../src/core/gi
 import { parseSourceFile } from "../src/core/analyzer/polyglot-parser.js";
 import { parseTargetInput } from "../src/core/target-resolver.js";
 import { reflowLongLines } from "../src/providers/ai-provider.js";
+import { detectImprovements } from "../src/core/improvements.js";
+import { stripBidiIsolates } from "../src/i18n/index.js";
 
 process.env.MOLECODE_DISABLE_BG_AI = "1";
 
@@ -1414,6 +1416,124 @@ describe("Deep questions about a selected flow", () => {
       if (prev === undefined) delete process.env.MOLECODE_DISABLE_CLI_AGENT;
       else process.env.MOLECODE_DISABLE_CLI_AGENT = prev;
     }
+  });
+
+  it("asks the model to answer in the requested language instead of the question's", async () => {
+    let prompt = "";
+    await answerDeepQuestion(
+      fixtureWithCode(),
+      { question: "Where is the entry written?", elementType: "stage", elementId: "flow-a", language: "he" },
+      async (p) => {
+        prompt = p;
+        return "ok";
+      }
+    );
+    expect(prompt).toContain("in Hebrew (עברית).");
+    expect(prompt).not.toContain("same language as the developer's question");
+  });
+
+  it("answers offline in Hebrew when Hebrew is requested, keeping code and paths as written", async () => {
+    const prev = process.env.MOLECODE_DISABLE_CLI_AGENT;
+    process.env.MOLECODE_DISABLE_CLI_AGENT = "1";
+    try {
+      const res = await answerDeepQuestion(fixtureWithCode(), {
+        question: "איפה נכתבת הרשומה?",
+        elementType: "stage",
+        elementId: "flow-a",
+        language: "he"
+      });
+      const answer = stripBidiIsolates(res.answer);
+      expect(answer).toContain("**שלבים (2):**");
+      expect(answer).toContain("**ראיות מהקוד:**");
+      expect(answer).toContain("> **השאלה:** איפה נכתבת הרשומה?");
+      expect(answer).toContain("```ts\nexport function recordEntry(sku: string) {");
+      expect(answer).not.toMatch(/Steps \(|Code evidence|Question:/);
+    } finally {
+      if (prev === undefined) delete process.env.MOLECODE_DISABLE_CLI_AGENT;
+      else process.env.MOLECODE_DISABLE_CLI_AGENT = prev;
+    }
+  });
+});
+
+describe("Comprehension and fallback text in the chosen language", () => {
+  const journeysInput = (language: "en" | "he", currentStory: string): ComprehensionOperationInput => ({
+    phase: "journeys",
+    language,
+    repoName: "shop",
+    stages: [],
+    scenarios: [
+      {
+        id: "flow-a",
+        currentTitle: "Checkout",
+        triggerLabel: "HTTP · POST /checkout",
+        diffStatus: "unchanged",
+        currentStory,
+        steps: []
+      }
+    ]
+  });
+
+  it("states the requested language in the prompt and carries it in the typed input", async () => {
+    const prompts: string[] = [];
+    await runSemanticComprehensionOperation(journeysInput("he", "Starts when a request arrives."), async (prompt) => {
+      prompts.push(prompt);
+      return { text: "{}" };
+    });
+    expect(prompts[0]).toContain("# Language");
+    expect(prompts[0]).toContain("in Hebrew (עברית).");
+    expect(JSON.parse(prompts[0]!.slice(prompts[0]!.lastIndexOf("\n") + 1)).language).toBe("he");
+  });
+
+  it("does not mistake a new Hebrew story for a copy of a Hebrew draft", () => {
+    const verdict = validateComprehensionSubmission(journeysInput("he", "מתחילה כשמגיעה בקשה ב-HTTP."), {
+      narrative: "חנות שמקבלת הזמנות ומחייבת לקוחות.",
+      scenarios: { "flow-a": { title: "תשלום על סל הקניות", story: "לקוחות משלמים על הסל וההזמנה נשמרת מיד." } }
+    });
+    expect(verdict.issues).toEqual([]);
+    expect(verdict.normalized!.scenarios["flow-a"]!.story).toBe("לקוחות משלמים על הסל וההזמנה נשמרת מיד.");
+    const copied = validateComprehensionSubmission(journeysInput("he", "מתחילה כשמגיעה בקשה ב-HTTP."), {
+      scenarios: { "flow-a": { story: "מתחילה כשמגיעה בקשה ב-HTTP." } }
+    });
+    expect(copied.issues.join("\n")).toMatch(/repeats the machine draft/);
+  });
+
+  it("writes improvement cards in Hebrew when Hebrew is requested", () => {
+    const node = (id: string): ArchNode =>
+      ({
+        id,
+        name: id,
+        kind: "service",
+        layer: "application",
+        filePath: `src/${id}.ts`,
+        startLine: 1,
+        endLine: 20,
+        diffStatus: "unchanged",
+        methods: [],
+        fields: [],
+        improvementIds: []
+      }) as unknown as ArchNode;
+    const edge = (source: string, target: string) => ({
+      id: `${source}->${target}`,
+      source,
+      target,
+      kind: "calls" as const,
+      diffStatus: "unchanged" as const
+    });
+    const build = (language: "en" | "he") =>
+      detectImprovements(
+        [node("Orders"), node("Billing")],
+        [edge("Orders", "Billing"), edge("Billing", "Orders")] as never,
+        [],
+        [],
+        [],
+        language
+      )[0]!;
+    const hebrew = build("he");
+    const english = build("en");
+    expect(hebrew.id).toBe(english.id);
+    expect(stripBidiIsolates(hebrew.title)).toBe("שבירת התלות המעגלית בין Orders ל-Billing");
+    expect(hebrew.whyItMatters).toMatch(/[\u05D0-\u05EA]/);
+    expect(english.title).toBe("Break circular dependency between Orders and Billing");
   });
 });
 
