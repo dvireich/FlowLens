@@ -1110,7 +1110,24 @@ export const en = {
     closePanel: "Close navigation panel",
     data: "Data",
     repositoryFallback: "Repository",
-    pathSeparator: " › "
+    pathSeparator: " › ",
+    close: "Close",
+    foldLevel: "Show only your path at this level",
+    unfoldLevel: plural({
+      one: "Show the {count} layer at this level",
+      other: "Show all {count} layers at this level"
+    }),
+    collapse: "Collapse",
+    layersHere: plural({ one: "{count} layer here", other: "{count} layers here" }),
+    glassStrength: "{name} glass: {percent}%",
+    peekHint: "Hold to peek at the base; click to keep it",
+    compare: "Compare",
+    peekShort: "Base",
+    runPlannedShort: plural({ one: "Run {count} → PR", other: "Run {count} → PR" }),
+    runPlannedHint: plural({
+      one: "Run {count} planned change and open a PR",
+      other: "Run {count} planned changes and open a PR"
+    })
   },
   api: {
     errors: {

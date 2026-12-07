@@ -28,7 +28,8 @@ import {
   type ArchLayerJson,
   CHROME_SURFACES,
   collectChromeSafeZoneReport,
-  collectMultiLineNavigatorRows
+  collectMultiLineNavigatorRows,
+  collectNavigatorLayoutIssues
 } from "./archMapHelpers.js";
 
 const ARTIFACT_DIR = path.join(os.tmpdir(), "molecode-visual-audit");
@@ -520,32 +521,62 @@ test("Diving into a layer opens it in place with its sub-layers, their calls and
       await expectCentered(page, `[data-testid='arch-layer'][data-layer-id="${parent.id}"]`, `${size} dived`);
       await expectInsideSafeArea(page, `[data-testid='arch-layer'][data-layer-id="${parent.id}"]`, `${size} dived`);
 
-      // The navigator shows the real path: the system, then the layer, with its sub-layers by name.
+      // The navigator shows the real path as glass stairs: the system, then the level you are on
+      // folded to your layer, then the sub-layers ahead of you, by name.
       await page.getByTestId("layers-button").click();
       await settle(page, 500);
       const levels = page.locator("[data-testid='layer-path'] > li");
-      await expect(levels).toHaveCount(2);
-      await expect(levels.nth(1)).toHaveAttribute("aria-current", "location");
-      await expect(levels.nth(1).locator(".fl-strata-place")).toHaveText(parent.name);
-      await expect(
-        levels.nth(0).locator(`[data-testid='layer-path-row'][data-layer-id="${parent.id}"]`)
-      ).toHaveAttribute("aria-current", "true");
-      const childRows = levels.nth(1).getByTestId("layer-path-row");
-      expect(
-        (await childRows.evaluateAll((els) => els.map((e) => e.getAttribute("data-layer-id")))).length
-      ).toBe(Math.min(parent.childCount, 8));
+      await expect(levels).toHaveCount(3);
+      await expect(levels.nth(1)).toHaveAttribute("data-state", "here");
+      const here = page.locator("[data-testid='layer-path-row'][aria-current='location']");
+      await expect(here).toHaveAttribute("data-layer-id", parent.id);
+      await expect(here.locator(".fl-stair-row-name")).toHaveText(parent.name);
+      // Where you are is the lit row, the same highlight as your path on every level above; no marker.
+      await expect(here).toHaveClass(/is-on-path/);
+      await expect(levels.nth(0).getByTestId("strata-slab-0")).toHaveClass(/is-on-path/);
+      await expect(page.getByTestId("map-layers-popover").locator("svg, [data-testid='strata-here-marker']")).toHaveCount(
+        await page.getByTestId("map-layers-popover").locator(".fl-strata-help-btn svg, .fl-stair-fold-btn svg").count()
+      );
+      await expect(levels.nth(1).getByTestId("layer-path-row")).toHaveCount(1);
+      await expect(levels.nth(2)).toHaveAttribute("data-state", "ahead");
+      const childRows = levels.nth(2).getByTestId("layer-path-row");
+      await expect(childRows).toHaveCount(parent.childCount <= 6 ? parent.childCount : 5);
       expect(await page.evaluate(collectMultiLineNavigatorRows), `${size} navigator rows`).toEqual([]);
       await expectNoOldDepthLabels(page, `${size} dived, navigator open`);
       await page.screenshot({ path: path.join(ARTIFACT_DIR, `21-architecture-dived-${size}.png`) });
 
+      // A folded level opens in one click to its other layers, and folds back.
+      await levels.nth(1).getByTestId("layer-path-expand").click();
+      await expect(levels.nth(1).getByTestId("layer-path-row")).toHaveCount(top.length <= 6 ? top.length : 5);
+      await levels.nth(1).getByTestId("layer-path-expand").click();
+      await expect(levels.nth(1).getByTestId("layer-path-row")).toHaveCount(1);
+
       // Clicking a sub-layer row flies there and centers it.
       const child = parent.children[0]!;
-      await levels.nth(1).locator(`[data-testid='layer-path-row'][data-layer-id="${child.id}"]`).click();
+      await levels.nth(2).locator(`[data-testid='layer-path-row'][data-layer-id="${child.id}"]`).click();
       await expect(map).toHaveAttribute("data-focus-layer", child.id);
       await settle(page, 700);
-      await expect(page.locator("[data-testid='layer-path'] > li")).toHaveCount(3);
+      await expect(page.locator("[data-testid='layer-path'] > li")).toHaveCount(child.childCount > 0 ? 4 : 3);
       await expectCentered(page, `[data-testid='arch-layer'][data-layer-id="${child.id}"]`, `${size} navigator row`);
       await expectArchInvariants(page, `${size} dived into ${child.name}`);
+
+      // Three levels deep the stairs stay compact: one line per row, nothing clipped or
+      // overlapping, only structure and sheet toggles (no sliders or compare buttons).
+      const panel = page.getByTestId("map-layers-popover");
+      expect((await panel.boundingBox())!.height, `${size} 3-level navigator height`).toBeLessThanOrEqual(340);
+      expect(await page.evaluate(collectMultiLineNavigatorRows), `${size} 3-level rows`).toEqual([]);
+      expect(await page.evaluate(collectNavigatorLayoutIssues), `${size} 3-level layout`).toEqual([]);
+      await expect(panel.locator("input, [role='slider']")).toHaveCount(0);
+      await expect(panel.getByRole("button", { name: /Compare vs Base|Peeking base|Run \d/ })).toHaveCount(0);
+      const toggle = panel.locator("[data-testid^='layer-toggle-']").first();
+      if ((await toggle.count()) > 0) {
+        const before = await toggle.getAttribute("aria-checked");
+        await toggle.click();
+        await expect(toggle).toHaveAttribute("aria-checked", before === "true" ? "false" : "true");
+        await toggle.click();
+        await expect(toggle).toHaveAttribute("aria-checked", before ?? "false");
+      }
+      await page.screenshot({ path: path.join(ARTIFACT_DIR, `21b-architecture-3-levels-${size}.png`) });
 
       // Clicking the system stratum flies back to the big picture.
       await page.getByTestId("strata-slab-0").click();
@@ -665,6 +696,28 @@ test("Glass layer sheets per architecture layer: toggles with the layer's counts
   ).toBeVisible();
   await expectSheetTextClearOfCards(page, "root change sheet");
   await page.screenshot({ path: path.join(ARTIFACT_DIR, `24-architecture-sheets-root.png`) });
+
+  // The panel holds only structure and toggles; the glass controls sit on the map by the sheet.
+  const panel = page.getByTestId("map-layers-popover");
+  await expect(panel.locator("input, [role='slider']")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: /Compare vs Base|Peeking base|Run \d/ })).toHaveCount(0);
+  const chip = page.getByTestId("sheet-controls-change");
+  await expect(chip).toBeVisible();
+  await expect(chip).toHaveAttribute("data-anchor", "sheet");
+  const chipBox = (await chip.boundingBox())!;
+  const label = (await page
+    .locator("[data-testid='layer-sheet-floaters'][data-layer-key='change:layer:root'] [data-testid='layer-sheet-label']")
+    .boundingBox())!;
+  const gap = Math.max(label.x - (chipBox.x + chipBox.width), chipBox.x - (label.x + label.width), label.y - (chipBox.y + chipBox.height), chipBox.y - (label.y + label.height));
+  expect(gap, "the chip sits next to its sheet's label").toBeLessThanOrEqual(12);
+  for (const sel of CHROME_SURFACES) {
+    const surface = page.locator(sel).first();
+    if ((await surface.count()) === 0 || !(await surface.isVisible())) continue;
+    expect(boxesIntersect(chipBox, (await surface.boundingBox())!), `sheet chip over ${sel}`).toBe(false);
+  }
+  const strength = chip.getByRole("slider", { name: /opacity/i });
+  await strength.fill("40");
+  await expect(strength).toHaveValue("40");
 
   // Holding "Compare vs Base" peeks at the base: the change glass lifts away until you let go.
   const peek = page.getByRole("button", { name: /Compare vs Base|Peeking base/ });
@@ -900,6 +953,10 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
             await page.evaluate(collectMultiLineNavigatorRows),
             `${size} ${state.name}: navigator rows wider than one line`
           ).toEqual([]);
+          expect(
+            await page.evaluate(collectNavigatorLayoutIssues),
+            `${size} ${state.name}: navigator layout`
+          ).toEqual([]);
         }
       }
 
@@ -911,14 +968,15 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
       await page.getByRole("tab", { name: "Ask" }).click();
 
       // Every layer row in the outline flies to that layer and centers it in the visible area.
-      const rows = page.locator("[data-testid='layer-path'] > li").first().getByTestId("layer-path-row");
+      const rows = page.locator("[data-testid='layer-path'] > li").nth(1).getByTestId("layer-path-row");
       const ids = await rows.evaluateAll((els) => els.map((e) => e.getAttribute("data-layer-id")!));
       for (const id of ids.slice(0, 3)) {
-        await page
-          .locator("[data-testid='layer-path'] > li")
-          .first()
-          .locator(`[data-testid='layer-path-row'][data-layer-id="${id}"]`)
-          .click();
+        const row = page.locator(`[data-testid='layer-path-row'][data-layer-id="${id}"]`);
+        if (!(await row.isVisible())) {
+          // The level you are on folds to your layer once there are layers ahead: open it.
+          await page.locator("[data-testid='layer-path'] > li[data-state='here'] [data-testid='layer-path-expand']").click();
+        }
+        await row.click();
         await expect(page.getByTestId("world-map")).toHaveAttribute("data-focus-layer", id);
         await settle(page, 700);
         await expectCentered(page, `[data-testid='arch-layer'][data-layer-id="${id}"]`, `${size} row ${id}`);
@@ -927,6 +985,10 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
         expect(
           await page.evaluate(collectMultiLineNavigatorRows),
           `${size} dived into ${id}: navigator rows`
+        ).toEqual([]);
+        expect(
+          await page.evaluate(collectNavigatorLayoutIssues),
+          `${size} dived into ${id}: navigator layout`
         ).toEqual([]);
       }
       await page.screenshot({ path: path.join(ARTIFACT_DIR, `15-safe-zones-${size}.png`) });
