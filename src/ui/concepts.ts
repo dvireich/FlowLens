@@ -169,7 +169,7 @@ export const CONCEPT_CATALOG: ConceptDefinition[] = [
     detailedExplanation:
       "Normally switching branches in Git changes all the files in your working folder. `git worktree` creates a clean side-folder on its own branch sharing the same Git history, so an AI coding agent can build a PR in parallel while your main folder stays untouched.",
     concreteExample:
-      "When you click 'Build & PR' in FlowLens, the agent edits and runs tests inside a temporary worktree, pushes a new branch, opens the PR, and cleans up the temp folder.",
+      "When you click 'Build' (with PR selected) in FlowLens, the agent edits and runs tests inside a temporary worktree, pushes a new branch, opens the PR, and cleans up the temp folder.",
     exampleSnippet: `git worktree add ../temp-run -b flowlens/fix-retry main`,
     exampleLang: "sh"
   },

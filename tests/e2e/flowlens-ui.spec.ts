@@ -304,16 +304,19 @@ async function assertZeroEdgeNodeIntersections(
   expect(violations).toEqual([]);
 }
 
+/** Every floating chrome surface; zoom lives inside the composer dock, so it is covered by the dock. */
+const CHROME_SURFACES = [
+  "[data-testid='chrome-topbar']",
+  "[data-testid='layers-button']",
+  "[data-testid='map-layers-popover']",
+  "[data-testid='coach-overlay']",
+  "[data-testid='chrome-composer-dock']"
+];
+
 async function assertZeroChromeIntersections(
   page: import("@playwright/test").Page
 ) {
-  const selectors = [
-    "[data-testid='chrome-topbar']",
-    "[data-testid='chrome-composer-dock']",
-    "[data-testid='strata-navigator']",
-    "[data-testid='chrome-zoom']",
-    "[data-testid='chrome-place-card']"
-  ];
+  const selectors = [...CHROME_SURFACES, "[data-testid='chrome-place-card']"];
   const boxes: Array<{ sel: string; x: number; y: number; width: number; height: number }> = [];
   for (const sel of selectors) {
     const loc = page.locator(sel);
@@ -386,12 +389,12 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones,
   await expect(page.getByTestId("chrome-composer-dock")).toBeVisible();
   await expect(page.getByTestId("chrome-zoom")).toBeVisible();
 
-  // Verify Composer Dock and Zoom Control sit on the SAME bottom row baseline!
+  // Zoom sits inside the bottom bar, within the dock's bounds
   const dockBox = await page.getByTestId("chrome-composer-dock").boundingBox();
   const zoomBox = await page.getByTestId("chrome-zoom").boundingBox();
-  expect(
-    Math.abs(dockBox!.y + dockBox!.height - (zoomBox!.y + zoomBox!.height))
-  ).toBeLessThanOrEqual(4);
+  expect(zoomBox!.y).toBeGreaterThanOrEqual(dockBox!.y);
+  expect(zoomBox!.y + zoomBox!.height).toBeLessThanOrEqual(dockBox!.y + dockBox!.height);
+  expect(zoomBox!.x + zoomBox!.width).toBeLessThanOrEqual(dockBox!.x + dockBox!.width);
 
   // Collapsed by default at top-left, zero intersection with default-fit map nodes!
   await expect(page.getByTestId("map-layers-popover")).toHaveCount(0);
@@ -401,38 +404,19 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones,
   expect(collapsedNavBox!.x).toBeLessThanOrEqual(40);
   expect(collapsedNavBox!.y).toBeLessThanOrEqual(110);
 
-  const assertNavigatorClearOfMapNodes = async () => {
-    const navB = await page.getByTestId("strata-navigator").boundingBox();
-    const cards = page.locator("[data-flow-region-id]");
-    const n = await cards.count();
-    for (let i = 0; i < n; i += 1) {
-      const cb = await cards.nth(i).boundingBox();
-      if (cb && navB) {
-        const ox = cb.x < navB.x + navB.width - 2 && cb.x + cb.width - 2 > navB.x;
-        const oy = cb.y < navB.y + navB.height - 2 && cb.y + cb.height - 2 > navB.y;
-        expect(ox && oy).toBe(false);
-      }
-    }
-  };
-  await assertNavigatorClearOfMapNodes();
-
-  // Click to pin open "Where you are" -> verify 4 steps, plain-language roles, hover explanation, zero "layers" word, and zero map-node intersection!
+  // Click to open "Where you are" -> a plain outline of the system's layers: System > Flow > Step > Code
   await page.getByTestId("layers-button").click();
   await expect(page.getByTestId("map-layers-popover")).toBeVisible();
-  await assertNavigatorClearOfMapNodes();
 
   const strataText = await page.getByTestId("strata-navigator").textContent();
   expect(strataText).toContain("Where you are");
-  expect(strataText).toContain("The whole system");
-  expect(strataText).toContain("One journey through it");
-  expect(strataText).toContain("How one step is built");
-  expect(strataText).toContain("The actual code");
+  for (const caption of ["System", "Flow", "Step", "Code"]) {
+    await expect(
+      page.getByTestId("map-layers-popover").locator(".fl-strata-role", { hasText: caption })
+    ).toHaveCount(1);
+  }
   expect(strataText?.toLowerCase()).not.toContain("layers");
-
-  await page.getByTestId("strata-slab-1").hover();
-  await expect(page.getByTestId("strata-hover-explanation")).toContainText(
-    "A journey is everything that happens from a trigger"
-  );
+  await expect(page.getByTestId("outline-flow-row").first()).toBeVisible();
 
   const mapBox = await page.getByTestId("world-map").boundingBox();
   expect(mapBox!.width).toBeGreaterThanOrEqual(1520 * 0.85);
@@ -567,7 +551,9 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones,
     "0"
   );
   await page.getByTestId("layers-button").click();
-  await page.getByTestId("start-here-chip").first().click();
+  await page.getByTestId("outline-flow-row").first().click();
+  await expect(page.getByTestId("outline-steps")).toBeVisible();
+  await expect(page.getByTestId("flow-step-row").first()).toBeVisible();
   await page.getByLabel("Close navigation panel").click();
   await page.mouse.move(760, 460);
   await page.waitForTimeout(520);
@@ -604,8 +590,9 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones,
 
   // Also dive into the changed flow to verify its L1 scoped change sheet loads on demand!
   if (changedFlow) {
-    await page.getByTestId("layers-button").hover();
+    await page.getByTestId("layers-button").click();
     await page.getByTestId("strata-slab-0").click();
+    await page.getByLabel("Close navigation panel").click();
     await page.mouse.move(760, 460);
     await page.waitForTimeout(420);
     await page
@@ -640,8 +627,9 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones,
   });
 
   // Click Step 0 ("The whole system") on Top-Left 3D Glass Staircase -> Returns directly to L0 System Map!
-  await page.getByTestId("layers-button").hover();
+  await page.getByTestId("layers-button").click();
   await page.getByTestId("strata-slab-0").click();
+  await page.getByLabel("Close navigation panel").click();
   await page.mouse.move(760, 460);
   await page.waitForTimeout(520);
   await expect(page.locator(".fl-code-sheet-panel")).toHaveCount(0);
@@ -761,8 +749,7 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones,
     const sels = [
       "[data-testid='chrome-topbar']",
       "[data-testid='chrome-composer-dock'] .fl-composer-bar",
-      "[data-testid='strata-navigator'] .fl-strata-mini-pill",
-      "[data-testid='chrome-zoom']"
+      "[data-testid='strata-navigator'] .fl-strata-mini-pill"
     ];
     const bad: string[] = [];
     for (const s of sels) {
@@ -937,6 +924,189 @@ test("FlowLens visualizes its own codebase cleanly with 2.5D containers, 100% li
   }
 });
 
+/**
+ * Runs in the page: chrome text that overflows its box, and overlaps between chrome
+ * surfaces or between chrome and map content (journey cards and the system summary line).
+ */
+function collectChromeSafeZoneReport(surfaces: string[]) {
+  const rectOf = (el: Element) => el.getBoundingClientRect();
+  const chrome = surfaces.flatMap((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return [];
+    const r = rectOf(el);
+    return r.width > 0 && r.height > 0 ? [{ name: sel, el, r }] : [];
+  });
+  const mapContent = Array.from(
+    document.querySelectorAll("[data-flow-region-id], .fl-world-system-banner")
+  ).map((el) => ({
+    name: el.getAttribute("data-flow-region-id") ?? "system summary line",
+    r: rectOf(el)
+  }));
+  const hit = (a: DOMRect, b: DOMRect) =>
+    a.left < b.right - 1 &&
+    a.right - 1 > b.left &&
+    a.top < b.bottom - 1 &&
+    a.bottom - 1 > b.top;
+
+  const overlaps: string[] = [];
+  chrome.forEach((a, i) => {
+    chrome.slice(i + 1).forEach((b) => {
+      if (hit(a.r, b.r)) overlaps.push(`${a.name} x ${b.name}`);
+    });
+    mapContent.forEach((m) => {
+      if (hit(a.r, m.r)) overlaps.push(`${a.name} x ${m.name}`);
+    });
+  });
+
+  const clipped: string[] = [];
+  const measure = document.createElement("canvas").getContext("2d")!;
+  for (const { name, el } of chrome) {
+    const candidates = [el, ...Array.from(el.querySelectorAll("*"))];
+    for (const node of candidates) {
+      // A visible placeholder must fit the input's content box (never cut by the browser).
+      if (node instanceof HTMLInputElement) {
+        if (node.placeholder && !node.value && node.clientWidth > 0) {
+          const style = getComputedStyle(node);
+          measure.font =
+            style.font ||
+            `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const textWidth = measure.measureText(node.placeholder).width;
+          const contentWidth =
+            node.clientWidth -
+            Number.parseFloat(style.paddingLeft) -
+            Number.parseFloat(style.paddingRight);
+          if (textWidth > contentWidth + 0.5) {
+            clipped.push(
+              `${name} placeholder "${node.placeholder}": ${Math.ceil(textWidth)} > ${Math.floor(contentWidth)}`
+            );
+          }
+        }
+        continue;
+      }
+      if (!(node instanceof HTMLElement)) continue;
+      // Names deliberately cut to one line must carry their full text as a tooltip.
+      if (node.dataset.truncate === "tooltip") {
+        if (node.title.trim() !== (node.textContent ?? "").trim()) {
+          clipped.push(`${name} ${node.className}: truncated without a full-name tooltip`);
+        }
+        continue;
+      }
+      const ownText = Array.from(node.childNodes).some(
+        (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim().length > 0
+      );
+      if (node !== el && !ownText) continue;
+      if (node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 1) {
+        clipped.push(`${name} ${node.className}: ${node.scrollWidth} > ${node.clientWidth}`);
+      }
+    }
+  }
+  return { overlaps, clipped };
+}
+
+/** Runs in the page: navigator rows (names, captions, level headers) that wrap past one line. */
+function collectMultiLineNavigatorRows() {
+  const panel = document.querySelector("[data-testid='map-layers-popover']");
+  if (!panel) return ["outline is not open"];
+  const lines = Array.from(
+    panel.querySelectorAll<HTMLElement>(
+      "[data-truncate], .fl-strata-role, .fl-step-dig-caption, .fl-outline-more-btn"
+    )
+  );
+  return lines.flatMap((el) => {
+    const lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight) || 16;
+    const height = el.getBoundingClientRect().height;
+    return height > lineHeight * 1.5
+      ? [`${el.className} "${(el.textContent ?? "").trim()}": ${Math.round(height)}px tall`]
+      : [];
+  });
+}
+
+test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chrome text, zero overlaps with each other or the default-fit map (1520 and 820)", async ({
+  browser
+}) => {
+  const selfServer = await startFlowLensServer({
+    port: 0,
+    watch: false,
+    initialTarget: { cwd: process.cwd() }
+  });
+  try {
+    for (const viewport of [
+      { width: 1520, height: 920 },
+      { width: 820, height: 900 }
+    ]) {
+      const context = await browser.newContext({ viewport });
+      const page = await context.newPage();
+      const size = `${viewport.width}x${viewport.height}`;
+      await page.goto(selfServer.url, { waitUntil: "networkidle" });
+      await expect(page.locator("[data-flow-region-id]").first()).toBeVisible();
+      await expect(page.getByTestId("coach-overlay")).toBeVisible();
+
+      // The pill and the top bar share one row; the bottom bar mirrors the top bar and holds the zoom.
+      const pill = (await page.getByTestId("layers-button").boundingBox())!;
+      const topbar = (await page.getByTestId("chrome-topbar").boundingBox())!;
+      const dock = (await page.getByTestId("chrome-composer-dock").boundingBox())!;
+      expect(Math.abs(pill.y - topbar.y), `${size} pill/top bar top`).toBeLessThanOrEqual(1);
+      expect(Math.abs(pill.height - topbar.height), `${size} pill/top bar height`).toBeLessThanOrEqual(1);
+      expect(Math.abs(dock.x - topbar.x), `${size} bottom/top bar left`).toBeLessThanOrEqual(1);
+      expect(Math.abs(dock.width - topbar.width), `${size} bottom/top bar width`).toBeLessThanOrEqual(1);
+      await expect(
+        page.locator("[data-testid='chrome-composer-dock'] [data-testid='chrome-zoom']")
+      ).toHaveCount(1);
+
+      const states: Array<{ name: string; act: () => Promise<void> }> = [
+        { name: "first visit with coach", act: async () => {} },
+        {
+          name: "coach dismissed",
+          act: () => page.getByTestId("coach-dismiss-btn").click()
+        },
+        {
+          name: "outline open",
+          act: () => page.getByTestId("layers-button").click()
+        },
+        {
+          name: "outline open with coach",
+          act: () => page.getByRole("button", { name: "How this map works" }).click()
+        }
+      ];
+      for (const state of states) {
+        await state.act();
+        // Let the camera spring settle on the new safe zone before measuring.
+        await page.waitForTimeout(900);
+        const report = await page.evaluate(collectChromeSafeZoneReport, CHROME_SURFACES);
+        expect(report.clipped, `${size} ${state.name}: clipped chrome text`).toEqual([]);
+        expect(report.overlaps, `${size} ${state.name}: overlaps`).toEqual([]);
+        if (state.name.startsWith("outline open")) {
+          expect(
+            await page.evaluate(collectMultiLineNavigatorRows),
+            `${size} ${state.name}: navigator rows wider than one line`
+          ).toEqual([]);
+        }
+      }
+
+      // The Build placeholder must fit the composer too.
+      await page.getByRole("tab", { name: "Build" }).click();
+      expect(
+        (await page.evaluate(collectChromeSafeZoneReport, CHROME_SURFACES)).clipped,
+        `${size} build mode: clipped chrome text`
+      ).toEqual([]);
+      await page.getByRole("tab", { name: "Ask" }).click();
+
+      // Open a flow from the outline: its steps appear as one-line rows under it.
+      await page.getByTestId("outline-flow-row").first().click();
+      await expect(page.getByTestId("flow-step-row").first()).toBeVisible();
+      expect(
+        await page.evaluate(collectMultiLineNavigatorRows),
+        `${size} flow opened: navigator rows wider than one line`
+      ).toEqual([]);
+      await page.screenshot({
+        path: path.join(ARTIFACT_DIR, `15-safe-zones-${size}.png`)
+      });
+      await context.close();
+    }
+  } finally {
+    await selfServer.close();
+  }
+});
 test("Performance CI Gate: 200-flow large repository pans, zooms, hovers, and dives with ZERO Long Tasks > 50ms", async ({
   page
 }) => {

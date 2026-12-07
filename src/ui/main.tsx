@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "@xyflow/react/dist/style.css";
 import "./styles.css";
 import { App } from "./App";
+import { ChromeSafeZoneProvider } from "./chromeSafeZone";
 
 const rootEl = document.getElementById("root");
 if (!rootEl) {
@@ -11,6 +12,8 @@ if (!rootEl) {
 
 createRoot(rootEl).render(
   <StrictMode>
-    <App />
+    <ChromeSafeZoneProvider>
+      <App />
+    </ChromeSafeZoneProvider>
   </StrictMode>
 );

@@ -12,13 +12,32 @@ import {
   TerminalSquare,
   X
 } from "lucide-react";
+import { useChromeSafeZone } from "../chromeSafeZone";
 import { parseOmniboxPreview, sanitizePlainTextLabel } from "../layout";
+import { useFittingPlaceholder } from "../useFittingPlaceholder";
 import type {
   AuthStatusPayload,
   FlowLensSnapshot,
   FlowScenario
 } from "../types";
 import { AccountMenu } from "./AccountMenu";
+
+/** Longest target label (repo · branch) the top bar shows in each layout mode. */
+const TARGET_LABEL_MAX_CHARS = { wide: 44, narrow: 22 } as const;
+
+const SEARCH_PLACEHOLDERS = [
+  "Search flows, files, or concepts…",
+  "Search flows and files…",
+  "Search…"
+] as const;
+
+export function abbreviateMiddle(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const keep = maxChars - 1;
+  const head = Math.ceil(keep / 2);
+  const tail = keep - head;
+  return `${text.slice(0, head)}…${text.slice(text.length - tail)}`;
+}
 
 export interface MapOmnibarProps {
   snapshot: FlowLensSnapshot;
@@ -81,9 +100,14 @@ export function MapOmnibar({
     "squash"
   );
   const [mergingPr, setMergingPr] = useState(false);
+  const { mode } = useChromeSafeZone();
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const targetInputRef = useRef<HTMLInputElement | null>(null);
+  const searchPlaceholder = useFittingPlaceholder(
+    searchInputRef,
+    SEARCH_PLACEHOLDERS
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -209,7 +233,7 @@ export function MapOmnibar({
           className={`fl-map-target-chip ${targetOpen ? "is-open" : ""}`}
           onClick={() => setTargetOpen((v) => !v)}
           disabled={switchingTarget}
-          title="Switch repository, branch, or Pull Request"
+          title={`${targetSummary} — switch repository, branch, or pull request`}
         >
           {snapshot.target.kind === "pr" ? (
             <GitPullRequest size={12} />
@@ -219,7 +243,9 @@ export function MapOmnibar({
             <GitBranch size={12} />
           )}
           <span className="fl-map-target-chip-text">
-            {switchingTarget ? "Switching..." : targetSummary}
+            {switchingTarget
+              ? "Switching..."
+              : abbreviateMiddle(targetSummary, TARGET_LABEL_MAX_CHARS[mode])}
           </span>
         </button>
 
@@ -234,7 +260,8 @@ export function MapOmnibar({
               window.setTimeout(() => setSearchFocused(false), 160)
             }
             onChange={(e) => onChangeSearchQuery(e.target.value)}
-            placeholder="Search flows, files, or concepts..."
+            placeholder={searchPlaceholder}
+
             className="fl-map-search-input"
             aria-label="Search map"
           />
