@@ -1,3 +1,4 @@
+import { boxOf, paddingClearOf } from "./sheetPlacement";
 import type { LayerNodeAnnotationItem, MapLayer } from "./types";
 import type { RectBox, WorldMapLayoutResult } from "./worldLayoutEngine";
 
@@ -51,11 +52,22 @@ export interface LayerSheetModel {
   level: SheetDepth;
   scopeId: string;
   title: string;
+  /** Union of the anchors' boxes (or the coverage region), before padding. */
+  extent: RectBox;
+  /** How far the sheet floats above the map (px, rendered as an upward offset). */
+  lift: number;
   bounds: RectBox;
   anchors: SheetAnchor[];
 }
 
 const SHEET_PADDING: Record<SheetDepth, number> = { 0: 22, 1: 16, 2: 12, 3: 12 };
+/** Height of the lowest sheet above the map, and the extra height of each sheet stacked on it. */
+const BASE_LIFT_PX = 4;
+const STACK_STEP_PX = 8;
+
+export function liftOf(stackIndex: number): number {
+  return BASE_LIFT_PX + stackIndex * STACK_STEP_PX;
+}
 
 export function isSheetKind(kind: string): kind is SheetKind {
   return (SHEET_KINDS as readonly string[]).includes(kind);
@@ -194,6 +206,8 @@ export function buildLayerSheet(
     level: depth,
     scopeId,
     title: layer.title,
+    extent,
+    lift: liftOf(0),
     bounds: {
       x: extent.x - pad,
       y: extent.y - pad,
@@ -201,6 +215,42 @@ export function buildLayerSheet(
       height: extent.height + pad * 2
     },
     anchors
+  };
+}
+
+/** A card or banner on the map that sheets must not spill onto. */
+export interface MapObstacle {
+  id: string;
+  bounds: RectBox;
+}
+
+/**
+ * Raises the sheet to its stack height and pads it around its anchors, but never so far that
+ * it covers the system banner or a card it does not annotate.
+ */
+export function settleSheet(
+  sheet: LayerSheetModel,
+  stackIndex: number,
+  obstacles: MapObstacle[]
+): LayerSheetModel {
+  const lift = liftOf(stackIndex);
+  const anchorIds = new Set(sheet.anchors.map((a) => a.id));
+  const { extent } = sheet;
+  const pads = paddingClearOf(
+    boxOf(extent),
+    SHEET_PADDING[sheet.level],
+    lift,
+    obstacles.filter((o) => !anchorIds.has(o.id)).map((o) => boxOf(o.bounds))
+  );
+  return {
+    ...sheet,
+    lift,
+    bounds: {
+      x: extent.x - pads.left,
+      y: extent.y - pads.top,
+      width: extent.width + pads.left + pads.right,
+      height: extent.height + pads.top + pads.bottom
+    }
   };
 }
 
@@ -212,6 +262,7 @@ export function buildVisibleSheets(params: {
   visibility: LayerVisibility;
   layout: WorldMapLayoutResult;
   measuredHeights?: Record<string, number>;
+  obstacles?: MapObstacle[];
 }): LayerSheetModel[] {
   const anchorBoxes = indexAnchorBoxes(params.layout, params.measuredHeights);
   return layersForScope(params.layers, params.depth, params.scopeId)
@@ -225,5 +276,6 @@ export function buildVisibleSheets(params: {
         params.layout.coverageBounds
       )
     )
-    .filter((sheet): sheet is LayerSheetModel => sheet !== null);
+    .filter((sheet): sheet is LayerSheetModel => sheet !== null)
+    .map((sheet, idx) => settleSheet(sheet, idx, params.obstacles ?? []));
 }

@@ -6,7 +6,8 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties
+  type CSSProperties,
+  type RefObject
 } from "react";
 import { fetchScopedLayers } from "../api";
 import {
@@ -16,11 +17,22 @@ import {
   scopeForDepth,
   SHEET_KINDS,
   type LayerSheetModel,
+  type MapObstacle,
   type ScopedMapLayer,
   type SheetAnchor,
   type SheetDepth
 } from "../layerSheetModel";
 import { sanitizePlainTextLabel } from "../layout";
+import {
+  boxOf,
+  findSpotAroundAnchor,
+  findSpotOnSheetEdge,
+  grow,
+  intersects,
+  PLACEMENT_CLEARANCE,
+  type Box,
+  type Spot
+} from "../sheetPlacement";
 import type { LayerNodeAnnotationItem, MapLayer } from "../types";
 import type { WorldMapLayoutResult } from "../worldLayoutEngine";
 import type { LayerVisibilityState } from "./StrataNavigator";
@@ -28,9 +40,28 @@ import "./LayerSheets.css";
 
 /** How long a sheet takes to lift away before it unmounts; matches `flSheetLift` in the CSS. */
 const LIFT_MS = 340;
-/** Height of the lowest sheet above the map, and the extra height of each sheet stacked on it. */
-const BASE_LIFT_PX = 4;
-const STACK_STEP_PX = 8;
+const CHROME_CHECK_DELAY_MS = 120;
+
+/** Everything on the map that sheets, callouts and labels must keep clear of. */
+const MAP_OBSTACLE_SELECTOR = [
+  "[data-flow-region-id]:not([data-expanded-container-id])",
+  "[data-step-card-id]",
+  ".fl-world-system-banner",
+  "[data-unreached-group]",
+  "[data-testid='inside-container-banner']",
+  "[data-testid='expanded-subflows-strip']"
+].join(", ");
+
+/** Screen chrome floating over the map (the same set NeighbourPills keeps clear of, plus the pills). */
+const CHROME_SELECTOR = [
+  "[data-testid^='chrome-']",
+  "[data-testid='strata-navigator']",
+  "[data-testid='layers-button']",
+  "[data-testid='map-layers-popover']",
+  "[data-testid='coach-overlay']",
+  ".fl-code-sheet-panel",
+  "[data-testid='peripheral-neighbor'][data-placed='1']"
+].join(", ");
 
 const KIND_LABELS: Record<string, string> = {
   change: "Changes",
@@ -64,7 +95,11 @@ export const LayerSheets = memo(function LayerSheets({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const scopeId = scopeForDepth(depth, activeFlowId, activeStepId);
   const fetchedLayers = useScopedLayers(layers, layerState, depth, scopeId);
-  const [measuredHeights, setMeasuredHeights] = useState<Record<string, number>>({});
+  const [mapBoxes, setMapBoxes] = useState<MapObstacle[]>([]);
+  const measuredHeights = useMemo(
+    () => Object.fromEntries(mapBoxes.map((o) => [o.id, o.bounds.height])),
+    [mapBoxes]
+  );
 
   const sheets = useMemo(
     () =>
@@ -75,37 +110,40 @@ export const LayerSheets = memo(function LayerSheets({
             scopeId,
             visibility: layerState,
             layout,
-            measuredHeights
+            measuredHeights,
+            obstacles: mapBoxes
           })
         : [],
-    [fetchedLayers, layers, depth, scopeId, layerState, layout, measuredHeights]
+    [fetchedLayers, layers, depth, scopeId, layerState, layout, measuredHeights, mapBoxes]
   );
 
-  // Card heights in the layout are estimates; read the rendered ones a frame after the sheets change
-  // (never per pan/zoom frame, and outside the toggle's own task).
+  // Card boxes in the layout are estimates; read the rendered ones (world space) a frame after the
+  // sheets change or the banner resizes: never per pan/zoom frame, and outside the toggle's task.
+  const [bannerVersion, setBannerVersion] = useState(0);
+  useEffect(() => {
+    const banner = containerRef.current?.parentElement?.querySelector(".fl-world-system-banner");
+    if (!banner || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setBannerVersion((v) => v + 1));
+    observer.observe(banner);
+    return () => observer.disconnect();
+  }, [layout]);
+
   useEffect(() => {
     const plane = containerRef.current?.parentElement;
     if (!plane || sheets.length === 0) return;
     const frame = requestAnimationFrame(() => {
-      const updates: Record<string, number> = {};
-      for (const sheet of sheets) {
-        for (const anchor of sheet.anchors) {
-          const id = CSS.escape(anchor.id);
-          const el = plane.querySelector<HTMLElement>(
-            `[data-flow-region-id="${id}"], [data-step-card-id="${id}"]`
-          );
-          const height = el?.offsetHeight ?? 0;
-          if (height > 0 && Math.abs(height - (measuredHeights[anchor.id] ?? 0)) > 1) {
-            updates[anchor.id] = height;
-          }
-        }
+      const measured = measureMapBoxes(plane);
+      if (!sameBoxes(measured, mapBoxes)) {
+        startTransition(() => setMapBoxes(measured));
+        return;
       }
-      if (Object.keys(updates).length > 0) {
-        startTransition(() => setMeasuredHeights((prev) => ({ ...prev, ...updates })));
-      }
+      placeSheetFloaters(containerRef.current!, sheets, mapBoxes);
+      hideFloatersUnderChrome(containerRef.current!);
     });
     return () => cancelAnimationFrame(frame);
-  }, [sheets, measuredHeights]);
+  }, [sheets, mapBoxes, bannerVersion]);
+
+  useChromeAvoidance(containerRef);
 
   const leavingSheets = useLeavingSheets(sheets);
   const changeSheetLevel = sheets.find((s) => s.kind === "change")?.level;
@@ -225,38 +263,50 @@ function GlassSheet({
 }) {
   const { bounds } = sheet;
   const itemCount = sheet.anchors.reduce((n, a) => n + a.items.length, 0);
+  const placement = {
+    left: `${bounds.x}px`,
+    top: `${bounds.y}px`,
+    width: `${bounds.width}px`,
+    height: `${bounds.height}px`,
+    "--sheet-lift": `${sheet.lift}px`
+  };
+  const motion = leaving ? "is-leaving" : "is-landing";
   return (
-    <div
-      className={`fl-layer-sheet is-${sheet.tint} is-kind-${sheet.kind} ${
-        leaving ? "is-leaving" : "is-landing"
-      } ${stackIndex % 2 === 1 ? "is-stack-odd" : ""}`}
-      data-testid={leaving ? "layer-sheet-leaving" : "layer-sheet"}
-      data-layer-kind={sheet.kind}
-      data-layer-level={sheet.level}
-      data-layer-scope={sheet.scopeId}
-      data-layer-key={sheet.key}
-      style={
-        {
-          left: `${bounds.x}px`,
-          top: `${bounds.y}px`,
-          width: `${bounds.width}px`,
-          height: `${bounds.height}px`,
-          zIndex: stackIndex + 1,
-          "--sheet-stack": stackIndex,
-          "--sheet-lift": `${BASE_LIFT_PX + stackIndex * STACK_STEP_PX}px`
-        } as CSSProperties
-      }
-    >
-      <div className="fl-layer-sheet-glass" />
-      <span className="fl-layer-sheet-tab">
-        <span className="fl-layer-sheet-tab-dot" />
-        {KIND_LABELS[sheet.kind] ?? sheet.title}
-        {itemCount > 0 && <span className="fl-layer-sheet-tab-count">{itemCount}</span>}
-      </span>
-      {sheet.anchors.map((anchor) => (
-        <SheetAnchorMark key={anchor.id} sheet={sheet} anchor={anchor} />
-      ))}
-    </div>
+    <>
+      <div
+        className={`fl-layer-sheet is-${sheet.tint} is-kind-${sheet.kind} ${motion}`}
+        data-testid={leaving ? "layer-sheet-leaving" : "layer-sheet"}
+        data-layer-kind={sheet.kind}
+        data-layer-level={sheet.level}
+        data-layer-scope={sheet.scopeId}
+        data-layer-key={sheet.key}
+        style={{ ...placement, zIndex: stackIndex + 1 } as CSSProperties}
+      >
+        <div className="fl-layer-sheet-glass" />
+        {sheet.anchors.map((anchor) => (
+          <SheetAnchorMark key={anchor.id} sheet={sheet} anchor={anchor} />
+        ))}
+      </div>
+      {!leaving && (
+        <div
+          className={`fl-layer-sheet is-floaters is-${sheet.tint} ${motion}`}
+          data-testid="layer-sheet-floaters"
+          data-layer-key={sheet.key}
+          style={{ ...placement, zIndex: 100 + stackIndex } as CSSProperties}
+        >
+          {sheet.anchors
+            .filter((anchor) => hasCallout(sheet, anchor))
+            .map((anchor) => (
+              <SheetCallout key={anchor.id} sheet={sheet} anchor={anchor} />
+            ))}
+          <span className="fl-layer-sheet-tab" data-testid="layer-sheet-label">
+            <span className="fl-layer-sheet-tab-dot" />
+            <span className="fl-layer-sheet-tab-name">{KIND_LABELS[sheet.kind] ?? sheet.title}</span>
+            {itemCount > 0 && <span className="fl-layer-sheet-tab-count">{itemCount}</span>}
+          </span>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -264,14 +314,18 @@ function stateOf(items: LayerNodeAnnotationItem[]): string {
   return items[0]?.state ?? "modified";
 }
 
+/** Added and removed cards carry their own marking on the sheet; every other anchor gets a callout. */
+function hasCallout(sheet: LayerSheetModel, anchor: SheetAnchor): boolean {
+  const state = stateOf(anchor.items);
+  return !(sheet.kind === "change" && (state === "added" || state === "removed"));
+}
+
 function SheetAnchorMark({ sheet, anchor }: { sheet: LayerSheetModel; anchor: SheetAnchor }) {
-  const left = anchor.bounds.x - sheet.bounds.x;
-  const top = anchor.bounds.y - sheet.bounds.y;
   const state = stateOf(anchor.items);
   const lead = anchor.items[0]!;
   const box = {
-    left: `${left}px`,
-    top: `${top}px`,
+    left: `${anchor.bounds.x - sheet.bounds.x}px`,
+    top: `${anchor.bounds.y - sheet.bounds.y}px`,
     width: `${anchor.bounds.width}px`,
     height: `${anchor.bounds.height}px`
   };
@@ -300,9 +354,22 @@ function SheetAnchorMark({ sheet, anchor }: { sheet: LayerSheetModel; anchor: Sh
     );
   }
 
+  return <div {...common} className={`fl-sheet-anchor is-outlined is-${state}`} style={box} />;
+}
+
+/**
+ * The compact what/why note for one anchor, plus the count badge it collapses to when there is
+ * no free space for it. Both start hidden; `placeSheetFloaters` positions one of them.
+ */
+function SheetCallout({ sheet, anchor }: { sheet: LayerSheetModel; anchor: SheetAnchor }) {
+  const lead = anchor.items[0]!;
   return (
-    <div {...common} className={`fl-sheet-anchor is-outlined is-${state}`} style={box}>
-      <div className="fl-sheet-callout" data-testid="layer-sheet-callout">
+    <>
+      <div
+        className="fl-sheet-callout"
+        data-testid="layer-sheet-callout"
+        data-anchor-id={anchor.id}
+      >
         {sheet.kind === "change" ? (
           <>
             <span className="fl-sheet-callout-line">
@@ -323,6 +390,166 @@ function SheetAnchorMark({ sheet, anchor }: { sheet: LayerSheetModel; anchor: Sh
           <span className="fl-sheet-callout-more">+{anchor.items.length - 1} more</span>
         )}
       </div>
-    </div>
+      <span
+        className="fl-sheet-callout-badge"
+        data-testid="layer-sheet-callout-badge"
+        data-anchor-id={anchor.id}
+        title={lead.headline}
+      >
+        {anchor.items.length}
+      </span>
+    </>
   );
+}
+
+/** A floating element's spot, relative to its (raised) sheet; null hides it. */
+function setFloaterSpot(el: HTMLElement, sheet: LayerSheetModel, spot: Spot | null): void {
+  if (!spot) {
+    if (el.dataset.placed !== "0") el.dataset.placed = "0";
+    return;
+  }
+  const left = `${Math.round(spot.left - sheet.bounds.x)}px`;
+  const top = `${Math.round(spot.top - sheet.bounds.y + sheet.lift)}px`;
+  if (el.style.left !== left) el.style.left = left;
+  if (el.style.top !== top) el.style.top = top;
+  if (el.dataset.placed !== "1") el.dataset.placed = "1";
+}
+
+function spotBox(spot: Spot, el: HTMLElement): Box {
+  return { left: spot.left, top: spot.top, right: spot.left + el.offsetWidth, bottom: spot.top + el.offsetHeight };
+}
+
+/**
+ * Places every callout and label of the landed sheets in free world space: clear of every card,
+ * the banner and each other. A callout with no room collapses to its count badge; a label with
+ * no room collapses to its dot and count; anything still without room is hidden.
+ */
+function placeSheetFloaters(
+  container: HTMLElement,
+  sheets: LayerSheetModel[],
+  mapBoxes: MapObstacle[]
+): void {
+  const obstacles: Box[] = mapBoxes.map((o) => grow(boxOf(o.bounds), PLACEMENT_CLEARANCE));
+  const claim = (b: Box) => obstacles.push(grow(b, PLACEMENT_CLEARANCE));
+  const sheetEls = new Map<string, HTMLElement>();
+  container
+    .querySelectorAll<HTMLElement>("[data-testid='layer-sheet-floaters']")
+    .forEach((el) => sheetEls.set(el.dataset.layerKey ?? "", el));
+
+  // Labels first: they name the sheets, while a callout can drift or collapse to its count.
+  for (const sheet of sheets) {
+    const label = sheetEls.get(sheet.key)?.querySelector<HTMLElement>(".fl-layer-sheet-tab");
+    if (!label) continue;
+    const raised = boxOf({ ...sheet.bounds, y: sheet.bounds.y - sheet.lift });
+    label.dataset.collapsed = "0";
+    let spot = findSpotOnSheetEdge(raised, label.offsetWidth, label.offsetHeight, obstacles);
+    if (!spot) {
+      label.dataset.collapsed = "1";
+      spot = findSpotOnSheetEdge(raised, label.offsetWidth, label.offsetHeight, obstacles);
+    }
+    setFloaterSpot(label, sheet, spot);
+    if (spot) claim(spotBox(spot, label));
+  }
+
+  for (const sheet of sheets) {
+    const el = sheetEls.get(sheet.key);
+    if (!el) continue;
+    for (const anchor of sheet.anchors) {
+      const id = CSS.escape(anchor.id);
+      const callout = el.querySelector<HTMLElement>(`.fl-sheet-callout[data-anchor-id="${id}"]`);
+      const badge = el.querySelector<HTMLElement>(`.fl-sheet-callout-badge[data-anchor-id="${id}"]`);
+      if (!callout || !badge) continue;
+      const anchorBox = boxOf(anchor.bounds);
+      const spot = findSpotAroundAnchor(anchorBox, callout.offsetWidth, callout.offsetHeight, obstacles);
+      setFloaterSpot(callout, sheet, spot);
+      if (spot) {
+        claim(spotBox(spot, callout));
+        setFloaterSpot(badge, sheet, null);
+        continue;
+      }
+      const badgeSpot = findSpotAroundAnchor(anchorBox, badge.offsetWidth, badge.offsetHeight, obstacles);
+      setFloaterSpot(badge, sheet, badgeSpot);
+      if (badgeSpot) claim(spotBox(badgeSpot, badge));
+    }
+  }
+}
+
+/** Hides any placed callout, badge or label that the current camera puts under the chrome. */
+function hideFloatersUnderChrome(container: HTMLElement): void {
+  const chrome = Array.from(document.querySelectorAll(CHROME_SELECTOR))
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0)
+    .map((r) => grow({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }, 4));
+  container.querySelectorAll<HTMLElement>("[data-placed='1']").forEach((el) => {
+    const r = el.getBoundingClientRect();
+    const box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    const under = chrome.some((c) => intersects(box, c)) ? "1" : "0";
+    if (el.dataset.underChrome !== under) el.dataset.underChrome = under;
+  });
+}
+
+/** Re-checks the chrome after the camera settles or the window resizes (debounced, never per frame). */
+function useChromeAvoidance(containerRef: RefObject<HTMLDivElement | null>): void {
+  useEffect(() => {
+    const container = containerRef.current;
+    const plane = container?.parentElement;
+    if (!container || !plane) return;
+    let timer: number | undefined;
+    const schedule = () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        requestAnimationFrame(() => hideFloatersUnderChrome(container));
+      }, CHROME_CHECK_DELAY_MS);
+    };
+    const observer = new MutationObserver(schedule);
+    observer.observe(plane, { attributes: true, attributeFilter: ["style"] });
+    window.addEventListener("resize", schedule);
+    schedule();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", schedule);
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [containerRef]);
+}
+
+/** An element's box in world (plane) coordinates, independent of the camera; null when not laid out. */
+function worldBoxOf(el: HTMLElement, plane: HTMLElement) {
+  if (el.offsetWidth <= 0 || el.offsetHeight <= 0) return null;
+  let x = 0;
+  let y = 0;
+  let node: HTMLElement | null = el;
+  while (node && node !== plane) {
+    x += node.offsetLeft;
+    y += node.offsetTop;
+    node = node.offsetParent as HTMLElement | null;
+  }
+  return node === plane ? { x, y, width: el.offsetWidth, height: el.offsetHeight } : null;
+}
+
+function measureMapBoxes(plane: HTMLElement): MapObstacle[] {
+  const boxes: MapObstacle[] = [];
+  plane.querySelectorAll<HTMLElement>(MAP_OBSTACLE_SELECTOR).forEach((el, idx) => {
+    if (el.closest(".fl-layer-sheets")) return;
+    const bounds = worldBoxOf(el, plane);
+    if (!bounds) return;
+    const id = el.dataset.flowRegionId ?? el.dataset.stepCardId ?? `map-obstacle-${idx}`;
+    boxes.push({ id, bounds });
+  });
+  return boxes;
+}
+
+function sameBoxes(a: MapObstacle[], b: MapObstacle[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((o, i) => {
+    const p = b[i]!;
+    return (
+      o.id === p.id &&
+      Math.abs(o.bounds.x - p.bounds.x) <= 1 &&
+      Math.abs(o.bounds.y - p.bounds.y) <= 1 &&
+      Math.abs(o.bounds.width - p.bounds.width) <= 1 &&
+      Math.abs(o.bounds.height - p.bounds.height) <= 1
+    );
+  });
 }

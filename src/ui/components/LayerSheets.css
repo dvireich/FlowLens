@@ -76,11 +76,32 @@
     );
 }
 
-.fl-layer-sheet-tab {
+/* Floating parts (label, callouts, badges): placed in free space by placeSheetFloaters, hidden until then. */
+.fl-layer-sheet-tab,
+.fl-sheet-callout,
+.fl-sheet-callout-badge {
   position: absolute;
-  left: calc(18px + var(--sheet-stack, 0) * 132px);
-  bottom: 0;
-  transform: translateY(58%);
+  left: 0;
+  top: 0;
+  visibility: hidden;
+}
+.fl-layer-sheet-tab[data-placed="1"],
+.fl-sheet-callout[data-placed="1"],
+.fl-sheet-callout-badge[data-placed="1"] {
+  visibility: visible;
+}
+.fl-layer-sheet-tab[data-under-chrome="1"],
+.fl-sheet-callout[data-under-chrome="1"],
+.fl-sheet-callout-badge[data-under-chrome="1"] {
+  visibility: hidden;
+}
+
+/* Above every sheet's glass, so a lower sheet's notes are never tinted by the sheet stacked on it. */
+.fl-layer-sheet.is-floaters {
+  box-shadow: none;
+}
+
+.fl-layer-sheet-tab {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -190,16 +211,14 @@
   top: 12px;
 }
 
-/* Compact what/why callout hanging over the anchor's top-right corner. */
+/* Compact what/why callout next to its card. */
 .fl-sheet-callout {
-  position: absolute;
-  right: -6px;
-  top: -10px;
-  transform: translateY(-100%);
   display: flex;
   flex-direction: column;
   gap: 3px;
+  width: max-content;
   max-width: 280px;
+  box-sizing: border-box;
   min-width: 160px;
   padding: 8px 11px;
   border-radius: 12px;
@@ -233,11 +252,30 @@
   font-size: 10.5px;
   color: var(--sheet-ink);
 }
-/* Every other stacked sheet hangs its callouts below the card, so stacked callouts never cover each other. */
-.fl-layer-sheet.is-stack-odd .fl-sheet-callout {
-  top: auto;
-  bottom: -10px;
-  transform: translateY(100%);
+/* What a callout collapses to when there is no free space for it: its count. */
+.fl-sheet-callout-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #0f172a;
+  background: rgb(var(--sheet-rgb));
+  box-shadow: 0 0 12px rgba(var(--sheet-rgb), 0.7);
+}
+
+/* A label with no room for its name keeps only its dot and count. */
+.fl-layer-sheet-tab[data-collapsed="1"] {
+  padding: 4px 7px;
+  gap: 5px;
+}
+.fl-layer-sheet-tab[data-collapsed="1"] .fl-layer-sheet-tab-name {
+  display: none;
 }
 
 /* Descend onto the map with a short spring; lift away when switched off. */
