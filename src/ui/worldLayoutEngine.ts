@@ -1,3 +1,6 @@
+// Only the fallback layer builder (main thread) uses this; imported from the
+// React-free module so the layout worker bundle stays free of React.
+import { translate } from "./i18n/active";
 import type {
   DiffStatus,
   FlowCoverageSummary,
@@ -65,6 +68,11 @@ export interface RoutedMapEdge {
   points: Point2D[];
   svgPath: string;
   label?: string;
+  /**
+   * Language-neutral label the map words on the main thread ("flowBundle":
+   * "N flows →" from `bundleCount`); the layout worker has no UI language.
+   */
+  labelKind?: "flowBundle";
   labelPos?: Point2D;
   bundleCount?: number;
   diffStatus: DiffStatus;
@@ -948,7 +956,7 @@ export function computeWorldMapLayout(
           targetId: dstId,
           points: pts,
           svgPath: pointsToRoundedOrthogonalSvgPath(pts, 12),
-          label: inIdx === 0 && inTotal > 1 ? `${inTotal} flows →` : undefined,
+          labelKind: inIdx === 0 && inTotal > 1 ? "flowBundle" : undefined,
           labelPos:
             inIdx === 0 && inTotal > 1
               ? { x: targetPt.x - 48, y: targetPt.y - 16 }
@@ -1012,12 +1020,14 @@ export function resolveFallbackLayersFromSnapshot(
                 : "modified",
           badge:
             sc.diffStatus === "added"
-              ? "+ NEW"
-              : `~ ${sc.changedStepsCount || 1} CHANGED`,
+              ? translate("worldMap.fallbackLayers.newBadge")
+              : translate("worldMap.fallbackLayers.changedBadge", {
+                  count: sc.changedStepsCount || 1
+                }),
           headline:
             sc.behavioralDiffSummary ||
             sc.diffSummary ||
-            "Behavioral update in this flow",
+            translate("worldMap.fallbackLayers.behavioralUpdate"),
           rationale: sc.changeRationale
         }
       ];
@@ -1030,10 +1040,10 @@ export function resolveFallbackLayersFromSnapshot(
             state: st.diffStatus,
             badge:
               st.diffStatus === "added"
-                ? "+ ADDED"
+                ? translate("worldMap.fallbackLayers.addedBadge")
                 : st.diffStatus === "removed"
-                  ? "− REMOVED"
-                  : "~ MODIFIED",
+                  ? translate("worldMap.fallbackLayers.removedBadge")
+                  : translate("worldMap.fallbackLayers.modifiedBadge"),
             headline: st.behavioralChange || st.diffSummary || st.title,
             rationale: st.changeRationale
           }
@@ -1056,7 +1066,7 @@ export function resolveFallbackLayersFromSnapshot(
           {
             id: `plan:${pin.id}`,
             state: "planned",
-            badge: "PLANNED",
+            badge: translate("worldMap.fallbackLayers.plannedBadge"),
             headline: pin.instruction,
             linkedId: pin.id
           }
@@ -1076,7 +1086,7 @@ export function resolveFallbackLayersFromSnapshot(
         {
           id: `imp:${imp.id}:${sc.id}`,
           state: "hotspot",
-          badge: `✦ ${imp.severity.toUpperCase()}`,
+          badge: translate(`worldMap.fallbackLayers.severity.${imp.severity}`),
           headline: imp.title,
           rationale: imp.whyItMatters,
           severity: imp.severity,
@@ -1090,12 +1100,16 @@ export function resolveFallbackLayersFromSnapshot(
     {
       id: "layer-change",
       kind: "change",
-      title: "Branch / PR Changes",
-      subtitle: "Tracing-paper diff sheet over the base system map",
+      title: translate("worldMap.fallbackLayers.change.title"),
+      subtitle: translate("worldMap.fallbackLayers.change.subtitle"),
       source: "builtin",
       defaultVisible: chgCount > 0,
       defaultOpacity: 1,
-      style: { tint: "amber", borderStyle: "solid", badgeLabel: "DIFF" },
+      style: {
+        tint: "amber",
+        borderStyle: "solid",
+        badgeLabel: translate("worldMap.fallbackLayers.change.badge")
+      },
       count: chgCount,
       nodeAnnotations: changeNodes,
       edgeOverlays: [],
@@ -1104,12 +1118,16 @@ export function resolveFallbackLayersFromSnapshot(
     {
       id: "layer-planned",
       kind: "planned",
-      title: "Planned Changes",
-      subtitle: "Pending change proposals anchored to target flows",
+      title: translate("worldMap.fallbackLayers.planned.title"),
+      subtitle: translate("worldMap.fallbackLayers.planned.subtitle"),
       source: "builtin",
       defaultVisible: (snapshot.pinnedChanges?.length ?? 0) > 0,
       defaultOpacity: 1,
-      style: { tint: "indigo", borderStyle: "dashed", badgeLabel: "PLANNED" },
+      style: {
+        tint: "indigo",
+        borderStyle: "dashed",
+        badgeLabel: translate("worldMap.fallbackLayers.planned.badge")
+      },
       count: snapshot.pinnedChanges?.length ?? 0,
       nodeAnnotations: plannedNodes,
       edgeOverlays: [],
@@ -1118,12 +1136,16 @@ export function resolveFallbackLayersFromSnapshot(
     {
       id: "layer-improvements",
       kind: "improvements",
-      title: "Improvements",
-      subtitle: "Architectural hotspot recommendations on the map",
+      title: translate("worldMap.fallbackLayers.improvements.title"),
+      subtitle: translate("worldMap.fallbackLayers.improvements.subtitle"),
       source: "builtin",
       defaultVisible: false,
       defaultOpacity: 1,
-      style: { tint: "violet", borderStyle: "solid", badgeLabel: "INSIGHT" },
+      style: {
+        tint: "violet",
+        borderStyle: "solid",
+        badgeLabel: translate("worldMap.fallbackLayers.improvements.badge")
+      },
       count: snapshot.improvements?.length ?? 0,
       nodeAnnotations: impNodes,
       edgeOverlays: [],
@@ -1132,12 +1154,16 @@ export function resolveFallbackLayersFromSnapshot(
     {
       id: "layer-journeys",
       kind: "journeys",
-      title: "Journey Links",
-      subtitle: "Cross-flow continuation routes",
+      title: translate("worldMap.fallbackLayers.journeys.title"),
+      subtitle: translate("worldMap.fallbackLayers.journeys.subtitle"),
       source: "builtin",
       defaultVisible: false,
       defaultOpacity: 0.9,
-      style: { tint: "sky", borderStyle: "dashed", badgeLabel: "JOURNEY" },
+      style: {
+        tint: "sky",
+        borderStyle: "dashed",
+        badgeLabel: translate("worldMap.fallbackLayers.journeys.badge")
+      },
       count: (snapshot.scenarios ?? []).reduce(
         (s, sc) => s + (sc.continuesInto?.length ?? 0),
         0
@@ -1149,12 +1175,16 @@ export function resolveFallbackLayersFromSnapshot(
     {
       id: "layer-external-services",
       kind: "external-services",
-      title: "External Services",
-      subtitle: "External databases, queues, and APIs",
+      title: translate("worldMap.fallbackLayers.externalServices.title"),
+      subtitle: translate("worldMap.fallbackLayers.externalServices.subtitle"),
       source: "builtin",
       defaultVisible: false,
       defaultOpacity: 1,
-      style: { tint: "teal", borderStyle: "solid", badgeLabel: "I/O" },
+      style: {
+        tint: "teal",
+        borderStyle: "solid",
+        badgeLabel: translate("worldMap.fallbackLayers.externalServices.badge")
+      },
       count: (snapshot.scenarios ?? []).reduce(
         (s, sc) => s + sc.externalDependencies.length,
         0
@@ -1166,8 +1196,8 @@ export function resolveFallbackLayersFromSnapshot(
     {
       id: "layer-coverage",
       kind: "coverage",
-      title: "Coverage & Dead Code",
-      subtitle: "Modules not reached by any flow",
+      title: translate("worldMap.fallbackLayers.coverage.title"),
+      subtitle: translate("worldMap.fallbackLayers.coverage.subtitle"),
       source: "builtin",
       defaultVisible: false,
       defaultOpacity: 1,
@@ -1181,8 +1211,13 @@ export function resolveFallbackLayersFromSnapshot(
       regionOverlays: [
         {
           id: "region-possibly-dead-code",
-          title: `Possibly dead code (${coverage.unreachedModules.length})`,
-          subtitle: `${coverage.coveredCount}/${coverage.totalNonTrivialModules} modules covered`,
+          title: translate("worldMap.fallbackLayers.coverage.regionTitle", {
+            count: coverage.unreachedModules.length
+          }),
+          subtitle: translate("worldMap.fallbackLayers.coverage.regionSubtitle", {
+            covered: coverage.coveredCount,
+            total: coverage.totalNonTrivialModules
+          }),
           state: "unreached",
           items: coverage.unreachedModules.map((u) => ({
             id: u.nodeId,

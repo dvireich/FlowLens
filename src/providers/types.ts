@@ -1,4 +1,4 @@
-import type { LanguagePreference } from "../i18n/languages.js";
+import type { LanguagePreference } from "../i18n/types.js";
 
 export type AiProviderKind =
   | "auto"

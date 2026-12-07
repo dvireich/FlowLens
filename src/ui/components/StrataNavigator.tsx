@@ -12,6 +12,7 @@ import { isCompactCoachStrip, useChromeSafeZone } from "../chromeSafeZone";
 import { indexArchitecture } from "../architecture";
 import { sanitizePlainTextLabel } from "../layout";
 import { groupJourneys } from "../systemOutline";
+import { Trans, useT, type TranslationKey } from "../i18n";
 import type {
   ArchitectureLayerNode,
   ArchitectureModel,
@@ -59,13 +60,13 @@ export interface StrataNavigatorProps {
   onExecutePlannedChanges: (mode: "pr" | "local") => void;
 }
 
-const SHORT_OVERLAY_LABELS: Record<string, string> = {
-  change: "Changes",
-  planned: "Planned",
-  improvements: "Improvements",
-  coverage: "Dead code",
-  journeys: "Journeys",
-  "external-services": "External"
+const SHORT_OVERLAY_LABEL_KEYS: Record<string, TranslationKey> = {
+  change: "navigator.overlayShort.change",
+  planned: "navigator.overlayShort.planned",
+  improvements: "navigator.overlayShort.improvements",
+  coverage: "navigator.overlayShort.coverage",
+  journeys: "navigator.overlayShort.journeys",
+  "external-services": "navigator.overlayShort.externalServices"
 };
 
 const FLOWS_SHOWN_PER_GROUP = 5;
@@ -188,20 +189,21 @@ function MiniIsometricGlassStairs({
 }
 
 function CoachGuide({ onDismiss }: { onDismiss: () => void }) {
+  const t = useT();
   return (
     <div
       className="fl-coach-glass-card"
       data-testid="coach-overlay"
       role="dialog"
-      aria-label="How this map works"
+      aria-label={t("navigator.coach.label")}
     >
       <div className="fl-coach-header">
-        <strong className="fl-coach-title">How to explore your code</strong>
+        <strong className="fl-coach-title">{t("navigator.coach.title")}</strong>
         <button
           type="button"
           className="fl-coach-close-btn"
           onClick={onDismiss}
-          aria-label="Dismiss guide"
+          aria-label={t("navigator.coach.dismiss")}
         >
           <X size={13} />
         </button>
@@ -210,21 +212,31 @@ function CoachGuide({ onDismiss }: { onDismiss: () => void }) {
         <li>
           <span className="fl-coach-num">1</span>
           <span className="fl-coach-text">
-            <strong>Each card is one layer</strong> of your code; arrows show
-            which layer calls which.
+            <Trans
+              k="navigator.coach.step1"
+              values={{ lead: <strong>{t("navigator.coach.step1Lead")}</strong> }}
+            />
           </span>
         </li>
         <li>
           <span className="fl-coach-num">2</span>
           <span className="fl-coach-text">
-            <strong>Dive in:</strong> double-click a layer or zoom into it.
+            <Trans
+              k="navigator.coach.step2"
+              values={{ lead: <strong>{t("navigator.coach.step2Lead")}</strong> }}
+            />
           </span>
         </li>
         <li>
           <span className="fl-coach-num">3</span>
           <span className="fl-coach-text">
-            <strong>Toggle glass sheets</strong> like <em>Changes</em> on any
-            level.
+            <Trans
+              k="navigator.coach.step3"
+              values={{
+                lead: <strong>{t("navigator.coach.step3Lead")}</strong>,
+                changes: <em>{t("navigator.overlayShort.change")}</em>
+              }}
+            />
           </span>
         </li>
       </ol>
@@ -234,7 +246,7 @@ function CoachGuide({ onDismiss }: { onDismiss: () => void }) {
         data-testid="coach-dismiss-btn"
         onClick={onDismiss}
       >
-        Got it
+        {t("navigator.coach.gotIt")}
       </button>
     </div>
   );
@@ -273,6 +285,7 @@ function Stratum({
 }) {
   const isHere = state === "here";
   const tone = Math.min(depth, 3);
+  const t = useT();
   return (
     <li
       className={[
@@ -314,7 +327,7 @@ function Stratum({
             className="fl-strata-mole-here"
             data-testid="strata-here-marker"
             data-current-depth={depth}
-            title="You are here"
+            title={t("navigator.youAreHere")}
           >
             <MoleHereIcon />
           </span>
@@ -333,7 +346,7 @@ function Stratum({
               <span
                 className="fl-stair-change-dot"
                 data-testid={`strata-change-dot-${depth}`}
-                title="Changed"
+                title={t("navigator.changed")}
               />
             )}
           </span>
@@ -368,6 +381,7 @@ function OutlineRow({
   changed?: boolean;
   onClick: () => void;
 }) {
+  const t = useT();
   return (
     <button
       type="button"
@@ -386,7 +400,7 @@ function OutlineRow({
       {badge && <span className="fl-outline-row-badge">{badge}</span>}
       {icon}
       <OneLine className="fl-outline-row-title" text={title} />
-      {changed && <span className="fl-stair-change-dot" aria-label="Changed" />}
+      {changed && <span className="fl-stair-change-dot" aria-label={t("navigator.changed")} />}
     </button>
   );
 }
@@ -404,8 +418,23 @@ function ShowAllToggle({
 }) {
   if (total <= shown) return null;
   return (
+    <ShowAllToggleButton total={total} expanded={expanded} onToggle={onToggle} />
+  );
+}
+
+function ShowAllToggleButton({
+  total,
+  expanded,
+  onToggle
+}: {
+  total: number;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const t = useT();
+  return (
     <button type="button" className="fl-outline-more-btn" onClick={onToggle}>
-      {expanded ? "Fewer" : `All ${total}`}
+      {expanded ? t("navigator.fewer") : t("navigator.showAll", { count: total })}
     </button>
   );
 }
@@ -444,6 +473,7 @@ function LayerStaircase({
   toggles: ReactNode;
 }) {
   const { model, focusPath, onGoTo } = architecture;
+  const t = useT();
   const [showAll, setShowAll] = useState<Record<string, boolean>>({});
   const index = useMemo(() => indexArchitecture(model.layers), [model]);
   const levels: Array<{
@@ -470,7 +500,7 @@ function LayerStaircase({
   return (
     <ol
       className="fl-strata-staircase is-iso-3d is-layer-path"
-      aria-label="Architecture layers"
+      aria-label={t("navigator.architectureLayers")}
       data-testid="layer-path"
     >
       {levels.map((level, depth) => {
@@ -544,6 +574,7 @@ export function StrataNavigator({
   onSetPeekingBase,
   onExecutePlannedChanges
 }: StrataNavigatorProps) {
+  const t = useT();
   const {
     viewportWidth,
     coachOpen,
@@ -628,8 +659,9 @@ export function StrataNavigator({
     [availableOverlays, layerState.visibleById]
   );
 
-  const flowGroups = useMemo(() => groupJourneys(scenarios), [scenarios]);
-  const systemName = repoName.trim() || "Repository";
+  // `t` is a dependency so group labels re-translate after a language switch.
+  const flowGroups = useMemo(() => groupJourneys(scenarios), [scenarios, t]);
+  const systemName = repoName.trim() || t("navigator.repositoryFallback");
   const fileName = (s: ScenarioStep) => s.filePath.split("/").pop() || s.filePath;
 
   const placeName =
@@ -655,7 +687,9 @@ export function StrataNavigator({
   const pillPlace = architecture
     ? archPathNames[archPathNames.length - 1] ?? systemName
     : placeName;
-  const pillPath = architecture ? [systemName, ...archPathNames].join(" › ") : placeName;
+  const pillPath = architecture
+    ? [systemName, ...archPathNames].join(t("navigator.pathSeparator"))
+    : placeName;
 
   const toggleShowAll = (key: string) =>
     setShowAll((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -686,7 +720,11 @@ export function StrataNavigator({
                 title={ov.subtitle}
               >
                 <span className={`fl-chip-dot is-${ov.style.tint}`} />
-                <span>{SHORT_OVERLAY_LABELS[ov.kind] || ov.title}</span>
+                <span>
+                  {SHORT_OVERLAY_LABEL_KEYS[ov.kind]
+                    ? t(SHORT_OVERLAY_LABEL_KEYS[ov.kind])
+                    : ov.title}
+                </span>
                 <span className="fl-chip-count">{ov.count}</span>
               </button>
             );
@@ -702,7 +740,13 @@ export function StrataNavigator({
           return (
             <div key={`ctrl-${ov.id}`} className="fl-step-overlay-subctrl">
               <label className="fl-layer-opacity-row">
-                <span>{SHORT_OVERLAY_LABELS[ov.kind]} glass</span>
+                <span>
+                  {t("navigator.glassLabel", {
+                    name: SHORT_OVERLAY_LABEL_KEYS[ov.kind]
+                      ? t(SHORT_OVERLAY_LABEL_KEYS[ov.kind])
+                      : ov.title
+                  })}
+                </span>
                 <input
                   type="range"
                   min={20}
@@ -711,7 +755,7 @@ export function StrataNavigator({
                   onChange={(e) =>
                     onChangeLayerOpacity(ov.kind, Number(e.target.value) / 100)
                   }
-                  aria-label={`${ov.title} opacity`}
+                  aria-label={t("navigator.opacityLabel", { name: ov.title })}
                 />
               </label>
               {ov.kind === "change" && (
@@ -727,7 +771,9 @@ export function StrataNavigator({
                 >
                   <Eye size={11} />
                   <span>
-                    {layerState.peekingBase ? "Peeking base" : "Compare vs Base"}
+                    {layerState.peekingBase
+                      ? t("navigator.peekingBase")
+                      : t("navigator.compareWithBase")}
                   </span>
                 </button>
               )}
@@ -741,8 +787,8 @@ export function StrataNavigator({
                   <Rocket size={11} />
                   <span>
                     {applyingAgent
-                      ? "Agent running..."
-                      : `Run ${ov.count} Planned → PR`}
+                      ? t("navigator.agentRunning")
+                      : t("navigator.runPlanned", { count: ov.count })}
                   </span>
                 </button>
               )}
@@ -782,7 +828,7 @@ export function StrataNavigator({
         data-testid="layers-button"
         onClick={() => setIsExpanded((open) => !open)}
         aria-expanded={isExpanded}
-        aria-label={`Where you are: ${pillPath}`}
+        aria-label={t("navigator.whereYouAreLabel", { path: pillPath })}
       >
         <MiniIsometricGlassStairs
           activeDepth={Math.min(pillDepth, 3) as StrataDepthLevel}
@@ -796,7 +842,7 @@ export function StrataNavigator({
               data-testid={!isExpanded ? "strata-here-marker" : undefined}
               data-current-depth={!isExpanded ? pillDepth : undefined}
             >
-              Where you are
+              {t("navigator.whereYouAre")}
             </span>
           </span>
           <OneLine className="fl-strata-mini-place" text={pillPlace} />
@@ -815,17 +861,17 @@ export function StrataNavigator({
           className="fl-strata-expanded-panel fl-glass-surface"
           data-testid="map-layers-popover"
           role="region"
-          aria-label="Where you are"
+          aria-label={t("navigator.whereYouAre")}
         >
           <div className="fl-strata-header">
-            <span className="fl-strata-heading">Where you are</span>
+            <span className="fl-strata-heading">{t("navigator.whereYouAre")}</span>
             <div className="fl-strata-header-actions">
               <button
                 type="button"
                 className="fl-strata-help-btn"
                 onClick={() => setCoachOpen(!coachOpen)}
-                title="How to explore"
-                aria-label="How this map works"
+                title={t("navigator.howToExplore")}
+                aria-label={t("navigator.coach.label")}
               >
                 <HelpCircle size={13} />
               </button>
@@ -833,7 +879,7 @@ export function StrataNavigator({
                 type="button"
                 className="fl-strata-help-btn"
                 onClick={() => setIsExpanded(false)}
-                aria-label="Close navigation panel"
+                aria-label={t("navigator.closePanel")}
               >
                 <X size={13} />
               </button>
@@ -848,7 +894,7 @@ export function StrataNavigator({
               toggles={layerToggles}
             />
           ) : (
-          <ol className="fl-strata-staircase is-iso-3d" aria-label="System layers">
+          <ol className="fl-strata-staircase is-iso-3d" aria-label={t("navigator.systemLayers")}>
             <Stratum
               depth={0}
               state={stateFor(0)}
@@ -944,7 +990,7 @@ export function StrataNavigator({
                 <div className="fl-outline-list" data-testid="outline-parts">
                   {step.contracts.length > 0 && (
                     <div className="fl-outline-group">
-                      <span className="fl-step-dig-caption">Data</span>
+                      <span className="fl-step-dig-caption">{t("navigator.data")}</span>
                       {step.contracts.slice(0, DATA_SHOWN).map((c) => (
                         <OneLine
                           key={c.id}

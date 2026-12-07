@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ArrowDownRight, Code2, Layers, Maximize2, Minus, Plus } from "lucide-react";
 import { getChromeSafeInsets, useChromeSafeZone } from "../chromeSafeZone";
 import { fileBaseName } from "../architecture";
+import { translate, useT } from "../i18n";
 import {
   callPathD,
   computeArchitectureLayout,
@@ -74,17 +75,7 @@ function useDocumentTheme(): string | null {
   return theme;
 }
 
-const OVERLAY_BADGES: Array<{
-  kind: ArchitectureOverlayKind;
-  one: string;
-  many: string;
-  title: string;
-}> = [
-  { kind: "change", one: "changed", many: "changed", title: "Changed modules" },
-  { kind: "planned", one: "planned", many: "planned", title: "Planned changes" },
-  { kind: "improvements", one: "hotspot", many: "hotspots", title: "Improvement hotspots" },
-  { kind: "coverage", one: "unreached", many: "unreached", title: "Modules no flow reaches" }
-];
+const OVERLAY_BADGES: ArchitectureOverlayKind[] = ["change", "planned", "improvements", "coverage"];
 
 export interface ArchitectureMapProps {
   snapshot: MoleCodeSnapshot;
@@ -103,30 +94,27 @@ export interface ArchitectureMapProps {
   layerState: LayerVisibilityState;
 }
 
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
-}
-
 function LayerCounts({ layer, flowCount }: { layer: ArchitectureLayerNode; flowCount: number }) {
-  const overlays = OVERLAY_BADGES.filter((b) => (layer.overlayCounts?.[b.kind] ?? 0) > 0);
+  const t = useT();
+  const overlays = OVERLAY_BADGES.filter((kind) => (layer.overlayCounts?.[kind] ?? 0) > 0);
   return (
     <div className="fl-arch-counts" data-testid="arch-layer-counts">
-      <span className="fl-arch-count">{plural(layer.moduleCount, "module")}</span>
-      <span className="fl-arch-count">{plural(flowCount, "flow")}</span>
+      <span className="fl-arch-count">{t("architecture.counts.modules", { count: layer.moduleCount })}</span>
+      <span className="fl-arch-count">{t("architecture.counts.flows", { count: flowCount })}</span>
       {layer.childCount > 0 && (
-        <span className="fl-arch-count">{plural(layer.childCount, "layer")}</span>
+        <span className="fl-arch-count">{t("architecture.counts.layers", { count: layer.childCount })}</span>
       )}
-      {overlays.map((b) => {
-        const n = layer.overlayCounts![b.kind]!;
+      {overlays.map((kind) => {
+        const n = layer.overlayCounts![kind]!;
         return (
           <span
-            key={b.kind}
-            className={`fl-arch-overlay-badge is-${b.kind}`}
-            data-testid={`arch-overlay-count-${b.kind}`}
+            key={kind}
+            className={`fl-arch-overlay-badge is-${kind}`}
+            data-testid={`arch-overlay-count-${kind}`}
             data-count={n}
-            title={b.title}
+            title={t(`architecture.overlays.${kind}.title`)}
           >
-            {n} {n === 1 ? b.one : b.many}
+            {t(`architecture.overlays.${kind}.count`, { count: n })}
           </span>
         );
       })}
@@ -154,6 +142,7 @@ const LayerCard = memo(function LayerCard({
   onHover
 }: LayerCardProps) {
   const { layer, bounds } = item;
+  const t = useT();
   // A single click selects only once it is clear it is not the first half of a double-click,
   // so opening the card (which slides the map) never steals the second click of a dive.
   const selectTimerRef = useRef<number | null>(null);
@@ -217,14 +206,14 @@ const LayerCard = memo(function LayerCard({
             type="button"
             className="fl-arch-dive-btn"
             data-testid="arch-dive-btn"
-            aria-label={`Dive into ${layer.name}`}
-            title="Dive in"
+            aria-label={t("architecture.diveInto", { name: layer.name })}
+            title={t("architecture.diveIn")}
             onClick={(e) => {
               e.stopPropagation();
               onDive(layer.id);
             }}
           >
-            <ArrowDownRight size={14} />
+            <ArrowDownRight size={14} className="fl-flip-rtl" />
           </button>
         </div>
         <p className="fl-arch-layer-purpose" title={layer.purpose} dir="auto">
@@ -454,12 +443,14 @@ export function ArchitectureMap({
   overlays,
   layerState
 }: ArchitectureMapProps) {
+  const t = useT();
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const planeRef = useRef<HTMLDivElement | null>(null);
   const hintPillRef = useRef<HTMLDivElement | null>(null);
   const zoomReadoutRef = useRef<HTMLSpanElement | null>(null);
   const cameraRef = useRef<SpringCameraController | null>(null);
-  const { insets, viewportWidth, viewportHeight, zoomSlot, rightPanelInset } = useChromeSafeZone();
+  const { insets, insetsWithoutPanel, viewportWidth, viewportHeight, zoomSlot, rightPanelInset } =
+    useChromeSafeZone();
   const insetsRef = useRef(insets);
   insetsRef.current = insets;
   const rightPanelInsetRef = useRef(rightPanelInset);
@@ -622,11 +613,11 @@ export function ArchitectureMap({
     fitFocus(false);
   }, [layout, focusKey, fitFocus]);
 
-  // Re-fit when the chrome or the window changes. The contextual card's right band is left out:
+  // Re-fit when the chrome or the window changes. The contextual card's band is left out:
   // opening it only reveals the selection (below), and closing it re-fits only if a fit
   // happened while it narrowed the map.
-  const rightWithoutPanel = insets.right - rightPanelInset;
-  const insetsKey = `${viewportWidth}x${viewportHeight}:${insets.top}:${rightWithoutPanel}:${insets.bottom}:${insets.left}`;
+  const base = insetsWithoutPanel;
+  const insetsKey = `${viewportWidth}x${viewportHeight}:${base.top}:${base.right}:${base.bottom}:${base.left}`;
   const lastInsetsKeyRef = useRef(insetsKey);
   const lastPanelInsetRef = useRef(rightPanelInset);
   useEffect(() => {
@@ -757,7 +748,7 @@ export function ArchitectureMap({
             updateHint(null);
             callbacksRef.current.onDive(hit.id);
           } else {
-            updateHint(`Keep zooming to enter ${hit.layer.name}`);
+            updateHint(translate("architecture.hintZoomInToEnter", { name: hit.layer.name }));
           }
           return;
         }
@@ -773,7 +764,7 @@ export function ArchitectureMap({
           updateHint(null);
           callbacksRef.current.onGoUp();
         } else {
-          updateHint("Keep zooming out to go up a layer");
+          updateHint(translate("architecture.hintZoomOutToGoUp"));
         }
         return;
       }
@@ -895,7 +886,10 @@ export function ArchitectureMap({
   const openLayers = visibleLayers.filter((l) => l.open);
   const closedLayers = visibleLayers.filter((l) => !l.open);
   const hoveredCall = hoveredCallId ? visibleCalls.find((c) => c.id === hoveredCallId) : undefined;
-  const sectionCaption = { flows: "Flows", modules: "Modules" } as const;
+  const sectionCaption = {
+    flows: t("architecture.sections.flows"),
+    modules: t("architecture.sections.modules")
+  } as const;
 
   const callLabel = useMemo(() => {
     if (!hoveredCall?.why) return null;
@@ -918,13 +912,13 @@ export function ArchitectureMap({
     if (!focus) return [];
     const siblings = layout.layers.filter((l) => l.parentId === focus.parentId && l.id !== focusId);
     const callsOut = new Set(focus.layer.calls.map((c) => c.toLayerId));
-    const relation = (s: PositionedLayer): "Calls" | "Called by" | "Beside" =>
+    const relation = (s: PositionedLayer): "calls" | "calledBy" | "beside" =>
       callsOut.has(s.id)
-        ? "Calls"
+        ? "calls"
         : s.layer.calls.some((c) => c.toLayerId === focusId)
-          ? "Called by"
-          : "Beside";
-    const rank = { Calls: 0, "Called by": 1, Beside: 2 } as const;
+          ? "calledBy"
+          : "beside";
+    const rank = { calls: 0, calledBy: 1, beside: 2 } as const;
     return siblings
       .map((s) => ({ s, rel: relation(s) }))
       .sort((a, b) => rank[a.rel] - rank[b.rel])
@@ -932,10 +926,10 @@ export function ArchitectureMap({
       .map(({ s, rel }) => ({
         id: s.id,
         title: s.layer.name,
-        eyebrow: rel,
-        tooltip: `Fly to ${s.layer.name}`
+        eyebrow: t(`architecture.relations.${rel}`),
+        tooltip: t("architecture.flyTo", { name: s.layer.name })
       }));
-  }, [focusId, layout]);
+  }, [focusId, layout, t]);
 
   // While dived the outer level recedes behind the dive vignette; the neighbour pills stand for
   // its layers. The vignette is baked into one small static image painted into the root layer: a
@@ -972,14 +966,14 @@ export function ArchitectureMap({
       className="fl-map-zoom-controls fl-glass-surface"
       data-testid="chrome-zoom"
       role="group"
-      aria-label="Map Zoom Controls"
+      aria-label={t("architecture.zoomControls")}
     >
       <button
         type="button"
         className="fl-map-zoom-btn"
         onClick={() => zoomBy(1 / 1.32)}
-        aria-label="Zoom out"
-        title="Zoom out"
+        aria-label={t("architecture.zoomOut")}
+        title={t("architecture.zoomOut")}
       >
         <Minus size={13} />
       </button>
@@ -990,8 +984,8 @@ export function ArchitectureMap({
         type="button"
         className="fl-map-zoom-btn"
         onClick={() => zoomBy(1.32)}
-        aria-label="Zoom in"
-        title="Zoom in"
+        aria-label={t("architecture.zoomIn")}
+        title={t("architecture.zoomIn")}
       >
         <Plus size={13} />
       </button>
@@ -999,8 +993,8 @@ export function ArchitectureMap({
         type="button"
         className="fl-map-zoom-btn"
         onClick={() => fitFocus(false)}
-        aria-label="Fit to view"
-        title="Fit to view"
+        aria-label={t("architecture.fitToView")}
+        title={t("architecture.fitToView")}
       >
         <Maximize2 size={12} />
       </button>
@@ -1033,7 +1027,7 @@ export function ArchitectureMap({
             items={neighbours}
             viewportRef={viewportRef}
             onPick={onDive}
-            ariaLabel="Neighbouring layers"
+            ariaLabel={t("architecture.neighbouringLayers")}
           />
         </>
       )}
@@ -1147,7 +1141,11 @@ export function ArchitectureMap({
                   setAllFlowsLayerIds((prev) => new Set(prev).add(chip.layerId));
                 }}
               >
-                All {chip.hiddenCount + (layout.flowChips.filter((c) => c.layerId === chip.layerId).length - 1)} flows
+                {t("architecture.allFlows", {
+                  count:
+                    chip.hiddenCount +
+                    (layout.flowChips.filter((c) => c.layerId === chip.layerId).length - 1)
+                })}
               </button>
             );
           }
@@ -1219,15 +1217,15 @@ export function ArchitectureMap({
                   if (node) onSelectElement({ kind: "node", id: node.id });
                 }}
               >
-                <span className="fl-arch-module-name">{name}</span>
-                <span className="fl-arch-module-path">{mod.path}</span>
+                <span className="fl-arch-module-name fl-ltr">{name}</span>
+                <span className="fl-arch-module-path fl-ltr">{mod.path}</span>
               </button>
               <button
                 type="button"
                 className="fl-arch-module-code"
                 data-testid="arch-module-code"
-                aria-label={`Open code for ${name}`}
-                title="View code"
+                aria-label={t("architecture.openCodeFor", { name })}
+                title={t("architecture.viewCode")}
                 disabled={!node}
                 onClick={(e) => {
                   e.stopPropagation();

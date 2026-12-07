@@ -1,11 +1,14 @@
 import { en } from "./locales/en";
 import { he } from "./locales/he";
 import type { CatalogKey, TextDirection } from "./translator";
+import type { LanguageCode, LanguagePreference } from "./types";
+
+export type { LanguageCode, LanguagePreference } from "./types";
 
 /**
- * Every language MoleCode speaks. Adding a language is one entry here plus its
- * strings file under `./locales` (typed against the English catalog, so a
- * missing string is a compile error).
+ * Every language MoleCode speaks. Adding a language is its code in `LanguageCode` (./types), one
+ * entry here and its strings file under `./locales` (typed against the English catalog, so a
+ * missing string is a compile error, as is a code without an entry or an entry without a code).
  */
 export const LANGUAGES = {
   en: {
@@ -24,7 +27,7 @@ export const LANGUAGES = {
     aliases: ["iw"],
     catalog: he
   }
-} as const satisfies Record<string, LanguageDefinition>;
+} as const satisfies Record<LanguageCode, LanguageDefinition>;
 
 export interface LanguageDefinition {
   /** Name of the language in English, used in AI instructions. */
@@ -41,9 +44,6 @@ export interface LanguageDefinition {
 
 export type Catalog = typeof en;
 export type TranslationKey = CatalogKey<Catalog>;
-export type LanguageCode = keyof typeof LANGUAGES;
-/** A stored language choice: a concrete language, or "auto" to follow the system locale. */
-export type LanguagePreference = "auto" | LanguageCode;
 
 export const DEFAULT_LANGUAGE: LanguageCode = "en";
 

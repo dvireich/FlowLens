@@ -1,4 +1,5 @@
 import type { ExternalServiceKind } from "../types";
+import { useT, type TranslationKey } from "../i18n";
 
 export interface ServiceVisualPalette {
   accent: string;
@@ -95,6 +96,12 @@ export const EXTERNAL_SERVICE_PALETTE: Record<
     border: "rgba(129, 140, 248, 0.4)",
     shortLabel: "HTTP API"
   }
+};
+
+/** Kinds whose short label is a description rather than a product name. */
+const TRANSLATED_SERVICE_LABELS: Partial<Record<ExternalServiceKind, TranslationKey>> = {
+  "ai-provider": "settings.externalService.labels.aiProvider",
+  filesystem: "settings.externalService.labels.filesystem"
 };
 
 export function renderServiceGlyph(kind: ExternalServiceKind, size = 16) {
@@ -278,9 +285,11 @@ export function ExternalServiceBadge({
   kind: ExternalServiceKind;
   label?: string;
 }) {
+  const t = useT();
   const palette =
     EXTERNAL_SERVICE_PALETTE[kind] ?? EXTERNAL_SERVICE_PALETTE["http-api"];
-  const display = label || palette.shortLabel;
+  const labelKey = TRANSLATED_SERVICE_LABELS[kind];
+  const display = label || (labelKey ? t(labelKey) : palette.shortLabel);
   return (
     <span
       className="fl-ext-service-badge"
@@ -289,7 +298,7 @@ export function ExternalServiceBadge({
         borderColor: palette.border,
         color: palette.accent
       }}
-      title={`External dependency: ${display}`}
+      title={t("settings.externalService.dependencyTitle", { service: display })}
     >
       {renderServiceGlyph(kind, 12)}
       <span>{display}</span>

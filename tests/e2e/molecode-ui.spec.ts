@@ -25,7 +25,10 @@ import {
   expectDivedFocus,
   expectLegibleCards,
   expectSheetTextClearOfCards,
-  type ArchLayerJson
+  type ArchLayerJson,
+  CHROME_SURFACES,
+  collectChromeSafeZoneReport,
+  collectMultiLineNavigatorRows
 } from "./archMapHelpers.js";
 
 const ARTIFACT_DIR = path.join(os.tmpdir(), "molecode-visual-audit");
@@ -243,16 +246,6 @@ test.afterAll(async () => {
 });
 
 
-
-/** Every floating chrome surface; zoom lives inside the composer dock, so it is covered by the dock. */
-const CHROME_SURFACES = [
-  "[data-testid='chrome-topbar']",
-  "[data-testid='layers-button']",
-  "[data-testid='map-layers-popover']",
-  "[data-testid='coach-overlay']",
-  "[data-testid='chrome-composer-dock']"
-];
-
 async function assertZeroChromeIntersections(
   page: import("@playwright/test").Page
 ) {
@@ -281,107 +274,6 @@ async function assertZeroChromeIntersections(
   }
 }
 
-
-/**
- * Runs in the page: chrome text that overflows its box, and overlaps between chrome
- * surfaces or between chrome and map content (journey cards and the system summary line).
- */
-function collectChromeSafeZoneReport(surfaces: string[]) {
-  const rectOf = (el: Element) => el.getBoundingClientRect();
-  const chrome = surfaces.flatMap((sel) => {
-    const el = document.querySelector(sel);
-    if (!el) return [];
-    const r = rectOf(el);
-    return r.width > 0 && r.height > 0 ? [{ name: sel, el, r }] : [];
-  });
-  // Map content that must stay clear of chrome: the layer you are in, or every top-level layer.
-  const focus = document.querySelector("[data-testid='world-map']")?.getAttribute("data-focus-layer") ?? "root";
-  const contentSelector =
-    focus === "root"
-      ? "[data-testid='arch-layer'][data-parent-id='root']"
-      : `[data-testid='arch-layer'][data-layer-id="${focus}"]`;
-  const mapContent = Array.from(document.querySelectorAll(contentSelector)).map((el) => ({
-    name: el.getAttribute("data-layer-id") ?? "layer",
-    r: rectOf(el)
-  }));
-  const hit = (a: DOMRect, b: DOMRect) =>
-    a.left < b.right - 1 &&
-    a.right - 1 > b.left &&
-    a.top < b.bottom - 1 &&
-    a.bottom - 1 > b.top;
-
-  const overlaps: string[] = [];
-  chrome.forEach((a, i) => {
-    chrome.slice(i + 1).forEach((b) => {
-      if (hit(a.r, b.r)) overlaps.push(`${a.name} x ${b.name}`);
-    });
-    mapContent.forEach((m) => {
-      if (hit(a.r, m.r)) overlaps.push(`${a.name} x ${m.name}`);
-    });
-  });
-
-  const clipped: string[] = [];
-  const measure = document.createElement("canvas").getContext("2d")!;
-  for (const { name, el } of chrome) {
-    const candidates = [el, ...Array.from(el.querySelectorAll("*"))];
-    for (const node of candidates) {
-      // A visible placeholder must fit the input's content box (never cut by the browser).
-      if (node instanceof HTMLInputElement) {
-        if (node.placeholder && !node.value && node.clientWidth > 0) {
-          const style = getComputedStyle(node);
-          measure.font =
-            style.font ||
-            `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-          const textWidth = measure.measureText(node.placeholder).width;
-          const contentWidth =
-            node.clientWidth -
-            Number.parseFloat(style.paddingLeft) -
-            Number.parseFloat(style.paddingRight);
-          if (textWidth > contentWidth + 0.5) {
-            clipped.push(
-              `${name} placeholder "${node.placeholder}": ${Math.ceil(textWidth)} > ${Math.floor(contentWidth)}`
-            );
-          }
-        }
-        continue;
-      }
-      if (!(node instanceof HTMLElement)) continue;
-      // Names deliberately cut to one line must carry their full text as a tooltip.
-      if (node.dataset.truncate === "tooltip") {
-        if (node.title.trim() !== (node.textContent ?? "").trim()) {
-          clipped.push(`${name} ${node.className}: truncated without a full-name tooltip`);
-        }
-        continue;
-      }
-      const ownText = Array.from(node.childNodes).some(
-        (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim().length > 0
-      );
-      if (node !== el && !ownText) continue;
-      if (node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 1) {
-        clipped.push(`${name} ${node.className}: ${node.scrollWidth} > ${node.clientWidth}`);
-      }
-    }
-  }
-  return { overlaps, clipped };
-}
-
-/** Runs in the page: navigator rows (names, captions, level headers) that wrap past one line. */
-function collectMultiLineNavigatorRows() {
-  const panel = document.querySelector("[data-testid='map-layers-popover']");
-  if (!panel) return ["outline is not open"];
-  const lines = Array.from(
-    panel.querySelectorAll<HTMLElement>(
-      "[data-truncate], .fl-step-dig-caption, .fl-outline-more-btn"
-    )
-  );
-  return lines.flatMap((el) => {
-    const lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight) || 16;
-    const height = el.getBoundingClientRect().height;
-    return height > lineHeight * 1.5
-      ? [`${el.className} "${(el.textContent ?? "").trim()}": ${Math.round(height)}px tall`]
-      : [];
-  });
-}
 
 /**
  * Runs in the page: composer and card controls whose words wrap onto a second line or

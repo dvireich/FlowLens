@@ -1,4 +1,4 @@
-import type { LanguageCode, LanguagePreference } from "../i18n/languages";
+import type { LanguageCode, LanguagePreference } from "../i18n/types";
 
 export type DiffStatus = "added" | "modified" | "removed" | "unchanged";
 

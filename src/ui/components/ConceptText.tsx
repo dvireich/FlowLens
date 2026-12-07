@@ -2,9 +2,11 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { BookOpen, Lightbulb, Sparkles, X } from "lucide-react";
 import {
+  conceptCategoryKey,
   segmentTextWithConcepts,
   type ConceptDefinition
 } from "../concepts";
+import { useT } from "../i18n";
 import { HighlightedCodeBlock } from "./HighlightedCode";
 
 interface ActiveConceptPopup {
@@ -53,7 +55,27 @@ export interface ConceptTextProps {
   className?: string;
 }
 
+const INLINE_CODE_PATTERN = /(`[^`]+`)/;
+
+/** Concept prose with each `code` span isolated left-to-right, so it never reorders Hebrew around it. */
+function ConceptProse({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(INLINE_CODE_PATTERN).map((part, idx) =>
+        idx % 2 === 1 ? (
+          <bdi key={idx} dir="ltr">
+            {part}
+          </bdi>
+        ) : (
+          <Fragment key={idx}>{part}</Fragment>
+        )
+      )}
+    </>
+  );
+}
+
 export function ConceptText({ text, className }: ConceptTextProps) {
+  const t = useT();
   const [hovered, setHovered] = useState<{
     concept: ConceptDefinition;
     x: number;
@@ -87,7 +109,10 @@ export function ConceptText({ text, className }: ConceptTextProps) {
               className="fl-concept-term"
               role="button"
               tabIndex={0}
-              aria-label={`Concept: ${seg.concept.term} (${seg.concept.fullName})`}
+              aria-label={t("concepts.tooltip.termAria", {
+                term: seg.concept.term,
+                fullName: seg.concept.fullName
+              })}
               onMouseEnter={(e) => {
                 const r = e.currentTarget.getBoundingClientRect();
                 const centerX = Math.min(
@@ -138,16 +163,18 @@ export function ConceptText({ text, className }: ConceptTextProps) {
             }}
           >
             <div className="fl-concept-tooltip-top">
-              <span className="fl-concept-badge">{hovered.concept.term}</span>
-              <span className="fl-concept-fullname">
+              <span className="fl-concept-badge" dir="ltr">
+                {hovered.concept.term}
+              </span>
+              <span className="fl-concept-fullname" dir="ltr">
                 {hovered.concept.fullName}
               </span>
             </div>
             <p className="fl-concept-tooltip-body">
-              {hovered.concept.shortTip}
+              <ConceptProse text={hovered.concept.shortTip} />
             </p>
             <span className="fl-concept-tooltip-cta">
-              Click for detailed explanation &amp; example
+              {t("concepts.tooltip.cta")}
             </span>
           </div>,
           document.body
@@ -163,6 +190,7 @@ export interface ConceptOverlayHostProps {
 export function ConceptOverlayHost({
   onAskAboutConcept
 }: ConceptOverlayHostProps) {
+  const t = useT();
   const [popup, setPopup] = useState<ActiveConceptPopup | null>(
     currentConceptPopup
   );
@@ -217,17 +245,23 @@ export function ConceptOverlayHost({
         <div className="fl-concept-modal-header">
           <div className="fl-concept-modal-title-wrap">
             <div className="fl-concept-modal-badges">
-              <span className="fl-concept-badge is-lg">{concept.term}</span>
-              <span className="fl-concept-category">{concept.category}</span>
+              <span className="fl-concept-badge is-lg" dir="ltr">
+                {concept.term}
+              </span>
+              <span className="fl-concept-category">
+                {t(conceptCategoryKey(concept.category))}
+              </span>
             </div>
-            <h3 className="fl-concept-modal-title">{concept.fullName}</h3>
+            <h3 className="fl-concept-modal-title">
+              <bdi>{concept.fullName}</bdi>
+            </h3>
           </div>
 
           <button
             type="button"
             className="fl-icon-ghost-btn"
             onClick={() => closeConceptPopup()}
-            aria-label="Close concept window"
+            aria-label={t("concepts.popup.closeAria")}
           >
             <X size={15} />
           </button>
@@ -237,19 +271,21 @@ export function ConceptOverlayHost({
           <div className="fl-concept-section">
             <div className="fl-concept-section-label">
               <BookOpen size={12} />
-              <span>What it means in plain words</span>
+              <span>{t("concepts.popup.meaningHeading")}</span>
             </div>
             <p className="fl-concept-section-text">
-              {concept.detailedExplanation}
+              <ConceptProse text={concept.detailedExplanation} />
             </p>
           </div>
 
           <div className="fl-concept-example-box">
             <div className="fl-concept-section-label is-example">
               <Lightbulb size={12} />
-              <span>Concrete Example</span>
+              <span>{t("concepts.popup.exampleHeading")}</span>
             </div>
-            <p className="fl-concept-section-text">{concept.concreteExample}</p>
+            <p className="fl-concept-section-text">
+              <ConceptProse text={concept.concreteExample} />
+            </p>
             {concept.exampleSnippet && (
               <HighlightedCodeBlock
                 code={concept.exampleSnippet}
@@ -272,7 +308,7 @@ export function ConceptOverlayHost({
               }}
             >
               <Sparkles size={12} />
-              <span>Ask AI how this project uses {concept.term} →</span>
+              <span>{t("concepts.popup.askAi", { term: concept.term })}</span>
             </button>
           </div>
         )}

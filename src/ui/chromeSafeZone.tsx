@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode
 } from "react";
+import { useI18n } from "./i18n";
 
 /**
  * Single source of truth for where the floating chrome lives and which screen
@@ -50,8 +51,13 @@ export interface ChromeSafeInsets {
 export interface ChromeSafeZoneState {
   coachOpen: boolean;
   navigatorExpanded: boolean;
-  /** Width of a panel docked at the right edge (the contextual card); 0 when none is open. */
+  /** Width of a panel docked at the inline-end edge (the contextual card); 0 when none is open. */
   rightPanelWidth: number;
+  /**
+   * Interface direction. Right-to-left mirrors the chrome: the navigator band moves to the
+   * right edge and the docked panel to the left, so the physical insets swap sides.
+   */
+  dir?: "ltr" | "rtl";
 }
 
 export function getChromeLayoutMode(viewportWidth: number): ChromeLayoutMode {
@@ -113,6 +119,28 @@ export function getChromeSafeInsets(
   _viewportHeight: number,
   state: Partial<ChromeSafeZoneState> = {}
 ): ChromeSafeInsets {
+  const insets = getLeftToRightInsets(viewportWidth, state);
+  return state.dir === "rtl"
+    ? { ...insets, left: insets.right, right: insets.left }
+    : insets;
+}
+
+/** The insets with the docked panel's band removed (the panel sits at the inline end). */
+export function getInsetsWithoutPanel(
+  insets: ChromeSafeInsets,
+  panelInset: number,
+  dir: "ltr" | "rtl" = "ltr"
+): ChromeSafeInsets {
+  return dir === "rtl"
+    ? { ...insets, left: insets.left - panelInset }
+    : { ...insets, right: insets.right - panelInset };
+}
+
+/** Insets for a left-to-right layout: navigator band on the left, docked panel on the right. */
+function getLeftToRightInsets(
+  viewportWidth: number,
+  state: Partial<ChromeSafeZoneState>
+): ChromeSafeInsets {
   const right = CHROME_EDGE + getRightPanelInset(state.rightPanelWidth);
   if (state.navigatorExpanded) {
     return {
@@ -163,8 +191,11 @@ export interface ChromeSafeZone extends ChromeSafeZoneState {
   insets: ChromeSafeInsets;
   viewportWidth: number;
   viewportHeight: number;
-  /** Part of `insets.right` reserved by the docked right panel (0 when none is open). */
+  /** Part of `insets.right` (`insets.left` in right-to-left) reserved by the docked panel. */
   rightPanelInset: number;
+  /** `insets` without the docked panel's band, wherever the panel docks. */
+  insetsWithoutPanel: ChromeSafeInsets;
+  dir: "ltr" | "rtl";
   setRightPanelWidth: (width: number) => void;
   /** Element inside the composer bar where the map's zoom controls are portaled. */
   zoomSlot: HTMLElement | null;
@@ -190,9 +221,12 @@ function readCoachInitiallyOpen(): boolean {
 
 function createStaticSafeZone(): ChromeSafeZone {
   const { width, height } = readViewport();
+  const insets = getChromeSafeInsets(width, height);
   return {
     mode: getChromeLayoutMode(width),
-    insets: getChromeSafeInsets(width, height),
+    insets,
+    insetsWithoutPanel: insets,
+    dir: "ltr",
     viewportWidth: width,
     viewportHeight: height,
     coachOpen: false,
@@ -211,6 +245,7 @@ function createStaticSafeZone(): ChromeSafeZone {
 const ChromeSafeZoneContext = createContext<ChromeSafeZone | null>(null);
 
 export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
+  const { dir } = useI18n();
   const [viewport, setViewport] = useState(readViewport);
   const [coachOpen, setCoachOpen] = useState(readCoachInitiallyOpen);
   const [navigatorExpanded, setNavigatorExpanded] = useState(false);
@@ -235,11 +270,17 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
   const raw = getChromeSafeInsets(viewport.width, viewport.height, {
     coachOpen,
     navigatorExpanded,
-    rightPanelWidth
+    rightPanelWidth,
+    dir
   });
   const insets = useMemo<ChromeSafeInsets>(
     () => ({ top: raw.top, right: raw.right, bottom: raw.bottom, left: raw.left }),
     [raw.top, raw.right, raw.bottom, raw.left]
+  );
+  const rightPanelInset = getRightPanelInset(rightPanelWidth);
+  const insetsWithoutPanel = useMemo(
+    () => getInsetsWithoutPanel(insets, rightPanelInset, dir),
+    [insets, rightPanelInset, dir]
   );
 
   const value = useMemo<ChromeSafeZone>(
@@ -247,7 +288,9 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
       coachOpen,
       navigatorExpanded,
       rightPanelWidth,
-      rightPanelInset: getRightPanelInset(rightPanelWidth),
+      rightPanelInset,
+      insetsWithoutPanel,
+      dir,
       setRightPanelWidth,
       mode: getChromeLayoutMode(viewport.width),
       insets,
@@ -259,20 +302,32 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
       dismissCoach,
       setNavigatorExpanded
     }),
-    [viewport, coachOpen, navigatorExpanded, rightPanelWidth, insets, zoomSlot, dismissCoach]
+    [
+      viewport,
+      coachOpen,
+      navigatorExpanded,
+      rightPanelWidth,
+      rightPanelInset,
+      insets,
+      insetsWithoutPanel,
+      dir,
+      zoomSlot,
+      dismissCoach
+    ]
   );
 
   useLayoutEffect(() => {
     const vars = getChromeSafeZoneCssVars(viewport.width, viewport.height, {
       coachOpen,
       navigatorExpanded,
-      rightPanelWidth
+      rightPanelWidth,
+      dir
     });
     const rootStyle = document.documentElement.style;
     for (const [name, v] of Object.entries(vars)) {
       rootStyle.setProperty(name, v);
     }
-  }, [viewport, coachOpen, navigatorExpanded, rightPanelWidth]);
+  }, [viewport, coachOpen, navigatorExpanded, rightPanelWidth, dir]);
 
   return (
     <ChromeSafeZoneContext.Provider value={value}>

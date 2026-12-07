@@ -21,7 +21,7 @@ import {
   invalidateCapabilitiesCache
 } from "./agent-bridge.js";
 import { detectRepoForge, saveStoredTokens } from "./forge.js";
-import type { LanguageCode, LanguagePreference } from "../i18n/languages.js";
+import type { LanguageCode, LanguagePreference } from "../i18n/types.js";
 import { detectSystemLanguage } from "./language.js";
 
 export type AiProviderMode =

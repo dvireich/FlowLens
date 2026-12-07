@@ -13,6 +13,7 @@ import {
   X
 } from "lucide-react";
 import { useChromeSafeZone } from "../chromeSafeZone";
+import { resolveTextDir, Trans, useI18n } from "../i18n";
 import { parseOmniboxPreview, sanitizePlainTextLabel } from "../layout";
 import { useFittingPlaceholder } from "../useFittingPlaceholder";
 import type {
@@ -26,12 +27,6 @@ import { AccountMenu } from "./AccountMenu";
 const TARGET_LABEL_MAX_CHARS = { wide: 44, narrow: 22 } as const;
 
 const MOLECODE_MARK_URL = new URL("../../../assets/brand/molecode-mark.svg", import.meta.url).href;
-
-const SEARCH_PLACEHOLDERS = [
-  "Search flows, files, or concepts…",
-  "Search flows and files…",
-  "Search…"
-] as const;
 
 export function abbreviateMiddle(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
@@ -103,12 +98,21 @@ export function MapOmnibar({
   );
   const [mergingPr, setMergingPr] = useState(false);
   const { mode } = useChromeSafeZone();
+  const { t, language } = useI18n();
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const targetInputRef = useRef<HTMLInputElement | null>(null);
+  const searchPlaceholders = useMemo(
+    () => [
+      t("omnibar.search.placeholderLong"),
+      t("omnibar.search.placeholderMedium"),
+      t("omnibar.search.placeholderShort")
+    ],
+    [t]
+  );
   const searchPlaceholder = useFittingPlaceholder(
     searchInputRef,
-    SEARCH_PLACEHOLDERS
+    searchPlaceholders
   );
 
   useEffect(() => {
@@ -142,7 +146,8 @@ export function MapOmnibar({
 
   const preview = useMemo(
     () => parseOmniboxPreview(rawTargetInput),
-    [rawTargetInput]
+    // `language` re-derives the preview labels after a language switch.
+    [rawTargetInput, language]
   );
 
   const targetSummary = useMemo(() => {
@@ -236,7 +241,7 @@ export function MapOmnibar({
           className={`fl-map-target-chip ${targetOpen ? "is-open" : ""}`}
           onClick={() => setTargetOpen((v) => !v)}
           disabled={switchingTarget}
-          title={`${targetSummary} — switch repository, branch, or pull request`}
+          title={t("omnibar.target.chipTitle", { target: targetSummary })}
         >
           {snapshot.target.kind === "pr" ? (
             <GitPullRequest size={12} />
@@ -245,11 +250,15 @@ export function MapOmnibar({
           ) : (
             <GitBranch size={12} />
           )}
-          <span className="fl-map-target-chip-text">
-            {switchingTarget
-              ? "Switching..."
-              : abbreviateMiddle(targetSummary, TARGET_LABEL_MAX_CHARS[mode])}
-          </span>
+          {switchingTarget ? (
+            <span className="fl-map-target-chip-text">
+              {t("omnibar.target.switching")}
+            </span>
+          ) : (
+            <span className="fl-map-target-chip-text" dir="ltr">
+              {abbreviateMiddle(targetSummary, TARGET_LABEL_MAX_CHARS[mode])}
+            </span>
+          )}
         </button>
 
         <div className="fl-map-search-input-wrap">
@@ -264,16 +273,17 @@ export function MapOmnibar({
             }
             onChange={(e) => onChangeSearchQuery(e.target.value)}
             placeholder={searchPlaceholder}
+            dir={searchQuery ? "auto" : undefined}
 
             className="fl-map-search-input"
-            aria-label="Search map"
+            aria-label={t("omnibar.search.ariaLabel")}
           />
           {searchQuery && (
             <button
               type="button"
               className="fl-pill-clear-btn"
               onClick={() => onChangeSearchQuery("")}
-              aria-label="Clear search"
+              aria-label={t("omnibar.search.clear")}
             >
               <X size={12} />
             </button>
@@ -289,10 +299,10 @@ export function MapOmnibar({
             disabled={refreshing}
             title={
               sseConnected
-                ? "Live sync active — click to refresh snapshot"
-                : "Refresh snapshot"
+                ? t("omnibar.sync.liveTitle")
+                : t("omnibar.sync.refresh")
             }
-            aria-label="Refresh snapshot"
+            aria-label={t("omnibar.sync.refresh")}
           >
             <span
               className={`fl-live-dot-only ${sseConnected ? "is-online" : ""}`}
@@ -304,8 +314,8 @@ export function MapOmnibar({
             type="button"
             className="fl-map-utility-btn"
             onClick={onOpenSettings}
-            title="Settings & AI Providers"
-            aria-label="Open Settings"
+            title={t("omnibar.settings.title")}
+            aria-label={t("omnibar.settings.ariaLabel")}
           >
             <Settings size={15} />
           </button>
@@ -338,11 +348,13 @@ export function MapOmnibar({
                 }}
               >
                 <span className="fl-map-hit-kind">
-                  {hit.kind === "flow" ? "Flow" : "Step"}
+                  {hit.kind === "flow"
+                    ? t("omnibar.hitKind.flow")
+                    : t("omnibar.hitKind.step")}
                 </span>
                 <div className="fl-map-hit-copy">
-                  <strong>{hit.title}</strong>
-                  <span>{hit.subtitle}</span>
+                  <strong dir={resolveTextDir(hit.title)}>{hit.title}</strong>
+                  <span dir={resolveTextDir(hit.subtitle)}>{hit.subtitle}</span>
                 </div>
               </button>
             ))}
@@ -354,7 +366,7 @@ export function MapOmnibar({
           <div
             className="fl-map-target-popover"
             role="dialog"
-            aria-label="Switch Repository, Branch, or PR"
+            aria-label={t("omnibar.target.popoverLabel")}
           >
             <form
               onSubmit={(e) => void handleTargetSubmit(e)}
@@ -365,7 +377,8 @@ export function MapOmnibar({
                 type="text"
                 value={rawTargetInput}
                 onChange={(e) => setRawTargetInput(e.target.value)}
-                placeholder="Paste GitHub/ADO PR URL, branch, base...head..."
+                placeholder={t("omnibar.target.inputPlaceholder")}
+                dir={rawTargetInput ? "auto" : undefined}
                 className="fl-lux-input"
               />
               <button
@@ -373,12 +386,18 @@ export function MapOmnibar({
                 className="fl-btn fl-btn-primary fl-btn-sm"
                 disabled={!rawTargetInput.trim() || switchingTarget}
               >
-                Load
+                {t("omnibar.target.load")}
               </button>
             </form>
             {rawTargetInput.trim().length > 0 && (
               <div className="fl-sidebar-omni-hint">
-                <strong>{preview.badge}:</strong> {preview.detail}
+                <Trans
+                  k="omnibar.target.previewHint"
+                  values={{
+                    badge: <strong>{preview.badge}</strong>,
+                    detail: preview.detail
+                  }}
+                />
               </div>
             )}
 
@@ -392,7 +411,7 @@ export function MapOmnibar({
                       rel="noreferrer"
                       className="fl-pr-action-chip"
                     >
-                      <span>Open PR</span>
+                      <span>{t("omnibar.pr.open")}</span>
                       <ExternalLink size={11} />
                     </a>
                   )}
@@ -405,7 +424,7 @@ export function MapOmnibar({
                         onClick={() => setMergeOpen((v) => !v)}
                       >
                         <GitMerge size={11} />
-                        <span>Merge PR</span>
+                        <span>{t("omnibar.pr.merge")}</span>
                       </button>
                     )}
                 </div>
@@ -421,11 +440,7 @@ export function MapOmnibar({
                           }`}
                           onClick={() => setMergeMethod(m)}
                         >
-                          {m === "squash"
-                            ? "Squash"
-                            : m === "merge"
-                              ? "Merge"
-                              : "Rebase"}
+                          {t(`omnibar.pr.mergeMethods.${m}`)}
                         </button>
                       ))}
                     </div>
@@ -445,7 +460,9 @@ export function MapOmnibar({
                           }
                         }}
                       >
-                        {mergingPr ? "Merging..." : "Confirm Merge"}
+                        {mergingPr
+                          ? t("omnibar.pr.merging")
+                          : t("omnibar.pr.confirmMerge")}
                       </button>
                     </div>
                   </div>
@@ -461,7 +478,9 @@ export function MapOmnibar({
                 }`}
                 onClick={() => setPopoverTab("prs")}
               >
-                PRs ({snapshot.target.openPullRequests?.length ?? 0})
+                {t("omnibar.tabs.prs", {
+                  count: snapshot.target.openPullRequests?.length ?? 0
+                })}
               </button>
               <button
                 type="button"
@@ -470,7 +489,9 @@ export function MapOmnibar({
                 }`}
                 onClick={() => setPopoverTab("branches")}
               >
-                Branches ({snapshot.target.availableBranches?.length ?? 0})
+                {t("omnibar.tabs.branches", {
+                  count: snapshot.target.availableBranches?.length ?? 0
+                })}
               </button>
               <button
                 type="button"
@@ -481,7 +502,7 @@ export function MapOmnibar({
                 }}
               >
                 <TerminalSquare size={11} />
-                <span>Working</span>
+                <span>{t("omnibar.tabs.working")}</span>
               </button>
             </div>
 
@@ -489,7 +510,7 @@ export function MapOmnibar({
               <div className="fl-sidebar-omni-list">
                 {(snapshot.target.openPullRequests?.length ?? 0) === 0 ? (
                   <p className="fl-sidebar-omni-empty">
-                    No open PRs listed — paste any PR URL above.
+                    {t("omnibar.prList.empty")}
                   </p>
                 ) : (
                   snapshot.target.openPullRequests.map((pr) => (
@@ -506,8 +527,11 @@ export function MapOmnibar({
                         setTargetOpen(false);
                       }}
                     >
-                      <span className="fl-pr-num">#{pr.number}</span>
-                      <span className="fl-sidebar-omni-row-text">
+                      <span className="fl-pr-num" dir="ltr">#{pr.number}</span>
+                      <span
+                        className="fl-sidebar-omni-row-text"
+                        dir={resolveTextDir(pr.title)}
+                      >
                         {pr.title}
                       </span>
                     </button>
@@ -518,13 +542,17 @@ export function MapOmnibar({
               <div className="fl-sidebar-omni-list">
                 {compareBase ? (
                   <div className="fl-sidebar-compare-chip-row">
-                    <span>Comparing against `{compareBase}`</span>
+                    <span>
+                      {t("omnibar.branches.comparingAgainst", {
+                        base: `\`${compareBase}\``
+                      })}
+                    </span>
                     <button
                       type="button"
                       className="fl-link-btn"
                       onClick={() => setCompareBase("")}
                     >
-                      Clear base
+                      {t("omnibar.branches.clearBase")}
                     </button>
                   </div>
                 ) : (
@@ -536,7 +564,9 @@ export function MapOmnibar({
                         setCompareBase(snapshot.target.defaultBranch)
                       }
                     >
-                      Compare against `{snapshot.target.defaultBranch}`...
+                      {t("omnibar.branches.compareAgainst", {
+                        base: `\`${snapshot.target.defaultBranch}\``
+                      })}
                     </button>
                   )
                 )}
@@ -544,12 +574,13 @@ export function MapOmnibar({
                   type="text"
                   value={branchFilter}
                   onChange={(e) => setBranchFilter(e.target.value)}
-                  placeholder="Filter branches..."
+                  placeholder={t("omnibar.branches.filterPlaceholder")}
+                  dir={branchFilter ? "auto" : undefined}
                   className="fl-lux-input"
                 />
                 {filteredBranches.length === 0 ? (
                   <p className="fl-sidebar-omni-empty">
-                    <FolderGit2 size={14} /> No matching branches.
+                    <FolderGit2 size={14} /> {t("omnibar.branches.empty")}
                   </p>
                 ) : (
                   filteredBranches.slice(0, 14).map((b) => (
@@ -576,9 +607,13 @@ export function MapOmnibar({
                       }}
                     >
                       <GitBranch size={12} />
-                      <span className="fl-sidebar-omni-row-text">{b.name}</span>
+                      <span className="fl-sidebar-omni-row-text" dir="ltr">
+                        {b.name}
+                      </span>
                       {b.isCurrent && (
-                        <span className="fl-mini-tag is-emerald">head</span>
+                        <span className="fl-mini-tag is-emerald">
+                          {t("omnibar.branches.head")}
+                        </span>
                       )}
                     </button>
                   ))

@@ -1,3 +1,4 @@
+import { translate } from "./i18n";
 import type { FlowScenario, TriggerKind } from "./types";
 
 const ENTRY_TRIGGERS: ReadonlySet<TriggerKind> = new Set<TriggerKind>([
@@ -17,7 +18,7 @@ export interface FlowGroup {
  * Top-level flows for the "Where you are" outline, split into the ones people
  * start (entry points) and the ones the system runs itself (background). A flow
  * another flow calls is background even when its trigger looks public, such as
- * an HTTP server the CLI starts.
+ * an HTTP server the CLI starts. Group labels are read in the active UI language.
  */
 export function groupJourneys(scenarios: FlowScenario[]): FlowGroup[] {
   const topLevel = scenarios
@@ -34,7 +35,19 @@ export function groupJourneys(scenarios: FlowScenario[]): FlowGroup[] {
     }
   }
   return [
-    { id: "entry" as const, label: "Entry points", flows: entry },
-    { id: "background" as const, label: "Background", flows: background }
+    {
+      id: "entry" as const,
+      get label() {
+        return translate("worldMap.outline.entryPoints");
+      },
+      flows: entry
+    },
+    {
+      id: "background" as const,
+      get label() {
+        return translate("worldMap.outline.background");
+      },
+      flows: background
+    }
   ].filter((g) => g.flows.length > 0);
 }

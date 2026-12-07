@@ -11,6 +11,7 @@ import {
   TRIGGER_KIND_LABELS
 } from "./layout";
 import type { ChromeSafeInsets } from "./chromeSafeZone";
+import { translate } from "./i18n";
 import type {
   ArchitectureLayerNode,
   MoleCodeSnapshot,
@@ -124,12 +125,12 @@ export function resolveContextCard(
       const fileSet = new Set(files);
       const changed = layer.overlayCounts?.change ?? 0;
       return {
-        kindLabel: "Layer",
+        kindLabel: translate("contextCard.kinds.layer"),
         title: layer.name,
         sentence: firstSentence(layer.purpose) || layer.purpose,
         whatChanged:
           changed > 0
-            ? `${changed} module${changed === 1 ? "" : "s"} changed in this layer.`
+            ? translate("contextCard.layer.modulesChanged", { count: changed })
             : undefined,
         calls: {
           out: layer.calls
@@ -161,7 +162,8 @@ export function resolveContextCard(
       const firstStep = scenario.steps[0];
       const title = sanitizePlainTextLabel(scenario.title);
       return {
-        kindLabel: TRIGGER_KIND_LABELS[scenario.triggerKind] ?? "Flow",
+        kindLabel:
+          TRIGGER_KIND_LABELS[scenario.triggerKind] ?? translate("contextCard.kinds.flow"),
         title,
         sentence: firstSentence(scenario.story) || firstSentence(scenario.outcome),
         whatChanged: nonEmpty(scenario.behavioralDiffSummary ?? scenario.diffSummary),
@@ -187,7 +189,9 @@ export function resolveContextCard(
       const node = snapshot.nodes.find((n) => n.id === step.nodeId);
       const title = sanitizePlainTextLabel(step.title);
       return {
-        kindLabel: `Step ${String(step.order).padStart(2, "0")}`,
+        kindLabel: translate("contextCard.kinds.step", {
+          number: String(step.order).padStart(2, "0")
+        }),
         title,
         sentence: firstSentence(step.story),
         whatChanged: nonEmpty(step.behavioralChange ?? step.diffSummary),
@@ -216,13 +220,15 @@ export function resolveContextCard(
       if (!step || !rule) return null;
       const title = firstSentence(rule.plainLanguage) || rule.predicateSource;
       return {
-        kindLabel: "Rule",
+        kindLabel: translate("contextCard.kinds.rule"),
         title,
-        sentence: `Checked in ${sanitizePlainTextLabel(step.title)} before the work can continue.`,
+        sentence: translate("contextCard.rule.checkedIn", {
+          step: sanitizePlainTextLabel(step.title)
+        }),
         whatChanged:
           rule.diffStatus === "unchanged"
             ? undefined
-            : `This rule was ${rule.diffStatus} in this change.`,
+            : translate(`contextCard.rule.changed.${rule.diffStatus}`),
         why: nonEmpty(step.changeRationale),
         improvements: pickImprovements(snapshot, (imp) =>
           step.improvementIds.includes(imp.id)
@@ -243,7 +249,7 @@ export function resolveContextCard(
       const stage = snapshot.mainFlow.stages.find((s) => s.id === selected.id);
       if (!stage) return null;
       return {
-        kindLabel: "Area",
+        kindLabel: translate("contextCard.kinds.area"),
         title: stage.title,
         sentence: firstSentence(stage.description || stage.subtitle),
         improvements: pickImprovements(
@@ -267,7 +273,7 @@ export function resolveContextCard(
       const sf = (snapshot.mainFlow.subFlows ?? []).find((s) => s.id === selected.id);
       if (!sf) return null;
       return {
-        kindLabel: "Sub-flow",
+        kindLabel: translate("contextCard.kinds.subflow"),
         title: sf.title,
         sentence: firstSentence(sf.description),
         improvements: pickImprovements(snapshot, (imp) =>
@@ -284,7 +290,7 @@ export function resolveContextCard(
       if (!node) return null;
       const title = humanizeArchTitle(node);
       return {
-        kindLabel: "File",
+        kindLabel: translate("contextCard.kinds.file"),
         title,
         sentence: firstSentence(node.summary),
         whatChanged: nonEmpty(node.diffSummary),
@@ -313,7 +319,7 @@ export function resolveContextCard(
       if (!node || !method) return null;
       const title = `${node.name}.${method.name}()`;
       return {
-        kindLabel: "Method",
+        kindLabel: translate("contextCard.kinds.method"),
         title,
         sentence: firstSentence(method.summary || node.summary),
         whatChanged: nonEmpty(node.diffSummary),
@@ -337,11 +343,12 @@ export function resolveContextCard(
     }
 
     case "edge": {
-      const title = selected.label || "Handoff";
+      const title = selected.label || translate("contextCard.handoff.title");
       return {
-        kindLabel: "Handoff",
+        kindLabel: translate("contextCard.kinds.handoff"),
         title,
-        sentence: firstSentence(selected.summary) || "Where one part hands the work to the next.",
+        sentence:
+          firstSentence(selected.summary) || translate("contextCard.handoff.sentence"),
         improvements: [],
         canDive: false,
         canViewCode: false,
@@ -353,7 +360,7 @@ export function resolveContextCard(
       const imp = snapshot.improvements.find((i) => i.id === selected.id);
       if (!imp) return null;
       return {
-        kindLabel: "Suggestion",
+        kindLabel: translate("contextCard.kinds.suggestion"),
         title: imp.title,
         sentence: firstSentence(imp.whyItMatters) || firstSentence(imp.whatToChange),
         improvements: [],
@@ -393,9 +400,10 @@ function overlapArea(a: Rect, b: Rect): number {
 }
 
 /**
- * Anchors the card at the right of the safe zone, and moves it (right-bottom, then the left
- * column) only when it would cover the selected item. With no clear spot it takes the one
- * that hides the least of the item.
+ * Anchors the card at the preferred side of the safe zone (the right, or the left in a
+ * right-to-left interface), and moves it (same side bottom, then the other column) only
+ * when it would cover the selected item. With no clear spot it takes the one that hides
+ * the least of the item. Screen coordinates are never mirrored, only the side preference.
  */
 export function placeContextCard(params: {
   viewport: { width: number; height: number };
@@ -405,6 +413,8 @@ export function placeContextCard(params: {
   bottomLimit?: number;
   avoid?: Rect | null;
   clearance?: number;
+  /** Column tried first; defaults to the right. */
+  preferredSide?: ContextCardSide;
 }): ContextCardPlacement {
   const { viewport, insets, card } = params;
   const clearance = params.clearance ?? 8;
@@ -416,13 +426,17 @@ export function placeContextCard(params: {
   const maxHeight = Math.max(0, bottom - top);
   const height = Math.min(card.height, maxHeight);
 
-  const rightX = viewport.width - insets.right - card.width;
-  const leftX = insets.left;
+  const columnX: Record<ContextCardSide, number> = {
+    right: viewport.width - insets.right - card.width,
+    left: insets.left
+  };
+  const first = params.preferredSide ?? "right";
+  const second: ContextCardSide = first === "right" ? "left" : "right";
   const candidates: Array<{ side: ContextCardSide; left: number; top: number }> = [
-    { side: "right", left: rightX, top },
-    { side: "right", left: rightX, top: bottom - height },
-    { side: "left", left: leftX, top },
-    { side: "left", left: leftX, top: bottom - height }
+    { side: first, left: columnX[first], top },
+    { side: first, left: columnX[first], top: bottom - height },
+    { side: second, left: columnX[second], top },
+    { side: second, left: columnX[second], top: bottom - height }
   ];
 
   const avoid = params.avoid;

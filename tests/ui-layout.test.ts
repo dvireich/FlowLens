@@ -1085,6 +1085,20 @@ describe("Single contextual card", () => {
     expect(tallOnRight).toMatchObject({ side: "left", left: 16 });
   });
 
+  it("docks at the left in a right-to-left interface and moves to the right column only when it must", () => {
+    const docked = placeContextCard({ viewport, insets, card, preferredSide: "left" });
+    expect(docked).toMatchObject({ side: "left", left: 16, top: 76 });
+
+    const tallOnLeft = placeContextCard({
+      viewport,
+      insets,
+      card,
+      preferredSide: "left",
+      avoid: { x: 100, y: 100, width: 200, height: 700 }
+    });
+    expect(tallOnLeft).toMatchObject({ side: "right", left: 1144 });
+  });
+
   it("stays above the bottom chrome it is given", () => {
     const placed = placeContextCard({
       viewport,
