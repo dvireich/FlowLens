@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useChromeSafeZone } from "../chromeSafeZone";
 import { resolveTextDir } from "../i18n";
+import { useFittingPlaceholder } from "../useFittingPlaceholder";
 import type {
   ApplyChangesRequest,
   DeepQuestionRequest,
@@ -17,6 +18,20 @@ import type {
   UiLanguage
 } from "../types";
 import { BilingualText } from "./BilingualText";
+
+const ASK_PLACEHOLDERS = [
+  "Ask how any journey works, what changed, or where a rule lives…",
+  "Ask how any journey works or what changed…",
+  "Ask about any journey…",
+  "Ask…"
+] as const;
+
+const BUILD_PLACEHOLDERS = [
+  "Describe a feature or architectural change for the AI agent to build…",
+  "Describe a feature or change to build…",
+  "Describe a change…",
+  "Describe…"
+] as const;
 
 export interface CommandComposerProps {
   snapshot: FlowLensSnapshot;
@@ -60,7 +75,11 @@ export function CommandComposer({
   } | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const { mode: layoutMode, setZoomSlot } = useChromeSafeZone();
+  const { setZoomSlot } = useChromeSafeZone();
+  const placeholder = useFittingPlaceholder(
+    inputRef,
+    mode === "ask" ? ASK_PLACEHOLDERS : BUILD_PLACEHOLDERS
+  );
 
   useEffect(() => {
     if (!externalModeTrigger) return;
@@ -275,15 +294,8 @@ export function CommandComposer({
           onFocus={() => setExpanded(true)}
           onBlur={() => setExpanded(false)}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder={
-            mode === "ask"
-              ? layoutMode === "wide"
-                ? "Ask how any journey works, what changed, or where a rule lives..."
-                : "Ask about your code..."
-              : layoutMode === "wide"
-                ? "Describe a feature or architectural change for the AI agent to build..."
-                : "Describe a change..."
-          }
+          placeholder={placeholder}
+
           className="fl-composer-input"
           disabled={asking || applyingAgent}
         />
@@ -329,7 +341,7 @@ export function CommandComposer({
                 : mode === "ask"
                   ? "Ask"
                   : buildTarget === "pr"
-                    ? "Build & PR"
+                    ? "Build"
                     : "Apply"}
           </span>
         </button>

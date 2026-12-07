@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useChromeSafeZone } from "../chromeSafeZone";
 import { parseOmniboxPreview, sanitizePlainTextLabel } from "../layout";
+import { useFittingPlaceholder } from "../useFittingPlaceholder";
 import type {
   AuthStatusPayload,
   FlowLensSnapshot,
@@ -23,6 +24,12 @@ import { AccountMenu } from "./AccountMenu";
 
 /** Longest target label (repo · branch) the top bar shows in each layout mode. */
 const TARGET_LABEL_MAX_CHARS = { wide: 44, narrow: 22 } as const;
+
+const SEARCH_PLACEHOLDERS = [
+  "Search flows, files, or concepts…",
+  "Search flows and files…",
+  "Search…"
+] as const;
 
 export function abbreviateMiddle(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
@@ -97,6 +104,10 @@ export function MapOmnibar({
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const targetInputRef = useRef<HTMLInputElement | null>(null);
+  const searchPlaceholder = useFittingPlaceholder(
+    searchInputRef,
+    SEARCH_PLACEHOLDERS
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -249,9 +260,8 @@ export function MapOmnibar({
               window.setTimeout(() => setSearchFocused(false), 160)
             }
             onChange={(e) => onChangeSearchQuery(e.target.value)}
-            placeholder={
-              mode === "wide" ? "Search flows, files, or concepts..." : "Search..."
-            }
+            placeholder={searchPlaceholder}
+
             className="fl-map-search-input"
             aria-label="Search map"
           />

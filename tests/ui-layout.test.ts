@@ -40,11 +40,8 @@ import {
 } from "../src/ui/syntaxHighlight";
 import type { ArchNode, FlowLensSnapshot, FlowScenario } from "../src/ui/types";
 import { getChromeBarGeometry, getChromeSafeInsets } from "../src/ui/chromeSafeZone";
-import {
-  groupJourneys,
-  plainOneLiner,
-  systemPurposeSentence
-} from "../src/ui/systemOutline";
+import { groupJourneys } from "../src/ui/systemOutline";
+
 import { createSpringCameraController } from "../src/ui/springCamera";
 import { computeWorldMapLayout } from "../src/ui/worldLayoutEngine";
 
@@ -977,7 +974,7 @@ describe("Chrome safe zones & the Where-you-are outline", () => {
     expect(getChromeSafeInsets(700, 900, { coachOpen: true }).top).toBe(200);
     expect(
       getChromeSafeInsets(1520, 920, { coachOpen: true, navigatorExpanded: true })
-    ).toEqual({ top: 76, right: 16, bottom: 76, left: 428 });
+    ).toEqual({ top: 76, right: 16, bottom: 76, left: 368 });
     expect(getChromeSafeInsets(820, 900, { navigatorExpanded: true }).left).toBe(328);
   });
 
@@ -986,23 +983,7 @@ describe("Chrome safe zones & the Where-you-are outline", () => {
     expect(getChromeBarGeometry(820)).toEqual({ left: 284, width: 520 });
   });
 
-  it("turns analyzer prose into short plain one-liners", () => {
-    expect(
-      plainOneLiner(
-        "Renders the app screen and handles user interactions, including applying document theme across snapshot components. Renders more."
-      )
-    ).toBe("Renders the app screen and handles user interactions.");
-    expect(plainOneLiner("checks inputs up front")).toBe("Checks inputs up front.");
-    expect(plainOneLiner(undefined)).toBe("");
-    const long = plainOneLiner("word ".repeat(60), 40);
-    expect(long.length).toBeLessThanOrEqual(40);
-    expect(long.endsWith("…")).toBe(true);
-    expect(
-      systemPurposeSentence("FlowLens — Turns any repository into an interactive map.")
-    ).toBe("Turns any repository into an interactive map.");
-  });
-
-  it("groups top-level journeys into how people use the system and what runs behind the scenes", () => {
+  it("groups top-level flows into entry points and background work", () => {
     const flow = (id: string, triggerKind: FlowScenario["triggerKind"], extra: Partial<FlowScenario> = {}) =>
       ({ id, rank: 1, triggerKind, title: id, calledFrom: [], ...extra }) as unknown as FlowScenario;
     const groups = groupJourneys([
@@ -1013,8 +994,8 @@ describe("Chrome safe zones & the Where-you-are outline", () => {
       flow("variant", "ui_action", { parentFlowId: "ui" })
     ]);
     expect(groups.map((g) => [g.label, g.flows.map((f) => f.id)])).toEqual([
-      ["How people use it", ["ui", "cli"]],
-      ["What happens behind the scenes", ["http-called-by-cli", "worker"]]
+      ["Entry points", ["ui", "cli"]],
+      ["Background", ["http-called-by-cli", "worker"]]
     ]);
   });
 });

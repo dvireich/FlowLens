@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowRight,
   ChevronDown,
   ChevronUp,
+  Code2,
   Eye,
   HelpCircle,
   Rocket,
@@ -10,12 +10,7 @@ import {
 } from "lucide-react";
 import { isCompactCoachStrip, useChromeSafeZone } from "../chromeSafeZone";
 import { sanitizePlainTextLabel } from "../layout";
-import {
-  groupJourneys,
-  plainOneLiner,
-  shortenAtWord,
-  systemPurposeSentence
-} from "../systemOutline";
+import { groupJourneys } from "../systemOutline";
 import type { FlowScenario, MapLayer, ScenarioStep } from "../types";
 
 export type StrataDepthLevel = 0 | 1 | 2 | 3;
@@ -28,7 +23,6 @@ export interface LayerVisibilityState {
 
 export interface StrataNavigatorProps {
   repoName: string;
-  systemNarrative?: string;
   scenarios: FlowScenario[];
   currentDepth: StrataDepthLevel;
   activeFlow: FlowScenario | null;
@@ -58,25 +52,15 @@ const SHORT_OVERLAY_LABELS: Record<string, string> = {
 };
 
 const LEVEL_CAPTIONS: Record<StrataDepthLevel, string> = {
-  0: "The whole system",
-  1: "One journey",
-  2: "Inside one step",
-  3: "The code"
+  0: "System",
+  1: "Flow",
+  2: "Step",
+  3: "Code"
 };
 
-const PILL_ROLE_LABELS: Record<StrataDepthLevel, string> = {
-  0: "Whole system",
-  1: "One journey",
-  2: "Inside a step",
-  3: "The code"
-};
-
-/** Longest place name the two-line collapsed pill can show without overflowing. */
-const PILL_PLACE_MAX_CHARS = 48;
-const JOURNEYS_SHOWN_PER_GROUP = 3;
-const STEPS_SHOWN = 6;
-const RULES_SHOWN = 3;
-const ROW_LINE_MAX_CHARS = 72;
+const FLOWS_SHOWN_PER_GROUP = 5;
+const STEPS_SHOWN = 8;
+const DATA_SHOWN = 4;
 
 function MoleHereIcon() {
   return (
@@ -222,8 +206,8 @@ function CoachGuide({ onDismiss }: { onDismiss: () => void }) {
         <li>
           <span className="fl-coach-num">2</span>
           <span className="fl-coach-text">
-            <strong>See how it is built:</strong> open <em>Where you are</em>,
-            or zoom in.
+            <strong>See the layers:</strong> open <em>Where you are</em>, or
+            zoom in.
           </span>
         </li>
         <li>
@@ -248,12 +232,20 @@ function CoachGuide({ onDismiss }: { onDismiss: () => void }) {
 
 type StratumState = "here" | "above" | "ahead";
 
+/** A one-line name; anything longer is cut with an ellipsis and the full name is the tooltip. */
+function OneLine({ className, text }: { className: string; text: string }) {
+  return (
+    <span className={className} data-truncate="tooltip" title={text}>
+      {text}
+    </span>
+  );
+}
+
 /** One glass level of the outline: a 3D slab whose header jumps the map to that level. */
 function Stratum({
   depth,
   state,
   name,
-  line,
   reachable,
   hasChanges,
   sheets,
@@ -262,8 +254,7 @@ function Stratum({
 }: {
   depth: StrataDepthLevel;
   state: StratumState;
-  name: string;
-  line?: string;
+  name?: string;
   reachable: boolean;
   hasChanges: boolean;
   sheets: MapLayer[];
@@ -331,16 +322,11 @@ function Stratum({
               <span
                 className="fl-stair-change-dot"
                 data-testid={`strata-change-dot-${depth}`}
-                title="Changes exist at this level"
+                title="Changed"
               />
             )}
           </span>
-          <span
-            className={`fl-strata-place ${state === "ahead" ? "is-hint" : ""}`}
-          >
-            {name}
-          </span>
-          {line && <span className="fl-strata-line">{line}</span>}
+          {name && <OneLine className="fl-strata-place" text={name} />}
         </button>
 
         {children}
@@ -354,8 +340,8 @@ function Stratum({
 function OutlineRow({
   testId,
   title,
-  line,
   badge,
+  icon,
   onPath,
   quiet,
   changed,
@@ -363,8 +349,8 @@ function OutlineRow({
 }: {
   testId: string;
   title: string;
-  line?: string;
   badge?: string;
+  icon?: ReactNode;
   onPath: boolean;
   quiet: boolean;
   changed?: boolean;
@@ -385,14 +371,9 @@ function OutlineRow({
       onClick={onClick}
     >
       {badge && <span className="fl-outline-row-badge">{badge}</span>}
-      <span className="fl-outline-row-copy">
-        <span className="fl-outline-row-title">{title}</span>
-        {line && (!quiet || onPath) && (
-          <span className="fl-outline-row-line">{line}</span>
-        )}
-      </span>
+      {icon}
+      <OneLine className="fl-outline-row-title" text={title} />
       {changed && <span className="fl-stair-change-dot" aria-label="Changed" />}
-      <ArrowRight size={12} className="fl-outline-row-arrow" />
     </button>
   );
 }
@@ -401,19 +382,17 @@ function ShowAllToggle({
   total,
   shown,
   expanded,
-  noun,
   onToggle
 }: {
   total: number;
   shown: number;
   expanded: boolean;
-  noun: string;
   onToggle: () => void;
 }) {
   if (total <= shown) return null;
   return (
     <button type="button" className="fl-outline-more-btn" onClick={onToggle}>
-      {expanded ? "Show fewer" : `Show all ${total} ${noun}`}
+      {expanded ? "Fewer" : `All ${total}`}
     </button>
   );
 }
@@ -432,7 +411,6 @@ function visibleSlice<T extends { id: string }>(
 
 export function StrataNavigator({
   repoName,
-  systemNarrative,
   scenarios,
   currentDepth,
   activeFlow,
@@ -481,8 +459,8 @@ export function StrataNavigator({
   }, [coachOpen, dismissCoach, isExpanded]);
 
   const effectiveDepth: StrataDepthLevel = codeOpen ? 3 : currentDepth;
-  const journey = effectiveDepth >= 1 ? activeFlow : null;
-  const step = effectiveDepth >= 2 && journey ? activeStep : null;
+  const flow = effectiveDepth >= 1 ? activeFlow : null;
+  const step = effectiveDepth >= 2 && flow ? activeStep : null;
 
   // Keep the level you are on in view as you go deeper (the outline scrolls when long).
   useEffect(() => {
@@ -496,7 +474,7 @@ export function StrataNavigator({
     } else if (top < panel.scrollTop) {
       panel.scrollTop = top;
     }
-  }, [isExpanded, effectiveDepth, journey?.id, step?.id]);
+  }, [isExpanded, effectiveDepth, flow?.id, step?.id]);
 
   const flowHasChanges = Boolean(
     activeFlow &&
@@ -535,9 +513,9 @@ export function StrataNavigator({
     [availableOverlays, layerState.visibleById]
   );
 
-  const journeyGroups = useMemo(() => groupJourneys(scenarios), [scenarios]);
+  const flowGroups = useMemo(() => groupJourneys(scenarios), [scenarios]);
   const systemName = repoName.trim() || "Repository";
-  const systemPurpose = systemPurposeSentence(systemNarrative);
+  const fileName = (s: ScenarioStep) => s.filePath.split("/").pop() || s.filePath;
 
   const placeName =
     effectiveDepth === 0 || !activeFlow
@@ -546,7 +524,7 @@ export function StrataNavigator({
         ? sanitizePlainTextLabel(activeFlow.title)
         : effectiveDepth === 2
           ? sanitizePlainTextLabel(activeStep.title)
-          : activeStep.filePath.split("/").pop() || activeStep.filePath;
+          : fileName(activeStep);
 
   const stateFor = (depth: StrataDepthLevel): StratumState =>
     depth === effectiveDepth ? "here" : depth < effectiveDepth ? "above" : "ahead";
@@ -557,7 +535,6 @@ export function StrataNavigator({
   const layerToggles =
     availableOverlays.length > 0 ? (
       <div className="fl-step-inline-overlays">
-        <span className="fl-step-dig-caption">Glass sheets on this level</span>
         <div className="fl-step-overlay-pills">
           {availableOverlays.map((ov) => {
             const isOn =
@@ -650,11 +627,9 @@ export function StrataNavigator({
   const togglesFor = (depth: StrataDepthLevel) =>
     depth === effectiveDepth ? layerToggles : null;
 
-  const journeySteps = journey
-    ? [...journey.steps].sort((a, b) => a.order - b.order)
-    : [];
+  const flowSteps = flow ? [...flow.steps].sort((a, b) => a.order - b.order) : [];
   const stepsShown = visibleSlice(
-    journeySteps,
+    flowSteps,
     STEPS_SHOWN,
     Boolean(showAll.steps),
     step?.id
@@ -679,7 +654,7 @@ export function StrataNavigator({
         data-testid="layers-button"
         onClick={() => setIsExpanded((open) => !open)}
         aria-expanded={isExpanded}
-        title={`${LEVEL_CAPTIONS[effectiveDepth]}: ${placeName} — click to see how the whole system is built`}
+        aria-label={`Where you are: ${LEVEL_CAPTIONS[effectiveDepth]}, ${placeName}`}
       >
         <MiniIsometricGlassStairs
           activeDepth={effectiveDepth}
@@ -695,12 +670,10 @@ export function StrataNavigator({
               data-current-depth={!isExpanded ? effectiveDepth : undefined}
             >
               {" "}
-              · {PILL_ROLE_LABELS[effectiveDepth]}
+              · {LEVEL_CAPTIONS[effectiveDepth]}
             </span>
           </span>
-          <strong className="fl-strata-mini-place">
-            {shortenAtWord(placeName, PILL_PLACE_MAX_CHARS)}
-          </strong>
+          <OneLine className="fl-strata-mini-place" text={placeName} />
         </span>
 
         <span className="fl-strata-mini-chevron" aria-hidden="true">
@@ -716,15 +689,10 @@ export function StrataNavigator({
           className="fl-strata-expanded-panel fl-glass-surface"
           data-testid="map-layers-popover"
           role="region"
-          aria-label="Where you are: how the system is built"
+          aria-label="Where you are"
         >
           <div className="fl-strata-header">
-            <div className="fl-strata-header-copy">
-              <span className="fl-strata-heading">Where you are</span>
-              <span className="fl-strata-subheading">
-                Your system, level by level. Click any row to go there.
-              </span>
-            </div>
+            <span className="fl-strata-heading">Where you are</span>
             <div className="fl-strata-header-actions">
               <button
                 type="button"
@@ -746,53 +714,46 @@ export function StrataNavigator({
             </div>
           </div>
 
-          <ol
-            className="fl-strata-staircase is-iso-3d"
-            aria-label="System levels"
-          >
+          <ol className="fl-strata-staircase is-iso-3d" aria-label="System layers">
             <Stratum
               depth={0}
               state={stateFor(0)}
               name={systemName}
-              line={systemPurpose}
               reachable
               hasChanges={systemHasChanges}
               sheets={activeOverlays}
               onJump={() => onJumpToDepth(0)}
             >
               {togglesFor(0)}
-              <div className="fl-outline-list" data-testid="outline-journeys">
-                {journeyGroups.map((group) => {
+              <div className="fl-outline-list" data-testid="outline-flows">
+                {flowGroups.map((group) => {
                   const expanded = Boolean(showAll[group.id]);
                   const shown = visibleSlice(
                     group.flows,
-                    JOURNEYS_SHOWN_PER_GROUP,
+                    FLOWS_SHOWN_PER_GROUP,
                     expanded,
-                    journey?.id
+                    flow?.id
                   );
                   return (
                     <div key={group.id} className="fl-outline-group">
                       <span className="fl-step-dig-caption">{group.label}</span>
-                      {shown.map((flow) => (
+                      {shown.map((f) => (
                         <OutlineRow
-                          key={flow.id}
-                          testId="outline-journey-row"
-                          title={sanitizePlainTextLabel(flow.title)}
-                          line={plainOneLiner(flow.story, ROW_LINE_MAX_CHARS)}
-                          onPath={journey?.id === flow.id}
+                          key={f.id}
+                          testId="outline-flow-row"
+                          title={sanitizePlainTextLabel(f.title)}
+                          onPath={flow?.id === f.id}
                           quiet={effectiveDepth >= 1}
                           changed={
-                            flow.diffStatus !== "unchanged" ||
-                            flow.changedStepsCount > 0
+                            f.diffStatus !== "unchanged" || f.changedStepsCount > 0
                           }
-                          onClick={() => onSelectFlow(flow.id)}
+                          onClick={() => onSelectFlow(f.id)}
                         />
                       ))}
                       <ShowAllToggle
                         total={group.flows.length}
-                        shown={JOURNEYS_SHOWN_PER_GROUP}
+                        shown={FLOWS_SHOWN_PER_GROUP}
                         expanded={expanded}
-                        noun="journeys"
                         onToggle={() => toggleShowAll(group.id)}
                       />
                     </div>
@@ -801,150 +762,89 @@ export function StrataNavigator({
               </div>
             </Stratum>
 
-            {journey ? (
-              <Stratum
-                depth={1}
-                state={stateFor(1)}
-                name={sanitizePlainTextLabel(journey.title)}
-                line={plainOneLiner(journey.story)}
-                reachable
-                hasChanges={flowHasChanges}
-                sheets={activeOverlays}
-                onJump={() => onJumpToDepth(1)}
-              >
-                {togglesFor(1)}
+            <Stratum
+              depth={1}
+              state={flow ? stateFor(1) : "ahead"}
+              name={flow ? sanitizePlainTextLabel(flow.title) : undefined}
+              reachable={Boolean(activeFlow)}
+              hasChanges={flow ? flowHasChanges : false}
+              sheets={activeOverlays}
+              onJump={() => onJumpToDepth(1)}
+            >
+              {flow && togglesFor(1)}
+              {flow && (
                 <div className="fl-outline-list" data-testid="outline-steps">
-                  <span className="fl-step-dig-caption">Its steps, in order</span>
                   {stepsShown.map((st) => (
                     <OutlineRow
                       key={st.id}
                       testId="flow-step-row"
                       badge={String(st.order).padStart(2, "0")}
                       title={sanitizePlainTextLabel(st.title)}
-                      line={plainOneLiner(st.story, ROW_LINE_MAX_CHARS)}
                       onPath={step?.id === st.id}
                       quiet={effectiveDepth >= 2}
                       changed={st.diffStatus !== "unchanged"}
-                      onClick={() => onToggleStepDesign(journey.id, st.id)}
+                      onClick={() => onToggleStepDesign(flow.id, st.id)}
                     />
                   ))}
                   <ShowAllToggle
-                    total={journeySteps.length}
+                    total={flowSteps.length}
                     shown={STEPS_SHOWN}
                     expanded={Boolean(showAll.steps)}
-                    noun="steps"
                     onToggle={() => toggleShowAll("steps")}
                   />
                 </div>
-              </Stratum>
-            ) : (
-              <Stratum
-                depth={1}
-                state="ahead"
-                name="Pick a journey above to see its steps"
-                reachable={Boolean(activeFlow)}
-                hasChanges={false}
-                sheets={[]}
-                onJump={() => onJumpToDepth(1)}
-              />
-            )}
+              )}
+            </Stratum>
 
-            {journey && step ? (
-              <Stratum
-                depth={2}
-                state={stateFor(2)}
-                name={sanitizePlainTextLabel(step.title)}
-                line={plainOneLiner(step.story)}
-                reachable
-                hasChanges={stepHasChanges}
-                sheets={activeOverlays}
-                onJump={() => onJumpToDepth(2)}
-              >
-                {togglesFor(2)}
+            <Stratum
+              depth={2}
+              state={flow && step ? stateFor(2) : "ahead"}
+              name={flow && step ? sanitizePlainTextLabel(step.title) : undefined}
+              reachable={Boolean(activeFlow && activeStep)}
+              hasChanges={flow && step ? stepHasChanges : false}
+              sheets={activeOverlays}
+              onJump={() => onJumpToDepth(2)}
+            >
+              {flow && step && togglesFor(2)}
+              {flow && step && (
                 <div className="fl-outline-list" data-testid="outline-parts">
-                  {step.decisions.length > 0 && (
-                    <div className="fl-outline-part">
-                      <span className="fl-step-dig-caption">
-                        Rules it checks
-                      </span>
-                      <ul className="fl-outline-facts">
-                        {step.decisions.slice(0, RULES_SHOWN).map((d) => (
-                          <li key={d.id}>{plainOneLiner(d.plainLanguage, 90)}</li>
-                        ))}
-                        {step.decisions.length > RULES_SHOWN && (
-                          <li className="is-more">
-                            and {step.decisions.length - RULES_SHOWN} more
-                          </li>
-                        )}
-                      </ul>
-                    </div>
-                  )}
                   {step.contracts.length > 0 && (
-                    <div className="fl-outline-part">
-                      <span className="fl-step-dig-caption">
-                        Data it handles
-                      </span>
-                      <p className="fl-outline-fact-line">
-                        {step.contracts
-                          .slice(0, 4)
-                          .map((c) => c.displayName || c.name)
-                          .join(", ")}
-                      </p>
+                    <div className="fl-outline-group">
+                      <span className="fl-step-dig-caption">Data</span>
+                      {step.contracts.slice(0, DATA_SHOWN).map((c) => (
+                        <OneLine
+                          key={c.id}
+                          className="fl-outline-name"
+                          text={c.displayName || c.name}
+                        />
+                      ))}
                     </div>
-                  )}
-                  {step.collaboratorNodeIds.length > 0 && (
-                    <p className="fl-outline-fact-line is-quiet">
-                      Works with {step.collaboratorNodeIds.length} other parts
-                      of the code.
-                    </p>
                   )}
                   <OutlineRow
                     testId="dig-code-row"
-                    title={`Read the code: ${
-                      step.filePath.split("/").pop() || "source"
-                    }`}
+                    icon={<Code2 size={12} className="fl-outline-row-icon" />}
+                    title={fileName(step)}
                     onPath={effectiveDepth === 3}
                     quiet={false}
-                    onClick={() => onOpenStepCode(journey.id, step.id)}
+                    onClick={() => onOpenStepCode(flow.id, step.id)}
                   />
                 </div>
-              </Stratum>
-            ) : (
-              <Stratum
-                depth={2}
-                state="ahead"
-                name="Pick a step to see its rules and data"
-                reachable={Boolean(activeFlow && activeStep)}
-                hasChanges={false}
-                sheets={[]}
-                onJump={() => onJumpToDepth(2)}
-              />
-            )}
+              )}
+            </Stratum>
 
-            {journey && step && effectiveDepth === 3 ? (
-              <Stratum
-                depth={3}
-                state="here"
-                name={step.filePath.split("/").pop() || step.filePath}
-                line={`Lines ${step.startLine}–${step.endLine} of ${step.filePath}`}
-                reachable
-                hasChanges={stepHasChanges}
-                sheets={activeOverlays}
-                onJump={() => onJumpToDepth(3)}
-              >
-                {togglesFor(3)}
-              </Stratum>
-            ) : (
-              <Stratum
-                depth={3}
-                state="ahead"
-                name="Open a step to read its code"
-                reachable={Boolean(activeFlow && activeStep)}
-                hasChanges={false}
-                sheets={[]}
-                onJump={() => onJumpToDepth(3)}
-              />
-            )}
+            <Stratum
+              depth={3}
+              state={flow && step && effectiveDepth === 3 ? "here" : "ahead"}
+              name={
+                flow && step && effectiveDepth === 3 ? fileName(step) : undefined
+              }
+              reachable={Boolean(activeFlow && activeStep)}
+              hasChanges={false}
+              sheets={activeOverlays}
+              onJump={() => onJumpToDepth(3)}
+            >
+              {flow && step && togglesFor(3)}
+            </Stratum>
           </ol>
         </div>
       )}

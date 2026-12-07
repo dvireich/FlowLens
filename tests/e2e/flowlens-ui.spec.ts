@@ -404,21 +404,19 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones,
   expect(collapsedNavBox!.x).toBeLessThanOrEqual(40);
   expect(collapsedNavBox!.y).toBeLessThanOrEqual(110);
 
-  // Click to open "Where you are" -> the outline of the real system: four levels, journeys grouped with one-liners
+  // Click to open "Where you are" -> a plain outline of the system's layers: System > Flow > Step > Code
   await page.getByTestId("layers-button").click();
   await expect(page.getByTestId("map-layers-popover")).toBeVisible();
 
   const strataText = await page.getByTestId("strata-navigator").textContent();
   expect(strataText).toContain("Where you are");
-  expect(strataText).toContain("The whole system");
-  expect(strataText).toContain("One journey");
-  expect(strataText).toContain("Inside one step");
-  expect(strataText).toContain("The code");
+  for (const caption of ["System", "Flow", "Step", "Code"]) {
+    await expect(
+      page.getByTestId("map-layers-popover").locator(".fl-strata-role", { hasText: caption })
+    ).toHaveCount(1);
+  }
   expect(strataText?.toLowerCase()).not.toContain("layers");
-  await expect(page.getByTestId("outline-journey-row").first()).toBeVisible();
-  await expect(
-    page.getByTestId("outline-journey-row").first().locator(".fl-outline-row-line")
-  ).not.toBeEmpty();
+  await expect(page.getByTestId("outline-flow-row").first()).toBeVisible();
 
   const mapBox = await page.getByTestId("world-map").boundingBox();
   expect(mapBox!.width).toBeGreaterThanOrEqual(1520 * 0.85);
@@ -553,7 +551,7 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones,
     "0"
   );
   await page.getByTestId("layers-button").click();
-  await page.getByTestId("outline-journey-row").first().click();
+  await page.getByTestId("outline-flow-row").first().click();
   await expect(page.getByTestId("outline-steps")).toBeVisible();
   await expect(page.getByTestId("flow-step-row").first()).toBeVisible();
   await page.getByLabel("Close navigation panel").click();
@@ -961,10 +959,38 @@ function collectChromeSafeZoneReport(surfaces: string[]) {
   });
 
   const clipped: string[] = [];
+  const measure = document.createElement("canvas").getContext("2d")!;
   for (const { name, el } of chrome) {
     const candidates = [el, ...Array.from(el.querySelectorAll("*"))];
     for (const node of candidates) {
-      if (!(node instanceof HTMLElement) || node instanceof HTMLInputElement) continue;
+      // A visible placeholder must fit the input's content box (never cut by the browser).
+      if (node instanceof HTMLInputElement) {
+        if (node.placeholder && !node.value && node.clientWidth > 0) {
+          const style = getComputedStyle(node);
+          measure.font =
+            style.font ||
+            `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const textWidth = measure.measureText(node.placeholder).width;
+          const contentWidth =
+            node.clientWidth -
+            Number.parseFloat(style.paddingLeft) -
+            Number.parseFloat(style.paddingRight);
+          if (textWidth > contentWidth + 0.5) {
+            clipped.push(
+              `${name} placeholder "${node.placeholder}": ${Math.ceil(textWidth)} > ${Math.floor(contentWidth)}`
+            );
+          }
+        }
+        continue;
+      }
+      if (!(node instanceof HTMLElement)) continue;
+      // Names deliberately cut to one line must carry their full text as a tooltip.
+      if (node.dataset.truncate === "tooltip") {
+        if (node.title.trim() !== (node.textContent ?? "").trim()) {
+          clipped.push(`${name} ${node.className}: truncated without a full-name tooltip`);
+        }
+        continue;
+      }
       const ownText = Array.from(node.childNodes).some(
         (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim().length > 0
       );
@@ -975,6 +1001,24 @@ function collectChromeSafeZoneReport(surfaces: string[]) {
     }
   }
   return { overlaps, clipped };
+}
+
+/** Runs in the page: navigator rows (names, captions, level headers) that wrap past one line. */
+function collectMultiLineNavigatorRows() {
+  const panel = document.querySelector("[data-testid='map-layers-popover']");
+  if (!panel) return ["outline is not open"];
+  const lines = Array.from(
+    panel.querySelectorAll<HTMLElement>(
+      "[data-truncate], .fl-strata-role, .fl-step-dig-caption, .fl-outline-more-btn"
+    )
+  );
+  return lines.flatMap((el) => {
+    const lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight) || 16;
+    const height = el.getBoundingClientRect().height;
+    return height > lineHeight * 1.5
+      ? [`${el.className} "${(el.textContent ?? "").trim()}": ${Math.round(height)}px tall`]
+      : [];
+  });
 }
 
 test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chrome text, zero overlaps with each other or the default-fit map (1520 and 820)", async ({
@@ -1031,7 +1075,29 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
         const report = await page.evaluate(collectChromeSafeZoneReport, CHROME_SURFACES);
         expect(report.clipped, `${size} ${state.name}: clipped chrome text`).toEqual([]);
         expect(report.overlaps, `${size} ${state.name}: overlaps`).toEqual([]);
+        if (state.name.startsWith("outline open")) {
+          expect(
+            await page.evaluate(collectMultiLineNavigatorRows),
+            `${size} ${state.name}: navigator rows wider than one line`
+          ).toEqual([]);
+        }
       }
+
+      // The Build placeholder must fit the composer too.
+      await page.getByRole("tab", { name: "Build" }).click();
+      expect(
+        (await page.evaluate(collectChromeSafeZoneReport, CHROME_SURFACES)).clipped,
+        `${size} build mode: clipped chrome text`
+      ).toEqual([]);
+      await page.getByRole("tab", { name: "Ask" }).click();
+
+      // Open a flow from the outline: its steps appear as one-line rows under it.
+      await page.getByTestId("outline-flow-row").first().click();
+      await expect(page.getByTestId("flow-step-row").first()).toBeVisible();
+      expect(
+        await page.evaluate(collectMultiLineNavigatorRows),
+        `${size} flow opened: navigator rows wider than one line`
+      ).toEqual([]);
       await page.screenshot({
         path: path.join(ARTIFACT_DIR, `15-safe-zones-${size}.png`)
       });
