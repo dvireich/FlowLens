@@ -34,6 +34,7 @@ import {
 import { parseTrueDiffLines } from "./PrecisionMicroscopeView";
 import { ConceptText } from "./ConceptText";
 import { ExternalServiceBadge } from "./ExternalServiceIcon";
+import { LayerSheets } from "./LayerSheets";
 import { SyntaxTokenSpanList } from "./HighlightedCode";
 import { NeighbourPills } from "./NeighbourPills";
 import { SystemBanner } from "./SystemBanner";
@@ -2866,6 +2867,7 @@ export function WorldMapCanvas({
               )}
             </div>
           ))}
+        <LayerSheets layout={layout} layers={layers} layerState={layerState} depth={currentDepth} activeFlowId={activeFlowId} activeStepId={activeStepId} />
       </div>
 
       {/* Zoom & Fit Controls (Portaled into Composer Dock slot when present, else inline) */}

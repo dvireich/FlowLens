@@ -884,6 +884,164 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones,
   }
 });
 
+test("Glass layer sheets: one sheet per level and scope, floating over its extent, base map untouched", async ({
+  browser
+}) => {
+  const context = await browser.newContext({ viewport: { width: 1520, height: 920 } });
+  const page = await context.newPage();
+  const pageErrors: string[] = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+
+  await page.goto(server!.url, { waitUntil: "networkidle" });
+  if ((await page.getByTestId("coach-dismiss-btn").count()) > 0) {
+    await page.getByTestId("coach-dismiss-btn").click();
+  }
+  await page.waitForTimeout(300);
+
+  const snap = (await (await page.request.get(`${server!.url}api/snapshot`)).json()) as {
+    scenarios: Array<{ id: string; diffStatus: string; changedStepsCount: number; parentFlowId?: string }>;
+  };
+  const flowIds = new Set(snap.scenarios.map((s) => s.id));
+  const changedFlow = snap.scenarios.find(
+    (s) => !s.parentFlowId && (s.diffStatus !== "unchanged" || s.changedStepsCount > 0)
+  )!;
+  const unchangedFlow = snap.scenarios.find(
+    (s) => !s.parentFlowId && s.diffStatus === "unchanged" && s.changedStepsCount === 0
+  )!;
+  expect(changedFlow).toBeTruthy();
+  expect(unchangedFlow).toBeTruthy();
+
+  const sheets = page.getByTestId("layer-sheet");
+  const leavingSheets = page.getByTestId("layer-sheet-leaving");
+  const basePositions = () =>
+    page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>("[data-flow-region-id], [data-step-card-id]")
+      ).map((el) => ({
+        id: el.getAttribute("data-flow-region-id") ?? el.getAttribute("data-step-card-id"),
+        left: el.style.left,
+        top: el.style.top,
+        x: el.offsetLeft,
+        y: el.offsetTop,
+        width: el.offsetWidth,
+        height: el.offsetHeight
+      }))
+    );
+  const openNavigator = async () => {
+    await page.getByTestId("layers-button").click();
+    await expect(page.getByTestId("map-layers-popover")).toBeVisible();
+  };
+  const closeNavigator = async () => {
+    await page.getByLabel("Close navigation panel").click();
+    await page.mouse.move(760, 460);
+    await page.waitForTimeout(200);
+  };
+  const backToSystem = async () => {
+    await openNavigator();
+    await page.getByTestId("strata-slab-0").click();
+    await closeNavigator();
+    await page.waitForTimeout(450);
+  };
+
+  // All layers off: no sheets at all (earlier tests may have left a default-on planned layer).
+  await openNavigator();
+  for (const kind of ["change", "planned", "improvements", "coverage"]) {
+    const toggle = page.getByTestId(`layer-toggle-${kind}`);
+    if ((await toggle.count()) > 0 && (await toggle.getAttribute("aria-checked")) === "true") {
+      await toggle.click();
+    }
+  }
+  await closeNavigator();
+  await expect(sheets).toHaveCount(0);
+  await expect(leavingSheets).toHaveCount(0);
+  const positionsAllOff = await basePositions();
+
+  // Changes at L0: one cyan sheet whose anchors are flows only.
+  await openNavigator();
+  await page.getByTestId("layer-toggle-change").click();
+  await expect(sheets).toHaveCount(1);
+  await expect(sheets.first()).toHaveAttribute("data-layer-kind", "change");
+  await expect(sheets.first()).toHaveAttribute("data-layer-level", "0");
+  await expect(sheets.first()).toHaveAttribute("data-layer-scope", "system");
+  const l0AnchorIds = await sheets
+    .first()
+    .getByTestId("layer-sheet-anchor")
+    .evaluateAll((els) => els.map((el) => el.getAttribute("data-anchor-id")));
+  expect(l0AnchorIds.length).toBeGreaterThan(0);
+  expect(l0AnchorIds.every((id) => id !== null && flowIds.has(id))).toBe(true);
+  expect(l0AnchorIds).toContain(changedFlow.id);
+  expect(l0AnchorIds).not.toContain(unchangedFlow.id);
+  await expect(page.locator("[data-testid='world-map'] .fl-world-plane")).toHaveAttribute(
+    "data-layer-change-sheet",
+    "0"
+  );
+  await closeNavigator();
+  await page.waitForTimeout(400);
+  const placedWithSheet = await page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>("[data-flow-region-id]")).map(
+      (el) => `${el.getAttribute("data-flow-region-id")}@${el.style.left},${el.style.top}`
+    )
+  );
+  expect(placedWithSheet).toEqual(
+    positionsAllOff
+      .filter((p) => p.id && flowIds.has(p.id))
+      .map((p) => `${p.id}@${p.left},${p.top}`)
+  );
+  await page.screenshot({ path: path.join(ARTIFACT_DIR, "10-glass-layer-sheet-l0.png") });
+
+  // Peek at the base: hold "Compare vs Base" and the change sheet lifts away; release and it lands again.
+  await openNavigator();
+  await page.locator(".fl-peek-base-btn").dispatchEvent("mousedown");
+  await expect(sheets).toHaveCount(0);
+  await page.locator(".fl-peek-base-btn").dispatchEvent("mouseup");
+  await expect(sheets).toHaveCount(1);
+
+  // Several active layers stack at slightly different heights.
+  await page.getByTestId("layer-toggle-improvements").click();
+  await expect(sheets).toHaveCount(2);
+  await expect(sheets.nth(1)).toHaveAttribute("data-layer-kind", "improvements");
+  await closeNavigator();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(ARTIFACT_DIR, "12-glass-layer-sheets-stacked.png") });
+  await openNavigator();
+  await page.getByTestId("layer-toggle-improvements").click();
+  await expect(sheets).toHaveCount(1);
+
+  // Switching it off lifts it away; the base map is back in exactly the same place.
+  await page.getByTestId("layer-toggle-change").click();
+  await expect(sheets).toHaveCount(0);
+  await expect(leavingSheets).toHaveCount(0);
+  await closeNavigator();
+  await page.waitForTimeout(300);
+  expect(await basePositions()).toEqual(positionsAllOff);
+  await expect(page.locator("[data-testid='world-map'] .fl-world-plane")).not.toHaveAttribute(
+    "data-layer-change-sheet",
+    /.*/
+  );
+
+  // Diving into the changed flow shows only that flow's own sheet.
+  await openNavigator();
+  await page.getByTestId("layer-toggle-change").click();
+  await closeNavigator();
+  await page.locator(`[data-flow-region-id='${changedFlow.id}'] .fl-dive-mini-btn`).first().click();
+  await expect(page.getByTestId("strata-here-marker")).toHaveAttribute("data-current-depth", "1");
+  await expect(sheets).toHaveCount(1);
+  await expect(sheets.first()).toHaveAttribute("data-layer-level", "1");
+  await expect(sheets.first()).toHaveAttribute("data-layer-scope", changedFlow.id);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(ARTIFACT_DIR, "11-glass-layer-sheet-l1.png") });
+
+  // An unchanged flow has no change sheet.
+  await backToSystem();
+  await page.locator(`[data-flow-region-id='${unchangedFlow.id}'] .fl-dive-mini-btn`).first().click();
+  await expect(page.getByTestId("strata-here-marker")).toHaveAttribute("data-current-depth", "1");
+  await page.waitForTimeout(600);
+  await expect(page.locator("[data-testid='layer-sheet'][data-layer-kind='change']")).toHaveCount(0);
+
+  expect(pageErrors).toEqual([]);
+  await context.close();
+});
+
 test("FlowLens visualizes its own codebase cleanly with 2.5D containers, 100% live coverage, and zero edge crossings", async ({
   page
 }) => {
