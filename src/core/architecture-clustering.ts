@@ -585,13 +585,13 @@ class ResponsibilityNamer {
           systemsTo: this.t.formatList(top.map((k) => this.t(`fallback.externalSystemsTo.${k}`)))
         });
       }
-      if (ms.length === 1) return ms[0]!.title;
+      if (ms.length === 1) return this.speaksCodeWords ? ms[0]!.title : this.nameInOwnWords(ms[0]!.title);
       const orchestrator = ms.find((m) => m.triggerKind === "orchestrator");
       if (orchestrator && first && ms.length >= 3) {
         // The module that runs the work names the layer, unless an enclosing layer already has its name.
         const own = orchestrator.title.toLowerCase();
         const taken = Array.from(ancestorNames).some((n) => n.toLowerCase() === own);
-        if (!taken) return capitalize(own);
+        if (!taken) return this.speaksCodeWords ? capitalize(own) : this.nameInOwnWords(capitalize(own));
       }
       if (!this.speaksCodeWords) {
         return (
@@ -628,6 +628,12 @@ class ResponsibilityNamer {
   /** Whether the code uses a word as the thing a name is about (its last word), not only to describe one. */
   private namesAThing(word: string | undefined): word is string {
     return word !== undefined && this.thingWords.has(this.familyKey(word));
+  }
+
+  /** A module's name said in the explanation language when its words are common concepts, else kept whole. */
+  private nameInOwnWords(name: string): string {
+    const words = splitWords(name);
+    return (words.length >= 2 ? this.nameByConcepts(words) : this.nameAsConcepts(words)) ?? name;
   }
 
   /**
