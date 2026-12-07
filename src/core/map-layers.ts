@@ -1,6 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
+import {
+  ARCHITECTURE_ROOT_ID,
+  filesInLayer,
+  findArchitectureLayer
+} from "./architecture-model.js";
 import type {
+  ArchitectureLayerNode,
+  ArchitectureModel,
+  ArchitectureOverlayKind,
   DiffStatus,
   FlowLensSnapshot,
   FlowScenario,
@@ -1130,4 +1138,278 @@ export function produceScopedFlowLayers(
     layers.push(...produceCodeLevelLayers(snapshot, st));
   }
   return layers;
+}
+export function architectureLayerKey(kind: ArchitectureOverlayKind, layerId: string): string {
+  return `${kind}:layer:${layerId}`;
+}
+
+/** One thing an architecture overlay can show (a changed module, a pin, a hotspot, a dead module) and the files it touches. */
+interface ArchitectureOverlayItem {
+  id: string;
+  files: string[];
+  annotation: Omit<LayerNodeAnnotationItem, "id">;
+}
+
+const ARCHITECTURE_OVERLAY_KINDS: readonly ArchitectureOverlayKind[] = [
+  "change",
+  "planned",
+  "improvements",
+  "coverage"
+];
+
+function normalizeFilePath(p: string): string {
+  return p.replace(/\\/g, "/");
+}
+
+/** What each overlay kind would show on the architecture, resolved down to the files it touches. */
+function collectArchitectureOverlayItems(
+  snapshot: FlowLensSnapshot
+): Record<ArchitectureOverlayKind, ArchitectureOverlayItem[]> {
+  const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
+  const fileOfNode = (nodeId: string): string | undefined => {
+    const node = nodeById.get(nodeId) ?? nodeById.get(nodeId.split("#")[0]!);
+    return node && node.kind !== "external" && node.filePath ? normalizeFilePath(node.filePath) : undefined;
+  };
+  const filesOfNodes = (ids: Iterable<string>): string[] => {
+    const files = new Set<string>();
+    for (const id of ids) {
+      const f = fileOfNode(id);
+      if (f) files.add(f);
+    }
+    return Array.from(files);
+  };
+
+  const change: ArchitectureOverlayItem[] = [];
+  const changedByFile = new Map<string, (typeof snapshot.nodes)[number]>();
+  for (const node of snapshot.nodes) {
+    if (node.kind === "external" || node.diffStatus === "unchanged" || !node.filePath) continue;
+    const file = normalizeFilePath(node.filePath);
+    if (!changedByFile.has(file)) changedByFile.set(file, node);
+  }
+  for (const [file, node] of changedByFile) {
+    const name = node.displayName || node.name;
+    change.push({
+      id: file,
+      files: [file],
+      annotation: {
+        state: changeStateOf(node.diffStatus),
+        badge: changeBadgeOf(node.diffStatus),
+        headline:
+          node.diffSummary ||
+          `${name} was ${node.diffStatus === "added" ? "added" : node.diffStatus === "removed" ? "removed" : "changed"}`,
+        rationale: node.changeRationale,
+        linkedId: file
+      }
+    });
+  }
+
+  const status = resolvePlanStatus(snapshot);
+  const improvements = snapshot.improvements ?? [];
+  const impById = new Map(improvements.map((i) => [i.id, i]));
+  const filesOfImprovement = (impId: string): string[] => {
+    const imp = impById.get(impId);
+    if (!imp) return [];
+    return Array.from(new Set([...filesOfNodes(imp.affectedNodeIds), ...imp.affectedFiles.map(normalizeFilePath)]));
+  };
+  const pinFiles = (pin: PinnedChangeItem): string[] => {
+    const files = new Set<string>();
+    if (pin.filePath) files.add(normalizeFilePath(pin.filePath));
+    filesOfNodes([pin.targetId]).forEach((f) => files.add(f));
+    const edge = snapshot.edges.find((e) => e.id === pin.targetId);
+    if (edge) filesOfNodes([edge.source, edge.target]).forEach((f) => files.add(f));
+    const stage = snapshot.mainFlow.stages.find((s) => s.id === pin.targetId);
+    if (stage) filesOfNodes(stage.nodeIds).forEach((f) => files.add(f));
+    for (const sc of snapshot.scenarios ?? []) {
+      if (sc.id === pin.targetId) filesOfNodes(sc.steps.map((st) => st.nodeId)).forEach((f) => files.add(f));
+      const step = sc.steps.find((st) => st.id === pin.targetId);
+      if (step) filesOfNodes([step.nodeId]).forEach((f) => files.add(f));
+    }
+    filesOfImprovement(pin.targetId).forEach((f) => files.add(f));
+    const layer = findArchitectureLayer(snapshot.architecture, pin.targetId);
+    if (layer) filesInLayer(layer).forEach((f) => files.add(f));
+    return Array.from(files);
+  };
+  const planned: ArchitectureOverlayItem[] = (snapshot.pinnedChanges ?? []).map((pin) => {
+    const { id: _id, ...annotation } = planAnnotation(snapshot, status, pin.id, pin.instruction, pin.id);
+    return { id: pin.id, files: pinFiles(pin), annotation };
+  });
+
+  const improvementItems: ArchitectureOverlayItem[] = improvements.map((imp) => ({
+    id: imp.id,
+    files: filesOfImprovement(imp.id),
+    annotation: {
+      state: "hotspot",
+      badge: `✦ ${imp.severity.toUpperCase()}`,
+      headline: imp.title,
+      rationale: imp.whyItMatters,
+      severity: imp.severity,
+      linkedId: imp.id
+    }
+  }));
+
+  const coverage: ArchitectureOverlayItem[] = (snapshot.flowCoverage?.unreachedModules ?? []).map((u) => ({
+    id: u.nodeId,
+    files: [normalizeFilePath(u.filePath)],
+    annotation: {
+      state: "unreached",
+      badge: "DEAD CODE?",
+      headline: `${u.displayName} is not reached by any flow`,
+      rationale: u.evidence,
+      linkedId: u.nodeId
+    }
+  }));
+
+  return { change, planned, improvements: improvementItems, coverage };
+}
+
+/** Item ids of each overlay kind that touch any of `files`. */
+function itemIdsTouching(
+  items: Record<ArchitectureOverlayKind, ArchitectureOverlayItem[]>,
+  files: ReadonlySet<string>
+): Record<ArchitectureOverlayKind, Set<string>> {
+  const out = {} as Record<ArchitectureOverlayKind, Set<string>>;
+  for (const kind of ARCHITECTURE_OVERLAY_KINDS) {
+    out[kind] = new Set(items[kind].filter((it) => it.files.some((f) => files.has(f))).map((it) => it.id));
+  }
+  return out;
+}
+
+/**
+ * A copy of the architecture where every layer carries `overlayCounts`: how many changed modules,
+ * planned changes, hotspots and possibly dead modules sit in it or any of its descendants. An item
+ * that spans two sub-layers counts once for their parent.
+ */
+export function withArchitectureOverlayCounts(snapshot: FlowLensSnapshot): ArchitectureModel | undefined {
+  const model = snapshot.architecture;
+  if (!model) return undefined;
+  const items = collectArchitectureOverlayItems(snapshot);
+  const annotate = (layer: ArchitectureLayerNode): ArchitectureLayerNode => {
+    const ids = itemIdsTouching(items, new Set(filesInLayer(layer)));
+    const overlayCounts: ArchitectureLayerNode["overlayCounts"] = {};
+    for (const kind of ARCHITECTURE_OVERLAY_KINDS) overlayCounts[kind] = ids[kind].size;
+    return { ...layer, children: layer.children.map(annotate), overlayCounts };
+  };
+  return { ...model, layers: model.layers.map(annotate) };
+}
+
+const ARCHITECTURE_OVERLAY_STYLES: Record<ArchitectureOverlayKind, MapLayer["style"]> = {
+  change: CHANGE_STYLE,
+  planned: { tint: "indigo", borderStyle: "dashed", badgeLabel: "PLANNED" },
+  improvements: IMPROVEMENT_STYLE,
+  coverage: { tint: "rose", borderStyle: "dashed", badgeLabel: "DEAD CODE?" }
+};
+
+function architectureOverlayTitle(kind: ArchitectureOverlayKind, scopeName: string): string {
+  switch (kind) {
+    case "change":
+      return `Changes in ${scopeName}`;
+    case "planned":
+      return `Planned in ${scopeName}`;
+    case "improvements":
+      return `Improvements in ${scopeName}`;
+    default:
+      return `Possibly dead code in ${scopeName}`;
+  }
+}
+
+function architectureOverlaySubtitle(kind: ArchitectureOverlayKind, count: number): string {
+  switch (kind) {
+    case "change":
+      return `${plural(count, "changed module")} in this layer`;
+    case "planned":
+      return `${plural(count, "pending proposal")} touching this layer`;
+    case "improvements":
+      return `${plural(count, "hotspot")} in this layer`;
+    default:
+      return `${plural(count, "module")} no flow reaches`;
+  }
+}
+
+/**
+ * Overlays scoped to one architecture layer (or `root` for the whole system), keyed
+ * `${kind}:layer:${layerId}`. Annotations sit on the layer's sub-layers, or on its modules (file
+ * paths) for a leaf, and the count covers the layer and all its descendants. Empty kinds are left out.
+ */
+export function produceArchitectureLayerOverlays(snapshot: FlowLensSnapshot, layerId: string): MapLayer[] {
+  const model = snapshot.architecture;
+  if (!model) return [];
+  const isRoot = layerId === ARCHITECTURE_ROOT_ID;
+  const layer = isRoot ? undefined : findArchitectureLayer(model, layerId);
+  if (!isRoot && !layer) return [];
+
+  const anchors: Array<{ id: string; files: Set<string> }> = isRoot
+    ? model.layers.map((l) => ({ id: l.id, files: new Set(filesInLayer(l)) }))
+    : layer!.children.length > 0
+      ? layer!.children.map((l) => ({ id: l.id, files: new Set(filesInLayer(l)) }))
+      : layer!.modules.map((f) => ({ id: f, files: new Set([f]) }));
+  const scopeName = layer?.name ?? snapshot.target.repoName;
+  const items = collectArchitectureOverlayItems(snapshot);
+  const status = resolvePlanStatus(snapshot);
+  const anchorOfFile = new Map<string, string>();
+  for (const a of anchors) for (const f of a.files) anchorOfFile.set(f, a.id);
+
+  const overlays: MapLayer[] = [];
+  for (const kind of ARCHITECTURE_OVERLAY_KINDS) {
+    const nodeAnnotations: Record<string, LayerNodeAnnotationItem[]> = {};
+    const itemIds = new Set<string>();
+    for (const item of items[kind]) {
+      for (const anchor of anchors) {
+        if (!item.files.some((f) => anchor.files.has(f))) continue;
+        itemIds.add(item.id);
+        pushAnnotation(nodeAnnotations, anchor.id, { id: `${kind}-arch:${item.id}:${anchor.id}`, ...item.annotation });
+      }
+    }
+
+    const edgeOverlays: LayerEdgeOverlay[] = [];
+    if (kind === "change") {
+      const fileOfNode = new Map(
+        snapshot.nodes.filter((n) => n.filePath).map((n) => [n.id, normalizeFilePath(n.filePath)])
+      );
+      const pairs = new Map<string, LayerEdgeOverlay>();
+      for (const e of snapshot.edges) {
+        if (e.diffStatus === "unchanged" || e.kind === "external_io") continue;
+        const from = anchorOfFile.get(fileOfNode.get(e.source) ?? "");
+        const to = anchorOfFile.get(fileOfNode.get(e.target) ?? "");
+        if (!from || !to || from === to) continue;
+        const key = `${from}->${to}`;
+        const existing = pairs.get(key);
+        if (existing) {
+          existing.count = (existing.count ?? 1) + 1;
+        } else {
+          pairs.set(key, {
+            id: `chg-arch-edge:${layerId}:${key}`,
+            sourceId: from,
+            targetId: to,
+            state: changeStateOf(e.diffStatus),
+            count: 1
+          });
+        }
+      }
+      edgeOverlays.push(...pairs.values());
+    }
+
+    const count = itemIds.size;
+    if (count === 0 && edgeOverlays.length === 0) continue;
+    const style =
+      kind === "planned" ? { ...ARCHITECTURE_OVERLAY_STYLES.planned, badgeLabel: status.badge } : ARCHITECTURE_OVERLAY_STYLES[kind];
+    overlays.push({
+      id: `layer-${kind}:layer:${layerId}`,
+      kind,
+      scopeId: layerId,
+      architectureLayerId: layerId,
+      key: architectureLayerKey(kind, layerId),
+      extent: { anchorIds: anchorIdsOf(nodeAnnotations, edgeOverlays) },
+      title: architectureOverlayTitle(kind, scopeName),
+      subtitle: architectureOverlaySubtitle(kind, count),
+      source: "builtin",
+      defaultVisible: kind === "planned" || (kind === "change" && snapshot.target.kind === "pr"),
+      defaultOpacity: 1,
+      style,
+      count,
+      nodeAnnotations,
+      edgeOverlays,
+      regionOverlays: []
+    });
+  }
+  return overlays;
 }

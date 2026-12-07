@@ -1,0 +1,466 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  type ArchitectureOperationInput,
+  runArchitectureOperation,
+  validateArchitectureSubmission
+} from "../src/core/architecture-operation.js";
+import { walkArchitecture } from "../src/core/architecture-model.js";
+import { FlowLensEngine } from "../src/core/engine.js";
+import { runCmd } from "../src/core/git-utils.js";
+import { produceArchitectureLayerOverlays, withArchitectureOverlayCounts } from "../src/core/map-layers.js";
+import type { ArchitectureLayerNode, FlowLensSnapshot } from "../src/core/types.js";
+import { startFlowLensServer } from "../src/server/http-server.js";
+
+process.env.FLOWLENS_DISABLE_BG_AI = "1";
+process.env.FLOWLENS_AI_LOG = "0";
+
+const originalHome = process.env.FLOWLENS_HOME;
+const tempDirs: string[] = [];
+function createTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `flowlens-arch-${prefix}-`));
+  tempDirs.push(dir);
+  return dir;
+}
+
+const DEPENDENCY_KINDS = new Set(["calls", "imports", "injects", "implements", "layer_bypass"]);
+
+function codeFiles(snap: FlowLensSnapshot): Set<string> {
+  return new Set(snap.nodes.filter((n) => n.kind !== "external").map((n) => n.filePath.replace(/\\/g, "/")));
+}
+
+function leavesOf(layers: ArchitectureLayerNode[]): ArchitectureLayerNode[] {
+  return Array.from(walkArchitecture(layers)).filter((l) => l.children.length === 0);
+}
+
+function filesOf(layer: ArchitectureLayerNode): string[] {
+  return layer.children.length === 0 ? layer.modules : layer.children.flatMap(filesOf);
+}
+
+let realSnapshot: FlowLensSnapshot;
+
+beforeAll(async () => {
+  process.env.FLOWLENS_HOME = createTempDir("home");
+  const engine = new FlowLensEngine({ watch: false, initialTarget: { cwd: process.cwd() } });
+  realSnapshot = await engine.initialize();
+  engine.dispose();
+}, 120_000);
+
+afterAll(() => {
+  if (originalHome === undefined) delete process.env.FLOWLENS_HOME;
+  else process.env.FLOWLENS_HOME = originalHome;
+  for (const d of tempDirs.splice(0)) {
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      // Ignore Windows file lock race
+    }
+  }
+});
+
+describe("Architecture layers of the real FlowLens repository (no AI)", () => {
+  it("places every module in exactly one leaf, with 3-7 top-level layers and bounded splits", () => {
+    const model = realSnapshot.architecture!;
+    expect(model.source).toBe("deterministic");
+    expect(model.layers.length).toBeGreaterThanOrEqual(3);
+    expect(model.layers.length).toBeLessThanOrEqual(7);
+
+    const placed = new Map<string, number>();
+    for (const leaf of leavesOf(model.layers)) {
+      expect(leaf.modules.length).toBeGreaterThan(0);
+      for (const m of leaf.modules) placed.set(m, (placed.get(m) ?? 0) + 1);
+    }
+    const expected = codeFiles(realSnapshot);
+    expect(new Set(placed.keys())).toEqual(expected);
+    expect(Array.from(placed.values()).every((n) => n === 1)).toBe(true);
+
+    for (const layer of walkArchitecture(model.layers)) {
+      expect(layer.name.length).toBeGreaterThan(1);
+      expect(layer.purpose.length).toBeGreaterThan(9);
+      expect(layer.moduleCount).toBe(filesOf(layer).length);
+      if (layer.children.length > 0) {
+        expect(layer.children.length).toBeGreaterThanOrEqual(2);
+        expect(layer.children.length).toBeLessThanOrEqual(7);
+        expect(layer.modules).toEqual([]);
+        expect(layer.children.every((c) => c.parentId === layer.id && c.depth === layer.depth + 1)).toBe(true);
+      }
+    }
+  });
+
+  it("derives top-level call edges exactly from the real imports and calls", () => {
+    const top = realSnapshot.architecture!.layers;
+    const layerOfFile = new Map<string, string>();
+    for (const l of top) for (const f of filesOf(l)) layerOfFile.set(f, l.id);
+    const fileOfNode = new Map(realSnapshot.nodes.map((n) => [n.id, n.filePath.replace(/\\/g, "/")]));
+
+    const realEdges = new Set<string>();
+    for (const e of realSnapshot.edges) {
+      if (!DEPENDENCY_KINDS.has(e.kind) || e.diffStatus === "removed") continue;
+      const from = layerOfFile.get(fileOfNode.get(e.source) ?? "");
+      const to = layerOfFile.get(fileOfNode.get(e.target) ?? "");
+      if (from && to && from !== to) realEdges.add(`${from}->${to}`);
+    }
+    const drawn = new Set(top.flatMap((l) => l.calls.map((c) => `${l.id}->${c.toLayerId}`)));
+    expect(drawn).toEqual(realEdges);
+    expect(drawn.size).toBeGreaterThan(0);
+    for (const l of top) for (const c of l.calls) expect(c.why.length).toBeGreaterThan(3);
+
+    // The entry layer (CLI, HTTP server, MCP) calls into the engine; the engine never calls back up.
+    const entry = top.find((l) => filesOf(l).includes("src/cli.ts"))!;
+    const engine = top.find((l) => filesOf(l).includes("src/core/engine.ts"))!;
+    expect(entry.id).not.toBe(engine.id);
+    expect(entry.calls.some((c) => c.toLayerId === engine.id)).toBe(true);
+    expect(engine.calls.some((c) => c.toLayerId === entry.id)).toBe(false);
+  });
+
+  it("lists the journeys that run through each layer", () => {
+    const top = realSnapshot.architecture!.layers;
+    const scenarioIds = new Set((realSnapshot.scenarios ?? []).map((s) => s.id));
+    const engine = top.find((l) => filesOf(l).includes("src/core/engine.ts"))!;
+    expect(engine.flows.length).toBeGreaterThan(0);
+    for (const l of walkArchitecture(top)) expect(l.flows.every((f) => scenarioIds.has(f))).toBe(true);
+  });
+});
+
+describe("Architecture-scoped overlays", () => {
+  function snapshotWithChangeAndPin(): { snap: FlowLensSnapshot; changedFile: string; pinnedFile: string } {
+    const changedFile = "src/core/engine.ts";
+    const pinnedFile = "src/providers/settings-store.ts";
+    const snap: FlowLensSnapshot = structuredClone(realSnapshot);
+    for (const n of snap.nodes) {
+      n.diffStatus = n.filePath.replace(/\\/g, "/") === changedFile ? "modified" : "unchanged";
+    }
+    for (const e of snap.edges) e.diffStatus = "unchanged";
+    snap.pinnedChanges = [
+      {
+        id: "pin-arch",
+        targetType: "node",
+        targetId: snap.nodes.find((n) => n.filePath.replace(/\\/g, "/") === pinnedFile)!.id,
+        targetLabel: "Settings store",
+        instruction: "Encrypt tokens at rest",
+        createdAt: new Date(0).toISOString()
+      }
+    ];
+    snap.architecture = withArchitectureOverlayCounts(snap);
+    return { snap, changedFile, pinnedFile };
+  }
+
+  function chainTo(layers: ArchitectureLayerNode[], file: string): ArchitectureLayerNode[] {
+    for (const l of layers) {
+      if (!filesOf(l).includes(file)) continue;
+      return [l, ...chainTo(l.children, file)];
+    }
+    return [];
+  }
+
+  it("counts a change for its leaf and every ancestor, and nowhere else", () => {
+    const { snap, changedFile, pinnedFile } = snapshotWithChangeAndPin();
+    const chain = chainTo(snap.architecture!.layers, changedFile);
+    expect(chain.length).toBeGreaterThanOrEqual(2);
+    for (const l of chain) expect(l.overlayCounts?.change).toBe(1);
+    for (const l of snap.architecture!.layers) {
+      if (!chain.includes(l)) expect(l.overlayCounts?.change).toBe(0);
+    }
+    for (const l of chainTo(snap.architecture!.layers, pinnedFile)) expect(l.overlayCounts?.planned).toBe(1);
+
+    const unreached = snap.flowCoverage?.unreachedModules.length ?? 0;
+    const topCoverage = snap.architecture!.layers.reduce((n, l) => n + (l.overlayCounts?.coverage ?? 0), 0);
+    expect(topCoverage).toBe(unreached);
+  });
+
+  it("scopes overlays to one layer, keyed by kind and layer id, annotating its sub-layers or modules", () => {
+    const { snap, changedFile } = snapshotWithChangeAndPin();
+    const chain = chainTo(snap.architecture!.layers, changedFile);
+    const [top, child] = chain;
+
+    const rootChange = produceArchitectureLayerOverlays(snap, "root").find((o) => o.kind === "change")!;
+    expect(rootChange.key).toBe("change:layer:root");
+    expect(rootChange.count).toBe(1);
+    expect(Object.keys(rootChange.nodeAnnotations)).toEqual([top!.id]);
+
+    const topChange = produceArchitectureLayerOverlays(snap, top!.id).find((o) => o.kind === "change")!;
+    expect(topChange.key).toBe(`change:layer:${top!.id}`);
+    expect(topChange.architectureLayerId).toBe(top!.id);
+    expect(Object.keys(topChange.nodeAnnotations)).toEqual([child!.id]);
+
+    const leaf = chain[chain.length - 1]!;
+    const leafChange = produceArchitectureLayerOverlays(snap, leaf.id).find((o) => o.kind === "change")!;
+    expect(Object.keys(leafChange.nodeAnnotations)).toEqual([changedFile]);
+
+    const untouched = snap.architecture!.layers.find((l) => !chain.includes(l) && (l.overlayCounts?.planned ?? 0) === 0)!;
+    expect(produceArchitectureLayerOverlays(snap, untouched.id).some((o) => o.kind === "change")).toBe(false);
+  });
+});
+
+function sampleInput(): ArchitectureOperationInput {
+  const unit = (id: string, uses: string[]) => ({ id, files: [id], fileCount: 1, title: id, uses });
+  return {
+    repoName: "shop",
+    units: [
+      unit("src/cli.ts", ["src/orders.ts"]),
+      unit("src/http.ts", ["src/orders.ts"]),
+      unit("src/orders.ts", ["src/store.ts"]),
+      unit("src/billing.ts", ["src/store.ts"]),
+      unit("src/store.ts", [])
+    ],
+    flows: [],
+    draft: [],
+    limits: { topLevelLayers: [3, 7], childrenPerLayer: [2, 7], maxFilesPerLeaf: 12, maxDepth: 6 }
+  };
+}
+
+function validTree(): Record<string, unknown> {
+  return {
+    layers: [
+      {
+        id: "ways-in",
+        name: "Ways in",
+        purpose: "Lets people start the work from a terminal or over the web.",
+        calls: [{ toLayerId: "ordering", why: "Hands each request to the order logic." }],
+        children: [
+          { id: "terminal", name: "Terminal", purpose: "Runs the shop from the command line.", units: ["src/cli.ts"] },
+          { id: "web", name: "Web server", purpose: "Answers requests sent over the web.", units: ["src/http.ts"] }
+        ]
+      },
+      {
+        id: "ordering",
+        name: "Ordering & billing",
+        purpose: "Takes orders and bills customers for them.",
+        calls: [{ toLayerId: "storage", why: "Saves orders and invoices." }],
+        units: ["src/orders.ts", "src/billing.ts"]
+      },
+      { id: "storage", name: "Storage", purpose: "Keeps everything the shop needs to remember.", units: ["src/store.ts"] }
+    ]
+  };
+}
+
+describe("Architecture operation submit check (objective facts only)", () => {
+  it("accepts a tree that places every unit once with backed calls", () => {
+    const verdict = validateArchitectureSubmission(sampleInput(), validTree());
+    expect(verdict.issues).toEqual([]);
+    expect(verdict.approved).toBe(true);
+  });
+
+  it("rejects a missing unit, a duplicated unit and an unbacked call, explaining each", () => {
+    const tree = validTree() as { layers: Array<Record<string, unknown>> };
+    tree.layers[1]!.units = ["src/orders.ts", "src/cli.ts"];
+    tree.layers[2]!.calls = [{ toLayerId: "ways-in", why: "Tells the screens what changed." }];
+    const verdict = validateArchitectureSubmission(sampleInput(), tree);
+    expect(verdict.approved).toBe(false);
+    const text = verdict.issues.join("\n");
+    expect(text).toContain("src/billing.ts");
+    expect(text).toMatch(/more than one leaf: src\/cli\.ts/);
+    expect(text).toMatch(/'storage' says it calls 'ways-in'/);
+  });
+
+  it("rejects calls to non-siblings, too few top-level layers, mixed leaves and folder-path names", () => {
+    const tooFew = validateArchitectureSubmission(sampleInput(), {
+      layers: [{ id: "all", name: "src/core", purpose: "Everything in one box for now.", units: sampleInput().units.map((u) => u.id) }]
+    });
+    expect(tooFew.issues.join("\n")).toMatch(/top level has 1 layers; it must have 3\.\.7/);
+    expect(tooFew.issues.join("\n")).toMatch(/path or file name/);
+
+    const tree = validTree() as { layers: Array<Record<string, unknown>> };
+    (tree.layers[0]!.children as Array<Record<string, unknown>>)[0]!.calls = [{ toLayerId: "ordering", why: "Places orders." }];
+    tree.layers[0]!.units = ["src/store.ts"];
+    const verdict = validateArchitectureSubmission(sampleInput(), tree);
+    const text = verdict.issues.join("\n");
+    expect(text).toMatch(/'terminal' calls 'ordering', which is not one of its siblings \(its siblings: web\)/);
+    expect(text).toContain("that dependency belongs on 'ways-in' -> 'ordering'");
+    expect(text).toMatch(/both children and units/);
+  });
+});
+
+describe("Architecture operation with a scripted model", () => {
+  const scripted = (replies: string[]) => {
+    const prompts: string[] = [];
+    const runner = async (prompt: string) => {
+      prompts.push(prompt);
+      return { text: replies.shift() ?? "", provider: "scripted" };
+    };
+    return { runner, prompts };
+  };
+
+  it("is approved on the first try when the submission passes", async () => {
+    const { runner, prompts } = scripted([JSON.stringify(validTree())]);
+    const result = await runArchitectureOperation(sampleInput(), runner);
+    expect(result.approved).toBe(true);
+    expect(result.attempts).toBe(1);
+    expect(result.output?.layers.map((l) => l.id)).toEqual(["ways-in", "ordering", "storage"]);
+    expect(prompts[0]).toContain("# Skill: flowlens-architecture");
+    expect(prompts[0]).toContain("You have 3 attempts in total");
+  });
+
+  it("retries with the rejection reasons and is approved after fixing them", async () => {
+    const broken = validTree() as { layers: Array<Record<string, unknown>> };
+    broken.layers[1]!.units = ["src/orders.ts"];
+    const { runner, prompts } = scripted([`Here you go:\n${JSON.stringify(broken)}`, JSON.stringify(validTree())]);
+    const result = await runArchitectureOperation(sampleInput(), runner);
+    expect(result.approved).toBe(true);
+    expect(result.attempts).toBe(2);
+    expect(prompts[1]).toContain("Previous submission rejected (2 attempts left)");
+    expect(prompts[1]).toContain("src/billing.ts");
+  });
+
+  it("returns the last submission flagged not approved when attempts run out", async () => {
+    const broken = JSON.stringify({ layers: [{ id: "a", name: "All", purpose: "Everything in one place.", units: ["src/cli.ts"] }] });
+    const { runner, prompts } = scripted([broken, broken, `Approved! ${broken}`]);
+    const result = await runArchitectureOperation(sampleInput(), runner);
+    expect(result.approved).toBe(false);
+    expect(result.attempts).toBe(3);
+    expect(result.output?.layers[0]?.id).toBe("a");
+    expect(prompts[2]).toContain("final attempt");
+  });
+
+  it("fails without output when the model never submits valid JSON or throws", async () => {
+    let calls = 0;
+    const result = await runArchitectureOperation(sampleInput(), async () => {
+      calls += 1;
+      if (calls === 2) throw new Error("model offline");
+      return { text: "I think the layers are fine." };
+    });
+    expect(result.approved).toBe(false);
+    expect(result.output).toBeNull();
+    expect(calls).toBe(3);
+  });
+});
+
+async function createLayeredRepo(): Promise<string> {
+  const dir = createTempDir("repo");
+  await runCmd("git", ["init", "-b", "main"], dir);
+  await runCmd("git", ["config", "user.name", "Arch Test"], dir);
+  await runCmd("git", ["config", "user.email", "arch@flowlens.dev"], dir);
+  const write = (rel: string, body: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), body);
+  };
+  write("src/cli/main.ts", `import { OrderService } from "../orders/order-service";\nexport function main(argv: string[]): void {\n  new OrderService().place(argv[0] ?? "");\n}\n`);
+  write("src/orders/order-service.ts", `import { OrderStore } from "../storage/order-store";\nexport class OrderService {\n  private readonly store = new OrderStore();\n  public place(sku: string): void {\n    this.store.save(sku);\n  }\n}\n`);
+  write("src/orders/pricing.ts", `export class Pricing {\n  public priceOf(sku: string): number {\n    return sku.length;\n  }\n}\n`);
+  write("src/storage/order-store.ts", `export class OrderStore {\n  public save(sku: string): void {\n    console.log(sku);\n  }\n}\n`);
+  await runCmd("git", ["add", "-A"], dir);
+  await runCmd("git", ["commit", "-m", "Layered shop"], dir);
+  return dir;
+}
+
+/** A scripted model that renames the draft it is given; it answers other operations with nothing. */
+function draftRenamingModel(): { fn: (prompt: string) => Promise<{ text: string }>; architectureCalls: () => number } {
+  let architectureCalls = 0;
+  const fn = async (prompt: string) => {
+    if (!prompt.includes("# Skill: flowlens-architecture")) return { text: "{}" };
+    architectureCalls += 1;
+    const input = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1)) as ArchitectureOperationInput;
+    const rename = (layers: ArchitectureOperationInput["draft"]): ArchitectureOperationInput["draft"] =>
+      layers.map((l) => ({
+        ...l,
+        name: `Refined ${l.name}`.slice(0, 40),
+        purpose: `Refined responsibility of the ${l.name.toLowerCase()} part.`,
+        ...(l.children ? { children: rename(l.children) } : {})
+      }));
+    return { text: JSON.stringify({ layers: rename(input.draft) }) };
+  };
+  return { fn, architectureCalls: () => architectureCalls };
+}
+
+describe("Engine: deterministic tree first, AI tree progressively, then from cache", () => {
+  it("publishes the deterministic tree immediately and the AI tree when it lands", async () => {
+    const repo = await createLayeredRepo();
+    const model = draftRenamingModel();
+    const engine = new FlowLensEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: model.fn });
+    const refined = new Promise<FlowLensSnapshot>((resolve) => {
+      engine.on("snapshot", (s: FlowLensSnapshot) => {
+        if (s.architecture?.source === "ai") resolve(s);
+      });
+    });
+    const first = await engine.initialize();
+    expect(first.architecture?.source).toBe("deterministic");
+    expect(first.architecture!.layers.length).toBeGreaterThanOrEqual(3);
+
+    const later = await refined;
+    expect(later.architecture!.layers.every((l) => l.name.startsWith("Refined "))).toBe(true);
+    const placed = leavesOf(later.architecture!.layers).flatMap((l) => l.modules).sort();
+    expect(placed).toEqual(Array.from(codeFiles(later)).sort());
+    expect(model.architectureCalls()).toBe(1);
+    engine.dispose();
+
+    // A new session on the same modules reads the accepted tree from the cache without asking the model.
+    const again = draftRenamingModel();
+    const engine2 = new FlowLensEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: again.fn });
+    const cachedSnap = await engine2.initialize();
+    engine2.dispose();
+    expect(cachedSnap.architecture?.source).toBe("ai");
+    expect(again.architectureCalls()).toBe(0);
+  });
+
+  it("keeps an accepted tree across refreshes even when the disk cache cannot be written", async () => {
+    const repo = await createLayeredRepo();
+    const blockedHome = path.join(createTempDir("blocked"), "not-a-dir");
+    fs.writeFileSync(blockedHome, "a file where the cache folder would go");
+    const previousHome = process.env.FLOWLENS_HOME;
+    process.env.FLOWLENS_HOME = blockedHome;
+    try {
+      const model = draftRenamingModel();
+      const engine = new FlowLensEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: model.fn });
+      const refined = new Promise<void>((resolve) => {
+        engine.on("snapshot", (s: FlowLensSnapshot) => {
+          if (s.architecture?.source === "ai") resolve();
+        });
+      });
+      await engine.initialize();
+      await refined;
+      const afterRefresh = await engine.refresh();
+      engine.dispose();
+      expect(afterRefresh.architecture?.source).toBe("ai");
+      expect(model.architectureCalls()).toBe(1);
+    } finally {
+      process.env.FLOWLENS_HOME = previousHome;
+    }
+  });
+});
+
+describe("HTTP API: top two levels in the snapshot, deeper levels lazily", () => {
+  it("serves a trimmed tree in /api/snapshot and a layer's details from /api/layer/:id", async () => {
+    const srv = await startFlowLensServer({ port: 0, watch: false, initialTarget: { cwd: process.cwd() } });
+    try {
+      const snap = (await (await fetch(`${srv.url}api/snapshot`)).json()) as FlowLensSnapshot;
+      const top = snap.architecture!.layers;
+      expect(top.length).toBeGreaterThanOrEqual(3);
+      const deep = top.flatMap((l) => l.children).find((c) => c.childCount > 0);
+      expect(deep).toBeDefined();
+      expect(top.flatMap((l) => l.children).every((c) => c.children.length === 0)).toBe(true);
+
+      const root = (await (await fetch(`${srv.url}api/layer/root`)).json()) as {
+        layer: null;
+        children: ArchitectureLayerNode[];
+        modules: Array<{ path: string; leafId: string }>;
+      };
+      expect(root.layer).toBeNull();
+      expect(root.children.map((c) => c.id)).toEqual(top.map((l) => l.id));
+      expect(root.modules.length).toBe(codeFiles(realSnapshot).size);
+
+      const res = await fetch(`${srv.url}api/layer/${encodeURIComponent(deep!.id)}`);
+      expect(res.status).toBe(200);
+      const detail = (await res.json()) as {
+        layer: { id: string; childCount: number };
+        children: ArchitectureLayerNode[];
+        calls: unknown[];
+        flows: Array<{ id: string; title: string }>;
+        modules: Array<{ path: string; nodeIds: string[]; leafId: string }>;
+        overlays: Array<{ key: string }>;
+      };
+      expect(detail.layer.id).toBe(deep!.id);
+      expect(detail.children.length).toBe(deep!.childCount);
+      expect(detail.children.every((c) => c.parentId === deep!.id)).toBe(true);
+      expect(detail.modules.length).toBe(deep!.moduleCount);
+      expect(detail.modules.every((m) => m.nodeIds.length > 0)).toBe(true);
+      expect(detail.overlays.every((o) => o.key.endsWith(`:layer:${deep!.id}`))).toBe(true);
+      expect(Array.isArray(detail.calls)).toBe(true);
+
+      expect((await fetch(`${srv.url}api/layer/no-such-layer`)).status).toBe(404);
+    } finally {
+      await srv.close();
+    }
+  }, 120_000);
+});

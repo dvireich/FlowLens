@@ -1,7 +1,5 @@
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import type { CompletePromptOptions } from "../providers/types.js";
+import { loadSkillMarkdown } from "./skill-loader.js";
 import type { DiscoveredConcept } from "./types.js";
 
 export type OperationPromptRunner = (
@@ -171,39 +169,15 @@ export interface ComprehensionOperationResult {
 
 const MAX_ATTEMPTS = 2;
 
-let cachedSkillMarkdown: string | null = null;
-
 /**
  * Loads the principle-driven `skills/flowlens-comprehension/SKILL.md` rubric from disk
  * (resolving across source checkout, `dist/`, and `.github/extensions/flowlens/`).
  */
 export function loadComprehensionSkillMarkdown(): string {
-  if (cachedSkillMarkdown !== null) {
-    return cachedSkillMarkdown;
-  }
-
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    path.resolve(here, "skills", "flowlens-comprehension", "SKILL.md"),
-    path.resolve(here, "..", "skills", "flowlens-comprehension", "SKILL.md"),
-    path.resolve(here, "..", "..", "skills", "flowlens-comprehension", "SKILL.md"),
-    path.resolve(process.cwd(), "skills", "flowlens-comprehension", "SKILL.md")
-  ];
-
-  for (const candidate of candidates) {
-    try {
-      if (fs.existsSync(candidate)) {
-        cachedSkillMarkdown = fs.readFileSync(candidate, "utf8").trim();
-        return cachedSkillMarkdown;
-      }
-    } catch {
-      // Try next candidate path
-    }
-  }
-
-  cachedSkillMarkdown =
-    "Explain behavior and real-world effect using concrete everyday verbs, pair every change with both What Changed and Why It Changed, and surface helpful concept definitions.";
-  return cachedSkillMarkdown;
+  return loadSkillMarkdown(
+    "flowlens-comprehension",
+    "Explain behavior and real-world effect using concrete everyday verbs, pair every change with both What Changed and Why It Changed, and surface helpful concept definitions."
+  );
 }
 
 function isWithinBounds(value: unknown, minLen: number, maxLen: number): value is string {
@@ -654,7 +628,7 @@ function findTopLevelObjectSpans(text: string): string[] {
  * Agents often narrate before answering, wrap JSON in fences, or repeat the answer (pretty, then
  * compact). Takes the last complete JSON object in the reply, which is the final answer.
  */
-function parseJsonObjectFromText(rawText: string): Record<string, unknown> | null {
+export function parseJsonObjectFromText(rawText: string): Record<string, unknown> | null {
   const whole = tryParseObject(rawText.trim());
   if (whole) return whole;
   const spans = findTopLevelObjectSpans(rawText);

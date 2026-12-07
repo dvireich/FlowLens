@@ -17,19 +17,24 @@ import {
   runBackgroundSemanticEnrichment
 } from "./ai-enricher.js";
 import { analyzeRepositoryGraph } from "./analyzer/diff-engine.js";
+import { buildDeterministicArchitecture } from "./architecture-clustering.js";
+import { type ArchitectureEvidence, collectArchitectureEvidence } from "./architecture-model.js";
+import { loadCachedArchitecture, refineArchitectureWithAi } from "./architecture-operation.js";
 import { synthesizeMainSystemFlow } from "./flow-synthesizer.js";
 import { detectImprovements } from "./improvements.js";
-import { produceAllMapLayers } from "./map-layers.js";
+import { produceAllMapLayers, withArchitectureOverlayCounts } from "./map-layers.js";
 import { synthesizeScenariosWithCoverage } from "./scenario-synthesizer.js";
 import { type ResolveTargetOptions, resolveTarget } from "./target-resolver.js";
 import type {
   AgentRunState,
   ApplyChangesRequest,
+  ArchitectureModel,
   DeepQuestionRequest,
   DeepQuestionResponse,
   FlowLensSnapshot,
   PinnedChangeItem
 } from "./types.js";
+import { completePrompt } from "../providers/ai-provider.js";
 
 export interface FlowLensEngineOptions {
   initialTarget?: ResolveTargetOptions;
@@ -135,7 +140,10 @@ export class FlowLensEngine extends EventEmitter {
   private readonly questionRunner?: CustomQuestionRunner;
   private readonly changeApplier?: CustomChangeApplier;
   private readonly aiCompleteFn?: PromptCompletionFn;
-
+  private architecture?: ArchitectureModel;
+  private latestArchitectureEvidence?: ArchitectureEvidence;
+  private readonly architectureRuns = new Set<string>();
+  private readonly architectureFailures = new Set<string>();
   constructor(options: FlowLensEngineOptions = {}) {
     super();
     this.currentTargetOpts = options.initialTarget ?? { cwd: process.cwd() };
@@ -254,50 +262,93 @@ export class FlowLensEngine extends EventEmitter {
       activeAgentRun: this.activeAgentRun
     };
 
+    const evidence = collectArchitectureEvidence(nextSnapshot);
+    this.latestArchitectureEvidence = evidence;
+    this.architecture = loadCachedArchitecture(evidence) ?? buildDeterministicArchitecture(evidence);
+
+    const aiAvailable =
+      Boolean(this.aiCompleteFn) ||
+      (this.watchEnabled && capabilities.agents.preferredProvider !== "deterministic-structural");
+
     const sig = computeSemanticSignature(nextSnapshot);
     const cachedAi = loadCachedSemanticEnrichment(sig);
     if (cachedAi) {
       nextSnapshot = applySemanticEnrichmentToSnapshot(nextSnapshot, cachedAi);
-    } else if (
-      this.aiCompleteFn ||
-      (this.watchEnabled &&
-        capabilities.agents.preferredProvider !== "deterministic-structural")
-    ) {
+    } else if (aiAvailable) {
       void runBackgroundSemanticEnrichment(nextSnapshot, sig, {
         completeFn: this.aiCompleteFn,
         onPartialSnapshot: (partialSnap) => {
           if (this.snapshot && computeSemanticSignature(this.snapshot) === sig) {
-            const withState: FlowLensSnapshot = {
-              ...partialSnap,
-              pinnedChanges: [...this.pinnedChanges],
-              activeAgentRun: this.activeAgentRun
-            };
-            withState.layers = produceAllMapLayers(withState);
-            this.snapshot = withState;
-            this.emit("snapshot", this.snapshot);
+            this.publish(partialSnap);
           }
         }
       }).then((enriched) => {
         if (enriched && this.snapshot) {
           const curSig = computeSemanticSignature(this.snapshot);
           if (curSig === sig) {
-            const withState: FlowLensSnapshot = {
-              ...applySemanticEnrichmentToSnapshot(this.snapshot, enriched),
-              pinnedChanges: [...this.pinnedChanges],
-              activeAgentRun: this.activeAgentRun
-            };
-            withState.layers = produceAllMapLayers(withState);
-            this.snapshot = withState;
-            this.emit("snapshot", this.snapshot);
+            this.publish(applySemanticEnrichmentToSnapshot(this.snapshot, enriched));
           }
         }
       });
     }
 
-    nextSnapshot.layers = produceAllMapLayers(nextSnapshot);
-    this.snapshot = nextSnapshot;
-    this.emit("snapshot", nextSnapshot);
-    return nextSnapshot;
+    if (this.architecture.source === "deterministic" && aiAvailable) {
+      this.refineArchitectureInBackground(evidence, resolvedTarget.repoPath);
+    }
+
+    this.publish(nextSnapshot);
+    return this.snapshot!;
+  }
+
+  /** Stores and broadcasts a snapshot carrying the engine's live state (pins, agent run, architecture). */
+  private publish(base: FlowLensSnapshot): void {
+    this.snapshot = this.compose(base);
+    this.emit("snapshot", this.snapshot);
+  }
+
+  private compose(base: FlowLensSnapshot): FlowLensSnapshot {
+    const composed: FlowLensSnapshot = {
+      ...base,
+      pinnedChanges: [...this.pinnedChanges],
+      activeAgentRun: this.activeAgentRun,
+      architecture: this.architecture
+    };
+    composed.architecture = withArchitectureOverlayCounts(composed);
+    composed.layers = produceAllMapLayers(composed);
+    return composed;
+  }
+
+  /**
+   * Runs the AI architecture operation once per module set and swaps the refined tree in when it
+   * lands, as long as the repository still has the same modules.
+   */
+  private refineArchitectureInBackground(evidence: ArchitectureEvidence, repoPath: string): void {
+    if (
+      (process.env.FLOWLENS_DISABLE_BG_AI === "1" && !this.aiCompleteFn) ||
+      this.architectureRuns.has(evidence.signature) ||
+      this.architectureFailures.has(evidence.signature)
+    ) {
+      return;
+    }
+    this.architectureRuns.add(evidence.signature);
+    void refineArchitectureWithAi(evidence, this.aiCompleteFn ?? completePrompt, {
+      cwd: repoPath,
+      log: (message) => {
+        if (process.env.FLOWLENS_AI_LOG !== "0") process.stderr.write(`[flowlens:ai] ${message}\n`);
+      }
+    })
+      .catch(() => null)
+      .then((model) => {
+        this.architectureRuns.delete(evidence.signature);
+        if (!model) {
+          this.architectureFailures.add(evidence.signature);
+          return;
+        }
+        const latest = this.latestArchitectureEvidence;
+        if (!latest || latest.signature !== model.signature || !this.snapshot) return;
+        this.architecture = loadCachedArchitecture(latest) ?? model;
+        this.publish(this.snapshot);
+      });
   }
 
   addPinnedChange(
@@ -309,42 +360,18 @@ export class FlowLensEngine extends EventEmitter {
       createdAt: new Date().toISOString()
     };
     this.pinnedChanges.push(item);
-    if (this.snapshot) {
-      const updated: FlowLensSnapshot = {
-        ...this.snapshot,
-        pinnedChanges: [...this.pinnedChanges]
-      };
-      updated.layers = produceAllMapLayers(updated);
-      this.snapshot = updated;
-      this.emit("snapshot", this.snapshot);
-    }
+    if (this.snapshot) this.publish(this.snapshot);
     return item;
   }
 
   removePinnedChange(id: string): void {
     this.pinnedChanges = this.pinnedChanges.filter((p) => p.id !== id);
-    if (this.snapshot) {
-      const updated: FlowLensSnapshot = {
-        ...this.snapshot,
-        pinnedChanges: [...this.pinnedChanges]
-      };
-      updated.layers = produceAllMapLayers(updated);
-      this.snapshot = updated;
-      this.emit("snapshot", this.snapshot);
-    }
+    if (this.snapshot) this.publish(this.snapshot);
   }
 
   clearPinnedChanges(): void {
     this.pinnedChanges = [];
-    if (this.snapshot) {
-      const updated: FlowLensSnapshot = {
-        ...this.snapshot,
-        pinnedChanges: []
-      };
-      updated.layers = produceAllMapLayers(updated);
-      this.snapshot = updated;
-      this.emit("snapshot", this.snapshot);
-    }
+    if (this.snapshot) this.publish(this.snapshot);
   }
 
   getPendingFeedback(): {
@@ -373,14 +400,7 @@ export class FlowLensEngine extends EventEmitter {
       req,
       (progress) => {
         this.activeAgentRun = progress;
-        if (this.snapshot) {
-          const updated: FlowLensSnapshot = {
-            ...this.snapshot,
-            activeAgentRun: progress
-          };
-          updated.layers = produceAllMapLayers(updated);
-          this.snapshot = updated;
-        }
+        if (this.snapshot) this.snapshot = this.compose(this.snapshot);
         this.emit("agent-progress", progress);
       },
       this.changeApplier

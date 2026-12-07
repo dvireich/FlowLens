@@ -3401,8 +3401,8 @@ var MIN_DOC_EVIDENCE_LENGTH = 22;
 function cleanDocEvidence(doc, symbolName) {
   if (!doc) return "";
   const flattened = doc.replace(/`+/g, "").replace(/\s+/g, " ").trim();
-  const firstSentence = flattened.match(/^(.+?[.!?])(?:\s|$)/)?.[1] ?? "";
-  const cleaned = firstSentence || (flattened.length < 200 ? flattened : "");
+  const firstSentence2 = flattened.match(/^(.+?[.!?])(?:\s|$)/)?.[1] ?? "";
+  const cleaned = firstSentence2 || (flattened.length < 200 ? flattened : "");
   if (cleaned.length < MIN_DOC_EVIDENCE_LENGTH) return "";
   const lower = cleaned.toLowerCase();
   if (lower.includes("copyright") || lower.includes("license") || lower.includes("important:") || lower.startsWith("todo") || lower.startsWith("eslint") || lower.startsWith("@ts-")) {
@@ -6509,8 +6509,8 @@ function synthesizeConcreteNodeDiffSummary(node, allEdges, nodeById) {
 function cleanCommitOrPrSentence(raw) {
   const stripped = raw.replace(/^(?:feat|fix|refactor|perf|chore|docs|test|style|build|ci)(?:\([^)]*\))?!?:\s*/i, "").replace(/^#+\s*/gm, "").replace(/<!--[\s\S]*?-->/g, "").replace(/\s+/g, " ").trim();
   if (!stripped) return "";
-  const firstSentence = stripped.split(/(?<=[.!?])\s+/)[0] ?? stripped;
-  const capped = firstSentence.length > 180 ? `${firstSentence.slice(0, 177).trim()}...` : firstSentence;
+  const firstSentence2 = stripped.split(/(?<=[.!?])\s+/)[0] ?? stripped;
+  const capped = firstSentence2.length > 180 ? `${firstSentence2.slice(0, 177).trim()}...` : firstSentence2;
   const formatted = capped.charAt(0).toUpperCase() + capped.slice(1);
   return /[.!?]$/.test(formatted) ? formatted : `${formatted}.`;
 }
@@ -11792,8 +11792,8 @@ async function testForgeProviderConnection(_cwd, targetProvider = "github", over
 // src/core/engine.ts
 import { randomUUID as randomUUID4 } from "node:crypto";
 import { EventEmitter } from "node:events";
-import fs13 from "node:fs";
-import path16 from "node:path";
+import fs14 from "node:fs";
+import path19 from "node:path";
 
 // src/core/ai-enricher.ts
 import crypto5 from "node:crypto";
@@ -11801,34 +11801,42 @@ import fs11 from "node:fs";
 import os8 from "node:os";
 import path14 from "node:path";
 
-// src/core/comprehension-operation.ts
+// src/core/skill-loader.ts
 import fs10 from "node:fs";
 import path13 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-var MAX_ATTEMPTS = 2;
-var cachedSkillMarkdown = null;
-function loadComprehensionSkillMarkdown() {
-  if (cachedSkillMarkdown !== null) {
-    return cachedSkillMarkdown;
-  }
+var cache = /* @__PURE__ */ new Map();
+function loadSkillMarkdown(skillName, fallback) {
+  const cached = cache.get(skillName);
+  if (cached !== void 0) return cached;
   const here = path13.dirname(fileURLToPath2(import.meta.url));
   const candidates = [
-    path13.resolve(here, "skills", "flowlens-comprehension", "SKILL.md"),
-    path13.resolve(here, "..", "skills", "flowlens-comprehension", "SKILL.md"),
-    path13.resolve(here, "..", "..", "skills", "flowlens-comprehension", "SKILL.md"),
-    path13.resolve(process.cwd(), "skills", "flowlens-comprehension", "SKILL.md")
+    path13.resolve(here, "skills", skillName, "SKILL.md"),
+    path13.resolve(here, "..", "skills", skillName, "SKILL.md"),
+    path13.resolve(here, "..", "..", "skills", skillName, "SKILL.md"),
+    path13.resolve(process.cwd(), "skills", skillName, "SKILL.md")
   ];
   for (const candidate of candidates) {
     try {
       if (fs10.existsSync(candidate)) {
-        cachedSkillMarkdown = fs10.readFileSync(candidate, "utf8").trim();
-        return cachedSkillMarkdown;
+        const text = fs10.readFileSync(candidate, "utf8").trim();
+        cache.set(skillName, text);
+        return text;
       }
     } catch {
     }
   }
-  cachedSkillMarkdown = "Explain behavior and real-world effect using concrete everyday verbs, pair every change with both What Changed and Why It Changed, and surface helpful concept definitions.";
-  return cachedSkillMarkdown;
+  cache.set(skillName, fallback);
+  return fallback;
+}
+
+// src/core/comprehension-operation.ts
+var MAX_ATTEMPTS = 2;
+function loadComprehensionSkillMarkdown() {
+  return loadSkillMarkdown(
+    "flowlens-comprehension",
+    "Explain behavior and real-world effect using concrete everyday verbs, pair every change with both What Changed and Why It Changed, and surface helpful concept definitions."
+  );
 }
 function isWithinBounds(value, minLen, maxLen) {
   if (typeof value !== "string") return false;
@@ -13135,9 +13143,1046 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
   return orderedMerged;
 }
 
-// src/core/map-layers.ts
-import fs12 from "node:fs";
+// src/core/architecture-clustering.ts
+import path16 from "node:path";
+
+// src/core/architecture-model.ts
+import crypto6 from "node:crypto";
 import path15 from "node:path";
+var ARCHITECTURE_ROOT_ID = "root";
+var DEPENDENCY_EDGE_KINDS = /* @__PURE__ */ new Set([
+  "calls",
+  "imports",
+  "injects",
+  "implements",
+  "layer_bypass"
+]);
+var ACRONYMS3 = /* @__PURE__ */ new Set([
+  "api",
+  "ui",
+  "cli",
+  "sdk",
+  "mcp",
+  "db",
+  "sql",
+  "http",
+  "https",
+  "jwt",
+  "sso",
+  "ai",
+  "ml",
+  "io",
+  "url",
+  "json",
+  "xml",
+  "html",
+  "css",
+  "dto",
+  "id",
+  "pr",
+  "ci",
+  "ssh"
+]);
+function normalizePath(p) {
+  return p.replace(/\\/g, "/");
+}
+function humanizeName(raw) {
+  const words = raw.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean);
+  if (words.length === 0) return raw;
+  return words.map((w, i) => {
+    const low = w.toLowerCase();
+    if (ACRONYMS3.has(low)) return low.toUpperCase();
+    return i === 0 ? low.charAt(0).toUpperCase() + low.slice(1) : low;
+  }).join(" ");
+}
+function inSentence(name) {
+  const first = name.split(" ")[0] ?? "";
+  return first.length > 1 && first === first.toUpperCase() ? name : name.charAt(0).toLowerCase() + name.slice(1);
+}
+var SOURCE_ROOT_DIRS = /* @__PURE__ */ new Set(["", ".", "src", "lib", "source", "app", "pkg"]);
+function moduleTitle(filePath) {
+  const stem = path15.posix.basename(filePath).replace(/\.[^.]+$/, "");
+  if (/^(index|main|mod|__init__|program)$/i.test(stem)) {
+    const dir = path15.posix.basename(path15.posix.dirname(filePath));
+    return SOURCE_ROOT_DIRS.has(dir.toLowerCase()) ? `Package ${stem.toLowerCase()}` : `${humanizeName(dir)} ${stem.toLowerCase()}`;
+  }
+  return humanizeName(stem);
+}
+function firstSentence(text, maxChars = 200) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  const sentence = clean.match(/^(.{12,}?[.!?])(?:\s|$)/)?.[1] ?? clean;
+  return sentence.length > maxChars ? `${sentence.slice(0, maxChars - 1).trimEnd()}\u2026` : sentence;
+}
+function computeArchitectureSignature(repoName, modulePaths) {
+  const hash = crypto6.createHash("sha256");
+  hash.update("architecture-v1:");
+  hash.update(repoName);
+  for (const p of [...modulePaths].sort()) hash.update(`|${p}`);
+  return hash.digest("hex").slice(0, 24);
+}
+function collectArchitectureEvidence(snapshot) {
+  const fileOfNode = /* @__PURE__ */ new Map();
+  const byPath = /* @__PURE__ */ new Map();
+  for (const node of snapshot.nodes) {
+    if (node.kind === "external" || !node.filePath) continue;
+    const filePath = normalizePath(node.filePath);
+    fileOfNode.set(node.id, filePath);
+    let mod = byPath.get(filePath);
+    if (!mod) {
+      mod = { path: filePath, nodeIds: [], title: moduleTitle(filePath), symbols: [], diffStatus: node.diffStatus };
+      byPath.set(filePath, mod);
+    }
+    mod.nodeIds.push(node.id);
+    if (node.kind !== "module" && !mod.symbols.includes(node.name)) mod.symbols.push(node.name);
+    if (!mod.doc && node.summarySource === "doc" && node.summary) mod.doc = firstSentence(node.summary, 240);
+    if (!mod.triggerKind && node.triggerKind) mod.triggerKind = node.triggerKind;
+    if (mod.diffStatus === "unchanged" && node.diffStatus !== "unchanged") mod.diffStatus = node.diffStatus;
+  }
+  const dependencies = /* @__PURE__ */ new Map();
+  for (const edge of snapshot.edges) {
+    if (!DEPENDENCY_EDGE_KINDS.has(edge.kind) || edge.diffStatus === "removed") continue;
+    const from = fileOfNode.get(edge.source);
+    const to = fileOfNode.get(edge.target);
+    if (!from || !to || from === to) continue;
+    const set = dependencies.get(from) ?? /* @__PURE__ */ new Set();
+    set.add(to);
+    dependencies.set(from, set);
+  }
+  const flows = (snapshot.scenarios ?? []).map((sc) => {
+    const files = /* @__PURE__ */ new Set();
+    for (const st of sc.steps) {
+      for (const nodeId of [st.nodeId, ...st.collaboratorNodeIds]) {
+        const f = fileOfNode.get(nodeId);
+        if (f) files.add(f);
+      }
+    }
+    return { id: sc.id, title: sc.title, story: sc.story, modules: Array.from(files) };
+  });
+  const modules = Array.from(byPath.values()).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  return {
+    repoName: snapshot.target.repoName,
+    projectPurpose: snapshot.mainFlow.narrative || void 0,
+    modules,
+    dependencies,
+    flows,
+    subsystems: (snapshot.subsystems ?? []).map((s) => ({ id: s.id, name: s.name, rootPath: s.rootPath })),
+    signature: computeArchitectureSignature(
+      snapshot.target.repoName,
+      modules.map((m) => m.path)
+    )
+  };
+}
+function countDependencies(dependencies, fromFiles, toFiles) {
+  const usedTargets = /* @__PURE__ */ new Map();
+  for (const f of fromFiles) {
+    for (const g of dependencies.get(f) ?? []) {
+      if (toFiles.has(g)) usedTargets.set(g, (usedTargets.get(g) ?? 0) + 1);
+    }
+  }
+  return usedTargets;
+}
+function joinNames(names, maxNamed = 2) {
+  if (names.length === 0) return "";
+  if (names.length === 1) return names[0];
+  if (names.length <= maxNamed) return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  const rest = names.length - maxNamed;
+  return `${names.slice(0, maxNamed).join(", ")} and ${rest} more`;
+}
+function describeCall(evidence, usedTargets) {
+  const titleByPath = new Map(evidence.modules.map((m) => [m.path, m.title]));
+  const names = Array.from(usedTargets.entries()).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([p]) => inSentence(titleByPath.get(p) ?? p));
+  return `Uses its ${joinNames(names)}.`;
+}
+function finalizeArchitecture(draft, evidence, unitFiles, source) {
+  const filesOf = /* @__PURE__ */ new Map();
+  const collect = (layer) => {
+    const files = layer.children && layer.children.length > 0 ? layer.children.flatMap(collect) : (layer.units ?? []).flatMap((u) => unitFiles.get(u) ?? []);
+    filesOf.set(layer, files);
+    return files;
+  };
+  draft.forEach(collect);
+  const build = (siblings, depth, parentId) => {
+    const siblingFiles = siblings.map((s) => new Set(filesOf.get(s) ?? []));
+    return siblings.map((layer, i) => {
+      const files = filesOf.get(layer) ?? [];
+      const fileSet = siblingFiles[i];
+      const draftedWhy = new Map((layer.calls ?? []).map((c) => [c.toLayerId, c.why]));
+      const calls = [];
+      siblings.forEach((other, j) => {
+        if (j === i) return;
+        const used = countDependencies(evidence.dependencies, fileSet, siblingFiles[j]);
+        if (used.size === 0) return;
+        let weight = 0;
+        for (const n of used.values()) weight += n;
+        calls.push({
+          toLayerId: other.id,
+          why: draftedWhy.get(other.id) || describeCall(evidence, used),
+          weight
+        });
+      });
+      const children = layer.children && layer.children.length > 0 ? build(layer.children, depth + 1, layer.id) : [];
+      return {
+        id: layer.id,
+        name: layer.name,
+        purpose: layer.purpose,
+        depth,
+        ...parentId ? { parentId } : {},
+        children,
+        childCount: children.length,
+        modules: children.length > 0 ? [] : [...files].sort(),
+        moduleCount: files.length,
+        flows: evidence.flows.filter((f) => f.modules.some((m) => fileSet.has(m))).map((f) => f.id),
+        calls
+      };
+    });
+  };
+  return { source, signature: evidence.signature, layers: build(draft, 0, void 0) };
+}
+function* walkArchitecture(layers) {
+  for (const layer of layers) {
+    yield layer;
+    yield* walkArchitecture(layer.children);
+  }
+}
+function findArchitectureLayer(model, layerId) {
+  if (!model) return void 0;
+  for (const layer of walkArchitecture(model.layers)) {
+    if (layer.id === layerId) return layer;
+  }
+  return void 0;
+}
+function filesInLayer(layer) {
+  if (layer.children.length === 0) return layer.modules;
+  return layer.children.flatMap(filesInLayer);
+}
+function trimArchitectureLayers(layers, levels) {
+  return layers.map((layer) => ({
+    ...layer,
+    children: levels > 1 ? trimArchitectureLayers(layer.children, levels - 1) : []
+  }));
+}
+function trimArchitecture(model, levels) {
+  return model ? { ...model, layers: trimArchitectureLayers(model.layers, levels) } : void 0;
+}
+function buildArchitectureLayerDetail(snapshot, layerId, overlays) {
+  const model = snapshot.architecture;
+  if (!model) return null;
+  const isRoot = layerId === ARCHITECTURE_ROOT_ID;
+  const layer = isRoot ? void 0 : findArchitectureLayer(model, layerId);
+  if (!isRoot && !layer) return null;
+  const scopeLayers = isRoot ? model.layers : layer.children;
+  const scopeRoots = isRoot ? model.layers : [layer];
+  const nodesByFile = /* @__PURE__ */ new Map();
+  for (const n of snapshot.nodes) {
+    if (n.kind === "external" || !n.filePath) continue;
+    const p = normalizePath(n.filePath);
+    const list = nodesByFile.get(p) ?? [];
+    list.push({ id: n.id, diffStatus: n.diffStatus });
+    nodesByFile.set(p, list);
+  }
+  const modules = [];
+  const flowIds = /* @__PURE__ */ new Set();
+  for (const top of scopeRoots) {
+    for (const l of walkArchitecture([top])) {
+      l.flows.forEach((f) => flowIds.add(f));
+      if (l.children.length > 0) continue;
+      for (const p of l.modules) {
+        const fileNodes = nodesByFile.get(p) ?? [];
+        modules.push({
+          path: p,
+          title: moduleTitle(p),
+          nodeIds: fileNodes.map((n) => n.id),
+          diffStatus: fileNodes.find((n) => n.diffStatus !== "unchanged")?.diffStatus ?? "unchanged",
+          leafId: l.id
+        });
+      }
+    }
+  }
+  const flows = (snapshot.scenarios ?? []).filter((sc) => flowIds.has(sc.id)).map((sc) => ({ id: sc.id, title: sc.title, triggerKind: sc.triggerKind }));
+  let layerSummary = null;
+  if (layer) {
+    const { children: _children, ...rest } = layer;
+    layerSummary = rest;
+  }
+  return {
+    layer: layerSummary,
+    children: trimArchitectureLayers(scopeLayers, 1),
+    calls: layer?.calls ?? [],
+    flows,
+    modules,
+    overlays
+  };
+}
+
+// src/core/architecture-clustering.ts
+var ARCHITECTURE_LIMITS = {
+  /** The top level is the big picture: 3 to 7 layers. */
+  topMinChildren: 3,
+  innerMinChildren: 2,
+  maxChildren: 7,
+  /** The deterministic builder stops splitting at this many files. */
+  leafTargetFiles: 8,
+  /** A leaf larger than this is not a "small cohesive group" any more. */
+  leafMaxFiles: 12,
+  maxDepth: 6
+};
+function classifySeeds(seeds, dependencies) {
+  const seedOfFile = /* @__PURE__ */ new Map();
+  seeds.forEach((s, i) => s.files.forEach((f) => seedOfFile.set(f, i)));
+  const usedBy = seeds.map(() => /* @__PURE__ */ new Set());
+  const uses = seeds.map(() => /* @__PURE__ */ new Set());
+  for (const [from, targets] of dependencies) {
+    const a = seedOfFile.get(from);
+    if (a === void 0) continue;
+    for (const to of targets) {
+      const b = seedOfFile.get(to);
+      if (b === void 0 || a === b) continue;
+      uses[a].add(b);
+      usedBy[b].add(a);
+    }
+  }
+  const others = Math.max(1, seeds.length - 1);
+  return seeds.map((s, i) => {
+    if (uses[i].size === 0 && usedBy[i].size >= 3 && usedBy[i].size / others >= 0.3) return "foundation";
+    return s.dir !== void 0 && s.files.length >= 2 ? "anchor" : "loose";
+  });
+}
+function isUnder(file, dir) {
+  return dir === "" || file.startsWith(`${dir}/`);
+}
+function relativeParts(file, scopeDir) {
+  return (scopeDir ? file.slice(scopeDir.length + 1) : file).split("/");
+}
+function compressScope(files, scopeDir) {
+  let scope = scopeDir;
+  for (; ; ) {
+    let shared;
+    for (const f of files) {
+      const parts = relativeParts(f, scope);
+      if (parts.length < 2 || shared !== void 0 && parts[0] !== shared) return scope;
+      shared = parts[0];
+    }
+    if (shared === void 0) return scope;
+    scope = scope ? `${scope}/${shared}` : shared;
+  }
+}
+function commonDir(files) {
+  return compressScope(files, "");
+}
+function seedsAt(files, scopeDir, subsystems, titleOf2) {
+  const byKey = /* @__PURE__ */ new Map();
+  for (const f of files) {
+    const sub = subsystems.find(
+      (s) => s.rootPath !== scopeDir && isUnder(s.rootPath, scopeDir) && isUnder(f, s.rootPath)
+    );
+    let key;
+    let seed;
+    if (sub) {
+      key = `sub:${sub.rootPath}`;
+      seed = { files: [], dir: sub.rootPath, label: sub.name };
+    } else {
+      const parts = relativeParts(f, scopeDir);
+      if (parts.length > 1) {
+        const dir = scopeDir ? `${scopeDir}/${parts[0]}` : parts[0];
+        key = `dir:${dir}`;
+        seed = { files: [], dir, label: humanizeName(parts[0]) };
+      } else {
+        key = `file:${f}`;
+        seed = { files: [], label: titleOf2(f) };
+      }
+    }
+    const existing = byKey.get(key) ?? seed;
+    existing.files.push(f);
+    byKey.set(key, existing);
+  }
+  return Array.from(byKey.values());
+}
+function expandSeeds(seeds, minChildren, dominantShare, subsystems, titleOf2) {
+  let current = seeds;
+  const total = current.reduce((n, s) => n + s.files.length, 0);
+  for (let guard = 0; guard < 8; guard += 1) {
+    const sorted = [...current].sort((a, b) => b.files.length - a.files.length);
+    const biggest = sorted[0];
+    const tooFew = current.length < minChildren;
+    const dominant = current.length > 1 && biggest?.dir !== void 0 && biggest.files.length / total >= dominantShare && biggest.files.length > ARCHITECTURE_LIMITS.leafTargetFiles;
+    if (!tooFew && !dominant) break;
+    const candidate = sorted.find((s) => s.dir !== void 0 && s.files.length > 1);
+    if (!candidate) break;
+    const inner = seedsAt(candidate.files, compressScope(candidate.files, candidate.dir), subsystems, titleOf2);
+    if (inner.length < 2) break;
+    current = current.filter((s) => s !== candidate).concat(inner);
+  }
+  return current;
+}
+function clusterSeeds(seeds, roles, dependencies, minCount, maxCount) {
+  const n = seeds.length;
+  const seedOfFile = /* @__PURE__ */ new Map();
+  seeds.forEach((s, i) => s.files.forEach((f) => seedOfFile.set(f, i)));
+  const adjacency = Array.from({ length: n }, () => /* @__PURE__ */ new Map());
+  const internal = new Array(n).fill(0);
+  for (const [from, targets] of dependencies) {
+    const a = seedOfFile.get(from);
+    if (a === void 0) continue;
+    for (const to of targets) {
+      const b = seedOfFile.get(to);
+      if (b === void 0) continue;
+      if (a === b) {
+        internal[a] += 1;
+      } else {
+        adjacency[a].set(b, (adjacency[a].get(b) ?? 0) + 1);
+        adjacency[b].set(a, (adjacency[b].get(a) ?? 0) + 1);
+      }
+    }
+  }
+  const degree = internal.map((w, i) => 2 * w + Array.from(adjacency[i].values()).reduce((x, y) => x + y, 0));
+  const twoM = degree.reduce((x, y) => x + y, 0);
+  const members = seeds.map((_, i) => [i]);
+  const size = seeds.map((s) => s.files.length);
+  const dirOf = seeds.map((s) => s.dir ?? path16.posix.dirname(s.files[0] ?? ""));
+  const active = new Set(seeds.map((_, i) => i));
+  const hasAnchor = roles.map((r) => r === "anchor");
+  const closed = roles.map((r) => r === "foundation");
+  const mayMergeFreely = (i, j) => !closed[i] && !closed[j] && !(hasAnchor[i] && hasAnchor[j]);
+  const uses = seeds.map(() => /* @__PURE__ */ new Set());
+  const usedBy = seeds.map(() => /* @__PURE__ */ new Set());
+  for (const [from, targets] of dependencies) {
+    const a = seedOfFile.get(from);
+    if (a === void 0) continue;
+    for (const to of targets) {
+      const b = seedOfFile.get(to);
+      if (b === void 0 || a === b) continue;
+      uses[a].add(b);
+      usedBy[b].add(a);
+    }
+  }
+  const createsTwoWayDependency = (i, j) => {
+    for (const k of /* @__PURE__ */ new Set([...uses[i], ...uses[j]])) {
+      if (k === i || k === j) continue;
+      const kUsesMerged = usedBy[i].has(k) || usedBy[j].has(k);
+      const alreadyTwoWay = uses[i].has(k) && usedBy[i].has(k) || uses[j].has(k) && usedBy[j].has(k);
+      if (kUsesMerged && !alreadyTwoWay) return true;
+    }
+    return false;
+  };
+  const better = (cand, best) => {
+    if (!best) return true;
+    if (Math.abs(cand.gain - best.gain) > 1e-12) return cand.gain > best.gain;
+    return size[cand.i] + size[cand.j] < size[best.i] + size[best.j];
+  };
+  while (active.size > minCount) {
+    const forced = active.size > maxCount;
+    const findBest = (respectRules) => {
+      let found = null;
+      for (const i2 of active) {
+        for (const [j2, w] of adjacency[i2]) {
+          if (j2 <= i2 || respectRules && !mayMergeFreely(i2, j2)) continue;
+          const gain = 2 * (w / twoM - degree[i2] / twoM * (degree[j2] / twoM));
+          const cand = { i: i2, j: j2, gain };
+          if (better(cand, found) && (!respectRules || !createsTwoWayDependency(i2, j2))) found = cand;
+        }
+      }
+      return found;
+    };
+    let best = findBest(true);
+    if (forced && !best) best = findBest(false);
+    if (forced && (!best || best.gain <= 0)) {
+      const isolated = Array.from(active).filter((i2) => degree[i2] === 0).sort((a, b) => size[a] - size[b])[0];
+      if (isolated !== void 0) {
+        const partner = Array.from(active).filter((j2) => j2 !== isolated).sort(
+          (a, b) => Number(dirOf[b] === dirOf[isolated]) - Number(dirOf[a] === dirOf[isolated]) || size[a] - size[b]
+        )[0];
+        best = { i: Math.min(isolated, partner), j: Math.max(isolated, partner), gain: 0 };
+      }
+    }
+    if (!best) {
+      if (active.size <= maxCount) break;
+      const [a, b] = Array.from(active).sort((x, y) => size[x] - size[y]);
+      best = { i: Math.min(a, b), j: Math.max(a, b), gain: 0 };
+    }
+    if (best.gain <= 1e-12 && active.size <= maxCount) break;
+    const { i, j } = best;
+    members[i] = members[i].concat(members[j]);
+    size[i] = size[i] + size[j];
+    degree[i] = degree[i] + degree[j];
+    hasAnchor[i] = hasAnchor[i] || hasAnchor[j] || closed[i] || closed[j];
+    closed[i] = false;
+    for (const [l, w] of adjacency[j]) {
+      adjacency[l].delete(j);
+      if (l === i) continue;
+      adjacency[i].set(l, (adjacency[i].get(l) ?? 0) + w);
+      adjacency[l].set(i, (adjacency[l].get(i) ?? 0) + w);
+    }
+    adjacency[i].delete(j);
+    adjacency[j].clear();
+    for (const k of uses[j]) {
+      usedBy[k].delete(j);
+      if (k !== i) {
+        uses[i].add(k);
+        usedBy[k].add(i);
+      }
+    }
+    for (const k of usedBy[j]) {
+      uses[k].delete(j);
+      if (k !== i) {
+        usedBy[i].add(k);
+        uses[k].add(i);
+      }
+    }
+    uses[i].delete(j);
+    usedBy[i].delete(j);
+    uses[j].clear();
+    usedBy[j].clear();
+    active.delete(j);
+  }
+  return Array.from(active).sort((a, b) => a - b).map((i) => members[i].map((s) => seeds[s]));
+}
+function slugify(name) {
+  return name.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "layer";
+}
+function rankByCentrality(files, dependencies) {
+  const inGroup = new Set(files);
+  const score = new Map(files.map((f) => [f, 0]));
+  for (const f of files) {
+    for (const g of dependencies.get(f) ?? []) {
+      if (!inGroup.has(g)) continue;
+      score.set(f, score.get(f) + 2);
+      score.set(g, score.get(g) + 1);
+    }
+  }
+  return [...files].sort((a, b) => score.get(b) - score.get(a) || (a < b ? -1 : 1));
+}
+function nameGroups(groups, dependencies, titleOf2, triggerOf, ancestorNames) {
+  const candidates = groups.map((g) => {
+    const largest = [...g.seeds].sort((a, b) => b.files.length - a.files.length)[0];
+    const central = rankByCentrality(g.files, dependencies).map(titleOf2);
+    const folderName = largest.dir !== void 0 && largest.files.length * 2 >= g.files.length ? largest.label : void 0;
+    const triggers = g.files.map(triggerOf).filter((t) => Boolean(t));
+    const entryName = new Set(triggers).size >= 2 && triggers.length / g.files.length >= 0.4 ? "Entry points" : void 0;
+    const ordered = [entryName, folderName, ...central].filter(
+      (n) => Boolean(n) && !ancestorNames.has(n)
+    );
+    return { primary: ordered[0] ?? central[0], alternates: ordered.slice(1) };
+  });
+  const names = candidates.map((c) => c.primary);
+  for (let i = 0; i < names.length; i += 1) {
+    if (names.filter((n) => n === names[i]).length < 2) continue;
+    const extra = candidates[i].alternates.find((a) => a !== names[i] && !names.includes(`${names[i]} & ${inSentence(a)}`));
+    names[i] = extra ? `${names[i]} & ${inSentence(extra)}` : `${names[i]} ${i + 1}`;
+  }
+  return names;
+}
+function joinLayerNames(names) {
+  if (names.length <= 2) return names.join(" and ");
+  return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
+}
+function orderTopDown(dependsOn, sizes) {
+  const n = sizes.length;
+  const reach = dependsOn.map((row) => [...row]);
+  for (let k = 0; k < n; k += 1) {
+    for (let i = 0; i < n; i += 1) {
+      for (let j = 0; j < n; j += 1) {
+        if (reach[i][k] && reach[k][j]) reach[i][j] = true;
+      }
+    }
+  }
+  const rank = new Array(n).fill(0);
+  for (let pass = 0; pass < n; pass += 1) {
+    for (let i = 0; i < n; i += 1) {
+      for (let j = 0; j < n; j += 1) {
+        if (i !== j && dependsOn[i][j] && !reach[j][i]) rank[j] = Math.max(rank[j], rank[i] + 1);
+      }
+    }
+  }
+  return Array.from({ length: n }, (_, i) => i).sort((a, b) => rank[a] - rank[b] || sizes[b] - sizes[a]);
+}
+function describePurpose(name, callers, callees, singleFileDoc) {
+  if (singleFileDoc) return singleFileDoc;
+  const mutual = callers.filter((c) => callees.includes(c));
+  const onlyCallers = callers.filter((c) => !mutual.includes(c));
+  const onlyCallees = callees.filter((c) => !mutual.includes(c));
+  if (mutual.length === 0 && onlyCallers.length === 0 && onlyCallees.length > 0) {
+    return `Starts the work here and hands it to ${joinLayerNames(onlyCallees)}.`;
+  }
+  if (mutual.length === 0 && onlyCallees.length === 0 && onlyCallers.length > 0) {
+    return `The groundwork ${joinLayerNames(onlyCallers)} ${onlyCallers.length === 1 ? "relies" : "rely"} on.`;
+  }
+  const clauses = [];
+  if (mutual.length > 0) clauses.push(`works hand in hand with ${joinLayerNames(mutual)}`);
+  if (onlyCallers.length > 0) clauses.push(`serves ${joinLayerNames(onlyCallers)}`);
+  if (onlyCallees.length > 0) clauses.push(`builds on ${joinLayerNames(onlyCallees)}`);
+  if (clauses.length === 0) return `${name} stands on its own; nothing else at this level depends on it.`;
+  const sentence = clauses.length === 1 ? clauses[0] : `${clauses.slice(0, -1).join(", ")} and ${clauses[clauses.length - 1]}`;
+  return `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.`;
+}
+var DeterministicArchitectureBuilder = class {
+  constructor(evidence) {
+    this.evidence = evidence;
+    this.titleByPath = new Map(evidence.modules.map((m) => [m.path, m.title]));
+    this.docByPath = new Map(
+      evidence.modules.filter((m) => m.doc).map((m) => [m.path, m.doc])
+    );
+    this.triggerByPath = new Map(
+      evidence.modules.filter((m) => m.triggerKind).map((m) => [m.path, m.triggerKind])
+    );
+  }
+  titleByPath;
+  docByPath;
+  triggerByPath;
+  titleOf = (file) => this.titleByPath.get(file) ?? file;
+  triggerOf = (file) => this.triggerByPath.get(file);
+  build() {
+    const files = this.evidence.modules.map((m) => m.path);
+    if (files.length === 0) return [];
+    return this.buildLevel(files, compressScope(files, ""), 0, void 0, /* @__PURE__ */ new Set());
+  }
+  buildLevel(files, scopeDir, depth, parentId, ancestorNames) {
+    const minChildren = depth === 0 ? ARCHITECTURE_LIMITS.topMinChildren : ARCHITECTURE_LIMITS.innerMinChildren;
+    const dominantShare = depth === 0 ? 0.7 : 0.6;
+    const seeds = expandSeeds(
+      seedsAt(files, scopeDir, this.evidence.subsystems, this.titleOf),
+      minChildren,
+      dominantShare,
+      this.evidence.subsystems,
+      this.titleOf
+    );
+    const clusters = clusterSeeds(
+      seeds,
+      classifySeeds(seeds, this.evidence.dependencies),
+      this.evidence.dependencies,
+      Math.min(ARCHITECTURE_LIMITS.topMinChildren, seeds.length),
+      ARCHITECTURE_LIMITS.maxChildren
+    );
+    const groups = clusters.map((c) => ({ seeds: c, files: c.flatMap((s) => s.files).sort() }));
+    if (groups.length < 2 && depth > 0) return [];
+    const names = nameGroups(groups, this.evidence.dependencies, this.titleOf, this.triggerOf, ancestorNames);
+    const fileSets = groups.map((g) => new Set(g.files));
+    const dependsOn = groups.map(
+      (g, i) => fileSets.map((target, j) => i !== j && g.files.some((f) => Array.from(this.evidence.dependencies.get(f) ?? []).some((t) => target.has(t))))
+    );
+    const order = orderTopDown(dependsOn, groups.map((g) => g.files.length));
+    const usedIds = /* @__PURE__ */ new Set();
+    return order.map((i) => {
+      const group = groups[i];
+      const name = names[i];
+      let id = parentId ? `${parentId}.${slugify(name)}` : slugify(name);
+      if (id === ARCHITECTURE_ROOT_ID) id = `${id}-layer`;
+      while (usedIds.has(id)) id = `${id}-${i + 1}`;
+      usedIds.add(id);
+      const callers = order.filter((j) => dependsOn[j][i]).map((j) => names[j]);
+      const callees = order.filter((j) => dependsOn[i][j]).map((j) => names[j]);
+      const singleDoc = group.files.length === 1 ? this.docByPath.get(group.files[0]) : void 0;
+      const purpose = describePurpose(name, callers, callees, singleDoc);
+      const canSplit = group.files.length > ARCHITECTURE_LIMITS.leafTargetFiles && depth + 1 < ARCHITECTURE_LIMITS.maxDepth;
+      const children = canSplit ? this.buildLevel(group.files, commonDir(group.files), depth + 1, id, /* @__PURE__ */ new Set([...ancestorNames, name])) : [];
+      return children.length >= 2 ? { id, name, purpose, children } : { id, name, purpose, units: group.files };
+    });
+  }
+};
+function buildDeterministicArchitectureDraft(evidence) {
+  return new DeterministicArchitectureBuilder(evidence).build();
+}
+function buildDeterministicArchitecture(evidence) {
+  const unitFiles = new Map(evidence.modules.map((m) => [m.path, [m.path]]));
+  return finalizeArchitecture(buildDeterministicArchitectureDraft(evidence), evidence, unitFiles, "deterministic");
+}
+
+// src/core/architecture-operation.ts
+import fs12 from "node:fs";
+import path17 from "node:path";
+var MAX_UNITS = 160;
+var MAX_ATTEMPTS2 = 3;
+var MAX_NAME_LENGTH = 40;
+var MAX_PURPOSE_LENGTH = 240;
+var MAX_WHY_LENGTH = 160;
+var MAX_IDENTIFIERS_IN_PROSE2 = 2;
+var AI_CALL_TIMEOUT_MS2 = 24e4;
+function loadArchitectureSkillMarkdown() {
+  return loadSkillMarkdown(
+    "flowlens-architecture",
+    "Explain the codebase like an engineer's design doc: big picture first, each layer has one clear responsibility, dependencies mostly point one way, name layers by responsibility and not by folder, 3 to 7 children per level."
+  );
+}
+function filesUnder(layer, unitFiles) {
+  if (layer.children && layer.children.length > 0) return layer.children.flatMap((c) => filesUnder(c, unitFiles));
+  return (layer.units ?? []).flatMap((u) => unitFiles.get(u) ?? []);
+}
+function countLeaves(layers) {
+  return layers.reduce((n, l) => n + (l.children && l.children.length > 0 ? countLeaves(l.children) : 1), 0);
+}
+function maxBranchDepth(layers, depth = 0) {
+  return layers.reduce(
+    (max, l) => Math.max(max, l.children && l.children.length > 0 ? maxBranchDepth(l.children, depth + 1) : depth),
+    -1
+  );
+}
+function collapseToLeafBudget(layers, unitFiles, maxLeaves) {
+  let current = layers;
+  while (countLeaves(current) > maxLeaves) {
+    const deepest = maxBranchDepth(current);
+    if (deepest <= 0) break;
+    const collapse = (ls, depth) => ls.map((l) => {
+      if (!l.children || l.children.length === 0) return l;
+      if (depth === deepest - 1) return { id: l.id, name: l.name, purpose: l.purpose, units: filesUnder(l, unitFiles) };
+      return { ...l, children: collapse(l.children, depth + 1) };
+    });
+    current = collapse(current, 0);
+  }
+  return current;
+}
+function buildArchitectureOperationInput(evidence, deterministicDraft) {
+  const unitFiles = /* @__PURE__ */ new Map();
+  let draft;
+  if (evidence.modules.length <= MAX_UNITS) {
+    for (const m of evidence.modules) unitFiles.set(m.path, [m.path]);
+    draft = deterministicDraft;
+  } else {
+    const fileUnits = new Map(evidence.modules.map((m) => [m.path, [m.path]]));
+    const toGroupUnits = (ls) => ls.map((l) => {
+      if (l.children && l.children.length > 0) return { ...l, children: toGroupUnits(l.children) };
+      const unitId = `unit:${l.id}`;
+      unitFiles.set(unitId, filesUnder(l, fileUnits));
+      return { ...l, units: [unitId] };
+    });
+    draft = toGroupUnits(collapseToLeafBudget(deterministicDraft, fileUnits, MAX_UNITS));
+  }
+  const unitOfFile = /* @__PURE__ */ new Map();
+  for (const [unitId, files] of unitFiles) for (const f of files) unitOfFile.set(f, unitId);
+  const moduleByPath = new Map(evidence.modules.map((m) => [m.path, m]));
+  const groupLabel = /* @__PURE__ */ new Map();
+  const labelGroups = (ls) => {
+    for (const l of ls) {
+      if (l.children && l.children.length > 0) labelGroups(l.children);
+      else for (const u of l.units ?? []) groupLabel.set(u, l.name);
+    }
+  };
+  labelGroups(draft);
+  const units = Array.from(unitFiles.entries()).map(([id, files]) => {
+    const uses = /* @__PURE__ */ new Set();
+    for (const f of files) {
+      for (const g of evidence.dependencies.get(f) ?? []) {
+        const target = unitOfFile.get(g);
+        if (target && target !== id) uses.add(target);
+      }
+    }
+    const single = files.length === 1 ? moduleByPath.get(files[0]) : void 0;
+    return {
+      id,
+      files: files.slice(0, 20),
+      fileCount: files.length,
+      title: single?.title ?? groupLabel.get(id) ?? id,
+      ...single && single.symbols.length > 0 ? { symbols: single.symbols.slice(0, 5) } : {},
+      ...single?.doc ? { doc: single.doc } : {},
+      ...single?.triggerKind ? { entryKind: single.triggerKind } : {},
+      uses: Array.from(uses).sort()
+    };
+  });
+  const input = {
+    repoName: evidence.repoName,
+    ...evidence.projectPurpose ? { projectPurpose: evidence.projectPurpose } : {},
+    units,
+    ...evidence.subsystems.length > 0 ? { subsystems: evidence.subsystems } : {},
+    flows: evidence.flows.map((f) => ({
+      id: f.id,
+      title: f.title,
+      story: f.story.slice(0, 220),
+      units: Array.from(new Set(f.modules.map((m) => unitOfFile.get(m)).filter((u) => Boolean(u)))).slice(0, 24)
+    })),
+    draft,
+    limits: {
+      topLevelLayers: [Math.min(ARCHITECTURE_LIMITS.topMinChildren, units.length), ARCHITECTURE_LIMITS.maxChildren],
+      childrenPerLayer: [ARCHITECTURE_LIMITS.innerMinChildren, ARCHITECTURE_LIMITS.maxChildren],
+      maxFilesPerLeaf: ARCHITECTURE_LIMITS.leafMaxFiles,
+      maxDepth: ARCHITECTURE_LIMITS.maxDepth
+    }
+  };
+  return { input, unitFiles };
+}
+function readTrimmed2(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+var CodeNameEvidence = class {
+  patterns;
+  constructor(input) {
+    const names = /* @__PURE__ */ new Set();
+    for (const u of input.units) {
+      for (const s of u.symbols ?? []) if (s.length >= 4 && /[a-z0-9][A-Z]|_/.test(s)) names.add(s);
+      for (const f of u.files) names.add(path17.posix.basename(f));
+    }
+    this.patterns = Array.from(names).map(
+      (n) => new RegExp(`(?<![\\w$.-])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`)
+    );
+  }
+  count(text) {
+    return this.patterns.filter((p) => p.test(text)).length;
+  }
+};
+function validateArchitectureSubmission(input, raw) {
+  if (!raw || !Array.isArray(raw.layers) || raw.layers.length === 0) {
+    return {
+      approved: false,
+      issues: ['Response must be a JSON object with a non-empty "layers" array.'],
+      normalized: null
+    };
+  }
+  const issues = [];
+  const unitById = new Map(input.units.map((u) => [u.id, u]));
+  const placements = /* @__PURE__ */ new Map();
+  const seenIds = /* @__PURE__ */ new Set();
+  const codeNames = new CodeNameEvidence(input);
+  const parseLayer = (rawLayer, depth, where) => {
+    if (!rawLayer || typeof rawLayer !== "object" || Array.isArray(rawLayer)) {
+      issues.push(`${where} is not an object.`);
+      return null;
+    }
+    const l = rawLayer;
+    const id = readTrimmed2(l.id);
+    const label = `Layer '${id || where}'`;
+    if (!/^[a-z0-9][a-z0-9.-]*$/.test(id) || id === ARCHITECTURE_ROOT_ID) {
+      issues.push(`${label} needs a lowercase kebab-case id (dots allowed, not "${ARCHITECTURE_ROOT_ID}").`);
+    } else if (seenIds.has(id)) {
+      issues.push(`${label} id is used twice; ids must be unique across the whole tree.`);
+    }
+    seenIds.add(id);
+    const name = readTrimmed2(l.name);
+    if (name.length < 2 || name.length > MAX_NAME_LENGTH) {
+      issues.push(`${label} name must be 2..${MAX_NAME_LENGTH} characters.`);
+    } else if (/[\\/]|\.(?:[cm]?[jt]sx?|py|cs|go|rs|java)\b/i.test(name)) {
+      issues.push(`${label} name '${name}' is a path or file name; name the layer by its responsibility.`);
+    }
+    const purpose = readTrimmed2(l.purpose);
+    if (purpose.length < 10 || purpose.length > MAX_PURPOSE_LENGTH) {
+      issues.push(`${label} purpose must be one sentence of 10..${MAX_PURPOSE_LENGTH} characters.`);
+    } else if (codeNames.count(purpose) > MAX_IDENTIFIERS_IN_PROSE2) {
+      issues.push(`${label} purpose lists code names; say what the layer is responsible for in plain words.`);
+    }
+    if (depth >= ARCHITECTURE_LIMITS.maxDepth) {
+      issues.push(`${label} is nested deeper than ${ARCHITECTURE_LIMITS.maxDepth} levels.`);
+    }
+    const calls = [];
+    if (Array.isArray(l.calls)) {
+      for (const c of l.calls) {
+        if (!c || typeof c !== "object") continue;
+        const toLayerId = readTrimmed2(c.toLayerId);
+        const why = readTrimmed2(c.why);
+        if (!toLayerId) continue;
+        if (why.length < 3 || why.length > MAX_WHY_LENGTH) {
+          issues.push(`${label} call to '${toLayerId}' needs a short why (3..${MAX_WHY_LENGTH} characters).`);
+        } else if (codeNames.count(why) > MAX_IDENTIFIERS_IN_PROSE2) {
+          issues.push(`${label} call to '${toLayerId}' lists code names in its why; give the plain reason.`);
+        }
+        calls.push({ toLayerId, why });
+      }
+    }
+    const rawChildren = Array.isArray(l.children) ? l.children : [];
+    const rawUnits = Array.isArray(l.units) ? l.units.map((u) => readTrimmed2(u)).filter(Boolean) : [];
+    if (rawChildren.length > 0) {
+      if (rawUnits.length > 0) {
+        issues.push(`${label} has both children and units; only leaves hold units, move them into a child.`);
+      }
+      const children = parseLevel(rawChildren, depth + 1, label);
+      return { id, name, purpose, children, calls };
+    }
+    if (rawUnits.length === 0) {
+      issues.push(`${label} is a leaf without units; every leaf must own at least one unit.`);
+    }
+    let fileCount = 0;
+    for (const u of rawUnits) {
+      const unit = unitById.get(u);
+      if (!unit) {
+        issues.push(`${label} lists unknown unit '${u}'.`);
+        continue;
+      }
+      fileCount += unit.fileCount;
+      placements.set(u, [...placements.get(u) ?? [], id]);
+    }
+    if (rawUnits.length > 1 && fileCount > input.limits.maxFilesPerLeaf) {
+      issues.push(
+        `${label} holds ${fileCount} files; a leaf is a small cohesive group of at most ${input.limits.maxFilesPerLeaf}, so split it into sub-layers.`
+      );
+    }
+    return { id, name, purpose, units: rawUnits, calls };
+  };
+  const unitsUnder = (layer) => layer.children && layer.children.length > 0 ? layer.children.flatMap(unitsUnder) : layer.units ?? [];
+  const parseLevel = (rawLayers, depth, where) => {
+    const [min, max] = depth === 0 ? input.limits.topLevelLayers : input.limits.childrenPerLayer;
+    if (rawLayers.length < min || rawLayers.length > max) {
+      issues.push(
+        depth === 0 ? `The top level has ${rawLayers.length} layers; it must have ${min}..${max}.` : `${where} has ${rawLayers.length} children; a layer splits into ${min}..${max} sub-layers.`
+      );
+    }
+    const layers2 = rawLayers.map((r, i) => parseLayer(r, depth, `${where} child ${i + 1}`)).filter((l) => l !== null);
+    const siblingUnits = new Map(layers2.map((l) => [l.id, new Set(unitsUnder(l))]));
+    for (const layer of layers2) {
+      const mine = siblingUnits.get(layer.id);
+      for (const call of layer.calls ?? []) {
+        const target = siblingUnits.get(call.toLayerId);
+        if (!target || call.toLayerId === layer.id) {
+          strayCalls.push({
+            from: layer.id,
+            to: call.toLayerId,
+            siblings: layers2.map((l) => l.id).filter((id) => id !== layer.id)
+          });
+          continue;
+        }
+        const backed = Array.from(mine).some((u) => unitById.get(u)?.uses.some((t) => target.has(t)));
+        if (!backed) {
+          issues.push(
+            `Layer '${layer.id}' says it calls '${call.toLayerId}', but none of its units use any unit there; remove that call.`
+          );
+        }
+      }
+    }
+    return layers2;
+  };
+  const strayCalls = [];
+  const layers = parseLevel(raw.layers, 0, "The top level");
+  const parentOf = /* @__PURE__ */ new Map();
+  const recordParents = (ls, parent) => {
+    for (const l of ls) {
+      parentOf.set(l.id, parent);
+      if (l.children) recordParents(l.children, l.id);
+    }
+  };
+  recordParents(layers, void 0);
+  const chainOf = (id) => {
+    const chain = [];
+    for (let cur = id; cur !== void 0 && parentOf.has(cur); cur = parentOf.get(cur)) chain.push(cur);
+    return chain;
+  };
+  for (const stray of strayCalls) {
+    const siblings = stray.siblings.length > 0 ? stray.siblings.join(", ") : "none";
+    const base = `Layer '${stray.from}' calls '${stray.to}', which is not one of its siblings (its siblings: ${siblings}). Calls only connect layers that share the same parent`;
+    let drawnAt;
+    if (parentOf.has(stray.to)) {
+      const targetChain = chainOf(stray.to);
+      for (const a of chainOf(stray.from)) {
+        const t = targetChain.find((x) => parentOf.get(x) === parentOf.get(a));
+        if (t) {
+          if (t !== a) drawnAt = [a, t];
+          break;
+        }
+      }
+    }
+    issues.push(
+      drawnAt ? `${base}; that dependency belongs on '${drawnAt[0]}' -> '${drawnAt[1]}', so remove it from '${stray.from}'.` : `${base}; remove it.`
+    );
+  }
+  const missing = input.units.filter((u) => !placements.has(u.id)).map((u) => u.id);
+  if (missing.length > 0) {
+    issues.push(`${missing.length} unit(s) are in no leaf; place every unit exactly once: ${missing.slice(0, 12).join(", ")}.`);
+  }
+  const duplicated = Array.from(placements.entries()).filter(([, at]) => at.length > 1);
+  if (duplicated.length > 0) {
+    issues.push(
+      `${duplicated.length} unit(s) are in more than one leaf: ${duplicated.slice(0, 8).map(([u, at]) => `${u} (${at.join(", ")})`).join("; ")}.`
+    );
+  }
+  return { approved: issues.length === 0, issues, normalized: { layers } };
+}
+function renderPrompt(input, skillMarkdown, attempt, priorIssues) {
+  const [topMin, topMax] = input.limits.topLevelLayers;
+  const [childMin, childMax] = input.limits.childrenPerLayer;
+  const lines = [
+    "# Mission",
+    "Cut this codebase into its real architecture layers the way an engineer explains a design: the big picture first, then each layer split into the sub-layers it is made of, down to small cohesive groups of modules. Success: a newcomer reading only the layer names, purposes and calls understands how the code is structured and which part calls which.",
+    "",
+    "# Skill: flowlens-architecture",
+    skillMarkdown,
+    "",
+    "# Instructions",
+    `1. Read the JSON input on the last line (attempt ${attempt} of ${MAX_ATTEMPTS2}). \`units\` are the modules, \`uses\` is the real import and call graph, \`flows\` are the user journeys and \`draft\` is a machine grouping from folders and the graph: use it to see what exists, then regroup and rename freely. You may open the files in the repository when a unit's evidence is not enough.`,
+    `2. Decide the top level first: ${topMin} to ${topMax} layers that together are the whole system.`,
+    `3. Split every layer that holds more than ${input.limits.maxFilesPerLeaf} files into ${childMin} to ${childMax} sub-layers, and keep going until each leaf is a small cohesive group. Let the code decide the depth of each branch.`,
+    "4. Give each layer a short name for its responsibility and a one-sentence purpose, following the skill.",
+    "5. For each layer list `calls` to the sibling layers it really depends on (one of its units uses one of theirs), each with a short plain `why`. Siblings are the layers with the same parent (for top-level layers, the other top-level layers): a sub-layer never lists a call to a layer outside its parent, because that dependency is already drawn one level up between their ancestors. Calls that the graph does not back are rejected; real ones you leave out are added for you.",
+    `6. Submit ONLY valid JSON: { "layers": [Layer] } where Layer = { "id": unique kebab-case string, "name": string, "purpose": string, "calls": [{ "toLayerId": sibling id, "why": string }], and either "children": [Layer] or "units": [unit id] }. Every unit id goes in exactly one leaf. The host checks the submission and either accepts it or rejects it with reasons; on a rejection, fix every reason and submit the whole tree again. You have ${MAX_ATTEMPTS2} attempts in total.`
+  ];
+  if (priorIssues.length > 0) {
+    const remaining = MAX_ATTEMPTS2 - attempt + 1;
+    lines.push(
+      "",
+      `# Previous submission rejected (${remaining === 1 ? "final attempt" : `${remaining} attempts left`})`,
+      ...priorIssues.slice(0, 30).map((i) => `- ${i}`)
+    );
+  }
+  lines.push("", JSON.stringify(input));
+  return lines.join("\n");
+}
+async function runArchitectureOperation(input, runner, options) {
+  const log = options?.log ?? (() => void 0);
+  const skill = loadArchitectureSkillMarkdown();
+  let lastSubmission = null;
+  let issues = [];
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS2; attempt += 1) {
+    try {
+      const startedAt = Date.now();
+      const completion = await runner(renderPrompt(input, skill, attempt, issues), {
+        timeoutMs: options?.timeoutMs ?? AI_CALL_TIMEOUT_MS2
+      });
+      const verdict = validateArchitectureSubmission(input, parseJsonObjectFromText(completion.text));
+      log(
+        `architecture attempt ${attempt}: ${verdict.approved ? "accepted" : "rejected"} after ${Date.now() - startedAt}ms` + (verdict.issues.length > 0 ? ` (${verdict.issues.slice(0, 3).join(" | ")})` : "")
+      );
+      if (verdict.normalized) lastSubmission = verdict.normalized;
+      if (verdict.approved) {
+        return { approved: true, attempts: attempt, output: verdict.normalized, issues: [] };
+      }
+      issues = verdict.issues;
+    } catch (err) {
+      issues = [err instanceof Error ? err.message : "Model completion failed."];
+      log(`architecture attempt ${attempt}: failed (${issues[0]})`);
+    }
+  }
+  return { approved: false, attempts: MAX_ATTEMPTS2, output: lastSubmission, issues };
+}
+function cacheFileFor(signature) {
+  return path17.join(getCacheDir(), `architecture-${signature}.json`);
+}
+var acceptedInMemory = /* @__PURE__ */ new Map();
+function readCachedArchitecture(signature) {
+  const inMemory = acceptedInMemory.get(signature);
+  if (inMemory) return inMemory;
+  try {
+    const file = cacheFileFor(signature);
+    if (!fs12.existsSync(file)) return null;
+    const cached = JSON.parse(fs12.readFileSync(file, "utf8"));
+    return cached.signature === signature && Array.isArray(cached.layers) ? cached : null;
+  } catch {
+    return null;
+  }
+}
+function loadCachedArchitecture(evidence) {
+  const cached = readCachedArchitecture(evidence.signature);
+  return cached ? finalizeArchitecture(cached.layers, evidence, new Map(cached.unitFiles), "ai") : null;
+}
+async function refineArchitectureWithAi(evidence, runner, options) {
+  const cached = loadCachedArchitecture(evidence);
+  if (cached) return cached;
+  if (evidence.modules.length === 0) return null;
+  const { input, unitFiles } = buildArchitectureOperationInput(evidence, buildDeterministicArchitectureDraft(evidence));
+  const result = await runArchitectureOperation(
+    input,
+    (prompt, opts) => runner(prompt, {
+      cwd: options?.cwd,
+      jsonMode: true,
+      timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS2
+    }),
+    { log: options?.log }
+  );
+  if (!result.approved || !result.output) return null;
+  const payload = {
+    signature: evidence.signature,
+    unitFiles: Array.from(unitFiles.entries()),
+    layers: result.output.layers
+  };
+  acceptedInMemory.set(evidence.signature, payload);
+  writeJsonCacheAtomic(cacheFileFor(evidence.signature), payload);
+  return finalizeArchitecture(result.output.layers, evidence, unitFiles, "ai");
+}
+
+// src/core/map-layers.ts
+import fs13 from "node:fs";
+import path18 from "node:path";
 var customProducers = [];
 function pushAnnotation(map, targetId, item) {
   if (!targetId) return;
@@ -13536,17 +14581,17 @@ function produceCoverageLayer(snapshot) {
   };
 }
 function loadUserFileLayers(repoPath) {
-  const layersDir = path15.join(repoPath, ".flowlens", "layers");
-  if (!fs12.existsSync(layersDir)) {
+  const layersDir = path18.join(repoPath, ".flowlens", "layers");
+  if (!fs13.existsSync(layersDir)) {
     return [];
   }
   const loaded = [];
   try {
-    const entries = fs12.readdirSync(layersDir).filter((f) => f.toLowerCase().endsWith(".json")).sort();
+    const entries = fs13.readdirSync(layersDir).filter((f) => f.toLowerCase().endsWith(".json")).sort();
     for (const file of entries) {
       try {
         const raw = JSON.parse(
-          fs12.readFileSync(path15.join(layersDir, file), "utf8")
+          fs13.readFileSync(path18.join(layersDir, file), "utf8")
         );
         if (!raw || typeof raw !== "object" || typeof raw.title !== "string") {
           continue;
@@ -14008,19 +15053,244 @@ function produceScopedFlowLayers(snapshot, flowId) {
   }
   return layers;
 }
+function architectureLayerKey(kind, layerId) {
+  return `${kind}:layer:${layerId}`;
+}
+var ARCHITECTURE_OVERLAY_KINDS = [
+  "change",
+  "planned",
+  "improvements",
+  "coverage"
+];
+function normalizeFilePath(p) {
+  return p.replace(/\\/g, "/");
+}
+function collectArchitectureOverlayItems(snapshot) {
+  const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
+  const fileOfNode = (nodeId) => {
+    const node = nodeById.get(nodeId) ?? nodeById.get(nodeId.split("#")[0]);
+    return node && node.kind !== "external" && node.filePath ? normalizeFilePath(node.filePath) : void 0;
+  };
+  const filesOfNodes = (ids) => {
+    const files = /* @__PURE__ */ new Set();
+    for (const id of ids) {
+      const f = fileOfNode(id);
+      if (f) files.add(f);
+    }
+    return Array.from(files);
+  };
+  const change = [];
+  const changedByFile = /* @__PURE__ */ new Map();
+  for (const node of snapshot.nodes) {
+    if (node.kind === "external" || node.diffStatus === "unchanged" || !node.filePath) continue;
+    const file = normalizeFilePath(node.filePath);
+    if (!changedByFile.has(file)) changedByFile.set(file, node);
+  }
+  for (const [file, node] of changedByFile) {
+    const name = node.displayName || node.name;
+    change.push({
+      id: file,
+      files: [file],
+      annotation: {
+        state: changeStateOf(node.diffStatus),
+        badge: changeBadgeOf(node.diffStatus),
+        headline: node.diffSummary || `${name} was ${node.diffStatus === "added" ? "added" : node.diffStatus === "removed" ? "removed" : "changed"}`,
+        rationale: node.changeRationale,
+        linkedId: file
+      }
+    });
+  }
+  const status = resolvePlanStatus(snapshot);
+  const improvements = snapshot.improvements ?? [];
+  const impById = new Map(improvements.map((i) => [i.id, i]));
+  const filesOfImprovement = (impId) => {
+    const imp = impById.get(impId);
+    if (!imp) return [];
+    return Array.from(/* @__PURE__ */ new Set([...filesOfNodes(imp.affectedNodeIds), ...imp.affectedFiles.map(normalizeFilePath)]));
+  };
+  const pinFiles = (pin) => {
+    const files = /* @__PURE__ */ new Set();
+    if (pin.filePath) files.add(normalizeFilePath(pin.filePath));
+    filesOfNodes([pin.targetId]).forEach((f) => files.add(f));
+    const edge = snapshot.edges.find((e) => e.id === pin.targetId);
+    if (edge) filesOfNodes([edge.source, edge.target]).forEach((f) => files.add(f));
+    const stage = snapshot.mainFlow.stages.find((s) => s.id === pin.targetId);
+    if (stage) filesOfNodes(stage.nodeIds).forEach((f) => files.add(f));
+    for (const sc of snapshot.scenarios ?? []) {
+      if (sc.id === pin.targetId) filesOfNodes(sc.steps.map((st) => st.nodeId)).forEach((f) => files.add(f));
+      const step = sc.steps.find((st) => st.id === pin.targetId);
+      if (step) filesOfNodes([step.nodeId]).forEach((f) => files.add(f));
+    }
+    filesOfImprovement(pin.targetId).forEach((f) => files.add(f));
+    const layer = findArchitectureLayer(snapshot.architecture, pin.targetId);
+    if (layer) filesInLayer(layer).forEach((f) => files.add(f));
+    return Array.from(files);
+  };
+  const planned = (snapshot.pinnedChanges ?? []).map((pin) => {
+    const { id: _id, ...annotation } = planAnnotation(snapshot, status, pin.id, pin.instruction, pin.id);
+    return { id: pin.id, files: pinFiles(pin), annotation };
+  });
+  const improvementItems = improvements.map((imp) => ({
+    id: imp.id,
+    files: filesOfImprovement(imp.id),
+    annotation: {
+      state: "hotspot",
+      badge: `\u2726 ${imp.severity.toUpperCase()}`,
+      headline: imp.title,
+      rationale: imp.whyItMatters,
+      severity: imp.severity,
+      linkedId: imp.id
+    }
+  }));
+  const coverage = (snapshot.flowCoverage?.unreachedModules ?? []).map((u) => ({
+    id: u.nodeId,
+    files: [normalizeFilePath(u.filePath)],
+    annotation: {
+      state: "unreached",
+      badge: "DEAD CODE?",
+      headline: `${u.displayName} is not reached by any flow`,
+      rationale: u.evidence,
+      linkedId: u.nodeId
+    }
+  }));
+  return { change, planned, improvements: improvementItems, coverage };
+}
+function itemIdsTouching(items, files) {
+  const out = {};
+  for (const kind of ARCHITECTURE_OVERLAY_KINDS) {
+    out[kind] = new Set(items[kind].filter((it) => it.files.some((f) => files.has(f))).map((it) => it.id));
+  }
+  return out;
+}
+function withArchitectureOverlayCounts(snapshot) {
+  const model = snapshot.architecture;
+  if (!model) return void 0;
+  const items = collectArchitectureOverlayItems(snapshot);
+  const annotate = (layer) => {
+    const ids = itemIdsTouching(items, new Set(filesInLayer(layer)));
+    const overlayCounts = {};
+    for (const kind of ARCHITECTURE_OVERLAY_KINDS) overlayCounts[kind] = ids[kind].size;
+    return { ...layer, children: layer.children.map(annotate), overlayCounts };
+  };
+  return { ...model, layers: model.layers.map(annotate) };
+}
+var ARCHITECTURE_OVERLAY_STYLES = {
+  change: CHANGE_STYLE,
+  planned: { tint: "indigo", borderStyle: "dashed", badgeLabel: "PLANNED" },
+  improvements: IMPROVEMENT_STYLE,
+  coverage: { tint: "rose", borderStyle: "dashed", badgeLabel: "DEAD CODE?" }
+};
+function architectureOverlayTitle(kind, scopeName) {
+  switch (kind) {
+    case "change":
+      return `Changes in ${scopeName}`;
+    case "planned":
+      return `Planned in ${scopeName}`;
+    case "improvements":
+      return `Improvements in ${scopeName}`;
+    default:
+      return `Possibly dead code in ${scopeName}`;
+  }
+}
+function architectureOverlaySubtitle(kind, count) {
+  switch (kind) {
+    case "change":
+      return `${plural(count, "changed module")} in this layer`;
+    case "planned":
+      return `${plural(count, "pending proposal")} touching this layer`;
+    case "improvements":
+      return `${plural(count, "hotspot")} in this layer`;
+    default:
+      return `${plural(count, "module")} no flow reaches`;
+  }
+}
+function produceArchitectureLayerOverlays(snapshot, layerId) {
+  const model = snapshot.architecture;
+  if (!model) return [];
+  const isRoot = layerId === ARCHITECTURE_ROOT_ID;
+  const layer = isRoot ? void 0 : findArchitectureLayer(model, layerId);
+  if (!isRoot && !layer) return [];
+  const anchors = isRoot ? model.layers.map((l) => ({ id: l.id, files: new Set(filesInLayer(l)) })) : layer.children.length > 0 ? layer.children.map((l) => ({ id: l.id, files: new Set(filesInLayer(l)) })) : layer.modules.map((f) => ({ id: f, files: /* @__PURE__ */ new Set([f]) }));
+  const scopeName = layer?.name ?? snapshot.target.repoName;
+  const items = collectArchitectureOverlayItems(snapshot);
+  const status = resolvePlanStatus(snapshot);
+  const anchorOfFile = /* @__PURE__ */ new Map();
+  for (const a of anchors) for (const f of a.files) anchorOfFile.set(f, a.id);
+  const overlays = [];
+  for (const kind of ARCHITECTURE_OVERLAY_KINDS) {
+    const nodeAnnotations = {};
+    const itemIds = /* @__PURE__ */ new Set();
+    for (const item of items[kind]) {
+      for (const anchor of anchors) {
+        if (!item.files.some((f) => anchor.files.has(f))) continue;
+        itemIds.add(item.id);
+        pushAnnotation(nodeAnnotations, anchor.id, { id: `${kind}-arch:${item.id}:${anchor.id}`, ...item.annotation });
+      }
+    }
+    const edgeOverlays = [];
+    if (kind === "change") {
+      const fileOfNode = new Map(
+        snapshot.nodes.filter((n) => n.filePath).map((n) => [n.id, normalizeFilePath(n.filePath)])
+      );
+      const pairs = /* @__PURE__ */ new Map();
+      for (const e of snapshot.edges) {
+        if (e.diffStatus === "unchanged" || e.kind === "external_io") continue;
+        const from = anchorOfFile.get(fileOfNode.get(e.source) ?? "");
+        const to = anchorOfFile.get(fileOfNode.get(e.target) ?? "");
+        if (!from || !to || from === to) continue;
+        const key = `${from}->${to}`;
+        const existing = pairs.get(key);
+        if (existing) {
+          existing.count = (existing.count ?? 1) + 1;
+        } else {
+          pairs.set(key, {
+            id: `chg-arch-edge:${layerId}:${key}`,
+            sourceId: from,
+            targetId: to,
+            state: changeStateOf(e.diffStatus),
+            count: 1
+          });
+        }
+      }
+      edgeOverlays.push(...pairs.values());
+    }
+    const count = itemIds.size;
+    if (count === 0 && edgeOverlays.length === 0) continue;
+    const style = kind === "planned" ? { ...ARCHITECTURE_OVERLAY_STYLES.planned, badgeLabel: status.badge } : ARCHITECTURE_OVERLAY_STYLES[kind];
+    overlays.push({
+      id: `layer-${kind}:layer:${layerId}`,
+      kind,
+      scopeId: layerId,
+      architectureLayerId: layerId,
+      key: architectureLayerKey(kind, layerId),
+      extent: { anchorIds: anchorIdsOf(nodeAnnotations, edgeOverlays) },
+      title: architectureOverlayTitle(kind, scopeName),
+      subtitle: architectureOverlaySubtitle(kind, count),
+      source: "builtin",
+      defaultVisible: kind === "planned" || kind === "change" && snapshot.target.kind === "pr",
+      defaultOpacity: 1,
+      style,
+      count,
+      nodeAnnotations,
+      edgeOverlays,
+      regionOverlays: []
+    });
+  }
+  return overlays;
+}
 
 // src/core/engine.ts
 function cleanHumanSentence(raw) {
   const stripped = raw.replace(/!\[[^\]]*]\([^)]*\)/g, "").replace(/\[([^\]]+)]\([^)]*\)/g, "$1").replace(/<[^>]+>/g, "").replace(/`+/g, "").replace(/\*\*|__/g, "").replace(/\s+/g, " ").trim();
   if (!stripped) return "";
-  const firstSentence = stripped.match(/^(.{18,165}?[.!?])(?:\s|$)/)?.[1] ?? stripped.slice(0, 160);
-  return firstSentence.endsWith(".") || firstSentence.endsWith("!") || firstSentence.endsWith("?") ? firstSentence : `${firstSentence}.`;
+  const firstSentence2 = stripped.match(/^(.{18,165}?[.!?])(?:\s|$)/)?.[1] ?? stripped.slice(0, 160);
+  return firstSentence2.endsWith(".") || firstSentence2.endsWith("!") || firstSentence2.endsWith("?") ? firstSentence2 : `${firstSentence2}.`;
 }
 function extractHumanProjectPurpose(repoPath, repoName, scenarios) {
   try {
-    const pkgPath = path16.join(repoPath, "package.json");
-    if (fs13.existsSync(pkgPath)) {
-      const pkg = JSON.parse(fs13.readFileSync(pkgPath, "utf8"));
+    const pkgPath = path19.join(repoPath, "package.json");
+    if (fs14.existsSync(pkgPath)) {
+      const pkg = JSON.parse(fs14.readFileSync(pkgPath, "utf8"));
       if (typeof pkg.description === "string" && pkg.description.trim().length >= 16) {
         return `${repoName} \u2014 ${cleanHumanSentence(pkg.description)}`;
       }
@@ -14030,9 +15300,9 @@ function extractHumanProjectPurpose(repoPath, repoName, scenarios) {
   try {
     const readmeCandidates = ["README.md", "readme.md", "Readme.md"];
     for (const name of readmeCandidates) {
-      const p = path16.join(repoPath, name);
-      if (!fs13.existsSync(p)) continue;
-      const lines = fs13.readFileSync(p, "utf8").split(/\r?\n/);
+      const p = path19.join(repoPath, name);
+      if (!fs14.existsSync(p)) continue;
+      const lines = fs14.readFileSync(p, "utf8").split(/\r?\n/);
       for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("![") || trimmed.startsWith("[![") || trimmed.startsWith(">") || trimmed.startsWith("```") || trimmed.startsWith("|") || trimmed.startsWith("-")) {
@@ -14067,6 +15337,10 @@ var FlowLensEngine = class extends EventEmitter {
   questionRunner;
   changeApplier;
   aiCompleteFn;
+  architecture;
+  latestArchitectureEvidence;
+  architectureRuns = /* @__PURE__ */ new Set();
+  architectureFailures = /* @__PURE__ */ new Set();
   constructor(options = {}) {
     super();
     this.currentTargetOpts = options.initialTarget ?? { cwd: process.cwd() };
@@ -14172,45 +15446,79 @@ var FlowLensEngine = class extends EventEmitter {
       pinnedChanges: [...this.pinnedChanges],
       activeAgentRun: this.activeAgentRun
     };
+    const evidence = collectArchitectureEvidence(nextSnapshot);
+    this.latestArchitectureEvidence = evidence;
+    this.architecture = loadCachedArchitecture(evidence) ?? buildDeterministicArchitecture(evidence);
+    const aiAvailable = Boolean(this.aiCompleteFn) || this.watchEnabled && capabilities.agents.preferredProvider !== "deterministic-structural";
     const sig = computeSemanticSignature(nextSnapshot);
     const cachedAi = loadCachedSemanticEnrichment(sig);
     if (cachedAi) {
       nextSnapshot = applySemanticEnrichmentToSnapshot(nextSnapshot, cachedAi);
-    } else if (this.aiCompleteFn || this.watchEnabled && capabilities.agents.preferredProvider !== "deterministic-structural") {
+    } else if (aiAvailable) {
       void runBackgroundSemanticEnrichment(nextSnapshot, sig, {
         completeFn: this.aiCompleteFn,
         onPartialSnapshot: (partialSnap) => {
           if (this.snapshot && computeSemanticSignature(this.snapshot) === sig) {
-            const withState = {
-              ...partialSnap,
-              pinnedChanges: [...this.pinnedChanges],
-              activeAgentRun: this.activeAgentRun
-            };
-            withState.layers = produceAllMapLayers(withState);
-            this.snapshot = withState;
-            this.emit("snapshot", this.snapshot);
+            this.publish(partialSnap);
           }
         }
       }).then((enriched) => {
         if (enriched && this.snapshot) {
           const curSig = computeSemanticSignature(this.snapshot);
           if (curSig === sig) {
-            const withState = {
-              ...applySemanticEnrichmentToSnapshot(this.snapshot, enriched),
-              pinnedChanges: [...this.pinnedChanges],
-              activeAgentRun: this.activeAgentRun
-            };
-            withState.layers = produceAllMapLayers(withState);
-            this.snapshot = withState;
-            this.emit("snapshot", this.snapshot);
+            this.publish(applySemanticEnrichmentToSnapshot(this.snapshot, enriched));
           }
         }
       });
     }
-    nextSnapshot.layers = produceAllMapLayers(nextSnapshot);
-    this.snapshot = nextSnapshot;
-    this.emit("snapshot", nextSnapshot);
-    return nextSnapshot;
+    if (this.architecture.source === "deterministic" && aiAvailable) {
+      this.refineArchitectureInBackground(evidence, resolvedTarget.repoPath);
+    }
+    this.publish(nextSnapshot);
+    return this.snapshot;
+  }
+  /** Stores and broadcasts a snapshot carrying the engine's live state (pins, agent run, architecture). */
+  publish(base) {
+    this.snapshot = this.compose(base);
+    this.emit("snapshot", this.snapshot);
+  }
+  compose(base) {
+    const composed = {
+      ...base,
+      pinnedChanges: [...this.pinnedChanges],
+      activeAgentRun: this.activeAgentRun,
+      architecture: this.architecture
+    };
+    composed.architecture = withArchitectureOverlayCounts(composed);
+    composed.layers = produceAllMapLayers(composed);
+    return composed;
+  }
+  /**
+   * Runs the AI architecture operation once per module set and swaps the refined tree in when it
+   * lands, as long as the repository still has the same modules.
+   */
+  refineArchitectureInBackground(evidence, repoPath) {
+    if (process.env.FLOWLENS_DISABLE_BG_AI === "1" && !this.aiCompleteFn || this.architectureRuns.has(evidence.signature) || this.architectureFailures.has(evidence.signature)) {
+      return;
+    }
+    this.architectureRuns.add(evidence.signature);
+    void refineArchitectureWithAi(evidence, this.aiCompleteFn ?? completePrompt, {
+      cwd: repoPath,
+      log: (message) => {
+        if (process.env.FLOWLENS_AI_LOG !== "0") process.stderr.write(`[flowlens:ai] ${message}
+`);
+      }
+    }).catch(() => null).then((model) => {
+      this.architectureRuns.delete(evidence.signature);
+      if (!model) {
+        this.architectureFailures.add(evidence.signature);
+        return;
+      }
+      const latest = this.latestArchitectureEvidence;
+      if (!latest || latest.signature !== model.signature || !this.snapshot) return;
+      this.architecture = loadCachedArchitecture(latest) ?? model;
+      this.publish(this.snapshot);
+    });
   }
   addPinnedChange(input) {
     const item = {
@@ -14219,40 +15527,16 @@ var FlowLensEngine = class extends EventEmitter {
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
     this.pinnedChanges.push(item);
-    if (this.snapshot) {
-      const updated = {
-        ...this.snapshot,
-        pinnedChanges: [...this.pinnedChanges]
-      };
-      updated.layers = produceAllMapLayers(updated);
-      this.snapshot = updated;
-      this.emit("snapshot", this.snapshot);
-    }
+    if (this.snapshot) this.publish(this.snapshot);
     return item;
   }
   removePinnedChange(id) {
     this.pinnedChanges = this.pinnedChanges.filter((p) => p.id !== id);
-    if (this.snapshot) {
-      const updated = {
-        ...this.snapshot,
-        pinnedChanges: [...this.pinnedChanges]
-      };
-      updated.layers = produceAllMapLayers(updated);
-      this.snapshot = updated;
-      this.emit("snapshot", this.snapshot);
-    }
+    if (this.snapshot) this.publish(this.snapshot);
   }
   clearPinnedChanges() {
     this.pinnedChanges = [];
-    if (this.snapshot) {
-      const updated = {
-        ...this.snapshot,
-        pinnedChanges: []
-      };
-      updated.layers = produceAllMapLayers(updated);
-      this.snapshot = updated;
-      this.emit("snapshot", this.snapshot);
-    }
+    if (this.snapshot) this.publish(this.snapshot);
   }
   getPendingFeedback() {
     return {
@@ -14273,14 +15557,7 @@ var FlowLensEngine = class extends EventEmitter {
       req,
       (progress) => {
         this.activeAgentRun = progress;
-        if (this.snapshot) {
-          const updated = {
-            ...this.snapshot,
-            activeAgentRun: progress
-          };
-          updated.layers = produceAllMapLayers(updated);
-          this.snapshot = updated;
-        }
+        if (this.snapshot) this.snapshot = this.compose(this.snapshot);
         this.emit("agent-progress", progress);
       },
       this.changeApplier
@@ -14310,11 +15587,11 @@ var FlowLensEngine = class extends EventEmitter {
   }
   setupWatcher(repoPath) {
     this.stopWatcher();
-    if (!fs13.existsSync(repoPath)) {
+    if (!fs14.existsSync(repoPath)) {
       return;
     }
     try {
-      this.watcher = fs13.watch(
+      this.watcher = fs14.watch(
         repoPath,
         { recursive: true },
         (_eventType, filename) => {
@@ -14357,23 +15634,23 @@ var FlowLensEngine = class extends EventEmitter {
 };
 
 // src/server/http-server.ts
-import fs15 from "node:fs";
+import fs16 from "node:fs";
 import http from "node:http";
-import path18 from "node:path";
+import path21 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/server/integrations.ts
-import fs14 from "node:fs";
+import fs15 from "node:fs";
 import os9 from "node:os";
-import path17 from "node:path";
+import path20 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 function findPackageRoot() {
-  let dir = path17.dirname(fileURLToPath3(import.meta.url));
+  let dir = path20.dirname(fileURLToPath3(import.meta.url));
   for (let i = 0; i < 5; i++) {
-    if (fs14.existsSync(path17.join(dir, "package.json"))) {
+    if (fs15.existsSync(path20.join(dir, "package.json"))) {
       return dir;
     }
-    const parent = path17.dirname(dir);
+    const parent = path20.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -14381,25 +15658,25 @@ function findPackageRoot() {
 }
 function installCopilotExtension(customDestRoot) {
   const pkgRoot = findPackageRoot();
-  const srcExtDir = path17.join(pkgRoot, ".github", "extensions", "flowlens");
-  const srcExtFile = path17.join(srcExtDir, "extension.mjs");
-  if (!fs14.existsSync(srcExtFile)) {
+  const srcExtDir = path20.join(pkgRoot, ".github", "extensions", "flowlens");
+  const srcExtFile = path20.join(srcExtDir, "extension.mjs");
+  if (!fs15.existsSync(srcExtFile)) {
     throw new Error(
       `Built Copilot extension not found at ${srcExtFile}. Run 'npm run build' first.`
     );
   }
-  const copilotHome = customDestRoot || process.env.COPILOT_HOME || path17.join(os9.homedir(), ".copilot");
-  const destExtDir = path17.join(copilotHome, "extensions", "flowlens");
-  if (path17.resolve(srcExtDir) !== path17.resolve(destExtDir)) {
-    fs14.mkdirSync(path17.dirname(destExtDir), { recursive: true });
-    fs14.rmSync(destExtDir, { recursive: true, force: true });
-    fs14.cpSync(srcExtDir, destExtDir, { recursive: true });
+  const copilotHome = customDestRoot || process.env.COPILOT_HOME || path20.join(os9.homedir(), ".copilot");
+  const destExtDir = path20.join(copilotHome, "extensions", "flowlens");
+  if (path20.resolve(srcExtDir) !== path20.resolve(destExtDir)) {
+    fs15.mkdirSync(path20.dirname(destExtDir), { recursive: true });
+    fs15.rmSync(destExtDir, { recursive: true, force: true });
+    fs15.cpSync(srcExtDir, destExtDir, { recursive: true });
   }
   const countFiles = (d) => {
     let count = 0;
-    for (const ent of fs14.readdirSync(d, { withFileTypes: true })) {
+    for (const ent of fs15.readdirSync(d, { withFileTypes: true })) {
       if (ent.isDirectory()) {
-        count += countFiles(path17.join(d, ent.name));
+        count += countFiles(path20.join(d, ent.name));
       } else {
         count += 1;
       }
@@ -14413,18 +15690,18 @@ function installCopilotExtension(customDestRoot) {
 }
 function installClaudeMcpConfig(customClaudeJsonPath) {
   const pkgRoot = findPackageRoot();
-  const cliPath = path17.join(pkgRoot, "dist", "cli.mjs");
-  const configPath = customClaudeJsonPath || path17.join(os9.homedir(), ".claude.json");
+  const cliPath = path20.join(pkgRoot, "dist", "cli.mjs");
+  const configPath = customClaudeJsonPath || path20.join(os9.homedir(), ".claude.json");
   let existing = {};
-  if (fs14.existsSync(configPath)) {
+  if (fs15.existsSync(configPath)) {
     try {
-      existing = JSON.parse(fs14.readFileSync(configPath, "utf8"));
+      existing = JSON.parse(fs15.readFileSync(configPath, "utf8"));
     } catch {
       existing = {};
     }
   }
   const mcpServers = existing.mcpServers ?? {};
-  mcpServers.flowlens = fs14.existsSync(cliPath) ? {
+  mcpServers.flowlens = fs15.existsSync(cliPath) ? {
     command: process.execPath,
     args: [cliPath, "mcp"]
   } : {
@@ -14432,8 +15709,8 @@ function installClaudeMcpConfig(customClaudeJsonPath) {
     args: ["-y", "github:dvireich/FlowLens", "mcp"]
   };
   existing.mcpServers = mcpServers;
-  fs14.mkdirSync(path17.dirname(configPath), { recursive: true });
-  fs14.writeFileSync(configPath, JSON.stringify(existing, null, 2), "utf8");
+  fs15.mkdirSync(path20.dirname(configPath), { recursive: true });
+  fs15.writeFileSync(configPath, JSON.stringify(existing, null, 2), "utf8");
   return { configPath };
 }
 function installIntegrations(target) {
@@ -14471,15 +15748,15 @@ var MIME_TYPES = {
   ".woff2": "font/woff2"
 };
 function resolveDefaultStaticDir() {
-  const here = path18.dirname(fileURLToPath4(import.meta.url));
+  const here = path21.dirname(fileURLToPath4(import.meta.url));
   const candidates = [
-    path18.join(here, "public"),
-    path18.join(here, "..", "dist", "public"),
-    path18.join(here, "..", "..", "dist", "public"),
-    path18.join(process.cwd(), "dist", "public")
+    path21.join(here, "public"),
+    path21.join(here, "..", "dist", "public"),
+    path21.join(here, "..", "..", "dist", "public"),
+    path21.join(process.cwd(), "dist", "public")
   ];
   for (const dir of candidates) {
-    if (fs15.existsSync(path18.join(dir, "index.html"))) {
+    if (fs16.existsSync(path21.join(dir, "index.html"))) {
       return dir;
     }
   }
@@ -14520,6 +15797,10 @@ function sendJson(res, statusCode, payload) {
   });
   res.end(body);
 }
+var SNAPSHOT_ARCHITECTURE_LEVELS = 2;
+function toClientSnapshot(snap) {
+  return snap.architecture ? { ...snap, architecture: trimArchitecture(snap.architecture, SNAPSHOT_ARCHITECTURE_LEVELS) } : snap;
+}
 function fallbackHtml(repoName) {
   return `<!doctype html>
 <html lang="en">
@@ -14558,7 +15839,7 @@ data: ${JSON.stringify(data)}
     }
   };
   engine.on("snapshot", (snap) => {
-    broadcastSse("snapshot", snap);
+    broadcastSse("snapshot", toClientSnapshot(snap));
   });
   engine.on("agent-progress", (run) => {
     broadcastSse("agent_run", run);
@@ -14590,7 +15871,7 @@ data: ${JSON.stringify({ connected: true })}
 `);
         if (reqUrl.searchParams.get("initial") !== "0") {
           res.write(`event: snapshot
-data: ${JSON.stringify(currentSnap)}
+data: ${JSON.stringify(toClientSnapshot(currentSnap))}
 
 `);
         }
@@ -14610,7 +15891,7 @@ data: ${JSON.stringify(currentSnap)}
         return;
       }
       if (req.method === "GET" && pathname === "/api/snapshot") {
-        const snap = await engine.getSnapshot();
+        const snap = toClientSnapshot(await engine.getSnapshot());
         const lodParam = reqUrl.searchParams.get("lod");
         if (lodParam === "0" && snap.nodes.length > 120) {
           const compactSnap = {
@@ -14674,6 +15955,21 @@ data: ${JSON.stringify(currentSnap)}
         const nodes = snap.nodes.filter((n) => refNodeIds.has(n.id));
         const layers = produceScopedFlowLayers(snap, flow.id);
         sendJson(res, 200, { flow, nodes, layers });
+        return;
+      }
+      if (req.method === "GET" && pathname.startsWith("/api/layer/")) {
+        const layerId = decodeURIComponent(pathname.slice("/api/layer/".length));
+        const snap = await engine.getSnapshot();
+        const detail = buildArchitectureLayerDetail(
+          snap,
+          layerId,
+          produceArchitectureLayerOverlays(snap, layerId)
+        );
+        if (!detail) {
+          sendJson(res, 404, { error: `Layer '${layerId}' not found.` });
+          return;
+        }
+        sendJson(res, 200, detail);
         return;
       }
       if (req.method === "GET" && pathname.startsWith("/api/node/") && pathname.endsWith("/detail")) {
@@ -14946,24 +16242,24 @@ data: ${JSON.stringify(currentSnap)}
       const staticDir = options.staticDir ?? resolveDefaultStaticDir();
       if (staticDir) {
         const relReq = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-        const resolvedAsset = path18.resolve(staticDir, relReq);
-        if (resolvedAsset.startsWith(path18.resolve(staticDir)) && fs15.existsSync(resolvedAsset) && fs15.statSync(resolvedAsset).isFile()) {
-          const ext = path18.extname(resolvedAsset).toLowerCase();
+        const resolvedAsset = path21.resolve(staticDir, relReq);
+        if (resolvedAsset.startsWith(path21.resolve(staticDir)) && fs16.existsSync(resolvedAsset) && fs16.statSync(resolvedAsset).isFile()) {
+          const ext = path21.extname(resolvedAsset).toLowerCase();
           res.writeHead(200, {
             "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
             "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600"
           });
-          fs15.createReadStream(resolvedAsset).pipe(res);
+          fs16.createReadStream(resolvedAsset).pipe(res);
           return;
         }
         if (!pathname.startsWith("/api/")) {
-          const indexFile = path18.join(staticDir, "index.html");
-          if (fs15.existsSync(indexFile)) {
+          const indexFile = path21.join(staticDir, "index.html");
+          if (fs16.existsSync(indexFile)) {
             res.writeHead(200, {
               "Content-Type": "text/html; charset=utf-8",
               "Cache-Control": "no-cache"
             });
-            fs15.createReadStream(indexFile).pipe(res);
+            fs16.createReadStream(indexFile).pipe(res);
             return;
           }
         }
