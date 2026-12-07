@@ -1,0 +1,1 @@
+Follow [AGENTS.md](../AGENTS.md) at the repository root: what MoleCode is, the golden rules, how to build and verify, and the definition of done. Its skills live in `.github/skills/`; use the ones that match your task.

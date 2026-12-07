@@ -78,11 +78,10 @@ Pull requests on **GitHub** and **Azure DevOps**. One command adds MoleCode to e
 | 🧊 | **Changes as a layer** | A pull request, branch or working tree floats over the map as glass, showing what changed and why. Works with GitHub and Azure DevOps. |
 | ✨ | **Improvement suggestions** | Another glass layer marks where the design could be better, and says what to change and why it matters. |
 | 💬 | **Ask anything in context** | Select a layer, flow or file and ask about it. Answers are grounded in the real code. |
-| 🌐 | **In your language** | Every explanation on the map, and every answer, comes in the language you choose (English or Hebrew today); code names and paths stay as written. |
+| 🌐 | **In your language** | The whole interface, every explanation on the map and every answer switch instantly to the language you choose (English or Hebrew today, right-to-left included); code names and paths stay as written. |
 | 🛠️ | **Change by click** | Describe a change on the map. An agent makes it in an isolated copy of the repo and opens a pull request, which comes back as a layer. |
 | 🔌 | **Works with your tools** | GitHub Copilot, Claude Code, Codex, Cursor, Windsurf, VS Code, Gemini CLI, Claude Desktop and Aider ([how](docs/integrations.md)). |
 | 💻 | **Cross-platform, bring your own AI** | Runs on macOS, Linux and Windows with the AI you already use. The map itself needs no AI at all. |
-| 🌐 | **English and Hebrew** | The whole interface switches language instantly, right-to-left layout included. |
 
 ---
 
@@ -150,6 +149,8 @@ npm run test:e2e
 ```
 
 The README's GIF, MP4 and screenshots come from `node scripts/capture-readme-media.mjs` (after `npm run build`). It films this repository with a small demo branch on top, using your AI provider for the layer names (`--no-ai` skips it); rerun it after UI changes.
+
+Building MoleCode with an AI agent? It starts from [AGENTS.md](AGENTS.md).
 
 ## 📄 License
 
