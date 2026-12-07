@@ -114,18 +114,17 @@ Config locations, and how each tool can run as MoleCode's coding agent: [docs/in
 
 ## 🗺️ How the map works
 
-```mermaid
-flowchart TB
-  subgraph glass["Glass layers: turn them on at any depth"]
-    direction LR
-    CH["Changes"] ~~~ PL["Planned"] ~~~ IM["Improvements"] ~~~ DC["Dead code"]
-  end
-  subgraph depth["The map: dive deeper"]
-    direction LR
-    L0["Big picture"] --> L1["Layer"] --> L2["Sub-layer"] --> FL["Flows"] --> CD["Code"]
-  end
-  glass -. float over .-> depth
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/how-the-map-works.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/media/how-the-map-works-light.svg">
+    <img alt="The map in 3D: a floor of architecture layers with arrows for their calls; four glass layers floating above it (Changes, Planned, Improvements, Dead code), each marking one layer with what and why; and glass stairs going down from one layer into its sub-layers, then its flows, then its code." src="docs/media/how-the-map-works.png" width="880">
+  </picture>
+</p>
+
+- **The floor** is the big picture: your system's layers, and an arrow for every call between them.
+- **Glass layers** float over it at any depth, each marking the layers it is about with what and why.
+- **Diving** opens a layer beneath you: its sub-layers, then the flows through it, then the code.
 
 | Concept | What it means for you |
 |---|---|
@@ -149,7 +148,7 @@ npm test
 npm run test:e2e
 ```
 
-The README's GIF, MP4 and screenshots come from `node scripts/capture-readme-media.mjs` (after `npm run build`). It films this repository with a small demo branch on top, using your AI provider for the layer names (`--no-ai` skips it); rerun it after UI changes.
+The README's GIF, MP4 and screenshots come from `node scripts/capture-readme-media.mjs` (after `npm run build`). It films this repository with a small demo branch on top, using your AI provider for the layer names (`--no-ai` skips it); rerun it after UI changes. The *How the map works* illustration is drawn by `node scripts/draw-how-the-map-works.mjs`.
 
 ## 📄 License
 
