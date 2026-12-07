@@ -21,7 +21,7 @@ import {
   Zap
 } from "lucide-react";
 import {
-  installIntegration,
+  changeIntegration,
   testAiConnection,
   testForgeConnection
 } from "../api";
@@ -29,11 +29,14 @@ import type {
   AiProviderId,
   CheckHealthState,
   ConnectionTestResult,
+  IntegrationToolId,
+  IntegrationToolStatus,
   MoleCodeSettings,
   MoleCodeSnapshot,
   UiLanguage,
   UiTheme
 } from "../types";
+import { AgentToolIcon } from "./AgentToolIcon";
 import { ExternalServiceEmblem } from "./ExternalServiceIcon";
 import { HighlightedCodeBlock } from "./HighlightedCode";
 
@@ -58,7 +61,7 @@ const AI_PROVIDER_CARDS: ProviderCardSpec[] = [
   {
     id: "auto",
     title: "Auto (Zero-Config)",
-    subtitle: "Uses your signed-in GitHub Copilot or Claude session automatically",
+    subtitle: "Uses the first signed-in coding agent or API key on this machine",
     badge: "Recommended",
     needsConfig: false
   },
@@ -72,6 +75,24 @@ const AI_PROVIDER_CARDS: ProviderCardSpec[] = [
     id: "claude",
     title: "Claude Code",
     subtitle: "Local Anthropic Claude Code CLI agent",
+    needsConfig: false
+  },
+  {
+    id: "codex",
+    title: "OpenAI Codex",
+    subtitle: "Codex CLI (codex exec) in a sandboxed worktree",
+    needsConfig: false
+  },
+  {
+    id: "gemini-cli",
+    title: "Gemini CLI",
+    subtitle: "Google's Gemini CLI agent, headless",
+    needsConfig: false
+  },
+  {
+    id: "cursor",
+    title: "Cursor Agent",
+    subtitle: "Cursor's agent CLI (cursor-agent -p)",
     needsConfig: false
   },
   {
@@ -106,6 +127,56 @@ const AI_PROVIDER_CARDS: ProviderCardSpec[] = [
   }
 ];
 
+/** Agents that only make changes: offered for pull requests, not for answering questions. */
+const CHANGE_ONLY_PROVIDER_CARDS: ProviderCardSpec[] = [
+  {
+    id: "aider",
+    title: "Aider",
+    subtitle: "Aider in the worktree; changes only",
+    needsConfig: false
+  }
+];
+
+const AGENT_PROVIDER_CARDS = [...AI_PROVIDER_CARDS, ...CHANGE_ONLY_PROVIDER_CARDS];
+
+interface IntegrationToolCard {
+  id: IntegrationToolId;
+  name: string;
+  description: string;
+}
+
+const INTEGRATION_TOOL_CARDS: IntegrationToolCard[] = [
+  {
+    id: "copilot",
+    name: "GitHub Copilot",
+    description: "The MoleCode Canvas in the side panel, plus molecode_* tools."
+  },
+  { id: "claude-code", name: "Claude Code", description: "MCP server for the Claude Code CLI." },
+  {
+    id: "codex",
+    name: "OpenAI Codex",
+    description: "MCP server for the Codex CLI, IDE extension and app."
+  },
+  { id: "cursor", name: "Cursor", description: "MCP server for Cursor's agent and its CLI." },
+  { id: "windsurf", name: "Windsurf", description: "MCP server for Windsurf's Cascade agent." },
+  { id: "vscode", name: "VS Code", description: "MCP server for agent mode in VS Code." },
+  { id: "gemini", name: "Gemini CLI", description: "MCP server for Google's Gemini CLI." },
+  {
+    id: "claude-desktop",
+    name: "Claude Desktop",
+    description: "MCP server for the Claude desktop app."
+  }
+];
+
+function toolStatusPill(status: IntegrationToolStatus | undefined): {
+  className: string;
+  text: string;
+} {
+  if (status?.installed) return { className: "is-connected", text: "Installed" };
+  if (status?.detected) return { className: "is-ready", text: "Detected" };
+  return { className: "", text: "Not found" };
+}
+
 function ProviderBrandEmblem({ id }: { id: AiProviderId }) {
   switch (id) {
     case "auto":
@@ -115,8 +186,17 @@ function ProviderBrandEmblem({ id }: { id: AiProviderId }) {
         </span>
       );
     case "copilot":
-      return <ExternalServiceEmblem kind="github" size={32} />;
+      return <AgentToolIcon id="copilot" />;
     case "claude":
+      return <AgentToolIcon id="claude-code" />;
+    case "codex":
+      return <AgentToolIcon id="codex" />;
+    case "gemini-cli":
+      return <AgentToolIcon id="gemini" />;
+    case "cursor":
+      return <AgentToolIcon id="cursor" />;
+    case "aider":
+      return <AgentToolIcon id="aider" />;
     case "anthropic":
       return (
         <span className="fl-prov-emblem is-amber">
@@ -256,11 +336,11 @@ export function SettingsModal({
   const [azdoTest, setAzdoTest] = useState<ConnectionTestResult | null>(null);
   const [testingAzdo, setTestingAzdo] = useState(false);
 
-  const [installingTarget, setInstallingTarget] = useState<
-    "copilot" | "claude" | null
-  >(null);
+  const [toolBusy, setToolBusy] = useState<IntegrationToolId | "all" | null>(null);
   const [installMessage, setInstallMessage] = useState<string | null>(null);
   const [copiedMcp, setCopiedMcp] = useState(false);
+  const [agentTest, setAgentTest] = useState<ConnectionTestResult | null>(null);
+  const [testingAgent, setTestingAgent] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -288,6 +368,9 @@ export function SettingsModal({
         }
       : caps.agents.copilotCli ||
           caps.agents.claudeCli ||
+          caps.agents.codexCli ||
+          caps.agents.geminiCli ||
+          caps.agents.cursorAgent ||
           caps.agents.openAiKey ||
           caps.agents.anthropicKey ||
           Boolean(
@@ -364,13 +447,18 @@ export function SettingsModal({
   };
 
   const getProviderReadiness = (id: AiProviderId): string => {
+    const cliDetected: Partial<Record<AiProviderId, boolean | undefined>> = {
+      copilot: caps.agents.copilotCli,
+      claude: caps.agents.claudeCli,
+      codex: caps.agents.codexCli,
+      "gemini-cli": caps.agents.geminiCli,
+      cursor: caps.agents.cursorAgent,
+      aider: caps.agents.aider
+    };
     if (id === "auto") {
-      return caps.agents.copilotCli || caps.agents.claudeCli
-        ? "Ready"
-        : "Auto";
+      return Object.values(cliDetected).some(Boolean) ? "Ready" : "Auto";
     }
-    if (id === "copilot") return caps.agents.copilotCli ? "Detected" : "CLI";
-    if (id === "claude") return caps.agents.claudeCli ? "Detected" : "CLI";
+    if (id in cliDetected) return cliDetected[id] ? "Detected" : "CLI";
     if (id === "openai") {
       return caps.agents.openAiKey || draft.ai.openAiApiKey ? "Key set" : "API key";
     }
@@ -423,31 +511,74 @@ export function SettingsModal({
     }
   };
 
-  const handleInstall = async (target: "copilot" | "claude") => {
-    setInstallingTarget(target);
+  const runTestAgent = async () => {
+    setTestingAgent(true);
+    try {
+      setAgentTest(await testAiConnection(draft, "agent"));
+    } finally {
+      setTestingAgent(false);
+    }
+  };
+
+  const applyToolStatuses = (tools: IntegrationToolStatus[]) => {
+    setDraft((prev) => ({
+      ...prev,
+      integrations: {
+        ...prev.integrations,
+        tools,
+        copilotExtensionInstalled: tools.some((t) => t.id === "copilot" && t.installed),
+        claudeMcpInstalled: tools.some((t) => t.id === "claude-code" && t.installed)
+      }
+    }));
+  };
+
+  const changeTool = async (id: IntegrationToolId, action: "install" | "uninstall") => {
+    const res = await changeIntegration(id, action);
+    if (res.tools) {
+      applyToolStatuses(res.tools);
+    }
+    return res;
+  };
+
+  const handleToolChange = async (id: IntegrationToolId, action: "install" | "uninstall") => {
+    setToolBusy(id);
     setInstallMessage(null);
     try {
-      const res = await installIntegration(target);
-      setDraft((prev) => ({
-        ...prev,
-        integrations: {
-          ...prev.integrations,
-          copilotExtensionInstalled:
-            target === "copilot"
-              ? res.ok
-              : prev.integrations.copilotExtensionInstalled,
-          claudeMcpInstalled:
-            target === "claude" ? res.ok : prev.integrations.claudeMcpInstalled,
-          mcpConfigSnippet: res.snippet || prev.integrations.mcpConfigSnippet
-        }
-      }));
-      setInstallMessage(res.message);
+      setInstallMessage((await changeTool(id, action)).message);
     } catch (err) {
       setInstallMessage(
-        err instanceof Error ? err.message : "Failed to install integration."
+        err instanceof Error ? err.message : "Couldn't change the integration."
       );
     } finally {
-      setInstallingTarget(null);
+      setToolBusy(null);
+    }
+  };
+
+  const toolStatuses = draft.integrations.tools;
+  const statusOf = (id: IntegrationToolId) => toolStatuses.find((t) => t.id === id);
+  const pendingDetected = toolStatuses.filter((t) => t.detected && !t.installed);
+
+  const handleInstallAllDetected = async () => {
+    setToolBusy("all");
+    setInstallMessage(null);
+    const done: string[] = [];
+    try {
+      for (const tool of pendingDetected) {
+        const res = await changeTool(tool.id, "install");
+        if (!res.ok) {
+          throw new Error(res.message);
+        }
+        done.push(tool.name);
+      }
+      setInstallMessage(`Registered MoleCode in ${done.join(", ")}.`);
+    } catch (err) {
+      setInstallMessage(
+        `${done.length > 0 ? `Registered MoleCode in ${done.join(", ")}. ` : ""}${
+          err instanceof Error ? err.message : "Couldn't change the integration."
+        }`
+      );
+    } finally {
+      setToolBusy(null);
     }
   };
 
@@ -872,29 +1003,58 @@ export function SettingsModal({
                       }
                     }}
                     label="Use a separate agent for Pull Request code edits"
-                    description="Route automated worktree code changes to a dedicated coding CLI while keeping Q&A on your primary model."
+                    description="Route worktree code changes to a dedicated coding agent (for example Codex, Cursor or Aider) while questions stay on your primary model."
                   />
 
                   {separatePrAgent && (
-                    <div className="fl-lux-pill-selector">
-                      {AI_PROVIDER_CARDS.map((c) => (
+                    <>
+                      <div className="fl-lux-pill-selector">
+                        {AGENT_PROVIDER_CARDS.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            className={`fl-lux-choice-pill ${
+                              draft.ai.agentProvider === c.id ? "is-active" : ""
+                            }`}
+                            onClick={() => {
+                              setAgentTest(null);
+                              setDraft((p) => ({
+                                ...p,
+                                ai: { ...p.ai, agentProvider: c.id }
+                              }));
+                            }}
+                          >
+                            {c.title}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="fl-agent-test-row">
                         <button
-                          key={c.id}
                           type="button"
-                          className={`fl-lux-choice-pill ${
-                            draft.ai.agentProvider === c.id ? "is-active" : ""
-                          }`}
-                          onClick={() =>
-                            setDraft((p) => ({
-                              ...p,
-                              ai: { ...p.ai, agentProvider: c.id }
-                            }))
-                          }
+                          className="fl-btn fl-btn-secondary fl-btn-sm"
+                          disabled={testingAgent}
+                          onClick={() => void runTestAgent()}
                         >
-                          {c.title}
+                          {testingAgent ? (
+                            <Loader2 size={12} className="fl-spin" />
+                          ) : (
+                            <Zap size={12} />
+                          )}
+                          <span>Test agent</span>
                         </button>
-                      ))}
-                    </div>
+                        {agentTest && (
+                          <StatusDotPill
+                            state={agentTest.health}
+                            text={agentTest.ok ? "Ready" : "Needs setup"}
+                          />
+                        )}
+                        {agentTest && (
+                          <span className="fl-agent-test-message" title={agentTest.message}>
+                            {agentTest.message}
+                          </span>
+                        )}
+                      </div>
+                    </>
                   )}
                 </div>
               </div>
@@ -1131,107 +1291,97 @@ export function SettingsModal({
                   <div className="fl-inline-banner">{installMessage}</div>
                 )}
 
-                <div className="fl-lux-card">
-                  <div className="fl-lux-forge-row">
-                    <div className="fl-lux-forge-id">
-                      <ExternalServiceEmblem kind="github" size={36} />
-                      <div className="fl-lux-forge-copy">
-                        <div className="fl-lux-banner-top">
-                          <strong>GitHub Copilot Canvas &amp; CLI</strong>
-                          <StatusDotPill
-                            state={
-                              draft.integrations.copilotExtensionInstalled
-                                ? "connected"
-                                : "missing"
-                            }
-                            text={
-                              draft.integrations.copilotExtensionInstalled
-                                ? "Installed"
-                                : "Not installed"
-                            }
-                          />
-                        </div>
-                        <p>
-                          Embeds MoleCode directly inside the GitHub Copilot side-panel
-                          Canvas and contributes <code>molecode_*</code> tools.
-                        </p>
-                      </div>
+                <div className="fl-lux-banner-card">
+                  <div className="fl-lux-banner-copy">
+                    <div className="fl-lux-banner-top">
+                      <strong>Use MoleCode inside your coding tools</strong>
                     </div>
-                    <button
-                      type="button"
-                      className="fl-btn fl-btn-primary fl-btn-sm"
-                      disabled={installingTarget === "copilot"}
-                      onClick={() => void handleInstall("copilot")}
-                    >
-                      {installingTarget === "copilot" ? (
-                        <Loader2 size={12} className="fl-spin" />
-                      ) : (
-                        <Plug size={12} />
-                      )}
-                      <span>
-                        {draft.integrations.copilotExtensionInstalled
-                          ? "Update"
-                          : "Install"}
-                      </span>
-                    </button>
+                    <p>
+                      {toolStatuses.filter((t) => t.detected).length} of{" "}
+                      {INTEGRATION_TOOL_CARDS.length} tools found on this machine;
+                      MoleCode is in {toolStatuses.filter((t) => t.installed).length}.
+                      Restart a tool after installing so it loads MoleCode.
+                    </p>
                   </div>
+                  <button
+                    type="button"
+                    className="fl-btn fl-btn-primary fl-btn-sm"
+                    disabled={toolBusy !== null || pendingDetected.length === 0}
+                    onClick={() => void handleInstallAllDetected()}
+                  >
+                    {toolBusy === "all" ? (
+                      <Loader2 size={12} className="fl-spin" />
+                    ) : (
+                      <Plug size={12} />
+                    )}
+                    <span>Install in all detected</span>
+                  </button>
                 </div>
 
-                <div className="fl-lux-card">
-                  <div className="fl-lux-forge-row">
-                    <div className="fl-lux-forge-id">
-                      <ProviderBrandEmblem id="claude" />
-                      <div className="fl-lux-forge-copy">
-                        <div className="fl-lux-banner-top">
-                          <strong>Claude Code (MCP Server)</strong>
-                          <StatusDotPill
-                            state={
-                              draft.integrations.claudeMcpInstalled
-                                ? "connected"
-                                : "missing"
-                            }
-                            text={
-                              draft.integrations.claudeMcpInstalled
-                                ? "Registered"
-                                : "Ready to register"
-                            }
-                          />
+                <ul className="fl-tool-list" aria-label="Coding tools">
+                  {INTEGRATION_TOOL_CARDS.map((tool) => {
+                    const status = statusOf(tool.id);
+                    const pill = toolStatusPill(status);
+                    const busy = toolBusy === tool.id;
+                    return (
+                      <li key={tool.id} className="fl-tool-row" data-tool={tool.id}>
+                        <AgentToolIcon id={tool.id} size={34} />
+                        <div className="fl-tool-copy">
+                          <div className="fl-lux-banner-top">
+                            <strong>{tool.name}</strong>
+                            <span className={`fl-lux-status-pill ${pill.className}`}>
+                              <span className="fl-lux-status-dot" />
+                              <span>{pill.text}</span>
+                            </span>
+                          </div>
+                          <p>{tool.description}</p>
+                          {status?.configPath && (
+                            <code className="fl-tool-path" title={status.configPath}>
+                              {status.configPath}
+                            </code>
+                          )}
                         </div>
-                        <p>
-                          Connects MoleCode system flow summaries, blast-radius diffs,
-                          and pinned review notes to Claude Code.
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="fl-btn fl-btn-primary fl-btn-sm"
-                      disabled={installingTarget === "claude"}
-                      onClick={() => void handleInstall("claude")}
-                    >
-                      {installingTarget === "claude" ? (
-                        <Loader2 size={12} className="fl-spin" />
-                      ) : (
-                        <Plug size={12} />
-                      )}
-                      <span>
-                        {draft.integrations.claudeMcpInstalled
-                          ? "Update"
-                          : "Register"}
-                      </span>
-                    </button>
-                  </div>
-                </div>
+                        <div className="fl-lux-forge-actions">
+                          {status?.installed && (
+                            <button
+                              type="button"
+                              className="fl-btn fl-btn-ghost fl-btn-sm"
+                              disabled={toolBusy !== null}
+                              onClick={() => void handleToolChange(tool.id, "uninstall")}
+                            >
+                              <span>Remove</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className={`fl-btn fl-btn-sm ${
+                              status?.installed ? "fl-btn-secondary" : "fl-btn-primary"
+                            }`}
+                            disabled={toolBusy !== null}
+                            onClick={() => void handleToolChange(tool.id, "install")}
+                          >
+                            {busy ? (
+                              <Loader2 size={12} className="fl-spin" />
+                            ) : (
+                              <Plug size={12} />
+                            )}
+                            <span>{status?.installed ? "Update" : "Install"}</span>
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
 
                 <div className="fl-lux-card fl-lux-stack-sm">
                   <div className="fl-section-row-between">
                     <div>
                       <h5 className="fl-lux-card-heading">
-                        MCP Configuration for Cursor / Windsurf
+                        Any other MCP host
                       </h5>
                       <p className="fl-muted-note">
-                        Add to your editor&apos;s <code>mcp.json</code> to expose MoleCode
-                        tools to any MCP host.
+                        Add this server to the host&apos;s MCP config to give it the
+                        MoleCode tools.
                       </p>
                     </div>
                     <button

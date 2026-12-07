@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Gemini CLI">
+  <defs>
+    <linearGradient id="g" x1="10" y1="38" x2="38" y2="10" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4285F4"/>
+      <stop offset="0.55" stop-color="#9B72CB"/>
+      <stop offset="1" stop-color="#D96570"/>
+    </linearGradient>
+  </defs>
+  <rect width="48" height="48" rx="11" fill="#1E1F20"/>
+  <path d="M24 9c1 7.9 6.1 13 14 14-7.9 1-13 6.1-14 14-1-7.9-6.1-13-14-14 7.9-1 13-6.1 14-14Z" fill="url(#g)"/>
+</svg>

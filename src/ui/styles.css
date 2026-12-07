@@ -7008,6 +7008,83 @@ button.fl-crumb-btn:hover {
   gap: 13px;
 }
 
+/* Coding tools MoleCode plugs into (Settings → Editor & MCP Plugins) */
+.fl-tool-icon {
+  display: block;
+  flex-shrink: 0;
+  border-radius: 9px;
+  box-shadow: 0 0 0 1px var(--fl-border-subtle), 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+.fl-tool-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-radius: 13px;
+  border: 1px solid var(--fl-border-subtle);
+  background: var(--fl-bg-elevated);
+  overflow: hidden;
+}
+.fl-tool-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  transition: background-color 0.13s ease;
+}
+.fl-tool-row + .fl-tool-row {
+  border-top: 1px solid var(--fl-border-subtle);
+}
+.fl-tool-row:hover {
+  background: var(--fl-bg-hover);
+}
+.fl-tool-copy {
+  flex: 1;
+  min-width: 0;
+}
+.fl-tool-copy strong {
+  font-size: 12.5px;
+  color: var(--fl-text-primary);
+}
+.fl-tool-copy p {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--fl-text-secondary);
+}
+.fl-tool-path {
+  display: block;
+  margin-top: 3px;
+  font-family: var(--fl-font-mono);
+  font-size: 10.5px;
+  color: var(--fl-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: ltr;
+}
+.fl-lux-status-pill.is-ready {
+  background: rgba(99, 102, 241, 0.16);
+  color: #a5b4fc;
+}
+[data-theme="light"] .fl-lux-status-pill.is-ready {
+  color: #4338ca;
+}
+.fl-agent-test-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  min-width: 0;
+}
+.fl-agent-test-message {
+  min-width: 0;
+  font-size: 11px;
+  color: var(--fl-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .fl-lux-choice-cards-3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
+import { listIntegrationTools } from "./integrations/agent-tools.js";
 import { runMcpStdioServer } from "./mcp/mcp-server.js";
 import { startMoleCodeServer } from "./server/http-server.js";
-import { installIntegrations } from "./server/integrations.js";
+import { installIntegrations, uninstallIntegrations } from "./server/integrations.js";
 import type { TargetKind } from "./core/types.js";
 
 function openBrowserCrossPlatform(url: string): void {
@@ -21,6 +22,24 @@ function openBrowserCrossPlatform(url: string): void {
   }
 }
 
+/** `--tool codex`, `--tool cursor,vscode`, `--all`, or the older `--copilot`/`--claude`/`--both`. */
+function readToolFlags(args: string[]): string[] {
+  const tools: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if ((arg === "--tool" || arg === "-t") && args[i + 1]) {
+      tools.push(args[++i]!);
+    } else if (arg.startsWith("--tool=")) {
+      tools.push(arg.slice("--tool=".length));
+    } else if (arg === "--all") {
+      tools.push("all");
+    } else if (arg === "--copilot" || arg === "--claude" || arg === "--both") {
+      tools.push(arg.slice(2));
+    }
+  }
+  return tools;
+}
+
 function printHelp(): void {
   process.stdout.write(`
 MoleCode — Interactive System Flow, Visual Architecture Diff & Agent Control Plane
@@ -28,8 +47,15 @@ MoleCode — Interactive System Flow, Visual Architecture Diff & Agent Control P
 Usage:
   molecode [target] [options]
   molecode mcp [repo-path]
-  molecode install [--copilot | --claude | --both]
+  molecode install [--tool <tool>[,<tool>...] | --all]
+  molecode uninstall --tool <tool>[,<tool>...]
+  molecode integrations
   molecode summary [target]
+
+Tools (for install / uninstall):
+  copilot, claude-code, codex, cursor, windsurf, vscode, gemini, claude-desktop
+  'molecode install' with no --tool adds MoleCode to every tool found on this machine.
+  'molecode integrations' lists each tool, whether it was found, and its config file.
 
 Targets:
   .                                                    Current repository (Working Tree vs HEAD)
@@ -67,12 +93,35 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (subcmd === "install") {
-    const onlyCopilot = args.includes("--copilot");
-    const onlyClaude = args.includes("--claude");
-    const target = onlyCopilot ? "copilot" : onlyClaude ? "claude" : "both";
-    const res = installIntegrations(target);
-    process.stdout.write(`✓ ${res.details}\n`);
+  if (subcmd === "install" || subcmd === "uninstall") {
+    const tools = readToolFlags(args.slice(1));
+    if (subcmd === "uninstall" && tools.length === 0) {
+      throw new Error(
+        `Say which tool to remove MoleCode from, e.g. 'molecode uninstall --tool codex' (or --tool all).`
+      );
+    }
+    const res =
+      subcmd === "install" ? installIntegrations(tools) : uninstallIntegrations(tools);
+    for (const result of res.results) {
+      process.stdout.write(`✓ ${result.message}\n`);
+      if (result.backupPath) {
+        process.stdout.write(`  (the original, with its comments, is saved at ${result.backupPath})\n`);
+      }
+    }
+    for (const error of res.errors) {
+      process.stderr.write(`✗ ${error}\n`);
+    }
+    if (!res.ok) {
+      process.exitCode = 1;
+    }
+    return;
+  }
+
+  if (subcmd === "integrations") {
+    for (const tool of listIntegrationTools()) {
+      const state = tool.installed ? "installed" : tool.detected ? "detected" : "not found";
+      process.stdout.write(`${tool.id.padEnd(15)} ${state.padEnd(10)} ${tool.configPath}\n`);
+    }
     return;
   }
 

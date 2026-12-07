@@ -70,11 +70,14 @@ export async function detectEnvironmentCapabilities(
   cwd: string,
   forge: ForgeRepoRef
 ): Promise<EnvironmentCapabilities> {
-  const [gitOk, copilotOk, claudeOk, codexOk, npxOk] = await Promise.all([
+  const [gitOk, copilotOk, claudeOk, codexOk, geminiOk, cursorOk, aiderOk, npxOk] = await Promise.all([
     commandExists("git", cwd),
     commandExists("copilot", cwd),
     commandExists("claude", cwd),
     commandExists("codex", cwd),
+    commandExists("gemini", cwd),
+    commandExists("cursor-agent", cwd),
+    commandExists("aider", cwd),
     commandExists("npx", cwd)
   ]);
 
@@ -127,6 +130,8 @@ export async function detectEnvironmentCapabilities(
   if (copilotOk) preferredProvider = "copilot-cli";
   else if (claudeOk) preferredProvider = "claude-cli";
   else if (codexOk) preferredProvider = "codex-cli";
+  else if (geminiOk) preferredProvider = "gemini-cli";
+  else if (cursorOk) preferredProvider = "cursor-agent";
   else if (anthropicKey) preferredProvider = "anthropic-api";
   else if (openAiKey) preferredProvider = "openai-api";
 
@@ -137,6 +142,9 @@ export async function detectEnvironmentCapabilities(
       copilotCli: copilotOk,
       claudeCli: claudeOk,
       codexCli: codexOk,
+      geminiCli: geminiOk,
+      cursorAgent: cursorOk,
+      aider: aiderOk,
       openAiKey,
       anthropicKey,
       githubModelsToken,

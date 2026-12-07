@@ -26,6 +26,8 @@ import type {
   FlowScenario,
   ImprovementRecommendation,
   IntegrationInstallResult,
+  IntegrationToolId,
+  IntegrationToolStatus,
   MainFlowEdge,
   MainFlowStage,
   MapLayer,
@@ -1033,6 +1035,9 @@ export function normalizeSnapshot(payload: unknown): MoleCodeSnapshot {
         copilotCli: asBoolean(agentsObj.copilotCli, false),
         claudeCli: asBoolean(agentsObj.claudeCli, false),
         codexCli: asBoolean(agentsObj.codexCli, false),
+        geminiCli: asBoolean(agentsObj.geminiCli, false),
+        cursorAgent: asBoolean(agentsObj.cursorAgent, false),
+        aider: asBoolean(agentsObj.aider, false),
         openAiKey: asBoolean(agentsObj.openAiKey, false),
         anthropicKey: asBoolean(agentsObj.anthropicKey, false),
         githubModelsToken: asBoolean(agentsObj.githubModelsToken, false),
@@ -1167,6 +1172,40 @@ export function normalizeSnapshot(payload: unknown): MoleCodeSnapshot {
   };
 }
 
+const INTEGRATION_TOOL_IDS = new Set<IntegrationToolId>([
+  "copilot",
+  "claude-code",
+  "codex",
+  "cursor",
+  "windsurf",
+  "vscode",
+  "gemini",
+  "claude-desktop"
+]);
+
+function normalizeIntegrationTools(raw: unknown): IntegrationToolStatus[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.flatMap((item): IntegrationToolStatus[] => {
+    const obj = isRecord(item) ? item : {};
+    const id = asString(obj.id, "") as IntegrationToolId;
+    if (!INTEGRATION_TOOL_IDS.has(id)) {
+      return [];
+    }
+    return [
+      {
+        id,
+        name: asString(obj.name, id),
+        kind: obj.kind === "extension" ? "extension" : "mcp",
+        detected: asBoolean(obj.detected, false),
+        installed: asBoolean(obj.installed, false),
+        configPath: asString(obj.configPath, "")
+      }
+    ];
+  });
+}
+
 export function normalizeSettings(
   payload: unknown,
   snapshot?: MoleCodeSnapshot | null
@@ -1249,7 +1288,8 @@ export function normalizeSettings(
       mcpConfigSnippet: asString(
         integrations.mcpConfigSnippet,
         DEFAULT_MCP_SNIPPET
-      )
+      ),
+      tools: normalizeIntegrationTools(integrations.tools)
     },
     preferences: {
       language: (asString(
@@ -1717,17 +1757,17 @@ export async function saveSettings(
 }
 
 export async function testAiConnection(
-  settings: MoleCodeSettings
+  settings: MoleCodeSettings,
+  target: "understanding" | "agent" = "understanding"
 ): Promise<ConnectionTestResult> {
   const started = performance.now();
+  const testedProvider =
+    target === "agent" ? settings.ai.agentProvider : settings.ai.understandingProvider;
   if (isDemoModeRequested()) {
     return {
       ok: true,
       health: "connected",
-      provider:
-        settings.ai.understandingProvider === "auto"
-          ? "GitHub Copilot CLI"
-          : settings.ai.understandingProvider,
+      provider: testedProvider === "auto" ? "GitHub Copilot CLI" : testedProvider,
       latencyMs: 118,
       message: "Verified live model handshake and structured response.",
       checkedAt: new Date().toISOString()
@@ -1736,7 +1776,7 @@ export async function testAiConnection(
   try {
     const { data } = await requestJson<unknown>("/api/settings/test-ai", {
       method: "POST",
-      body: JSON.stringify({ ai: settings.ai, ...settings.ai })
+      body: JSON.stringify({ ai: settings.ai, ...settings.ai, testTarget: target })
     });
     const obj = isRecord(data) ? data : {};
     const ok = asBoolean(obj.ok ?? obj.success, true);
@@ -1747,7 +1787,7 @@ export async function testAiConnection(
     return {
       ok,
       health: ok ? "connected" : "missing",
-      provider: asString(obj.provider, settings.ai.understandingProvider),
+      provider: asString(obj.provider, testedProvider),
       latencyMs,
       message: asString(
         obj.message,
@@ -1832,38 +1872,43 @@ export async function testForgeConnection(
   }
 }
 
-export async function installIntegration(
-  target: "copilot" | "claude" | "mcp"
+/** Adds MoleCode to a tool (`action: "install"`) or removes it (`action: "uninstall"`). */
+export async function changeIntegration(
+  tool: IntegrationToolId,
+  action: "install" | "uninstall" = "install"
 ): Promise<IntegrationInstallResult> {
   if (isDemoModeRequested()) {
+    const tools = DEFAULT_SETTINGS.integrations.tools.map((t) =>
+      t.id === tool ? { ...t, installed: action === "install" } : t
+    );
+    const name = tools.find((t) => t.id === tool)?.name ?? tool;
     return {
       ok: true,
-      target,
-      installedPath:
-        target === "copilot"
-          ? ".github/extensions/molecode/extension.mjs"
-          : "~/.claude/claude_desktop_config.json",
+      target: tool,
       message:
-        target === "copilot"
-          ? "Installed MoleCode extension into GitHub Copilot."
-          : "Registered MoleCode MCP server in Claude Code.",
-      snippet: DEFAULT_MCP_SNIPPET
+        action === "install"
+          ? `Registered MoleCode in ${name}.`
+          : `Removed MoleCode from ${name}.`,
+      tools
     };
   }
-  const { data } = await requestJson<unknown>("/api/integrations/install", {
+  const { data } = await requestJson<unknown>(`/api/integrations/${action}`, {
     method: "POST",
-    body: JSON.stringify({ target, integration: target })
+    body: JSON.stringify({ tool })
   });
   const obj = isRecord(data) ? data : {};
   return {
     ok: asBoolean(obj.ok ?? obj.success, true),
-    target,
+    target: tool,
     installedPath: obj.installedPath ? asString(obj.installedPath) : undefined,
     message: asString(
       obj.message,
-      `Installed MoleCode integration for ${target}.`
+      action === "install"
+        ? `Installed MoleCode integration for ${tool}.`
+        : `Removed MoleCode integration for ${tool}.`
     ),
-    snippet: obj.snippet ? asString(obj.snippet) : undefined
+    snippet: obj.snippet ? asString(obj.snippet) : undefined,
+    tools: Array.isArray(obj.tools) ? normalizeIntegrationTools(obj.tools) : undefined
   };
 }
 

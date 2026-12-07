@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="OpenAI Codex">
+  <rect width="48" height="48" rx="11" fill="#0D0D0D"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="2.6">
+    <ellipse cx="24" cy="24" rx="6.2" ry="12.5"/>
+    <ellipse cx="24" cy="24" rx="6.2" ry="12.5" transform="rotate(60 24 24)"/>
+    <ellipse cx="24" cy="24" rx="6.2" ry="12.5" transform="rotate(120 24 24)"/>
+  </g>
+</svg>

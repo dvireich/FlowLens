@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Windsurf">
+  <rect width="48" height="48" rx="11" fill="#0B100F"/>
+  <g fill="none" stroke="#34E8BB" stroke-width="3" stroke-linecap="round">
+    <path d="M10 17c4.5-3 9-3 13.5 0s9 3 14.5 0"/>
+    <path d="M10 25c4.5-3 9-3 13.5 0s9 3 14.5 0"/>
+    <path d="M10 33c4.5-3 9-3 13.5 0s9 3 14.5 0"/>
+  </g>
+</svg>

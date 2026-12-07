@@ -1328,4 +1328,103 @@ describe("Track A — Pluggable AI Providers, Safe Custom CLI & Structured Workt
     expect(recorded.args).toContain("--additional-mcp-config");
     expect(recorded.pat).toBe("ado-pat-for-mcp");
   });
+
+  it("drives Codex, Gemini, Cursor and Aider headlessly with the prompt on stdin, as an argument or in a file", async () => {
+    const fakeBinDir = path.join(tempDir, "agent-bin");
+    fs.mkdirSync(fakeBinDir, { recursive: true });
+    const impl = path.join(fakeBinDir, "agent-impl.mjs");
+    fs.writeFileSync(
+      impl,
+      [
+        'import * as fs from "node:fs";',
+        "const [name, ...args] = process.argv.slice(2);",
+        "const stdin = fs.readFileSync(0, 'utf8');",
+        "const fileIdx = args.indexOf('--message-file');",
+        "const messageFile = fileIdx >= 0 ? fs.readFileSync(args[fileIdx + 1], 'utf8') : undefined;",
+        "fs.writeFileSync(`${name}-call.json`, JSON.stringify({ args, stdin, messageFile }));",
+        "console.log(`${name} answered`);",
+      ].join("\n"),
+      "utf8"
+    );
+    for (const name of ["codex", "gemini", "cursor-agent", "aider"]) {
+      if (process.platform === "win32") {
+        fs.writeFileSync(
+          path.join(fakeBinDir, `${name}.cmd`),
+          `@echo off\r\n"${process.execPath}" "${impl}" ${name} %*\r\n`,
+          "utf8"
+        );
+      } else {
+        fs.writeFileSync(
+          path.join(fakeBinDir, name),
+          `#!/bin/sh\nexec "${process.execPath}" "${impl}" ${name} "$@"\n`,
+          { mode: 0o755 }
+        );
+      }
+    }
+    const env = {
+      PATH: fakeBinDir,
+      PATHEXT: ".COM;.EXE;.BAT;.CMD",
+      ComSpec: process.env.ComSpec,
+    };
+    const settings = createDefaultSettings();
+    const prompt = "Rename the checkout handler";
+    const callOf = (name: string) =>
+      JSON.parse(fs.readFileSync(path.join(tempDir, `${name}-call.json`), "utf8")) as {
+        args: string[];
+        stdin: string;
+        messageFile?: string;
+      };
+
+    for (const provider of ["codex", "gemini-cli", "cursor", "aider"] as const) {
+      const result = await executeCodeChangesInWorktree({
+        worktreePath: tempDir,
+        prompt,
+        settings,
+        providerOverride: provider,
+        env,
+      });
+      expect(result.providerUsed).toBe(provider);
+    }
+    expect(callOf("codex")).toMatchObject({
+      args: [
+        "exec", "--sandbox", "workspace-write", "-c", "approval_policy=never", "--skip-git-repo-check", "-",
+      ],
+      stdin: prompt,
+    });
+    expect(callOf("gemini").args).toEqual([
+      "-p", expect.any(String), "--skip-trust", "--approval-mode", "yolo",
+    ]);
+    expect(callOf("gemini").stdin).toBe(prompt);
+    expect(callOf("cursor-agent").args).toEqual([
+      "-p", "--trust", "--output-format", "text", "--force", prompt,
+    ]);
+    expect(callOf("aider").messageFile).toBe(prompt);
+    expect(callOf("aider").args).toEqual(
+      expect.arrayContaining(["--yes-always", "--no-auto-commits"])
+    );
+
+    const answer = await completePrompt("What calls the ledger?", {
+      settings,
+      providerOverride: "codex",
+      cwd: tempDir,
+      env,
+    });
+    expect(answer).toEqual({ text: "codex answered", providerUsed: "codex" });
+    expect(callOf("codex").args).toContain("read-only");
+
+    await completePrompt("What calls the ledger?", {
+      settings,
+      providerOverride: "cursor",
+      cwd: tempDir,
+      env,
+    });
+    expect(callOf("cursor-agent").args).toEqual(
+      expect.arrayContaining(["--mode", "ask"])
+    );
+    expect(callOf("cursor-agent").args).not.toContain("--force");
+
+    await expect(
+      completePrompt("What calls the ledger?", { settings, providerOverride: "aider", env })
+    ).rejects.toThrow(/Aider only makes changes/);
+  });
 });

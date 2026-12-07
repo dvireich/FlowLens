@@ -4,6 +4,15 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import {
+  AGENT_CLI_KINDS,
+  AGENT_CLI_SPECS,
+  buildAgentCliInvocation,
+  isAgentCliInstalled,
+  isAgentCliKind,
+  type AgentCliKind,
+  type AgentCliMode,
+} from "./agent-clis.js";
+import {
   loadSettings,
   mergeSettings,
   resolveExecutableInPath,
@@ -347,6 +356,7 @@ function buildAutoCandidates(
 
   const hasCopilot = Boolean(resolveExecutableInPath("copilot", { env }));
   const hasClaude = Boolean(resolveExecutableInPath("claude", { env }));
+  const installedAgentClis = AGENT_CLI_KINDS.filter((kind) => isAgentCliInstalled(kind, env));
   const hasOpenAiKey = Boolean(resolveOpenAiApiKey(settings, env));
   const hasAnthropicKey = Boolean(resolveAnthropicApiKey(settings, env));
   const hasGeminiKey = Boolean(resolveGeminiApiKey(settings, env));
@@ -361,6 +371,7 @@ function buildAutoCandidates(
     if (hasClaude) {
       pushUnique("claude");
     }
+    installedAgentClis.forEach(pushUnique);
     if (hasCustomAgent) {
       pushUnique("custom-cli");
     }
@@ -392,6 +403,9 @@ function buildAutoCandidates(
   if (hasClaude) {
     pushUnique("claude");
   }
+  installedAgentClis
+    .filter((kind) => AGENT_CLI_SPECS[kind].canAnswer)
+    .forEach(pushUnique);
   if (hasCustomPrompt) {
     pushUnique("custom-cli");
   }
@@ -783,12 +797,67 @@ async function withCliSafePrompt(
   }
 }
 
+/** Runs Codex, Gemini, Cursor or Aider headlessly and returns what it printed. */
+async function runAgentCli(
+  kind: AgentCliKind,
+  mode: AgentCliMode,
+  prompt: string,
+  options: {
+    cwd?: string;
+    timeoutMs: number;
+    env?: NodeJS.ProcessEnv;
+    onLine?: (line: string) => void;
+  }
+): Promise<string> {
+  const spec = AGENT_CLI_SPECS[kind];
+  const run = async (cliPrompt: string, promptFilePath?: string): Promise<string> => {
+    const invocation = buildAgentCliInvocation(kind, mode, cliPrompt, promptFilePath);
+    const res = await runSafeSubprocess(spec.binary, invocation.args, {
+      cwd: options.cwd,
+      stdinText: invocation.stdinText,
+      timeoutMs: options.timeoutMs,
+      onLine: options.onLine,
+      env: options.env,
+    });
+    if (res.exitCode !== 0) {
+      throw new Error(
+        `${spec.label} exited with code ${res.exitCode}: ${(res.stderr || res.stdout).trim().slice(0, 400)}`
+      );
+    }
+    return res.stdout.trim();
+  };
+
+  if (kind === "aider") {
+    const promptFile = path.join(
+      os.tmpdir(),
+      `molecode-task-${crypto.randomBytes(6).toString("hex")}.md`
+    );
+    fs.writeFileSync(promptFile, prompt, { encoding: "utf8", mode: 0o600 });
+    try {
+      return await run(prompt, promptFile);
+    } finally {
+      fs.rmSync(promptFile, { force: true });
+    }
+  }
+  if (kind === "cursor") {
+    return withCliSafePrompt(spec.binary, prompt, options.env, (cliPrompt) => run(cliPrompt));
+  }
+  return run(prompt);
+}
+
 async function completeWithSingleProvider(
   provider: Exclude<AiProviderKind, "auto">,
   prompt: string,
   settings: MoleCodeSettings,
   options?: CompletePromptOptions
 ): Promise<string> {
+  if (isAgentCliKind(provider)) {
+    return runAgentCli(provider, "ask", combinePromptsForCli(prompt, options), {
+      cwd: options?.cwd,
+      timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
+      env: options?.env,
+    });
+  }
   switch (provider) {
     case "openai":
     case "ollama":
@@ -1429,6 +1498,21 @@ async function executeWithSingleAgentProvider(
     };
   }
 
+  if (isAgentCliKind(provider)) {
+    const label = AGENT_CLI_SPECS[provider].label;
+    onLog?.(`Running ${label} agent in ${worktreePath}...`);
+    const output = await runAgentCli(provider, "agent", prompt, {
+      cwd: worktreePath,
+      timeoutMs,
+      onLine: onLog,
+      env: params.env,
+    });
+    return {
+      providerUsed: provider,
+      summary: output || `Completed changes via ${label}.`,
+    };
+  }
+
   if (provider === "custom-cli") {
     const cmdTemplate =
       settings.ai.customCli.agentCommand.trim() ||
@@ -1511,33 +1595,60 @@ export async function executeCodeChangesInWorktree(
   );
 }
 
+/** A CLI that only makes changes can't answer "OK", so its test checks that it is installed. */
+async function probeChangeOnlyCli(kind: AgentCliKind): Promise<string> {
+  const spec = AGENT_CLI_SPECS[kind];
+  const res = await runSafeSubprocess(spec.binary, ["--version"], {
+    timeoutMs: CONNECTION_TEST_TIMEOUT_MS,
+  });
+  if (res.exitCode !== 0) {
+    throw new Error(`${spec.label} --version exited with code ${res.exitCode}.`);
+  }
+  const version = (res.stdout || res.stderr).trim().split(/\r?\n/)[0] ?? "";
+  return `${spec.label} is installed (${version}). It makes changes only; questions use your main provider.`;
+}
+
 export async function testAiConnection(
-  overrideSettings?: DeepPartial<MoleCodeSettings>
+  overrideSettings?: DeepPartial<MoleCodeSettings>,
+  options?: { target?: "understanding" | "agent" }
 ): Promise<AiConnectionTestResult> {
   const baseSettings = loadSettings();
   const effectiveSettings = mergeSettings(baseSettings, overrideSettings);
-  const configuredProvider = effectiveSettings.ai.understandingProvider;
+  const configuredProvider =
+    options?.target === "agent"
+      ? effectiveSettings.ai.agentProvider
+      : effectiveSettings.ai.understandingProvider;
   const start = performance.now();
+  const elapsed = (): number => Math.max(1, Math.round(performance.now() - start));
 
   try {
+    if (isAgentCliKind(configuredProvider)) {
+      const spec = AGENT_CLI_SPECS[configuredProvider];
+      if (!isAgentCliInstalled(configuredProvider)) {
+        throw new Error(`${spec.label} isn't installed: '${spec.binary}' was not found on PATH.`);
+      }
+      if (!spec.canAnswer) {
+        const message = await probeChangeOnlyCli(configuredProvider);
+        return { ok: true, provider: configuredProvider, latencyMs: elapsed(), message };
+      }
+    }
     const result = await completePrompt("Reply with the single word OK.", {
       settings: effectiveSettings,
       timeoutMs: CONNECTION_TEST_TIMEOUT_MS,
+      providerOverride: configuredProvider,
     });
-    const latencyMs = Math.max(1, Math.round(performance.now() - start));
     return {
       ok: true,
       provider: result.providerUsed,
-      latencyMs,
+      latencyMs: elapsed(),
       message: `Connected to ${result.providerUsed} (${result.text.slice(0, 80)})`,
     };
   } catch (error) {
-    const latencyMs = Math.max(1, Math.round(performance.now() - start));
     const message = error instanceof Error ? error.message : String(error);
     return {
       ok: false,
       provider: configuredProvider,
-      latencyMs,
+      latencyMs: elapsed(),
       message,
     };
   }

@@ -12,4 +12,5 @@ export * from "./core/settings.js";
 export * from "./core/engine.js";
 export * from "./server/http-server.js";
 export * from "./server/integrations.js";
+export * from "./integrations/agent-tools.js";
 export * from "./mcp/mcp-server.js";

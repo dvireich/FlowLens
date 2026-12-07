@@ -21,7 +21,12 @@ Engineers explain software in layers: this layer calls that one, and you go deep
   <img alt="A base map of layers with a change, a plan and a proposal floating over it as glass layers, and a dig into one layer that opens its own map." src="docs/layer-driven-design.svg" width="880">
 </p>
 
-Works with **GitHub Copilot**, **Claude Code**, **GitHub** and **Azure DevOps**.
+<p align="center"><b>Works with</b></p>
+
+| <img src="assets/brand/tools/copilot.svg" width="36" alt=""><br>GitHub Copilot | <img src="assets/brand/tools/claude-code.svg" width="36" alt=""><br>Claude Code | <img src="assets/brand/tools/codex.svg" width="36" alt=""><br>OpenAI Codex | <img src="assets/brand/tools/cursor.svg" width="36" alt=""><br>Cursor | <img src="assets/brand/tools/windsurf.svg" width="36" alt=""><br>Windsurf | <img src="assets/brand/tools/vscode.svg" width="36" alt=""><br>VS Code | <img src="assets/brand/tools/gemini.svg" width="36" alt=""><br>Gemini CLI | <img src="assets/brand/tools/claude-desktop.svg" width="36" alt=""><br>Claude Desktop | <img src="assets/brand/tools/aider.svg" width="36" alt=""><br>Aider |
+|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+
+Pull requests on **GitHub** and **Azure DevOps**. One command adds MoleCode to every tool on your machine: `npx github:dvireich/MoleCode install` ([details](docs/integrations.md)).
 
 ---
 
@@ -46,7 +51,7 @@ Works with **GitHub Copilot**, **Claude Code**, **GitHub** and **Azure DevOps**.
 6. **Universal Cross-Platform & Bring-Your-Own-AI**
    - Runs identically on **macOS, Linux, and Windows** with **zero mandatory CLI prerequisites**.
    - Authenticates to **GitHub** and **Azure DevOps** (`dev.azure.com` & `*.visualstudio.com`) automatically via environment tokens, `git credential fill` (reusing your existing Git Credential Manager / macOS Keychain login), or `gh`/`az` fallbacks, plus optional `@azure-devops/mcp` integration.
-   - Works with **GitHub Copilot CLI**, **Claude Code CLI**, **OpenAI / Ollama / Compatible endpoints**, **Anthropic**, **Gemini**, **Custom CLI**, or **MCP Host mode**.
+   - Works with **GitHub Copilot CLI**, **Claude Code**, **OpenAI Codex CLI**, **Gemini CLI**, **Cursor agent CLI**, **Aider**, **OpenAI / Ollama / Compatible endpoints**, **Anthropic**, **Gemini**, **Custom CLI**, or **MCP Host mode** ([how each agent is run](docs/integrations.md#your-tool-as-molecodes-agent)).
 
 ---
 
@@ -73,7 +78,7 @@ npx github:dvireich/MoleCode https://dev.azure.com/org/project/_git/repo/pullreq
 Install globally into `~/.copilot/extensions/molecode`:
 
 ```bash
-npx github:dvireich/MoleCode install --copilot
+npx github:dvireich/MoleCode install --tool copilot
 ```
 
 Or install as a Copilot plugin:
@@ -87,15 +92,17 @@ Inside **GitHub Copilot**, ask:
 
 Copilot opens the interactive **MoleCode Canvas** directly in the side panel and exposes `molecode_open`, `molecode_summary`, and `molecode_pending_feedback`.
 
-### 3. Claude Code & MCP Hosts (Cursor, Windsurf, Copilot MCP)
+### 3. Claude Code, Codex, Cursor, Windsurf, VS Code, Gemini CLI & Claude Desktop (MCP)
 
-Register the stdio MCP server in one command:
+Register the stdio MCP server in every tool found on your machine, or in one:
 
 ```bash
-npx github:dvireich/MoleCode install --claude
-# Or via Claude CLI:
-claude mcp add molecode -- npx -y github:dvireich/MoleCode mcp
+npx github:dvireich/MoleCode install
+npx github:dvireich/MoleCode install --tool codex     # claude-code, codex, cursor, windsurf, vscode, gemini, claude-desktop
+npx github:dvireich/MoleCode uninstall --tool codex
 ```
+
+Install merges into the tool's existing config and is safe to run again. Config locations, the exact entries, and how Codex, Gemini, Cursor and Aider run as MoleCode's coding agent are in [docs/integrations.md](docs/integrations.md).
 
 ---
 
