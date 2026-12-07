@@ -103,6 +103,7 @@ export function buildAgentCliInvocation(
           promptFilePath,
           "--yes-always",
           "--no-auto-commits",
+          "--no-gitignore",
           "--no-check-update",
           "--no-pretty"
         ]

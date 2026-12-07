@@ -668,13 +668,16 @@ export async function startMoleCodeServer(
         }>(req);
         const requested = body.tool ?? body.target ?? body.integration;
         const removing = pathname.endsWith("/uninstall");
-        if (removing && requested === undefined) {
-          sendJson(res, 400, { ok: false, message: "Say which tool to remove MoleCode from." });
+        let result;
+        try {
+          result = removing
+            ? uninstallIntegrations(requested)
+            : installIntegrations(requested ?? "both");
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          sendJson(res, 400, { ok: false, message, error: message });
           return;
         }
-        const result = removing
-          ? uninstallIntegrations(requested)
-          : installIntegrations(requested ?? "both");
         sendJson(res, 200, {
           ok: result.ok,
           target: requested,

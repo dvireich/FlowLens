@@ -11,7 +11,7 @@ import {
   type IntegrationToolId,
   type McpServerLaunch
 } from "../src/integrations/agent-tools.js";
-import { resolveRequestedTools } from "../src/server/integrations.js";
+import { resolveRequestedTools, uninstallIntegrations } from "../src/server/integrations.js";
 
 const LAUNCH: McpServerLaunch = {
   command: "C:\\Program Files\\nodejs\\node.exe",
@@ -294,5 +294,30 @@ describe("Tool detection and the Copilot extension", () => {
     expect(resolveRequestedTools("claude")).toEqual(["claude-code"]);
     expect(resolveRequestedTools("all")).toHaveLength(8);
     expect(() => resolveRequestedTools("notepad")).toThrow(/Unknown tool "notepad"/);
+  });
+
+  it("never removes MoleCode from every tool on an empty uninstall request", () => {
+    for (const empty of [undefined, "", ",", []]) {
+      expect(() => uninstallIntegrations(empty, options())).toThrow(/Say which tool/);
+    }
+  });
+});
+
+describe("Symlinked configs", () => {
+  it("updates the file a symlinked config points to and keeps the link", (ctx) => {
+    const realConfig = path.join(home, "dotfiles", "cursor-mcp.json");
+    const linkPath = path.join(home, ".cursor", "mcp.json");
+    write(realConfig, '{ "mcpServers": {} }\n');
+    fs.mkdirSync(path.dirname(linkPath), { recursive: true });
+    try {
+      fs.symlinkSync(realConfig, linkPath, "file");
+    } catch {
+      ctx.skip(); // Creating symlinks needs Developer Mode or admin rights on Windows.
+    }
+
+    installIntegrationTool("cursor", options());
+
+    expect(fs.lstatSync(linkPath).isSymbolicLink()).toBe(true);
+    expect(readJson(realConfig).mcpServers.molecode.command).toBe(LAUNCH.command);
   });
 });

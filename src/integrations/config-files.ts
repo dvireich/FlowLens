@@ -80,12 +80,14 @@ export function readJsonConfig(filePath: string): Record<string, unknown> {
  * original permissions (some of these files hold tokens).
  */
 export function writeFileAtomically(filePath: string, content: string): void {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const existingMode = fs.existsSync(filePath) ? fs.statSync(filePath).mode & 0o777 : undefined;
-  const tempPath = `${filePath}.molecode-${process.pid}-${Date.now()}.tmp`;
+  // A config that is a symlink (dotfiles repos) is updated where it points, keeping the link.
+  const target = fs.existsSync(filePath) ? fs.realpathSync(filePath) : filePath;
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const existingMode = fs.existsSync(target) ? fs.statSync(target).mode & 0o777 : undefined;
+  const tempPath = `${target}.molecode-${process.pid}-${Date.now()}.tmp`;
   fs.writeFileSync(tempPath, content, { encoding: "utf8", mode: existingMode ?? 0o644 });
   try {
-    fs.renameSync(tempPath, filePath);
+    fs.renameSync(tempPath, target);
   } catch (error) {
     fs.rmSync(tempPath, { force: true });
     throw error;

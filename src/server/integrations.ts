@@ -19,17 +19,22 @@ export interface IntegrationsChangeSummary {
 
 /**
  * Turns a request (`codex`, `"cursor,vscode"`, an array, or the legacy `both`/`claude`/`mcp`)
- * into tool ids. `all` means every tool; `detected` (or nothing) means the tools on this machine.
+ * into tool ids. `all` means every tool and `detected` the tools on this machine; an empty
+ * request means `detected` for install, but is refused for uninstall so nothing is removed by accident.
  */
 export function resolveRequestedTools(
   requested: unknown,
-  options?: IntegrationOptions
+  options?: IntegrationOptions,
+  emptyRequest: "detected" | "refuse" = "detected"
 ): IntegrationToolId[] {
   const parts = (Array.isArray(requested) ? requested : [requested])
     .flatMap((value) => (typeof value === "string" ? value.split(",") : []))
     .map((value) => value.trim().toLowerCase())
     .filter((value) => value.length > 0);
 
+  if (parts.length === 0 && emptyRequest === "refuse") {
+    throw new Error("Say which tool to change, e.g. 'codex', or 'all'.");
+  }
   if (parts.length === 0 || parts.includes("detected")) {
     const detected = listIntegrationTools(options)
       .filter((tool) => tool.detected)
@@ -91,7 +96,7 @@ export function uninstallIntegrations(
   requested: unknown,
   options?: IntegrationOptions
 ): IntegrationsChangeSummary {
-  return applyToTools(resolveRequestedTools(requested, options), (id) =>
+  return applyToTools(resolveRequestedTools(requested, options, "refuse"), (id) =>
     uninstallIntegrationTool(id, options)
   );
 }

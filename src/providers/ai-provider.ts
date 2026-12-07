@@ -797,6 +797,13 @@ async function withCliSafePrompt(
   }
 }
 
+function listAiderFiles(dir: string | undefined): string[] {
+  if (!dir || !fs.existsSync(dir)) {
+    return [];
+  }
+  return fs.readdirSync(dir).filter((name) => name.startsWith(".aider"));
+}
+
 /** Runs Codex, Gemini, Cursor or Aider headlessly and returns what it printed. */
 async function runAgentCli(
   kind: AgentCliKind,
@@ -833,10 +840,18 @@ async function runAgentCli(
       `molecode-task-${crypto.randomBytes(6).toString("hex")}.md`
     );
     fs.writeFileSync(promptFile, prompt, { encoding: "utf8", mode: 0o600 });
+    // Aider leaves chat history (which holds the prompt) and a tags cache in the folder it runs in;
+    // they must not end up in the pull request.
+    const aiderFilesBefore = new Set(listAiderFiles(options.cwd));
     try {
       return await run(prompt, promptFile);
     } finally {
       fs.rmSync(promptFile, { force: true });
+      for (const name of listAiderFiles(options.cwd)) {
+        if (!aiderFilesBefore.has(name)) {
+          fs.rmSync(path.join(options.cwd!, name), { recursive: true, force: true });
+        }
+      }
     }
   }
   if (kind === "cursor") {

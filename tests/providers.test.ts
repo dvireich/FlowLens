@@ -1342,6 +1342,7 @@ describe("Track A — Pluggable AI Providers, Safe Custom CLI & Structured Workt
         "const fileIdx = args.indexOf('--message-file');",
         "const messageFile = fileIdx >= 0 ? fs.readFileSync(args[fileIdx + 1], 'utf8') : undefined;",
         "fs.writeFileSync(`${name}-call.json`, JSON.stringify({ args, stdin, messageFile }));",
+        "if (name === 'aider') fs.writeFileSync('.aider.chat.history.md', stdin);",
         "console.log(`${name} answered`);",
       ].join("\n"),
       "utf8"
@@ -1400,8 +1401,9 @@ describe("Track A — Pluggable AI Providers, Safe Custom CLI & Structured Workt
     ]);
     expect(callOf("aider").messageFile).toBe(prompt);
     expect(callOf("aider").args).toEqual(
-      expect.arrayContaining(["--yes-always", "--no-auto-commits"])
+      expect.arrayContaining(["--yes-always", "--no-auto-commits", "--no-gitignore"])
     );
+    expect(fs.existsSync(path.join(tempDir, ".aider.chat.history.md"))).toBe(false);
 
     const answer = await completePrompt("What calls the ledger?", {
       settings,
