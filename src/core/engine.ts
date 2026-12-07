@@ -21,6 +21,7 @@ import { buildDeterministicArchitecture } from "./architecture-clustering.js";
 import { type ArchitectureEvidence, collectArchitectureEvidence } from "./architecture-model.js";
 import { loadCachedArchitecture, refineArchitectureWithAi } from "./architecture-operation.js";
 import { synthesizeMainSystemFlow } from "./flow-synthesizer.js";
+import { isInAnalysisIgnoredDir } from "./git-utils.js";
 import { detectImprovements } from "./improvements.js";
 import { produceAllMapLayers, withArchitectureOverlayCounts } from "./map-layers.js";
 import { synthesizeScenariosWithCoverage } from "./scenario-synthesizer.js";
@@ -131,6 +132,9 @@ function extractHumanProjectPurpose(
 export class FlowLensEngine extends EventEmitter {
   private currentTargetOpts: ResolveTargetOptions;
   private snapshot: FlowLensSnapshot | null = null;
+  /** Last snapshot `refresh` emitted and its content, to skip emitting identical ones. */
+  private lastRefreshSnapshot: FlowLensSnapshot | null = null;
+  private lastRefreshContentKey = "";
   private pinnedChanges: PinnedChangeItem[] = [];
   private activeAgentRun?: AgentRunState;
   private watcher: fs.FSWatcher | null = null;
@@ -296,8 +300,22 @@ export class FlowLensEngine extends EventEmitter {
       this.refineArchitectureInBackground(evidence, resolvedTarget.repoPath);
     }
 
-    this.publish(nextSnapshot);
-    return this.snapshot!;
+    // A refresh that changes nothing (a save without edits, a file the analysis ignores)
+    // must not push a snapshot: every push re-renders the whole map in the browser.
+    const composed = this.compose(nextSnapshot);
+    const contentKey = JSON.stringify({ ...composed, generatedAt: undefined });
+    if (
+      this.snapshot !== null &&
+      this.snapshot === this.lastRefreshSnapshot &&
+      contentKey === this.lastRefreshContentKey
+    ) {
+      return this.snapshot;
+    }
+    this.snapshot = composed;
+    this.lastRefreshSnapshot = composed;
+    this.lastRefreshContentKey = contentKey;
+    this.emit("snapshot", composed);
+    return composed;
   }
 
   /** Stores and broadcasts a snapshot carrying the engine's live state (pins, agent run, architecture). */
@@ -445,14 +463,10 @@ export class FlowLensEngine extends EventEmitter {
         (_eventType, filename) => {
           if (!filename) return;
           const norm = filename.replace(/\\/g, "/");
-          if (
-            norm.startsWith("node_modules/") ||
-            norm.startsWith("dist/") ||
-            norm.startsWith(".flowlens/") ||
-            (norm.startsWith(".git/") &&
-              norm !== ".git/HEAD" &&
-              !norm.startsWith(".git/refs/"))
-          ) {
+          const isGitRef = norm === ".git/HEAD" || norm.startsWith(".git/refs/");
+          // Build outputs, test results and other directories the analysis never reads
+          // (e.g. Playwright writing test-results/) must not trigger a re-analysis.
+          if (!isGitRef && isInAnalysisIgnoredDir(norm)) {
             return;
           }
           if (this.debounceTimer) {

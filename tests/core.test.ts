@@ -24,7 +24,7 @@ import {
   validateComprehensionSubmission
 } from "../src/core/comprehension-operation.js";
 import { findMatchingLocalCheckout, parseForgeUrlOrRemote } from "../src/core/forge.js";
-import { parseUnifiedDiff, runCmd } from "../src/core/git-utils.js";
+import { isInAnalysisIgnoredDir, parseUnifiedDiff, runCmd } from "../src/core/git-utils.js";
 import { parseSourceFile } from "../src/core/analyzer/polyglot-parser.js";
 import { parseTargetInput } from "../src/core/target-resolver.js";
 import { reflowLongLines } from "../src/providers/ai-provider.js";
@@ -768,6 +768,36 @@ public class OrdersController
       "Prevents invalid orders from reaching payment processing."
     );
     expect(result.output?.concepts).toHaveLength(1);
+  });
+
+  it("does not push a snapshot when a refresh changes nothing, and ignores test-results/ writes", async () => {
+    const repoDir = createTempDir("emit-guard");
+    await initGitRepo(repoDir);
+    fs.mkdirSync(path.join(repoDir, "src"));
+    const sourcePath = path.join(repoDir, "src", "orders.ts");
+    fs.writeFileSync(sourcePath, "export function placeOrder(id: string) {\n  return id;\n}\n");
+    await runCmd("git", ["add", "-A"], repoDir);
+    await runCmd("git", ["commit", "-m", "init"], repoDir);
+
+    const engine = new FlowLensEngine({ watch: false, initialTarget: { cwd: repoDir } });
+    let pushes = 0;
+    engine.on("snapshot", () => pushes++);
+    const first = await engine.initialize();
+    expect(pushes).toBe(1);
+
+    fs.mkdirSync(path.join(repoDir, "test-results"));
+    fs.writeFileSync(path.join(repoDir, "test-results", "trace.json"), "{}");
+    expect(await engine.refresh()).toBe(first);
+    expect(pushes).toBe(1);
+    expect(isInAnalysisIgnoredDir("test-results/trace.json")).toBe(true);
+    expect(isInAnalysisIgnoredDir("src/orders.ts")).toBe(false);
+
+    fs.writeFileSync(
+      sourcePath,
+      "export function placeOrder(id: string) {\n  return id;\n}\nexport function cancelOrder(id: string) {\n  return id;\n}\n"
+    );
+    expect(await engine.refresh()).not.toBe(first);
+    expect(pushes).toBe(2);
   });
 
   it("analyzes FlowLens itself with zero SQL/EventHub/Kusto false positives and true App -> api -> http-server -> engine edges", async () => {
