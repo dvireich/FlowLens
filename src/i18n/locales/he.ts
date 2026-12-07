@@ -437,6 +437,8 @@ export const he: typeof en = {
       empty: "עוד לא נפתח כלום. repo-ים, תיקיות, branch-ים ו-PR-ים שתפתחו יופיעו כאן.",
       folderTag: "תיקייה"
     },
+    staleBuild:
+      "MoleCode עודכן, אבל החלון הזה עדיין מריץ את הגרסה הקודמת. כדי לסיים את העדכון צריך לסגור אותו ולפתוח שוב.",
     back: {
       label: "חזרה אל {target}",
       dismiss: "סגירה"

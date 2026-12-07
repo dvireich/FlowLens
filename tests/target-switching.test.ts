@@ -9,6 +9,7 @@ import { TargetResolutionError } from "../src/core/target-errors.js";
 import { normalizeLocalPathInput } from "../src/core/target-resolver.js";
 import { saveRecentTargets } from "../src/providers/settings-store.js";
 import { listDirectory } from "../src/server/directory-browser.js";
+import { isStaleServer } from "../src/build-id.js";
 import { startMoleCodeServer, type RunningMoleCodeServer } from "../src/server/http-server.js";
 
 process.env.MOLECODE_DISABLE_BG_AI = "1";
@@ -166,6 +167,16 @@ describe("Switching what the map shows", () => {
     expect(normalizeLocalPathInput('"C:\\code\\my app"', home)).toBe("C:\\code\\my app");
     expect(normalizeLocalPathInput("~", home)).toBe(home);
     expect(normalizeLocalPathInput("~/code/app", home)).toBe(path.join(home, "code/app"));
+  });
+});
+
+describe("A page served by a server from another build", () => {
+  it("is told apart only when both builds are known, or the server predates build ids", () => {
+    expect(isStaleServer("aaaaaaaaaaaa", "aaaaaaaaaaaa")).toBe(false);
+    expect(isStaleServer("aaaaaaaaaaaa", "bbbbbbbbbbbb")).toBe(true);
+    expect(isStaleServer("aaaaaaaaaaaa", undefined)).toBe(true);
+    expect(isStaleServer("aaaaaaaaaaaa", "dev")).toBe(false);
+    expect(isStaleServer("dev", "bbbbbbbbbbbb")).toBe(false);
   });
 });
 

@@ -70,6 +70,8 @@ export interface MapOmnibarProps {
   recentTargets: RecentTarget[];
   backTarget: BackTarget | null;
   onDismissBack: () => void;
+  /** The server runs an older build than this page: the window must be reopened. */
+  staleServer: boolean;
   onMergePullRequest?: (
     mergeMethod: "squash" | "merge" | "rebase"
   ) => Promise<void>;
@@ -99,6 +101,7 @@ export function MapOmnibar({
   recentTargets,
   backTarget,
   onDismissBack,
+  staleServer,
   onMergePullRequest,
   onRefresh,
   onOpenSettings,
@@ -119,7 +122,11 @@ export function MapOmnibar({
     "squash"
   );
   const [mergingPr, setMergingPr] = useState(false);
-  const { mode } = useChromeSafeZone();
+  const { mode, setCoachOpen } = useChromeSafeZone();
+  // The update notice takes the coach's place under the top bar: both never show at once.
+  useEffect(() => {
+    if (staleServer) setCoachOpen(false);
+  }, [staleServer, setCoachOpen]);
   const { t, language } = useI18n();
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -318,6 +325,11 @@ export function MapOmnibar({
               {abbreviateMiddle(targetSummary, TARGET_LABEL_MAX_CHARS[mode])}
             </span>
           )}
+          {!switchingTarget && !snapshot.target.isGitRepository && (
+            <span className="fl-mini-tag" data-testid="target-folder-tag">
+              {t("omnibar.target.folderBadge")}
+            </span>
+          )}
         </button>
 
         <div className="fl-map-search-input-wrap">
@@ -387,6 +399,12 @@ export function MapOmnibar({
           />
         </div>
       </div>
+
+      {staleServer && (
+        <p className="fl-target-inline-error fl-stale-build-notice" role="alert" data-testid="stale-build-notice">
+          {t("omnibar.staleBuild")}
+        </p>
+      )}
 
       {backTarget && !targetOpen && !switchingTarget && (
         <div className="fl-target-back-row" data-testid="target-back-row">

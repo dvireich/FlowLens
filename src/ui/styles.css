@@ -9110,6 +9110,14 @@ button.fl-crumb-btn:hover {
   gap: 5px;
 }
 
+.fl-stale-build-notice {
+  max-width: min(560px, calc(100vw - 32px));
+  background: rgba(40, 12, 20, 0.92);
+}
+[data-theme="light"] .fl-stale-build-notice {
+  background: rgba(255, 241, 242, 0.97);
+}
+
 .fl-target-back-row {
   display: flex;
   align-items: center;

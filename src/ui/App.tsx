@@ -28,6 +28,7 @@ import {
   subscribeToLiveEvents,
   switchTarget,
   fetchRecentTargets,
+  fetchServerIsStale,
   recentTargetPayload,
   targetErrorMessage
 } from "./api";
@@ -133,6 +134,7 @@ export function App() {
   snapshotRef.current = snapshot;
   const [recentTargets, setRecentTargets] = useState<RecentTarget[]>([]);
   const [backTarget, setBackTarget] = useState<BackTarget | null>(null);
+  const [staleServer, setStaleServer] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatusPayload | null>(null);
   const [settings, setSettings] = useState<MoleCodeSettings>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
@@ -215,6 +217,7 @@ export function App() {
       const { snapshot: snap } = await fetchSnapshot({ lod: 0 });
       setSnapshot(snap);
       void fetchRecentTargets().then(setRecentTargets).catch(() => undefined);
+      void fetchServerIsStale().then(setStaleServer).catch(() => undefined);
       if (snap.activeAgentRun) {
         setAgentRun(snap.activeAgentRun);
       }
@@ -1286,6 +1289,7 @@ export function App() {
           recentTargets={recentTargets}
           backTarget={backTarget}
           onDismissBack={() => setBackTarget(null)}
+          staleServer={staleServer}
           onMergePullRequest={handleMergePullRequest}
           onRefresh={() => void handleRefresh()}
           onOpenSettings={() => setSettingsOpen(true)}
