@@ -8,6 +8,7 @@ import {
   Wrench,
   X
 } from "lucide-react";
+import { useChromeSafeZone } from "../chromeSafeZone";
 import { resolveTextDir } from "../i18n";
 import type {
   ApplyChangesRequest,
@@ -59,6 +60,7 @@ export function CommandComposer({
   } | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const { mode: layoutMode, setZoomSlot } = useChromeSafeZone();
 
   useEffect(() => {
     if (!externalModeTrigger) return;
@@ -275,8 +277,12 @@ export function CommandComposer({
           onChange={(e) => setPrompt(e.target.value)}
           placeholder={
             mode === "ask"
-              ? "Ask how any journey works, what changed, or where a rule lives..."
-              : "Describe a feature or architectural change for the AI agent to build..."
+              ? layoutMode === "wide"
+                ? "Ask how any journey works, what changed, or where a rule lives..."
+                : "Ask about your code..."
+              : layoutMode === "wide"
+                ? "Describe a feature or architectural change for the AI agent to build..."
+                : "Describe a change..."
           }
           className="fl-composer-input"
           disabled={asking || applyingAgent}
@@ -327,6 +333,13 @@ export function CommandComposer({
                     : "Apply"}
           </span>
         </button>
+
+        <span className="fl-composer-divider" aria-hidden="true" />
+        <div
+          className="fl-composer-zoom-slot"
+          data-testid="chrome-zoom-slot"
+          ref={setZoomSlot}
+        />
       </form>
     </div>
   );

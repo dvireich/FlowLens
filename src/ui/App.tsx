@@ -1025,6 +1025,7 @@ export function App() {
         {/* Floating Surface 2: Top-Left 3D Isometric Glass Staircase ("Where you are" + Inline Overlays + Start Here) */}
         <StrataNavigator
           repoName={snapshot.target.repoName}
+          systemNarrative={snapshot.mainFlow?.narrative}
           scenarios={scenarios}
           currentDepth={currentDepth}
           activeFlow={activeFlowObj}

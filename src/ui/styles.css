@@ -9138,12 +9138,9 @@ button.fl-crumb-btn:hover {
    ============================================================================ */
 .fl-map-omnibar-zone {
   position: fixed;
-  top: 12px;
-  left: 0;
-  right: 0;
-  margin-inline: auto;
-  width: clamp(320px, 72vw, 1080px);
-  max-width: calc(100vw - 28px);
+  top: var(--fl-chrome-edge, 16px);
+  left: var(--fl-chrome-bar-left, 324px);
+  width: var(--fl-chrome-bar-width, 1080px);
   z-index: 46;
   display: flex;
   flex-direction: column;
@@ -9157,9 +9154,9 @@ button.fl-crumb-btn:hover {
 
 .fl-map-search-card {
   width: 100%;
-  height: 44px;
-  padding: 0 12px;
-  border-radius: 14px;
+  height: var(--fl-chrome-row-height, 48px);
+  padding: 0 10px 0 14px;
+  border-radius: 16px;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -9193,7 +9190,6 @@ button.fl-crumb-btn:hover {
 }
 
 .fl-map-target-chip {
-  max-width: 210px;
   height: 29px;
   padding: 0 10px;
   border-radius: 9px;
@@ -9220,8 +9216,6 @@ button.fl-crumb-btn:hover {
 }
 .fl-map-target-chip-text {
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .fl-map-search-input-wrap {
@@ -9501,12 +9495,12 @@ button.fl-crumb-btn:hover {
    ============================================================================ */
 .fl-composer-dock.is-permanent-glass {
   position: fixed !important;
-  left: 50% !important;
+  left: var(--fl-chrome-bar-left, 324px) !important;
   right: auto !important;
-  bottom: 12px !important;
-  transform: translateX(-50%) !important;
-  width: clamp(280px, 58vw, 880px) !important;
-  max-width: calc(100vw - 344px) !important;
+  bottom: var(--fl-chrome-edge, 16px) !important;
+  transform: none !important;
+  width: var(--fl-chrome-bar-width, 1080px) !important;
+  max-width: none !important;
   z-index: 48;
   display: flex;
   flex-direction: column;
@@ -9520,26 +9514,32 @@ button.fl-crumb-btn:hover {
 .fl-composer-dock.is-permanent-glass .fl-composer-bar {
   width: 100%;
   max-width: none;
-  height: 46px;
-  min-height: 46px;
-  padding: 4px 8px;
-  border-radius: 14px;
+  height: var(--fl-chrome-row-height, 48px);
+  min-height: var(--fl-chrome-row-height, 48px);
+  padding: 0 6px 0 8px;
+  border-radius: 16px;
+  gap: 8px;
 }
 
 /* ============================================================================
-   Safe Zone 3: Top-Left Google-Maps 3D Isometric Glass Staircase ("Where you are")
+   Safe Zone 3: "Where you are" — pill in the top row; coach + 3D glass staircase
+   in the reserved column (wide) or as a strip / left band (narrow).
+   All positions come from the --fl-chrome-* / --fl-safe-* variables that
+   src/ui/chromeSafeZone.tsx computes, the same numbers the map fit uses.
    ============================================================================ */
 .fl-strata-dock.is-topleft {
   position: fixed;
-  top: 66px;
-  left: 16px;
-  bottom: auto;
+  top: var(--fl-chrome-edge, 16px);
+  left: var(--fl-chrome-edge, 16px);
   z-index: 75;
+  width: var(--fl-chrome-navigator-width, 296px);
+  max-height: calc(
+    100vh - var(--fl-chrome-edge, 16px) - var(--fl-safe-bottom, 76px)
+  );
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  max-width: min(296px, calc(54vw - 20px));
+  align-items: stretch;
+  gap: var(--fl-chrome-gap, 12px);
 }
 
 @media (min-width: 960px) {
@@ -9548,24 +9548,25 @@ button.fl-crumb-btn:hover {
   }
 }
 
+/* Collapsed pill: mini stairs + "Where you are · role" + place name */
 .fl-strata-mini-pill {
-  height: 54px;
-  max-width: min(268px, calc(52vw - 20px));
-  padding: 5px 11px 5px 7px;
-  border-radius: 15px;
+  flex-shrink: 0;
+  width: 100%;
+  height: var(--fl-chrome-row-height, 48px);
+  padding: 4px 10px 4px 6px;
+  border-radius: 16px;
   color: var(--fl-text-primary);
   font-family: inherit;
   text-align: start;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
   cursor: pointer;
-  overflow: hidden;
-  transition: transform 0.16s ease, border-color 0.16s ease;
+  transition: border-color 0.16s ease;
 }
-.fl-strata-mini-pill:hover {
-  transform: translateY(-1px);
-  border-color: rgba(129, 140, 248, 0.55) !important;
+.fl-strata-mini-pill:hover,
+.fl-strata-dock.is-expanded .fl-strata-mini-pill {
+  border-color: rgba(129, 140, 248, 0.6) !important;
 }
 .fl-mini-iso-stairs-svg {
   flex-shrink: 0;
@@ -9580,32 +9581,39 @@ button.fl-crumb-btn:hover {
 .fl-strata-mini-eyebrow {
   font-size: 9.5px;
   font-weight: 680;
+  line-height: 1.25;
   color: var(--fl-text-muted);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+.fl-strata-mole-inline {
+  color: #6ee7b7;
 }
 .fl-strata-mini-place {
   font-size: 12px;
   font-weight: 720;
+  line-height: 1.17;
   color: var(--fl-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .fl-strata-mini-chevron {
   color: var(--fl-text-muted);
   flex-shrink: 0;
 }
 
+/* Open outline: drops under the pill (wider than it; it sits below the top row) */
+.fl-strata-expanded-panel,
+.fl-strata-dock.is-expanded .fl-coach-glass-card {
+  width: var(--fl-chrome-panel-width, 400px);
+}
 .fl-strata-expanded-panel {
-  width: min(292px, calc(54vw - 20px));
-  max-height: calc(100vh - 204px);
-  padding: 11px 12px 13px;
-  border-radius: 16px;
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 10px 12px 8px;
+  border-radius: 18px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
   overflow-y: auto;
   overflow-x: hidden;
   animation: flDetailUnfold 0.2s cubic-bezier(0.22, 1, 0.36, 1);
@@ -9613,24 +9621,36 @@ button.fl-crumb-btn:hover {
 
 .fl-strata-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
+  gap: 8px;
   padding-inline: 2px;
+}
+.fl-strata-header-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .fl-strata-header-actions {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  flex-shrink: 0;
 }
 .fl-strata-heading {
-  font-size: 11px;
-  font-weight: 730;
-  letter-spacing: 0.03em;
-  color: var(--fl-text-secondary);
+  font-size: 12.5px;
+  font-weight: 760;
+  color: var(--fl-text-primary);
+}
+.fl-strata-subheading {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--fl-text-muted);
 }
 .fl-strata-help-btn {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border-radius: 999px;
   border: 0;
   background: transparent;
@@ -9645,125 +9665,147 @@ button.fl-crumb-btn:hover {
   color: var(--fl-text-primary);
 }
 
-/* True 3D Isometric Descending Glass Staircase */
+/* ---------------------------------------------------------------------------
+   3D isometric glass staircase. Each level is a glass slab (tread) with an
+   extruded front face and right side face; every deeper level is indented and
+   tucked under the one above it, so the stairs visibly descend parent -> child.
+   --------------------------------------------------------------------------- */
 .fl-strata-staircase.is-iso-3d {
+  list-style: none;
+  margin: 0;
+  padding: 2px 0 12px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding-bottom: 4px;
+  gap: 14px;
 }
 
 .fl-iso-stair-group {
+  --stair-rgb: 56, 189, 248;
+  --stair-thickness: 8px;
   position: relative;
 }
+.fl-iso-stair-group.is-depth-0 {
+  z-index: 4;
+}
+.fl-iso-stair-group.is-depth-1 {
+  --stair-rgb: 96, 165, 250;
+  margin-inline-start: 16px;
+  z-index: 3;
+}
+.fl-iso-stair-group.is-depth-2 {
+  --stair-rgb: 129, 140, 248;
+  margin-inline-start: 32px;
+  z-index: 2;
+}
+.fl-iso-stair-group.is-depth-3 {
+  --stair-rgb: 192, 132, 252;
+  margin-inline-start: 48px;
+  z-index: 1;
+}
 
-.fl-stair-connector {
+/* Parent -> child bracket: drops from under the step above into this step */
+.fl-iso-stair-group:not(.is-depth-0)::before {
+  content: "";
   position: absolute;
-  top: -8px;
+  top: -14px;
+  inset-inline-start: -10px;
   width: 9px;
-  height: 19px;
-  border-inline-start: 1.5px solid rgba(148, 163, 184, 0.44);
-  border-bottom: 1.5px solid rgba(148, 163, 184, 0.44);
-  border-bottom-left-radius: 5px;
+  height: 30px;
+  border-inline-start: 1.5px solid rgba(var(--stair-rgb), 0.55);
+  border-bottom: 1.5px solid rgba(var(--stair-rgb), 0.55);
+  border-end-start-radius: 7px;
   pointer-events: none;
-}
-.fl-iso-stair-group.is-depth-1 .fl-stair-connector {
-  left: 4px;
-}
-.fl-iso-stair-group.is-depth-2 .fl-stair-connector {
-  left: 18px;
-}
-.fl-iso-stair-group.is-depth-3 .fl-stair-connector {
-  left: 32px;
 }
 
 .fl-iso-glass-step {
   position: relative;
-  width: calc(100% - 5px);
-  border-radius: 10px 10px 7px 7px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  width: calc(100% - var(--stair-thickness));
+  border-radius: 11px 4px 2px 4px;
+  border: 1px solid rgba(var(--stair-rgb), 0.34);
   background: linear-gradient(
-    145deg,
-    rgba(45, 58, 92, 0.68) 0%,
-    rgba(22, 31, 54, 0.82) 55%,
-    rgba(13, 19, 34, 0.9) 100%
+    155deg,
+    rgba(var(--stair-rgb), 0.2) 0%,
+    rgba(24, 32, 56, 0.92) 46%,
+    rgba(13, 18, 32, 0.96) 100%
   );
-  box-shadow: 0 7px 16px -4px rgba(0, 0, 0, 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.32),
-    inset 1px 0 0 rgba(255, 255, 255, 0.14);
-  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.18s ease,
-    border-color 0.18s ease;
-}
-[data-theme="light"] .fl-iso-glass-step {
-  border-color: rgba(15, 23, 42, 0.14);
-  background: linear-gradient(145deg, #ffffff 0%, #f1f5f9 100%);
-  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 14px 22px -12px rgba(0, 0, 0, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    inset 1px 0 0 rgba(255, 255, 255, 0.1);
+  transition: opacity 0.18s ease, border-color 0.18s ease;
 }
 
-/* Extruded 3D Isometric Front Riser Lip & Skewed Right Bevel */
+/* Extruded front face (below the tread) and right side face */
 .fl-iso-riser {
   position: absolute;
-  left: 1px;
-  right: 1px;
-  bottom: -5px;
-  height: 5px;
-  border-radius: 0 0 6px 6px;
-  background: linear-gradient(90deg, #0e7490, #1e3a8a);
-  opacity: 0.85;
+  left: 0;
+  width: calc(100% - var(--stair-thickness));
+  top: 100%;
+  height: var(--stair-thickness);
+  transform-origin: top left;
+  transform: skewX(45deg);
+  border-radius: 0 0 2px 2px;
+  background: linear-gradient(
+    180deg,
+    rgba(var(--stair-rgb), 0.78) 0%,
+    rgba(var(--stair-rgb), 0.42) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
   pointer-events: none;
 }
 .fl-iso-bevel-right {
   position: absolute;
-  top: 3px;
-  right: -4px;
-  bottom: -3px;
-  width: 4px;
-  border-radius: 0 5px 5px 0;
-  background: rgba(15, 23, 42, 0.82);
-  border-right: 1px solid rgba(255, 255, 255, 0.12);
-  transform: skewY(34deg);
+  top: 0;
+  bottom: 0;
+  left: calc(100% - var(--stair-thickness));
+  width: var(--stair-thickness);
+  transform-origin: top left;
+  transform: skewY(45deg);
+  background: linear-gradient(
+    90deg,
+    rgba(var(--stair-rgb), 0.46) 0%,
+    rgba(15, 23, 42, 0.92) 100%
+  );
   pointer-events: none;
 }
 
-.fl-iso-glass-step.is-stratum-0 .fl-iso-riser {
-  background: linear-gradient(90deg, #06b6d4, #0284c7);
+.fl-iso-stair-group.is-deeper {
+  opacity: 0.6;
+  transition: opacity 0.18s ease;
 }
-.fl-iso-glass-step.is-stratum-1 .fl-iso-riser {
-  background: linear-gradient(90deg, #3b82f6, #2563eb);
-}
-.fl-iso-glass-step.is-stratum-2 .fl-iso-riser {
-  background: linear-gradient(90deg, #6366f1, #4f46e5);
-}
-.fl-iso-glass-step.is-stratum-3 .fl-iso-riser {
-  background: linear-gradient(90deg, #a855f7, #7e22ce);
-}
-
-.fl-iso-glass-step.is-deeper {
-  opacity: 0.72;
+.fl-iso-stair-group.is-deeper:hover {
+  opacity: 0.88;
 }
 .fl-iso-glass-step.is-here {
-  transform: translate3d(2px, -2px, 0);
-  border-color: rgba(129, 140, 248, 0.9);
+  border-color: rgba(var(--stair-rgb), 0.95);
   background: linear-gradient(
-    145deg,
-    rgba(79, 70, 229, 0.48) 0%,
-    rgba(30, 27, 75, 0.88) 100%
+    155deg,
+    rgba(var(--stair-rgb), 0.42) 0%,
+    rgba(49, 46, 129, 0.72) 48%,
+    rgba(23, 22, 60, 0.95) 100%
   );
-  box-shadow: 0 10px 24px -4px rgba(79, 70, 229, 0.38),
-    inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  box-shadow: 0 0 0 1px rgba(var(--stair-rgb), 0.35),
+    0 16px 30px -10px rgba(var(--stair-rgb), 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
-[data-theme="light"] .fl-iso-glass-step.is-here {
-  background: linear-gradient(145deg, #eef2ff 0%, #e0e7ff 100%);
+.fl-iso-stair-group.is-here .fl-iso-riser {
+  background: linear-gradient(
+    180deg,
+    rgba(var(--stair-rgb), 1) 0%,
+    rgba(var(--stair-rgb), 0.62) 100%
+  );
+}
+[data-theme="light"] .fl-iso-glass-step {
+  background: linear-gradient(155deg, #ffffff 0%, #eef2ff 100%);
+  box-shadow: 0 8px 16px -8px rgba(15, 23, 42, 0.25);
 }
 
-/* Thin Matching Glass Overlay Sheets Resting on Top of the Active Step */
+/* Glass sheets resting on the current step (one per visible overlay) */
 .fl-iso-step-overlay-sheets {
   position: absolute;
-  top: -3px;
-  right: 10px;
-  width: 28px;
-  height: 6px;
+  top: -2px;
+  right: 46px;
+  width: 30px;
+  height: 7px;
   pointer-events: none;
 }
 .fl-iso-thin-sheet {
@@ -9771,24 +9813,38 @@ button.fl-crumb-btn:hover {
   inset: 0;
   border-radius: 3px;
   border: 1px solid rgba(255, 255, 255, 0.55);
-  background: rgba(129, 140, 248, 0.65);
+  background: rgba(129, 140, 248, 0.7);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
 }
 .fl-iso-thin-sheet.is-amber {
-  background: rgba(251, 191, 36, 0.75);
+  background: rgba(251, 191, 36, 0.8);
 }
 .fl-iso-thin-sheet.is-violet {
-  background: rgba(168, 85, 247, 0.75);
+  background: rgba(168, 85, 247, 0.8);
 }
 .fl-iso-thin-sheet.is-sky {
-  background: rgba(56, 189, 248, 0.75);
+  background: rgba(56, 189, 248, 0.8);
 }
 .fl-iso-thin-sheet.is-rose {
-  background: rgba(244, 63, 94, 0.75);
+  background: rgba(244, 63, 94, 0.8);
+}
+.fl-iso-thin-sheet.is-teal {
+  background: rgba(45, 212, 191, 0.8);
+}
+
+/* The mole stands on the current step */
+.fl-strata-mole-here {
+  position: absolute;
+  top: -13px;
+  right: 10px;
+  z-index: 2;
+  display: inline-flex;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55));
 }
 
 .fl-iso-step-main-btn {
   width: 100%;
-  padding: 6px 9px 7px;
+  padding: 8px 10px 8px;
   border: 0;
   background: transparent;
   color: var(--fl-text-primary);
@@ -9799,6 +9855,9 @@ button.fl-crumb-btn:hover {
   gap: 2px;
   cursor: pointer;
 }
+.fl-iso-glass-step.is-here .fl-iso-step-main-btn {
+  padding-inline-end: 40px;
+}
 .fl-iso-step-main-btn:disabled {
   cursor: default;
 }
@@ -9806,14 +9865,7 @@ button.fl-crumb-btn:hover {
 .fl-strata-slab-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-}
-.fl-strata-step-indicators {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
+  gap: 6px;
 }
 .fl-stair-change-dot {
   width: 7px;
@@ -9821,34 +9873,31 @@ button.fl-crumb-btn:hover {
   border-radius: 999px;
   background: #fbbf24;
   box-shadow: 0 0 6px rgba(251, 191, 36, 0.8);
+  flex-shrink: 0;
 }
 .fl-strata-role {
   font-size: 9.5px;
-  font-weight: 700;
-  color: var(--fl-text-secondary);
-}
-.fl-strata-mole-here {
-  display: inline-flex;
-  align-items: center;
+  font-weight: 760;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgb(var(--stair-rgb));
 }
 .fl-strata-place {
-  font-size: 11.5px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 720;
+  line-height: 1.25;
   color: var(--fl-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .fl-strata-place.is-hint {
-  font-size: 10px;
-  font-weight: 500;
-  font-style: italic;
+  font-size: 11px;
+  font-weight: 520;
   color: var(--fl-text-muted);
 }
 
-/* Inline Glass Overlay Toggles Attached Directly to the Current Step */
+/* Glass-sheet toggles attached to the current step */
 .fl-step-inline-overlays {
-  padding: 6px 8px 8px;
+  padding: 6px 10px 8px;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
   display: flex;
   flex-direction: column;
@@ -9860,15 +9909,16 @@ button.fl-crumb-btn:hover {
   gap: 5px;
 }
 .fl-step-overlay-chip {
-  height: 23px;
+  height: 24px;
   padding: 0 7px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 23, 42, 0.6);
   color: var(--fl-text-secondary);
   font-family: inherit;
   font-size: 10.5px;
   font-weight: 640;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -9878,9 +9928,13 @@ button.fl-crumb-btn:hover {
   border-color: rgba(15, 23, 42, 0.14);
   background: rgba(15, 23, 42, 0.05);
 }
+.fl-step-overlay-chip:hover {
+  border-color: rgba(255, 255, 255, 0.32);
+  color: var(--fl-text-primary);
+}
 .fl-step-overlay-chip.is-on {
-  border-color: rgba(129, 140, 248, 0.72);
-  background: rgba(99, 102, 241, 0.28);
+  border-color: rgba(129, 140, 248, 0.75);
+  background: rgba(99, 102, 241, 0.3);
   color: var(--fl-text-primary);
 }
 .fl-step-overlay-chip.is-amber.is-on {
@@ -9898,122 +9952,315 @@ button.fl-crumb-btn:hover {
   padding-top: 4px;
 }
 
-/* Inline "Start here" / Journey Steps Dig List Inside Next Step */
-.fl-step-dig-list {
-  padding: 5px 7px 7px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
+/* Outline rows: journeys under the system, steps under a journey, parts under a step */
 .fl-step-dig-caption {
   font-size: 9.5px;
-  font-weight: 700;
+  font-weight: 740;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--fl-text-muted);
   padding-inline: 2px;
 }
-.fl-step-dig-row {
-  width: 100%;
-  padding: 4px 6px;
-  border-radius: 7px;
-  border: 0;
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--fl-text-primary);
-  font-family: inherit;
-  font-size: 10.5px;
-  font-weight: 600;
-  text-align: start;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  cursor: pointer;
-}
-.fl-step-dig-row:hover {
-  background: rgba(99, 102, 241, 0.22);
-}
-.fl-step-dig-row-title {
-  min-width: 0;
-  flex: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.fl-strata-hover-inline {
-  padding: 7px 9px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.05);
+.fl-strata-line {
   font-size: 11px;
   line-height: 1.38;
   color: var(--fl-text-secondary);
 }
-.fl-strata-hover-inline strong {
+/* Levels not reached yet stay one compact line each */
+.fl-iso-stair-group.is-deeper .fl-iso-step-main-btn {
+  padding-block: 6px;
+}
+.fl-iso-stair-group.is-deeper .fl-strata-line {
+  color: var(--fl-text-muted);
+}
+.fl-outline-list {
+  padding: 7px 8px 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fl-outline-list > .fl-step-dig-caption {
+  margin-bottom: -6px;
+}
+.fl-outline-group,
+.fl-outline-part {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fl-outline-row {
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.045);
   color: var(--fl-text-primary);
+  font-family: inherit;
+  text-align: start;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+.fl-outline-row:hover {
+  border-color: rgba(129, 140, 248, 0.5);
+  background: rgba(99, 102, 241, 0.2);
+}
+.fl-outline-row-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fl-outline-row-title {
+  font-size: 11.5px;
+  font-weight: 680;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.fl-outline-row-line {
+  font-size: 10.5px;
+  line-height: 1.38;
+  color: var(--fl-text-muted);
+  overflow-wrap: anywhere;
+}
+.fl-outline-row-badge {
+  flex-shrink: 0;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: rgba(var(--stair-rgb), 0.18);
+  border: 1px solid rgba(var(--stair-rgb), 0.35);
+  color: rgb(var(--stair-rgb));
+  font-size: 10px;
+  font-weight: 760;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.fl-outline-row .fl-stair-change-dot {
+  margin-top: 4px;
+}
+.fl-outline-row-arrow {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--fl-text-muted);
+}
+.fl-outline-row.is-quiet {
+  padding-block: 4px;
+  border-color: transparent;
+  background: transparent;
+}
+.fl-outline-row.is-quiet .fl-outline-row-title {
+  font-size: 11px;
+  font-weight: 560;
+  color: var(--fl-text-secondary);
+}
+.fl-outline-row.is-on-path {
+  border-color: rgba(52, 211, 153, 0.6);
+  background: linear-gradient(
+    90deg,
+    rgba(16, 185, 129, 0.22),
+    rgba(16, 185, 129, 0.06)
+  );
+  box-shadow: inset 3px 0 0 #34d399;
+}
+.fl-outline-row.is-on-path .fl-outline-row-arrow {
+  color: #6ee7b7;
+}
+.fl-outline-more-btn {
+  align-self: flex-start;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #a5b4fc;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.fl-outline-more-btn:hover {
+  background: rgba(99, 102, 241, 0.18);
+}
+.fl-outline-facts {
+  margin: 0;
+  padding-inline-start: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10.5px;
+  line-height: 1.38;
+  color: var(--fl-text-secondary);
+  overflow-wrap: anywhere;
+}
+.fl-outline-facts li.is-more {
+  list-style: none;
+  color: var(--fl-text-muted);
+}
+.fl-outline-fact-line {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.38;
+  color: var(--fl-text-secondary);
+  overflow-wrap: anywhere;
+}
+.fl-outline-fact-line.is-quiet {
+  color: var(--fl-text-muted);
 }
 
-/* First-Visit 3-Step Glass Coach Card */
+/* ---------------------------------------------------------------------------
+   First-run coach. A strip in the band under the top row; while the outline is
+   open it becomes a card above the outline, inside the same left band.
+   Solid glass gradient, no backdrop-filter.
+   --------------------------------------------------------------------------- */
 .fl-coach-glass-card {
-  width: min(272px, calc(52vw - 20px));
-  padding: 10px 12px;
-  border-radius: 14px;
+  flex-shrink: 0;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(129, 140, 248, 0.5);
+  background: linear-gradient(
+    150deg,
+    rgba(67, 56, 202, 0.5) 0%,
+    rgba(30, 27, 75, 0.94) 45%,
+    rgba(15, 23, 42, 0.97) 100%
+  );
+  box-shadow: 0 18px 36px -14px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
   font-size: 11.5px;
   line-height: 1.42;
   color: var(--fl-text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
 }
 .fl-coach-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 6px;
-  font-size: 12px;
+  gap: 8px;
+}
+.fl-coach-title {
+  font-size: 12.5px;
+  font-weight: 760;
+}
+.fl-coach-close-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--fl-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.fl-coach-close-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--fl-text-primary);
 }
 .fl-coach-steps {
-  margin: 0 0 9px;
+  margin: 0;
   padding: 0;
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 .fl-coach-steps li {
   display: flex;
   align-items: flex-start;
-  gap: 7px;
+  gap: 8px;
   font-size: 11px;
   color: var(--fl-text-secondary);
+}
+.fl-coach-text {
+  min-width: 0;
 }
 .fl-coach-steps li strong {
   color: var(--fl-text-primary);
 }
 .fl-coach-num {
-  width: 16px;
-  height: 16px;
+  width: 17px;
+  height: 17px;
   border-radius: 999px;
-  background: rgba(99, 102, 241, 0.28);
-  color: #c7d2fe;
+  background: rgba(129, 140, 248, 0.32);
+  border: 1px solid rgba(165, 180, 252, 0.5);
+  color: #e0e7ff;
   font-size: 10px;
-  font-weight: 750;
+  font-weight: 760;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  margin-top: 1px;
 }
 .fl-coach-gotit-btn {
-  width: 100%;
-  height: 27px;
-  border-radius: 8px;
-  border: 1px solid rgba(129, 140, 248, 0.5);
-  background: rgba(99, 102, 241, 0.26);
-  color: var(--fl-text-primary);
+  height: 30px;
+  padding: 0 16px;
+  border-radius: 9px;
+  border: 1px solid rgba(165, 180, 252, 0.6);
+  background: linear-gradient(135deg, #6366f1, #4f46e5);
+  color: #ffffff;
   font-family: inherit;
-  font-size: 11px;
-  font-weight: 680;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
+  flex-shrink: 0;
 }
 .fl-coach-gotit-btn:hover {
-  background: rgba(99, 102, 241, 0.38);
+  background: linear-gradient(135deg, #818cf8, #6366f1);
+}
+
+/* Stairs closed: the coach is a one-row strip in the band under the top row */
+.fl-strata-dock.is-collapsed .fl-coach-glass-card {
+  position: fixed;
+  top: var(--fl-chrome-coach-top, 76px);
+  left: var(--fl-chrome-edge, 16px);
+  width: calc(
+    var(--fl-chrome-bar-left, 324px) + var(--fl-chrome-bar-width, 1080px) -
+      var(--fl-chrome-edge, 16px)
+  );
+  height: var(--fl-chrome-coach-height, 64px);
+  padding: 8px 10px 8px 16px;
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  grid-template-areas: "title steps action";
+  align-items: center;
+  column-gap: 14px;
+}
+.fl-strata-dock.is-collapsed .fl-coach-header {
+  grid-area: title;
+}
+.fl-strata-dock.is-collapsed .fl-coach-close-btn {
+  display: none;
+}
+.fl-strata-dock.is-collapsed .fl-coach-steps {
+  grid-area: steps;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.fl-strata-dock.is-collapsed .fl-coach-steps li {
+  line-height: 1.32;
+}
+.fl-strata-dock.is-collapsed .fl-coach-gotit-btn {
+  grid-area: action;
+}
+.fl-strata-dock.is-collapsed.is-compact .fl-coach-glass-card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  grid-template-areas:
+    "title action"
+    "steps steps";
+  row-gap: 8px;
+  align-content: center;
 }
 
 .fl-layer-opacity-row {
@@ -10055,19 +10302,63 @@ button.fl-crumb-btn:hover {
 }
 
 /* ============================================================================
-   Safe Zone 4: Bottom-Right Zoom Pill (Aligned on Exact Same Baseline as Dock!)
+   Safe Zone 4: Zoom lives inside the composer bar ([ composer │ − 91% + ⤢ ]).
+   The map portals its controls into .fl-composer-zoom-slot; until it does (or
+   while the bar is hidden) the same controls float at the slot / bottom-right.
    ============================================================================ */
-.fl-map-zoom-controls {
-  position: fixed;
-  right: 16px;
-  bottom: 12px;
-  height: 46px;
-  z-index: 48;
-  padding: 0 8px;
-  border-radius: 14px;
+:root {
+  --fl-chrome-zoom-slot-width: 132px;
+}
+.fl-composer-divider {
+  width: 1px;
+  height: 24px;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.14);
+}
+.fl-composer-zoom-slot {
+  width: var(--fl-chrome-zoom-slot-width);
+  height: 36px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
+}
+.fl-map-zoom-controls {
+  position: fixed;
+  right: var(--fl-chrome-edge, 16px);
+  bottom: var(--fl-chrome-edge, 16px);
+  width: var(--fl-chrome-zoom-slot-width);
+  height: var(--fl-chrome-row-height, 48px);
+  z-index: 49;
+  padding: 0 6px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+}
+.fl-app-root:has(.fl-composer-zoom-slot:empty) .fl-map-zoom-controls {
+  left: calc(
+    var(--fl-chrome-bar-left, 324px) + var(--fl-chrome-bar-width, 1080px) -
+      6px - var(--fl-chrome-zoom-slot-width)
+  );
+  right: auto;
+  bottom: calc(var(--fl-chrome-edge, 16px) + 6px);
+  height: 36px;
+}
+.fl-composer-zoom-slot .fl-map-zoom-controls {
+  position: static;
+  width: 100%;
+  height: 100%;
+}
+.fl-composer-zoom-slot .fl-map-zoom-controls,
+.fl-app-root:has(.fl-composer-zoom-slot:empty) .fl-map-zoom-controls {
+  padding: 0;
+  border-radius: 10px;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 .fl-map-zoom-btn {
   width: 28px;
@@ -10089,9 +10380,9 @@ button.fl-crumb-btn:hover {
 /* Floating Contextual Place Card (`InspectorDrawer`) — Strictly Inside Right Safe Zone! */
 .fl-workspace.is-fullbleed-map .fl-inspector-drawer {
   position: fixed;
-  top: 68px;
-  right: 16px;
-  bottom: 72px;
+  top: var(--fl-safe-top, 76px);
+  right: var(--fl-chrome-edge, 16px);
+  bottom: var(--fl-safe-bottom, 76px);
   width: min(376px, 44vw);
   height: auto;
   border-radius: 16px;

@@ -38,7 +38,13 @@ import {
   tokenizeCodeLines,
   tokenizeUnifiedDiffRows
 } from "../src/ui/syntaxHighlight";
-import type { ArchNode, FlowLensSnapshot } from "../src/ui/types";
+import type { ArchNode, FlowLensSnapshot, FlowScenario } from "../src/ui/types";
+import { getChromeBarGeometry, getChromeSafeInsets } from "../src/ui/chromeSafeZone";
+import {
+  groupJourneys,
+  plainOneLiner,
+  systemPurposeSentence
+} from "../src/ui/systemOutline";
 import { createSpringCameraController } from "../src/ui/springCamera";
 import { computeWorldMapLayout } from "../src/ui/worldLayoutEngine";
 
@@ -960,5 +966,55 @@ describe("FlowLens UI Layout, Filtering & Badge Contracts", () => {
         }
       }
     }
+  });
+});
+
+describe("Chrome safe zones & the Where-you-are outline", () => {
+  it("reserves map space only for chrome that is actually showing", () => {
+    expect(getChromeSafeInsets(1520, 920)).toEqual({ top: 76, right: 16, bottom: 76, left: 16 });
+    // The coach strip pushes the map down; once the outline opens the coach moves into its band.
+    expect(getChromeSafeInsets(1520, 920, { coachOpen: true }).top).toBe(152);
+    expect(getChromeSafeInsets(700, 900, { coachOpen: true }).top).toBe(200);
+    expect(
+      getChromeSafeInsets(1520, 920, { coachOpen: true, navigatorExpanded: true })
+    ).toEqual({ top: 76, right: 16, bottom: 76, left: 428 });
+    expect(getChromeSafeInsets(820, 900, { navigatorExpanded: true }).left).toBe(328);
+  });
+
+  it("gives the top bar and the bottom bar the same span right of the navigator pill", () => {
+    expect(getChromeBarGeometry(1520)).toEqual({ left: 374, width: 1080 });
+    expect(getChromeBarGeometry(820)).toEqual({ left: 284, width: 520 });
+  });
+
+  it("turns analyzer prose into short plain one-liners", () => {
+    expect(
+      plainOneLiner(
+        "Renders the app screen and handles user interactions, including applying document theme across snapshot components. Renders more."
+      )
+    ).toBe("Renders the app screen and handles user interactions.");
+    expect(plainOneLiner("checks inputs up front")).toBe("Checks inputs up front.");
+    expect(plainOneLiner(undefined)).toBe("");
+    const long = plainOneLiner("word ".repeat(60), 40);
+    expect(long.length).toBeLessThanOrEqual(40);
+    expect(long.endsWith("…")).toBe(true);
+    expect(
+      systemPurposeSentence("FlowLens — Turns any repository into an interactive map.")
+    ).toBe("Turns any repository into an interactive map.");
+  });
+
+  it("groups top-level journeys into how people use the system and what runs behind the scenes", () => {
+    const flow = (id: string, triggerKind: FlowScenario["triggerKind"], extra: Partial<FlowScenario> = {}) =>
+      ({ id, rank: 1, triggerKind, title: id, calledFrom: [], ...extra }) as unknown as FlowScenario;
+    const groups = groupJourneys([
+      flow("ui", "ui_action"),
+      flow("cli", "cli_command"),
+      flow("http-called-by-cli", "http_route", { calledFrom: ["cli"] }),
+      flow("worker", "event_consumer"),
+      flow("variant", "ui_action", { parentFlowId: "ui" })
+    ]);
+    expect(groups.map((g) => [g.label, g.flows.map((f) => f.id)])).toEqual([
+      ["How people use it", ["ui", "cli"]],
+      ["What happens behind the scenes", ["http-called-by-cli", "worker"]]
+    ]);
   });
 });
