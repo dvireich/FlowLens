@@ -52,8 +52,6 @@ jobs:
   perf:
     name: Performance budget
     runs-on: ubuntu-latest
-    # Gate is advisory until the UI rewrite meets the budget (see tests/e2e/perf.spec.ts).
-    continue-on-error: true
     timeout-minutes: 45
 
     steps:
@@ -75,8 +73,9 @@ jobs:
       - name: Run build
         run: npm run build
 
-      # The spec runs the interaction sequence twice (PERF_RUNS) and judges the best run,
-      # which absorbs runner noise without hiding real regressions.
+      # The spec measures two maps (a 210-flow synthetic repo and FlowLens itself), runs the
+      # interaction sequence twice per map (PERF_RUNS) and judges the best run, which absorbs
+      # runner noise without hiding real regressions.
       - name: Run performance budget harness
         run: npm run test:perf -- --reporter=list
         env:
