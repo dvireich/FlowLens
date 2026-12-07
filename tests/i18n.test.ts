@@ -69,6 +69,21 @@ describe("translator", () => {
       "Dive into OrderService"
     );
   });
+
+  it("isolates each English run of Hebrew prose, keeping prefix letters and parentheses outside", () => {
+    const t = createTranslator("he");
+    expect(t("fallback.architecture.integrationsNameWithKinds", { kinds: "MCP, CLI, HTTP" })).toBe(
+      "אינטגרציות (\u2068MCP, CLI, HTTP\u2069)"
+    );
+    // A Hebrew value is not isolated as a whole; only its English runs are.
+    const audiences = t.formatList(["סוכני AI ב-MCP", "הטרמינל"]);
+    expect(t("fallback.architecture.integrations", { repo: "MoleCode", audiences })).toBe(
+      "מאפשרת לעבוד עם \u2068MoleCode\u2069 דרך סוכני \u2068AI\u2069 ב-\u2068MCP\u2069 והטרמינל."
+    );
+    // A prefix takes a hyphen only before another script.
+    expect(t("mapLayers.architecture.moduleChanged", { name: "engine.ts" })).toBe("שינוי ב-\u2068engine.ts\u2069");
+    expect(t("mapLayers.architecture.moduleChanged", { name: "מנוע" })).toBe("שינוי במנוע");
+  });
 });
 
 describe("React localization", () => {

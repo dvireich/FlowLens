@@ -23,6 +23,7 @@ import type {
   PinnedChangeItem,
   ScenarioStep
 } from "./types.js";
+import { createTranslator, DEFAULT_LANGUAGE, type Translator } from "../i18n/index.js";
 
 export type MapLayerProducer = (snapshot: MoleCodeSnapshot) => MapLayer | null;
 
@@ -88,8 +89,17 @@ function changeStateOf(status: DiffStatus): LayerAnnotationState {
   return status === "added" ? "added" : status === "removed" ? "removed" : "modified";
 }
 
-function changeBadgeOf(status: DiffStatus): string {
-  return status === "added" ? "+ ADDED" : status === "removed" ? "− REMOVED" : "~ MODIFIED";
+/** Overlay text is written in the snapshot's explanation language, so a language switch rewrites it. */
+function translatorFor(snapshot: MoleCodeSnapshot): Translator {
+  return createTranslator(snapshot.language ?? DEFAULT_LANGUAGE);
+}
+
+function changeBadgeOf(status: DiffStatus, t: Translator): string {
+  return t(status === "added" ? "mapLayers.badges.added" : status === "removed" ? "mapLayers.badges.removed" : "mapLayers.badges.modified");
+}
+
+function severityBadgeOf(severity: "high" | "medium" | "opportunity", t: Translator): string {
+  return t("mapLayers.badges.severity", { severity: t(`mapLayers.severity.${severity}`) });
 }
 
 interface PlanStatus {
@@ -110,14 +120,15 @@ function resolvePlanStatus(snapshot: MoleCodeSnapshot): PlanStatus {
           ? "merged"
           : "pr_open"
         : "planned";
+  const t = translatorFor(snapshot);
   const badge =
     state === "in_progress"
-      ? "● IN PROGRESS"
+      ? t("mapLayers.badges.inProgress")
       : state === "pr_open"
-        ? `PR #${run?.prNumber ?? ""} OPEN`.trim()
+        ? t("mapLayers.badges.prOpen", { number: String(run?.prNumber ?? "") })
         : state === "merged"
-          ? "✓ MERGED"
-          : "PLANNED";
+          ? t("mapLayers.badges.merged")
+          : t("mapLayers.badges.planned");
   return { state, badge };
 }
 
@@ -152,6 +163,7 @@ function planAnnotation(
 
 /** L0 change overlay: one annotation per changed flow, nothing below flow level. */
 function produceChangeLayer(snapshot: MoleCodeSnapshot): MapLayer {
+  const t = translatorFor(snapshot);
   const nodeAnnotations: Record<string, LayerNodeAnnotationItem[]> = {};
   const edgeOverlays: LayerEdgeOverlay[] = [];
   const scenarios = snapshot.scenarios ?? [];
@@ -164,14 +176,14 @@ function produceChangeLayer(snapshot: MoleCodeSnapshot): MapLayer {
       state,
       badge:
         state === "added"
-          ? "+ NEW"
+          ? t("mapLayers.badges.newFlow")
           : state === "removed"
-            ? "− REMOVED"
-            : `~ ${sc.changedStepsCount || 1} CHANGED`,
+            ? t("mapLayers.badges.removed")
+            : t("mapLayers.badges.changedSteps", { count: sc.changedStepsCount || 1 }),
       headline:
         sc.behavioralDiffSummary ||
         sc.diffSummary ||
-        `Updated ${sc.changedStepsCount || 1} step${sc.changedStepsCount === 1 ? "" : "s"} in this flow`,
+        t("mapLayers.updatedSteps", { count: sc.changedStepsCount || 1 }),
       rationale: sc.changeRationale,
       linkedId: sc.id
     });
@@ -204,19 +216,16 @@ function produceChangeLayer(snapshot: MoleCodeSnapshot): MapLayer {
     extent: { anchorIds: anchorIdsOf(nodeAnnotations, edgeOverlays) },
     title:
       snapshot.target.kind === "pr" && snapshot.target.prMetadata?.number
-        ? `PR #${snapshot.target.prMetadata.number} Changes`
-        : "Branch / Working Changes",
-    subtitle:
-      changedFlowCount > 0
-        ? `${changedFlowCount} flow${changedFlowCount === 1 ? "" : "s"} behave differently in this change`
-        : "No flow behaves differently in this change",
+        ? t("mapLayers.change.prTitle", { number: String(snapshot.target.prMetadata.number) })
+        : t("mapLayers.change.title"),
+    subtitle: t("mapLayers.change.subtitle", { count: changedFlowCount }),
     source: "builtin",
     defaultVisible: snapshot.target.kind === "pr" && changedFlowCount > 0,
     defaultOpacity: 1,
     style: {
       tint: "amber",
       borderStyle: "solid",
-      badgeLabel: "DIFF"
+      badgeLabel: t("mapLayers.badges.diff")
     },
     count: changedFlowCount,
     nodeAnnotations,
@@ -231,6 +240,7 @@ function producePlannedChangesLayer(snapshot: MoleCodeSnapshot): MapLayer {
   const pins = snapshot.pinnedChanges ?? [];
   const run = snapshot.activeAgentRun;
   const status = resolvePlanStatus(snapshot);
+  const t = translatorFor(snapshot);
   const scenarios = snapshot.scenarios ?? [];
   const unanchored: LayerRegionOverlay["items"] = [];
 
@@ -282,12 +292,12 @@ function producePlannedChangesLayer(snapshot: MoleCodeSnapshot): MapLayer {
           snapshot,
           status,
           `plan-run:${run.runId}`,
-          run.step || "Agent change proposal",
+          run.step || t("mapLayers.planned.agentProposal"),
           run.runId
         )
       );
     } else {
-      unanchored.push({ id: run.runId, title: "Agent run", subtitle: run.step });
+      unanchored.push({ id: run.runId, title: t("mapLayers.planned.agentRun"), subtitle: run.step });
     }
   }
 
@@ -296,8 +306,8 @@ function producePlannedChangesLayer(snapshot: MoleCodeSnapshot): MapLayer {
       ? [
           {
             id: "region-planned-unanchored",
-            title: `Planned outside any flow (${unanchored.length})`,
-            subtitle: "Proposals whose target is not part of a detected flow",
+            title: t("mapLayers.planned.outsideTitle", { count: unanchored.length }),
+            subtitle: t("mapLayers.planned.outsideSubtitle"),
             state: status.state,
             items: unanchored
           }
@@ -312,9 +322,8 @@ function producePlannedChangesLayer(snapshot: MoleCodeSnapshot): MapLayer {
     scopeId: SYSTEM_SCOPE_ID,
     key: layerKey("planned", 0, SYSTEM_SCOPE_ID),
     extent: { anchorIds: anchorIdsOf(nodeAnnotations) },
-    title: "Planned Changes",
-    subtitle:
-      "Pending proposals & autonomous agent runs anchored directly to the flows they touch",
+    title: t("mapLayers.planned.title"),
+    subtitle: t("mapLayers.planned.subtitle"),
     source: "builtin",
     defaultVisible: count > 0,
     defaultOpacity: 1,
@@ -332,6 +341,7 @@ function producePlannedChangesLayer(snapshot: MoleCodeSnapshot): MapLayer {
 
 /** L0 improvements overlay: each hotspot on the flows it affects; hotspots outside flows in a region. */
 function produceImprovementsLayer(snapshot: MoleCodeSnapshot): MapLayer {
+  const t = translatorFor(snapshot);
   const nodeAnnotations: Record<string, LayerNodeAnnotationItem[]> = {};
   const improvements = snapshot.improvements ?? [];
   const impById = new Map(improvements.map((i) => [i.id, i]));
@@ -345,7 +355,7 @@ function produceImprovementsLayer(snapshot: MoleCodeSnapshot): MapLayer {
       pushAnnotation(nodeAnnotations, sc.id, {
         id: `imp:${imp.id}:${sc.id}`,
         state: "hotspot",
-        badge: `✦ ${imp.severity.toUpperCase()}`,
+        badge: severityBadgeOf(imp.severity, t),
         headline: imp.title,
         rationale: imp.whyItMatters,
         severity: imp.severity,
@@ -360,8 +370,8 @@ function produceImprovementsLayer(snapshot: MoleCodeSnapshot): MapLayer {
       ? [
           {
             id: "region-improvements-outside-flows",
-            title: `Hotspots outside any flow (${outsideFlows.length})`,
-            subtitle: "Suggestions for code no detected flow reaches",
+            title: t("mapLayers.improvements.outsideTitle", { count: outsideFlows.length }),
+            subtitle: t("mapLayers.improvements.outsideSubtitle"),
             state: "hotspot",
             items: outsideFlows.map((imp) => ({
               id: imp.id,
@@ -380,16 +390,12 @@ function produceImprovementsLayer(snapshot: MoleCodeSnapshot): MapLayer {
     scopeId: SYSTEM_SCOPE_ID,
     key: layerKey("improvements", 0, SYSTEM_SCOPE_ID),
     extent: { anchorIds: anchorIdsOf(nodeAnnotations) },
-    title: "Improvements",
-    subtitle: "Architectural hotspot suggestions placed at their exact flow & step",
+    title: t("mapLayers.improvements.title"),
+    subtitle: t("mapLayers.improvements.subtitle"),
     source: "builtin",
     defaultVisible: false,
     defaultOpacity: 1,
-    style: {
-      tint: "violet",
-      borderStyle: "solid",
-      badgeLabel: "INSIGHT"
-    },
+    style: improvementStyle(t),
     count: countDistinctItems(nodeAnnotations, regionOverlays),
     nodeAnnotations,
     edgeOverlays: [],
@@ -397,6 +403,7 @@ function produceImprovementsLayer(snapshot: MoleCodeSnapshot): MapLayer {
   };
 }
 function produceJourneysLayer(snapshot: MoleCodeSnapshot): MapLayer {
+  const t = translatorFor(snapshot);
   const edgeOverlays: LayerEdgeOverlay[] = [];
   const byTarget = new Map<string, string[]>();
 
@@ -419,7 +426,7 @@ function produceJourneysLayer(snapshot: MoleCodeSnapshot): MapLayer {
         sourceId: srcId,
         targetId: dstId,
         state: "journey",
-        label: sources.length > 1 ? `${sources.length} flows →` : "continues in →",
+        label: sources.length > 1 ? t("mapLayers.journeys.manyFlows", { count: sources.length }) : t("mapLayers.journeys.continuesIn"),
         count: sources.length
       });
     }
@@ -430,15 +437,15 @@ function produceJourneysLayer(snapshot: MoleCodeSnapshot): MapLayer {
     kind: "journeys",
     depthLevel: 0,
     scopeId: "system",
-    title: "Journey Links",
-    subtitle: "Cross-flow continuation routes bundling how entry flows hand off downstream",
+    title: t("mapLayers.journeys.title"),
+    subtitle: t("mapLayers.journeys.subtitle"),
     source: "builtin",
     defaultVisible: false,
     defaultOpacity: 0.9,
     style: {
       tint: "sky",
       borderStyle: "dashed",
-      badgeLabel: "JOURNEY"
+      badgeLabel: t("mapLayers.badges.journey")
     },
     count: edgeOverlays.length,
     nodeAnnotations: {},
@@ -448,6 +455,7 @@ function produceJourneysLayer(snapshot: MoleCodeSnapshot): MapLayer {
 }
 
 function produceExternalServicesLayer(snapshot: MoleCodeSnapshot): MapLayer {
+  const t = translatorFor(snapshot);
   const nodeAnnotations: Record<string, LayerNodeAnnotationItem[]> = {};
   const uniqueServices = new Set<string>();
 
@@ -474,15 +482,15 @@ function produceExternalServicesLayer(snapshot: MoleCodeSnapshot): MapLayer {
     kind: "external-services",
     depthLevel: 0,
     scopeId: "system",
-    title: "External Services",
-    subtitle: "Databases, queues, cloud APIs, and Git forges touched by each flow",
+    title: t("mapLayers.external.title"),
+    subtitle: t("mapLayers.external.subtitle"),
     source: "builtin",
     defaultVisible: false,
     defaultOpacity: 1,
     style: {
       tint: "teal",
       borderStyle: "solid",
-      badgeLabel: "I/O"
+      badgeLabel: t("mapLayers.badges.io")
     },
     count: uniqueServices.size,
     nodeAnnotations,
@@ -492,6 +500,7 @@ function produceExternalServicesLayer(snapshot: MoleCodeSnapshot): MapLayer {
 }
 
 function produceCoverageLayer(snapshot: MoleCodeSnapshot): MapLayer {
+  const t = translatorFor(snapshot);
   const cov = snapshot.flowCoverage;
   const unreached = cov?.unreachedModules ?? [];
 
@@ -500,18 +509,22 @@ function produceCoverageLayer(snapshot: MoleCodeSnapshot): MapLayer {
     kind: "coverage",
     depthLevel: 0,
     scopeId: "system",
-    title: "Coverage & Dead Code",
+    title: t("mapLayers.coverage.title"),
     subtitle:
       unreached.length > 0
-        ? `${cov?.coveredCount ?? 0}/${cov?.totalNonTrivialModules ?? 0} modules covered · ${unreached.length} possibly dead`
-        : `100% coverage · All ${cov?.totalNonTrivialModules ?? 0} modules reached by flows`,
+        ? t("mapLayers.coverage.subtitle", {
+            covered: cov?.coveredCount ?? 0,
+            total: cov?.totalNonTrivialModules ?? 0,
+            unreached: unreached.length
+          })
+        : t("mapLayers.coverage.subtitleFull", { total: cov?.totalNonTrivialModules ?? 0 }),
     source: "builtin",
     defaultVisible: false,
     defaultOpacity: 1,
     style: {
       tint: unreached.length > 0 ? "rose" : "emerald",
       borderStyle: "dashed",
-      badgeLabel: unreached.length > 0 ? "DEAD CODE?" : "100%"
+      badgeLabel: unreached.length > 0 ? t("mapLayers.badges.deadCode") : t("mapLayers.badges.fullCoverage")
     },
     count: unreached.length,
     nodeAnnotations: {},
@@ -519,14 +532,18 @@ function produceCoverageLayer(snapshot: MoleCodeSnapshot): MapLayer {
     regionOverlays: [
       {
         id: "region-possibly-dead-code",
-        title:
-          unreached.length > 0
-            ? `Possibly dead code (${unreached.length})`
-            : "Possibly dead code (0)",
+        title: t("mapLayers.coverage.regionTitle", { count: unreached.length }),
         subtitle:
           unreached.length > 0
-            ? `${cov?.coveredCount ?? 0} of ${cov?.totalNonTrivialModules ?? 0} modules reached across ${cov?.synthesizedFlowCount ?? 0} flows`
-            : `All ${cov?.totalNonTrivialModules ?? 0} non-trivial modules are reached across ${cov?.synthesizedFlowCount ?? 0} flows`,
+            ? t("mapLayers.coverage.regionSubtitle", {
+                covered: cov?.coveredCount ?? 0,
+                total: cov?.totalNonTrivialModules ?? 0,
+                flows: cov?.synthesizedFlowCount ?? 0
+              })
+            : t("mapLayers.coverage.regionSubtitleFull", {
+                total: cov?.totalNonTrivialModules ?? 0,
+                flows: cov?.synthesizedFlowCount ?? 0
+              }),
         state: "unreached",
         items: unreached.map((u) => ({
           id: u.nodeId,
@@ -541,7 +558,7 @@ function produceCoverageLayer(snapshot: MoleCodeSnapshot): MapLayer {
   };
 }
 
-function loadUserFileLayers(repoPath: string): MapLayer[] {
+function loadUserFileLayers(repoPath: string, t: Translator): MapLayer[] {
   const layersDir = path.join(repoPath, ".molecode", "layers");
   if (!fs.existsSync(layersDir)) {
     return [];
@@ -611,7 +628,7 @@ function loadUserFileLayers(repoPath: string): MapLayer[] {
           subtitle:
             typeof raw.subtitle === "string"
               ? raw.subtitle
-              : `Custom layer from .molecode/layers/${file}`,
+              : t("mapLayers.custom.subtitle", { file }),
           source: "file",
           defaultVisible: Boolean(raw.defaultVisible ?? true),
           defaultOpacity:
@@ -620,7 +637,7 @@ function loadUserFileLayers(repoPath: string): MapLayer[] {
             tint,
             borderStyle:
               raw.style?.borderStyle === "solid" ? "solid" : "dashed",
-            badgeLabel: raw.style?.badgeLabel ?? "CUSTOM"
+            badgeLabel: raw.style?.badgeLabel ?? t("mapLayers.badges.custom")
           },
           count,
           nodeAnnotations,
@@ -658,7 +675,7 @@ export function produceAllMapLayers(snapshot: MoleCodeSnapshot): MapLayer[] {
     if (built) layers.push(built);
   }
   if (snapshot.target?.repoPath) {
-    layers.push(...loadUserFileLayers(snapshot.target.repoPath));
+    layers.push(...loadUserFileLayers(snapshot.target.repoPath, translatorFor(snapshot)));
   }
   for (const layer of layers) {
     const level = layer.depthLevel ?? 0;
@@ -685,12 +702,13 @@ interface ScopedLayerSpec {
   count?: number;
 }
 
-const CHANGE_STYLE: MapLayer["style"] = { tint: "amber", borderStyle: "solid", badgeLabel: "DIFF" };
-const IMPROVEMENT_STYLE: MapLayer["style"] = {
-  tint: "violet",
-  borderStyle: "solid",
-  badgeLabel: "INSIGHT"
-};
+function changeStyle(t: Translator): MapLayer["style"] {
+  return { tint: "amber", borderStyle: "solid", badgeLabel: t("mapLayers.badges.diff") };
+}
+
+function improvementStyle(t: Translator): MapLayer["style"] {
+  return { tint: "violet", borderStyle: "solid", badgeLabel: t("mapLayers.badges.insight") };
+}
 
 /** Builds a scoped overlay, or null when it would be empty: an unchanged region has no overlay. */
 function buildScopedLayer(spec: ScopedLayerSpec): MapLayer | null {
@@ -721,12 +739,9 @@ function buildScopedLayer(spec: ScopedLayerSpec): MapLayer | null {
   };
 }
 
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
-}
-
 /** L1: overlays inside one flow, annotated on its steps (and the calls between them). */
 function produceFlowLevelLayers(snapshot: MoleCodeSnapshot, flow: FlowScenario): MapLayer[] {
+  const t = translatorFor(snapshot);
   const layers: Array<MapLayer | null> = [];
   const isPr = snapshot.target.kind === "pr";
 
@@ -736,8 +751,8 @@ function produceFlowLevelLayers(snapshot: MoleCodeSnapshot, flow: FlowScenario):
     pushAnnotation(changeNodes, st.id, {
       id: `chg-l1:${st.id}`,
       state: changeStateOf(st.diffStatus),
-      badge: changeBadgeOf(st.diffStatus),
-      headline: st.behavioralChange || st.diffSummary || `Updated ${st.title}`,
+      badge: changeBadgeOf(st.diffStatus, t),
+      headline: st.behavioralChange || st.diffSummary || t("mapLayers.updatedStep", { title: st.title }),
       rationale: st.changeRationale,
       linkedId: st.id
     });
@@ -755,7 +770,7 @@ function produceFlowLevelLayers(snapshot: MoleCodeSnapshot, flow: FlowScenario):
     const pairKey = `${sourceStepId}->${targetStepId}`;
     const existing = changeEdgeByPair.get(pairKey);
     if (existing) {
-      if (e.kind === "layer_bypass") existing.label = "bypass";
+      if (e.kind === "layer_bypass") existing.label = t("mapLayers.flow.bypass");
       continue;
     }
     changeEdgeByPair.set(pairKey, {
@@ -763,7 +778,7 @@ function produceFlowLevelLayers(snapshot: MoleCodeSnapshot, flow: FlowScenario):
       sourceId: sourceStepId,
       targetId: targetStepId,
       state: changeStateOf(e.diffStatus),
-      label: e.kind === "layer_bypass" ? "bypass" : undefined
+      label: e.kind === "layer_bypass" ? t("mapLayers.flow.bypass") : undefined
     });
   }
   const changeEdges = Array.from(changeEdgeByPair.values());
@@ -773,13 +788,13 @@ function produceFlowLevelLayers(snapshot: MoleCodeSnapshot, flow: FlowScenario):
       kind: "change",
       level: 1,
       scopeId: flow.id,
-      title: `Changes in ${flow.title}`,
+      title: t("mapLayers.flow.changesTitle", { flow: flow.title }),
       subtitle:
         changeEdges.length > 0
-          ? `${plural(changedSteps, "changed step")} · ${plural(changeEdges.length, "changed call")}`
-          : plural(changedSteps, "changed step"),
+          ? `${t("mapLayers.flow.changedSteps", { count: changedSteps })} · ${t("mapLayers.flow.changedCalls", { count: changeEdges.length })}`
+          : t("mapLayers.flow.changedSteps", { count: changedSteps }),
       defaultVisible: isPr,
-      style: CHANGE_STYLE,
+      style: changeStyle(t),
       nodeAnnotations: changeNodes,
       edgeOverlays: changeEdges,
       count: changedSteps + changeEdges.length
@@ -808,8 +823,8 @@ function produceFlowLevelLayers(snapshot: MoleCodeSnapshot, flow: FlowScenario):
       kind: "planned",
       level: 1,
       scopeId: flow.id,
-      title: `Planned in ${flow.title}`,
-      subtitle: "Pending proposals inside this journey",
+      title: t("mapLayers.flow.plannedTitle", { flow: flow.title }),
+      subtitle: t("mapLayers.flow.plannedSubtitle"),
       defaultVisible: true,
       style: { tint: "indigo", borderStyle: "dashed", badgeLabel: status.badge },
       nodeAnnotations: plannedNodes,
@@ -818,7 +833,7 @@ function produceFlowLevelLayers(snapshot: MoleCodeSnapshot, flow: FlowScenario):
           ? [
               {
                 id: `region-planned-flow:${flow.id}`,
-                title: "Planned for this whole journey",
+                title: t("mapLayers.flow.plannedWholeTitle"),
                 subtitle: flow.title,
                 state: status.state,
                 items: wholeFlowPins
@@ -837,7 +852,7 @@ function produceFlowLevelLayers(snapshot: MoleCodeSnapshot, flow: FlowScenario):
       pushAnnotation(impNodes, st.id, {
         id: `imp-l1:${imp.id}:${st.id}`,
         state: "hotspot",
-        badge: `✦ ${imp.severity.toUpperCase()}`,
+        badge: severityBadgeOf(imp.severity, t),
         headline: imp.title,
         rationale: imp.whyItMatters,
         severity: imp.severity,
@@ -850,10 +865,10 @@ function produceFlowLevelLayers(snapshot: MoleCodeSnapshot, flow: FlowScenario):
       kind: "improvements",
       level: 1,
       scopeId: flow.id,
-      title: `Improvements in ${flow.title}`,
-      subtitle: "Hotspot suggestions inside this journey",
+      title: t("mapLayers.flow.improvementsTitle", { flow: flow.title }),
+      subtitle: t("mapLayers.flow.improvementsSubtitle"),
       defaultVisible: false,
-      style: IMPROVEMENT_STYLE,
+      style: improvementStyle(t),
       nodeAnnotations: impNodes
     })
   );
@@ -878,10 +893,10 @@ function produceFlowLevelLayers(snapshot: MoleCodeSnapshot, flow: FlowScenario):
       kind: "external-services",
       level: 1,
       scopeId: flow.id,
-      title: `External I/O in ${flow.title}`,
-      subtitle: "External dependencies touched by steps in this journey",
+      title: t("mapLayers.flow.externalTitle", { flow: flow.title }),
+      subtitle: t("mapLayers.flow.externalSubtitle"),
       defaultVisible: false,
-      style: { tint: "teal", borderStyle: "solid", badgeLabel: "I/O" },
+      style: { tint: "teal", borderStyle: "solid", badgeLabel: t("mapLayers.badges.io") },
       nodeAnnotations: extNodes
     })
   );
@@ -891,6 +906,7 @@ function produceFlowLevelLayers(snapshot: MoleCodeSnapshot, flow: FlowScenario):
 
 /** L2: overlays inside one step's design, annotated on its rules (decisions) and contracts. */
 function produceDesignLevelLayers(snapshot: MoleCodeSnapshot, step: ScenarioStep): MapLayer[] {
+  const t = translatorFor(snapshot);
   const layers: Array<MapLayer | null> = [];
 
   const changeNodes: Record<string, LayerNodeAnnotationItem[]> = {};
@@ -899,7 +915,7 @@ function produceDesignLevelLayers(snapshot: MoleCodeSnapshot, step: ScenarioStep
     pushAnnotation(changeNodes, d.id, {
       id: `chg-l2:${d.id}`,
       state: changeStateOf(d.diffStatus),
-      badge: changeBadgeOf(d.diffStatus),
+      badge: changeBadgeOf(d.diffStatus, t),
       headline: d.plainLanguage,
       rationale: step.changeRationale,
       linkedId: d.id
@@ -911,14 +927,21 @@ function produceDesignLevelLayers(snapshot: MoleCodeSnapshot, step: ScenarioStep
     pushAnnotation(changeNodes, c.id, {
       id: `chg-l2:${c.id}`,
       state: changeStateOf(c.diffStatus === "unchanged" ? "modified" : c.diffStatus),
-      badge: changeBadgeOf(c.diffStatus === "unchanged" ? "modified" : c.diffStatus),
+      badge: changeBadgeOf(c.diffStatus === "unchanged" ? "modified" : c.diffStatus, t),
       headline:
         changedFields.length > 0
           ? `${c.displayName}: ${changedFields
               .slice(0, 4)
               .map((f) => `${f.diffStatus === "removed" ? "−" : f.diffStatus === "added" ? "+" : "~"} ${f.name}`)
               .join(", ")}`
-          : `${c.displayName} ${c.diffStatus}`,
+          : t(
+              c.diffStatus === "added"
+                ? "mapLayers.step.contractAdded"
+                : c.diffStatus === "removed"
+                  ? "mapLayers.step.contractRemoved"
+                  : "mapLayers.step.contractChanged",
+              { name: c.displayName }
+            ),
       rationale: step.changeRationale,
       linkedId: c.id
     });
@@ -926,18 +949,18 @@ function produceDesignLevelLayers(snapshot: MoleCodeSnapshot, step: ScenarioStep
   const rules = step.decisions.filter((d) => d.diffStatus !== "unchanged").length;
   const contracts = Object.keys(changeNodes).length - rules;
   const parts = [
-    ...(rules > 0 ? [plural(rules, "rule") + " changed"] : []),
-    ...(contracts > 0 ? [plural(contracts, "contract") + " changed"] : [])
+    ...(rules > 0 ? [t("mapLayers.step.changedRules", { count: rules })] : []),
+    ...(contracts > 0 ? [t("mapLayers.step.changedContracts", { count: contracts })] : [])
   ];
   layers.push(
     buildScopedLayer({
       kind: "change",
       level: 2,
       scopeId: step.id,
-      title: `Design changes · ${step.title}`,
+      title: t("mapLayers.step.designChangesTitle", { step: step.title }),
       subtitle: parts.join(" · "),
       defaultVisible: snapshot.target.kind === "pr",
-      style: { tint: "amber", borderStyle: "solid", badgeLabel: "DESIGN DIFF" },
+      style: { tint: "amber", borderStyle: "solid", badgeLabel: t("mapLayers.badges.designDiff") },
       nodeAnnotations: changeNodes
     })
   );
@@ -958,8 +981,8 @@ function produceDesignLevelLayers(snapshot: MoleCodeSnapshot, step: ScenarioStep
       kind: "planned",
       level: 2,
       scopeId: step.id,
-      title: `Planned design changes · ${step.title}`,
-      subtitle: "Proposals targeting this step's rules or contracts",
+      title: t("mapLayers.step.plannedDesignTitle", { step: step.title }),
+      subtitle: t("mapLayers.step.plannedDesignSubtitle"),
       defaultVisible: true,
       style: { tint: "indigo", borderStyle: "dashed", badgeLabel: status.badge },
       nodeAnnotations: plannedNodes
@@ -975,17 +998,17 @@ function produceDesignLevelLayers(snapshot: MoleCodeSnapshot, step: ScenarioStep
       kind: "improvements",
       level: 2,
       scopeId: step.id,
-      title: `Design improvements · ${step.title}`,
-      subtitle: "Hotspot suggestions about how this step is built",
+      title: t("mapLayers.step.designImprovementsTitle", { step: step.title }),
+      subtitle: t("mapLayers.step.designImprovementsSubtitle"),
       defaultVisible: false,
-      style: IMPROVEMENT_STYLE,
+      style: improvementStyle(t),
       nodeAnnotations: {},
       regionOverlays:
         designHotspots.length > 0
           ? [
               {
                 id: `region-improvements-design:${step.id}`,
-                title: `Design hotspots (${designHotspots.length})`,
+                title: t("mapLayers.step.designHotspotsTitle", { count: designHotspots.length }),
                 subtitle: step.title,
                 state: "hotspot",
                 items: designHotspots.map((imp) => ({
@@ -1006,6 +1029,7 @@ function produceDesignLevelLayers(snapshot: MoleCodeSnapshot, step: ScenarioStep
 
 /** L3: overlays on the code of one step, annotated on its methods with exact line spans. */
 function produceCodeLevelLayers(snapshot: MoleCodeSnapshot, step: ScenarioStep): MapLayer[] {
+  const t = translatorFor(snapshot);
   const layers: Array<MapLayer | null> = [];
   const node = snapshot.nodes.find((n) => n.id === step.nodeId);
   const file = { path: step.filePath, startLine: step.startLine, endLine: step.endLine };
@@ -1019,8 +1043,8 @@ function produceCodeLevelLayers(snapshot: MoleCodeSnapshot, step: ScenarioStep):
     pushAnnotation(changeNodes, m.id, {
       id: `chg-l3:${m.id}`,
       state: changeStateOf(m.diffStatus),
-      badge: changeBadgeOf(m.diffStatus),
-      headline: `${m.name} · lines ${m.startLine}-${m.endLine}`,
+      badge: changeBadgeOf(m.diffStatus, t),
+      headline: t("mapLayers.step.lines", { name: m.name, start: String(m.startLine), end: String(m.endLine) }),
       rationale: step.changeRationale,
       linkedId: m.id
     });
@@ -1030,8 +1054,8 @@ function produceCodeLevelLayers(snapshot: MoleCodeSnapshot, step: ScenarioStep):
     pushAnnotation(changeNodes, codeAnchorId, {
       id: `chg-l3:${codeAnchorId}`,
       state: changeStateOf(step.diffStatus),
-      badge: changeBadgeOf(step.diffStatus),
-      headline: `${step.title} · lines ${step.startLine}-${step.endLine}`,
+      badge: changeBadgeOf(step.diffStatus, t),
+      headline: t("mapLayers.step.lines", { name: step.title, start: String(step.startLine), end: String(step.endLine) }),
       rationale: step.changeRationale,
       linkedId: codeAnchorId
     });
@@ -1042,10 +1066,10 @@ function produceCodeLevelLayers(snapshot: MoleCodeSnapshot, step: ScenarioStep):
       kind: "change",
       level: 3,
       scopeId: step.id,
-      title: `Code changes · ${step.title}`,
-      subtitle: `${plural(changedMethods, "changed block")} in ${step.filePath}`,
+      title: t("mapLayers.step.codeChangesTitle", { step: step.title }),
+      subtitle: t("mapLayers.step.changedBlocks", { count: changedMethods, file: step.filePath }),
       defaultVisible: snapshot.target.kind === "pr",
-      style: { tint: "amber", borderStyle: "solid", badgeLabel: "CODE DIFF" },
+      style: { tint: "amber", borderStyle: "solid", badgeLabel: t("mapLayers.badges.codeDiff") },
       nodeAnnotations: changeNodes,
       file
     })
@@ -1072,8 +1096,8 @@ function produceCodeLevelLayers(snapshot: MoleCodeSnapshot, step: ScenarioStep):
       kind: "planned",
       level: 3,
       scopeId: step.id,
-      title: `Planned code changes · ${step.title}`,
-      subtitle: `Proposals targeting lines in ${step.filePath}`,
+      title: t("mapLayers.step.plannedCodeTitle", { step: step.title }),
+      subtitle: t("mapLayers.step.plannedCodeSubtitle", { file: step.filePath }),
       defaultVisible: true,
       style: { tint: "indigo", borderStyle: "dashed", badgeLabel: status.badge },
       nodeAnnotations: plannedNodes,
@@ -1165,6 +1189,7 @@ function normalizeFilePath(p: string): string {
 function collectArchitectureOverlayItems(
   snapshot: MoleCodeSnapshot
 ): Record<ArchitectureOverlayKind, ArchitectureOverlayItem[]> {
+  const t = translatorFor(snapshot);
   const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
   const fileOfNode = (nodeId: string): string | undefined => {
     const node = nodeById.get(nodeId) ?? nodeById.get(nodeId.split("#")[0]!);
@@ -1193,10 +1218,17 @@ function collectArchitectureOverlayItems(
       files: [file],
       annotation: {
         state: changeStateOf(node.diffStatus),
-        badge: changeBadgeOf(node.diffStatus),
+        badge: changeBadgeOf(node.diffStatus, t),
         headline:
           node.diffSummary ||
-          `${name} was ${node.diffStatus === "added" ? "added" : node.diffStatus === "removed" ? "removed" : "changed"}`,
+          t(
+            node.diffStatus === "added"
+              ? "mapLayers.architecture.moduleAdded"
+              : node.diffStatus === "removed"
+                ? "mapLayers.architecture.moduleRemoved"
+                : "mapLayers.architecture.moduleChanged",
+            { name }
+          ),
         rationale: node.changeRationale,
         linkedId: file
       }
@@ -1239,7 +1271,7 @@ function collectArchitectureOverlayItems(
     files: filesOfImprovement(imp.id),
     annotation: {
       state: "hotspot",
-      badge: `✦ ${imp.severity.toUpperCase()}`,
+      badge: severityBadgeOf(imp.severity, t),
       headline: imp.title,
       rationale: imp.whyItMatters,
       severity: imp.severity,
@@ -1252,8 +1284,8 @@ function collectArchitectureOverlayItems(
     files: [normalizeFilePath(u.filePath)],
     annotation: {
       state: "unreached",
-      badge: "DEAD CODE?",
-      headline: `${u.displayName} is not reached by any flow`,
+      badge: t("mapLayers.badges.deadCode"),
+      headline: t("mapLayers.coverage.notReached", { name: u.displayName }),
       rationale: u.evidence,
       linkedId: u.nodeId
     }
@@ -1296,36 +1328,42 @@ export function withArchitectureOverlayCounts(snapshot: MoleCodeSnapshot): Archi
   };
 }
 
-const ARCHITECTURE_OVERLAY_STYLES: Record<ArchitectureOverlayKind, MapLayer["style"]> = {
-  change: CHANGE_STYLE,
-  planned: { tint: "indigo", borderStyle: "dashed", badgeLabel: "PLANNED" },
-  improvements: IMPROVEMENT_STYLE,
-  coverage: { tint: "rose", borderStyle: "dashed", badgeLabel: "DEAD CODE?" }
-};
-
-function architectureOverlayTitle(kind: ArchitectureOverlayKind, scopeName: string): string {
+function architectureOverlayStyle(kind: ArchitectureOverlayKind, t: Translator): MapLayer["style"] {
   switch (kind) {
     case "change":
-      return `Changes in ${scopeName}`;
+      return changeStyle(t);
     case "planned":
-      return `Planned in ${scopeName}`;
+      return { tint: "indigo", borderStyle: "dashed", badgeLabel: t("mapLayers.badges.planned") };
     case "improvements":
-      return `Improvements in ${scopeName}`;
+      return improvementStyle(t);
     default:
-      return `Possibly dead code in ${scopeName}`;
+      return { tint: "rose", borderStyle: "dashed", badgeLabel: t("mapLayers.badges.deadCode") };
   }
 }
 
-function architectureOverlaySubtitle(kind: ArchitectureOverlayKind, count: number): string {
+function architectureOverlayTitle(kind: ArchitectureOverlayKind, scopeName: string, t: Translator): string {
   switch (kind) {
     case "change":
-      return `${plural(count, "changed module")} in this layer`;
+      return t("mapLayers.architecture.changeTitle", { scope: scopeName });
     case "planned":
-      return `${plural(count, "pending proposal")} touching this layer`;
+      return t("mapLayers.architecture.plannedTitle", { scope: scopeName });
     case "improvements":
-      return `${plural(count, "hotspot")} in this layer`;
+      return t("mapLayers.architecture.improvementsTitle", { scope: scopeName });
     default:
-      return `${plural(count, "module")} no flow reaches`;
+      return t("mapLayers.architecture.coverageTitle", { scope: scopeName });
+  }
+}
+
+function architectureOverlaySubtitle(kind: ArchitectureOverlayKind, count: number, t: Translator): string {
+  switch (kind) {
+    case "change":
+      return t("mapLayers.architecture.changeSubtitle", { count });
+    case "planned":
+      return t("mapLayers.architecture.plannedSubtitle", { count });
+    case "improvements":
+      return t("mapLayers.architecture.improvementsSubtitle", { count });
+    default:
+      return t("mapLayers.architecture.coverageSubtitle", { count });
   }
 }
 
@@ -1349,6 +1387,7 @@ export function produceArchitectureLayerOverlays(snapshot: MoleCodeSnapshot, lay
   const scopeName = layer?.name ?? snapshot.target.repoName;
   const items = collectArchitectureOverlayItems(snapshot);
   const status = resolvePlanStatus(snapshot);
+  const t = translatorFor(snapshot);
   const anchorOfFile = new Map<string, string>();
   for (const a of anchors) for (const f of a.files) anchorOfFile.set(f, a.id);
 
@@ -1395,7 +1434,9 @@ export function produceArchitectureLayerOverlays(snapshot: MoleCodeSnapshot, lay
     const count = itemIds.size;
     if (count === 0 && edgeOverlays.length === 0) continue;
     const style =
-      kind === "planned" ? { ...ARCHITECTURE_OVERLAY_STYLES.planned, badgeLabel: status.badge } : ARCHITECTURE_OVERLAY_STYLES[kind];
+      kind === "planned"
+        ? { ...architectureOverlayStyle("planned", t), badgeLabel: status.badge }
+        : architectureOverlayStyle(kind, t);
     overlays.push({
       id: `layer-${kind}:layer:${layerId}`,
       kind,
@@ -1403,8 +1444,8 @@ export function produceArchitectureLayerOverlays(snapshot: MoleCodeSnapshot, lay
       architectureLayerId: layerId,
       key: architectureLayerKey(kind, layerId),
       extent: { anchorIds: anchorIdsOf(nodeAnnotations, edgeOverlays) },
-      title: architectureOverlayTitle(kind, scopeName),
-      subtitle: architectureOverlaySubtitle(kind, count),
+      title: architectureOverlayTitle(kind, scopeName, t),
+      subtitle: architectureOverlaySubtitle(kind, count, t),
       source: "builtin",
       defaultVisible: kind === "planned" || (kind === "change" && snapshot.target.kind === "pr"),
       defaultOpacity: 1,

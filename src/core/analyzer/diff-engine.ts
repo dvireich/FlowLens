@@ -14,6 +14,7 @@ import type {
   ArchEdge,
   ArchNode,
   ChangeRationaleSource,
+  DecisionFact,
   DiffStatus,
   ResolvedTarget,
   SubsystemInfo
@@ -21,12 +22,15 @@ import type {
 import {
   describeStructuralPurpose,
   describeStructuralRole,
+  wordDecision,
+  wordTriggerLabel,
   type ParsedFileResult
 } from "./polyglot-parser.js";
 import {
   createTranslator,
   DEFAULT_LANGUAGE,
   isWrittenIn,
+  type Catalog,
   type LanguageCode,
   type Translator
 } from "../../i18n/index.js";
@@ -52,62 +56,32 @@ function hasAnyLineInRange(
   return false;
 }
 
+type ExternalEdgeKey = `external.${keyof Catalog["fallback"]["edges"]["external"]}`;
+type IntentEdgeKey = Exclude<keyof Catalog["fallback"]["edges"], "external"> | ExternalEdgeKey;
+
+/** Which sentence describes what an edge does, from its kind and the layers it connects. */
+function intentEdgeKey(srcNode: ArchNode, targetNode: ArchNode, kind: ArchEdge["kind"]): IntentEdgeKey {
+  if (kind === "layer_bypass") return "layerBypass";
+  if (kind === "implements") return "implements";
+  if (kind === "external_io") return `external.${targetNode.externalServiceKind ?? "http-api"}`;
+  if (srcNode.layer === "presentation" && targetNode.layer === "api") return "userAction";
+  if (srcNode.layer === "api" && targetNode.layer === "application") return "dispatches";
+  if (targetNode.layer === "domain") return "domainRules";
+  if (targetNode.layer === "infrastructure") return "persists";
+  return "delegates";
+}
+
 function buildIntentEdgeLabel(
   srcNode: ArchNode,
   targetNode: ArchNode,
-  kind: ArchEdge["kind"]
+  kind: ArchEdge["kind"],
+  t: Translator = ENGLISH
 ): string {
-  if (kind === "layer_bypass") {
-    return "Direct layer bypass";
-  }
-  if (kind === "implements") {
-    return "Fulfills contract";
-  }
-  if (kind === "external_io") {
-    switch (targetNode.externalServiceKind) {
-      case "azure-eventhub":
-        return "Event stream";
-      case "service-bus":
-        return "Queue message";
-      case "blob-storage":
-        return "Blob storage I/O";
-      case "sql-database":
-        return "SQL read / write";
-      case "kusto":
-        return "Analytics query";
-      case "cosmos-nosql":
-        return "Document store";
-      case "redis-cache":
-        return "Cache lookup";
-      case "key-vault":
-        return "Secret lookup";
-      case "ai-provider":
-        return "Model inference";
-      case "github":
-      case "azure-devops":
-        return "PR & repo API";
-      case "git-vcs":
-        return "Git ref inspection";
-      case "filesystem":
-        return "Disk storage";
-      default:
-        return "External call";
-    }
-  }
-  if (srcNode.layer === "presentation" && targetNode.layer === "api") {
-    return "User action";
-  }
-  if (srcNode.layer === "api" && targetNode.layer === "application") {
-    return "Dispatches workflow";
-  }
-  if (targetNode.layer === "domain") {
-    return "Applies domain rules";
-  }
-  if (targetNode.layer === "infrastructure") {
-    return "Persists records";
-  }
-  return "Delegates flow";
+  return t(`fallback.edges.${intentEdgeKey(srcNode, targetNode, kind)}`);
 }
+
+const ENGLISH = createTranslator(DEFAULT_LANGUAGE);
+const HTTP_REQUEST_EDGE_PREFIX = "http::";
 
 function resolveImportToFilePath(
   fromFile: string,
@@ -499,11 +473,11 @@ function buildGraphFromParsedFiles(
       for (const srvNode of srvTargets) {
         if (srvNode.filePath === clientNode.filePath) continue;
         addEdge({
-          id: `http::${clientNode.id}->${srvNode.id}`,
+          id: `${HTTP_REQUEST_EDGE_PREFIX}${clientNode.id}->${srvNode.id}`,
           source: clientNode.id,
           target: srvNode.id,
           kind: "calls",
-          label: "HTTP API request",
+          label: ENGLISH("fallback.edges.httpRequest"),
           diffStatus: "unchanged"
         });
       }
@@ -1145,7 +1119,21 @@ export function localizeGraphProse(
 ): void {
   const t = createTranslator(language);
   const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+  for (const edge of graph.edges) {
+    const source = nodeById.get(edge.source);
+    const target = nodeById.get(edge.target);
+    if (edge.id.startsWith(HTTP_REQUEST_EDGE_PREFIX)) {
+      edge.label = t("fallback.edges.httpRequest");
+    } else if (source && target && edge.label === buildIntentEdgeLabel(source, target, edge.kind)) {
+      edge.label = buildIntentEdgeLabel(source, target, edge.kind, t);
+    }
+  }
   for (const node of graph.nodes) {
+    if (node.triggerPhrase) node.triggerLabel = wordTriggerLabel(node.triggerPhrase, t);
+    for (const decision of node.decisions ?? []) localizeDecision(decision, t);
+    for (const method of node.methods) {
+      for (const decision of method.decisions ?? []) localizeDecision(decision, t);
+    }
     if (node.kind === "external") {
       node.summary = t("fallback.changes.node.externalBoundary", { system: node.name });
       continue;
@@ -1178,6 +1166,10 @@ export function localizeGraphProse(
     node.changeRationale = why.rationale;
     node.changeRationaleSource = why.source;
   }
+}
+
+function localizeDecision(decision: DecisionFact, t: Translator): void {
+  if (decision.phrase) decision.plainLanguage = wordDecision(decision.phrase, t);
 }
 
 export async function analyzeRepositoryGraph(

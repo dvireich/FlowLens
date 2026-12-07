@@ -10,8 +10,14 @@ import type {
   MemberField,
   MemberMethod,
   SourceLanguage,
-  TriggerKind
+  TriggerKind,
+  TriggerPhrase,
+  DecisionPhrase
 } from "../types.js";
+import type { Catalog } from "../../i18n/index.js";
+
+type DecisionPhraseKey = keyof Catalog["fallback"]["decisions"];
+type TriggerPhraseKey = keyof Catalog["fallback"]["triggerLabels"];
 
 export interface RawCallRef {
   sourceNodeId: string;
@@ -1026,17 +1032,24 @@ function isEarlyExitBody(
   return { isGuard: true, throwsError };
 }
 
-function describeDecisionPlainLanguage(params: {
+/**
+ * What a rule in the code does, as a structured fact: which sentence says it (a key under
+ * `fallback.decisions`) and the code subject it is about. Kept language-free so the parse cache
+ * serves every language; the sentence is written when the snapshot's prose is composed.
+ */
+function describeDecision(params: {
   kind: DecisionKind;
   predicate: string;
   throwsInGuard?: boolean;
   isWhileLoop?: boolean;
   isSwitch?: boolean;
   lookaheadLines?: string[];
-}): string {
+}): DecisionPhrase {
   const { kind, predicate, throwsInGuard, isWhileLoop, isSwitch, lookaheadLines } = params;
   const lower = predicate.toLowerCase();
   const subject = extractConditionSubject(predicate);
+  const about = (withSubject: DecisionPhraseKey, without: DecisionPhraseKey): DecisionPhrase =>
+    subject ? { key: withSubject, subject } : { key: without };
 
   if (kind === "guard") {
     const isNullOrEmptyCheck =
@@ -1053,86 +1066,47 @@ function describeDecisionPlainLanguage(params: {
       lower.includes(".length === 0") ||
       lower.includes(".length == 0");
 
-    if (isNullOrEmptyCheck) {
-      return subject
-        ? `Guards against invalid or empty ${subject} before continuing`
-        : "Guards against invalid or empty input before continuing";
-    }
+    if (isNullOrEmptyCheck) return about("guardEmptySubject", "guardEmpty");
     if (lower.includes("auth") || lower.includes("token") || lower.includes("permission")) {
-      return "Guards against unauthorized or unauthenticated access before continuing";
+      return { key: "guardAuth" };
     }
-    if (/[<>]=?\s*0\b/.test(lower) || lower.includes("isnan")) {
-      return subject
-        ? `Guards against out-of-range ${subject} before continuing`
-        : "Guards against out-of-range numeric input before continuing";
-    }
-    if (throwsInGuard) {
-      return subject
-        ? `Rejects execution early when ${subject} validation fails`
-        : "Rejects execution early when precondition validation fails";
-    }
-    return subject
-      ? `Returns early when ${subject} precondition is not met`
-      : "Guards against invalid state before continuing";
+    if (/[<>]=?\s*0\b/.test(lower) || lower.includes("isnan")) return about("guardRangeSubject", "guardRange");
+    if (throwsInGuard) return about("guardRejectsSubject", "guardRejects");
+    return about("guardReturnsSubject", "guardState");
   }
 
   if (kind === "retry") {
-    if (lower.includes("429") || lower.includes("rate") || lower.includes("throttl")) {
-      return "Retries operation when rate-limited or throttled by upstream service";
-    }
-    if (lower.includes("backoff")) {
-      return "Retries transient failure using exponential backoff";
-    }
-    return "Retries operation on transient failure across bounded attempts";
+    if (lower.includes("429") || lower.includes("rate") || lower.includes("throttl")) return { key: "retryRate" };
+    if (lower.includes("backoff")) return { key: "retryBackoff" };
+    return { key: "retryTransient" };
   }
 
   if (kind === "branch") {
-    if (isSwitch) {
-      return subject
-        ? `Routes workflow across distinct ${subject} cases`
-        : "Routes workflow across distinct execution cases";
-    }
-    if (lower.includes("fraud") || lower.includes("risk") || lower.includes("valid")) {
-      return "Branches when fraud or validation condition matches";
-    }
+    if (isSwitch) return about("branchSwitchSubject", "branchSwitch");
+    if (lower.includes("fraud") || lower.includes("risk") || lower.includes("valid")) return { key: "branchValidation" };
     if (lower.includes("pathname") || lower.includes("route") || lower.includes("method ===")) {
-      return "Routes incoming request based on endpoint path or HTTP verb";
+      return { key: "branchRoute" };
     }
-    if (lower.includes("cache")) {
-      return "Branches depending on whether cached state is available";
-    }
-    if (lower.includes("status") || lower.includes("code")) {
-      return "Branches execution based on operation status or outcome";
-    }
-    return subject
-      ? `Branches workflow when ${subject} condition matches`
-      : "Branches execution path when runtime condition matches";
+    if (lower.includes("cache")) return { key: "branchCache" };
+    if (lower.includes("status") || lower.includes("code")) return { key: "branchStatus" };
+    return about("branchWhenSubject", "branchWhen");
   }
 
   if (kind === "loop") {
-    if (isWhileLoop) {
-      return subject
-        ? `Repeats processing while ${subject} condition holds`
-        : "Repeats processing while continuation condition holds";
-    }
-    return subject
-      ? `Iterates through each item in ${subject}`
-      : "Iterates through collection items in sequence";
+    return isWhileLoop ? about("loopWhileSubject", "loopWhile") : about("loopEachSubject", "loopEach");
   }
 
   if (kind === "try_catch") {
     const joinedLookahead = (lookaheadLines ?? []).join("\n").toLowerCase();
-    if (joinedLookahead.includes("sql") || joinedLookahead.includes("db")) {
-      return "Wraps execution in error recovery block for database operations";
-    }
+    if (joinedLookahead.includes("sql") || joinedLookahead.includes("db")) return { key: "tryDatabase" };
     if (
       joinedLookahead.includes("http") ||
       joinedLookahead.includes("fetch") ||
       joinedLookahead.includes("timeout")
     ) {
-      return "Wraps execution in error recovery block for external network calls";
+      return { key: "tryNetwork" };
     }
-    return "Wraps execution in error recovery block";
+    return { key: "tryAny" };
   }
 
   // kind === "throw"
@@ -1142,20 +1116,26 @@ function describeDecisionPlainLanguage(params: {
     lower.includes("typeerror") ||
     lower.includes("validation")
   ) {
-    return subject
-      ? `Raises validation error when ${subject} is invalid`
-      : "Raises validation error when input violates domain rules";
+    return about("throwValidationSubject", "throwValidation");
   }
   if (lower.includes("unauthorized") || lower.includes("forbidden") || lower.includes("permission")) {
-    return "Raises authorization error when caller lacks required access";
+    return { key: "throwAuth" };
   }
-  if (lower.includes("notfound") || lower.includes("keyerror")) {
-    return "Raises not-found error when target record is missing";
-  }
-  return subject
-    ? `Raises explicit failure when ${subject} operation cannot complete`
-    : "Raises explicit error to halt invalid execution";
+  if (lower.includes("notfound") || lower.includes("keyerror")) return { key: "throwNotFound" };
+  return about("throwFailureSubject", "throwFailure");
 }
+
+/** A rule's sentence in a language, from its structured fact. */
+export function wordDecision(phrase: DecisionPhrase, t: Translator): string {
+  return t(`fallback.decisions.${phrase.key as DecisionPhraseKey}`, phrase.subject ? { subject: phrase.subject } : undefined);
+}
+
+/** A trigger's label in a language, from its structured fact. */
+export function wordTriggerLabel(phrase: TriggerPhrase, t: Translator): string {
+  return t(`fallback.triggerLabels.${phrase.key as TriggerPhraseKey}`, phrase.subject ? { subject: phrase.subject } : undefined);
+}
+
+const ENGLISH = createTranslator(DEFAULT_LANGUAGE);
 
 const RETRY_SIGNAL_REGEX =
   /\b(?:retry|retries|maxRetries|max_retries|retryCount|attempt|attempts|maxAttempts|backoff|TooManyRequests)\b|\bstatus\s*===\s*429\b|\bstatusCode\s*==\s*429\b|\b429\b/i;
@@ -1175,7 +1155,7 @@ export function extractDecisionsFromBody(
     absLine: number,
     kind: DecisionKind,
     predicateSource: string,
-    plainLanguage: string
+    phrase: DecisionPhrase
   ): void => {
     if (
       seenLines.has(absLine) ||
@@ -1190,7 +1170,9 @@ export function extractDecisionsFromBody(
       id: `${nodeId}:dec:${absLine}`,
       kind,
       predicateSource: truncatePredicate(predicateSource),
-      plainLanguage,
+      // English for compatibility; the snapshot rewords it from `phrase` in the explanation language.
+      plainLanguage: wordDecision(phrase, ENGLISH),
+      phrase,
       line: absLine,
       diffStatus: "unchanged"
     });
@@ -1232,7 +1214,7 @@ export function extractDecisionsFromBody(
         absLine,
         "try_catch",
         `try ... ${catchLabel}`,
-        describeDecisionPlainLanguage({
+        describeDecision({
           kind: "try_catch",
           predicate: catchLabel,
           lookaheadLines: lookahead
@@ -1261,7 +1243,7 @@ export function extractDecisionsFromBody(
               absLine,
               "guard",
               cond,
-              describeDecisionPlainLanguage({
+              describeDecision({
                 kind: "guard",
                 predicate: cond,
                 throwsInGuard: guardInfo.throwsError
@@ -1275,7 +1257,7 @@ export function extractDecisionsFromBody(
           absLine,
           kind,
           cond,
-          describeDecisionPlainLanguage({ kind, predicate: cond })
+          describeDecision({ kind, predicate: cond })
         );
         continue;
       }
@@ -1290,7 +1272,7 @@ export function extractDecisionsFromBody(
           absLine,
           kind,
           `${loopKw} ${loopHeader}`,
-          describeDecisionPlainLanguage({
+          describeDecision({
             kind,
             predicate: loopHeader,
             isWhileLoop: loopKw === "while"
@@ -1306,7 +1288,7 @@ export function extractDecisionsFromBody(
           absLine,
           "throw",
           `raise ${expr}`.trim(),
-          describeDecisionPlainLanguage({ kind: "throw", predicate: expr })
+          describeDecision({ kind: "throw", predicate: expr })
         );
         continue;
       }
@@ -1334,7 +1316,7 @@ export function extractDecisionsFromBody(
             absLine,
             "guard",
             cond,
-            describeDecisionPlainLanguage({
+            describeDecision({
               kind: "guard",
               predicate: cond,
               throwsInGuard: guardInfo.throwsError
@@ -1349,7 +1331,7 @@ export function extractDecisionsFromBody(
         absLine,
         kind,
         cond,
-        describeDecisionPlainLanguage({ kind, predicate: cond })
+        describeDecision({ kind, predicate: cond })
       );
       continue;
     }
@@ -1367,7 +1349,7 @@ export function extractDecisionsFromBody(
         absLine,
         "branch",
         `switch (${expr})`,
-        describeDecisionPlainLanguage({
+        describeDecision({
           kind: "branch",
           predicate: expr,
           isSwitch: true
@@ -1395,7 +1377,7 @@ export function extractDecisionsFromBody(
         absLine,
         kind,
         `${loopKw} (${header})`,
-        describeDecisionPlainLanguage({
+        describeDecision({
           kind,
           predicate: header,
           isWhileLoop: loopKw === "while"
@@ -1412,7 +1394,7 @@ export function extractDecisionsFromBody(
         absLine,
         "throw",
         thrownExpr ? `throw ${thrownExpr}` : "throw",
-        describeDecisionPlainLanguage({
+        describeDecision({
           kind: "throw",
           predicate: thrownExpr || "exception"
         })
@@ -1487,7 +1469,7 @@ function detectNodeTrigger(
   node: ArchNode,
   strippedLines: string[],
   imports: string[] = []
-): { triggerKind: TriggerKind; triggerLabel: string } | null {
+): { triggerKind: TriggerKind; phrase: TriggerPhrase } | null {
   if (
     node.kind === "interface" ||
     node.kind === "external" ||
@@ -1526,7 +1508,7 @@ function detectNodeTrigger(
     ) {
       return {
         triggerKind: "ui_action",
-        triggerLabel: "User Action · Interactive UI"
+        phrase: { key: "userAction" }
       };
     }
     return null;
@@ -1540,7 +1522,7 @@ function detectNodeTrigger(
   ) {
     return {
       triggerKind: "mcp_tool",
-      triggerLabel: "MCP · Agent Tool Request"
+      phrase: { key: "mcpTool" }
     };
   }
 
@@ -1557,7 +1539,7 @@ function detectNodeTrigger(
   ) {
     return {
       triggerKind: "cli_command",
-      triggerLabel: "CLI · Command Invocation"
+      phrase: { key: "cli" }
     };
   }
 
@@ -1589,16 +1571,12 @@ function detectNodeTrigger(
       const hasSse = /\bwriteHead\b|\bsseClients\b|\bsse\b/i.test(nodeSource);
       return {
         triggerKind: "http_route",
-        triggerLabel: hasSse
-          ? "HTTP Server · Local API & SSE"
-          : "HTTP Server · API Host"
+        phrase: { key: hasSse ? "httpServerSse" : "httpServer" }
       };
     }
     return {
       triggerKind: "http_route",
-      triggerLabel: subject
-        ? `HTTP API · ${subject} Request`
-        : "HTTP API · Request Handler"
+      phrase: subject ? { key: "httpApiSubject", subject } : { key: "httpApi" }
     };
   }
 
@@ -1615,9 +1593,7 @@ function detectNodeTrigger(
     ) {
       return {
         triggerKind: "event_consumer",
-        triggerLabel: subject
-          ? `Event Stream · ${subject} Consumer`
-          : "Event Stream · Message Consumer"
+        phrase: subject ? { key: "eventSubject", subject } : { key: "event" }
       };
     }
   }
@@ -1630,9 +1606,7 @@ function detectNodeTrigger(
   ) {
     return {
       triggerKind: "scheduled_job",
-      triggerLabel: subject
-        ? `Scheduled Job · ${subject}`
-        : "Scheduled Job · Periodic Task"
+      phrase: subject ? { key: "scheduledSubject", subject } : { key: "scheduled" }
     };
   }
 
@@ -1649,7 +1623,7 @@ function detectNodeTrigger(
   ) {
     return {
       triggerKind: "mcp_tool",
-      triggerLabel: "Copilot Extension · Canvas & Tools"
+      phrase: { key: "copilotExtension" }
     };
   }
 
@@ -2957,7 +2931,8 @@ export function parseSourceFile(filePath: string, content: string): ParsedFileRe
     const trigger = detectNodeTrigger(node, strippedLines, res.imports);
     if (trigger) {
       node.triggerKind = trigger.triggerKind;
-      node.triggerLabel = trigger.triggerLabel;
+      node.triggerPhrase = trigger.phrase;
+      node.triggerLabel = wordTriggerLabel(trigger.phrase, ENGLISH);
     }
     if (node.summarySource !== "doc") {
       const doc = findDocEvidenceForNode(node, fileHeaderDoc);
