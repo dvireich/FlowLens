@@ -1,10 +1,10 @@
-// Renders the CodeMole PNG exports and the preview sheet from the SVG sources in this folder.
+// Renders the MoleCode PNG exports and the preview sheet from the SVG sources in this folder.
 //
 //   npm install --no-save @resvg/resvg-js
 //   node assets/brand/render.mjs
 //
 // 16px and 32px exports are rendered from favicon.svg (the small-size optical variant);
-// 128px and up are rendered from codemole-mark.svg.
+// 128px and up are rendered from molecode-mark.svg.
 import { Resvg } from '@resvg/resvg-js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,10 +16,10 @@ fs.mkdirSync(pngDir, { recursive: true });
 
 const read = (name) => fs.readFileSync(path.join(here, name), 'utf8');
 const sources = {
-  mark: read('codemole-mark.svg'),
+  mark: read('molecode-mark.svg'),
   favicon: read('favicon.svg'),
-  logo: read('codemole-logo.svg'),
-  logoLight: read('codemole-logo-light.svg'),
+  logo: read('molecode-logo.svg'),
+  logoLight: read('molecode-logo-light.svg'),
 };
 
 function render(svg, width) {
@@ -30,12 +30,12 @@ const exports = {};
 for (const size of [16, 32, 128, 256, 512]) {
   const png = render(size <= 32 ? sources.favicon : sources.mark, size);
   exports[size] = png;
-  fs.writeFileSync(path.join(pngDir, `codemole-mark-${size}.png`), png);
+  fs.writeFileSync(path.join(pngDir, `molecode-mark-${size}.png`), png);
 }
 const logoPng = render(sources.logo, 960);
 const logoLightPng = render(sources.logoLight, 960);
-fs.writeFileSync(path.join(pngDir, 'codemole-logo.png'), logoPng);
-fs.writeFileSync(path.join(pngDir, 'codemole-logo-light.png'), logoLightPng);
+fs.writeFileSync(path.join(pngDir, 'molecode-logo.png'), logoPng);
+fs.writeFileSync(path.join(pngDir, 'molecode-logo-light.png'), logoLightPng);
 
 // Preview sheet: every export at its true pixel size, on dark and on light.
 const uri = (png) => `data:image/png;base64,${png.toString('base64')}`;
@@ -76,12 +76,12 @@ function band(y, theme) {
   const logoWidth = 480;
   const logoY = top + 320;
   s += `<image x="600" y="${logoY}" width="${logoWidth}" height="${logoHeight(logo, logoWidth)}" href="${uri(logo)}"/>`;
-  s += label(600, logoY + logoHeight(logo, logoWidth) + 28, dark ? 'codemole-logo.svg' : 'codemole-logo-light.svg');
+  s += label(600, logoY + logoHeight(logo, logoWidth) + 28, dark ? 'molecode-logo.svg' : 'molecode-logo-light.svg');
 
   const tabY = top + 452;
   s += `<rect x="600" y="${tabY}" width="240" height="36" rx="10" fill="${tabBg}" stroke="${stroke}"/>`;
   s += `<image x="614" y="${tabY + 10}" width="16" height="16" href="${uri(exports[16])}"/>`;
-  s += `<text x="640" y="${tabY + 23}" ${font} font-size="13" fill="${tabFg}">CodeMole: System map</text>`;
+  s += `<text x="640" y="${tabY + 23}" ${font} font-size="13" fill="${tabFg}">MoleCode: System map</text>`;
   s += label(600, tabY + 64, 'favicon in a browser tab (16px)');
   return s;
 }
