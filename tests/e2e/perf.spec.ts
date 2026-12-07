@@ -1,0 +1,819 @@
+import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+/**
+ * Performance budget harness (CI gate).
+ *
+ * Budget:
+ *  - frame time p95 <= 16.7ms during pan, zoom, hover and dive-in/out (per interaction);
+ *  - no main-thread long task (> 50ms) while interacting;
+ *  - first meaningful map (first visible map node) < 1000ms on a warm cache.
+ *
+ * Tolerance: rAF deltas in headless Chromium jitter by a few tenths of a ms even with zero
+ * work, and shared CI runners add scheduler noise. The p95 frame budget therefore gets
+ * PERF_FRAME_TOLERANCE_MS on top (default 0.5ms locally, 1.5ms when CI is set). A single
+ * dropped frame is ~33ms, so the gate still fails when more than 5% of frames are dropped.
+ * The whole interaction sequence runs PERF_RUNS times (default 2) and the best run is judged.
+ * An ungated "idle" phase (no input) is reported first to separate always-on work, such as
+ * infinite CSS animations, from the cost of the interactions themselves.
+ *
+ * When the gate fails the sequence is replayed once more with a Chrome performance trace
+ * (open in DevTools > Performance) and a Playwright trace, both attached as artifacts. The
+ * measured runs never have tracing on, so tracing overhead does not skew the numbers.
+ *
+ * Env:
+ *  PERF_RUNS, PERF_FRAME_TOLERANCE_MS, PERF_TRACE=always (attach traces even on pass),
+ *  PERF_REPO_DIR (reuse a generated repo), PERF_SERVER_URL (measure an already running server).
+ */
+
+const FRAME_BUDGET_MS = 16.7;
+const LONG_TASK_BUDGET_MS = 50;
+const FIRST_MAP_BUDGET_MS = 1000;
+const FRAME_TOLERANCE_MS = Number(
+  process.env.PERF_FRAME_TOLERANCE_MS ?? (process.env.CI ? 1.5 : 0.5)
+);
+const RUNS = Math.max(1, Number(process.env.PERF_RUNS ?? 2));
+const TRACE_ALWAYS = process.env.PERF_TRACE === "always";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const CLI_PATH = path.join(REPO_ROOT, "dist", "cli.mjs");
+const GENERATOR_PATH = path.join(REPO_ROOT, "scripts", "gen-large-repo.mjs");
+const BASE_BRANCH = "main";
+const FEATURE_BRANCH = "feature/perf-diff";
+
+const SELECTORS = {
+  map: ['[data-testid="world-map"]', ".react-flow"],
+  node: ['[data-testid="map-node"]', ".react-flow__node"],
+  diveTarget: ['[data-testid="map-node"]', ".fl-scenario-card .fl-scenario-title", ".react-flow__node"]
+};
+const MAP_NODE_QUERY = SELECTORS.node.join(", ");
+
+interface FrameSample {
+  phase: string;
+  delta: number;
+}
+
+interface LongTaskSample {
+  phase: string | null;
+  start: number;
+  duration: number;
+}
+
+interface PerfState {
+  phase: string | null;
+  frames: FrameSample[];
+  longTasks: LongTaskSample[];
+  firstMapAt: number | null;
+}
+
+interface PhaseStats {
+  phase: string;
+  informational: boolean;
+  skipped?: string;
+  frames: number;
+  p50: number;
+  p95: number;
+  max: number;
+  droppedFrames: number;
+  longTasks: number;
+  longestTaskMs: number;
+  withinBudget: boolean;
+}
+
+interface RunResult {
+  run: number;
+  firstMapMs: number;
+  phases: PhaseStats[];
+  interactionLongTasks: LongTaskSample[];
+  loadLongTasks: LongTaskSample[];
+  passed: boolean;
+  violationScore: number;
+}
+
+interface ServerHandle {
+  url: string;
+  stop: () => Promise<void>;
+  logs: string[];
+}
+
+let repoDir: string | null = null;
+let ownsRepo = false;
+let flowlensHome: string | null = null;
+let server: ServerHandle | null = null;
+
+function installPerfRecorder(mapNodeQuery: string): void {
+  const state: PerfState = { phase: null, frames: [], longTasks: [], firstMapAt: null };
+  (window as unknown as { __perf: PerfState }).__perf = state;
+
+  try {
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        state.longTasks.push({ phase: state.phase, start: entry.startTime, duration: entry.duration });
+      }
+    }).observe({ type: "longtask", buffered: true });
+  } catch {
+    // longtask entries are Chromium-only; the harness runs on Chromium.
+  }
+
+  const isVisibleMapNode = (): boolean => {
+    for (const el of Array.from(document.querySelectorAll(mapNodeQuery))) {
+      const rect = el.getBoundingClientRect();
+      if (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        rect.bottom > 0 &&
+        rect.right > 0 &&
+        rect.top < innerHeight &&
+        rect.left < innerWidth &&
+        getComputedStyle(el).visibility !== "hidden"
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  let last = 0;
+  const tick = (now: number): void => {
+    if (state.firstMapAt === null && isVisibleMapNode()) {
+      state.firstMapAt = now;
+    }
+    if (state.phase !== null && last > 0) {
+      state.frames.push({ phase: state.phase, delta: now - last });
+    }
+    last = now;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function percentile(sorted: number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))];
+}
+
+function round(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+async function firstPresent(page: Page, candidates: string[]): Promise<string> {
+  for (const selector of candidates) {
+    if ((await page.locator(selector).count()) > 0) return selector;
+  }
+  return candidates[candidates.length - 1];
+}
+
+async function setPhase(page: Page, phase: string | null): Promise<void> {
+  await page.evaluate((p) => {
+    (window as unknown as { __perf: PerfState }).__perf.phase = p;
+  }, phase);
+}
+
+async function startServer(targetRepo: string, home: string): Promise<ServerHandle> {
+  if (process.env.PERF_SERVER_URL) {
+    return { url: process.env.PERF_SERVER_URL, stop: async () => {}, logs: [] };
+  }
+  if (!fs.existsSync(CLI_PATH)) {
+    throw new Error(`Missing ${CLI_PATH}. Run "npm run build" first.`);
+  }
+  const logs: string[] = [];
+  const child: ChildProcess = spawn(
+    process.execPath,
+    [CLI_PATH, targetRepo, "--branch", FEATURE_BRANCH, "--base", BASE_BRANCH, "--port", "0", "--no-open"],
+    {
+      cwd: targetRepo,
+      env: {
+        ...process.env,
+        FLOWLENS_HOME: home,
+        FLOWLENS_SETTINGS_PATH: path.join(home, "settings.json"),
+        FLOWLENS_NO_OPEN: "1",
+        FLOWLENS_DISABLE_BG_AI: "1",
+        FLOWLENS_DISABLE_CLI_AGENT: "1"
+      },
+      stdio: ["ignore", "pipe", "pipe"]
+    }
+  );
+  const url = await new Promise<string>((resolve, reject) => {
+    const onData = (chunk: Buffer): void => {
+      const text = chunk.toString();
+      logs.push(text);
+      const match = /running at (http:\/\/\S+)/.exec(logs.join(""));
+      if (match) resolve(match[1]);
+    };
+    child.stdout?.on("data", onData);
+    child.stderr?.on("data", (chunk: Buffer) => logs.push(chunk.toString()));
+    child.on("exit", (code) => reject(new Error(`FlowLens server exited (${code}):\n${logs.join("")}`)));
+  });
+  return {
+    url: url.endsWith("/") ? url : `${url}/`,
+    logs,
+    stop: async () => {
+      if (child.exitCode !== null) return;
+      const exited = new Promise((resolve) => child.once("exit", resolve));
+      child.kill();
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 5000))]);
+    }
+  };
+}
+
+async function loadMap(page: Page, url: string): Promise<number> {
+  await page.goto(url, { waitUntil: "commit" });
+  const handle = await page.waitForFunction(
+    () => (window as unknown as { __perf: PerfState }).__perf?.firstMapAt ?? null,
+    undefined,
+    { timeout: 60_000, polling: 50 }
+  );
+  const firstMapAt = (await handle.jsonValue()) as number;
+  await waitForMainThreadQuiet(page);
+  return firstMapAt;
+}
+
+/** Waits until the initial render and any follow-up snapshot (SSE) stop producing long tasks. */
+async function waitForMainThreadQuiet(page: Page, quietMs = 1500, timeoutMs = 30_000): Promise<void> {
+  await page
+    .waitForFunction(
+      ({ quietMs }) => {
+        const perf = (window as unknown as { __perf: PerfState }).__perf;
+        const lastEnd = Math.max(0, ...perf.longTasks.map((t) => t.start + t.duration));
+        return performance.now() - lastEnd > quietMs && performance.now() > 1000;
+      },
+      { quietMs },
+      { timeout: timeoutMs, polling: 100 }
+    )
+    .catch(() => console.warn(`Main thread never went quiet for ${quietMs}ms within ${timeoutMs}ms; measuring anyway.`));
+}
+
+async function mapBox(page: Page): Promise<{ x: number; y: number; width: number; height: number }> {
+  const selector = await firstPresent(page, SELECTORS.map);
+  const box = await page.locator(selector).first().boundingBox();
+  if (!box) throw new Error(`Map container ${selector} has no bounding box`);
+  return box;
+}
+
+async function emptyPanePoint(page: Page): Promise<{ x: number; y: number }> {
+  const box = await mapBox(page);
+  const point = await page.evaluate(
+    ({ box, nodeQuery }) => {
+      for (let fy = 0.5; fy < 0.95; fy += 0.07) {
+        for (let fx = 0.5; fx < 0.95; fx += 0.07) {
+          for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+            const x = box.x + box.width * (0.5 + sx * (fx - 0.5));
+            const y = box.y + box.height * (0.5 + sy * (fy - 0.5));
+            const el = document.elementFromPoint(x, y);
+            if (el && !el.closest(nodeQuery) && !el.closest("button, a, input, [role='button']")) {
+              return { x, y };
+            }
+          }
+        }
+      }
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    },
+    { box, nodeQuery: MAP_NODE_QUERY }
+  );
+  return point;
+}
+
+/** Centers of matching elements that are on screen, inside the map and not covered by chrome. */
+async function visibleCenters(page: Page, selector: string, limit: number): Promise<Array<{ x: number; y: number }>> {
+  const box = await mapBox(page);
+  return page.evaluate(
+    ({ selector, limit, box }) => {
+      const out: Array<{ x: number; y: number }> = [];
+      for (const el of Array.from(document.querySelectorAll(selector))) {
+        const r = el.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        const insideMap = x > box.x + 8 && y > box.y + 8 && x < box.x + box.width - 8 && y < box.y + box.height - 8;
+        if (r.width < 4 || r.height < 4 || !insideMap) continue;
+        const hit = document.elementFromPoint(x, y);
+        if (hit && (hit === el || el.contains(hit))) out.push({ x, y });
+        if (out.length >= limit) break;
+      }
+      return out;
+    },
+    { selector, limit, box }
+  );
+}
+
+async function trackpadWheel(page: Page, steps: number, dx: number, dy: number, intervalMs = 8): Promise<void> {
+  for (let i = 0; i < steps; i++) {
+    await page.mouse.wheel(dx, dy);
+    await page.waitForTimeout(intervalMs);
+  }
+}
+
+/**
+ * Runs `body` inside a measured window. Everything an interaction needs to locate on the page
+ * (targets, empty pane points, buttons) is resolved outside these windows so the harness's own
+ * DOM queries never show up as app frames or long tasks.
+ */
+type Measure = (body: () => Promise<void>) => Promise<void>;
+type Interaction = {
+  phase: string;
+  /** Informational phases are reported but never fail the gate. */
+  informational?: boolean;
+  run: (page: Page, measure: Measure) => Promise<string | void>;
+};
+
+type Point = { x: number; y: number };
+
+const BACK_CONTROLS = [
+  '[data-testid="strata-navigator"] button',
+  '[data-testid="strata-navigator"] a',
+  '[aria-label="All Flows Overview"]'
+];
+
+/** Center of the first visible element matching any selector, using native DOM queries only. */
+async function controlCenter(page: Page, selectors: string[]): Promise<Point | null> {
+  return page.evaluate((selectors) => {
+    for (const selector of selectors) {
+      for (const el of Array.from(document.querySelectorAll(selector))) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth) {
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }
+      }
+    }
+    return null;
+  }, selectors);
+}
+
+async function mapCenter(page: Page, fx = 0.5, fy = 0.5): Promise<Point> {
+  const box = await mapBox(page);
+  return { x: box.x + box.width * fx, y: box.y + box.height * fy };
+}
+
+const INTERACTIONS: Interaction[] = [
+  {
+    // Baseline with no input: separates always-on work (infinite CSS animations, timers)
+    // from the cost of the interactions themselves.
+    phase: "idle",
+    informational: true,
+    run: async (page, measure) => {
+      await measure(() => page.waitForTimeout(2000));
+    }
+  },
+  {
+    phase: "wheel-zoom",
+    run: async (page, measure) => {
+      const center = await mapCenter(page);
+      await page.mouse.move(center.x, center.y);
+      await measure(async () => {
+        await trackpadWheel(page, 45, 0, -5);
+        await trackpadWheel(page, 45, 0, 5);
+      });
+    }
+  },
+  {
+    phase: "ctrl-wheel-zoom",
+    run: async (page, measure) => {
+      const center = await mapCenter(page, 0.45, 0.45);
+      await page.mouse.move(center.x, center.y);
+      await page.keyboard.down("Control");
+      try {
+        await measure(async () => {
+          await trackpadWheel(page, 35, 0, -6);
+          await trackpadWheel(page, 35, 0, 6);
+        });
+      } finally {
+        await page.keyboard.up("Control");
+      }
+    }
+  },
+  {
+    phase: "wheel-pan",
+    run: async (page, measure) => {
+      const center = await mapCenter(page);
+      await page.mouse.move(center.x, center.y);
+      await measure(async () => {
+        await trackpadWheel(page, 40, 6, 0);
+        await trackpadWheel(page, 40, -6, 0);
+      });
+      await page.keyboard.down("Shift");
+      try {
+        await measure(async () => {
+          await trackpadWheel(page, 30, 0, 6);
+          await trackpadWheel(page, 30, 0, -6);
+        });
+      } finally {
+        await page.keyboard.up("Shift");
+      }
+    }
+  },
+  {
+    phase: "drag-pan",
+    run: async (page, measure) => {
+      const start = await emptyPanePoint(page);
+      await page.mouse.move(start.x, start.y);
+      await measure(async () => {
+        await page.mouse.down();
+        await page.mouse.move(start.x - 320, start.y - 160, { steps: 60 });
+        await page.mouse.move(start.x + 160, start.y + 80, { steps: 60 });
+        await page.mouse.move(start.x, start.y, { steps: 30 });
+        await page.mouse.up();
+      });
+    }
+  },
+  {
+    phase: "hover-nodes",
+    run: async (page, measure) => {
+      const centers = await visibleCenters(page, await firstPresent(page, SELECTORS.node), 40);
+      if (centers.length === 0) return "no visible map nodes";
+      await measure(async () => {
+        for (const c of centers) {
+          await page.mouse.move(c.x, c.y, { steps: 5 });
+          await page.waitForTimeout(16);
+        }
+      });
+    }
+  },
+  {
+    phase: "dive-in-out",
+    run: async (page, measure) => {
+      const targetSelector = await firstPresent(page, SELECTORS.diveTarget);
+      let dives = 0;
+      for (let i = 0; i < 2; i++) {
+        const targets = await visibleCenters(page, targetSelector, 3);
+        if (targets.length === 0) break;
+        const target = targets[Math.min(i * 2, targets.length - 1)];
+        await measure(async () => {
+          await page.mouse.move(target.x, target.y, { steps: 4 });
+          await page.mouse.click(target.x, target.y);
+          await page.waitForTimeout(1200);
+        });
+        dives++;
+        const back = await controlCenter(page, BACK_CONTROLS);
+        await measure(async () => {
+          if (back) {
+            await page.mouse.click(back.x, back.y);
+          } else {
+            await page.keyboard.press("Escape");
+          }
+          await page.waitForTimeout(1200);
+        });
+      }
+      return dives === 0 ? "no visible dive target" : undefined;
+    }
+  },
+  {
+    phase: "layer-toggle",
+    run: async (page, measure) => {
+      const layersButton = await controlCenter(page, ['[data-testid="layers-button"]']);
+      if (!layersButton) return "layers-button not exposed yet";
+      await measure(async () => {
+        await page.mouse.click(layersButton.x, layersButton.y);
+        await page.waitForTimeout(300);
+      });
+      const toggles = await page.evaluate(() =>
+        Array.from(document.querySelectorAll('[data-testid^="layer-toggle-"]')).map((el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        })
+      );
+      await measure(async () => {
+        for (const toggle of toggles) {
+          await page.mouse.click(toggle.x, toggle.y);
+          await page.waitForTimeout(250);
+          await page.mouse.click(toggle.x, toggle.y);
+          await page.waitForTimeout(250);
+        }
+      });
+      await page.keyboard.press("Escape");
+    }
+  }
+];
+
+async function runInteractions(page: Page): Promise<{ skipped: Map<string, string> }> {
+  const skipped = new Map<string, string>();
+  for (const interaction of INTERACTIONS) {
+    const startedAt = Date.now();
+    const measure: Measure = async (body) => {
+      await setPhase(page, interaction.phase);
+      try {
+        await body();
+        // Keep recording briefly so trailing work (debounced layout, camera easing) is attributed.
+        await page.waitForTimeout(400);
+      } finally {
+        await setPhase(page, null);
+      }
+    };
+    const reason = await interaction.run(page, measure);
+    if (typeof reason === "string") skipped.set(interaction.phase, reason);
+    console.log(`  ${interaction.phase}: ${Date.now() - startedAt}ms wall${reason ? ` (skipped: ${reason})` : ""}`);
+    await page.waitForTimeout(300);
+  }
+  return { skipped };
+}
+
+function summarize(run: number, firstMapMs: number, state: PerfState, skipped: Map<string, string>): RunResult {
+  const budget = FRAME_BUDGET_MS + FRAME_TOLERANCE_MS;
+  const phases: PhaseStats[] = INTERACTIONS.map(({ phase, informational }) => {
+    const deltas = state.frames.filter((f) => f.phase === phase).map((f) => f.delta).sort((a, b) => a - b);
+    const tasks = state.longTasks.filter((t) => t.phase === phase);
+    const p95 = percentile(deltas, 0.95);
+    return {
+      phase,
+      informational: informational === true,
+      skipped: skipped.get(phase),
+      frames: deltas.length,
+      p50: round(percentile(deltas, 0.5)),
+      p95: round(p95),
+      max: round(deltas[deltas.length - 1] ?? 0),
+      droppedFrames: deltas.filter((d) => d > FRAME_BUDGET_MS * 1.5).length,
+      longTasks: tasks.length,
+      longestTaskMs: round(Math.max(0, ...tasks.map((t) => t.duration))),
+      withinBudget: informational === true || skipped.has(phase) || (p95 <= budget && tasks.length === 0)
+    };
+  });
+  const gatedPhases = new Set(INTERACTIONS.filter((i) => !i.informational).map((i) => i.phase));
+  const interactionLongTasks = state.longTasks.filter(
+    (t) => t.phase !== null && gatedPhases.has(t.phase) && t.duration > LONG_TASK_BUDGET_MS
+  );
+  const loadLongTasks = state.longTasks.filter((t) => t.phase === null);
+  const violationScore =
+    phases.filter((p) => !p.informational).reduce((sum, p) => sum + Math.max(0, p.p95 - budget), 0) +
+    interactionLongTasks.reduce((sum, t) => sum + (t.duration - LONG_TASK_BUDGET_MS), 0) +
+    Math.max(0, firstMapMs - FIRST_MAP_BUDGET_MS);
+  return {
+    run,
+    firstMapMs: round(firstMapMs),
+    phases,
+    interactionLongTasks,
+    loadLongTasks,
+    passed: phases.every((p) => p.withinBudget) && interactionLongTasks.length === 0 && firstMapMs < FIRST_MAP_BUDGET_MS,
+    violationScore
+  };
+}
+
+async function measureRun(page: Page, url: string, run: number): Promise<RunResult> {
+  const firstMapMs = await loadMap(page, url);
+  await page.evaluate(() => {
+    const perf = (window as unknown as { __perf: PerfState }).__perf;
+    perf.frames = [];
+    perf.longTasks = perf.longTasks.filter((t) => t.phase === null);
+  });
+  const { skipped } = await runInteractions(page);
+  const state = await page.evaluate(() => (window as unknown as { __perf: PerfState }).__perf);
+  return summarize(run, firstMapMs, state, skipped);
+}
+
+// ---------- Chrome trace analysis: top stacks inside long tasks ----------
+
+interface TraceEvent {
+  name: string;
+  ph: string;
+  ts: number;
+  dur?: number;
+  pid: number;
+  tid: number;
+  id?: string;
+  args?: {
+    name?: string;
+    data?: {
+      startTime?: number;
+      cpuProfile?: {
+        nodes?: Array<{ id: number; parent?: number; callFrame: { functionName: string; url: string; lineNumber: number; columnNumber: number } }>;
+        samples?: number[];
+      };
+      timeDeltas?: number[];
+    };
+  };
+}
+
+interface TraceSummary {
+  longTasks: Array<{ startMs: number; durationMs: number }>;
+  breakdownMs: Record<string, number>;
+  topSelf: Array<{ frame: string; ms: number }>;
+  topInclusive: Array<{ frame: string; ms: number }>;
+  topStacks: Array<{ ms: number; stack: string[] }>;
+}
+
+const BREAKDOWN_EVENTS = new Set([
+  "FunctionCall", "EvaluateScript", "EventDispatch", "TimerFire", "FireAnimationFrame",
+  "RunMicrotasks", "Layout", "UpdateLayoutTree", "PrePaint", "Paint", "Layerize", "Commit",
+  "HitTest", "ParseHTML", "MinorGC", "MajorGC", "BlinkGC.AtomicPhase"
+]);
+
+function summarizeChromeTrace(raw: unknown): TraceSummary {
+  const events: TraceEvent[] = (Array.isArray(raw) ? raw : (raw as { traceEvents: TraceEvent[] }).traceEvents) ?? [];
+  const mainThreads = new Set(
+    events
+      .filter((e) => e.ph === "M" && e.name === "thread_name" && e.args?.name === "CrRendererMain")
+      .map((e) => `${e.pid}:${e.tid}`)
+  );
+  const onMain = (e: TraceEvent): boolean => mainThreads.has(`${e.pid}:${e.tid}`);
+  const tasks = events
+    .filter((e) => e.ph === "X" && e.name === "RunTask" && onMain(e) && (e.dur ?? 0) > LONG_TASK_BUDGET_MS * 1000)
+    .sort((a, b) => a.ts - b.ts);
+  const inTask = (pid: number, ts: number): boolean =>
+    tasks.some((t) => t.pid === pid && ts >= t.ts && ts <= t.ts + (t.dur ?? 0));
+
+  const breakdown: Record<string, number> = {};
+  for (const e of events) {
+    if (e.ph === "X" && BREAKDOWN_EVENTS.has(e.name) && onMain(e) && inTask(e.pid, e.ts)) {
+      breakdown[e.name] = (breakdown[e.name] ?? 0) + (e.dur ?? 0) / 1000;
+    }
+  }
+
+  type Frame = { functionName: string; url: string; lineNumber: number; columnNumber: number };
+  const profiles = new Map<string, { pid: number; lastTs: number; nodes: Map<number, { parent?: number; frame: Frame }>; samples: Array<{ ts: number; node: number }> }>();
+  for (const e of [...events].sort((a, b) => a.ts - b.ts)) {
+    if (e.name !== "Profile" && e.name !== "ProfileChunk") continue;
+    const key = `${e.pid}:${e.id}`;
+    let profile = profiles.get(key);
+    if (!profile) {
+      profile = { pid: e.pid, lastTs: e.args?.data?.startTime ?? e.ts, nodes: new Map(), samples: [] };
+      profiles.set(key, profile);
+    }
+    if (e.name === "Profile") {
+      profile.lastTs = e.args?.data?.startTime ?? profile.lastTs;
+      continue;
+    }
+    const cpu = e.args?.data?.cpuProfile;
+    for (const node of cpu?.nodes ?? []) profile.nodes.set(node.id, { parent: node.parent, frame: node.callFrame });
+    const deltas = e.args?.data?.timeDeltas ?? [];
+    (cpu?.samples ?? []).forEach((nodeId, i) => {
+      profile!.lastTs += deltas[i] ?? 0;
+      profile!.samples.push({ ts: profile!.lastTs, node: nodeId });
+    });
+  }
+
+  const describe = (f: Frame): string => {
+    const file = f.url ? f.url.split("/").pop()?.split("?")[0] : "";
+    return `${f.functionName || "(anonymous)"}${file ? ` ${file}:${f.lineNumber + 1}:${f.columnNumber + 1}` : ""}`;
+  };
+  const self = new Map<string, number>();
+  const inclusive = new Map<string, number>();
+  const stacks = new Map<string, { ms: number; stack: string[] }>();
+  for (const profile of profiles.values()) {
+    profile.samples.forEach((sample, i) => {
+      if (!inTask(profile.pid, sample.ts)) return;
+      const next = profile.samples[i + 1];
+      const ms = Math.min(next ? next.ts - sample.ts : 1000, 10_000) / 1000;
+      const chain: string[] = [];
+      let current = profile.nodes.get(sample.node);
+      let guard = 0;
+      while (current && guard++ < 200) {
+        if (current.frame.functionName !== "(root)") chain.push(describe(current.frame));
+        current = current.parent !== undefined ? profile.nodes.get(current.parent) : undefined;
+      }
+      if (chain.length === 0) return;
+      self.set(chain[0], (self.get(chain[0]) ?? 0) + ms);
+      for (const frame of new Set(chain)) inclusive.set(frame, (inclusive.get(frame) ?? 0) + ms);
+      const top = chain.slice(0, 8);
+      const sig = top.join(" <- ");
+      const entry = stacks.get(sig) ?? { ms: 0, stack: top };
+      entry.ms += ms;
+      stacks.set(sig, entry);
+    });
+  }
+  const top = (m: Map<string, number>): Array<{ frame: string; ms: number }> =>
+    [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([frame, ms]) => ({ frame, ms: round(ms) }));
+  return {
+    longTasks: tasks.map((t) => ({ startMs: round(t.ts / 1000), durationMs: round((t.dur ?? 0) / 1000) })),
+    breakdownMs: Object.fromEntries(Object.entries(breakdown).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, round(v)])),
+    topSelf: top(self),
+    topInclusive: top(inclusive),
+    topStacks: [...stacks.values()].sort((a, b) => b.ms - a.ms).slice(0, 6).map((s) => ({ ms: round(s.ms), stack: s.stack }))
+  };
+}
+
+/** Writes the artifact into the test output dir (uploaded by CI) and attaches it to the report. */
+async function attachFile(testInfo: TestInfo, name: string, body: string, contentType: string): Promise<void> {
+  const filePath = testInfo.outputPath(name);
+  fs.writeFileSync(filePath, body);
+  await testInfo.attach(name, { path: filePath, contentType });
+}
+
+async function captureTraces(browser: Browser, page: Page, url: string, testInfo: TestInfo): Promise<TraceSummary | null> {
+  const chromeTracePath = testInfo.outputPath("chrome-perf-trace.json");
+  const playwrightTracePath = testInfo.outputPath("playwright-trace.zip");
+  await page.context().tracing.start({ screenshots: true, snapshots: false });
+  await browser.startTracing(page, {
+    path: chromeTracePath,
+    screenshots: false,
+    categories: [
+      "devtools.timeline",
+      "disabled-by-default-devtools.timeline",
+      "disabled-by-default-devtools.timeline.frame",
+      "toplevel",
+      "v8.execute",
+      "disabled-by-default-v8.cpu_profiler",
+      "blink.user_timing",
+      "latencyInfo",
+      "loading"
+    ]
+  });
+  try {
+    await loadMap(page, url);
+    await runInteractions(page);
+  } finally {
+    await browser.stopTracing();
+    await page.context().tracing.stop({ path: playwrightTracePath });
+  }
+  await testInfo.attach("chrome-perf-trace", { path: chromeTracePath, contentType: "application/json" });
+  await testInfo.attach("playwright-trace", { path: playwrightTracePath, contentType: "application/zip" });
+  try {
+    const summary = summarizeChromeTrace(JSON.parse(fs.readFileSync(chromeTracePath, "utf8")));
+    await attachFile(testInfo, "long-task-stacks.json", JSON.stringify(summary, null, 2), "application/json");
+    return summary;
+  } catch (err) {
+    console.warn(`Could not summarize Chrome trace: ${String(err)}`);
+    return null;
+  }
+}
+
+function formatReport(runs: RunResult[], best: RunResult, coldFirstMapMs: number, stacks: TraceSummary | null): string {
+  const budget = FRAME_BUDGET_MS + FRAME_TOLERANCE_MS;
+  const lines = [
+    `Perf budget: p95 frame <= ${budget}ms (${FRAME_BUDGET_MS} + ${FRAME_TOLERANCE_MS} tolerance), no long task > ${LONG_TASK_BUDGET_MS}ms, first map < ${FIRST_MAP_BUDGET_MS}ms (warm)`,
+    `First meaningful map: cold browser cache ${round(coldFirstMapMs)}ms; warm runs ${runs.map((r) => `${r.firstMapMs}ms`).join(", ")}`,
+    `Best run: #${best.run} (${best.passed ? "PASS" : "FAIL"})`,
+    "",
+    "| interaction | frames | p50 | p95 | max | dropped | long tasks | longest | ok |",
+    "|---|---|---|---|---|---|---|---|---|"
+  ];
+  for (const p of best.phases) {
+    lines.push(
+      p.skipped
+        ? `| ${p.phase} | skipped: ${p.skipped} | | | | | | | - |`
+        : `| ${p.phase} | ${p.frames} | ${p.p50} | ${p.p95} | ${p.max} | ${p.droppedFrames} | ${p.longTasks} | ${p.longestTaskMs} | ${p.informational ? "info" : p.withinBudget ? "yes" : "NO"} |`
+    );
+  }
+  lines.push("", `Load-time long tasks (not gated): ${best.loadLongTasks.map((t) => `${round(t.duration)}ms`).join(", ") || "none"}`);
+  if (stacks) {
+    lines.push("", "Long-task breakdown (inclusive ms):", JSON.stringify(stacks.breakdownMs));
+    lines.push("", "Top self-time frames inside long tasks:");
+    for (const f of stacks.topSelf.slice(0, 8)) lines.push(`  ${f.ms}ms  ${f.frame}`);
+    lines.push("", "Top stacks inside long tasks:");
+    for (const s of stacks.topStacks.slice(0, 4)) lines.push(`  ${s.ms}ms  ${s.stack.join(" <- ")}`);
+  }
+  return lines.join("\n");
+}
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(async () => {
+  test.setTimeout(600_000);
+  flowlensHome = fs.mkdtempSync(path.join(os.tmpdir(), "flowlens-perf-home-"));
+  if (process.env.PERF_REPO_DIR) {
+    repoDir = process.env.PERF_REPO_DIR;
+  } else if (!process.env.PERF_SERVER_URL) {
+    repoDir = execFileSync(process.execPath, [GENERATOR_PATH], { encoding: "utf8" }).trim();
+    ownsRepo = true;
+  }
+  server = await startServer(repoDir ?? REPO_ROOT, flowlensHome);
+});
+
+test.afterAll(async () => {
+  await server?.stop();
+  for (const dir of [ownsRepo ? repoDir : null, flowlensHome]) {
+    if (dir) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  }
+});
+
+test("map interactions stay within the frame, long-task and first-map budgets", async ({ browser }, testInfo) => {
+  // A janky UI makes every input event wait for the renderer, so a failing run is slow.
+  test.setTimeout(30 * 60_000);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  await page.addInitScript(installPerfRecorder, MAP_NODE_QUERY);
+  const url = server!.url;
+
+  // Warm-up navigation fills the browser cache; the server already holds the analysed snapshot.
+  const coldFirstMapMs = await loadMap(page, url);
+
+  const runs: RunResult[] = [];
+  for (let run = 1; run <= RUNS; run++) {
+    runs.push(await measureRun(page, url, run));
+  }
+  const best = runs.find((r) => r.passed) ?? [...runs].sort((a, b) => a.violationScore - b.violationScore)[0];
+
+  let stacks: TraceSummary | null = null;
+  if (!best.passed || TRACE_ALWAYS) {
+    stacks = await captureTraces(browser, page, url, testInfo);
+  }
+
+  const report = formatReport(runs, best, coldFirstMapMs, stacks);
+  console.log(report);
+  await attachFile(testInfo, "perf-report.md", report, "text/markdown");
+  await attachFile(
+    testInfo,
+    "perf-runs.json",
+    JSON.stringify({ coldFirstMapMs, frameToleranceMs: FRAME_TOLERANCE_MS, runs, stacks }, null, 2),
+    "application/json"
+  );
+  await context.close();
+
+  const budget = FRAME_BUDGET_MS + FRAME_TOLERANCE_MS;
+  for (const phase of best.phases.filter((p) => !p.skipped && !p.informational)) {
+    expect.soft(phase.frames, `${phase.phase}: recorded frames`).toBeGreaterThan(10);
+    expect.soft(phase.p95, `${phase.phase}: p95 frame time (ms)`).toBeLessThanOrEqual(budget);
+    expect.soft(phase.longestTaskMs, `${phase.phase}: longest main-thread task (ms)`).toBeLessThanOrEqual(LONG_TASK_BUDGET_MS);
+  }
+  expect.soft(best.firstMapMs, "first meaningful map on a warm cache (ms)").toBeLessThan(FIRST_MAP_BUDGET_MS);
+});
