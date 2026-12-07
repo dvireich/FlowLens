@@ -479,8 +479,17 @@ html.fl-map-interacting .fl-arch-plane * {
   box-shadow: var(--fl-shadow-card);
 }
 
-/* The outer level while dived: low-res silhouettes, blurred once (the canvas never moves). */
+/*
+ * The dive vignette appears without a fade: animating it makes it a full-screen layer that the
+ * compositor blends on every frame of the dive's camera flight.
+ */
+.fl-arch-viewport .fl-dive-vignette {
+  animation: none;
+}
+
+/* The outer level while dived: low-res silhouettes with the blur baked into the image. */
 .fl-arch-backdrop {
-  filter: blur(6px);
+  background-size: cover;
+  background-position: center;
   opacity: 0.5;
 }

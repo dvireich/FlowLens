@@ -55,6 +55,10 @@ const REVEAL_MARGIN = 16;
 const MIN_REVEAL_ZOOM = 0.3;
 /** How long a click waits to see whether it becomes a double-click (dive). */
 const DOUBLE_CLICK_MS = 220;
+/** The dived backdrop's bitmap size and its blur, in screen pixels. */
+const BACKDROP_WIDTH = 160;
+const BACKDROP_HEIGHT = 100;
+const BACKDROP_BLUR_PX = 6;
 
 const OVERLAY_BADGES: Array<{
   kind: ArchitectureOverlayKind;
@@ -883,11 +887,18 @@ export function ArchitectureMap({
       }));
   }, [focusId, layout]);
 
-  // The outer level, drawn once per dive as blurred silhouettes behind the layer you are in.
-  const backdropRef = useRef<HTMLCanvasElement | null>(null);
+  // The outer level, drawn once per dive as blurred silhouettes behind the layer you are in. It
+  // is baked into a static image (blur included) instead of a live canvas: a canvas is always its
+  // own compositor layer, and a CSS blur on it is re-applied by the compositor on every frame.
+  const [backdropUrl, setBackdropUrl] = useState<string | null>(null);
   useEffect(() => {
-    const canvas = backdropRef.current;
-    if (!focusId || !canvas) return;
+    if (!focusId) {
+      setBackdropUrl(null);
+      return;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = BACKDROP_WIDTH;
+    canvas.height = BACKDROP_HEIGHT;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     const { width: w, height: h } = canvas;
@@ -895,7 +906,8 @@ export function ArchitectureMap({
     const scale = Math.min(w / Math.max(1, world.width), h / Math.max(1, world.height));
     const ox = (w - world.width * scale) / 2;
     const oy = (h - world.height * scale) / 2;
-    ctx.clearRect(0, 0, w, h);
+    // The screen-space blur, scaled down to the canvas' resolution.
+    ctx.filter = `blur(${((BACKDROP_BLUR_PX * w) / Math.max(1, window.innerWidth)).toFixed(2)}px)`;
     for (const l of layout.layers) {
       if (l.id === focusId || l.parentId === focusId) continue;
       ctx.fillStyle = l.open ? "rgba(99, 102, 241, 0.08)" : "rgba(129, 140, 248, 0.22)";
@@ -906,6 +918,7 @@ export function ArchitectureMap({
         Math.max(2, l.bounds.height * scale)
       );
     }
+    setBackdropUrl(canvas.toDataURL());
   }, [focusId, layout]);
 
   const zoomControls = (
@@ -964,13 +977,11 @@ export function ArchitectureMap({
       <div className="fl-world-dot-grid" aria-hidden="true" />
       {focusId && (
         <>
-          <canvas
-            ref={backdropRef}
-            width={160}
-            height={100}
+          <div
             className="fl-outer-world-backdrop fl-arch-backdrop"
             data-testid="outer-world-backdrop"
             aria-hidden="true"
+            style={backdropUrl ? { backgroundImage: `url(${backdropUrl})` } : undefined}
           />
           <div className="fl-dive-vignette" aria-hidden="true" />
           <NeighbourPillList
