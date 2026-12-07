@@ -672,7 +672,56 @@ export function WorldMapCanvas({
     ]
   );
 
-  // Measure real rendered step, shell-banner, and subflow-deck heights via passive ResizeObserver!
+  const l0BoxSizesRef = useRef<Map<string, { w: number; h: number }>>(
+    new Map()
+  );
+  const [l0MeasureVersion, setL0MeasureVersion] = useState(0);
+
+  // Passive ResizeObserver for L0 cards + SystemBanner (0ms forced reflow during commit!)
+  useEffect(() => {
+    if (expandedFlowIds.size > 0 || scenarios.length > 36) return;
+    const plane = planeRef.current;
+    if (!plane || typeof ResizeObserver === "undefined") return;
+
+    const ro = new ResizeObserver((entries) => {
+      if (entries.length === 0) return;
+      let changed = false;
+      for (const entry of entries) {
+        const el = entry.target as HTMLElement;
+        const w = Math.ceil(
+          entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width
+        );
+        const h = Math.ceil(
+          entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height
+        );
+        if (w <= 0 || h <= 0) continue;
+        const id =
+          el.getAttribute("data-flow-region-id") ?? "__system_banner__";
+        const prev = l0BoxSizesRef.current.get(id);
+        if (
+          !prev ||
+          Math.abs(prev.w - w) > 2 ||
+          Math.abs(prev.h - h) > 2
+        ) {
+          l0BoxSizesRef.current.set(id, { w, h });
+          changed = true;
+        }
+      }
+      if (changed) {
+        setL0MeasureVersion((v) => v + 1);
+      }
+    });
+
+    plane
+      .querySelectorAll<HTMLElement>(
+        ".fl-world-system-banner, [data-flow-region-id]"
+      )
+      .forEach((el) => ro.observe(el));
+
+    return () => {
+      ro.disconnect();
+    };
+  }, [expandedFlowIds.size, scenarios.length]);
   useEffect(() => {
     if (expandedFlowIds.size === 0) return;
     const plane = planeRef.current;
@@ -690,9 +739,7 @@ export function WorldMapCanvas({
       for (const entry of entries) {
         const el = entry.target as HTMLElement;
         const rawH =
-          entry.borderBoxSize?.[0]?.blockSize ??
-          el.offsetHeight ??
-          entry.contentRect.height;
+          entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
         const h = Math.ceil(rawH);
         if (h <= 24) continue;
 
@@ -1212,7 +1259,7 @@ export function WorldMapCanvas({
     };
   }, [applyGpuFrame]);
 
-  // Unified safe-zone target fitter: centers L0 union, L1 flow, or L2/searched step inside [insets]!
+  // Unified safe-zone target fitter: pure arithmetic from layout + ResizeObserver sizes (ZERO DOM reads / forced reflows!)
   const fitCurrentTarget = useCallback(
     (immediate = false) => {
       const cam = cameraRef.current;
@@ -1221,39 +1268,37 @@ export function WorldMapCanvas({
       const cw = safeVw || viewportDimsRef.current.width || 1440;
       const ch = safeVh || viewportDimsRef.current.height || 900;
       const insets = chromeInsetsRef.current;
-      const plane = planeRef.current;
 
-      const measureLiveDomWorldBox = (selector: string): RectBox | null => {
-        if (!plane || scenarios.length > 36) return null;
-        const el = plane.querySelector<HTMLElement>(selector);
-        if (!el || el.offsetWidth <= 0 || el.offsetHeight <= 0) return null;
-        return {
-          x: el.offsetLeft,
-          y: el.offsetTop,
-          width: el.offsetWidth,
-          height: el.offsetHeight
-        };
-      };
-
-      const measureLiveL0WorldUnion = (): RectBox => {
-        if (!plane || scenarios.length > 36) return layout.worldBounds;
-        const els = plane.querySelectorAll<HTMLElement>(
-          ".fl-world-system-banner, [data-flow-region-id]"
-        );
-        if (els.length === 0) return layout.worldBounds;
+      const computeL0WorldUnion = (): RectBox => {
+        if (scenarios.length > 36 || layout.regions.length === 0) {
+          return layout.worldBounds;
+        }
         let minX = Infinity;
         let minY = Infinity;
         let maxX = -Infinity;
         let maxY = -Infinity;
-        els.forEach((el) => {
-          if (el.offsetWidth <= 0 || el.offsetHeight <= 0) return;
-          const subCount = Number(el.getAttribute("data-subflow-count") || "0");
-          const overhang = subCount > 0 ? Math.min(3, subCount) * 7 : 0;
-          minX = Math.min(minX, el.offsetLeft);
-          minY = Math.min(minY, el.offsetTop);
-          maxX = Math.max(maxX, el.offsetLeft + el.offsetWidth + overhang);
-          maxY = Math.max(maxY, el.offsetTop + el.offsetHeight + overhang);
-        });
+
+        if (snapshot.mainFlow?.narrative) {
+          const bSize = l0BoxSizesRef.current.get("__system_banner__");
+          const bw = bSize?.w ?? Math.min(960, layout.worldBounds.width - 120);
+          const bh = bSize?.h ?? 48;
+          minX = Math.min(minX, 80);
+          minY = Math.min(minY, 26);
+          maxX = Math.max(maxX, 80 + bw);
+          maxY = Math.max(maxY, 26 + bh);
+        }
+
+        for (const reg of layout.regions) {
+          const measured = l0BoxSizesRef.current.get(reg.scenario.id);
+          const w = measured?.w ?? reg.bounds.width;
+          const h = measured?.h ?? reg.bounds.height;
+          const overhang = reg.stackDepthCount * 7;
+          minX = Math.min(minX, reg.bounds.x);
+          minY = Math.min(minY, reg.bounds.y);
+          maxX = Math.max(maxX, reg.bounds.x + w + overhang);
+          maxY = Math.max(maxY, reg.bounds.y + h + overhang);
+        }
+
         if (!Number.isFinite(minX) || maxX <= minX || maxY <= minY) {
           return layout.worldBounds;
         }
@@ -1270,6 +1315,28 @@ export function WorldMapCanvas({
       if (activeFlowId && expandedFlowIds.has(activeFlowId)) {
         const reg = layout.regions.find((r) => r.scenario.id === activeFlowId);
         if (reg) {
+          const bannerH = measuredBannerHeights[activeFlowId] ?? 138;
+          const minStepRelY = bannerH + 22;
+          const headerShiftY = Math.max(0, minStepRelY - 128);
+          const maxStepBottomRelY =
+            reg.steps.length > 0
+              ? Math.max(
+                  ...reg.steps.map((s) => {
+                    const sh =
+                      measuredStepHeights[s.step.id] ?? s.bounds.height;
+                    return s.bounds.y - reg.bounds.y + headerShiftY + sh;
+                  })
+                )
+              : minStepRelY;
+          const deckTopRelY = maxStepBottomRelY + 24;
+          const deckH = measuredDeckHeights[activeFlowId] ?? 92;
+          const effectiveShellHeight = Math.max(
+            reg.bounds.height,
+            reg.containedSubFlows.length > 0
+              ? deckTopRelY + deckH + 22
+              : maxStepBottomRelY + 24
+          );
+
           const q = searchQuery.trim().toLowerCase();
           const st = activeStepId
             ? reg.steps.find((s) => s.step.id === activeStepId)
@@ -1289,11 +1356,13 @@ export function WorldMapCanvas({
             (currentDepth >= 2 || st.designExpanded || stepHitFromSearch);
 
           if (focusStep && st) {
-            const liveStepBox =
-              measureLiveDomWorldBox(
-                `[data-step-card-id="${st.step.id.replace(/["\\]/g, "\\$&")}"]`
-              ) ?? st.bounds;
-            levelFitZoomRef.current = cam.fitWorldBounds(liveStepBox, cw, ch, {
+            const stepBox: RectBox = {
+              x: st.bounds.x,
+              y: st.bounds.y + headerShiftY,
+              width: st.bounds.width,
+              height: measuredStepHeights[st.step.id] ?? st.bounds.height
+            };
+            levelFitZoomRef.current = cam.fitWorldBounds(stepBox, cw, ch, {
               padding: 0.06,
               maxZoom: 0.98,
               minZoom: 0.16,
@@ -1303,14 +1372,13 @@ export function WorldMapCanvas({
             return;
           }
 
-          const liveFlowBox =
-            measureLiveDomWorldBox(
-              `[data-expanded-container-id="${activeFlowId.replace(
-                /["\\]/g,
-                "\\$&"
-              )}"]`
-            ) ?? reg.bounds;
-          levelFitZoomRef.current = cam.fitWorldBounds(liveFlowBox, cw, ch, {
+          const shellBox: RectBox = {
+            x: reg.bounds.x,
+            y: reg.bounds.y,
+            width: reg.bounds.width,
+            height: effectiveShellHeight
+          };
+          levelFitZoomRef.current = cam.fitWorldBounds(shellBox, cw, ch, {
             padding: 0.04,
             maxZoom: 0.96,
             minZoom: 0.16,
@@ -1321,7 +1389,7 @@ export function WorldMapCanvas({
         }
       }
 
-      const l0Bounds = measureLiveL0WorldUnion();
+      const l0Bounds = computeL0WorldUnion();
       const isHugeWorld = scenarios.length > 24;
       levelFitZoomRef.current = cam.fitWorldBounds(l0Bounds, cw, ch, {
         padding: 0.025,
@@ -1335,6 +1403,7 @@ export function WorldMapCanvas({
     [
       layout.regions,
       layout.worldBounds,
+      snapshot.mainFlow?.narrative,
       safeVw,
       safeVh,
       scenarios.length,
@@ -1342,7 +1411,10 @@ export function WorldMapCanvas({
       activeStepId,
       expandedFlowIds,
       currentDepth,
-      searchQuery
+      searchQuery,
+      measuredStepHeights,
+      measuredBannerHeights,
+      measuredDeckHeights
     ]
   );
 
@@ -1381,7 +1453,12 @@ export function WorldMapCanvas({
     fitCurrentTarget(false);
   }, [hasRealLayout, layout.regions.length, navigationSeq, safeVw, safeVh, fitCurrentTarget, updateHintPill]);
 
-  // Re-fit inner container / step cleanly when measured step heights settle after Dive!
+  // Re-fit L0 overview once passive ResizeObserver delivers exact rendered L0 card/banner sizes
+  useEffect(() => {
+    if (!didInitialFitRef.current || l0MeasureVersion === 0) return;
+    if (expandedFlowIds.size > 0 || scenarios.length > 24) return;
+    fitCurrentTarget(l0MeasureVersion === 1);
+  }, [l0MeasureVersion, expandedFlowIds.size, scenarios.length, fitCurrentTarget]);
   const lastFittedExpandedKeyRef = useRef<string>("");
   useEffect(() => {
     if (expandedFlowIds.size === 0 || !activeFlowId) {
