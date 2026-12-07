@@ -14,7 +14,9 @@ import {
   diveToModules,
   expectArchInvariants,
   expectCentered,
+  expectInsideSafeArea,
   expectLegibleCards,
+  findBareMapPoint,
   settle,
   waitForArchMap
 } from "./archMapHelpers.js";
@@ -231,6 +233,251 @@ test("Hebrew: the whole chrome is right-to-left and translated, code stays left-
     await page.screenshot({ path: path.join(ARTIFACT_DIR, `hebrew-code-${size}.png`) });
     await context.close();
   }
+});
+
+test("Closing the context card flies the camera back to where it was before it opened, in both directions (1520 and 820)", async ({
+  browser
+}) => {
+  test.setTimeout(240_000);
+  const rootLayers = "[data-testid='arch-layer'][data-parent-id='root']";
+  const planeTransform = (page: Page) =>
+    page.evaluate(() => document.querySelector<HTMLElement>(".fl-world-plane")?.style.transform ?? "");
+  const parseTransform = (t: string) => {
+    const m = /translate3d\(([-\d.]+)px, ([-\d.]+)px, 0(?:px)?\) scale\(([-\d.]+)\)/.exec(t);
+    expect(m, `plane transform "${t}"`).not.toBeNull();
+    return { x: Number(m![1]), y: Number(m![2]), zoom: Number(m![3]) };
+  };
+
+  for (const language of ["en", "he"] as const) {
+    await saveLanguage(language);
+    for (const viewport of [
+      { width: 1520, height: 920 },
+      { width: 820, height: 900 }
+    ]) {
+      const label = `${language} ${viewport.width}x${viewport.height}`;
+      const context = await browser.newContext({ viewport });
+      await context.addInitScript(() => window.localStorage.setItem("molecode.coach.dismissed.v1", "1"));
+      const page = await context.newPage();
+      await page.goto(server!.url, { waitUntil: "networkidle" });
+      await waitForArchMap(page);
+      await expect(page.locator("html")).toHaveAttribute("dir", language === "he" ? "rtl" : "ltr");
+      await settle(page, 700);
+      const before = parseTransform(await planeTransform(page));
+
+      // The layer nearest the side the card docks on (left in RTL), so the card's reveal must move the map.
+      const cardSide = language === "he" ? "left" : "right";
+      const layerId = await page.evaluate(
+        ({ sel, side }) => {
+          const cards = Array.from(document.querySelectorAll<HTMLElement>(sel));
+          const edge = (el: HTMLElement) => {
+            const r = el.getBoundingClientRect();
+            return side === "left" ? -r.left : r.right;
+          };
+          return cards.sort((a, b) => edge(b) - edge(a))[0]!.dataset.layerId!;
+        },
+        { sel: rootLayers, side: cardSide }
+      );
+      const layer = page.locator(`${rootLayers}[data-layer-id="${layerId}"]`);
+
+      const card = page.getByTestId("context-card");
+      for (const close of ["x", "escape", "map click"] as const) {
+        await layer.locator(".fl-arch-layer-purpose").click();
+        await expect(card).toHaveCount(1);
+        await settle(page, 700);
+        const cardBox = (await card.boundingBox())!;
+        expect(
+          cardSide === "left" ? cardBox.x < viewport.width / 2 : cardBox.x > viewport.width / 2,
+          `${label}: the card docks on the ${cardSide}`
+        ).toBe(true);
+        const safeSide = await page.evaluate(
+          (side) =>
+            Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--fl-safe-${side}`)),
+          cardSide
+        );
+        expect(safeSide, `${label}: the card reserves the ${cardSide} band`).toBe(16 + cardBox.width + 12);
+        await expectInsideSafeArea(page, `${rootLayers}[data-layer-id="${layerId}"]`, `${label} selected layer`);
+
+        if (close === "x") {
+          await card.getByRole("button", { name: language === "he" ? he("contextCard.card.close") : en("contextCard.card.close") }).click();
+        } else if (close === "escape") {
+          await page.keyboard.press("Escape");
+        } else {
+          const bare = await page.evaluate(findBareMapPoint);
+          expect(bare, `${label}: a bare map point to click`).not.toBeNull();
+          await page.mouse.click(bare!.x, bare!.y);
+        }
+        await expect(card).toHaveCount(0);
+        await settle(page, 700);
+        const after = parseTransform(await planeTransform(page));
+        expect(Math.abs(after.x - before.x), `${label} ${close}: camera x restored`).toBeLessThanOrEqual(1);
+        expect(Math.abs(after.y - before.y), `${label} ${close}: camera y restored`).toBeLessThanOrEqual(1);
+        expect(Math.abs(after.zoom - before.zoom), `${label} ${close}: camera zoom restored`).toBeLessThanOrEqual(0.001);
+        await expectCentered(page, rootLayers, `${label} ${close}`);
+      }
+
+      // Panning while the card is open: closing it re-fits the level to the full free area.
+      await layer.locator(".fl-arch-layer-purpose").click();
+      await expect(card).toHaveCount(1);
+      await settle(page, 700);
+      await page.mouse.move(viewport.width / 2, viewport.height / 2);
+      await page.mouse.wheel(240, 120);
+      await settle(page, 500);
+      await page.keyboard.press("Escape");
+      await expect(card).toHaveCount(0);
+      await settle(page, 900);
+      await expectCentered(page, rootLayers, `${label} after a pan`);
+      await context.close();
+    }
+  }
+  await saveLanguage("en");
+});
+
+test("Toggling the context card five times quickly, then slowly, never ratchets the camera (LTR and RTL, 1520 and 820)", async ({
+  browser
+}) => {
+  test.setTimeout(300_000);
+  const rootLayers = "[data-testid='arch-layer'][data-parent-id='root']";
+  const camera = (page: Page) =>
+    page.evaluate(() => {
+      const tf = document.querySelector<HTMLElement>(".fl-world-plane")?.style.transform ?? "";
+      const m = /translate3d\(([-\d.]+)px, ([-\d.]+)px, 0(?:px)?\) scale\(([-\d.]+)\)/.exec(tf);
+      return m ? { x: Number(m[1]), y: Number(m[2]), zoom: Number(m[3]) } : null;
+    });
+  const safe = (page: Page) =>
+    page.evaluate(() => {
+      const rs = getComputedStyle(document.documentElement);
+      return {
+        left: Number.parseFloat(rs.getPropertyValue("--fl-safe-left")),
+        right: Number.parseFloat(rs.getPropertyValue("--fl-safe-right"))
+      };
+    });
+
+  for (const language of ["en", "he"] as const) {
+    await saveLanguage(language);
+    for (const viewport of [
+      { width: 1520, height: 920 },
+      { width: 820, height: 900 }
+    ]) {
+      const label = `${language} ${viewport.width}x${viewport.height}`;
+      const context = await browser.newContext({ viewport });
+      await context.addInitScript(() => window.localStorage.setItem("molecode.coach.dismissed.v1", "1"));
+      const page = await context.newPage();
+      await page.goto(server!.url, { waitUntil: "networkidle" });
+      await waitForArchMap(page);
+      await settle(page, 700);
+      const home = (await camera(page))!;
+      const homeSafe = await safe(page);
+      // The layer nearest the card's side, so every open moves the camera.
+      const side = language === "he" ? "left" : "right";
+      const layerId = await page.evaluate(
+        ({ sel, side: s }) =>
+          Array.from(document.querySelectorAll<HTMLElement>(sel)).sort((a, b) => {
+            const edge = (el: HTMLElement) => {
+              const r = el.getBoundingClientRect();
+              return s === "left" ? -r.left : r.right;
+            };
+            return edge(b) - edge(a);
+          })[0]!.dataset.layerId!,
+        { sel: rootLayers, side }
+      );
+      const purpose = page.locator(`${rootLayers}[data-layer-id="${layerId}"] .fl-arch-layer-purpose`);
+      const card = page.getByTestId("context-card");
+
+      for (const pace of ["quick", "slow"] as const) {
+        for (let i = 0; i < 5; i += 1) {
+          await purpose.click();
+          await expect(card).toHaveCount(1);
+          if (pace === "slow") await settle(page, 500);
+          await page.keyboard.press("Escape");
+          await expect(card).toHaveCount(0);
+          if (pace === "slow") await settle(page, 500);
+        }
+        await settle(page, 900);
+        const now = (await camera(page))!;
+        expect(Math.abs(now.x - home.x), `${label} ${pace}: camera x`).toBeLessThanOrEqual(1);
+        expect(Math.abs(now.y - home.y), `${label} ${pace}: camera y`).toBeLessThanOrEqual(1);
+        expect(Math.abs(now.zoom - home.zoom), `${label} ${pace}: camera zoom`).toBeLessThanOrEqual(0.001);
+        expect(await safe(page), `${label} ${pace}: the card's band is released`).toEqual(homeSafe);
+        await expectCentered(page, rootLayers, `${label} ${pace}`);
+      }
+      await context.close();
+    }
+  }
+  await saveLanguage("en");
+});
+
+test("Zooming out of a level is one continuous morph: the card takes over its shell's rect, then the camera only zooms out (LTR and RTL)", async ({
+  browser
+}) => {
+  test.setTimeout(180_000);
+  for (const language of ["en", "he"] as const) {
+    await saveLanguage(language);
+    const viewport = { width: 1520, height: 920 };
+    const context = await browser.newContext({ viewport });
+    await context.addInitScript(() => window.localStorage.setItem("molecode.coach.dismissed.v1", "1"));
+    const page = await context.newPage();
+    await page.goto(server!.url, { waitUntil: "networkidle" });
+    await waitForArchMap(page);
+    const map = page.locator("[data-testid='world-map']");
+    const card = page
+      .locator("[data-testid='arch-layer'][data-parent-id='root']")
+      .filter({ has: page.getByTestId("arch-dive-btn") })
+      .first();
+    const id = (await card.getAttribute("data-layer-id"))!;
+    await card.getByTestId("arch-dive-btn").click();
+    await expect(map).toHaveAttribute("data-focus-layer", id);
+    await settle(page, 800);
+
+    // Every painted frame: where the layer is on screen, whether it is open, and the camera zoom.
+    await page.evaluate((anchorId) => {
+      const w = window as unknown as { __frames: unknown[]; __stop: boolean };
+      w.__frames = [];
+      w.__stop = false;
+      const tick = () => {
+        const el = document.querySelector<HTMLElement>(`[data-testid='arch-layer'][data-layer-id="${anchorId}"]`);
+        const r = el?.getBoundingClientRect();
+        const tf = document.querySelector<HTMLElement>(".fl-world-plane")?.style.transform ?? "";
+        w.__frames.push({
+          open: el?.dataset.open === "true",
+          rect: r ? { cx: r.left + r.width / 2, cy: r.top + r.height / 2, w: r.width, h: r.height } : null,
+          zoom: Number(/scale\(([-\d.]+)\)/.exec(tf)?.[1] ?? Number.NaN)
+        });
+        if (!w.__stop) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }, id);
+    await page.mouse.move(viewport.width / 2, viewport.height / 2);
+    await page.keyboard.down("Control");
+    for (let i = 0; i < 60 && (await map.getAttribute("data-focus-layer")); i += 1) {
+      await page.mouse.wheel(0, 60);
+      await page.waitForTimeout(30);
+    }
+    await page.keyboard.up("Control");
+    await expect(map).not.toHaveAttribute("data-focus-layer", id);
+    await settle(page, 600);
+    const frames = await page.evaluate(() => {
+      const w = window as unknown as {
+        __frames: Array<{ open: boolean; rect: { cx: number; cy: number; w: number; h: number } | null; zoom: number }>;
+        __stop: boolean;
+      };
+      w.__stop = true;
+      return w.__frames;
+    });
+
+    const swap = frames.findIndex((f, i) => i > 0 && frames[i - 1]!.open && !f.open);
+    expect(swap, `${language}: the frame the layer closes`).toBeGreaterThan(0);
+    const shell = frames[swap - 1]!.rect!;
+    const closed = frames[swap]!.rect!;
+    expect(Math.abs(closed.cx - shell.cx), `${language}: no horizontal jump`).toBeLessThanOrEqual(24);
+    expect(Math.abs(closed.cy - shell.cy), `${language}: no vertical jump`).toBeLessThanOrEqual(24);
+    expect(Math.max(closed.w / shell.w, closed.h / shell.h), `${language}: the card fills the shell`).toBeGreaterThan(0.9);
+    const after = frames.slice(swap).map((f) => f.zoom);
+    for (let i = 1; i < after.length; i += 1) {
+      expect(after[i]!, `${language}: frame ${i} after the swap only zooms out`).toBeLessThanOrEqual(after[i - 1]! + 0.002);
+    }
+    await context.close();
+  }
+  await saveLanguage("en");
 });
 
 test("Switching the language in Settings flips the direction and the strings without a reload", async ({

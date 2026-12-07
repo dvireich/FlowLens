@@ -33,6 +33,15 @@ import {
   type CameraState,
   type SpringCameraController
 } from "../springCamera";
+import {
+  coverScreenRect,
+  createCardCameraMemory,
+  findLevelExitAnchor,
+  forgetCardCamera,
+  noteCardCameraMove,
+  rememberCameraBeforeCard,
+  restoreCameraAfterCard
+} from "../cameraTransitions";
 import type {
   ArchitectureLayerNode,
   ArchitectureModel,
@@ -490,10 +499,7 @@ export function ArchitectureMap({
     useChromeSafeZone();
   const insetsRef = useRef(insets);
   insetsRef.current = insets;
-  const rightPanelInsetRef = useRef(rightPanelInset);
-  rightPanelInsetRef.current = rightPanelInset;
-  /** A fit happened while the contextual card reserved the right band. */
-  const fitWhilePanelRef = useRef(false);
+  const cardCameraRef = useRef(createCardCameraMemory());
 
   const [hoveredCallId, setHoveredCallId] = useState<string | null>(null);
   const [hoveredFlowId, setHoveredFlowId] = useState<string | null>(null);
@@ -602,7 +608,6 @@ export function ArchitectureMap({
       const vw = viewportWidth || window.innerWidth;
       const vh = viewportHeight || window.innerHeight;
       cam.setContentBounds(cur.worldBounds, vw, vh);
-      fitWhilePanelRef.current = rightPanelInsetRef.current > 0;
       levelFitZoomRef.current = cam.fitWorldBounds(cur.focusBounds, vw, vh, {
         padding: cur.focusId ? 0.02 : 0.04,
         maxZoom: MAX_FIT_ZOOM,
@@ -633,7 +638,13 @@ export function ArchitectureMap({
       return;
     }
     let shifted = false;
-    if (prev && prev !== layout) {
+    const exit = prev && prev !== layout ? findLevelExitAnchor(prev, layout) : null;
+    if (exit) {
+      // Leaving a level: the card you were in takes over the screen rect of its open shell, so
+      // the zoom out below is one continuous morph instead of a swap to a small card.
+      cam.setImmediate(coverScreenRect(cam.getState(), exit.before, exit.after));
+      shifted = true;
+    } else if (prev && prev !== layout) {
       const anchorId = layout.focusId ?? prev.focusId;
       const before = anchorId ? prev.layers.find((l) => l.id === anchorId) : undefined;
       const after = anchorId ? layout.layers.find((l) => l.id === anchorId) : undefined;
@@ -650,25 +661,35 @@ export function ArchitectureMap({
     fitFocus(false);
   }, [layout, focusKey, fitFocus]);
 
-  // Re-fit when the chrome or the window changes. The contextual card's band is left out:
-  // opening it only reveals the selection (below), and closing it re-fits only if a fit
-  // happened while it narrowed the map.
+  // Re-fit when the chrome or the window changes. The contextual card's band (right in LTR,
+  // left in RTL) is left out: opening it only reveals the selection (below), and closing it
+  // flies back to the camera from before it opened, or re-fits to the full free area when the
+  // camera was panned, zoomed or re-fitted while it was open.
   const base = insetsWithoutPanel;
   const insetsKey = `${viewportWidth}x${viewportHeight}:${base.top}:${base.right}:${base.bottom}:${base.left}`;
   const lastInsetsKeyRef = useRef(insetsKey);
   const lastPanelInsetRef = useRef(rightPanelInset);
   useEffect(() => {
+    const panelOpened = lastPanelInsetRef.current === 0 && rightPanelInset > 0;
     const panelClosed = lastPanelInsetRef.current > 0 && rightPanelInset === 0;
     lastPanelInsetRef.current = rightPanelInset;
     const baseChanged = lastInsetsKeyRef.current !== insetsKey;
     lastInsetsKeyRef.current = insetsKey;
+    const cam = cameraRef.current;
+    if (!cam || !didInitialFitRef.current) return;
+    if (panelOpened) rememberCameraBeforeCard(cardCameraRef.current, cam);
     if (panelClosed && !baseChanged) {
-      if (fitWhilePanelRef.current) fitFocus(false);
-      fitWhilePanelRef.current = false;
+      restoreCameraAfterCard(cardCameraRef.current, cam, () => fitFocus(false));
       return;
     }
+    if (panelClosed) forgetCardCamera(cardCameraRef.current);
     if (baseChanged) fitFocus(false);
   }, [insetsKey, rightPanelInset, fitFocus]);
+
+  // A selection that never opened the card (the code view hides it) leaves nothing to restore.
+  useEffect(() => {
+    if (!selected && rightPanelInset === 0) forgetCardCamera(cardCameraRef.current);
+  }, [selected, rightPanelInset]);
 
   // Keep the selected item and the layers it calls or is called by clear of the contextual
   // card: the smallest pan that brings them into the free area, once per selection.
@@ -684,6 +705,7 @@ export function ArchitectureMap({
     if (!cam || !selected || !didInitialFitRef.current) return;
     const focus = resolveSelectionFocus(selected, layoutRef.current);
     if (!focus) return;
+    rememberCameraBeforeCard(cardCameraRef.current, cam);
     const vw = viewportWidth || window.innerWidth;
     const vh = viewportHeight || window.innerHeight;
     const safe = insetsRef.current;
@@ -701,6 +723,7 @@ export function ArchitectureMap({
     } else {
       cam.revealWorldRect(focus.selected, vw, vh, safe, REVEAL_MARGIN);
     }
+    noteCardCameraMove(cardCameraRef.current, cam);
   }, [revealKey, selected, viewportWidth, viewportHeight]);
 
   // Wheel: pan, or ctrl/pinch zoom that dives into the sub-layer under the cursor ---------------

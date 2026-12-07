@@ -1293,6 +1293,8 @@ var en = {
       integrations: "Lets you use {repo} from {audiences}.",
       drawsTopic: "Draws the {topic} on screen.",
       drawsScreen: "Draws what you see on screen.",
+      startsScreen: "Starts the app from its {file} file and draws it on screen.",
+      starts: "Starts {repo} from its {file} file.",
       talks: "Talks to {systems} for the rest of {repo}.",
       talksAbout: "Talks to {systems} to work with the {topic}.",
       handles: "Handles the {topic}.",
@@ -3402,6 +3404,8 @@ var he = {
       integrations: "\u05DE\u05D0\u05E4\u05E9\u05E8\u05EA \u05DC\u05E2\u05D1\u05D5\u05D3 \u05E2\u05DD {repo} \u05D3\u05E8\u05DA {audiences}.",
       drawsTopic: "\u05DE\u05E6\u05D9\u05D2\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA: {terms}.",
       drawsScreen: "\u05DE\u05E6\u05D9\u05D2\u05D4 \u05D0\u05EA \u05DE\u05D4 \u05E9\u05E8\u05D5\u05D0\u05D9\u05DD \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA.",
+      startsScreen: "\u05DE\u05E4\u05E2\u05D9\u05DC\u05D4 \u05D0\u05EA \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \u05DE\u05E7\u05D5\u05D1\u05E5 \u05D4-{file} \u05E9\u05DC\u05D4 \u05D5\u05DE\u05E6\u05D9\u05D2\u05D4 \u05D0\u05D5\u05EA\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA.",
+      starts: "\u05DE\u05E4\u05E2\u05D9\u05DC\u05D4 \u05D0\u05EA {repo} \u05DE\u05E7\u05D5\u05D1\u05E5 \u05D4-{file} \u05E9\u05DC\u05D4.",
       talks: "\u05DE\u05EA\u05E7\u05E9\u05E8\u05EA \u05E2\u05DD {systems} \u05E2\u05D1\u05D5\u05E8 \u05E9\u05D0\u05E8 \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05E9\u05DC {repo}.",
       talksAbout: "\u05DE\u05EA\u05E7\u05E9\u05E8\u05EA \u05E2\u05DD {systems} \u05DC\u05E6\u05D5\u05E8\u05DA \u05E2\u05D1\u05D5\u05D3\u05D4 \u05E2\u05DD: {terms}.",
       handles: "\u05D0\u05D7\u05E8\u05D0\u05D9\u05EA \u05E2\u05DC: {terms}.",
@@ -19259,7 +19263,8 @@ var ResponsibilityNamer = class {
       if (!best) return [];
       const bestWords = best.text.split(" ");
       const distinct = (t) => !t.text.split(" ").some((w) => bestWords.some((b) => sameWordFamily(w, b)));
-      const runnerUp = rest.find((t) => t.described === best.described && t.score >= 0.8 * best.score && distinct(t)) ?? (best.head.length < MIN_GROUNDING_WORD ? rest.find((t) => t.head.length >= MIN_GROUNDING_WORD && distinct(t)) : void 0);
+      const fuller = (list) => list.find((t) => t.head.length >= MIN_GROUNDING_WORD && distinct(t));
+      const runnerUp = rest.find((t) => t.described === best.described && t.score >= 0.8 * best.score && distinct(t)) ?? (best.head.length < MIN_GROUNDING_WORD ? fuller(rest) ?? fuller(rank("all")) : void 0);
       return runnerUp ? [best.text, runnerUp.text] : [best.text];
     });
   }
@@ -19311,6 +19316,10 @@ var ResponsibilityNamer = class {
     const terms = topics.join(", ");
     const screens = ms.filter((m) => m.drawsScreen).length;
     const presentation = ms.filter((m) => m.presentation || m.drawsScreen).length;
+    const entryStem = ms.length === 1 && topics.length === 0 ? entryFileStem(ms[0].path) : void 0;
+    if (entryStem) {
+      return ms[0].drawsScreen ? t("fallback.architecture.startsScreen", { file: entryStem }) : t("fallback.architecture.starts", { file: entryStem, repo });
+    }
     if (screens / ms.length >= 0.5 || screens > 0 && presentation / ms.length >= 0.6) {
       if (!this.speaksCodeWords) {
         const shown = this.conceptsOf(topics).map((k) => t(`fallback.nouns.${k}.the`, { repo }));
@@ -19617,6 +19626,10 @@ function buildDeterministicSubLayers(evidence, files, parentId, parentName) {
 function buildDeterministicArchitecture(evidence) {
   const unitFiles = new Map(evidence.modules.map((m) => [m.path, [m.path]]));
   return finalizeArchitecture(buildDeterministicArchitectureDraft(evidence), evidence, unitFiles, "deterministic");
+}
+function entryFileStem(filePath) {
+  const stem = path18.posix.basename(filePath).replace(/\.[^.]+$/, "").toLowerCase();
+  return /^(index|main|program)$/.test(stem) ? stem : void 0;
 }
 
 // src/core/architecture-operation.ts

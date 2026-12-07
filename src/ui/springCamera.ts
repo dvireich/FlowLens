@@ -22,7 +22,11 @@ export function resolveChromeSafeInsets(
 
 export interface SpringCameraController {
   getState: () => CameraState;
+  /** Where the camera is heading (equal to `getState()` once it settles). */
+  getTarget: () => CameraState;
   setImmediate: (next: CameraState) => void;
+  /** Spring to an exact camera state. */
+  animateTo: (next: CameraState) => void;
   setContentBounds: (
     bounds: { x: number; y: number; width: number; height: number },
     containerWidth: number,
@@ -107,6 +111,7 @@ export function prefersReducedMotion(): boolean {
 
 const MIN_ZOOM = 0.16;
 const MAX_ZOOM = 2.4;
+export const CAMERA_MAX_ZOOM = MAX_ZOOM;
 
 /**
  * Critically damped 2nd-order spring step (`ζ = 1.0`, `ω₀ = 15.5 rad/s`).
@@ -258,8 +263,15 @@ export function createSpringCameraController(params: {
   return {
     getState: () => ({ ...cur }),
 
+    getTarget: () => ({ ...target }),
+
     setImmediate: (next) => {
       settleImmediately(next);
+    },
+
+    animateTo: (next) => {
+      target = { x: next.x, y: next.y, zoom: clampZoom(next.zoom) };
+      ensureRunning();
     },
 
     setContentBounds: (bounds, containerWidth, containerHeight) => {

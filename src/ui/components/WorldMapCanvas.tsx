@@ -54,6 +54,13 @@ import {
   type SpringCameraController
 } from "../springCamera";
 import {
+  createCardCameraMemory,
+  forgetCardCamera,
+  noteCardCameraMove,
+  rememberCameraBeforeCard,
+  restoreCameraAfterCard
+} from "../cameraTransitions";
+import {
   tokenizeCodeLines,
   tokenizeUnifiedDiffRows
 } from "../syntaxHighlight";
@@ -626,10 +633,7 @@ export function WorldMapCanvas({
   } = useChromeSafeZone();
   const chromeInsetsRef = useRef(chromeInsets);
   chromeInsetsRef.current = chromeInsets;
-  const rightPanelInsetRef = useRef(rightPanelInset);
-  rightPanelInsetRef.current = rightPanelInset;
-  /** A fit happened while the contextual card reserved its (inline-end) band. */
-  const fitWhilePanelRef = useRef(false);
+  const cardCameraRef = useRef(createCardCameraMemory());
   const planeRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const outerBackdropRef = useRef<HTMLCanvasElement | null>(null);
@@ -1221,7 +1225,6 @@ export function WorldMapCanvas({
       const cw = safeVw || viewportDimsRef.current.width || 1440;
       const ch = safeVh || viewportDimsRef.current.height || 900;
       const insets = chromeInsetsRef.current;
-      fitWhilePanelRef.current = rightPanelInsetRef.current > 0;
 
       const computeL0WorldUnion = (): RectBox => {
         if (scenarios.length > 36 || layout.regions.length === 0) {
@@ -1452,23 +1455,27 @@ export function WorldMapCanvas({
 
   // Re-fit current level cleanly when chrome safe-zone insets or viewport dimensions change.
   // The contextual card's band (inline end: right in LTR, left in RTL) is left out: opening
-  // it only reveals the selection (below), and closing it re-fits only if a fit happened
-  // while it narrowed the map.
+  // it only reveals the selection (below), and closing it flies back to the camera from before
+  // it opened, or re-fits to the full free area when the camera was panned, zoomed or
+  // re-fitted while it was open.
   const baseInsetsKey = `${safeVw}x${safeVh}:${insetsWithoutPanel.top}:${insetsWithoutPanel.right}:${insetsWithoutPanel.bottom}:${insetsWithoutPanel.left}`;
   const prevInsetsKeyRef = useRef(baseInsetsKey);
   const prevPanelInsetRef = useRef(rightPanelInset);
   useEffect(() => {
     const key = baseInsetsKey;
+    const panelOpened = prevPanelInsetRef.current === 0 && rightPanelInset > 0;
     const panelClosed = prevPanelInsetRef.current > 0 && rightPanelInset === 0;
     prevPanelInsetRef.current = rightPanelInset;
     const baseChanged = prevInsetsKeyRef.current !== key;
     prevInsetsKeyRef.current = key;
-    if (!didInitialFitRef.current) return;
+    const cam = cameraRef.current;
+    if (!cam || !didInitialFitRef.current) return;
+    if (panelOpened) rememberCameraBeforeCard(cardCameraRef.current, cam);
     if (panelClosed && !baseChanged) {
-      if (fitWhilePanelRef.current) fitCurrentTarget(false);
-      fitWhilePanelRef.current = false;
+      restoreCameraAfterCard(cardCameraRef.current, cam, () => fitCurrentTarget(false));
       return;
     }
+    if (panelClosed) forgetCardCamera(cardCameraRef.current);
     if (!baseChanged) return;
     if (scenarios.length > 24 && expandedFlowIds.size === 0) return;
     fitCurrentTarget(false);
@@ -1479,6 +1486,11 @@ export function WorldMapCanvas({
     expandedFlowIds.size,
     fitCurrentTarget
   ]);
+
+  // A selection that never opened the card (the code view hides it) leaves nothing to restore.
+  useEffect(() => {
+    if (!selected && rightPanelInset === 0) forgetCardCamera(cardCameraRef.current);
+  }, [selected, rightPanelInset]);
 
   // Keep the selected item and its immediate neighbours clear of the contextual card: the
   // smallest pan that brings them inside the safe area, once per selection / card change.
@@ -1496,6 +1508,7 @@ export function WorldMapCanvas({
     if (!cam || !selected || !didInitialFitRef.current) return;
     const focus = resolveSelectionFocus(selected, layoutRef.current);
     if (!focus) return;
+    rememberCameraBeforeCard(cardCameraRef.current, cam);
     const cw = safeVw || viewportDimsRef.current.width || 1440;
     const ch = safeVh || viewportDimsRef.current.height || 900;
     const insets = chromeInsetsRef.current;
@@ -1514,6 +1527,7 @@ export function WorldMapCanvas({
     } else {
       cam.revealWorldRect(focus.selected, cw, ch, insets, margin);
     }
+    noteCardCameraMove(cardCameraRef.current, cam);
   }, [selectedRevealKey, selected, safeVw, safeVh]);
 
   // Defer static low-res `<canvas>` outer-world draw by 32ms so dive mount stays <20ms!
