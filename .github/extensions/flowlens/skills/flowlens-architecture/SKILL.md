@@ -22,8 +22,9 @@ You are given the real evidence: every module (`units`) with what it declares, t
 3. **Let dependencies point mostly one way.**
    - *Why:* That is what makes a picture of layers explain anything: the reader follows the arrows from where work starts (the ways in: commands, servers, screens, tool endpoints) through what does the work, down to the foundations everything stands on (storage, outside services, shared types). When two of your boxes call each other a lot, they probably belong together, or the line between them is drawn in the wrong place. Order siblings from where work starts to the foundations.
 
-4. **Name layers by what they are responsible for, not by their folder or a file in them.**
-   - *Why:* Folder names describe where code lives; the reader needs to know what it does. Use the short names engineers put on design-doc boxes: a responsibility in a few words, such as the part that analyses the code, the part that talks to Git hosts, the ways in. A folder name is fine only when it already says the responsibility.
+4. **Name each layer the way this repository's own maintainer would in its design doc, in the words the code itself uses.**
+   - *Why:* The reader will look for the box's name in the code. A name built from what the modules actually do and from the words their files, types and functions use ("Map UI", "Git and forge access") points them straight at it. A textbook pattern name the code never uses describes architecture in general, not this repository, and it misleads: calling a local server a gateway, or a few helpers a service layer, sends the reader looking for something that is not there. If no word of the name appears in what the layer's modules do, it is the wrong name. A folder name is fine only when it already says the responsibility.
+   - The purpose sentence should say what this layer's modules actually do, so a reader can check it against them; a sentence that would fit any codebase says nothing.
 
 5. **Split until each leaf is small and cohesive, and let the code decide how deep each branch goes.**
    - *Why:* A thin, simple part needs no inner boxes; a large, busy part may need two levels. Forcing every branch to the same depth either hides real structure or invents structure that is not there. Each split should still be 2 to 7 boxes with one responsibility each.
@@ -31,10 +32,13 @@ You are given the real evidence: every module (`units`) with what it declares, t
 6. **Every module lives in exactly one leaf.**
    - *Why:* The map is how the reader finds code. A module shown in two places, or in none, breaks their trust in the whole picture. When a module seems to fit two places, put it where its main callers or its main job is.
 
-7. **Explain each arrow with the reason, not the mechanism.**
+7. **Shared types are part of the layer that owns them, never a layer of their own.**
+   - *Why:* A file of shared types and contracts has no behaviour; on a whiteboard nobody draws "Types" as a box with every other box pointing at it, because that arrow explains nothing. Put it with the modules that use it most and draw no call to it. Scripts, assets and other tooling the product does not depend on are not part of the product's picture at all; the host keeps them aside in a quiet place.
+
+8. **Explain each arrow with the reason, not the mechanism.**
    - *Why:* "Calls" only matters when the reader knows why one part needs the other. Say what the caller gets from the callee in a few plain words, the way you would at the whiteboard. Only draw arrows the code really has: one of the caller's modules imports or calls one of the callee's.
 
-8. **Write names, purposes and reasons the way you would explain them to a curious customer in a shop.**
+9. **Write names, purposes and reasons the way you would explain them to a curious customer in a shop.**
    - *Why:* The reader has no patience for jargon or lists of code names. Everyday words that say what the part does for the system land; a list of functions or files tells them where code lives, not what it does. Ground every claim in the evidence; when you cannot tell what a part does, open its file, and if you still cannot tell, say less rather than guess.
 
 ## Single Decision Question
@@ -43,4 +47,4 @@ Before submitting, read the top level once as the newcomer would, then walk down
 
 > *"If I drew exactly this on the whiteboard, would a newcomer understand how the code is structured, which part calls which and why, and know where to look for any piece of it?"*
 
-If any box has two jobs, any name is a folder or file name that does not say what the part is for, any arrow has no clear reason, or any branch is split deeper or shallower than the code warrants, fix it before submitting.
+If any box has two jobs, any name is a textbook term or a folder or file name instead of what this code does, any box is only shared types, any arrow has no clear reason, or any branch is split deeper or shallower than the code warrants, fix it before submitting.

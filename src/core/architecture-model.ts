@@ -2,14 +2,48 @@ import crypto from "node:crypto";
 import path from "node:path";
 import type {
   ArchEdgeKind,
+  ArchNode,
   ArchitectureLayerCall,
   ArchitectureLayerNode,
   ArchitectureModel,
   DiffStatus,
+  ExternalServiceKind,
   FlowLensSnapshot,
   MapLayer,
   TriggerKind
 } from "./types.js";
+
+/** Id of the quiet top-level layer that holds tooling (scripts, assets) the product does not depend on. */
+export const TOOLING_LAYER_ID = "tooling";
+
+/** Plain names for the outside systems the analyzer recognises. */
+export const EXTERNAL_SYSTEM_LABELS: Record<ExternalServiceKind, string> = {
+  "azure-eventhub": "Event Hubs",
+  "service-bus": "Service Bus",
+  "blob-storage": "blob storage",
+  "sql-database": "SQL database",
+  kusto: "Kusto",
+  "cosmos-nosql": "Cosmos DB",
+  "redis-cache": "Redis",
+  "key-vault": "Key Vault",
+  "ai-provider": "AI models",
+  github: "GitHub",
+  "azure-devops": "Azure DevOps",
+  "git-vcs": "Git",
+  filesystem: "local files",
+  "http-api": "web services"
+};
+
+/** Plain names for the ways the outside world reaches an entry point. */
+export const ENTRY_KIND_LABELS: Record<TriggerKind, string> = {
+  http_route: "HTTP",
+  cli_command: "CLI",
+  mcp_tool: "MCP",
+  event_consumer: "background worker",
+  scheduled_job: "scheduled jobs",
+  ui_action: "UI",
+  orchestrator: "orchestrator"
+};
 
 /** Id that addresses the whole system: its children are the top-level layers. */
 export const ARCHITECTURE_ROOT_ID = "root";
@@ -40,6 +74,19 @@ export interface ArchitectureModuleEvidence {
   doc?: string;
   triggerKind?: TriggerKind;
   diffStatus: DiffStatus;
+  /** Names of the functions it offers to other modules: what it does, in the code's own words. */
+  operations: string[];
+  /** Outside systems it reads from or writes to. */
+  externalSystems: ExternalServiceKind[];
+  /** Most of its parts draw the screen. */
+  presentation: boolean;
+  /**
+   * Declares only shared types and contracts (no behaviour) and depends on nothing but other such
+   * modules. It belongs to the layer that owns it, and using it is never a call between layers.
+   */
+  sharedKernel: boolean;
+  /** Tooling outside the product (scripts, assets) that no product module depends on. */
+  tooling: boolean;
 }
 
 export interface ArchitectureFlowEvidence {
@@ -68,6 +115,8 @@ export interface ArchitectureDraftLayer {
   name: string;
   purpose: string;
   children?: ArchitectureDraftLayer[];
+  /** Set only on the quiet tooling layer the host adds. */
+  kind?: "tooling";
   /** Units owned by a leaf (a unit is one file, or a group of files for very large repos). */
   units?: string[];
   calls?: Array<{ toLayerId: string; why: string }>;
@@ -119,25 +168,117 @@ function firstSentence(text: string, maxChars = 200): string {
   return sentence.length > maxChars ? `${sentence.slice(0, maxChars - 1).trimEnd()}…` : sentence;
 }
 
-export function computeArchitectureSignature(repoName: string, modulePaths: readonly string[]): string {
+/**
+ * Identity of the module set a tree is built for: each module's path plus whether it is tooling or a
+ * shared type module, since both change which units a tree places.
+ */
+export function computeArchitectureSignature(
+  repoName: string,
+  modules: ReadonlyArray<Pick<ArchitectureModuleEvidence, "path" | "tooling" | "sharedKernel">>
+): string {
   const hash = crypto.createHash("sha256");
-  hash.update("architecture-v1:");
+  hash.update("architecture-v2:");
   hash.update(repoName);
-  for (const p of [...modulePaths].sort()) hash.update(`|${p}`);
+  for (const m of [...modules].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+    hash.update(`|${m.path}:${m.tooling ? "t" : ""}${m.sharedKernel ? "k" : ""}`);
+  }
   return hash.digest("hex").slice(0, 24);
+}
+
+const DECLARATION_ONLY_FIELD_TYPES = new Set(["interface", "type", "enum"]);
+
+/** A part that only declares types (interfaces, type aliases, enums) and has no functions. */
+function declaresOnlyTypes(node: ArchNode): boolean {
+  return (
+    !node.isBarrel &&
+    node.methods.length === 0 &&
+    node.fields.length > 0 &&
+    node.fields.every((f) => DECLARATION_ONLY_FIELD_TYPES.has(f.typeName))
+  );
+}
+
+/** Shared kernel: type-only modules that depend on nothing but other type-only modules. */
+function findSharedKernel(
+  candidates: ReadonlySet<string>,
+  dependencies: Map<string, Set<string>>
+): Set<string> {
+  const kernel = new Set(candidates);
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const f of Array.from(kernel)) {
+      if (Array.from(dependencies.get(f) ?? []).some((g) => !kernel.has(g))) {
+        kernel.delete(f);
+        changed = true;
+      }
+    }
+  }
+  return kernel;
+}
+
+function topFolderOf(filePath: string): string {
+  const slash = filePath.indexOf("/");
+  return slash < 0 ? "" : filePath.slice(0, slash);
+}
+
+/** A folder holding more than this share of the modules is part of the product, whatever else is true. */
+const MAX_TOOLING_SHARE = 0.2;
+
+/**
+ * Tooling: whole top-level folders outside the main source folder (scripts, assets, build helpers)
+ * that no journey from outside the folder reaches, that no other module depends on, that are not a
+ * separately built package, and that are a small part of the repository.
+ */
+function findTooling(
+  paths: readonly string[],
+  dependencies: Map<string, Set<string>>,
+  flows: readonly ArchitectureFlowEvidence[],
+  subsystemRoots: readonly string[]
+): Set<string> {
+  const byFolder = new Map<string, string[]>();
+  for (const p of paths) byFolder.set(topFolderOf(p), [...(byFolder.get(topFolderOf(p)) ?? []), p]);
+  const mainFolder = Array.from(byFolder.entries()).sort((a, b) => b[1].length - a[1].length)[0]?.[0];
+  const tooling = new Set<string>();
+  for (const [folder, files] of byFolder) {
+    if (folder === "" || folder === mainFolder || files.length > paths.length * MAX_TOOLING_SHARE) continue;
+    const inFolder = new Set(files);
+    const usedFromOutside = Array.from(dependencies.entries()).some(
+      ([from, targets]) => !inFolder.has(from) && Array.from(targets).some((t) => inFolder.has(t))
+    );
+    const reachedFromOutside = flows.some(
+      (f) => f.modules.some((m) => inFolder.has(m)) && f.modules.some((m) => !inFolder.has(m))
+    );
+    const inSubsystem = files.some((f) => subsystemRoots.some((root) => f.startsWith(`${root}/`)));
+    if (usedFromOutside || reachedFromOutside || inSubsystem) continue;
+    files.forEach((f) => tooling.add(f));
+  }
+  return tooling;
 }
 
 /** Collects modules (one per source file), their dependency graph and journeys from a snapshot. */
 export function collectArchitectureEvidence(snapshot: FlowLensSnapshot): ArchitectureEvidence {
   const fileOfNode = new Map<string, string>();
   const byPath = new Map<string, ArchitectureModuleEvidence>();
+  const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
+  const typeOnlyByPath = new Map<string, boolean>();
+  const presentationVotes = new Map<string, number>();
   for (const node of snapshot.nodes) {
     if (node.kind === "external" || !node.filePath) continue;
     const filePath = normalizePath(node.filePath);
     fileOfNode.set(node.id, filePath);
     let mod = byPath.get(filePath);
     if (!mod) {
-      mod = { path: filePath, nodeIds: [], title: moduleTitle(filePath), symbols: [], diffStatus: node.diffStatus };
+      mod = {
+        path: filePath,
+        nodeIds: [],
+        title: moduleTitle(filePath),
+        symbols: [],
+        diffStatus: node.diffStatus,
+        operations: [],
+        externalSystems: [],
+        presentation: false,
+        sharedKernel: false,
+        tooling: false
+      };
       byPath.set(filePath, mod);
     }
     mod.nodeIds.push(node.id);
@@ -145,11 +286,24 @@ export function collectArchitectureEvidence(snapshot: FlowLensSnapshot): Archite
     if (!mod.doc && node.summarySource === "doc" && node.summary) mod.doc = firstSentence(node.summary, 240);
     if (!mod.triggerKind && node.triggerKind) mod.triggerKind = node.triggerKind;
     if (mod.diffStatus === "unchanged" && node.diffStatus !== "unchanged") mod.diffStatus = node.diffStatus;
+    for (const m of node.methods) {
+      const offered = m.visibility === "export" || m.visibility === "public";
+      if (offered && m.name.length >= 3 && !mod.operations.includes(m.name)) mod.operations.push(m.name);
+    }
+    typeOnlyByPath.set(filePath, (typeOnlyByPath.get(filePath) ?? true) && declaresOnlyTypes(node));
+    presentationVotes.set(filePath, (presentationVotes.get(filePath) ?? 0) + (node.layer === "presentation" ? 1 : -1));
   }
 
   const dependencies = new Map<string, Set<string>>();
   for (const edge of snapshot.edges) {
-    if (!DEPENDENCY_EDGE_KINDS.has(edge.kind) || edge.diffStatus === "removed") continue;
+    if (edge.diffStatus === "removed") continue;
+    if (edge.kind === "external_io") {
+      const mod = byPath.get(fileOfNode.get(edge.source) ?? "");
+      const kind = nodeById.get(edge.target)?.externalServiceKind;
+      if (mod && kind && !mod.externalSystems.includes(kind)) mod.externalSystems.push(kind);
+      continue;
+    }
+    if (!DEPENDENCY_EDGE_KINDS.has(edge.kind)) continue;
     const from = fileOfNode.get(edge.source);
     const to = fileOfNode.get(edge.target);
     if (!from || !to || from === to) continue;
@@ -169,6 +323,19 @@ export function collectArchitectureEvidence(snapshot: FlowLensSnapshot): Archite
     return { id: sc.id, title: sc.title, story: sc.story, modules: Array.from(files) };
   });
 
+  const kernel = findSharedKernel(
+    new Set(Array.from(typeOnlyByPath.entries()).filter(([, only]) => only).map(([p]) => p)),
+    dependencies
+  );
+  const subsystems = (snapshot.subsystems ?? []).map((s) => ({ id: s.id, name: s.name, rootPath: s.rootPath }));
+  const tooling = findTooling(Array.from(byPath.keys()), dependencies, flows, subsystems.map((s) => s.rootPath));
+  for (const mod of byPath.values()) {
+    mod.presentation = (presentationVotes.get(mod.path) ?? 0) > 0;
+    mod.sharedKernel = kernel.has(mod.path);
+    mod.tooling = tooling.has(mod.path);
+    mod.operations = mod.operations.slice(0, 8);
+  }
+
   const modules = Array.from(byPath.values()).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return {
     repoName: snapshot.target.repoName,
@@ -176,11 +343,8 @@ export function collectArchitectureEvidence(snapshot: FlowLensSnapshot): Archite
     modules,
     dependencies,
     flows,
-    subsystems: (snapshot.subsystems ?? []).map((s) => ({ id: s.id, name: s.name, rootPath: s.rootPath })),
-    signature: computeArchitectureSignature(
-      snapshot.target.repoName,
-      modules.map((m) => m.path)
-    )
+    subsystems,
+    signature: computeArchitectureSignature(snapshot.target.repoName, modules)
   };
 }
 
@@ -207,6 +371,61 @@ function joinNames(names: string[], maxNamed = 2): string {
   return `${names.slice(0, maxNamed).join(", ")} and ${rest} more`;
 }
 
+/** Lower-case words of a text, splitting identifiers (`parseSourceFile`, `git-utils`) as well as prose. */
+export function splitWords(text: string): string[] {
+  return text
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((w) => w.length >= 2);
+}
+
+/** Everything the code itself says about a module: path, names, functions, doc, entry kind, outside systems. */
+export function moduleVocabulary(m: ArchitectureModuleEvidence): string[] {
+  return splitWords(
+    [
+      m.path,
+      m.title,
+      ...m.symbols,
+      ...m.operations,
+      m.doc ?? "",
+      m.triggerKind ? ENTRY_KIND_LABELS[m.triggerKind] : "",
+      ...m.externalSystems.map((k) => EXTERNAL_SYSTEM_LABELS[k])
+    ].join(" ")
+  );
+}
+
+function commonPrefixLength(a: string, b: string): number {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+  return i;
+}
+
+/** Same word up to inflection: `parse`/`parsing`/`parser`, `analysis`/`analyzer`, `forge`/`forges`. */
+export function sameWordFamily(a: string, b: string): boolean {
+  if (a === b) return true;
+  const shorter = Math.min(a.length, b.length);
+  const common = commonPrefixLength(a, b);
+  if (shorter >= 3 && common === shorter) return true;
+  return shorter >= 5 && common >= Math.max(4, shorter - 2);
+}
+
+/** The words a layer's own modules use, for checking that a name or purpose is grounded in them. */
+export class GroundingVocabulary {
+  private readonly words: Set<string>;
+
+  constructor(words: Iterable<string>) {
+    this.words = new Set(words);
+  }
+
+  has(word: string): boolean {
+    if (this.words.has(word)) return true;
+    for (const w of this.words) if (sameWordFamily(w, word)) return true;
+    return false;
+  }
+}
+
 /** A plain fallback reason for a call: which parts of the callee it relies on. */
 function describeCall(evidence: ArchitectureEvidence, usedTargets: Map<string, number>): string {
   const titleByPath = new Map(evidence.modules.map((m) => [m.path, m.title]));
@@ -217,16 +436,44 @@ function describeCall(evidence: ArchitectureEvidence, usedTargets: Map<string, n
 }
 
 /**
+ * The quiet layer for tooling: hidden by default, never part of the big-picture count, and only
+ * present when the repository has tooling at all.
+ */
+function toolingDraft(evidence: ArchitectureEvidence): ArchitectureDraftLayer | null {
+  const tooling = evidence.modules.filter((m) => m.tooling);
+  if (tooling.length === 0) return null;
+  return {
+    id: TOOLING_LAYER_ID,
+    name: "Tooling",
+    purpose: `Support files outside the product that nothing in it depends on: ${joinNames(
+      tooling.map((m) => path.posix.basename(m.path)),
+      3
+    )}.`,
+    kind: "tooling",
+    units: tooling.map((m) => m.path)
+  };
+}
+
+/**
  * Turns a drafted tree into the model: resolves units to files, derives every "calls" edge between
  * siblings from the real dependency graph (keeping a drafted reason when one is backed), and
- * attaches the journeys that run through each layer.
+ * attaches the journeys that run through each layer. Using a shared-kernel module is not a call,
+ * and tooling is added as a quiet last layer.
  */
 export function finalizeArchitecture(
-  draft: ArchitectureDraftLayer[],
+  productDraft: ArchitectureDraftLayer[],
   evidence: ArchitectureEvidence,
-  unitFiles: ReadonlyMap<string, readonly string[]>,
+  productUnitFiles: ReadonlyMap<string, readonly string[]>,
   source: ArchitectureModel["source"]
 ): ArchitectureModel {
+  const tooling = toolingDraft(evidence);
+  const draft = tooling ? [...productDraft, tooling] : productDraft;
+  const unitFiles = new Map(productUnitFiles);
+  for (const u of tooling?.units ?? []) unitFiles.set(u, [u]);
+  const kernel = new Set(evidence.modules.filter((m) => m.sharedKernel).map((m) => m.path));
+  const callTargets = (files: ReadonlySet<string>): Set<string> =>
+    new Set(Array.from(files).filter((f) => !kernel.has(f)));
+
   const filesOf = new Map<ArchitectureDraftLayer, string[]>();
   const collect = (layer: ArchitectureDraftLayer): string[] => {
     const files =
@@ -251,7 +498,7 @@ export function finalizeArchitecture(
       const calls: ArchitectureLayerCall[] = [];
       siblings.forEach((other, j) => {
         if (j === i) return;
-        const used = countDependencies(evidence.dependencies, fileSet, siblingFiles[j]!);
+        const used = countDependencies(evidence.dependencies, fileSet, callTargets(siblingFiles[j]!));
         if (used.size === 0) return;
         let weight = 0;
         for (const n of used.values()) weight += n;
@@ -262,15 +509,19 @@ export function finalizeArchitecture(
         });
       });
       const children = layer.children && layer.children.length > 0 ? build(layer.children, depth + 1, layer.id) : [];
+      const leafModules = children.length > 0 ? [] : [...files].sort();
+      const sharedKernel = leafModules.filter((f) => kernel.has(f));
       return {
         id: layer.id,
         name: layer.name,
         purpose: layer.purpose,
         depth,
         ...(parentId ? { parentId } : {}),
+        ...(layer.kind === "tooling" ? { kind: "tooling" as const, hiddenByDefault: true } : {}),
         children,
         childCount: children.length,
-        modules: children.length > 0 ? [] : [...files].sort(),
+        modules: leafModules,
+        ...(sharedKernel.length > 0 ? { sharedKernel } : {}),
         moduleCount: files.length,
         flows: evidence.flows.filter((f) => f.modules.some((m) => fileSet.has(m))).map((f) => f.id),
         calls
