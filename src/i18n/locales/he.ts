@@ -1076,6 +1076,42 @@ export const he: typeof en = {
       moreItems: "ועוד {count}"
     }
   },
+  mapMenu: {
+    ariaLabel: "פעולות עבור {name}",
+    callTitle: "{from} ← {to}",
+    kinds: {
+      layer: "שכבה",
+      module: "מודול",
+      call: "קריאה",
+      map: "מפה"
+    },
+    groups: {
+      navigate: "ניווט",
+      layers: "שכבות תצוגה",
+      copy: "העתקה",
+      map: "מפה"
+    },
+    items: {
+      diveIn: "צלילה פנימה",
+      goUp: "עלייה רמה אחת",
+      viewCode: "הצגת הקוד",
+      ask: "שאלה על זה",
+      askCall: "שאלה על הקריאה הזו",
+      goTo: "מעבר אל {name}",
+      changes: "שינויים",
+      improvements: "שיפורים",
+      deadCode: "קוד מת",
+      copyName: "העתקת השם",
+      copyPath: "העתקת הנתיב",
+      copyFilePath: "העתקת נתיב הקובץ",
+      copyCall: "העתקת הקריאה",
+      copyLink: "העתקת קישור למקום הזה",
+      fitToView: "התאמה לתצוגה",
+      settings: "הגדרות…"
+    },
+    copied: "הועתק ללוח",
+    copyFailed: "לא הצלחנו להעתיק ללוח"
+  },
   navigator: {
     overlayShort: {
       change: "שינויים",

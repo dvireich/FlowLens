@@ -27,6 +27,7 @@ import { NeighbourPillList, type NeighbourPillItem } from "./NeighbourPills";
 import { ArchitectureLayerSheets } from "./LayerSheets";
 import type { LayerVisibilityState } from "./StrataNavigator";
 import type { AnchorBox, MapObstacle } from "../layerSheetModel";
+import type { MapContextMenuRequest } from "../mapContextMenu";
 import {
   createSpringCameraController,
   type CameraState,
@@ -92,6 +93,22 @@ export interface ArchitectureMapProps {
   /** Overlays of the layer you are in (glass sheets), from `/api/layer/:id`. */
   overlays: MapLayer[];
   layerState: LayerVisibilityState;
+  /** Opens the map's context menu (right-click, the menu key or Shift+F10 on a focused card). */
+  onContextMenu?: (request: MapContextMenuRequest) => void;
+  /** Key of the place a context menu is open for (`menuTargetKey`), to mark its card or call. */
+  menuTargetKey?: string | null;
+}
+
+/** True for the keys that open a context menu from the keyboard. */
+function isMenuKey(e: React.KeyboardEvent): boolean {
+  return e.key === "ContextMenu" || (e.shiftKey && e.key === "F10");
+}
+
+/** Where a context menu opened from the keyboard appears: near the start of the element. */
+function keyboardMenuPoint(el: Element): { x: number; y: number } {
+  const r = el.getBoundingClientRect();
+  const rtl = getComputedStyle(el).direction === "rtl";
+  return { x: Math.round(rtl ? r.right - 24 : r.left + 24), y: Math.round(r.top + Math.min(40, r.height / 2)) };
 }
 
 function LayerCounts({ layer, flowCount }: { layer: ArchitectureLayerNode; flowCount: number }) {
@@ -130,6 +147,8 @@ interface LayerCardProps {
   onSelect: (id: string) => void;
   onDive: (id: string) => void;
   onHover: (id: string | null) => void;
+  menuOpen: boolean;
+  onKeyboardMenu: (id: string, el: HTMLElement) => void;
 }
 
 const LayerCard = memo(function LayerCard({
@@ -139,7 +158,9 @@ const LayerCard = memo(function LayerCard({
   onFlow,
   onSelect,
   onDive,
-  onHover
+  onHover,
+  menuOpen,
+  onKeyboardMenu
 }: LayerCardProps) {
   const { layer, bounds } = item;
   const t = useT();
@@ -158,7 +179,8 @@ const LayerCard = memo(function LayerCard({
         "fl-arch-layer-card",
         item.parentId ? "is-nested" : "is-top",
         selected ? "is-selected" : "",
-        onFlow ? "is-on-flow" : ""
+        onFlow ? "is-on-flow" : "",
+        menuOpen ? "is-menu-target" : ""
       ]
         .filter(Boolean)
         .join(" ")}
@@ -166,6 +188,19 @@ const LayerCard = memo(function LayerCard({
       data-layer-id={layer.id}
       data-parent-id={item.parentId ?? "root"}
       data-open="false"
+      tabIndex={0}
+      aria-label={layer.name}
+      aria-haspopup="menu"
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (isMenuKey(e)) {
+          e.preventDefault();
+          onKeyboardMenu(layer.id, e.currentTarget);
+        } else if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect(layer.id);
+        }
+      }}
       style={{
         left: `${bounds.x}px`,
         top: `${bounds.y}px`,
@@ -441,7 +476,9 @@ export function ArchitectureMap({
   onSelectElement,
   onOpenNodeCode,
   overlays,
-  layerState
+  layerState,
+  onContextMenu,
+  menuTargetKey = null
 }: ArchitectureMapProps) {
   const t = useT();
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -823,6 +860,47 @@ export function ArchitectureMap({
     [onSelectElement]
   );
 
+  // Context menu: right-click anywhere on the map, or the menu key / Shift+F10 on a focused card.
+  const onContextMenuRef = useRef(onContextMenu);
+  onContextMenuRef.current = onContextMenu;
+  const lastKeyboardMenuRef = useRef(0);
+  const handleKeyboardMenu = useCallback((layerId: string, el: HTMLElement) => {
+    lastKeyboardMenuRef.current = performance.now();
+    const at = keyboardMenuPoint(el);
+    onContextMenuRef.current?.({ target: { kind: "layer", layerId }, ...at, invoker: el });
+  }, []);
+  const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (!onContextMenu || !target) return;
+    // Text fields keep the browser's own menu (paste, spell check).
+    if (target.closest("input, textarea, [contenteditable='true']")) return;
+    e.preventDefault();
+    // The menu key also fires a native contextmenu right after the keydown that already opened it.
+    if (performance.now() - lastKeyboardMenuRef.current < 400) return;
+    const frame = target.closest<HTMLElement>("[data-testid='arch-layer']");
+    // Inside the frame of the layer you are in, only its header stands for the layer itself.
+    const card = frame?.dataset.open === "true" && !target.closest(".fl-arch-open-head") ? null : frame;
+    const call = target.closest<SVGElement>("[data-testid='arch-call']");
+    const mod = target.closest<HTMLElement>("[data-testid='arch-module']");
+    const element = mod ?? card ?? call;
+    const fromKeyboard = e.clientX === 0 && e.clientY === 0 && element;
+    const at = fromKeyboard ? keyboardMenuPoint(element) : { x: e.clientX, y: e.clientY };
+    const invoker = card ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    if (mod?.dataset.modulePath && mod.dataset.layerId) {
+      onContextMenu({
+        target: { kind: "module", layerId: mod.dataset.layerId, path: mod.dataset.modulePath },
+        ...at,
+        invoker
+      });
+    } else if (card?.dataset.layerId) {
+      onContextMenu({ target: { kind: "layer", layerId: card.dataset.layerId }, ...at, invoker });
+    } else if (call?.dataset.from && call.dataset.to) {
+      onContextMenu({ target: { kind: "call", fromId: call.dataset.from, toId: call.dataset.to }, ...at, invoker });
+    } else {
+      onContextMenu({ target: { kind: "empty", parentId: layout.focusId }, ...at, invoker });
+    }
+  };
+
   const selectedLayerId = selected?.kind === "layer" ? selected.id : null;
   const selectedFlowId = selected?.kind === "scenario" ? selected.id : null;
   const highlightFlowId = hoveredFlowId ?? selectedFlowId;
@@ -1013,6 +1091,7 @@ export function ArchitectureMap({
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onContextMenu={handleContextMenu}
     >
       <div className="fl-world-dot-grid" aria-hidden="true" />
       {focusId && (
@@ -1097,7 +1176,11 @@ export function ArchitectureMap({
             <CallEdge
               key={call.id}
               call={call}
-              hovered={hoveredCallId === call.id || callTouches(call, hoveredLayerId)}
+              hovered={
+                hoveredCallId === call.id ||
+                callTouches(call, hoveredLayerId) ||
+                menuTargetKey === `call:${call.fromId}->${call.toId}`
+              }
               dimmed={
                 hoveredCallId
                   ? hoveredCallId !== call.id
@@ -1118,6 +1201,8 @@ export function ArchitectureMap({
             onSelect={handleSelectLayer}
             onDive={onDive}
             onHover={setHoveredLayerId}
+            menuOpen={menuTargetKey === `layer:${item.id}`}
+            onKeyboardMenu={handleKeyboardMenu}
           />
         ))}
 

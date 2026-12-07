@@ -1071,6 +1071,42 @@ export const en = {
       moreItems: "+{count} more"
     }
   },
+  mapMenu: {
+    ariaLabel: "Actions for {name}",
+    callTitle: "{from} → {to}",
+    kinds: {
+      layer: "Layer",
+      module: "Module",
+      call: "Call",
+      map: "Map"
+    },
+    groups: {
+      navigate: "Navigate",
+      layers: "Layers",
+      copy: "Copy",
+      map: "Map"
+    },
+    items: {
+      diveIn: "Dive in",
+      goUp: "Go up a level",
+      viewCode: "View code",
+      ask: "Ask about this",
+      askCall: "Ask about this call",
+      goTo: "Go to {name}",
+      changes: "Changes",
+      improvements: "Improvements",
+      deadCode: "Dead code",
+      copyName: "Copy name",
+      copyPath: "Copy path",
+      copyFilePath: "Copy file path",
+      copyCall: "Copy call",
+      copyLink: "Copy link to this place",
+      fitToView: "Fit to view",
+      settings: "Settings…"
+    },
+    copied: "Copied to the clipboard",
+    copyFailed: "Could not copy to the clipboard"
+  },
   navigator: {
     overlayShort: {
       change: "Changes",
