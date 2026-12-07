@@ -732,6 +732,68 @@ const INTERACTIONS: Interaction[] = [
       });
       if (toggles.length === 0) return "no layer-toggle-* controls";
     }
+  },
+  {
+    // Right-click a layer: the glass menu opens at the pointer, arrows walk it, Esc closes it.
+    phase: "context-menu",
+    run: async (page, measure) => {
+      const card = await controlCenter(page, ['[data-testid="arch-layer"][data-open="false"]']);
+      if (!card) return "no layer card";
+      await measure(async () => {
+        for (let i = 0; i < 3; i++) {
+          await page.mouse.click(card.x, card.y, { button: "right" });
+          await page.waitForTimeout(200);
+          for (let k = 0; k < 4; k++) {
+            await page.keyboard.press("ArrowDown");
+            await page.waitForTimeout(40);
+          }
+          await page.keyboard.press("Escape");
+          await page.waitForTimeout(200);
+        }
+      });
+    }
+  },
+  {
+    // A design proposal: split a layer from its menu, see it drawn as the planned layer and pan
+    // with it on the map. The proposal is discarded afterwards, outside the measured window.
+    phase: "design-proposal",
+    run: async (page, measure) => {
+      const cards = await visibleCenters(page, '[data-testid="arch-layer"][data-open="false"]', 8);
+      let opened = false;
+      for (const card of cards) {
+        await page.mouse.click(card.x, card.y, { button: "right" });
+        await page.waitForTimeout(150);
+        if (await controlCenter(page, ['[data-menu-item="design:split"]:not([disabled])'])) {
+          opened = true;
+          break;
+        }
+        await page.keyboard.press("Escape");
+      }
+      if (!opened) return "no layer to split";
+      const split = (await controlCenter(page, ['[data-menu-item="design:split"]']))!;
+      try {
+        await measure(async () => {
+          await page.mouse.click(split.x, split.y);
+          await page.waitForTimeout(400);
+          await page.locator('[data-testid="design-submit"]').click();
+          await page.waitForTimeout(1500);
+        });
+        const start = await emptyPanePoint(page);
+        await page.mouse.move(start.x, start.y);
+        await measure(async () => {
+          await page.mouse.down();
+          await page.mouse.move(start.x - 240, start.y - 120, { steps: 40 });
+          await page.mouse.move(start.x, start.y, { steps: 40 });
+          await page.mouse.up();
+        });
+      } finally {
+        await page.evaluate(async () => {
+          const { plans } = (await (await fetch("/api/plans")).json()) as { plans: Array<{ id: string }> };
+          for (const plan of plans) await fetch(`/api/plans/${plan.id}`, { method: "DELETE" });
+        });
+        await page.waitForTimeout(800);
+      }
+    }
   }
 ];
 

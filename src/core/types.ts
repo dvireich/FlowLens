@@ -455,6 +455,85 @@ export interface PinnedChangeItem {
   createdAt: string;
 }
 
+/**
+ * A design proposal drawn on the architecture map: a change to the layers, not to the code. It
+ * stays a planned change layer until an agent turns it into a pull request.
+ */
+/** One half of a split: a name and the members (sub-layer ids, or module paths of a leaf) it keeps. */
+export interface DesignSplitPart {
+  name: string;
+  purpose?: string;
+  members: string[];
+}
+
+export type DesignDelta =
+  | {
+      op: "add-layer";
+      /** The layer the new one sits in (`root` for the top level). */
+      parentId: string;
+      name: string;
+      purpose: string;
+      /** Siblings the new layer calls, and siblings that call it. */
+      calls: string[];
+      calledBy: string[];
+    }
+  | { op: "split-layer"; layerId: string; parts: DesignSplitPart[] }
+  | { op: "merge-layers"; layerIds: string[]; name: string; purpose?: string }
+  | { op: "rename-layer"; layerId: string; name: string }
+  | { op: "move-module"; module: string; toLayerId: string }
+  | { op: "remove-layer"; layerId: string; reason?: string }
+  | { op: "add-call"; fromId: string; toId: string; why?: string }
+  | { op: "remove-call"; fromId: string; toId: string; why?: string };
+
+/** A design proposal kept for a repository in `.molecode/plans/<id>.json`. */
+export interface DesignPlan {
+  id: string;
+  delta: DesignDelta;
+  /** Anything else the engineer wants the agent to know. */
+  note?: string;
+  /** Plain-language one-liner, in the language of the snapshot that saved it. */
+  summary: string;
+  /** The modules the change touches (for the planned overlay and the agent's brief). */
+  affectedFiles: string[];
+  createdAt: string;
+  updatedAt: string;
+  /** Filled in by the engine: the level the change is drawn at (`root` for the top level). */
+  scopeId?: string;
+  /** Filled in by the engine: true when the map no longer has a layer the change names. */
+  stale?: boolean;
+}
+
+export type DesignErrorCode =
+  | "unknownOp"
+  | "unknownLayer"
+  | "rootNotAllowed"
+  | "nameRequired"
+  | "nameTooLong"
+  | "nameTaken"
+  | "purposeTooLong"
+  | "notSiblings"
+  | "sameLayer"
+  | "callExists"
+  | "callMissing"
+  | "splitNeedsTwo"
+  | "splitEmptyPart"
+  | "splitIncomplete"
+  | "splitUnknownMember"
+  | "splitOverlap"
+  | "mergeNeedsTwo"
+  | "moduleUnknown"
+  | "moduleAlreadyThere"
+  | "renameUnchanged";
+
+export interface DesignError {
+  code: DesignErrorCode;
+  /** The id, name or path the error is about, when there is one. */
+  subject?: string;
+}
+
+
+export type DesignOp = DesignDelta["op"];
+
 export interface AgentRunState {
   runId: string;
   status: "running" | "succeeded" | "failed";
@@ -731,6 +810,8 @@ export interface MoleCodeSnapshot {
   concepts?: DiscoveredConcept[];
   improvements: ImprovementRecommendation[];
   pinnedChanges: PinnedChangeItem[];
+  /** Design proposals saved for this repository (see `DesignPlan`). */
+  designPlans?: DesignPlan[];
   activeAgentRun?: AgentRunState;
 }
 

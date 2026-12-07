@@ -23,6 +23,7 @@ const VIEWPORTS = [
 const LANGUAGES = ["en", "he"] as const;
 
 let server: RunningMoleCodeServer | null = null;
+let repoDir = "";
 const tempDirs: string[] = [];
 const originalSettingsPath = process.env.MOLECODE_SETTINGS_PATH;
 
@@ -54,6 +55,7 @@ test.beforeAll(async () => {
   fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
   process.env.MOLECODE_SETTINGS_PATH = path.join(tempDir("settings"), "settings.json");
   const repo = tempDir("repo");
+  repoDir = repo;
   await runCmd("git", ["init", "-b", "main"], repo);
   await runCmd("git", ["config", "user.name", "MoleCode E2E"], repo);
   await runCmd("git", ["config", "user.email", "e2e@molecode.dev"], repo);
@@ -77,6 +79,18 @@ async function useLanguage(language: "en" | "he"): Promise<void> {
     body: JSON.stringify({ preferences: { language } })
   });
   expect(res.ok).toBe(true);
+}
+
+/** Discards every saved proposal, so each test starts from the plain map. */
+async function discardAllPlans(): Promise<void> {
+  const res = await fetch(`${server!.url}api/plans`);
+  const { plans } = (await res.json()) as { plans: Array<{ id: string }> };
+  for (const plan of plans) await fetch(`${server!.url}api/plans/${plan.id}`, { method: "DELETE" });
+}
+
+function savedPlanFiles(): string[] {
+  const dir = path.join(repoDir, ".molecode", "plans");
+  return fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith(".json")) : [];
 }
 
 async function openMap(page: Page, viewport: { width: number; height: number }): Promise<void> {
@@ -123,7 +137,9 @@ for (const language of LANGUAGES) {
         await page.mouse.click(at.x, at.y, { button: "right" });
         await expect(menu(page)).toBeVisible();
         await expect(menu(page)).toHaveAttribute("aria-label", t("mapMenu.ariaLabel", { name: (await card.getAttribute("aria-label"))! }));
-        await expect(card).toHaveClass(/is-menu-target/);
+        const ring = (await page.getByTestId("map-menu-target").boundingBox())!;
+        const cardBox = (await card.boundingBox())!;
+        expect(Math.abs(ring.x + 3 - cardBox.x) + Math.abs(ring.width - 6 - cardBox.width)).toBeLessThanOrEqual(2);
 
         const box = (await menu(page).boundingBox())!;
         await expectInsideWindow(page, box);
@@ -139,12 +155,68 @@ for (const language of LANGUAGES) {
 
         await page.keyboard.press("Escape");
         await expect(menu(page)).toHaveCount(0);
-        await expect(card).not.toHaveClass(/is-menu-target/);
+        await expect(page.getByTestId("map-menu-target")).toHaveCount(0);
         // Esc closed only the menu: nothing else on the map reacted to it.
         await expect(page.getByTestId("world-map")).toHaveAttribute("data-focus-layer", "root");
       });
     }
 
+
+    for (const viewport of VIEWPORTS) {
+      test(`split and remove draw as the planned layer, are kept with the repository and can be discarded @${viewport.width}`, async ({ page }) => {
+        await discardAllPlans();
+        await openMap(page, viewport);
+        const first = layerCards(page).first();
+        const second = layerCards(page).nth(1);
+        const firstId = (await first.getAttribute("data-layer-id"))!;
+        const secondId = (await second.getAttribute("data-layer-id"))!;
+
+        // Split: the dialog suggests two parts from the evidence; submitting draws two ghost layers.
+        let at = await cardPoint(first);
+        await page.mouse.click(at.x, at.y, { button: "right" });
+        await item(page, t("design.menu.split")).click();
+        const dialog = page.getByTestId("design-dialog");
+        await expect(dialog).toBeVisible();
+        await expectInsideWindow(page, (await dialog.boundingBox())!);
+        const parts = dialog.getByTestId("design-split-part");
+        await expect(parts).toHaveCount(2);
+        for (const part of await parts.all()) await expect(part.locator("[data-member-id]").first()).toBeVisible();
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, `design-split-dialog-${language}-${viewport.width}.png`) });
+        await dialog.getByTestId("design-submit").click();
+        await expect(dialog).toHaveCount(0);
+        const split = page.locator(`[data-testid='arch-plan-split'][data-layer-id="${firstId}"]`);
+        await expect(split).toBeVisible();
+        await expect(split.getByTestId("arch-plan-ghost")).toHaveCount(2);
+        await expect(page.locator("[data-testid='layer-sheet'][data-layer-kind='planned']")).toBeVisible();
+        expect(savedPlanFiles()).toHaveLength(1);
+
+        // Remove: the layer's name is struck through.
+        at = await cardPoint(second);
+        await page.mouse.click(at.x, at.y, { button: "right" });
+        await item(page, t("design.menu.remove")).click();
+        await page.getByTestId("design-submit").click();
+        const removed = page.locator(`[data-testid='arch-layer'][data-layer-id="${secondId}"]`);
+        await expect(removed).toHaveClass(/is-planned-remove/);
+        await expect(page.locator(`[data-testid='arch-plan-tags'][data-layer-id="${secondId}"] [data-testid='arch-plan-remove']`)).toBeVisible();
+        expect(await removed.locator(".fl-arch-layer-name").evaluate((el) => getComputedStyle(el).textDecorationLine)).toContain("line-through");
+        expect(savedPlanFiles()).toHaveLength(2);
+        await settle(page);
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, `design-planned-${language}-${viewport.width}.png`) });
+
+        // The proposals survive a reload, and the menu edits or discards them.
+        await page.reload({ waitUntil: "networkidle" });
+        await waitForArchMap(page);
+        await expect(split.getByTestId("arch-plan-ghost")).toHaveCount(2);
+        at = await cardPoint(first);
+        await page.mouse.click(at.x, at.y, { button: "right" });
+        await menu(page).locator("[data-group='proposal'] [data-menu-item]").first().click();
+        await expect(page.getByTestId("design-dialog")).toBeVisible();
+        await page.getByTestId("design-discard").click();
+        await expect(split).toHaveCount(0);
+        expect(savedPlanFiles()).toHaveLength(1);
+        await discardAllPlans();
+      });
+    }
     test("the menu is keyboard navigable: Shift+F10 on a focused card, arrows, Enter", async ({ page }) => {
       await openMap(page, VIEWPORTS[0]);
       const card = layerCards(page).first();

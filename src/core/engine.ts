@@ -26,6 +26,19 @@ import type { ParsedFileResult } from "./analyzer/polyglot-parser.js";
 import { buildDeterministicArchitecture } from "./architecture-clustering.js";
 import { type ArchitectureEvidence, collectArchitectureEvidence } from "./architecture-model.js";
 import { loadCachedArchitecture, refineArchitectureWithAi } from "./architecture-operation.js";
+import {
+  deleteDesignPlan as deleteDesignPlanFile,
+  loadDesignPlans,
+  saveDesignPlan as saveDesignPlanFile
+} from "./design-plan-store.js";
+import {
+  describeDesignErrors,
+  designAffectedFiles,
+  MAX_NOTE_LENGTH,
+  summarizeDesignDelta,
+  validateDesignDelta,
+  withDesignPlanPlacement
+} from "./design-plans.js";
 import { synthesizeMainSystemFlow } from "./flow-synthesizer.js";
 import { isInAnalysisIgnoredDir } from "./git-utils.js";
 import { detectImprovements } from "./improvements.js";
@@ -40,6 +53,8 @@ import type {
   ArchitectureModel,
   DeepQuestionRequest,
   DeepQuestionResponse,
+  DesignError,
+  DesignPlan,
   EnvironmentCapabilities,
   MoleCodeSnapshot,
   PinnedChangeItem,
@@ -212,6 +227,9 @@ export class MoleCodeEngine extends EventEmitter {
   private lastRefreshSnapshot: MoleCodeSnapshot | null = null;
   private lastRefreshContentKey = "";
   private pinnedChanges: PinnedChangeItem[] = [];
+  /** Design proposals of the repository at `designPlansRepo`. */
+  private designPlans: DesignPlan[] = [];
+  private designPlansRepo = "";
   private activeAgentRun?: AgentRunState;
   private watcher: fs.FSWatcher | null = null;
   private debounceTimer: NodeJS.Timeout | null = null;
@@ -580,7 +598,10 @@ export class MoleCodeEngine extends EventEmitter {
       ...base,
       pinnedChanges: [...this.pinnedChanges],
       activeAgentRun: this.activeAgentRun,
-      architecture: this.architecture
+      architecture: this.architecture,
+      designPlans: this.plansOf(base.target.repoPath).map((p) =>
+        withDesignPlanPlacement(p, this.architecture)
+      )
     };
     composed.architecture = withArchitectureOverlayCounts(composed);
     composed.layers = produceAllMapLayers(composed);
@@ -647,6 +668,80 @@ export class MoleCodeEngine extends EventEmitter {
   removePinnedChange(id: string): void {
     this.pinnedChanges = this.pinnedChanges.filter((p) => p.id !== id);
     if (this.snapshot) this.publish(this.snapshot);
+  }
+
+  /** Saved design proposals of a repository, read from disk once and kept in step after. */
+  private plansOf(repoPath: string): DesignPlan[] {
+    if (this.designPlansRepo !== repoPath) {
+      this.designPlansRepo = repoPath;
+      this.designPlans = loadDesignPlans(repoPath);
+    }
+    return this.designPlans;
+  }
+
+  getDesignPlans(): DesignPlan[] {
+    return this.snapshot?.designPlans ?? [];
+  }
+
+  /**
+   * Adds a design proposal, or replaces the one with `id`, after checking it against the full
+   * architecture. Returns why it cannot apply when it does not.
+   */
+  saveDesignPlan(
+    input: { delta: unknown; note?: unknown },
+    id?: string
+  ): { ok: true; plan: DesignPlan } | { ok: false; errors: DesignError[]; message: string } {
+    const t = createTranslator(this.getLanguage());
+    const snapshot = this.snapshot;
+    const model = this.architecture;
+    if (!snapshot || !model) {
+      const errors: DesignError[] = [{ code: "unknownLayer" }];
+      return { ok: false, errors, message: describeDesignErrors(errors, t) };
+    }
+    const repoPath = snapshot.target.repoPath;
+    const plans = this.plansOf(repoPath);
+    const existing = id ? plans.find((p) => p.id === id) : undefined;
+    if (id && !existing) {
+      const errors: DesignError[] = [{ code: "unknownOp", subject: id }];
+      return { ok: false, errors, message: describeDesignErrors(errors, t) };
+    }
+    const result = validateDesignDelta(input.delta, model);
+    if (!result.ok) return { ...result, message: describeDesignErrors(result.errors, t) };
+    const now = new Date().toISOString();
+    const note = typeof input.note === "string" ? input.note.trim().slice(0, MAX_NOTE_LENGTH) : "";
+    const plan: DesignPlan = {
+      id: existing?.id ?? `plan-${randomUUID().replace(/-/g, "").slice(0, 8)}`,
+      delta: result.delta,
+      ...(note ? { note } : {}),
+      summary: summarizeDesignDelta(result.delta, model, t),
+      affectedFiles: designAffectedFiles(result.delta, model),
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now
+    };
+    saveDesignPlanFile(repoPath, plan);
+    this.designPlans = existing ? plans.map((p) => (p.id === plan.id ? plan : p)) : [...plans, plan];
+    this.publishPlans(snapshot);
+    return { ok: true, plan: withDesignPlanPlacement(plan, model) };
+  }
+
+  removeDesignPlan(id: string): boolean {
+    const snapshot = this.snapshot;
+    if (!snapshot) return false;
+    const plans = this.plansOf(snapshot.target.repoPath);
+    if (!plans.some((p) => p.id === id)) return false;
+    deleteDesignPlanFile(snapshot.target.repoPath, id);
+    this.designPlans = plans.filter((p) => p.id !== id);
+    this.publishPlans(snapshot);
+    return true;
+  }
+
+  /**
+   * A proposal changes only the plans and the planned overlay, so clients get just the plans
+   * (`plans` event) instead of the whole snapshot, and fetch the overlays of the level they show.
+   */
+  private publishPlans(snapshot: MoleCodeSnapshot): void {
+    this.snapshot = this.compose(snapshot);
+    this.emit("plans", this.snapshot.designPlans ?? []);
   }
 
   clearPinnedChanges(): void {

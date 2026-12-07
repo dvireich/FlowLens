@@ -1143,6 +1143,112 @@ var en = {
     copied: "Copied to the clipboard",
     copyFailed: "Could not copy to the clipboard"
   },
+  design: {
+    summary: {
+      topLevel: "the top level",
+      addLayer: "Add \u201C{name}\u201D to {parent}",
+      splitLayer: "Split \u201C{name}\u201D into {parts}",
+      mergeLayers: "Merge {layers} into \u201C{name}\u201D",
+      renameLayer: "Rename \u201C{from}\u201D to \u201C{to}\u201D",
+      moveModule: "Move {module} to {to}",
+      removeLayer: "Remove \u201C{name}\u201D",
+      addCall: "Let {from} call {to}",
+      removeCall: "Stop {from} calling {to}"
+    },
+    errors: {
+      unknownOp: "MoleCode does not know that design change.",
+      unknownLayer: "The map has no layer \u201C{subject}\u201D any more.",
+      rootNotAllowed: "The whole system cannot be changed this way.",
+      nameRequired: "Give it a name.",
+      nameTooLong: "Keep the name under 60 characters.",
+      nameTaken: "There is already a layer called \u201C{subject}\u201D here.",
+      purposeTooLong: "Keep it under 240 characters.",
+      notSiblings: "This only works between layers that sit side by side.",
+      sameLayer: "A layer cannot call itself.",
+      callExists: "That call is already on the map.",
+      callMissing: "That call is not on the map.",
+      splitNeedsTwo: "A split needs two parts.",
+      splitEmptyPart: "Each part needs at least one member.",
+      splitIncomplete: "Put every member in one of the parts: {subject}.",
+      splitUnknownMember: "\u201C{subject}\u201D is not in this layer.",
+      splitOverlap: "\u201C{subject}\u201D is in both parts.",
+      mergeNeedsTwo: "Pick at least one layer to merge with.",
+      moduleUnknown: "No layer owns {subject}.",
+      moduleAlreadyThere: "{subject} is already in that layer.",
+      renameUnchanged: "That is already its name.",
+      saveFailed: "Could not save the proposal."
+    },
+    menu: {
+      group: "Design",
+      addSubLayer: "Add a sub-layer\u2026",
+      addLayerHere: "Add a layer here\u2026",
+      split: "Split this layer\u2026",
+      merge: "Merge with\u2026",
+      rename: "Rename\u2026",
+      moveModule: "Move module to\u2026",
+      remove: "Remove this layer\u2026",
+      addCall: "Add a call to\u2026",
+      removeCall: "Remove this call\u2026",
+      proposalGroup: "Proposal",
+      editProposal: "Edit proposal\u2026",
+      discardProposal: "Discard proposal",
+      implement: "Implement with agent \u2192 PR",
+      plannedKind: "Planned layer"
+    },
+    dialog: {
+      titles: {
+        addLayer: "Add a layer",
+        addSubLayer: "Add a sub-layer to {name}",
+        split: "Split {name}",
+        merge: "Merge {name} with\u2026",
+        rename: "Rename {name}",
+        moveModule: "Move a module",
+        remove: "Remove {name}",
+        addCall: "{name} calls\u2026",
+        removeCall: "Remove the call {from} \u2192 {to}"
+      },
+      intro: "A proposal: the code does not change until an agent implements it.",
+      name: "Name",
+      purpose: "Purpose",
+      purposeHint: "One sentence: what this layer is responsible for.",
+      calls: "It calls",
+      calledBy: "Called by",
+      noSiblings: "No other layers here yet.",
+      splitHint: "Suggested from the calls between its members. Drag a member, or use its arrow, to move it to the other part.",
+      partLabel: "Part {n}",
+      partName: "{name} {n}",
+      moveMember: "Move {name} to {part}",
+      members: plural({ one: "{count} member", other: "{count} members" }),
+      mergeWith: "Merge with",
+      mergedName: "Name of the merged layer",
+      module: "Module",
+      moveTo: "Move to",
+      removeWarning: "Its modules stay in the code; the agent works out where they go or what replaces them.",
+      reason: "Why (optional)",
+      why: "Why (optional)",
+      callTarget: "Calls",
+      note: "Anything else the agent should know (optional)",
+      submit: "Add to plan",
+      save: "Save changes",
+      cancel: "Cancel",
+      saving: "Saving\u2026",
+      added: "Added to the plan",
+      discarded: "Proposal discarded",
+      discard: "Discard proposal",
+      close: "Close"
+    },
+    overlay: {
+      badge: "Planned",
+      split: "Split",
+      merge: "Merge into {name}",
+      rename: "Rename to {name}",
+      remove: "Remove",
+      moveIn: "+ {module}",
+      moveOut: "{module} moves to {to}",
+      newLayer: "New layer",
+      members: plural({ one: "{count} member", other: "{count} members" })
+    }
+  },
   navigator: {
     overlayShort: {
       change: "Changes",
@@ -3293,6 +3399,112 @@ var he = {
     },
     copied: "\u05D4\u05D5\u05E2\u05EA\u05E7 \u05DC\u05DC\u05D5\u05D7",
     copyFailed: "\u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05E0\u05D5 \u05DC\u05D4\u05E2\u05EA\u05D9\u05E7 \u05DC\u05DC\u05D5\u05D7"
+  },
+  design: {
+    summary: {
+      topLevel: "\u05D4\u05E8\u05DE\u05D4 \u05D4\u05E2\u05DC\u05D9\u05D5\u05E0\u05D4",
+      addLayer: '\u05D4\u05D5\u05E1\u05E4\u05EA "{name}" \u05D0\u05DC {parent}',
+      splitLayer: '\u05E4\u05D9\u05E6\u05D5\u05DC "{name}" \u05DC-{parts}',
+      mergeLayers: '\u05D0\u05D9\u05D7\u05D5\u05D3 {layers} \u05DC\u05E9\u05DB\u05D1\u05D4 "{name}"',
+      renameLayer: '\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05E9\u05DD "{from}" \u05DC-"{to}"',
+      moveModule: "\u05D4\u05E2\u05D1\u05E8\u05EA {module} \u05D0\u05DC {to}",
+      removeLayer: '\u05D4\u05E1\u05E8\u05EA "{name}"',
+      addCall: "{from} \u05EA\u05E7\u05E8\u05D0 \u05DC-{to}",
+      removeCall: "{from} \u05EA\u05E4\u05E1\u05D9\u05E7 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05DC-{to}"
+    },
+    errors: {
+      unknownOp: "MoleCode \u05DC\u05D0 \u05DE\u05DB\u05D9\u05E8 \u05D0\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05E2\u05D9\u05E6\u05D5\u05D1 \u05D4\u05D6\u05D4.",
+      unknownLayer: '\u05D1\u05DE\u05E4\u05D4 \u05DB\u05D1\u05E8 \u05D0\u05D9\u05DF \u05E9\u05DB\u05D1\u05D4 "{subject}".',
+      rootNotAllowed: "\u05D0\u05D9 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05E0\u05D5\u05EA \u05DB\u05DA \u05D0\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05DB\u05D5\u05DC\u05D4.",
+      nameRequired: "\u05E6\u05E8\u05D9\u05DA \u05DC\u05EA\u05EA \u05E9\u05DD.",
+      nameTooLong: "\u05D4\u05E9\u05DD \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05D9\u05D5\u05EA \u05E7\u05E6\u05E8 \u05DE-60 \u05EA\u05D5\u05D5\u05D9\u05DD.",
+      nameTaken: '\u05DB\u05D1\u05E8 \u05D9\u05E9 \u05DB\u05D0\u05DF \u05E9\u05DB\u05D1\u05D4 \u05D1\u05E9\u05DD "{subject}".',
+      purposeTooLong: "\u05D4\u05D8\u05E7\u05E1\u05D8 \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05D9\u05D5\u05EA \u05E7\u05E6\u05E8 \u05DE-240 \u05EA\u05D5\u05D5\u05D9\u05DD.",
+      notSiblings: "\u05D6\u05D4 \u05E2\u05D5\u05D1\u05D3 \u05E8\u05E7 \u05D1\u05D9\u05DF \u05E9\u05DB\u05D1\u05D5\u05EA \u05E9\u05E0\u05DE\u05E6\u05D0\u05D5\u05EA \u05D6\u05D5 \u05DC\u05E6\u05D3 \u05D6\u05D5.",
+      sameLayer: "\u05E9\u05DB\u05D1\u05D4 \u05DC\u05D0 \u05D9\u05DB\u05D5\u05DC\u05D4 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05DC\u05E2\u05E6\u05DE\u05D4.",
+      callExists: "\u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D4\u05D6\u05D5 \u05DB\u05D1\u05E8 \u05D1\u05DE\u05E4\u05D4.",
+      callMissing: "\u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D4\u05D6\u05D5 \u05DC\u05D0 \u05D1\u05DE\u05E4\u05D4.",
+      splitNeedsTwo: "\u05E4\u05D9\u05E6\u05D5\u05DC \u05E6\u05E8\u05D9\u05DA \u05E9\u05E0\u05D9 \u05D7\u05DC\u05E7\u05D9\u05DD.",
+      splitEmptyPart: "\u05DB\u05DC \u05D7\u05DC\u05E7 \u05E6\u05E8\u05D9\u05DA \u05DC\u05E4\u05D7\u05D5\u05EA \u05E8\u05DB\u05D9\u05D1 \u05D0\u05D7\u05D3.",
+      splitIncomplete: "\u05DB\u05DC \u05E8\u05DB\u05D9\u05D1 \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05D9\u05D5\u05EA \u05D1\u05D0\u05D7\u05D3 \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD: {subject}.",
+      splitUnknownMember: '"{subject}" \u05DC\u05D0 \u05E0\u05DE\u05E6\u05D0 \u05D1\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5.',
+      splitOverlap: '"{subject}" \u05E0\u05DE\u05E6\u05D0 \u05D1\u05E9\u05E0\u05D9 \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD.',
+      mergeNeedsTwo: "\u05E6\u05E8\u05D9\u05DA \u05DC\u05D1\u05D7\u05D5\u05E8 \u05DC\u05E4\u05D7\u05D5\u05EA \u05E9\u05DB\u05D1\u05D4 \u05D0\u05D7\u05EA \u05DC\u05D0\u05D9\u05D7\u05D5\u05D3.",
+      moduleUnknown: "\u05D0\u05E3 \u05E9\u05DB\u05D1\u05D4 \u05DC\u05D0 \u05DE\u05D7\u05D6\u05D9\u05E7\u05D4 \u05D0\u05EA {subject}.",
+      moduleAlreadyThere: "{subject} \u05DB\u05D1\u05E8 \u05E0\u05DE\u05E6\u05D0 \u05D1\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5.",
+      renameUnchanged: "\u05D6\u05D4 \u05DB\u05D1\u05E8 \u05D4\u05E9\u05DD \u05E9\u05DC\u05D4.",
+      saveFailed: "\u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05E0\u05D5 \u05DC\u05E9\u05DE\u05D5\u05E8 \u05D0\u05EA \u05D4\u05D4\u05E6\u05E2\u05D4."
+    },
+    menu: {
+      group: "\u05E2\u05D9\u05E6\u05D5\u05D1",
+      addSubLayer: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05EA\u05EA-\u05E9\u05DB\u05D1\u05D4\u2026",
+      addLayerHere: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05E9\u05DB\u05D1\u05D4 \u05DB\u05D0\u05DF\u2026",
+      split: "\u05E4\u05D9\u05E6\u05D5\u05DC \u05D4\u05E9\u05DB\u05D1\u05D4\u2026",
+      merge: "\u05D0\u05D9\u05D7\u05D5\u05D3 \u05E2\u05DD\u2026",
+      rename: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E9\u05DD\u2026",
+      moveModule: "\u05D4\u05E2\u05D1\u05E8\u05EA \u05DE\u05D5\u05D3\u05D5\u05DC \u05D0\u05DC\u2026",
+      remove: "\u05D4\u05E1\u05E8\u05EA \u05D4\u05E9\u05DB\u05D1\u05D4\u2026",
+      addCall: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05E7\u05E8\u05D9\u05D0\u05D4 \u05D0\u05DC\u2026",
+      removeCall: "\u05D4\u05E1\u05E8\u05EA \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4\u2026",
+      proposalGroup: "\u05D4\u05E6\u05E2\u05D4",
+      editProposal: "\u05E2\u05E8\u05D9\u05DB\u05EA \u05D4\u05D4\u05E6\u05E2\u05D4\u2026",
+      discardProposal: "\u05D1\u05D9\u05D8\u05D5\u05DC \u05D4\u05D4\u05E6\u05E2\u05D4",
+      implement: "\u05DE\u05D9\u05DE\u05D5\u05E9 \u05E2\u05DD \u05E1\u05D5\u05DB\u05DF \u2190 PR",
+      plannedKind: "\u05E9\u05DB\u05D1\u05D4 \u05DE\u05EA\u05D5\u05DB\u05E0\u05E0\u05EA"
+    },
+    dialog: {
+      titles: {
+        addLayer: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05E9\u05DB\u05D1\u05D4",
+        addSubLayer: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05EA\u05EA-\u05E9\u05DB\u05D1\u05D4 \u05D0\u05DC {name}",
+        split: "\u05E4\u05D9\u05E6\u05D5\u05DC {name}",
+        merge: "\u05D0\u05D9\u05D7\u05D5\u05D3 {name} \u05E2\u05DD\u2026",
+        rename: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05E9\u05DD \u05E9\u05DC {name}",
+        moveModule: "\u05D4\u05E2\u05D1\u05E8\u05EA \u05DE\u05D5\u05D3\u05D5\u05DC",
+        remove: "\u05D4\u05E1\u05E8\u05EA {name}",
+        addCall: "{name} \u05E7\u05D5\u05E8\u05D0\u05EA \u05D0\u05DC\u2026",
+        removeCall: "\u05D4\u05E1\u05E8\u05EA \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 {from} \u2190 {to}"
+      },
+      intro: "\u05D6\u05D5 \u05D4\u05E6\u05E2\u05D4: \u05D4\u05E7\u05D5\u05D3 \u05DC\u05D0 \u05DE\u05E9\u05EA\u05E0\u05D4 \u05E2\u05D3 \u05E9\u05E1\u05D5\u05DB\u05DF \u05DE\u05DE\u05DE\u05E9 \u05D0\u05D5\u05EA\u05D4.",
+      name: "\u05E9\u05DD",
+      purpose: "\u05EA\u05E4\u05E7\u05D9\u05D3",
+      purposeHint: "\u05DE\u05E9\u05E4\u05D8 \u05D0\u05D7\u05D3: \u05E2\u05DC \u05DE\u05D4 \u05D4\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5 \u05D0\u05D7\u05E8\u05D0\u05D9\u05EA.",
+      calls: "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D0\u05DC",
+      calledBy: "\u05E0\u05E7\u05E8\u05D0\u05EA \u05DE",
+      noSiblings: "\u05D0\u05D9\u05DF \u05DB\u05D0\u05DF \u05E2\u05D3\u05D9\u05D9\u05DF \u05E9\u05DB\u05D1\u05D5\u05EA \u05D0\u05D7\u05E8\u05D5\u05EA.",
+      splitHint: "\u05D4\u05E6\u05E2\u05D4 \u05DC\u05E4\u05D9 \u05D4\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05D1\u05D9\u05DF \u05D4\u05E8\u05DB\u05D9\u05D1\u05D9\u05DD. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D2\u05E8\u05D5\u05E8 \u05E8\u05DB\u05D9\u05D1, \u05D0\u05D5 \u05DC\u05DC\u05D7\u05D5\u05E5 \u05E2\u05DC \u05D4\u05D7\u05E5 \u05E9\u05DC\u05D5, \u05DB\u05D3\u05D9 \u05DC\u05D4\u05E2\u05D1\u05D9\u05E8 \u05D0\u05D5\u05EA\u05D5 \u05DC\u05D7\u05DC\u05E7 \u05D4\u05E9\u05E0\u05D9.",
+      partLabel: "\u05D7\u05DC\u05E7 {n}",
+      partName: "{name} {n}",
+      moveMember: "\u05D4\u05E2\u05D1\u05E8\u05EA {name} \u05D0\u05DC {part}",
+      members: plural({ one: "\u05E8\u05DB\u05D9\u05D1 \u05D0\u05D7\u05D3", two: "\u05E9\u05E0\u05D9 \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD", other: "{count} \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD" }),
+      mergeWith: "\u05D0\u05D9\u05D7\u05D5\u05D3 \u05E2\u05DD",
+      mergedName: "\u05E9\u05DD \u05D4\u05E9\u05DB\u05D1\u05D4 \u05D4\u05DE\u05D0\u05D5\u05D7\u05D3\u05EA",
+      module: "\u05DE\u05D5\u05D3\u05D5\u05DC",
+      moveTo: "\u05D4\u05E2\u05D1\u05E8\u05D4 \u05D0\u05DC",
+      removeWarning: "\u05D4\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05DC\u05D4 \u05E0\u05E9\u05D0\u05E8\u05D9\u05DD \u05D1\u05E7\u05D5\u05D3; \u05D4\u05E1\u05D5\u05DB\u05DF \u05D9\u05D7\u05DC\u05D9\u05D8 \u05DC\u05D0\u05DF \u05D4\u05DD \u05E2\u05D5\u05D1\u05E8\u05D9\u05DD \u05D0\u05D5 \u05DE\u05D4 \u05DE\u05D7\u05DC\u05D9\u05E3 \u05D0\u05D5\u05EA\u05DD.",
+      reason: "\u05DC\u05DE\u05D4 (\u05DC\u05D0 \u05D7\u05D5\u05D1\u05D4)",
+      why: "\u05DC\u05DE\u05D4 (\u05DC\u05D0 \u05D7\u05D5\u05D1\u05D4)",
+      callTarget: "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D0\u05DC",
+      note: "\u05E2\u05D5\u05D3 \u05DE\u05E9\u05D4\u05D5 \u05E9\u05D4\u05E1\u05D5\u05DB\u05DF \u05E6\u05E8\u05D9\u05DA \u05DC\u05D3\u05E2\u05EA (\u05DC\u05D0 \u05D7\u05D5\u05D1\u05D4)",
+      submit: "\u05D4\u05D5\u05E1\u05E4\u05D4 \u05DC\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA",
+      save: "\u05E9\u05DE\u05D9\u05E8\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD",
+      cancel: "\u05D1\u05D9\u05D8\u05D5\u05DC",
+      saving: "\u05E9\u05D5\u05DE\u05E8\u05D9\u05DD\u2026",
+      added: "\u05E0\u05D5\u05E1\u05E3 \u05DC\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA",
+      discarded: "\u05D4\u05D4\u05E6\u05E2\u05D4 \u05D1\u05D5\u05D8\u05DC\u05D4",
+      discard: "\u05D1\u05D9\u05D8\u05D5\u05DC \u05D4\u05D4\u05E6\u05E2\u05D4",
+      close: "\u05E1\u05D2\u05D9\u05E8\u05D4"
+    },
+    overlay: {
+      badge: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF",
+      split: "\u05E4\u05D9\u05E6\u05D5\u05DC",
+      merge: "\u05D0\u05D9\u05D7\u05D5\u05D3 \u05DC\u05E9\u05DB\u05D1\u05D4 {name}",
+      rename: "\u05E9\u05DD \u05D7\u05D3\u05E9: {name}",
+      remove: "\u05D4\u05E1\u05E8\u05D4",
+      moveIn: "+ {module}",
+      moveOut: "{module} \u05E2\u05D5\u05D1\u05E8 \u05D0\u05DC {to}",
+      newLayer: "\u05E9\u05DB\u05D1\u05D4 \u05D7\u05D3\u05E9\u05D4",
+      members: plural({ one: "\u05E8\u05DB\u05D9\u05D1 \u05D0\u05D7\u05D3", two: "\u05E9\u05E0\u05D9 \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD", other: "{count} \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD" })
+    }
   },
   navigator: {
     overlayShort: {
@@ -9405,9 +9617,9 @@ function parseTsJsFile(filePath, content, language) {
     const braceMatch = clause.match(/\{([\s\S]*?)\}/);
     if (braceMatch) {
       for (const token of braceMatch[1].split(",")) {
-        const clean = token.replace(/\btype\s+/, "").trim().split(/\s+as\s+/).pop()?.trim();
-        if (clean) {
-          importedSymbolMap.set(clean, spec);
+        const clean2 = token.replace(/\btype\s+/, "").trim().split(/\s+as\s+/).pop()?.trim();
+        if (clean2) {
+          importedSymbolMap.set(clean2, spec);
         }
       }
     }
@@ -9984,14 +10196,14 @@ function parsePythonFile(filePath, content) {
 }
 function parseGenericFile(filePath, content) {
   const lines = content.split(/\r?\n/);
-  const baseName = path7.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
-  const nodeId = `${filePath}::${baseName}`;
-  const layer = classifyLayer(filePath, baseName, "module", content);
+  const baseName2 = path7.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
+  const nodeId = `${filePath}::${baseName2}`;
+  const layer = classifyLayer(filePath, baseName2, "module", content);
   const calls = [];
   const externalCalls = [];
   scanMethodCallsAndExternals(
     nodeId,
-    baseName,
+    baseName2,
     lines,
     1,
     /* @__PURE__ */ new Map(),
@@ -10006,7 +10218,7 @@ function parseGenericFile(filePath, content) {
     nodes: [
       {
         id: nodeId,
-        name: baseName,
+        name: baseName2,
         kind: "module",
         language: "other",
         layer,
@@ -10015,7 +10227,7 @@ function parseGenericFile(filePath, content) {
         endLine: lines.length,
         diffStatus: "unchanged",
         inBlastRadius: false,
-        summary: `${humanizeIdentifier(baseName)} source module`,
+        summary: `${humanizeIdentifier(baseName2)} source module`,
         codeSnippet: lines.slice(0, 140).join("\n"),
         implementsInterfaces: [],
         fields: [],
@@ -10031,8 +10243,8 @@ function parseGenericFile(filePath, content) {
   };
 }
 function normalizeApiRoutePrefix(rawRoute) {
-  const clean = rawRoute.trim().split("?")[0]?.replace(/\/+$/, "") ?? "";
-  const m = clean.match(/^(\/api\/[A-Za-z0-9_-]+)/);
+  const clean2 = rawRoute.trim().split("?")[0]?.replace(/\/+$/, "") ?? "";
+  const m = clean2.match(/^(\/api\/[A-Za-z0-9_-]+)/);
   return m ? m[1].toLowerCase() : null;
 }
 function extractHttpRoutesFromFile(filePath, lines) {
@@ -10869,14 +11081,14 @@ function joinNaturalList(items, t, maxItems = 3) {
   const unique = [];
   const seen = /* @__PURE__ */ new Set();
   for (const item of items) {
-    const clean = item.trim();
-    if (!clean) {
+    const clean2 = item.trim();
+    if (!clean2) {
       continue;
     }
-    const key = clean.toLowerCase();
+    const key = clean2.toLowerCase();
     if (!seen.has(key)) {
       seen.add(key);
-      unique.push(clean);
+      unique.push(clean2);
     }
     if (unique.length >= maxItems) {
       break;
@@ -13444,7 +13656,7 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
 // src/core/improvements.ts
 function detectImprovements(nodes, edges, stages, parsedFiles, allFilePaths, language = DEFAULT_LANGUAGE) {
   const t = createTranslator(language);
-  const layerName = (layer) => t("fallback.improvements.layerName", { layer: t(`labels.layers.${layer}`) });
+  const layerName2 = (layer) => t("fallback.improvements.layerName", { layer: t(`labels.layers.${layer}`) });
   const recommendations = [];
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
   const attachImprovement = (rec) => {
@@ -13488,9 +13700,9 @@ function detectImprovements(nodes, edges, stages, parsedFiles, allFilePaths, lan
       category: "layer_bypass",
       whatToChange: t("fallback.improvements.bypass.whatToChange", {
         source: src.name,
-        sourceLayer: layerName(src.layer),
+        sourceLayer: layerName2(src.layer),
         target: dst.name,
-        targetLayer: layerName(dst.layer),
+        targetLayer: layerName2(dst.layer),
         via: edge.label ?? t("fallback.improvements.directCall")
       }),
       whyItMatters: t("fallback.improvements.bypass.whyItMatters"),
@@ -14731,11 +14943,11 @@ function collectWorktreeContext(worktreePath, prompt) {
   );
   const scoredFiles = allRelativeFiles.map((relPath) => {
     const lowerPath = relPath.toLowerCase();
-    const baseName = path11.posix.basename(lowerPath);
+    const baseName2 = path11.posix.basename(lowerPath);
     let score = 0;
     if (lowerPrompt.includes(lowerPath)) {
       score += 100;
-    } else if (lowerPrompt.includes(baseName)) {
+    } else if (lowerPrompt.includes(baseName2)) {
       score += 50;
     }
     for (const tok of promptTokens) {
@@ -15056,8 +15268,8 @@ function moduleTitle(filePath) {
   return humanizeName(stem);
 }
 function firstSentence(text, maxChars = 200) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  const sentence = clean.match(/^(.{12,}?[.!?])(?:\s|$)/)?.[1] ?? clean;
+  const clean2 = text.replace(/\s+/g, " ").trim();
+  const sentence = clean2.match(/^(.{12,}?[.!?])(?:\s|$)/)?.[1] ?? clean2;
   return sentence.length > maxChars ? `${sentence.slice(0, maxChars - 1).trimEnd()}\u2026` : sentence;
 }
 function computeArchitectureSignature(repoName, modules) {
@@ -15767,14 +15979,14 @@ ${src.codeSnippet}` : "",
         dst?.codeSnippet ? `Target Snippet (${dst.filePath}):
 ${dst.codeSnippet}` : ""
       );
-      const layerName = (layer) => t("fallback.improvements.layerName", { layer: t(`labels.layers.${layer}`) });
+      const layerName2 = (layer) => t("fallback.improvements.layerName", { layer: t(`labels.layers.${layer}`) });
       deterministicSummary = `### ${t("fallback.ask.flowConnection")}: \`${src?.name ?? edge.source}\` \u2192 \`${dst?.name ?? edge.target}\`
 
 - **${t("fallback.ask.kind")}:** \`${edge.kind}\`${edge.viaInterface ? ` (${t("fallback.ask.resolvedViaInterface", { name: `\`${edge.viaInterface}\`` })})` : ""}
 - **${t("fallback.ask.callOrTrigger")}:** \`${edge.label ?? t("fallback.ask.dependency")}\`
 - **${t("fallback.ask.diffStatus")}:** \`${edge.diffStatus}\`
-` + (src ? `- **${t("fallback.ask.source")}:** \`${src.filePath}:${src.startLine}\` (${layerName(src.layer)})
-` : "") + (dst ? `- **${t("fallback.ask.target")}:** \`${dst.filePath}:${dst.startLine}\` (${layerName(dst.layer)})` : "");
+` + (src ? `- **${t("fallback.ask.source")}:** \`${src.filePath}:${src.startLine}\` (${layerName2(src.layer)})
+` : "") + (dst ? `- **${t("fallback.ask.target")}:** \`${dst.filePath}:${dst.startLine}\` (${layerName2(dst.layer)})` : "");
     }
   } else {
     const node = snapshot.nodes.find((n) => n.id === req.elementId) ?? snapshot.nodes.find((n) => n.methods.some((m) => m.id === req.elementId));
@@ -15894,8 +16106,8 @@ function buildPrDescriptionWithAssessment(commitSha, items, forge) {
   ].join("\n");
 }
 function slugifyBranchSegment(text) {
-  const clean = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 28);
-  return clean || "graph-update";
+  const clean2 = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 28);
+  return clean2 || "graph-update";
 }
 async function executeAgentChanges(snapshot, req, onProgress, customApplier) {
   const runId = randomUUID3().slice(0, 8);
@@ -17538,8 +17750,8 @@ async function testForgeProviderConnection(_cwd, targetProvider = "github", over
 // src/core/engine.ts
 import { randomUUID as randomUUID4 } from "node:crypto";
 import { EventEmitter } from "node:events";
-import fs16 from "node:fs";
-import path22 from "node:path";
+import fs17 from "node:fs";
+import path23 from "node:path";
 
 // src/core/ai-enricher.ts
 import crypto6 from "node:crypto";
@@ -20356,9 +20568,356 @@ async function refineArchitectureWithAi(evidence, runner, options) {
   return finalizeArchitecture(layers, evidence, unitFiles, "ai");
 }
 
-// src/core/map-layers.ts
+// src/core/design-plan-store.ts
 import fs15 from "node:fs";
 import path20 from "node:path";
+var DESIGN_PLANS_DIR = path20.join(".molecode", "plans");
+var PLAN_ID = /^plan-[a-z0-9]{8}$/;
+function isDesignPlanId(id) {
+  return PLAN_ID.test(id);
+}
+function planPath(repoPath, id) {
+  if (!isDesignPlanId(id)) throw new Error(`Invalid plan id: ${id}`);
+  return path20.join(repoPath, DESIGN_PLANS_DIR, `${id}.json`);
+}
+function isPlan(value) {
+  const p = value;
+  return Boolean(
+    p && typeof p.id === "string" && isDesignPlanId(p.id) && p.delta && typeof p.delta === "object" && typeof p.delta.op === "string"
+  );
+}
+function loadDesignPlans(repoPath) {
+  const dir = path20.join(repoPath, DESIGN_PLANS_DIR);
+  let names;
+  try {
+    names = fs15.readdirSync(dir).filter((n) => n.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  const plans = [];
+  for (const name of names) {
+    try {
+      const parsed = JSON.parse(fs15.readFileSync(path20.join(dir, name), "utf8"));
+      if (isPlan(parsed)) plans.push(parsed);
+    } catch {
+    }
+  }
+  return plans.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+}
+function saveDesignPlan(repoPath, plan) {
+  const file = planPath(repoPath, plan.id);
+  fs15.mkdirSync(path20.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
+  fs15.writeFileSync(tmp, `${JSON.stringify(plan, null, 2)}
+`);
+  fs15.renameSync(tmp, file);
+}
+function deleteDesignPlan(repoPath, id) {
+  try {
+    fs15.rmSync(planPath(repoPath, id), { force: true });
+  } catch {
+  }
+}
+
+// src/core/design-plans.ts
+var MAX_NAME_LENGTH2 = 60;
+var MAX_PURPOSE_LENGTH2 = 240;
+var MAX_NOTE_LENGTH = 2e3;
+var clean = (text) => typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
+var cleanList = (list) => Array.isArray(list) ? Array.from(new Set(list.map(clean).filter(Boolean))) : [];
+function designModelView(model) {
+  const parent = /* @__PURE__ */ new Map();
+  const walk = (list, parentId) => {
+    for (const l of list) {
+      parent.set(l.id, parentId);
+      walk(l.children, l.id);
+    }
+  };
+  walk(model.layers, ARCHITECTURE_ROOT_ID);
+  const childrenOf = (id) => id === ARCHITECTURE_ROOT_ID ? model.layers : findArchitectureLayer(model, id)?.children;
+  return {
+    layer: (id) => id === ARCHITECTURE_ROOT_ID ? void 0 : findArchitectureLayer(model, id),
+    childrenOf,
+    parentOf: (id) => parent.get(id) ?? ARCHITECTURE_ROOT_ID,
+    siblings: (id) => childrenOf(parent.get(id) ?? ARCHITECTURE_ROOT_ID) ?? []
+  };
+}
+function checkName(name, errors) {
+  if (!name) errors.push({ code: "nameRequired" });
+  else if (name.length > MAX_NAME_LENGTH2) errors.push({ code: "nameTooLong", subject: name });
+}
+function checkPurpose(purpose, errors) {
+  if (purpose.length > MAX_PURPOSE_LENGTH2) errors.push({ code: "purposeTooLong" });
+}
+var sameName = (a, b) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
+function validateDesignDelta(raw, model) {
+  const view = designModelView(model);
+  const input = raw ?? {};
+  const errors = [];
+  const op = input.op;
+  const layerOf = (id) => {
+    if (id === ARCHITECTURE_ROOT_ID) {
+      errors.push({ code: "rootNotAllowed" });
+      return void 0;
+    }
+    const layer = view.layer(id);
+    if (!layer) errors.push({ code: "unknownLayer", subject: id });
+    return layer;
+  };
+  const done = (delta) => errors.length > 0 ? { ok: false, errors } : { ok: true, delta };
+  switch (op) {
+    case "add-layer": {
+      const parentId = clean(input.parentId) || ARCHITECTURE_ROOT_ID;
+      const siblings = view.childrenOf(parentId);
+      if (!siblings) errors.push({ code: "unknownLayer", subject: parentId });
+      const name = clean(input.name);
+      const purpose = clean(input.purpose);
+      checkName(name, errors);
+      checkPurpose(purpose, errors);
+      if (name && siblings?.some((s) => sameName(s.name, name))) errors.push({ code: "nameTaken", subject: name });
+      const calls = cleanList(input.calls);
+      const calledBy = cleanList(input.calledBy);
+      const siblingIds = new Set((siblings ?? []).map((s) => s.id));
+      for (const id of [...calls, ...calledBy]) {
+        if (!siblingIds.has(id)) errors.push({ code: "notSiblings", subject: id });
+      }
+      return done({ op, parentId, name, purpose, calls, calledBy });
+    }
+    case "split-layer": {
+      const layerId = clean(input.layerId);
+      const layer = layerOf(layerId);
+      const rawParts = Array.isArray(input.parts) ? input.parts : [];
+      const parts = rawParts.map((p) => {
+        const purpose = clean(p?.purpose);
+        return { name: clean(p?.name), ...purpose ? { purpose } : {}, members: cleanList(p?.members) };
+      });
+      if (parts.length < 2) errors.push({ code: "splitNeedsTwo" });
+      const names = /* @__PURE__ */ new Set();
+      for (const part of parts) {
+        checkName(part.name, errors);
+        if (part.purpose) checkPurpose(part.purpose, errors);
+        if (part.members.length === 0) errors.push({ code: "splitEmptyPart", subject: part.name });
+        if (part.name && names.has(part.name.toLocaleLowerCase())) errors.push({ code: "nameTaken", subject: part.name });
+        names.add(part.name.toLocaleLowerCase());
+      }
+      if (layer) {
+        const members = layer.children.length > 0 ? layer.children.map((c) => c.id) : layer.modules;
+        const known = new Set(members);
+        const seen = /* @__PURE__ */ new Set();
+        for (const m of parts.flatMap((p) => p.members)) {
+          if (!known.has(m)) errors.push({ code: "splitUnknownMember", subject: m });
+          else if (seen.has(m)) errors.push({ code: "splitOverlap", subject: m });
+          seen.add(m);
+        }
+        const missing = members.filter((m) => !seen.has(m));
+        if (missing.length > 0) errors.push({ code: "splitIncomplete", subject: missing.join(", ") });
+      }
+      return done({ op, layerId, parts });
+    }
+    case "merge-layers": {
+      const layerIds = cleanList(input.layerIds);
+      if (layerIds.length < 2) errors.push({ code: "mergeNeedsTwo" });
+      const layers = layerIds.map(layerOf);
+      const parents = new Set(layerIds.map((id) => view.parentOf(id)));
+      if (layers.every(Boolean) && parents.size > 1) errors.push({ code: "notSiblings" });
+      const name = clean(input.name);
+      const purpose = clean(input.purpose);
+      checkName(name, errors);
+      checkPurpose(purpose, errors);
+      return done({ op, layerIds, name, ...purpose ? { purpose } : {} });
+    }
+    case "rename-layer": {
+      const layerId = clean(input.layerId);
+      const layer = layerOf(layerId);
+      const name = clean(input.name);
+      checkName(name, errors);
+      if (layer && name && layer.name === name) errors.push({ code: "renameUnchanged" });
+      if (layer && name && view.siblings(layerId).some((s) => s.id !== layerId && sameName(s.name, name))) {
+        errors.push({ code: "nameTaken", subject: name });
+      }
+      return done({ op, layerId, name });
+    }
+    case "move-module": {
+      const module = clean(input.module).replace(/\\/g, "/");
+      const toLayerId = clean(input.toLayerId);
+      const target = layerOf(toLayerId);
+      const owner = model.layers.length > 0 ? findOwningLeaf(model, module) : void 0;
+      if (!owner) errors.push({ code: "moduleUnknown", subject: module });
+      if (owner && target && filesInLayer(target).includes(module)) {
+        errors.push({ code: "moduleAlreadyThere", subject: module });
+      }
+      return done({ op, module, toLayerId });
+    }
+    case "remove-layer": {
+      const layerId = clean(input.layerId);
+      layerOf(layerId);
+      const reason = clean(input.reason);
+      checkPurpose(reason, errors);
+      return done({ op, layerId, ...reason ? { reason } : {} });
+    }
+    case "add-call":
+    case "remove-call": {
+      const fromId = clean(input.fromId);
+      const toId = clean(input.toId);
+      const from = layerOf(fromId);
+      const to = layerOf(toId);
+      const why = clean(input.why);
+      checkPurpose(why, errors);
+      if (from && to) {
+        if (fromId === toId) errors.push({ code: "sameLayer" });
+        else if (view.parentOf(fromId) !== view.parentOf(toId)) errors.push({ code: "notSiblings" });
+        else {
+          const exists = from.calls.some((c) => c.toLayerId === toId);
+          if (op === "add-call" && exists) errors.push({ code: "callExists" });
+          if (op === "remove-call" && !exists) errors.push({ code: "callMissing" });
+        }
+      }
+      return done({ op, fromId, toId, ...why ? { why } : {} });
+    }
+    default:
+      return { ok: false, errors: [{ code: "unknownOp", subject: String(input.op ?? "") }] };
+  }
+}
+function findOwningLeaf(model, module) {
+  const walk = (list) => {
+    for (const l of list) {
+      if (l.children.length === 0 ? l.modules.includes(module) : false) return l;
+      const hit = walk(l.children);
+      if (hit) return hit;
+    }
+    return void 0;
+  };
+  return walk(model.layers);
+}
+function designScopeId(delta, model) {
+  const view = designModelView(model);
+  switch (delta.op) {
+    case "add-layer":
+      return delta.parentId;
+    case "split-layer":
+    case "rename-layer":
+    case "remove-layer":
+      return view.parentOf(delta.layerId);
+    case "merge-layers":
+      return view.parentOf(delta.layerIds[0] ?? "");
+    case "move-module":
+      return view.parentOf(delta.toLayerId);
+    case "add-call":
+    case "remove-call":
+      return view.parentOf(delta.fromId);
+  }
+}
+function designAffectedFiles(delta, model) {
+  const files = /* @__PURE__ */ new Set();
+  const addLayer = (id) => {
+    const layer = findArchitectureLayer(model, id);
+    if (layer) filesInLayer(layer).forEach((f) => files.add(f));
+  };
+  switch (delta.op) {
+    case "add-layer":
+      [...delta.calls, ...delta.calledBy].forEach(addLayer);
+      break;
+    case "split-layer":
+    case "rename-layer":
+    case "remove-layer":
+      addLayer(delta.layerId);
+      break;
+    case "merge-layers":
+      delta.layerIds.forEach(addLayer);
+      break;
+    case "move-module":
+      files.add(delta.module);
+      break;
+    case "add-call":
+    case "remove-call":
+      addLayer(delta.fromId);
+      addLayer(delta.toId);
+      break;
+  }
+  return Array.from(files).sort();
+}
+function layerName(model, id, t) {
+  if (id === ARCHITECTURE_ROOT_ID) return t("design.summary.topLevel");
+  return findArchitectureLayer(model, id)?.name ?? id;
+}
+function baseName(path26) {
+  return path26.split("/").pop() || path26;
+}
+function summarizeDesignDelta(delta, model, t) {
+  const name = (id) => layerName(model, id, t);
+  switch (delta.op) {
+    case "add-layer":
+      return t("design.summary.addLayer", { name: delta.name, parent: name(delta.parentId) });
+    case "split-layer":
+      return t("design.summary.splitLayer", {
+        name: name(delta.layerId),
+        parts: t.formatList(delta.parts.map((p) => p.name))
+      });
+    case "merge-layers":
+      return t("design.summary.mergeLayers", {
+        layers: t.formatList(delta.layerIds.map(name)),
+        name: delta.name
+      });
+    case "rename-layer":
+      return t("design.summary.renameLayer", { from: name(delta.layerId), to: delta.name });
+    case "move-module":
+      return t("design.summary.moveModule", { module: baseName(delta.module), to: name(delta.toLayerId) });
+    case "remove-layer":
+      return t("design.summary.removeLayer", { name: name(delta.layerId) });
+    case "add-call":
+      return t("design.summary.addCall", { from: name(delta.fromId), to: name(delta.toId) });
+    case "remove-call":
+      return t("design.summary.removeCall", { from: name(delta.fromId), to: name(delta.toId) });
+  }
+}
+function describeDesignErrors(errors, t) {
+  return errors.map((e) => t(`design.errors.${e.code}`, { subject: e.subject ?? "" })).join(" ");
+}
+function referencedLayerIds(delta) {
+  switch (delta.op) {
+    case "add-layer":
+      return [delta.parentId, ...delta.calls, ...delta.calledBy].filter((id) => id !== ARCHITECTURE_ROOT_ID);
+    case "split-layer":
+    case "rename-layer":
+    case "remove-layer":
+      return [delta.layerId];
+    case "merge-layers":
+      return delta.layerIds;
+    case "move-module":
+      return [delta.toLayerId];
+    case "add-call":
+    case "remove-call":
+      return [delta.fromId, delta.toId];
+  }
+}
+function withDesignPlanPlacement(plan, model) {
+  if (!model) return { ...plan, stale: true };
+  const missing = referencedLayerIds(plan.delta).some((id) => !findArchitectureLayer(model, id)) || plan.delta.op === "move-module" && !findOwningLeaf(model, plan.delta.module);
+  return { ...plan, scopeId: missing ? void 0 : designScopeId(plan.delta, model), stale: missing };
+}
+var GHOST_LAYER_PREFIX = "plan:";
+function designAnchorIds(plan) {
+  const delta = plan.delta;
+  switch (delta.op) {
+    case "add-layer":
+      return [`${GHOST_LAYER_PREFIX}${plan.id}`];
+    case "split-layer":
+    case "rename-layer":
+    case "remove-layer":
+      return [delta.layerId];
+    case "merge-layers":
+      return delta.layerIds;
+    case "move-module":
+      return [delta.toLayerId];
+    case "add-call":
+    case "remove-call":
+      return [delta.fromId];
+  }
+}
+
+// src/core/map-layers.ts
+import fs16 from "node:fs";
+import path21 from "node:path";
 var customProducers = [];
 function pushAnnotation(map, targetId, item) {
   if (!targetId) return;
@@ -20777,17 +21336,17 @@ function produceCoverageLayer(snapshot) {
   };
 }
 function loadUserFileLayers(repoPath, t) {
-  const layersDir = path20.join(repoPath, ".molecode", "layers");
-  if (!fs15.existsSync(layersDir)) {
+  const layersDir = path21.join(repoPath, ".molecode", "layers");
+  if (!fs16.existsSync(layersDir)) {
     return [];
   }
   const loaded = [];
   try {
-    const entries = fs15.readdirSync(layersDir).filter((f) => f.toLowerCase().endsWith(".json")).sort();
+    const entries = fs16.readdirSync(layersDir).filter((f) => f.toLowerCase().endsWith(".json")).sort();
     for (const file of entries) {
       try {
         const raw = JSON.parse(
-          fs15.readFileSync(path20.join(layersDir, file), "utf8")
+          fs16.readFileSync(path21.join(layersDir, file), "utf8")
         );
         if (!raw || typeof raw !== "object" || typeof raw.title !== "string") {
           continue;
@@ -21333,6 +21892,18 @@ function collectArchitectureOverlayItems(snapshot) {
     const { id: _id, ...annotation } = planAnnotation(snapshot, status, pin.id, pin.instruction, pin.id);
     return { id: pin.id, files: pinFiles(pin), annotation };
   });
+  for (const plan of snapshot.designPlans ?? []) {
+    if (plan.stale) continue;
+    const { id: _id, ...annotation } = planAnnotation(snapshot, status, plan.id, plan.summary, plan.id);
+    planned.push({
+      id: plan.id,
+      files: plan.affectedFiles,
+      annotation: plan.note ? { ...annotation, rationale: plan.note } : annotation,
+      drawnAt: plan.scopeId,
+      anchorsWhereDrawn: designAnchorIds(plan),
+      designPlan: true
+    });
+  }
   const improvementItems = improvements.map((imp) => ({
     id: imp.id,
     files: filesOfImprovement(imp.id),
@@ -21368,7 +21939,8 @@ function itemIdsTouching(items, files) {
 function withArchitectureOverlayCounts(snapshot) {
   const model = snapshot.architecture;
   if (!model) return void 0;
-  const items = collectArchitectureOverlayItems(snapshot);
+  const collected = collectArchitectureOverlayItems(snapshot);
+  const items = { ...collected, planned: collected.planned.filter((item) => !item.designPlan) };
   const annotate = (layer) => {
     const ids = itemIdsTouching(items, new Set(filesInLayer(layer)));
     const overlayCounts = {};
@@ -21435,6 +22007,13 @@ function produceArchitectureLayerOverlays(snapshot, layerId) {
     const nodeAnnotations = {};
     const itemIds = /* @__PURE__ */ new Set();
     for (const item of items[kind]) {
+      if (item.drawnAt === layerId && item.anchorsWhereDrawn) {
+        itemIds.add(item.id);
+        for (const anchorId of item.anchorsWhereDrawn) {
+          pushAnnotation(nodeAnnotations, anchorId, { id: `-arch:${item.id}:${anchorId}`, ...item.annotation });
+        }
+        continue;
+      }
       for (const anchor of anchors) {
         if (!item.files.some((f) => anchor.files.has(f))) continue;
         itemIds.add(item.id);
@@ -21494,10 +22073,10 @@ function produceArchitectureLayerOverlays(snapshot, layerId) {
 }
 
 // src/core/recent-targets.ts
-import path21 from "node:path";
+import path22 from "node:path";
 var MAX_RECENT_TARGETS = 12;
 function samePathKey(p) {
-  const normalized = path21.resolve(p);
+  const normalized = path22.resolve(p);
   return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 }
 function toRecentTarget(target, openedAt = /* @__PURE__ */ new Date()) {
@@ -21520,15 +22099,15 @@ function toRecentTarget(target, openedAt = /* @__PURE__ */ new Date()) {
     };
   }
   if (target.kind === "compare") {
-    const baseName = target.baseRef ?? target.defaultBranch;
+    const baseName2 = target.baseRef ?? target.defaultBranch;
     const head = target.branchName ?? target.headRef;
     return {
       ...base,
-      id: `compare:${key}:${baseName}...${head}`,
+      id: `compare:${key}:${baseName2}...${head}`,
       kind: "compare",
-      label: `${target.repoName} \xB7 ${baseName}..${head}`,
-      input: `${baseName}...${head}`,
-      base: baseName,
+      label: `${target.repoName} \xB7 ${baseName2}..${head}`,
+      input: `${baseName2}...${head}`,
+      base: baseName2,
       branch: head
     };
   }
@@ -21568,9 +22147,9 @@ function cleanHumanSentence(raw) {
 }
 function readProjectDescription(repoPath, repoName) {
   try {
-    const pkgPath = path22.join(repoPath, "package.json");
-    if (fs16.existsSync(pkgPath)) {
-      const pkg = JSON.parse(fs16.readFileSync(pkgPath, "utf8"));
+    const pkgPath = path23.join(repoPath, "package.json");
+    if (fs17.existsSync(pkgPath)) {
+      const pkg = JSON.parse(fs17.readFileSync(pkgPath, "utf8"));
       if (typeof pkg.description === "string" && pkg.description.trim().length >= 16) {
         return `${repoName} \u2014 ${cleanHumanSentence(pkg.description)}`;
       }
@@ -21580,9 +22159,9 @@ function readProjectDescription(repoPath, repoName) {
   try {
     const readmeCandidates = ["README.md", "readme.md", "Readme.md"];
     for (const name of readmeCandidates) {
-      const p = path22.join(repoPath, name);
-      if (!fs16.existsSync(p)) continue;
-      const lines = fs16.readFileSync(p, "utf8").split(/\r?\n/);
+      const p = path23.join(repoPath, name);
+      if (!fs17.existsSync(p)) continue;
+      const lines = fs17.readFileSync(p, "utf8").split(/\r?\n/);
       for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("![") || trimmed.startsWith("[![") || trimmed.startsWith(">") || trimmed.startsWith("```") || trimmed.startsWith("|") || trimmed.startsWith("-")) {
@@ -21617,6 +22196,9 @@ var MoleCodeEngine = class extends EventEmitter {
   lastRefreshSnapshot = null;
   lastRefreshContentKey = "";
   pinnedChanges = [];
+  /** Design proposals of the repository at `designPlansRepo`. */
+  designPlans = [];
+  designPlansRepo = "";
   activeAgentRun;
   watcher = null;
   debounceTimer = null;
@@ -21931,7 +22513,10 @@ var MoleCodeEngine = class extends EventEmitter {
       ...base,
       pinnedChanges: [...this.pinnedChanges],
       activeAgentRun: this.activeAgentRun,
-      architecture: this.architecture
+      architecture: this.architecture,
+      designPlans: this.plansOf(base.target.repoPath).map(
+        (p) => withDesignPlanPlacement(p, this.architecture)
+      )
     };
     composed.architecture = withArchitectureOverlayCounts(composed);
     composed.layers = produceAllMapLayers(composed);
@@ -21984,6 +22569,72 @@ var MoleCodeEngine = class extends EventEmitter {
   removePinnedChange(id) {
     this.pinnedChanges = this.pinnedChanges.filter((p) => p.id !== id);
     if (this.snapshot) this.publish(this.snapshot);
+  }
+  /** Saved design proposals of a repository, read from disk once and kept in step after. */
+  plansOf(repoPath) {
+    if (this.designPlansRepo !== repoPath) {
+      this.designPlansRepo = repoPath;
+      this.designPlans = loadDesignPlans(repoPath);
+    }
+    return this.designPlans;
+  }
+  getDesignPlans() {
+    return this.snapshot?.designPlans ?? [];
+  }
+  /**
+   * Adds a design proposal, or replaces the one with `id`, after checking it against the full
+   * architecture. Returns why it cannot apply when it does not.
+   */
+  saveDesignPlan(input, id) {
+    const t = createTranslator(this.getLanguage());
+    const snapshot = this.snapshot;
+    const model = this.architecture;
+    if (!snapshot || !model) {
+      const errors = [{ code: "unknownLayer" }];
+      return { ok: false, errors, message: describeDesignErrors(errors, t) };
+    }
+    const repoPath = snapshot.target.repoPath;
+    const plans = this.plansOf(repoPath);
+    const existing = id ? plans.find((p) => p.id === id) : void 0;
+    if (id && !existing) {
+      const errors = [{ code: "unknownOp", subject: id }];
+      return { ok: false, errors, message: describeDesignErrors(errors, t) };
+    }
+    const result = validateDesignDelta(input.delta, model);
+    if (!result.ok) return { ...result, message: describeDesignErrors(result.errors, t) };
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const note = typeof input.note === "string" ? input.note.trim().slice(0, MAX_NOTE_LENGTH) : "";
+    const plan = {
+      id: existing?.id ?? `plan-${randomUUID4().replace(/-/g, "").slice(0, 8)}`,
+      delta: result.delta,
+      ...note ? { note } : {},
+      summary: summarizeDesignDelta(result.delta, model, t),
+      affectedFiles: designAffectedFiles(result.delta, model),
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now
+    };
+    saveDesignPlan(repoPath, plan);
+    this.designPlans = existing ? plans.map((p) => p.id === plan.id ? plan : p) : [...plans, plan];
+    this.publishPlans(snapshot);
+    return { ok: true, plan: withDesignPlanPlacement(plan, model) };
+  }
+  removeDesignPlan(id) {
+    const snapshot = this.snapshot;
+    if (!snapshot) return false;
+    const plans = this.plansOf(snapshot.target.repoPath);
+    if (!plans.some((p) => p.id === id)) return false;
+    deleteDesignPlan(snapshot.target.repoPath, id);
+    this.designPlans = plans.filter((p) => p.id !== id);
+    this.publishPlans(snapshot);
+    return true;
+  }
+  /**
+   * A proposal changes only the plans and the planned overlay, so clients get just the plans
+   * (`plans` event) instead of the whole snapshot, and fetch the overlays of the level they show.
+   */
+  publishPlans(snapshot) {
+    this.snapshot = this.compose(snapshot);
+    this.emit("plans", this.snapshot.designPlans ?? []);
   }
   clearPinnedChanges() {
     this.pinnedChanges = [];
@@ -22039,11 +22690,11 @@ var MoleCodeEngine = class extends EventEmitter {
   }
   setupWatcher(repoPath) {
     this.stopWatcher();
-    if (!fs16.existsSync(repoPath)) {
+    if (!fs17.existsSync(repoPath)) {
       return;
     }
     try {
-      this.watcher = fs16.watch(
+      this.watcher = fs17.watch(
         repoPath,
         { recursive: true },
         (_eventType, filename) => {
@@ -22088,9 +22739,9 @@ var MoleCodeEngine = class extends EventEmitter {
 };
 
 // src/server/http-server.ts
-import fs18 from "node:fs";
+import fs19 from "node:fs";
 import http from "node:http";
-import path24 from "node:path";
+import path25 from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 
 // src/server/integrations.ts
@@ -22152,19 +22803,19 @@ function uninstallIntegrations(requested, options) {
 }
 
 // src/server/directory-browser.ts
-import fs17 from "node:fs";
+import fs18 from "node:fs";
 import os9 from "node:os";
-import path23 from "node:path";
+import path24 from "node:path";
 var MAX_ENTRIES = 500;
 function isGitRepositoryFolder(dirPath) {
-  return fs17.existsSync(path23.join(dirPath, ".git"));
+  return fs18.existsSync(path24.join(dirPath, ".git"));
 }
 function listRoots(platform) {
   if (platform !== "win32") return ["/"];
   const drives = [];
   for (let code = "A".charCodeAt(0); code <= "Z".charCodeAt(0); code += 1) {
     const drive = `${String.fromCharCode(code)}:\\`;
-    if (fs17.existsSync(drive)) drives.push(drive);
+    if (fs18.existsSync(drive)) drives.push(drive);
   }
   return drives;
 }
@@ -22172,27 +22823,27 @@ function listDirectory(requestedPath, options = {}) {
   const home = options.homeDir ?? os9.homedir();
   const platform = options.platform ?? process.platform;
   const typed = requestedPath?.trim() ? normalizeLocalPathInput(requestedPath, home) : home;
-  const dirPath = path23.resolve(home, typed);
-  if (!fs17.existsSync(dirPath)) {
+  const dirPath = path24.resolve(home, typed);
+  if (!fs18.existsSync(dirPath)) {
     throw pathNotFound(dirPath);
   }
-  if (!fs17.statSync(dirPath).isDirectory()) {
+  if (!fs18.statSync(dirPath).isDirectory()) {
     throw notADirectory(dirPath);
   }
   const entries = [];
   let dirents;
   try {
-    dirents = fs17.readdirSync(dirPath, { withFileTypes: true });
+    dirents = fs18.readdirSync(dirPath, { withFileTypes: true });
   } catch {
     throw notReadable(dirPath);
   }
   for (const dirent of dirents) {
     if (dirent.name.startsWith(".")) continue;
-    const childPath = path23.join(dirPath, dirent.name);
+    const childPath = path24.join(dirPath, dirent.name);
     let isDirectory = dirent.isDirectory();
     if (!isDirectory && dirent.isSymbolicLink()) {
       try {
-        isDirectory = fs17.statSync(childPath).isDirectory();
+        isDirectory = fs18.statSync(childPath).isDirectory();
       } catch {
         isDirectory = false;
       }
@@ -22206,7 +22857,7 @@ function listDirectory(requestedPath, options = {}) {
     if (entries.length >= MAX_ENTRIES) break;
   }
   entries.sort((a, b) => a.name.localeCompare(b.name, void 0, { sensitivity: "base" }));
-  const parent = path23.dirname(dirPath);
+  const parent = path24.dirname(dirPath);
   return {
     path: dirPath,
     ...parent !== dirPath ? { parent } : {},
@@ -22218,7 +22869,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "75ec4628f768" : "dev";
+var BUILD_ID = true ? "9e294bc26a91" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {
@@ -22233,15 +22884,15 @@ var MIME_TYPES = {
   ".woff2": "font/woff2"
 };
 function resolveDefaultStaticDir() {
-  const here = path24.dirname(fileURLToPath5(import.meta.url));
+  const here = path25.dirname(fileURLToPath5(import.meta.url));
   const candidates = [
-    path24.join(here, "public"),
-    path24.join(here, "..", "dist", "public"),
-    path24.join(here, "..", "..", "dist", "public"),
-    path24.join(process.cwd(), "dist", "public")
+    path25.join(here, "public"),
+    path25.join(here, "..", "dist", "public"),
+    path25.join(here, "..", "..", "dist", "public"),
+    path25.join(process.cwd(), "dist", "public")
   ];
   for (const dir of candidates) {
-    if (fs18.existsSync(path24.join(dir, "index.html"))) {
+    if (fs19.existsSync(path25.join(dir, "index.html"))) {
       return dir;
     }
   }
@@ -22331,6 +22982,9 @@ data: ${JSON.stringify(data)}
   };
   engine.on("snapshot", (snap) => {
     broadcastSse("snapshot", toClientSnapshot(snap));
+  });
+  engine.on("plans", (plans) => {
+    broadcastSse("plans", { plans });
   });
   engine.on("agent-progress", (run) => {
     broadcastSse("agent_run", run);
@@ -22562,6 +23216,30 @@ data: ${JSON.stringify(toClientSnapshot(currentSnap))}
         sendJson(res, 200, { pinnedChanges: [] });
         return;
       }
+      if (req.method === "GET" && pathname === "/api/plans") {
+        sendJson(res, 200, { plans: engine.getDesignPlans() });
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/plans" || req.method === "PUT" && pathname.startsWith("/api/plans/")) {
+        const id = req.method === "PUT" ? decodeURIComponent(pathname.slice("/api/plans/".length)) : void 0;
+        const body = await readJsonBody(req);
+        const result = engine.saveDesignPlan({ delta: body.delta, note: body.note }, id);
+        if (!result.ok) {
+          sendJson(res, 400, { error: result.message, errors: result.errors });
+          return;
+        }
+        sendJson(res, 200, { plan: result.plan, plans: engine.getDesignPlans() });
+        return;
+      }
+      if (req.method === "DELETE" && pathname.startsWith("/api/plans/")) {
+        const id = decodeURIComponent(pathname.slice("/api/plans/".length));
+        if (!engine.removeDesignPlan(id)) {
+          sendJson(res, 404, { error: `Unknown plan: ${id}` });
+          return;
+        }
+        sendJson(res, 200, { plans: engine.getDesignPlans() });
+        return;
+      }
       if (req.method === "POST" && (pathname === "/api/apply" || pathname === "/api/apply-changes")) {
         const body = await readJsonBody(req);
         const run = await engine.applyChanges({
@@ -22788,24 +23466,24 @@ data: ${JSON.stringify(toClientSnapshot(currentSnap))}
       const staticDir = options.staticDir ?? resolveDefaultStaticDir();
       if (staticDir) {
         const relReq = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-        const resolvedAsset = path24.resolve(staticDir, relReq);
-        if (resolvedAsset.startsWith(path24.resolve(staticDir)) && fs18.existsSync(resolvedAsset) && fs18.statSync(resolvedAsset).isFile()) {
-          const ext = path24.extname(resolvedAsset).toLowerCase();
+        const resolvedAsset = path25.resolve(staticDir, relReq);
+        if (resolvedAsset.startsWith(path25.resolve(staticDir)) && fs19.existsSync(resolvedAsset) && fs19.statSync(resolvedAsset).isFile()) {
+          const ext = path25.extname(resolvedAsset).toLowerCase();
           res.writeHead(200, {
             "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
             "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600"
           });
-          fs18.createReadStream(resolvedAsset).pipe(res);
+          fs19.createReadStream(resolvedAsset).pipe(res);
           return;
         }
         if (!pathname.startsWith("/api/")) {
-          const indexFile = path24.join(staticDir, "index.html");
-          if (fs18.existsSync(indexFile)) {
+          const indexFile = path25.join(staticDir, "index.html");
+          if (fs19.existsSync(indexFile)) {
             res.writeHead(200, {
               "Content-Type": "text/html; charset=utf-8",
               "Cache-Control": "no-cache"
             });
-            fs18.createReadStream(indexFile).pipe(res);
+            fs19.createReadStream(indexFile).pipe(res);
             return;
           }
         }

@@ -200,6 +200,10 @@ export async function startMoleCodeServer(
     broadcastSse("snapshot", toClientSnapshot(snap));
   });
 
+  engine.on("plans", (plans) => {
+    broadcastSse("plans", { plans });
+  });
+
   engine.on("agent-progress", (run) => {
     broadcastSse("agent_run", run);
   });
@@ -469,7 +473,38 @@ export async function startMoleCodeServer(
         return;
       }
 
-      // 6. Autonomous Agent Execution (Worktree -> PR or Local Working Tree)
+      // 6. Design proposals drawn on the architecture map (planned, not yet code)
+      if (req.method === "GET" && pathname === "/api/plans") {
+        sendJson(res, 200, { plans: engine.getDesignPlans() });
+        return;
+      }
+
+      if (
+        (req.method === "POST" && pathname === "/api/plans") ||
+        (req.method === "PUT" && pathname.startsWith("/api/plans/"))
+      ) {
+        const id = req.method === "PUT" ? decodeURIComponent(pathname.slice("/api/plans/".length)) : undefined;
+        const body = await readJsonBody<{ delta?: unknown; note?: unknown }>(req);
+        const result = engine.saveDesignPlan({ delta: body.delta, note: body.note }, id);
+        if (!result.ok) {
+          sendJson(res, 400, { error: result.message, errors: result.errors });
+          return;
+        }
+        sendJson(res, 200, { plan: result.plan, plans: engine.getDesignPlans() });
+        return;
+      }
+
+      if (req.method === "DELETE" && pathname.startsWith("/api/plans/")) {
+        const id = decodeURIComponent(pathname.slice("/api/plans/".length));
+        if (!engine.removeDesignPlan(id)) {
+          sendJson(res, 404, { error: `Unknown plan: ${id}` });
+          return;
+        }
+        sendJson(res, 200, { plans: engine.getDesignPlans() });
+        return;
+      }
+
+      // 7. Autonomous Agent Execution (Worktree -> PR or Local Working Tree)
       if (
         req.method === "POST" &&
         (pathname === "/api/apply" || pathname === "/api/apply-changes")
