@@ -7,6 +7,7 @@ import {
   startFlowLensServer,
   type RunningFlowLensServer
 } from "../../src/server/http-server.js";
+import { sanitizePlainTextLabel } from "../../src/ui/layout.js";
 
 const ARTIFACT_DIR = path.join(os.tmpdir(), "flowlens-visual-audit");
 
@@ -316,7 +317,7 @@ const CHROME_SURFACES = [
 async function assertZeroChromeIntersections(
   page: import("@playwright/test").Page
 ) {
-  const selectors = [...CHROME_SURFACES, "[data-testid='chrome-place-card']"];
+  const selectors = [...CHROME_SURFACES, "[data-testid='context-card']"];
   const boxes: Array<{ sel: string; x: number; y: number; width: number; height: number }> = [];
   for (const sel of selectors) {
     const loc = page.locator(sel);
@@ -616,27 +617,33 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones,
   await page.getByLabel("Close navigation panel").click();
   await page.mouse.move(760, 460);
 
-  // 4. Select a Flow -> Place Card Opens with ZERO Chrome Overlap + Pin Planned Change
+  // 4. Select a Flow -> Contextual Card Opens with ZERO Chrome Overlap + Queue a Planned Change scoped to it
   await page.locator(".fl-scenario-card").first().click();
   await page.waitForTimeout(250);
-  await expect(page.getByTestId("chrome-place-card")).toBeVisible();
+  await expect(page.getByTestId("context-card")).toBeVisible();
   await expect(page.getByTestId("chrome-composer-dock")).toBeVisible();
   await assertZeroChromeIntersections(page);
   await page.screenshot({
     path: path.join(ARTIFACT_DIR, "03-desktop-selected-place-card.png")
   });
 
+  await page.getByRole("button", { name: "Change this" }).click();
+  await expect(page.getByTestId("composer-scope-chip")).toBeVisible();
   await page
-    .locator(".fl-composer-card textarea")
+    .getByRole("group", { name: "What the agent does with it" })
+    .getByRole("button", { name: "Queue" })
+    .click();
+  await page
+    .getByTestId("composer-input")
     .fill("Add idempotency key validation before ledger write");
-  await page.getByRole("button", { name: /Queue/i }).click();
+  await page.getByTestId("composer-input").press("Enter");
   await page.waitForTimeout(300);
   await expect(page.getByTestId("planned-layer-sheet").first()).toBeVisible();
   await expect(
     page.getByTestId("planned-layer-sheet").first()
   ).toContainText("idempotency key");
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("chrome-place-card")).toHaveCount(0);
+  await expect(page.getByTestId("context-card")).toHaveCount(0);
 
   // 5. "Start here" Row Inside "Where you are" Dives Into Journey Root + Pre-Blurred Outer World + Scoped L1 Overlays!
   await expect(page.getByTestId("strata-here-marker")).toHaveAttribute(
@@ -1326,6 +1333,214 @@ function collectMultiLineNavigatorRows() {
   });
 }
 
+/**
+ * Runs in the page: composer and card controls whose words wrap onto a second line or
+ * spill out of the control, and a bottom bar whose controls no longer fit in it.
+ */
+function collectWrappedControls() {
+  const problems: string[] = [];
+  const roots = Array.from(
+    document.querySelectorAll<HTMLElement>(
+      "[data-testid='chrome-composer-dock'] .fl-composer-bar, [data-testid='context-card-actions']"
+    )
+  );
+  for (const root of roots) {
+    if (root.scrollWidth > root.clientWidth + 1) {
+      const widths = Array.from(root.children)
+        .map((c) => `${(c as HTMLElement).className.split(" ")[0]}=${Math.round(c.getBoundingClientRect().width)}`)
+        .join(", ");
+      problems.push(`${root.className}: controls overflow (${root.scrollWidth} > ${root.clientWidth}): ${widths}`);
+    }
+    const controls = Array.from(
+      root.querySelectorAll<HTMLElement>("button, [role='tab'], .fl-composer-scope-chip")
+    );
+    for (const control of controls) {
+      const box = control.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) continue;
+      const lineTops = new Set<number>();
+      const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
+      for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+        if (!(text.textContent ?? "").trim()) continue;
+        // Labels deliberately cut with an ellipsis carry their full text as a tooltip.
+        if (text.parentElement?.closest("[data-truncate='tooltip']")) continue;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        for (const r of Array.from(range.getClientRects())) {
+          if (r.width === 0 || r.height === 0) continue;
+          const mid = Math.round(r.top + r.height / 2);
+          if (![...lineTops].some((t) => Math.abs(t - mid) <= r.height / 2)) lineTops.add(mid);
+          if (r.right > box.right + 1 || r.left < box.left - 1) {
+            problems.push(`"${(control.textContent ?? "").trim()}": text spills out of its control`);
+          }
+        }
+      }
+      if (lineTops.size > 1) {
+        problems.push(`"${(control.textContent ?? "").trim()}": wraps onto ${lineTops.size} lines`);
+      }
+    }
+  }
+  return problems;
+}
+
+type Box = { x: number; y: number; width: number; height: number };
+
+function boxesIntersect(a: Box, b: Box): boolean {
+  return (
+    a.x < b.x + b.width - 1 &&
+    a.x + a.width - 1 > b.x &&
+    a.y < b.y + b.height - 1 &&
+    a.y + a.height - 1 > b.y
+  );
+}
+
+/** The card must sit inside the safe zone: clear of every chrome surface and of the item it describes. */
+async function assertContextCardClear(
+  page: import("@playwright/test").Page,
+  selectedBox: Box,
+  label: string
+) {
+  const card = (await page.getByTestId("context-card").boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(card.x, `${label}: card left edge`).toBeGreaterThanOrEqual(0);
+  expect(card.y, `${label}: card top edge`).toBeGreaterThanOrEqual(0);
+  expect(card.x + card.width, `${label}: card right edge`).toBeLessThanOrEqual(viewport.width);
+  expect(card.y + card.height, `${label}: card bottom edge`).toBeLessThanOrEqual(viewport.height);
+  expect(boxesIntersect(card, selectedBox), `${label}: card covers the selected item`).toBe(false);
+  for (const sel of [...CHROME_SURFACES, "[data-testid='strata-navigator']"]) {
+    const loc = page.locator(sel);
+    if ((await loc.count()) === 0 || !(await loc.first().isVisible())) continue;
+    const box = await loc.first().boundingBox();
+    if (!box || box.width === 0 || box.height === 0) continue;
+    expect(boxesIntersect(card, box), `${label}: card intersects ${sel}`).toBe(false);
+  }
+}
+
+/** A point on the bare map (no node, no chrome) so a click there means "click the map". */
+function findBareMapPoint(): { x: number; y: number } | null {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  for (let y = 100; y < h - 100; y += 24) {
+    for (let x = 40; x < w - 40; x += 24) {
+      const el = document.elementFromPoint(x, y);
+      if (
+        el &&
+        el.closest("[data-testid='world-map']") &&
+        !el.closest(
+          "[data-testid='map-node'], [data-flow-region-id], button, a, input, [data-testid='context-card'], [data-testid^='chrome'], [data-testid='strata-navigator']"
+        )
+      ) {
+        return { x, y };
+      }
+    }
+  }
+  return null;
+}
+
+test("Single contextual card: selecting a flow opens one card with its name and four actions, clear of chrome and the flow; Ask and Change pre-scope the composer; Esc and a map click close it (1520 and 820)", async ({
+  browser
+}) => {
+  const snapContext = await browser.newContext();
+  const snap = (await (
+    await snapContext.request.get(`${server!.url}api/snapshot`)
+  ).json()) as { scenarios: Array<{ id: string; title: string }> };
+  await snapContext.close();
+
+  for (const viewport of [
+    { width: 1520, height: 920 },
+    { width: 820, height: 900 }
+  ]) {
+    const size = `${viewport.width}x${viewport.height}`;
+    const context = await browser.newContext({ viewport });
+    await context.addInitScript(() =>
+      window.localStorage.setItem("flowlens.coach.dismissed.v1", "1")
+    );
+    const page = await context.newPage();
+    await page.goto(server!.url, { waitUntil: "networkidle" });
+    await expect(page.locator(".fl-scenario-card").first()).toBeVisible();
+    await page.waitForTimeout(700);
+
+    const expectControlsOnOneLine = async (state: string) =>
+      expect(await page.evaluate(collectWrappedControls), `${size} ${state}: wrapped controls`).toEqual([]);
+    await expectControlsOnOneLine("ask");
+    await page.getByRole("tab", { name: "Build" }).click();
+    await expectControlsOnOneLine("build");
+    await page.getByRole("tab", { name: "Ask" }).click();
+
+    const flowSlot = page.locator(".fl-scenario-region-slot").first();
+    const flowCard = flowSlot.locator(".fl-scenario-card");
+    const flowId = (await flowSlot.getAttribute("data-flow-region-id"))!;
+    const flow = snap.scenarios.find((s) => s.id === flowId)!;
+    await flowCard.click();
+
+    const card = page.getByTestId("context-card");
+    await expect(card).toHaveCount(1);
+    await expect(card).toBeVisible();
+    await expect(page.getByTestId("context-card-title")).toHaveText(
+      sanitizePlainTextLabel(flow.title)
+    );
+    for (const action of ["Dive in", "View code", "Ask about this", "Change this"]) {
+      await expect(card.getByRole("button", { name: action })).toBeVisible();
+    }
+    const selectedBox = (await flowSlot.boundingBox())!;
+    await assertContextCardClear(page, selectedBox, `${size} opened`);
+    await expectControlsOnOneLine("card open");
+    await page.screenshot({ path: path.join(ARTIFACT_DIR, `16-context-card-${size}.png`) });
+
+    // Ask pre-scopes the composer to this flow and focuses it.
+    await card.getByRole("button", { name: "Ask about this" }).click();
+    await expect(page.getByRole("tab", { name: "Ask" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("composer-scope-chip")).toHaveAttribute(
+      "title",
+      sanitizePlainTextLabel(flow.title)
+    );
+    await expect(page.getByTestId("composer-input")).toHaveAttribute(
+      "aria-label",
+      `Ask about ${sanitizePlainTextLabel(flow.title)}`
+    );
+    await expect(page.getByTestId("composer-input")).toBeFocused();
+    await expectControlsOnOneLine("scoped ask");
+    await page.getByTestId("composer-input").fill("What breaks if this changes?");
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".fl-composer-answer-card")).toContainText("About:");
+    // The answer grows the bottom bar upward; the card must still stay clear of it.
+    await page.waitForTimeout(200);
+    await assertContextCardClear(page, selectedBox, `${size} with answer`);
+
+    // Change switches the composer to Build, scoped to the same flow.
+    await card.getByRole("button", { name: "Change this" }).click();
+    await expect(page.getByRole("tab", { name: "Build" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("composer-scope-chip")).toBeVisible();
+    const targets = page.getByRole("group", { name: "What the agent does with it" });
+    for (const target of ["PR", "Local", "Queue"]) {
+      await targets.getByRole("button", { name: target }).click();
+      await expectControlsOnOneLine(`scoped build (${target})`);
+    }
+    await page.screenshot({ path: path.join(ARTIFACT_DIR, `17-scoped-build-${size}.png`) });
+
+    // Esc closes the card (even with focus in the composer).
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+
+    // Only one card at a time: selecting another flow replaces it.
+    await flowCard.click();
+    await expect(card).toHaveCount(1);
+    const secondSlot = page.locator(".fl-scenario-region-slot").nth(1);
+    if ((await secondSlot.count()) > 0 && (await secondSlot.isVisible())) {
+      await secondSlot.locator(".fl-scenario-card").click();
+      await expect(card).toHaveCount(1);
+      await page.waitForTimeout(200);
+      await assertContextCardClear(page, (await secondSlot.boundingBox())!, `${size} second flow`);
+    }
+
+    // A click on the bare map closes it.
+    const bare = await page.evaluate(findBareMapPoint);
+    expect(bare, `${size}: a bare map point to click`).not.toBeNull();
+    await page.mouse.click(bare!.x, bare!.y);
+    await expect(card).toHaveCount(0);
+    await context.close();
+  }
+});
+
 test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chrome text, zero overlaps with each other or the default-fit map (1520 and 820)", async ({
   browser
 }) => {
@@ -1493,7 +1708,7 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
         await searchInput.fill("Server");
         const flowHit = page
           .locator(".fl-map-search-hit")
-          .filter({ hasText: "Flow" })
+          .filter({ has: page.locator(".fl-map-hit-kind", { hasText: /^Flow$/ }) })
           .first();
         if ((await flowHit.count()) > 0) {
           await flowHit.dispatchEvent("mousedown");

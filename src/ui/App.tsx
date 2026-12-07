@@ -28,7 +28,11 @@ import {
 } from "./api";
 import { AgentRunBanner } from "./components/AgentRunBanner";
 import { CodeSheet } from "./components/CodeSheet";
-import { CommandComposer } from "./components/CommandComposer";
+import {
+  CommandComposer,
+  type ComposerModeTrigger
+} from "./components/CommandComposer";
+import { ContextCard } from "./components/ContextCard";
 import {
   closeConceptPopup,
   ConceptOverlayHost,
@@ -42,6 +46,7 @@ import {
 } from "./components/StrataNavigator";
 import { WorldMapCanvas } from "./components/WorldMapCanvas";
 import { registerDynamicConcepts } from "./concepts";
+import { resolveContextCard, type ComposerScope } from "./contextCard";
 import { createDemoSnapshot, DEFAULT_SETTINGS } from "./demoData";
 import {
   computeEffectiveFlowCoverage,
@@ -52,23 +57,16 @@ import type {
   ApplyChangesRequest,
   AuthStatusPayload,
   CodeSheetState,
-  DeepQuestionRequest,
   FlowLensSettings,
   FlowLensSnapshot,
   MapLayer,
   PinnedChangeItem,
-  QuestionThreadItem,
   SelectedElement,
   TriggerKind,
   UiTheme
 } from "./types";
 import { resolveFallbackLayersFromSnapshot } from "./worldLayoutEngine";
 
-const InspectorDrawer = lazy(() =>
-  import("./components/InspectorDrawer").then((m) => ({
-    default: m.InspectorDrawer
-  }))
-);
 const SettingsModal = lazy(() =>
   import("./components/SettingsModal").then((m) => ({
     default: m.SettingsModal
@@ -132,11 +130,8 @@ export function App() {
     TriggerKind | "all"
   >("all");
   const [selected, setSelected] = useState<SelectedElement | null>(null);
-  const [inspectorAction, setInspectorAction] = useState<{
-    seq: number;
-    tab?: "overview" | "connections" | "ask";
-    focusChangeBox?: boolean;
-  } | null>(null);
+  const [selectionAnchor, setSelectionAnchor] = useState<Element | null>(null);
+  const lastPointerTargetRef = useRef<Element | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [sseConnected, setSseConnected] = useState(false);
@@ -145,12 +140,8 @@ export function App() {
   const [submittingPin, setSubmittingPin] = useState(false);
   const [applyingAgent, setApplyingAgent] = useState(false);
   const [agentRun, setAgentRun] = useState<AgentRunState | null>(null);
-  const [questions, setQuestions] = useState<QuestionThreadItem[]>([]);
-  const [composerTrigger, setComposerTrigger] = useState<{
-    seq: number;
-    mode: "ask" | "build";
-    initialPrompt?: string;
-  } | null>(null);
+  const [composerTrigger, setComposerTrigger] =
+    useState<ComposerModeTrigger | null>(null);
 
   const showTransientError = useCallback((msg: string) => {
     setToastError(msg);
@@ -416,6 +407,12 @@ export function App() {
     (el: SelectedElement) => {
       if (el.kind === "step") {
         handleOpenStepCode(el.scenarioId, el.stepId);
+      } else if (el.kind === "rule") {
+        const rule = scenarios
+          .find((s) => s.id === el.scenarioId)
+          ?.steps.find((st) => st.id === el.stepId)
+          ?.decisions.find((d) => d.id === el.ruleId);
+        handleOpenStepCode(el.scenarioId, el.stepId, rule?.line);
       } else if (el.kind === "scenario") {
         const scen = scenarios.find((s) => s.id === el.id);
         if (scen && scen.steps[0]) {
@@ -524,30 +521,68 @@ export function App() {
     handleAutoFoldDepth
   ]);
 
-  const handleSelectElement = useCallback(
-    (
-      el: SelectedElement | null,
-      options?: {
-        tab?: "overview" | "connections" | "ask";
-        focusChangeBox?: boolean;
-      }
-    ) => {
-      setSelected(el);
-      if (el?.kind === "scenario") {
-        setActiveFlowId(el.id);
-      } else if (el?.kind === "step") {
-        setActiveFlowId(el.scenarioId);
-        setActiveStepId(el.stepId);
-      }
-      if (el && (options?.tab || options?.focusChangeBox)) {
-        setInspectorAction((prev) => ({
-          seq: (prev?.seq ?? 0) + 1,
-          tab: options.tab,
-          focusChangeBox: options.focusChangeBox
-        }));
-      }
+  // The card keeps clear of what was clicked, even for items without a map id.
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      lastPointerTargetRef.current = e.target instanceof Element ? e.target : null;
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, []);
+
+  const handleSelectElement = useCallback((el: SelectedElement | null) => {
+    setSelected(el);
+    setSelectionAnchor(
+      el
+        ? (lastPointerTargetRef.current?.closest(
+            "button, [data-testid='map-node']"
+          ) ?? null)
+        : null
+    );
+    if (el?.kind === "scenario") {
+      setActiveFlowId(el.id);
+    } else if (el?.kind === "step" || el?.kind === "rule") {
+      setActiveFlowId(el.scenarioId);
+      setActiveStepId(el.stepId);
+    }
+  }, []);
+
+  const openScopedComposer = useCallback(
+    (mode: "ask" | "build", scope: ComposerScope) => {
+      setComposerTrigger((prev) => ({
+        seq: (prev?.seq ?? 0) + 1,
+        mode,
+        scope
+      }));
     },
     []
+  );
+
+  /** Ask or Change from the code view: back to the map with the item selected and the composer scoped. */
+  const handleScopedComposerFromCode = useCallback(
+    (el: SelectedElement, mode: "ask" | "build") => {
+      if (!snapshot) return;
+      const model = resolveContextCard(snapshot, el, scenarios);
+      setCodeSheet(null);
+      handleSelectElement(el);
+      if (model) {
+        openScopedComposer(mode, model.scope);
+      }
+    },
+    [handleSelectElement, openScopedComposer, scenarios, snapshot]
+  );
+
+  const handleCardDiveIn = useCallback(
+    (el: SelectedElement) => {
+      setSelected(null);
+      if (el.kind === "scenario") {
+        handleDiveIntoFlow(el.id);
+      } else if (el.kind === "step" || el.kind === "rule") {
+        setExpandedFlowIds((prev) => new Set(prev).add(el.scenarioId));
+        handleToggleStepDesign(el.scenarioId, el.stepId, { forceOpen: true });
+      }
+    },
+    [handleDiveIntoFlow, handleToggleStepDesign]
   );
 
   const handleToggleLayerKind = useCallback(
@@ -643,52 +678,6 @@ export function App() {
       setRefreshing(false);
     }
   }, [showTransientError]);
-
-  const handleAskQuestion = useCallback(async (req: DeepQuestionRequest) => {
-    const id = `q-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const pendingItem: QuestionThreadItem = {
-      id,
-      elementType: req.elementType,
-      elementId: req.elementId,
-      question: req.question,
-      referencedFiles: [],
-      loading: true,
-      askedAt: new Date().toISOString()
-    };
-    setQuestions((prev) => [pendingItem, ...prev]);
-
-    try {
-      const res = await askDeepQuestion(req);
-      setQuestions((prev) =>
-        prev.map((q) =>
-          q.id === id
-            ? {
-                ...q,
-                loading: false,
-                answer: res.answer,
-                provider: res.provider,
-                referencedFiles: res.referencedFiles
-              }
-            : q
-        )
-      );
-    } catch (err) {
-      setQuestions((prev) =>
-        prev.map((q) =>
-          q.id === id
-            ? {
-                ...q,
-                loading: false,
-                error:
-                  err instanceof Error
-                    ? err.message
-                    : "Failed to answer question."
-              }
-            : q
-        )
-      );
-    }
-  }, []);
 
   const handlePinChange = useCallback(
     async (draft: Omit<PinnedChangeItem, "id" | "createdAt">) => {
@@ -1072,6 +1061,7 @@ export function App() {
           codeSheetOpen={Boolean(codeSheet)}
           language={language}
           applyingAgent={applyingAgent}
+          submittingPin={submittingPin}
           externalModeTrigger={composerTrigger}
           onAskSystem={askDeepQuestion}
           onFocusMatchedScenario={(fid, sid) => {
@@ -1080,6 +1070,7 @@ export function App() {
           }}
           onBuildFeature={handleApplyAgent}
           askScope={askScope}
+          onQueueChange={handlePinChange}
         />
 
         {codeSheet && (
@@ -1091,13 +1082,10 @@ export function App() {
             }
             onClose={() => setCodeSheet(null)}
             onOpenInspectorAsk={(el) =>
-              handleSelectElement(el, { tab: "ask" })
+              handleScopedComposerFromCode(el, "ask")
             }
             onOpenInspectorSteer={(el) =>
-              handleSelectElement(el, {
-                tab: "overview",
-                focusChangeBox: true
-              })
+              handleScopedComposerFromCode(el, "build")
             }
             onSelectCollaborator={(nodeId) =>
               handleSelectElement({ kind: "node", id: nodeId })
@@ -1108,30 +1096,24 @@ export function App() {
           />
         )}
 
-        <Suspense fallback={null}>
-          {selected && (
-            <InspectorDrawer
-              snapshot={snapshot}
-              selected={selected}
-              language={language}
-              questions={questions}
-              submittingPin={submittingPin}
-              applyingAgent={applyingAgent}
-              requestedAction={inspectorAction}
-              onClose={() => setSelected(null)}
-              onSelectElement={(el) => setSelected(el)}
-              onDrillDownStage={(id) => handleDiveIntoFlow(id)}
-              onOpenImprovement={(impId) =>
-                setSelected({ kind: "improvement", id: impId })
-              }
-              onAskQuestion={handleAskQuestion}
-              onPinChange={handlePinChange}
-              onApplyNow={handleApplyAgent}
-              onOpenCodeSheet={handleOpenCodeFromElement}
-              onDiveIntoScenario={handleDiveIntoFlow}
-            />
-          )}
-        </Suspense>
+        {selected && !codeSheet && (
+          <ContextCard
+            key={JSON.stringify(selected)}
+            snapshot={snapshot}
+            scenarios={scenarios}
+            selected={selected}
+            language={language}
+            fallbackAnchor={selectionAnchor}
+            onClose={() => setSelected(null)}
+            onDiveIn={handleCardDiveIn}
+            onViewCode={handleOpenCodeFromElement}
+            onAsk={(scope) => openScopedComposer("ask", scope)}
+            onChange={(scope) => openScopedComposer("build", scope)}
+            onOpenImprovement={(impId) =>
+              handleSelectElement({ kind: "improvement", id: impId })
+            }
+          />
+        )}
       </main>
 
       <ConceptOverlayHost
