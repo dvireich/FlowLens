@@ -1244,7 +1244,7 @@ export const he: typeof en = {
       orchestrator: "קוד אחר"
     },
     architecture: {
-      usesIts: "משתמשת ב-{names} שלה.",
+      usesIts: "נעזרת בחלקים שלה: {terms}.",
       toolingName: "כלי עזר",
       toolingPurpose: "קבצי עזר מחוץ למוצר, שאף חלק בו לא תלוי בהם: {files}.",
       integrationsName: "אינטגרציות",
@@ -1254,12 +1254,12 @@ export const he: typeof en = {
       accessName: "גישה אל {systems}",
       sharedPartsName: "חלקים משותפים",
       integrations: "מאפשרת לעבוד עם {repo} דרך {audiences}.",
-      drawsTopic: "מציגה על המסך את {topic}.",
+      drawsTopic: "מציגה על המסך: {terms}.",
       drawsScreen: "מציגה את מה שרואים על המסך.",
       talks: "מתקשרת עם {systems} עבור שאר החלקים של {repo}.",
-      talksAbout: "מתקשרת עם {systems} כדי לעבוד עם {topic}.",
-      handles: "מטפלת ב-{topic}.",
-      holdsCode: "מכילה את הקוד של {word}.",
+      talksAbout: "מתקשרת עם {systems} לצורך עבודה עם: {terms}.",
+      handles: "אחראית על: {terms}.",
+      holdsCode: "מכילה קוד: {word}.",
       supports: "תומכת בשאר החלקים של {repo}."
     },
     stages: {

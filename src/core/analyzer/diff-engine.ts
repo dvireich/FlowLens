@@ -23,7 +23,13 @@ import {
   describeStructuralRole,
   type ParsedFileResult
 } from "./polyglot-parser.js";
-import { createTranslator, DEFAULT_LANGUAGE, type LanguageCode, type Translator } from "../../i18n/index.js";
+import {
+  createTranslator,
+  DEFAULT_LANGUAGE,
+  isWrittenIn,
+  type LanguageCode,
+  type Translator
+} from "../../i18n/index.js";
 
 export interface AnalyzedGraphResult {
   totalFiles: number;
@@ -1153,6 +1159,12 @@ export function localizeGraphProse(
       touchesExternalSystems: node.methods.some((m) => (m.callsExternal?.length ?? 0) > 0)
     };
     node.role = describeStructuralRole(facts, t);
+    if (node.summarySource === "doc" && !isWrittenIn(node.summary, language)) {
+      // The author's words are shown only in the language they were written in; elsewhere the
+      // structural purpose speaks, and the comment stays evidence for the AI.
+      node.authorDoc = node.summary;
+      node.summarySource = "structural";
+    }
     if (node.summarySource === "structural") node.summary = describeStructuralPurpose(facts, t);
     if (node.diffStatus === "unchanged") continue;
     node.diffSummary = synthesizeConcreteNodeDiffSummary(node, graph.edges, nodeById, t);

@@ -16,6 +16,7 @@ export const LANGUAGES = {
     nativeName: "English",
     locale: "en-US",
     dir: "ltr",
+    script: "Latin",
     aliases: [],
     catalog: en
   },
@@ -24,6 +25,7 @@ export const LANGUAGES = {
     nativeName: "עברית",
     locale: "he-IL",
     dir: "rtl",
+    script: "Hebrew",
     aliases: ["iw"],
     catalog: he
   }
@@ -37,6 +39,8 @@ export interface LanguageDefinition {
   /** BCP 47 locale used for plural rules and number and date formatting. */
   readonly locale: string;
   readonly dir: TextDirection;
+  /** Unicode script its prose is written in (a \p{Script=…} name), to tell its text from other languages'. */
+  readonly script: string;
   /** Legacy or alternative ISO 639 codes that also select this language. */
   readonly aliases: readonly string[];
   readonly catalog: Catalog;
@@ -95,4 +99,25 @@ export function resolveLanguage(
     return preference;
   }
   return detectLanguage(systemLocales);
+}
+
+const WORD_PATTERN = /\p{L}+/gu;
+const scriptPatterns = new Map<string, RegExp>();
+
+/**
+ * Whether a text is prose in the given language's script: most of its words are written in it.
+ * Terms engineers keep in another script ("ה-API", "cache") do not change what a sentence is
+ * written in; a sentence with no words is not prose in any language.
+ */
+export function isWrittenIn(text: string, code: LanguageCode): boolean {
+  const script = LANGUAGES[code].script;
+  let pattern = scriptPatterns.get(script);
+  if (!pattern) {
+    pattern = new RegExp(`^\\p{Script=${script}}`, "u");
+    scriptPatterns.set(script, pattern);
+  }
+  const words = text.match(WORD_PATTERN) ?? [];
+  if (words.length === 0) return false;
+  const inScript = words.filter((word) => pattern.test(word)).length;
+  return inScript * 2 >= words.length;
 }

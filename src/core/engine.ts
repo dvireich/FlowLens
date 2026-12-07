@@ -49,6 +49,7 @@ import { loadSettings as loadStoreSettings } from "../providers/settings-store.j
 import {
   createTranslator,
   isLanguageCode,
+  isWrittenIn,
   LANGUAGE_CODES,
   type LanguageCode,
   type Translator
@@ -83,6 +84,8 @@ interface EngineAnalysis {
   parsedHeadFiles: ParsedFileResult[];
   proseContext: GraphProseContext;
   productNames: string[];
+  /** The project's own description (package.json, README), as written: evidence in any language. */
+  projectDescription: string;
   prefetchScheduled: boolean;
 }
 
@@ -119,12 +122,11 @@ function cleanHumanSentence(raw: string): string {
     : `${firstSentence}.`;
 }
 
-function extractHumanProjectPurpose(
-  repoPath: string,
-  repoName: string,
-  scenarios: NonNullable<MoleCodeSnapshot["scenarios"]>,
-  t: Translator
-): string {
+/**
+ * The project's own one-line description from package.json or the README, in whatever language the
+ * project wrote it; empty when it has none.
+ */
+function readProjectDescription(repoPath: string, repoName: string): string {
   try {
     const pkgPath = path.join(repoPath, "package.json");
     if (fs.existsSync(pkgPath)) {
@@ -170,11 +172,28 @@ function extractHumanProjectPurpose(
   } catch {
     // Ignore unreadable README
   }
+  return "";
+}
 
+/**
+ * The system's one-line purpose before the AI writes one: the project's own description when it
+ * is written in the explanation language, otherwise what its main journeys do.
+ */
+function extractHumanProjectPurpose(
+  description: string,
+  repoName: string,
+  scenarios: NonNullable<MoleCodeSnapshot["scenarios"]>,
+  t: Translator
+): string {
+  if (description && isWrittenIn(description, t.language)) return description;
+  // A title goes mid-sentence in lower case only in a script that has case; elsewhere (Hebrew) its
+  // first word has no case and lowering it would only mangle code and product names in it.
+  const inSentence = (title: string): string =>
+    title.charAt(0).toLowerCase() !== title.charAt(0).toUpperCase() ? title.toLowerCase() : title;
   const primaryTitles = scenarios
     .filter((s) => !s.parentFlowId)
     .slice(0, 3)
-    .map((s) => s.title.replace(/\s+/g, " ").trim().toLowerCase());
+    .map((s) => inSentence(s.title.replace(/\s+/g, " ").trim()));
   if (primaryTitles.length >= 2) {
     return t("fallback.system.handlesTwo", { repo: repoName, first: primaryTitles[0]!, second: primaryTitles[1]! });
   }
@@ -290,6 +309,7 @@ export class MoleCodeEngine extends EventEmitter {
       parsedHeadFiles: analysis.parsedHeadFiles,
       proseContext: analysis.proseContext,
       productNames: readProductNames(resolvedTarget.repoPath),
+      projectDescription: readProjectDescription(resolvedTarget.repoPath, resolvedTarget.repoName),
       prefetchScheduled: false
     };
     this.emit("analysis", { target: resolvedTarget });
@@ -342,7 +362,7 @@ export class MoleCodeEngine extends EventEmitter {
 
     // Ground initial system one-line purpose in real project metadata / natural journey summary before AI finishes!
     const groundedPurpose = extractHumanProjectPurpose(
-      resolvedTarget.repoPath,
+      analysis.projectDescription,
       resolvedTarget.repoName,
       scenarios,
       t
@@ -382,7 +402,10 @@ export class MoleCodeEngine extends EventEmitter {
       activeAgentRun: this.activeAgentRun
     };
 
+    // The architecture reads the project's own description whatever language it is in; whether it
+    // can be shown as a purpose is decided where it is shown.
     const evidence = collectArchitectureEvidence(snapshot);
+    if (analysis.projectDescription) evidence.projectPurpose = analysis.projectDescription;
     const architecture = loadCachedArchitecture(evidence) ?? buildDeterministicArchitecture(evidence);
     const semanticSignature = computeSemanticSignature(snapshot);
     const enrichment = loadCachedSemanticEnrichment(semanticSignature);

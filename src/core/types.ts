@@ -291,6 +291,11 @@ export interface ArchNode {
   summary: string;
   /** Where `summary` came from: the author's doc comment, structural inference, or the AI operation. */
   summarySource?: "doc" | "structural" | "ai";
+  /**
+   * The author's doc comment when `summary` shows something else because the comment is not written
+   * in the explanation language; still evidence for the AI operations.
+   */
+  authorDoc?: string;
   diffSummary?: string;
   changeRationale?: string;
   changeRationaleSource?: ChangeRationaleSource;

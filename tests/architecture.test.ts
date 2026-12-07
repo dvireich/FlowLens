@@ -808,6 +808,43 @@ describe("Explanations in the chosen language", () => {
     expect(computeShardSignature(he, shardNodes)).not.toBe(computeShardSignature(en, shardNodes));
   });
 
+  it("shows the project's description and doc comments only in the language they are written in", async () => {
+    const repo = await createLayeredRepo();
+    const description = "Places and stores orders for a small online shop.";
+    fs.writeFileSync(path.join(repo, "package.json"), JSON.stringify({ name: "shop", description }));
+    fs.writeFileSync(
+      path.join(repo, "src/orders/pricing.ts"),
+      `/** Works out what each item costs before an order is placed. */\nexport class Pricing {\n  public priceOf(sku: string): number {\n    return sku.length;\n  }\n}\n`
+    );
+    await runCmd("git", ["add", "-A"], repo);
+    await runCmd("git", ["commit", "-m", "Describe the shop"], repo);
+    const run = async (language: "en" | "he") => {
+      const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, language });
+      const snap = await engine.initialize();
+      engine.dispose();
+      return snap;
+    };
+    const english = await run("en");
+    const hebrew = await run("he");
+
+    expect(english.mainFlow.narrative).toContain(description);
+    const pricingEn = english.nodes.find((n) => n.name === "Pricing")!;
+    expect(pricingEn.summary).toContain("Works out what each item costs");
+
+    expect(hebrew.mainFlow.narrative).toMatch(HEBREW_LETTER);
+    expect(hebrew.mainFlow.narrative).not.toContain(description);
+    const pricingHe = hebrew.nodes.find((n) => n.name === "Pricing")!;
+    expect(pricingHe.summary).toMatch(HEBREW_LETTER);
+    // The comment is still the author's evidence for the AI.
+    expect(pricingHe.authorDoc).toContain("Works out what each item costs");
+    for (const layer of walkArchitecture(hebrew.architecture!.layers)) {
+      expect(layer.purpose, layer.purpose).toMatch(HEBREW_LETTER);
+    }
+    for (const sc of hebrew.scenarios!) {
+      for (const st of sc.steps) expect(st.story).not.toContain("Works out what each item costs");
+    }
+  }, 60_000);
+
   it("writes the deterministic map in Hebrew when Hebrew is requested, and in English otherwise", async () => {
     const repo = await createLayeredRepo();
     const he = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, language: "he" });

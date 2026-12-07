@@ -299,8 +299,9 @@ export function collectArchitectureEvidence(snapshot: MoleCodeSnapshot): Archite
     mod.nodeIds.push(node.id);
     if (node.kind !== "module" && !mod.symbols.includes(node.name)) mod.symbols.push(node.name);
     // The module's own doc says what the file is for; a class doc only speaks for that class.
-    if (node.summarySource === "doc" && node.summary && (!mod.doc || node.kind === "module")) {
-      mod.doc = firstSentence(node.summary, 240);
+    const authorDoc = node.authorDoc ?? (node.summarySource === "doc" ? node.summary : undefined);
+    if (authorDoc && (!mod.doc || node.kind === "module")) {
+      mod.doc = firstSentence(authorDoc, 240);
     }
     if (node.kind === "component") mod.drawsScreen = true;
     if (node.isBarrel) mod.reExportsOnly = true;
@@ -398,6 +399,12 @@ function joinNames(names: string[], t: Translator, maxNamed = 2): string {
   return t("fallback.common.namesAndMore", { names: names.slice(0, maxNamed).join(", "), count: names.length - maxNamed });
 }
 
+/** The same names as a short list of terms ("a, b"), for languages that list code words after a colon. */
+function joinTerms(names: string[], t: Translator, maxNamed = 2): string {
+  if (names.length <= maxNamed) return names.join(", ");
+  return t("fallback.common.namesAndMore", { names: names.slice(0, maxNamed).join(", "), count: names.length - maxNamed });
+}
+
 /** Lower-case words of a text, splitting identifiers (`parseSourceFile`, `git-utils`) as well as prose. */
 export function splitWords(text: string): string[] {
   return text
@@ -460,7 +467,7 @@ function describeCall(evidence: ArchitectureEvidence, usedTargets: Map<string, n
   const names = Array.from(usedTargets.entries())
     .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
     .map(([p]) => inSentence(titleByPath.get(p) ?? p));
-  return t("fallback.architecture.usesIts", { names: joinNames(names, t) });
+  return t("fallback.architecture.usesIts", { names: joinNames(names, t), terms: joinTerms(names, t) });
 }
 
 /**

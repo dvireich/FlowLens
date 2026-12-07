@@ -14,7 +14,7 @@ import {
   TOOLING_LAYER_ID
 } from "./architecture-model.js";
 import type { ArchitectureModel, ExternalServiceKind, TriggerKind } from "./types.js";
-import { createTranslator, DEFAULT_LANGUAGE, type Translator } from "../i18n/index.js";
+import { createTranslator, DEFAULT_LANGUAGE, isWrittenIn, type Translator } from "../i18n/index.js";
 
 /** Objective shape of a good layer tree, shared by the deterministic builder and the AI validator. */
 export const ARCHITECTURE_LIMITS = {
@@ -769,11 +769,14 @@ class ResponsibilityNamer {
     const audiences = integrationAudiences(ms).map((k) => t(`fallback.entryAudiences.${k}`));
     if (audiences.length > 0) return t("fallback.architecture.integrations", { repo, audiences: t.formatList(audiences) });
 
+    // Topics are the code's own words: said as a phrase ("the map and text") or, where the language
+    // reads them better so, as a short list of terms ("map, text").
     const topic = t.formatList(topics);
+    const terms = topics.join(", ");
     const screens = ms.filter((m) => m.drawsScreen).length;
     const presentation = ms.filter((m) => m.presentation || m.drawsScreen).length;
     if (screens / ms.length >= 0.5 || (screens > 0 && presentation / ms.length >= 0.6)) {
-      return topic ? t("fallback.architecture.drawsTopic", { topic }) : t("fallback.architecture.drawsScreen");
+      return topic ? t("fallback.architecture.drawsTopic", { topic, terms }) : t("fallback.architecture.drawsScreen");
     }
 
     // The layer that runs the system's main work does what the system does.
@@ -793,13 +796,13 @@ class ResponsibilityNamer {
       });
       return this.grounded(talksInEnglish, ms) || !topic
         ? talks
-        : t("fallback.architecture.talksAbout", { systems, topic });
+        : t("fallback.architecture.talksAbout", { systems, topic, terms });
     }
 
     // The doc of the module the layer is organised around speaks for the layer.
     const centralDoc = ownDoc(this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? ""));
     if (centralDoc) return centralDoc;
-    if (topic) return t("fallback.architecture.handles", { topic });
+    if (topic) return t("fallback.architecture.handles", { topic, terms });
     // Nothing else to go on: say which code it holds, by the last word of its main module's name
     // that is long enough to tie the sentence to the code (a catalog named "he" falls back to its folder).
     const central = this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? "");
@@ -825,10 +828,12 @@ class ResponsibilityNamer {
   }
 
   /**
-   * Prose a newcomer can read: short, and free of code names (a camelCase or PascalCase word, a
+   * Prose a newcomer can read: written in the explanation language (an author's English doc is not
+   * shown as a Hebrew purpose), short, and free of code names (a camelCase or PascalCase word, a
    * snake_case or dotted name, or any of this repository's own module or function names).
    */
   private readsAsProse(text: string): boolean {
+    if (!isWrittenIn(text, this.t.language)) return false;
     if (text.length > MAX_PURPOSE_CHARS || /[`_(){}<>]|\w\.\w/.test(text)) return false;
     return !text.split(/[^A-Za-z0-9-]+/).some((token) => this.isCodeToken(token));
   }

@@ -345,7 +345,7 @@ function buildJourneysOperationInput(snapshot: MoleCodeSnapshot): ComprehensionO
     const entryNode = full ? graph.nodeById.get(full.steps[0]?.nodeId ?? "") : undefined;
     return {
       ...sc,
-      ...(entryNode?.summarySource === "doc" ? { entryAuthorDoc: entryNode.summary } : {}),
+      ...(entryNode && authorDocOf(entryNode) ? { entryAuthorDoc: authorDocOf(entryNode) } : {}),
       ...(entryNode ? { entryCodeExcerpt: buildCodeExcerpt(entryNode) } : {}),
       ...(full && full.externalDependencies.length > 0
         ? { externalSystems: full.externalDependencies.map((d) => d.label) }
@@ -773,6 +773,11 @@ function buildEvidenceGraph(snapshot: MoleCodeSnapshot): EvidenceGraph {
   return { nodeById, callersById, calleesById };
 }
 
+/** The author's own doc comment for a part, whether or not the map shows it in this language. */
+function authorDocOf(node: ArchNode): string | undefined {
+  return node.authorDoc ?? (node.summarySource === "doc" ? node.summary : undefined);
+}
+
 function titleOf(node: ArchNode): string {
   return node.displayName || node.name;
 }
@@ -823,7 +828,7 @@ function describeNodeEvidence(
     .slice(0, MAX_DECISIONS_IN_EVIDENCE);
 
   return {
-    ...(node.summarySource === "doc" ? { authorDoc: node.summary } : {}),
+    ...(authorDocOf(node) ? { authorDoc: authorDocOf(node) } : {}),
     ...(calledBy.length > 0 ? { calledBy } : {}),
     ...(calls.length > 0 ? { calls } : {}),
     ...(externalSystems.length > 0 ? { externalSystems } : {}),

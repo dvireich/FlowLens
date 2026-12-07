@@ -29,7 +29,7 @@ import { parseSourceFile } from "../src/core/analyzer/polyglot-parser.js";
 import { parseTargetInput } from "../src/core/target-resolver.js";
 import { reflowLongLines } from "../src/providers/ai-provider.js";
 import { detectImprovements } from "../src/core/improvements.js";
-import { stripBidiIsolates } from "../src/i18n/index.js";
+import { isWrittenIn, stripBidiIsolates } from "../src/i18n/index.js";
 
 process.env.MOLECODE_DISABLE_BG_AI = "1";
 
@@ -1456,6 +1456,13 @@ describe("Deep questions about a selected flow", () => {
 });
 
 describe("Comprehension and fallback text in the chosen language", () => {
+  it("tells which language a sentence is written in by its words' script, keeping English terms in Hebrew prose", () => {
+    expect(isWrittenIn("Turns any repository into an interactive map.", "en")).toBe(true);
+    expect(isWrittenIn("Turns any repository into an interactive map.", "he")).toBe(false);
+    expect(isWrittenIn("שומר את ה-cache של ה-API בין ריצות", "he")).toBe(true);
+    expect(isWrittenIn("שומר את ה-cache של ה-API בין ריצות", "en")).toBe(false);
+    expect(isWrittenIn("// 404", "en")).toBe(false);
+  });
   const journeysInput = (language: "en" | "he", currentStory: string): ComprehensionOperationInput => ({
     phase: "journeys",
     language,
