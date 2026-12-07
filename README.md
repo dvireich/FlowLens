@@ -32,26 +32,16 @@ Pull requests on **GitHub** and **Azure DevOps**. One command adds MoleCode to e
 
 ## ✨ Key Capabilities
 
-1. **Main System Flow (Default Landing View)**
-   - Opens directly on the **end-to-end Main System Flow** of the repository, strictly grounded in real extracted modules, files, and call edges (zero hallucinated symbols).
-   - Click any flow stage to drill straight into its underlying classes, services, interfaces, fields/DTOs, and call paths.
-2. **Visual Diff Review at a Glance (`Working Tree`, `Branch vs Base`, `GitHub PR`, `Azure DevOps PR`)**
-   - **Solid Emerald Green** = `+ Added` components, methods, fields, and newly wired call arrows.
-   - **Glowing Amber** = `~ Modified` components with semantic member change summaries and inline unified diff hunks.
-   - **Dashed Rose Red** = `- Removed` classes, deleted methods, and severed call paths reconstructed from the baseline ref.
-   - Resolves **Interface → Concrete Implementation (DI)** links across C#, TypeScript/JavaScript, and Python so call flows never stop at interfaces.
-   - Inspects branches and PRs directly from Git refs (`git ls-tree` / `git show` / `git diff`) **without checking out or touching your working tree**.
-3. **Proactive Violet Improvement Hotspots (`✨ Improvement Cards`)**
-   - Highlights architectural improvement opportunities (layer bypasses, circular dependencies, unguarded external I/O boundaries, high-coupling hotspots, untested diff flows) in a distinct **Vivid Violet** aura.
-   - Each card explains **What to change** and **Why it matters**, with **1-Click Apply & Create PR** or **Add to Review Queue**.
-4. **Deep Contextual Q&A Anywhere on the Graph**
-   - Click any Flow Stage, Class/Service, Method, Arrow, or Improvement Hotspot and ask deep architectural questions in English or Hebrew, grounded in exact source code, inbound callers, outbound callees, and diff hunks.
-5. **Click-to-Change → Isolated Worktree Agent → Pull Request → Live Graph Refresh**
-   - Pin change instructions across multiple nodes/edges, click **Run Agent & Create PR**, and MoleCode runs your coding agent inside an isolated `git worktree`, creates a Pull Request on **GitHub** or **Azure DevOps**, and **live-switches the graph via SSE** to display the newly created PR's architectural diff!
-6. **Universal Cross-Platform & Bring-Your-Own-AI**
-   - Runs identically on **macOS, Linux, and Windows** with **zero mandatory CLI prerequisites**.
-   - Authenticates to **GitHub** and **Azure DevOps** (`dev.azure.com` & `*.visualstudio.com`) automatically via environment tokens, `git credential fill` (reusing your existing Git Credential Manager / macOS Keychain login), or `gh`/`az` fallbacks, plus optional `@azure-devops/mcp` integration.
-   - Works with **GitHub Copilot CLI**, **Claude Code**, **OpenAI Codex CLI**, **Gemini CLI**, **Cursor agent CLI**, **Aider**, **OpenAI / Ollama / Compatible endpoints**, **Anthropic**, **Gemini**, **Custom CLI**, or **MCP Host mode** ([how each agent is run](docs/integrations.md#your-tool-as-molecodes-agent)).
+| | Capability | What it does for you |
+|:---:|---|---|
+| 🗺️ | **Architecture layers** | See your system as an engineer would draw it: the big picture first, and which layer calls which. |
+| 🔍 | **Dive anywhere** | Zoom into any layer to see its sub-layers, the flows that run through it, and finally the code. |
+| 🧊 | **Changes as a layer** | A pull request, branch or working tree floats over the map as glass, showing what changed and why. Works with GitHub and Azure DevOps. |
+| ✨ | **Improvement suggestions** | Another glass layer marks where the design could be better, and says what to change and why it matters. |
+| 💬 | **Ask anything in context** | Select a layer, flow or file and ask about it, in English or Hebrew. Answers are grounded in the real code. |
+| 🛠️ | **Change by click** | Describe a change on the map. An agent makes it in an isolated copy of the repo and opens a pull request, which comes back as a layer. |
+| 🔌 | **Works with your tools** | GitHub Copilot, Claude Code, Codex, Cursor, Windsurf, VS Code, Gemini CLI, Claude Desktop and Aider ([how](docs/integrations.md)). |
+| 💻 | **Cross-platform, bring your own AI** | Runs on macOS, Linux and Windows with the AI you already use. The map itself needs no AI at all. |
 
 ---
 
