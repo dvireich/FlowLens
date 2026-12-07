@@ -1,5 +1,4 @@
 import { plural } from "../translator";
-import * as fallback from "./staging/fallback";
 
 /** English strings: the source catalog every other language is typed against. */
 export const en = {
@@ -258,8 +257,7 @@ export const en = {
       bannerTitle: "Use MoleCode inside your coding tools",
       bannerSummary: plural({
         one: "{detected} of {count} tool found on this machine; MoleCode is in {installed}. Restart a tool after installing so it loads MoleCode.",
-        other:
-          "{detected} of {count} tools found on this machine; MoleCode is in {installed}. Restart a tool after installing so it loads MoleCode."
+        other: "{detected} of {count} tools found on this machine; MoleCode is in {installed}. Restart a tool after installing so it loads MoleCode."
       }),
       installAllDetected: "Install in all detected",
       toolsLabel: "Coding tools",
@@ -1163,5 +1161,574 @@ export const en = {
       removedFor: "Removed MoleCode integration for {tool}."
     }
   },
-  fallback: fallback.en
+  fallback: {
+    common: {
+      namesAndMore: plural({ one: "{names} and {count} more", other: "{names} and {count} more" }),
+      namesAndOtherParts: plural({
+        one: "{names} and {count} other part",
+        other: "{names} and {count} other parts"
+      })
+    },
+    system: {
+      handlesTwo: "{repo} — Handles {first} and {second} end to end.",
+      runsOne: "{repo} — Runs {first} end to end.",
+      narrative: "{repo} — Coordinates {stages} end to end.",
+      narrativeChanged: plural({
+        one: "{repo} — Coordinates {stages} end to end ({count} area modified in this diff).",
+        other: "{repo} — Coordinates {stages} end to end ({count} areas modified in this diff)."
+      }),
+      coreWorkflows: "core application workflows"
+    },
+    concepts: {
+      usedIn: "Used in {repo} workflows."
+    },
+    externalSystems: {
+      "azure-eventhub": "Event Hubs",
+      "service-bus": "Service Bus",
+      "blob-storage": "blob storage",
+      "sql-database": "SQL database",
+      kusto: "Kusto",
+      "cosmos-nosql": "Cosmos DB",
+      "redis-cache": "Redis",
+      "key-vault": "Key Vault",
+      "ai-provider": "AI models",
+      github: "GitHub",
+      "azure-devops": "Azure DevOps",
+      "git-vcs": "Git",
+      filesystem: "local files",
+      "http-api": "web services"
+    },
+    externalSystemNouns: {
+      "azure-eventhub": "Event Hub",
+      "service-bus": "Service Bus",
+      "blob-storage": "blob storage",
+      "sql-database": "SQL database",
+      kusto: "Kusto",
+      "cosmos-nosql": "Cosmos DB",
+      "redis-cache": "Redis",
+      "key-vault": "Key Vault",
+      "ai-provider": "AI model",
+      github: "GitHub",
+      "azure-devops": "Azure DevOps",
+      "git-vcs": "Git",
+      filesystem: "local file",
+      "http-api": "web service"
+    },
+    entryKinds: {
+      http_route: "HTTP",
+      cli_command: "CLI",
+      mcp_tool: "MCP",
+      event_consumer: "background worker",
+      scheduled_job: "scheduled jobs",
+      ui_action: "UI",
+      orchestrator: "orchestrator"
+    },
+    entryAudiences: {
+      cli_command: "the terminal",
+      http_route: "a browser or any HTTP client",
+      mcp_tool: "AI agents over MCP",
+      event_consumer: "background workers",
+      scheduled_job: "a schedule",
+      ui_action: "the screen",
+      orchestrator: "other code"
+    },
+    architecture: {
+      usesIts: "Uses its {names}.",
+      toolingName: "Tooling",
+      toolingPurpose: "Support files outside the product that nothing in it depends on: {files}.",
+      integrationsName: "Integrations",
+      integrationsNameWithKinds: "Integrations ({kinds})",
+      uiName: "{name} UI",
+      userInterfaceName: "User interface",
+      accessName: "{systems} access",
+      sharedPartsName: "Shared parts",
+      integrations: "Lets you use {repo} from {audiences}.",
+      drawsTopic: "Draws the {topic} on screen.",
+      drawsScreen: "Draws what you see on screen.",
+      talks: "Talks to {systems} for the rest of {repo}.",
+      talksAbout: "Talks to {systems} to work with the {topic}.",
+      handles: "Handles the {topic}.",
+      holdsCode: "Holds the {word} code.",
+      supports: "Supports the rest of {repo}."
+    },
+    stages: {
+      blueprints: {
+        presentation: {
+          subtitle: "User Interface & Interactive Views",
+          trigger:
+            "Captures user navigation, filtering, and interactive inspection across the visual workspace",
+          outcome: "translating user intent into live state updates and backend requests"
+        },
+        api: {
+          subtitle: "Request Ingress & Host Entrypoints",
+          trigger:
+            "Receives incoming requests from clients, command-line invocations, and connected agent hosts",
+          outcome: "validating parameters and routing commands into core application workflows"
+        },
+        application: {
+          subtitle: "Core Workflows & Orchestration",
+          trigger: "Coordinates the primary business and analysis workflows end to end",
+          outcome: "enforcing rules, transforming data, and orchestrating downstream services"
+        },
+        domain: {
+          subtitle: "Domain Rules & Service Contracts",
+          trigger: "Encapsulates core domain entities, provider policies, and business invariants",
+          outcome: "keeping core rules consistent and independent of external transport details"
+        },
+        infrastructure: {
+          subtitle: "Persistence & System Adapters",
+          trigger: "Executes data storage, repository queries, and low-level system operations",
+          outcome: "bridging internal domain operations with concrete storage and runtime adapters"
+        },
+        shared: {
+          subtitle: "Shared Schemas & Utilities",
+          trigger: "Defines shared data models and cross-cutting contracts",
+          outcome: "ensuring type-safe communication across every system layer"
+        },
+        external: {
+          subtitle: "External Services & Runtime Boundaries",
+          trigger: "Integrates with external network APIs, databases, and host runtimes",
+          outcome: "completing end-to-end I/O across external system boundaries"
+        }
+      },
+      description: "{trigger}, focusing on {themes} and {outcome}.",
+      descriptionPlain: "{trigger}, {outcome}.",
+      externalDescription:
+        "Connects the application to {systems}, handling external network requests, persistence stores, and host runtime operations.",
+      titles: {
+        externalOne: "{name} Boundary",
+        externalMany: "{names} Systems",
+        externalDefault: "External Systems & Services",
+        presentation: "{concept} Visual Experience",
+        presentationDefault: "Interactive Visual Workspace",
+        api: "{concept} Request Entrypoints",
+        apiDefault: "Request & Host Entrypoints",
+        application: "{concept} Workflow Pipeline",
+        applicationDefault: "Core Workflow Orchestration",
+        domain: "{concept} Domain Logic",
+        domainDefault: "Core Domain Rules & Providers",
+        infrastructure: "{concept} Data & System Adapters",
+        infrastructureDefault: "Data Persistence & System Adapters",
+        shared: "Shared Contracts & Schemas",
+        default: "System Flow Stage"
+      },
+      themes: {
+        graphVisualization: "interactive graph visualization",
+        inspectionControls: "contextual inspection and review controls",
+        providerConfiguration: "provider configuration and health checks",
+        httpStreaming: "local HTTP and live event streaming",
+        mcpTools: "Model Context Protocol agent tools",
+        hostIntegration: "command-line and IDE host integration",
+        targetResolution: "repository, branch, and pull request resolution",
+        codeAnalysis: "multi-language code structure and semantic diff analysis",
+        hotspotDetection: "proactive architectural hotspot detection",
+        aiAutomation: "AI question answering and isolated worktree pull requests",
+        forgeIntegration: "GitHub and Azure DevOps pull request integration",
+        riskValidation: "real-time fraud and risk validation",
+        payments: "checkout and payment processing",
+        orders: "order lifecycle and invoice calculation",
+        ledger: "durable ledger and database persistence",
+        gitInspection: "non-destructive Git object and diff inspection",
+        stemProcessing: "{stem} processing"
+      },
+      defaultStems: {
+        request: "Request",
+        core: "Core",
+        domain: "Domain",
+        storage: "Storage"
+      },
+      subFlows: {
+        visualCanvas: {
+          title: "Interactive Flow & Graph Canvas",
+          role: "Spatial Rendering & Semantic Zoom",
+          description:
+            "Computes non-overlapping layouts, routes directional flow arrows, and renders interactive cards across zoom levels."
+        },
+        controlsDrawers: {
+          title: "Navigation, Inspection & Review Panels",
+          role: "Sidebar, Q&A & Change Controls",
+          description:
+            "Provides target switching, deep architectural Q&A, improvement review cards, and queued agent change controls."
+        },
+        clientState: {
+          title: "Workspace State & Live Event Sync",
+          role: "Application Shell & Server Sync",
+          description:
+            "Coordinates application state, theme preferences, API calls, and live Server-Sent Events synchronization."
+        },
+        httpSse: {
+          title: "HTTP API & Live Event Stream",
+          role: "REST Endpoints & SSE Broadcast",
+          description:
+            "Serves the web interface, handles target and review API requests, and streams real-time graph updates to clients."
+        },
+        hostEntrypoints: {
+          title: "CLI, Copilot Canvas & MCP Entrypoints",
+          role: "Developer & Agent Host Bridges",
+          description:
+            "Connects command-line invocations, GitHub Copilot side-panel canvases, and MCP coding agents to the live engine."
+        },
+        apiStem: {
+          title: "{stem} Request Handling",
+          role: "Endpoint Validation & Dispatch",
+          description:
+            "Accepts incoming {stemLower} requests, validates inputs, and dispatches execution to application services."
+        },
+        codeDiffAnalysis: {
+          title: "Code Structure & Git Diff Analysis",
+          role: "AST Extraction & Blast Radius",
+          description:
+            "Extracts classes, interfaces, and call edges across languages while mapping added, modified, and removed code changes."
+        },
+        targetResolution: {
+          title: "Repository, Branch & PR Resolution",
+          role: "Non-Destructive Ref Loader",
+          description:
+            "Resolves local checkouts, branch comparisons, and remote GitHub or Azure DevOps pull requests without altering working files."
+        },
+        agentExecution: {
+          title: "AI Insights & Worktree PR Automation",
+          role: "Grounded Q&A & Autonomous Edits",
+          description:
+            "Answers deep architectural questions and applies queued code changes inside isolated Git worktrees to open pull requests."
+        },
+        flowSynthesis: {
+          title: "System Flow & Hotspot Orchestration",
+          role: "Pipeline Synthesis & Quality Checks",
+          description:
+            "Synthesizes end-to-end system flows, detects architectural improvement hotspots, and coordinates live workspace refreshes."
+        },
+        riskValidation: {
+          title: "Risk & Policy Validation",
+          role: "Pre-Execution Safety Checks",
+          description:
+            "Evaluates business rules and real-time risk signals before allowing downstream state mutations."
+        },
+        appStem: {
+          title: "{stem} Workflow Coordination",
+          role: "Business Process Orchestration",
+          description:
+            "Orchestrates {stemLower} operations across domain policies and persistence boundaries."
+        },
+        forgeClients: {
+          title: "GitHub & Azure DevOps Forge Clients",
+          role: "Multi-Forge Auth & PR Operations",
+          description:
+            "Authenticates via environment tokens or Git credentials to inspect and create pull requests across GitHub and Azure DevOps."
+        },
+        aiSettings: {
+          title: "Pluggable AI Providers & Settings",
+          role: "Model Routing & Configuration",
+          description:
+            "Manages pluggable AI backends, encrypted local settings, and structured multi-file edit plans."
+        },
+        domainStem: {
+          title: "{stem} Domain Rules",
+          role: "Core Entities & Contracts",
+          description:
+            "Defines {stemLower} domain rules, calculations, and shared service contracts."
+        },
+        gitVcs: {
+          title: "Git Object & Diff Inspection",
+          role: "Version Control Adapter",
+          description:
+            "Reads source trees directly from Git commits, branches, and pull request refs while parsing unified diffs."
+        },
+        infraStem: {
+          title: "{stem} Persistence & Gateways",
+          role: "Repository & Storage Adapter",
+          description:
+            "Persists and retrieves {stemLower} records across underlying database and storage systems."
+        },
+        external: {
+          role: "External System Boundary",
+          description: "External integration boundary for {nameLower} operations."
+        }
+      },
+      edges: {
+        directBypass: "direct bypass",
+        externalIo: "external I/O",
+        serviceCall: "service call",
+        invokes: "invokes",
+        flowsTo: "flows to"
+      }
+    },
+    structure: {
+      roles: {
+        trigger: {
+          http_route: "HTTP entry point",
+          cli_command: "Command-line entry point",
+          mcp_tool: "Agent tool entry point",
+          ui_action: "UI entry point",
+          event_consumer: "Event handler",
+          scheduled_job: "Scheduled job",
+          orchestrator: "Workflow coordinator"
+        },
+        layer: {
+          presentation: "Screen component",
+          api: "Request handler",
+          application: "Workflow coordinator",
+          domain: "Business rules",
+          infrastructure: "Infrastructure adapter",
+          shared: "Shared types & helpers",
+          external: "External system"
+        },
+        contract: "Contract",
+        dataStore: "Data store",
+        dataShape: "Data shape",
+        ioAdapter: "I/O adapter",
+        buildingBlock: "Building block"
+      },
+      purposes: {
+        trigger: {
+          http_route:
+            "Entry point for HTTP requests: it takes each request and passes it to the code that does the work.",
+          cli_command:
+            "Entry point for command-line runs: it reads what was asked for and starts the work.",
+          mcp_tool:
+            "Entry point for AI agent tool calls: it takes each call and passes it to the code that answers it.",
+          ui_action: "Entry point for what the user does on screen.",
+          event_consumer: "Picks up incoming events or messages and processes them.",
+          scheduled_job: "Runs on a schedule, without anyone asking.",
+          orchestrator: "Coordinates a workflow that other parts of the system start."
+        },
+        contract:
+          "A contract that implementations follow, so callers depend on its shape rather than on one implementation.",
+        dataShape: "A data shape passed between parts of the system.",
+        layer: {
+          presentation: "Part of the user interface.",
+          api: "Takes requests from outside and passes them to the code that does the work.",
+          application: "Coordinates work across other parts of the code.",
+          domain: "Holds logic that other parts of the code depend on.",
+          infrastructure: "Low-level plumbing that other parts build on.",
+          shared: "Types and helpers shared across modules.",
+          external: "A system outside this codebase that the code talks to."
+        },
+        infrastructureIo:
+          "Reads from and writes to systems outside the code, such as files, Git or remote services.",
+        buildingBlock: "A building block used by other parts of the code."
+      }
+    },
+    journeys: {
+      theApp: "the app",
+      executeMethod: "Execute {name}",
+      titles: {
+        http: "Use {product} over HTTP",
+        cli: "Use {product} from the terminal",
+        mcp: "Let AI agents use {product}",
+        mcpVia: "Let AI agents use {product} via {channel}",
+        event: "Process {subject} work in the background",
+        scheduled: "Run scheduled {subject} work",
+        ui: "Use {product} on screen",
+        core: "Run the core {subject} work",
+        persistTail: "Persist SQL {noun}",
+        stateNoun: "{subject} State",
+        orderLedgerState: "Order & Ledger State"
+      },
+      habits: {
+        bypass: "It writes straight to storage, skipping the layer that normally sits in between.",
+        retry: "It retries calls that fail instead of giving up at once.",
+        guard: "It stops early when the input is not usable.",
+        tryCatch: "It catches failures so one error does not stop the whole run."
+      },
+      steps: {
+        removed: "{title} used to take part in this journey; this change removes it.",
+        startsAndMovesOn: "The journey starts here and moves on to {callees}.",
+        endsReaching: "The journey ends here, where it reaches {systems}.",
+        startsHere: "The journey starts here.",
+        handsWorkTo: "It hands the work to {callees}.",
+        usedByAndCalls: "Used by {callers}, it calls on {callees}.",
+        usedBy: "Used by {callers}.",
+        callsOn: "It calls on {callees}.",
+        worksWith: "It works with {systems}."
+      },
+      triggers: {
+        ui_action: "Starts when you click or type in the app.",
+        http_route: "Starts when a request arrives over HTTP.",
+        cli_command: "Starts when you run a command in the terminal.",
+        mcp_tool: "Starts when an AI agent calls one of its tools.",
+        event_consumer: "Starts when new work arrives in the background.",
+        scheduled_job: "Starts on a schedule, without anyone asking.",
+        orchestrator: "Starts when another part of the app asks for this work."
+      },
+      startsAtRoute: "Starts when a request arrives at {route}.",
+      outcomes: {
+        ui_action: "The screen updates to show you the result.",
+        http_route: "The caller gets the answer back.",
+        cli_command: "You get the result in the terminal or in your browser.",
+        mcp_tool: "The agent gets the answer back to use in its work.",
+        event_consumer: "The result is handed back to the part that sent the work.",
+        scheduled_job: "The work is done and saved for later.",
+        orchestrator: "The result goes back to the part that asked for it."
+      },
+      alongTheWay: "Along the way it {effects}.",
+      effects: {
+        filesystem: "reads and saves files on this computer",
+        "git-vcs": "reads your Git history",
+        github: "talks to GitHub",
+        "azure-devops": "talks to Azure DevOps",
+        "ai-provider": "asks an AI model",
+        "http-api": "calls web services",
+        "sql-database": "reads and writes the database",
+        "cosmos-nosql": "reads and writes the document store",
+        "redis-cache": "uses a fast cache",
+        "blob-storage": "stores and fetches files in cloud storage",
+        "service-bus": "sends and receives queue messages",
+        "azure-eventhub": "streams events",
+        kusto: "queries the analytics store",
+        "key-vault": "fetches secrets"
+      },
+      unreached: {
+        noCallers: "0 callers and 0 imports from any module in the repository",
+        referencedOnly:
+          "Referenced only by unreached code ({callers}) — 0 paths from any entrypoint"
+      }
+    },
+    changes: {
+      retiredStep: "Retired legacy step removed in this change",
+      newStep: "New step ({title}): {purpose}",
+      addsToHandle: "Adds {title} to handle {what}",
+      updatesHow: "Updates how {title} handles {methods}",
+      refines: "Refines the request and data handling inside {title}",
+      introduces: "Introduces {steps}",
+      introducesTo: "Introduces {steps} to {methods}",
+      bypassFromTo: "adds a direct bypass call from {source} straight to {target}",
+      retires: "Retires {steps}",
+      retiresAfter: "{summary}; retires {steps}",
+      clauses: {
+        bypassCall: "adds a direct Layer Bypass call straight to {targets}",
+        connectsTo: "connects to {targets}",
+        adds: "adds {items}",
+        removes: "removes {items}",
+        safetyCheck: "adds a safety check ({rule})",
+        callsDirectly: "now calls {targets} directly across layers",
+        nowConnectsTo: "now connects to {targets}",
+        addsSupport: "adds support to {actions}",
+        handlesRoutes: "adds handling for {routes}",
+        reportsError: "reports \"{message}\" when validation fails",
+        updatesControls: "updates \"{label}\" interface controls",
+        updatesStatus: "updates HTTP {codes} response handling",
+        readsSettings: "reads {keys} settings",
+        tracks: "tracks {fields}",
+        updates: "updates {actions}",
+        retiresCalls: "retires calls to {targets}"
+      },
+      decisions: {
+        guard: "input validation guards",
+        retry: "automatic retry checks",
+        errors: "error handling checks",
+        branch: "conditional routing rules",
+        loop: "batch loop processing"
+      },
+      node: {
+        addsView: "Adds the {title} interface view{details}.",
+        viewFor: " for {labels}",
+        viewTo: " to {actions}",
+        viewSendsTo: " and send actions to {targets}",
+        addsRoute: "Adds {title} handling {route} requests{details}.",
+        incomingHttp: "incoming HTTP",
+        routeTo: " to {actions}",
+        routeThrough: " through {targets}",
+        introducesActions: "Introduces {title} to {actions}{details}.",
+        using: " using {targets}",
+        enforcing: " while enforcing {rules}",
+        introducesContract: "Introduces {title} data contract tracking {fields}.",
+        introducesConnecting: "Introduces {title} connecting workflow steps with {targets}.",
+        introducesHandling: "Introduces {title} to handle {what} operations in the workflow.",
+        removesSoNoLonger: "Removes {title} so {callers} no longer runs {actions}.",
+        removesDisconnects: "Removes {title} and disconnects it from {callers}.",
+        removesRetires: "Removes {title} and retires its {actions} logic.",
+        removes: "Removes {title} from the active system workflow.",
+        updatesLogic: "Updates {title} logic for {action}.",
+        externalBoundary: "External integration boundary connecting the system to {system}."
+      },
+      rationale: {
+        retired: "Retires unused legacy code so callers follow one clear active path.",
+        resilience: "Keeps temporary network or service failures from crashing the request.",
+        validation: "Catches invalid or risky inputs early before downstream state changes.",
+        external: "Connects this step to live external storage or APIs needed by the feature.",
+        screen: "Gives the user clearer visibility and direct controls right from the screen.",
+        general: "Supports the updated end-to-end behavior on this branch."
+      }
+    },
+    improvements: {
+      layerName: "{layer} layer",
+      directCall: "direct call",
+      bypass: {
+        title: "Decouple {source} from direct {target} access",
+        whatToChange:
+          "Route {source} ({sourceLayer}) through an application service or interface instead of calling {target} ({targetLayer}) directly via {via}.",
+        whyItMatters:
+          "Direct entrypoint-to-infrastructure coupling bypasses domain validation, duplicates orchestration rules across entrypoints, and makes unit testing harder."
+      },
+      cycle: {
+        title: "Break circular dependency between {first} and {second}",
+        whatToChange:
+          "Extract the shared contract or callback shared by {first} and {second} into a dedicated interface or domain event so dependency flow becomes one-way.",
+        whyItMatters:
+          "Mutual dependencies create tight ripple effects during AI-assisted edits, complicate initialization order, and prevent isolated module testing."
+      },
+      io: {
+        title: "Guard external I/O boundary in {name}",
+        whatToChange:
+          "Add structured error handling, timeout/cancellation awareness, and actionable failure context around {system} calls.",
+        whatToChangeInMethod:
+          "Add structured error handling, timeout/cancellation awareness, and actionable failure context around {system} calls in {method}().",
+        whyItMatters:
+          "Unguarded external I/O boundaries propagate raw network, CLI, or storage exceptions up the call stack without diagnostic context."
+      },
+      complexity: {
+        title: "Split responsibilities in hotspot {name}",
+        lines: plural({ one: "{count} line", other: "{count} lines" }),
+        methods: plural({ one: "{count} method", other: "{count} methods" }),
+        dependencies: plural({ one: "{count} outbound dependency", other: "{count} outbound dependencies" }),
+        whatToChange:
+          "Extract cohesive sub-responsibilities from {name} ({stats}) into focused collaborator modules.",
+        whyItMatters:
+          "Concentrating too many responsibilities in one component increases merge conflicts, cognitive load during code review, and blast radius on every change."
+      },
+      tests: {
+        title: "Add behavioral tests covering modified {names}",
+        whatToChange:
+          "Create focused automated tests exercising the primary scenarios and failure edge cases of {names}.",
+        whyItMatters:
+          "Automated behavioral contracts catch regressions immediately when AI coding agents iterate on these components."
+      }
+    },
+    ask: {
+      steps: "Steps ({count})",
+      codeEvidence: "Code evidence",
+      calls: "Calls",
+      callsLayer: "calls {name}: {why}",
+      calledByLayer: "called by {name}: {why}",
+      modules: "Modules ({count})",
+      systemOverview: "{repo} — System Overview",
+      primaryFlows: "Primary End-to-End Flows",
+      keyComponents: "Key Components ({count})",
+      status: "status",
+      diffImpact: "Active Diff Impact",
+      diffImpactCounts: "+{added} added, ~{modified} modified, -{removed} removed.",
+      whatToChange: "What to change",
+      whyItMatters: "Why it matters",
+      affectedFiles: "Affected files",
+      flowConnection: "Flow Connection",
+      kind: "Kind",
+      resolvedViaInterface: "resolved via DI interface {name}",
+      callOrTrigger: "Call / Trigger",
+      dependency: "dependency",
+      diffStatus: "Diff Status",
+      source: "Source",
+      target: "Target",
+      layerName: "{layer} layer",
+      location: "Location",
+      inboundCallers: "Inbound Callers ({count})",
+      topLevelEntrypoint: "Top-level entrypoint",
+      outboundDependencies: "Outbound Dependencies ({count})",
+      noneLeaf: "None (leaf component)",
+      methods: "Methods ({count})",
+      structuralContext: "MoleCode structural context for {id} in {repo}.",
+      question: "Question",
+      synthesizedNote: "Synthesized directly from MoleCode static AST, DI call graph, and Git diff."
+    }
+  }
 };

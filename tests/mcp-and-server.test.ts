@@ -204,10 +204,8 @@ describe("MoleCode Loopback HTTP/SSE Server, Deep Q&A & Worktree Agent Loop", ()
       "Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>"
     );
 
-    // 6a. Changing only the language answers at once and never re-runs the analysis.
-    const snapshotStamp = async () =>
-      ((await (await fetch(`${srv.url}api/snapshot`)).json()) as { snapshot?: { generatedAt?: string }; generatedAt?: string });
-    const beforeLanguage = JSON.stringify(await snapshotStamp());
+    // 6a. Changing only the language answers at once (the prose is re-derived after the answer,
+    // without analysing the code again: see the language tests in architecture.test.ts).
     // The app reads its settings when it opens, before any save.
     expect((await fetch(`${srv.url}api/settings`)).status).toBe(200);
     const languageStart = performance.now();
@@ -223,8 +221,6 @@ describe("MoleCode Loopback HTTP/SSE Server, Deep Q&A & Worktree Agent Loop", ()
         .preferences.language
     ).toBe("he");
     expect(languageSaveMs).toBeLessThan(300);
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    expect(JSON.stringify(await snapshotStamp())).toBe(beforeLanguage);
 
     // 6. Verify Settings API masks secrets properly
     const putSettings = await fetch(`${srv.url}api/settings`, {
