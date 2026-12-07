@@ -7604,32 +7604,27 @@ function extractDomainSubjectTitle(node) {
   return toTitleCaseWords(stripped || node.name);
 }
 function buildScenarioTitle(params) {
-  const { triggerNode, triggerKind, focusMethod, activeSteps, externalDeps } = params;
+  const { repoName, triggerLabel, triggerNode, triggerKind, focusMethod, activeSteps, externalDeps } = params;
+  const product = repoName.trim() || "the app";
+  const channel = triggerLabel.split("\xB7")[0]?.trim() ?? "";
+  const domainSubject = extractDomainSubjectTitle(triggerNode);
   let leadPhrase = "";
   if (focusMethod && isMeaningfulEntryMethod(focusMethod.name)) {
     leadPhrase = humanizeMethodAction(focusMethod.name);
+  } else if (triggerKind === "http_route") {
+    leadPhrase = `Use ${product} over HTTP`;
+  } else if (triggerKind === "cli_command") {
+    leadPhrase = `Use ${product} from the terminal`;
+  } else if (triggerKind === "mcp_tool") {
+    leadPhrase = channel ? `Let AI agents use ${product} via ${channel}` : `Let AI agents use ${product}`;
+  } else if (triggerKind === "event_consumer") {
+    leadPhrase = `Process ${domainSubject} work in the background`;
+  } else if (triggerKind === "scheduled_job") {
+    leadPhrase = `Run scheduled ${domainSubject} work`;
+  } else if (triggerKind === "ui_action") {
+    leadPhrase = `Use ${product} on screen`;
   } else {
-    const primaryMethod = triggerNode.methods.find(
-      (m) => m.diffStatus !== "removed" && m.visibility !== "private" && m.visibility !== "protected" && isMeaningfulEntryMethod(m.name)
-    );
-    const domainSubject = extractDomainSubjectTitle(triggerNode);
-    if (primaryMethod && triggerNode.methods.length <= 3) {
-      leadPhrase = humanizeMethodAction(primaryMethod.name);
-    } else if (triggerKind === "http_route") {
-      leadPhrase = `Handle ${domainSubject} Requests`;
-    } else if (triggerKind === "cli_command") {
-      leadPhrase = `Run the ${domainSubject} Command`;
-    } else if (triggerKind === "mcp_tool") {
-      leadPhrase = `Answer ${domainSubject} Tool Calls`;
-    } else if (triggerKind === "event_consumer") {
-      leadPhrase = `Process ${domainSubject} Events`;
-    } else if (triggerKind === "scheduled_job") {
-      leadPhrase = `Run Scheduled ${domainSubject}`;
-    } else if (triggerKind === "ui_action") {
-      leadPhrase = `Use the ${domainSubject} Screen`;
-    } else {
-      leadPhrase = `Run the ${domainSubject} Workflow`;
-    }
+    leadPhrase = `Run the core ${domainSubject} work`;
   }
   const lastStep = activeSteps[activeSteps.length - 1];
   const lastSubject = lastStep ? extractDomainSubjectTitle(lastStep) : "";
@@ -7825,52 +7820,63 @@ function buildStepBehavioralChange(params) {
   }
   return `Refines the request and data handling inside ${getCleanNodeTitle(node)}`;
 }
-function describeTriggerMoment(triggerKind, routeDetail) {
-  switch (triggerKind) {
-    case "ui_action":
-      return "Starts when the user does something on screen.";
-    case "http_route":
-      return routeDetail ? `Starts when a request arrives at ${routeDetail}.` : "Starts when an HTTP request arrives.";
-    case "cli_command":
-      return "Starts when someone runs the command line.";
-    case "mcp_tool":
-      return "Starts when an AI agent calls one of its tools.";
-    case "event_consumer":
-      return "Starts when a new event or message arrives.";
-    case "scheduled_job":
-      return "Starts on a schedule, without anyone asking.";
-    default:
-      return "Starts when another part of the system asks for this work.";
-  }
-}
+var TRIGGER_MOMENT = {
+  ui_action: "Starts when you click or type in the app.",
+  http_route: "Starts when a request arrives over HTTP.",
+  cli_command: "Starts when you run a command in the terminal.",
+  mcp_tool: "Starts when an AI agent calls one of its tools.",
+  event_consumer: "Starts when new work arrives in the background.",
+  scheduled_job: "Starts on a schedule, without anyone asking.",
+  orchestrator: "Starts when another part of the app asks for this work."
+};
+var TRIGGER_OUTCOME = {
+  ui_action: "The screen updates to show you the result.",
+  http_route: "The caller gets the answer back.",
+  cli_command: "You get the result in the terminal or in your browser.",
+  mcp_tool: "The agent gets the answer back to use in its work.",
+  event_consumer: "The result is handed back to the part that sent the work.",
+  scheduled_job: "The work is done and saved for later.",
+  orchestrator: "The result goes back to the part that asked for it."
+};
+var EXTERNAL_EFFECT = {
+  filesystem: "reads and saves files on this computer",
+  "git-vcs": "reads your Git history",
+  github: "talks to GitHub",
+  "azure-devops": "talks to Azure DevOps",
+  "ai-provider": "asks an AI model",
+  "http-api": "calls web services",
+  "sql-database": "reads and writes the database",
+  "cosmos-nosql": "reads and writes the document store",
+  "redis-cache": "uses a fast cache",
+  "blob-storage": "stores and fetches files in cloud storage",
+  "service-bus": "sends and receives queue messages",
+  "azure-eventhub": "streams events",
+  kusto: "queries the analytics store",
+  "key-vault": "fetches secrets"
+};
 function buildScenarioStoryAndOutcome(params) {
-  const { triggerKind, triggerLabel, steps, orderedNodes, externalDeps } = params;
-  const activeSteps = steps.filter((s) => s.diffStatus !== "removed");
-  const firstStep = activeSteps[0] ?? steps[0];
-  const lastStep = activeSteps[activeSteps.length - 1] ?? steps[0];
-  const entryNode = orderedNodes[0];
+  const { triggerKind, triggerLabel, orderedNodes, externalDeps } = params;
   const routeDetail = triggerLabel.includes("\xB7") ? triggerLabel.split("\xB7").slice(1).join("\xB7").trim() : "";
   const routeLooksLikePath = /^(?:GET|POST|PUT|PATCH|DELETE)?\s*\//i.test(routeDetail);
   const sentences = [
-    describeTriggerMoment(triggerKind, routeLooksLikePath ? routeDetail : "")
+    triggerKind === "http_route" && routeLooksLikePath ? `Starts when a request arrives at ${routeDetail}.` : TRIGGER_MOMENT[triggerKind]
   ];
+  const entryNode = orderedNodes[0];
   if (entryNode?.summarySource === "doc") {
     sentences.push(extractFirstCleanSentence(entryNode.summary));
   }
-  const extLabels = externalDeps.slice(0, 3).map((d) => d.label);
-  const reach = extLabels.length > 0 ? `, reaching ${joinHumanList(extLabels)}` : "";
-  const remaining = activeSteps.length - 1;
-  if (firstStep && remaining > 0 && lastStep && lastStep.id !== firstStep.id) {
-    sentences.push(
-      `${firstStep.title} picks it up and the work travels through ${remaining} more step${remaining === 1 ? "" : "s"} to ${lastStep.title}${reach}.`
-    );
-  } else if (firstStep) {
-    sentences.push(`${firstStep.title} handles it from start to finish${reach}.`);
+  const effects = Array.from(
+    new Set(externalDeps.map((d) => EXTERNAL_EFFECT[d.kind]).filter((e) => Boolean(e)))
+  ).slice(0, 3);
+  if (effects.length > 0) {
+    sentences.push(`Along the way it ${joinHumanList(effects)}.`);
   }
-  const outcome = extLabels.length > 0 ? `Finishes after working with ${joinHumanList(extLabels)}, and the result goes back to whoever started it.` : `The result from ${lastStep?.title ?? "the last step"} goes back to whoever started it.`;
+  if (sentences.length === 1) {
+    sentences.push(TRIGGER_OUTCOME[triggerKind]);
+  }
   return {
     story: sentences.join(" "),
-    outcome
+    outcome: TRIGGER_OUTCOME[triggerKind]
   };
 }
 function buildScenarioBehavioralDiffSummary(steps, scenarioEdges, nodeById) {
@@ -7929,7 +7935,7 @@ function buildScenarioBehavioralDiffSummary(steps, scenarioEdges, nodeById) {
 function synthesizeScenarios(repoName, nodes, edges) {
   return synthesizeScenariosWithCoverage(repoName, nodes, edges).scenarios;
 }
-function synthesizeScenariosWithCoverage(_repoName, nodes, edges) {
+function synthesizeScenariosWithCoverage(repoName, nodes, edges) {
   const codeNodes = nodes.filter((n) => n.kind !== "external");
   if (codeNodes.length === 0) {
     return {
@@ -8511,6 +8517,8 @@ function synthesizeScenariosWithCoverage(_repoName, nodes, edges) {
     ).length;
     const scenarioDiffStatus = steps[0]?.diffStatus === "added" || steps.every((s) => s.diffStatus === "added") ? "added" : changedStepsCount > 0 || scenarioEdges.some((e) => e.diffStatus !== "unchanged") ? "modified" : "unchanged";
     const title = buildScenarioTitle({
+      repoName,
+      triggerLabel,
       triggerNode,
       triggerKind,
       focusMethod,
@@ -12115,9 +12123,11 @@ function parseJsonObjectFromText(rawText) {
 function renderOperationPrompt(input, skillMarkdown, attempt, priorIssues) {
   const hasScenarios = Boolean(input.scenarios && input.scenarios.length > 0);
   const scenarioSchemaNote = hasScenarios ? ', "scenarios": { [scenarioId]: { "title"?: string, "story": string, "outcome"?: string, "diffSummary"?: string, "changeRationale"?: string } }, "scenarioSteps": { [stepId]: { "title"?: string, "role"?: string, "story": string, "diffSummary"?: string, "changeRationale"?: string } }' : "";
+  const mission = input.phase === "journeys" ? "Write the title, story and outcome of every journey (flow) for someone deciding whether it matters to them: what it does for a person and why they would care. Also write the one-line system narrative." : input.phase === "reduce" ? "Synthesize shard summaries into one clear end-to-end system narrative, unified stage descriptions, and crystal-clear end-to-end scenario & step stories." : "Produce clear plain-English explanations of what each part does, what changed, why it changed, and helpful concept definitions.";
+  const journeysSchema = '3. Submit ONLY valid JSON: { "narrative": string, "scenarios": { [scenarioId]: { "title": string, "story": string, "outcome": string, "diffSummary"?: string, "changeRationale"?: string } } } with an entry for EVERY input scenario id. Use entryAuthorDoc, entryCodeExcerpt, triggerLabel, externalSystems and the steps to learn what each journey does; never name internal components in the story.';
   const headerLines = [
     "# Mission",
-    input.phase === "reduce" ? "Synthesize shard summaries into one clear end-to-end system narrative, unified stage descriptions, and crystal-clear end-to-end scenario & step stories." : "Produce clear plain-English explanations of what each part does, what changed, why it changed, and helpful concept definitions.",
+    mission,
     "",
     "# Skill: flowlens-comprehension",
     skillMarkdown,
@@ -12125,8 +12135,8 @@ function renderOperationPrompt(input, skillMarkdown, attempt, priorIssues) {
     "# Instructions",
     `1. Read the structured JSON input at the end of this prompt (Attempt ${attempt} of ${MAX_ATTEMPTS}).`,
     "2. Apply the flowlens-comprehension principles to write concrete, everyday whiteboard English. Ground every claim in the evidence fields (authorDoc, codeExcerpt, calledBy, calls, externalSystems, decisions, diffExcerpt, commitNotes, prContext, shardHighlights). Fields named current* are machine drafts: use them only to know what exists, never copy their wording. You may read files in the repository (paths are given) when the excerpt is not enough to tell what a part does.",
-    input.phase === "reduce" ? `3. Submit ONLY valid JSON matching exact IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }${scenarioSchemaNote} }.` : '3. For changed items (diffStatus !== "unchanged"), include both "diffSummary" (what changed behaviorally) and "changeRationale" (why it changed, grounded in commitNotes, prContext, and diffExcerpt). Also include up to 4 domain/technical "concepts" worth hover-defining.',
-    input.phase === "reduce" ? "4. Do not wrap JSON in commentary." : `4. Submit ONLY valid JSON matching exact input IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }, "subFlows": { [subFlowId]: { "title": string, "role": string, "description": string } }, "nodes": { [nodeId]: { "title": string, "role": string, "summary": string, "diffSummary"?: string, "changeRationale"?: string } }${scenarioSchemaNote}, "concepts"?: [{ "term": string, "fullName": string, "category": string, "shortTip": string, "detailedExplanation": string, "concreteExample": string }] }.`
+    input.phase === "journeys" ? journeysSchema : input.phase === "reduce" ? `3. Submit ONLY valid JSON matching exact IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }${scenarioSchemaNote} }.` : '3. For changed items (diffStatus !== "unchanged"), include both "diffSummary" (what changed behaviorally) and "changeRationale" (why it changed, grounded in commitNotes, prContext, and diffExcerpt). Also include up to 4 domain/technical "concepts" worth hover-defining.',
+    input.phase !== "shard" ? "4. Do not wrap JSON in commentary." : `4. Submit ONLY valid JSON matching exact input IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }, "subFlows": { [subFlowId]: { "title": string, "role": string, "description": string } }, "nodes": { [nodeId]: { "title": string, "role": string, "summary": string, "diffSummary"?: string, "changeRationale"?: string } }${scenarioSchemaNote}, "concepts"?: [{ "term": string, "fullName": string, "category": string, "shortTip": string, "detailedExplanation": string, "concreteExample": string }] }.`
   ];
   if (priorIssues.length > 0) {
     headerLines.push(
@@ -12176,6 +12186,8 @@ function mergeAcceptedFields(target, fragment) {
   }
 }
 async function runSemanticComprehensionOperation(input, runner, options) {
+  const log = options?.log ?? (() => void 0);
+  const label = options?.label ?? input.phase;
   const skillMarkdown = loadComprehensionSkillMarkdown();
   let lastSubmission = null;
   let lastIssues = [];
@@ -12188,11 +12200,16 @@ async function runSemanticComprehensionOperation(input, runner, options) {
         attempt,
         lastIssues
       );
+      const startedAt = Date.now();
+      log(`${label} attempt ${attempt}: sending ${prompt.length} chars`);
       const completion = await runner(prompt, {
         timeoutMs: options?.timeoutMs ?? 18e4
       });
       const parsed = parseJsonObjectFromText(completion.text);
       const verdict = validateComprehensionSubmission(input, parsed);
+      log(
+        `${label} attempt ${attempt}: ${verdict.approved ? "approved" : "rejected"} after ${Date.now() - startedAt}ms via ${completion.provider ?? "provider"}` + (verdict.issues.length > 0 ? ` (${verdict.issues.slice(0, 3).join(" | ")})` : "")
+      );
       if (verdict.normalized) {
         mergeAcceptedFields(accepted, verdict.normalized);
         lastSubmission = accepted;
@@ -12210,6 +12227,7 @@ async function runSemanticComprehensionOperation(input, runner, options) {
       lastIssues = [
         err instanceof Error ? err.message : "Model completion failed."
       ];
+      log(`${label} attempt ${attempt}: failed (${lastIssues[0]})`);
     }
   }
   return {
@@ -12223,7 +12241,7 @@ async function runSemanticComprehensionOperation(input, runner, options) {
 // src/core/ai-enricher.ts
 var DEFAULT_SHARD_SIZE = 14;
 var MAX_SHARD_EVIDENCE_CHARS = 12e3;
-var DEFAULT_SHARD_CONCURRENCY = 2;
+var DEFAULT_SHARD_CONCURRENCY = 3;
 var AI_CALL_TIMEOUT_MS = 18e4;
 function getCacheDir() {
   const home = process.env.FLOWLENS_HOME?.trim() || os8.homedir();
@@ -12394,6 +12412,79 @@ function partitionSnapshotIntoShards(snapshot, maxNodesPerShard = DEFAULT_SHARD_
     };
   });
 }
+function logAi(message) {
+  if (process.env.FLOWLENS_AI_LOG === "0") return;
+  process.stderr.write(`[flowlens:ai] ${message}
+`);
+}
+function computeJourneysSignature(snapshot) {
+  const hash = crypto5.createHash("sha256");
+  hash.update("v1-journeys:");
+  hash.update(snapshot.target.repoName);
+  for (const sc of snapshot.scenarios ?? []) {
+    hash.update(`${sc.id}:${sc.title}:${sc.diffStatus}:${sc.steps.map((st) => st.nodeId).join(",")};`);
+  }
+  for (const node of snapshot.nodes) {
+    if (node.diffStatus !== "unchanged") hash.update(`${node.id}:${node.diffStatus};`);
+  }
+  return hash.digest("hex").slice(0, 24);
+}
+function buildJourneysOperationInput(snapshot) {
+  const graph = buildEvidenceGraph(snapshot);
+  const scenarios = (buildScenariosForOperationInput(snapshot) ?? []).map((sc) => {
+    const full = (snapshot.scenarios ?? []).find((s) => s.id === sc.id);
+    const entryNode = full ? graph.nodeById.get(full.steps[0]?.nodeId ?? "") : void 0;
+    return {
+      ...sc,
+      ...entryNode?.summarySource === "doc" ? { entryAuthorDoc: entryNode.summary } : {},
+      ...entryNode ? { entryCodeExcerpt: buildCodeExcerpt(entryNode) } : {},
+      ...full && full.externalDependencies.length > 0 ? { externalSystems: full.externalDependencies.map((d) => d.label) } : {},
+      steps: sc.steps.map((st) => ({ ...st, currentStory: st.currentStory.slice(0, 220) }))
+    };
+  });
+  return {
+    phase: "journeys",
+    repoName: snapshot.target.repoName,
+    prContext: snapshot.target.prMetadata ? {
+      number: snapshot.target.prMetadata.number,
+      title: snapshot.target.prMetadata.title,
+      bodyExcerpt: snapshot.target.prMetadata.body?.slice(0, 360)
+    } : void 0,
+    stages: [],
+    scenarios
+  };
+}
+async function runJourneysPass(snapshot, runner) {
+  if ((snapshot.scenarios ?? []).length === 0) return null;
+  const signature = computeJourneysSignature(snapshot);
+  const cacheFile = path14.join(getCacheDir(), `semantic-journeys-${signature}.json`);
+  try {
+    if (fs11.existsSync(cacheFile)) {
+      logAi("journeys: cache hit");
+      return JSON.parse(fs11.readFileSync(cacheFile, "utf8"));
+    }
+  } catch {
+  }
+  const result = await runSemanticComprehensionOperation(
+    buildJourneysOperationInput(snapshot),
+    (prompt, opts) => runner(prompt, {
+      cwd: snapshot.target.repoPath,
+      jsonMode: true,
+      timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
+    }),
+    { timeoutMs: AI_CALL_TIMEOUT_MS, log: logAi, label: "journeys" }
+  );
+  if (!result.output || Object.keys(result.output.scenarios).length === 0) return null;
+  const fragment = {
+    narrative: result.output.narrative,
+    stages: {},
+    subFlows: {},
+    nodes: {},
+    scenarios: result.output.scenarios
+  };
+  if (result.approved) writeJsonCacheAtomic(cacheFile, fragment);
+  return fragment;
+}
 function loadCachedSemanticEnrichment(signature) {
   try {
     const file = path14.join(getCacheDir(), `semantic-${signature}.json`);
@@ -12434,6 +12525,13 @@ function compactDiffExcerpt(diffHunk, maxChars = 700) {
   ).slice(0, 24).join("\n");
   return changedLines.slice(0, maxChars);
 }
+function mergeFields(existing, incoming) {
+  const merged = { ...existing ?? {} };
+  for (const [key, value] of Object.entries(incoming)) {
+    if (value !== void 0 && value !== "") merged[key] = value;
+  }
+  return merged;
+}
 function mergeEnrichmentInto(target, fragment) {
   if (fragment.narrative && !target.narrative) {
     target.narrative = fragment.narrative;
@@ -12457,7 +12555,7 @@ function mergeEnrichmentInto(target, fragment) {
     target.scenarios = target.scenarios ?? {};
     for (const [k, v] of Object.entries(fragment.scenarios)) {
       if (v && typeof v === "object") {
-        target.scenarios[k] = v;
+        target.scenarios[k] = mergeFields(target.scenarios[k], v);
       }
     }
   }
@@ -12841,6 +12939,12 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
   if (cachedCount > 0 && uncachedIndices.length > 0 && options?.onPartialSnapshot) {
     options.onPartialSnapshot(applySemanticEnrichmentToSnapshot(snapshot, merged));
   }
+  logAi(`starting: ${shards.length} shard(s), ${uncachedIndices.length} uncached, concurrency ${concurrency}`);
+  const journeysFragment = await runJourneysPass(snapshot, runner).catch(() => null);
+  if (journeysFragment) {
+    mergeEnrichmentInto(merged, journeysFragment);
+    options?.onPartialSnapshot?.(applySemanticEnrichmentToSnapshot(snapshot, merged));
+  }
   if (uncachedIndices.length > 0) {
     await mapWithConcurrency(uncachedIndices, concurrency, async (shardIdx) => {
       const shard = shards[shardIdx];
@@ -12852,7 +12956,7 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
           jsonMode: true,
           timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
         }),
-        { timeoutMs: AI_CALL_TIMEOUT_MS }
+        { timeoutMs: AI_CALL_TIMEOUT_MS, log: logAi, label: `shard ${shardIdx + 1}/${shards.length}` }
       );
       if (!opResult.output) {
         return;
@@ -12876,7 +12980,7 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
   }
   const anyShardSucceeded = shardResults.some((r) => r !== null);
   if (!anyShardSucceeded) {
-    return null;
+    return journeysFragment;
   }
   const orderedMerged = {
     narrative: "",
@@ -12887,6 +12991,9 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
     scenarioSteps: {}
   };
   const shardNarratives = [];
+  if (journeysFragment) {
+    mergeEnrichmentInto(orderedMerged, journeysFragment);
+  }
   for (let i = 0; i < shards.length; i++) {
     const frag = shardResults[i];
     if (!frag) {
@@ -12914,7 +13021,7 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
         jsonMode: true,
         timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
       }),
-      { timeoutMs: AI_CALL_TIMEOUT_MS }
+      { timeoutMs: AI_CALL_TIMEOUT_MS, log: logAi, label: "reduce" }
     );
     if (reduceResult.output) {
       if (isValidTextBounds(reduceResult.output.narrative)) {
@@ -12931,7 +13038,7 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
       for (const [scId, scVal] of Object.entries(reduceResult.output.scenarios)) {
         if (scVal && typeof scVal === "object") {
           orderedMerged.scenarios = orderedMerged.scenarios ?? {};
-          orderedMerged.scenarios[scId] = scVal;
+          orderedMerged.scenarios[scId] = mergeFields(orderedMerged.scenarios[scId], scVal);
         }
       }
       for (const [stId, stVal] of Object.entries(
@@ -12939,7 +13046,7 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
       )) {
         if (stVal && typeof stVal === "object") {
           orderedMerged.scenarioSteps = orderedMerged.scenarioSteps ?? {};
-          orderedMerged.scenarioSteps[stId] = stVal;
+          orderedMerged.scenarioSteps[stId] = mergeFields(orderedMerged.scenarioSteps[stId], stVal);
         }
       }
     }

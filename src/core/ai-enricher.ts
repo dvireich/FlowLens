@@ -84,7 +84,7 @@ export interface SemanticShardPlan {
 
 const DEFAULT_SHARD_SIZE = 14;
 const MAX_SHARD_EVIDENCE_CHARS = 12_000;
-const DEFAULT_SHARD_CONCURRENCY = 2;
+const DEFAULT_SHARD_CONCURRENCY = 3;
 // Evidence-grounded prompts make the model read real code, which takes longer than paraphrasing names.
 const AI_CALL_TIMEOUT_MS = 180_000;
 
@@ -308,6 +308,95 @@ export function partitionSnapshotIntoShards(
   });
 }
 
+function logAi(message: string): void {
+  if (process.env.FLOWLENS_AI_LOG === "0") return;
+  process.stderr.write(`[flowlens:ai] ${message}\n`);
+}
+
+function computeJourneysSignature(snapshot: FlowLensSnapshot): string {
+  const hash = crypto.createHash("sha256");
+  hash.update("v1-journeys:");
+  hash.update(snapshot.target.repoName);
+  for (const sc of snapshot.scenarios ?? []) {
+    hash.update(`${sc.id}:${sc.title}:${sc.diffStatus}:${sc.steps.map((st) => st.nodeId).join(",")};`);
+  }
+  for (const node of snapshot.nodes) {
+    if (node.diffStatus !== "unchanged") hash.update(`${node.id}:${node.diffStatus};`);
+  }
+  return hash.digest("hex").slice(0, 24);
+}
+
+function buildJourneysOperationInput(snapshot: FlowLensSnapshot): ComprehensionOperationInput {
+  const graph = buildEvidenceGraph(snapshot);
+  const scenarios = (buildScenariosForOperationInput(snapshot) ?? []).map((sc) => {
+    const full = (snapshot.scenarios ?? []).find((s) => s.id === sc.id);
+    const entryNode = full ? graph.nodeById.get(full.steps[0]?.nodeId ?? "") : undefined;
+    return {
+      ...sc,
+      ...(entryNode?.summarySource === "doc" ? { entryAuthorDoc: entryNode.summary } : {}),
+      ...(entryNode ? { entryCodeExcerpt: buildCodeExcerpt(entryNode) } : {}),
+      ...(full && full.externalDependencies.length > 0
+        ? { externalSystems: full.externalDependencies.map((d) => d.label) }
+        : {}),
+      steps: sc.steps.map((st) => ({ ...st, currentStory: st.currentStory.slice(0, 220) }))
+    };
+  });
+  return {
+    phase: "journeys",
+    repoName: snapshot.target.repoName,
+    prContext: snapshot.target.prMetadata
+      ? {
+          number: snapshot.target.prMetadata.number,
+          title: snapshot.target.prMetadata.title,
+          bodyExcerpt: snapshot.target.prMetadata.body?.slice(0, 360)
+        }
+      : undefined,
+    stages: [],
+    scenarios
+  };
+}
+
+/**
+ * Journey titles and stories are the first thing on the map, so they get their own small call
+ * that runs before the per-part shards; waiting for the final reduce pass took ~10 minutes.
+ */
+async function runJourneysPass(
+  snapshot: FlowLensSnapshot,
+  runner: PromptCompletionFn
+): Promise<CachedSemanticEnrichment | null> {
+  if ((snapshot.scenarios ?? []).length === 0) return null;
+  const signature = computeJourneysSignature(snapshot);
+  const cacheFile = path.join(getCacheDir(), `semantic-journeys-${signature}.json`);
+  try {
+    if (fs.existsSync(cacheFile)) {
+      logAi("journeys: cache hit");
+      return JSON.parse(fs.readFileSync(cacheFile, "utf8")) as CachedSemanticEnrichment;
+    }
+  } catch {
+    // Unreadable cache entry; recompute below.
+  }
+  const result = await runSemanticComprehensionOperation(
+    buildJourneysOperationInput(snapshot),
+    (prompt, opts) =>
+      runner(prompt, {
+        cwd: snapshot.target.repoPath,
+        jsonMode: true,
+        timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
+      }),
+    { timeoutMs: AI_CALL_TIMEOUT_MS, log: logAi, label: "journeys" }
+  );
+  if (!result.output || Object.keys(result.output.scenarios).length === 0) return null;
+  const fragment: CachedSemanticEnrichment = {
+    narrative: result.output.narrative,
+    stages: {},
+    subFlows: {},
+    nodes: {},
+    scenarios: result.output.scenarios
+  };
+  if (result.approved) writeJsonCacheAtomic(cacheFile, fragment);
+  return fragment;
+}
+
 export function loadCachedSemanticEnrichment(
   signature: string
 ): CachedSemanticEnrichment | null {
@@ -371,6 +460,15 @@ function compactDiffExcerpt(diffHunk: string | undefined, maxChars = 700): strin
   return changedLines.slice(0, maxChars);
 }
 
+/** Keeps every field already present unless the fragment brings a non-empty replacement. */
+function mergeFields<T extends object>(existing: T | undefined, incoming: T): T {
+  const merged: Record<string, unknown> = { ...((existing ?? {}) as Record<string, unknown>) };
+  for (const [key, value] of Object.entries(incoming)) {
+    if (value !== undefined && value !== "") merged[key] = value;
+  }
+  return merged as T;
+}
+
 function mergeEnrichmentInto(
   target: CachedSemanticEnrichment,
   fragment: CachedSemanticEnrichment
@@ -397,7 +495,7 @@ function mergeEnrichmentInto(
     target.scenarios = target.scenarios ?? {};
     for (const [k, v] of Object.entries(fragment.scenarios)) {
       if (v && typeof v === "object") {
-        target.scenarios[k] = v;
+        target.scenarios[k] = mergeFields(target.scenarios[k], v);
       }
     }
   }
@@ -890,6 +988,14 @@ export async function runBackgroundSemanticEnrichment(
     options.onPartialSnapshot(applySemanticEnrichmentToSnapshot(snapshot, merged));
   }
 
+  logAi(`starting: ${shards.length} shard(s), ${uncachedIndices.length} uncached, concurrency ${concurrency}`);
+  // Journeys go first and are shown the moment they land: they are what the map opens on.
+  const journeysFragment = await runJourneysPass(snapshot, runner).catch(() => null);
+  if (journeysFragment) {
+    mergeEnrichmentInto(merged, journeysFragment);
+    options?.onPartialSnapshot?.(applySemanticEnrichmentToSnapshot(snapshot, merged));
+  }
+
   if (uncachedIndices.length > 0) {
     await mapWithConcurrency(uncachedIndices, concurrency, async (shardIdx) => {
       const shard = shards[shardIdx]!;
@@ -902,7 +1008,7 @@ export async function runBackgroundSemanticEnrichment(
             jsonMode: true,
             timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
           }),
-        { timeoutMs: AI_CALL_TIMEOUT_MS }
+        { timeoutMs: AI_CALL_TIMEOUT_MS, log: logAi, label: `shard ${shardIdx + 1}/${shards.length}` }
       );
       if (!opResult.output) {
         return;
@@ -927,7 +1033,7 @@ export async function runBackgroundSemanticEnrichment(
 
   const anyShardSucceeded = shardResults.some((r) => r !== null);
   if (!anyShardSucceeded) {
-    return null;
+    return journeysFragment;
   }
 
   // Rebuild merged in deterministic shard order so later-finishing shards never vary stage precedence
@@ -940,6 +1046,9 @@ export async function runBackgroundSemanticEnrichment(
     scenarioSteps: {}
   };
   const shardNarratives: Array<{ groupKey: string; narrative: string }> = [];
+  if (journeysFragment) {
+    mergeEnrichmentInto(orderedMerged, journeysFragment);
+  }
 
   for (let i = 0; i < shards.length; i++) {
     const frag = shardResults[i];
@@ -971,7 +1080,7 @@ export async function runBackgroundSemanticEnrichment(
           jsonMode: true,
           timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
         }),
-      { timeoutMs: AI_CALL_TIMEOUT_MS }
+      { timeoutMs: AI_CALL_TIMEOUT_MS, log: logAi, label: "reduce" }
     );
     if (reduceResult.output) {
       if (isValidTextBounds(reduceResult.output.narrative)) {
@@ -988,7 +1097,7 @@ export async function runBackgroundSemanticEnrichment(
       for (const [scId, scVal] of Object.entries(reduceResult.output.scenarios)) {
         if (scVal && typeof scVal === "object") {
           orderedMerged.scenarios = orderedMerged.scenarios ?? {};
-          orderedMerged.scenarios[scId] = scVal;
+          orderedMerged.scenarios[scId] = mergeFields(orderedMerged.scenarios[scId], scVal);
         }
       }
       for (const [stId, stVal] of Object.entries(
@@ -996,7 +1105,7 @@ export async function runBackgroundSemanticEnrichment(
       )) {
         if (stVal && typeof stVal === "object") {
           orderedMerged.scenarioSteps = orderedMerged.scenarioSteps ?? {};
-          orderedMerged.scenarioSteps[stId] = stVal;
+          orderedMerged.scenarioSteps[stId] = mergeFields(orderedMerged.scenarioSteps[stId], stVal);
         }
       }
     }
