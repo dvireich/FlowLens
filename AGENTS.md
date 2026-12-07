@@ -32,7 +32,7 @@ npm run test:e2e     # Playwright UI, i18n and perf specs (after build; not run 
 npm run test:perf    # the perf gate CI runs
 ```
 
-CI (`.github/workflows/ci.yml`) runs typecheck, build and test on ubuntu, macOS and Windows, plus the perf gate on ubuntu.
+CI (`.github/workflows/ci.yml`) runs typecheck, build and test on ubuntu, macOS and Windows, plus the perf gate and the built-extension end-to-end spec (`tests/e2e/extension-canvas.spec.ts`) on ubuntu.
 
 ## Definition of done
 

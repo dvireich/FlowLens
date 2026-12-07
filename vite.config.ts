@@ -1,10 +1,16 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
+import { computeBuildId } from "./scripts/build-id.mjs";
 
 export default defineConfig({
   plugins: [react()],
   base: "./",
+  // The server bundles carry the same id (scripts/build.mjs): the UI knows when it is served by
+  // a server built from other source.
+  define: {
+    __MOLECODE_BUILD_ID__: JSON.stringify(computeBuildId(__dirname))
+  },
   build: {
     outDir: path.resolve(__dirname, "dist/public"),
     emptyOutDir: true,

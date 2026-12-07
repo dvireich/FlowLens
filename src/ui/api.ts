@@ -46,6 +46,7 @@ import type {
   TriggerKind,
   DirectoryListing
 } from "./types";
+import { BUILD_ID, isStaleServer } from "../build-id";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -1598,6 +1599,14 @@ function normalizeRecentTarget(value: unknown): RecentTarget | null {
     isGitRepository: asBoolean(value.isGitRepository, true),
     openedAt: asString(value.openedAt)
   };
+}
+
+/** True when the server runs an older build than this page (updated files, old process). */
+export async function fetchServerIsStale(): Promise<boolean> {
+  if (isDemoModeRequested()) return false;
+  const { data } = await requestJson<unknown>("/api/health");
+  const serverBuildId = isRecord(data) && typeof data.buildId === "string" ? data.buildId : undefined;
+  return isStaleServer(BUILD_ID, serverBuildId);
 }
 
 /** Repositories, folders, branches and pull requests opened lately, newest first. */

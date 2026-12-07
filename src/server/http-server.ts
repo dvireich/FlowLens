@@ -45,6 +45,7 @@ import { installIntegrations, uninstallIntegrations } from "./integrations.js";
 import { listDirectory } from "./directory-browser.js";
 import { loadRecentTargets } from "../core/recent-targets.js";
 import { TargetResolutionError } from "../core/target-errors.js";
+import { BUILD_ID } from "../build-id.js";
 import { isLanguageCode } from "../i18n/index.js";
 
 export interface MoleCodeServerOptions extends MoleCodeEngineOptions {
@@ -244,7 +245,8 @@ export async function startMoleCodeServer(
         sendJson(res, 200, {
           ok: true,
           repoName: snap.target.repoName,
-          target: snap.target.displayLabel
+          target: snap.target.displayLabel,
+          buildId: BUILD_ID
         });
         return;
       }

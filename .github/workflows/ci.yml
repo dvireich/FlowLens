@@ -84,6 +84,34 @@ jobs:
       - name: Run tests
         run: npm test
 
+  extension:
+    name: Built extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run build
+        run: npm run build
+
+      # Installs the built extension the way users get it and drives its canvas in a browser.
+      - name: Run built extension end-to-end
+        run: npx playwright test tests/e2e/extension-canvas.spec.ts --reporter=list
+
   perf:
     name: Performance budget
     runs-on: ubuntu-latest

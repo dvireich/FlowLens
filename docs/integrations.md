@@ -56,6 +56,8 @@ On Windows `~` is `%USERPROFILE%`. The two app-data locations are:
 
 A tool counts as **found** when its CLI is on `PATH` (`copilot`, `claude`, `codex`, `cursor`/`cursor-agent`, `windsurf`, `code`, `gemini`) or its config folder exists.
 
+**Updating the Copilot extension:** an open MoleCode canvas keeps running the version it started with. Close every MoleCode canvas (or restart Copilot) after installing, so the new version starts. A window that still runs an older version than the installed files says so under the top bar (the page and the server compare their build ids through `/api/health`).
+
 ### What the entries look like
 
 Codex (`~/.codex/config.toml`):

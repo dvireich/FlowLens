@@ -434,6 +434,8 @@ export const en = {
       empty: "Nothing opened yet. Repositories, folders, branches and PRs you open appear here.",
       folderTag: "folder"
     },
+    staleBuild:
+      "MoleCode was updated, but this window still runs the old version. Close it and open it again to finish the update.",
     back: {
       label: "Back to {target}",
       dismiss: "Dismiss"

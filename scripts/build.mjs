@@ -2,6 +2,7 @@ import { build } from "esbuild";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { computeBuildId } from "./build-id.mjs";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = path.join(rootDir, "dist");
@@ -16,7 +17,9 @@ const commonOptions = {
   format: "esm",
   target: "node20",
   sourcemap: false,
-  logLevel: "info"
+  logLevel: "info",
+  // Same id as the UI bundle (vite.config.ts), so the UI can tell a server from other source.
+  define: { __MOLECODE_BUILD_ID__: JSON.stringify(computeBuildId(rootDir)) }
 };
 
 await build({
