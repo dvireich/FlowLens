@@ -613,11 +613,20 @@ export interface ArchitectureLayerNode {
   /** 0 for the top level. */
   depth: number;
   parentId?: string;
+  /** `tooling` marks the quiet layer of scripts and assets the product does not depend on. */
+  kind?: "tooling";
+  /** True for layers a map should hide until asked (tooling). */
+  hiddenByDefault?: boolean;
   /** Sub-layers. May be empty in a trimmed payload even when `childCount` > 0. */
   children: ArchitectureLayerNode[];
   childCount: number;
   /** Files owned directly; only leaves own files, so every module sits in exactly one leaf. */
   modules: string[];
+  /**
+   * Shared type and contract modules among `modules`: they belong here, but other layers using them
+   * is not drawn as a call.
+   */
+  sharedKernel?: string[];
   /** Files in this layer and all its descendants. */
   moduleCount: number;
   /** Ids of the journeys (FlowScenario ids) that run through this layer. */

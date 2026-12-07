@@ -6,15 +6,19 @@ import {
   ARCHITECTURE_ROOT_ID,
   type ArchitectureDraftLayer,
   type ArchitectureEvidence,
-  finalizeArchitecture
+  ENTRY_KIND_LABELS,
+  EXTERNAL_SYSTEM_LABELS,
+  finalizeArchitecture,
+  GroundingVocabulary,
+  splitWords
 } from "./architecture-model.js";
 import { parseJsonObjectFromText } from "./comprehension-operation.js";
 import { loadSkillMarkdown } from "./skill-loader.js";
-import type { ArchitectureModel } from "./types.js";
+import type { ArchitectureModel, TriggerKind } from "./types.js";
 
 /** Above this many modules the operation works on small groups of files instead of single files. */
 const MAX_UNITS = 160;
-const MAX_ATTEMPTS = 3;
+const MAX_ATTEMPTS = 4;
 const MAX_NAME_LENGTH = 40;
 const MAX_PURPOSE_LENGTH = 240;
 const MAX_WHY_LENGTH = 160;
@@ -44,7 +48,16 @@ export interface ArchitectureOperationInput {
     doc?: string;
     /** How the outside world reaches it, when it is an entry point (cli_command, http_route, ...). */
     entryKind?: string;
-    /** Ids of the units it imports or calls: the real dependency graph. */
+    /** Functions it offers to other modules: what it does, in the code's own words. */
+    operations?: string[];
+    /** Outside systems it reads from or writes to. */
+    externalSystems?: string[];
+    /**
+     * Only shared types and contracts, no behaviour. Never a layer of its own: it goes in the leaf of
+     * the layer that owns it (whose modules use it most), and using it is not a call.
+     */
+    sharedKernel?: true;
+    /** Ids of the units it imports or calls: the real dependency graph (shared-kernel units are left out). */
     uses: string[];
   }>;
   /** Separately built packages or services detected from their manifests. */
@@ -131,13 +144,16 @@ export function buildArchitectureOperationInput(
   evidence: ArchitectureEvidence,
   deterministicDraft: ArchitectureDraftLayer[]
 ): { input: ArchitectureOperationInput; unitFiles: Map<string, string[]> } {
+  // Tooling is placed by the host in its own quiet layer; the operation only organises the product.
+  const productModules = evidence.modules.filter((m) => !m.tooling);
+  const kernel = new Set(productModules.filter((m) => m.sharedKernel).map((m) => m.path));
   const unitFiles = new Map<string, string[]>();
   let draft: ArchitectureDraftLayer[];
-  if (evidence.modules.length <= MAX_UNITS) {
-    for (const m of evidence.modules) unitFiles.set(m.path, [m.path]);
+  if (productModules.length <= MAX_UNITS) {
+    for (const m of productModules) unitFiles.set(m.path, [m.path]);
     draft = deterministicDraft;
   } else {
-    const fileUnits = new Map(evidence.modules.map((m) => [m.path, [m.path]]));
+    const fileUnits = new Map(productModules.map((m) => [m.path, [m.path]]));
     const toGroupUnits = (ls: ArchitectureDraftLayer[]): ArchitectureDraftLayer[] =>
       ls.map((l) => {
         if (l.children && l.children.length > 0) return { ...l, children: toGroupUnits(l.children) };
@@ -160,15 +176,21 @@ export function buildArchitectureOperationInput(
   };
   labelGroups(draft);
 
+  const unitIsKernel = (files: readonly string[]): boolean => files.length > 0 && files.every((f) => kernel.has(f));
+  const kernelUnits = new Set(Array.from(unitFiles.entries()).filter(([, files]) => unitIsKernel(files)).map(([id]) => id));
   const units: ArchitectureOperationInput["units"] = Array.from(unitFiles.entries()).map(([id, files]) => {
     const uses = new Set<string>();
     for (const f of files) {
       for (const g of evidence.dependencies.get(f) ?? []) {
         const target = unitOfFile.get(g);
-        if (target && target !== id) uses.add(target);
+        if (target && target !== id && !kernelUnits.has(target)) uses.add(target);
       }
     }
-    const single = files.length === 1 ? moduleByPath.get(files[0]!) : undefined;
+    const members = files.map((f) => moduleByPath.get(f)).filter((m): m is NonNullable<typeof m> => Boolean(m));
+    const single = members.length === 1 ? members[0] : undefined;
+    const externalSystems = Array.from(new Set(members.flatMap((m) => m.externalSystems))).map(
+      (k) => EXTERNAL_SYSTEM_LABELS[k]
+    );
     return {
       id,
       files: files.slice(0, 20),
@@ -177,6 +199,9 @@ export function buildArchitectureOperationInput(
       ...(single && single.symbols.length > 0 ? { symbols: single.symbols.slice(0, 5) } : {}),
       ...(single?.doc ? { doc: single.doc } : {}),
       ...(single?.triggerKind ? { entryKind: single.triggerKind } : {}),
+      ...(single && single.operations.length > 0 ? { operations: single.operations } : {}),
+      ...(externalSystems.length > 0 ? { externalSystems } : {}),
+      ...(kernelUnits.has(id) ? { sharedKernel: true as const } : {}),
       uses: Array.from(uses).sort()
     };
   });
@@ -201,6 +226,58 @@ export function buildArchitectureOperationInput(
     }
   };
   return { input, unitFiles };
+}
+
+function unitVocabulary(unit: ArchitectureOperationInput["units"][number]): string[] {
+  const entryLabel = unit.entryKind ? ENTRY_KIND_LABELS[unit.entryKind as TriggerKind] ?? "" : "";
+  return splitWords(
+    [
+      ...unit.files,
+      unit.title,
+      ...(unit.symbols ?? []),
+      ...(unit.operations ?? []),
+      unit.doc ?? "",
+      unit.entryKind ?? "",
+      entryLabel,
+      ...(unit.externalSystems ?? [])
+    ].join(" ")
+  );
+}
+
+const MIN_SIGNIFICANT_WORD_LENGTH = 4;
+
+/**
+ * Names and purposes must be grounded in the layer's own modules: each needs at least one word
+ * (in any inflection) that those modules use in their paths, type and function names, docs, entry
+ * kinds or the outside systems they touch. A textbook name or a sentence that would fit any codebase
+ * shares no word with them. The vocabulary comes from the input, so no word list decides what is
+ * allowed; it is a floor, and the skill asks for plain words rather than echoed identifiers.
+ */
+function findUngroundedProse(input: ArchitectureOperationInput, layers: readonly ArchitectureDraftLayer[]): string[] {
+  const issues: string[] = [];
+  const vocabularyByUnit = new Map(input.units.map((u) => [u.id, unitVocabulary(u)]));
+  const unitsUnder = (layer: ArchitectureDraftLayer): string[] =>
+    layer.children && layer.children.length > 0 ? layer.children.flatMap(unitsUnder) : layer.units ?? [];
+  const visit = (layer: ArchitectureDraftLayer): void => {
+    const vocabulary = new GroundingVocabulary(unitsUnder(layer).flatMap((u) => vocabularyByUnit.get(u) ?? []));
+    const nameWords = Array.from(new Set(splitWords(layer.name)));
+    if (layer.name && !nameWords.some((w) => vocabulary.has(w))) {
+      issues.push(
+        `Layer '${layer.id}' name '${layer.name}' uses only words its own modules never use (${nameWords.join(", ")}); name it after what these modules do.`
+      );
+    }
+    const purposeWords = splitWords(layer.purpose).filter(
+      (w) => w.length >= MIN_SIGNIFICANT_WORD_LENGTH && vocabulary.has(w)
+    );
+    if (layer.purpose && purposeWords.length === 0) {
+      issues.push(
+        `Layer '${layer.id}' purpose does not say what its modules do; describe what they actually do, using what their files, types and functions show.`
+      );
+    }
+    layer.children?.forEach(visit);
+  };
+  layers.forEach(visit);
+  return issues;
 }
 
 function readTrimmed(value: unknown): string {
@@ -232,8 +309,9 @@ class CodeNameEvidence {
 
 /**
  * The submit check: objective facts only. Every unit sits in exactly one leaf, ids are unique,
- * child counts and leaf sizes are within bounds, every call points at a sibling the graph proves it
- * depends on, and names and sentences are within length and do not list code names.
+ * child counts and leaf sizes are within bounds, every call points at a sibling (calls the graph does
+ * not back are dropped), names and purposes are grounded in the layer's own modules, and sentences are
+ * within length and do not list code names.
  */
 export function validateArchitectureSubmission(
   input: ArchitectureOperationInput,
@@ -321,6 +399,11 @@ export function validateArchitectureSubmission(
       fileCount += unit.fileCount;
       placements.set(u, [...(placements.get(u) ?? []), id]);
     }
+    if (rawUnits.length > 0 && rawUnits.every((u) => unitById.get(u)?.sharedKernel)) {
+      issues.push(
+        `${label} holds only shared type modules (${rawUnits.slice(0, 4).join(", ")}); they are not a layer of their own, so put each in a leaf of the layer whose modules use it most.`
+      );
+    }
     if (rawUnits.length > 1 && fileCount > input.limits.maxFilesPerLeaf) {
       issues.push(
         `${label} holds ${fileCount} files; a leaf is a small cohesive group of at most ${input.limits.maxFilesPerLeaf}, so split it into sub-layers.`
@@ -346,9 +429,12 @@ export function validateArchitectureSubmission(
       .filter((l): l is ArchitectureDraftLayer => l !== null);
 
     // A call is a fact about the graph: some unit in this layer must use some unit in the sibling.
+    // Calls the graph does not back are dropped rather than rejected: the host draws every call from
+    // the graph anyway, so they only cost the model an attempt.
     const siblingUnits = new Map(layers.map((l) => [l.id, new Set(unitsUnder(l))]));
     for (const layer of layers) {
       const mine = siblingUnits.get(layer.id)!;
+      const kept: Array<{ toLayerId: string; why: string }> = [];
       for (const call of layer.calls ?? []) {
         const target = siblingUnits.get(call.toLayerId);
         if (!target || call.toLayerId === layer.id) {
@@ -359,19 +445,16 @@ export function validateArchitectureSubmission(
           });
           continue;
         }
-        const backed = Array.from(mine).some((u) => unitById.get(u)?.uses.some((t) => target.has(t)));
-        if (!backed) {
-          issues.push(
-            `Layer '${layer.id}' says it calls '${call.toLayerId}', but none of its units use any unit there; remove that call.`
-          );
-        }
+        if (Array.from(mine).some((u) => unitById.get(u)?.uses.some((t) => target.has(t)))) kept.push(call);
       }
+      layer.calls = kept;
     }
     return layers;
   };
 
   const strayCalls: Array<{ from: string; to: string; siblings: string[] }> = [];
   const layers = parseLevel(raw.layers as unknown[], 0, "The top level");
+  issues.push(...findUngroundedProse(input, layers));
 
   // Explain where a call between layers of different parents is drawn, so the fix is obvious.
   const parentOf = new Map<string, string | undefined>();
@@ -429,7 +512,8 @@ function renderPrompt(
   input: ArchitectureOperationInput,
   skillMarkdown: string,
   attempt: number,
-  priorIssues: string[]
+  priorIssues: string[],
+  priorSubmission: ArchitectureOperationOutput | null
 ): string {
   const [topMin, topMax] = input.limits.topLevelLayers;
   const [childMin, childMax] = input.limits.childrenPerLayer;
@@ -441,12 +525,12 @@ function renderPrompt(
     skillMarkdown,
     "",
     "# Instructions",
-    `1. Read the JSON input on the last line (attempt ${attempt} of ${MAX_ATTEMPTS}). \`units\` are the modules, \`uses\` is the real import and call graph, \`flows\` are the user journeys and \`draft\` is a machine grouping from folders and the graph: use it to see what exists, then regroup and rename freely. You may open the files in the repository when a unit's evidence is not enough.`,
-    `2. Decide the top level first: ${topMin} to ${topMax} layers that together are the whole system.`,
-    `3. Split every layer that holds more than ${input.limits.maxFilesPerLeaf} files into ${childMin} to ${childMax} sub-layers, and keep going until each leaf is a small cohesive group. Let the code decide the depth of each branch.`,
-    "4. Give each layer a short name for its responsibility and a one-sentence purpose, following the skill.",
-    "5. For each layer list `calls` to the sibling layers it really depends on (one of its units uses one of theirs), each with a short plain `why`. Siblings are the layers with the same parent (for top-level layers, the other top-level layers): a sub-layer never lists a call to a layer outside its parent, because that dependency is already drawn one level up between their ancestors. Calls that the graph does not back are rejected; real ones you leave out are added for you.",
-    `6. Submit ONLY valid JSON: { "layers": [Layer] } where Layer = { "id": unique kebab-case string, "name": string, "purpose": string, "calls": [{ "toLayerId": sibling id, "why": string }], and either "children": [Layer] or "units": [unit id] }. Every unit id goes in exactly one leaf. The host checks the submission and either accepts it or rejects it with reasons; on a rejection, fix every reason and submit the whole tree again. You have ${MAX_ATTEMPTS} attempts in total.`
+    `1. Read the JSON input on the last line (attempt ${attempt} of ${MAX_ATTEMPTS}). \`units\` are the product's modules with what the code says about them (files, types, functions, docs, entry kinds, outside systems), \`uses\` is the real import and call graph, \`flows\` are the user journeys and \`draft\` is a machine grouping from folders and the graph: use it to see what exists, then regroup and rename freely. Tooling outside the product is already set aside. You may open the files in the repository when a unit's evidence is not enough.`,
+    `2. Decide the top level first: ${topMin} to ${topMax} layers that together are the whole product.`,
+    `3. Split every layer that holds more than ${input.limits.maxFilesPerLeaf} files into ${childMin} to ${childMax} sub-layers, and keep going until each leaf is a small cohesive group. Let the code decide the depth of each branch. Units marked \`sharedKernel\` are shared types: put each in a leaf of the layer whose modules use it most, never in a layer of their own.`,
+    "4. Give each layer a short name for its responsibility and a one-sentence purpose, following the skill, in plain words rather than identifiers. A name or purpose that shares no word with what the layer's own units do (their files, types, functions, docs, entry kinds or outside systems) is rejected as not grounded in this code.",
+    "5. For each layer list `calls` to the sibling layers it really depends on (one of its units uses one of theirs), each with a short plain `why`. Siblings are the layers with the same parent (for top-level layers, the other top-level layers): a sub-layer never lists a call to a layer outside its parent, because that dependency is already drawn one level up between their ancestors. Calls the graph does not back are dropped, and real ones you leave out are added for you, so spend your care on the why.",
+    `6. Submit ONLY valid JSON: { "layers": [Layer] } where Layer = { "id": unique kebab-case string, "name": string, "purpose": string, "calls": [{ "toLayerId": sibling id, "why": string }], and either "children": [Layer] or "units": [unit id] }. Every unit id goes in exactly one leaf. The host checks the submission and either accepts it or rejects it with reasons. On a rejection you get your previous tree back: fix every reason in it, keep everything the reasons do not mention exactly as it was, and submit the whole tree again. You have ${MAX_ATTEMPTS} attempts in total.`
   ];
   if (priorIssues.length > 0) {
     const remaining = MAX_ATTEMPTS - attempt + 1;
@@ -455,6 +539,9 @@ function renderPrompt(
       `# Previous submission rejected (${remaining === 1 ? "final attempt" : `${remaining} attempts left`})`,
       ...priorIssues.slice(0, 30).map((i) => `- ${i}`)
     );
+    if (priorSubmission) {
+      lines.push("", "# Your previous tree (edit it; do not start over)", JSON.stringify(priorSubmission));
+    }
   }
   lines.push("", JSON.stringify(input));
   return lines.join("\n");
@@ -477,7 +564,7 @@ export async function runArchitectureOperation(
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     try {
       const startedAt = Date.now();
-      const completion = await runner(renderPrompt(input, skill, attempt, issues), {
+      const completion = await runner(renderPrompt(input, skill, attempt, issues, lastSubmission), {
         timeoutMs: options?.timeoutMs ?? AI_CALL_TIMEOUT_MS
       });
       const verdict = validateArchitectureSubmission(input, parseJsonObjectFromText(completion.text));
