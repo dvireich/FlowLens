@@ -143,6 +143,9 @@ export interface EnvironmentCapabilities {
     copilotCli: boolean;
     claudeCli: boolean;
     codexCli: boolean;
+    geminiCli?: boolean;
+    cursorAgent?: boolean;
+    aider?: boolean;
     openAiKey: boolean;
     anthropicKey: boolean;
     githubModelsToken: boolean;
@@ -716,11 +719,35 @@ export type AiProviderId =
   | "auto"
   | "copilot"
   | "claude"
+  | "codex"
+  | "gemini-cli"
+  | "cursor"
+  | "aider"
   | "openai"
   | "ollama"
   | "anthropic"
   | "gemini"
   | "custom";
+
+/** A coding tool MoleCode plugs into (Copilot through its Canvas extension, the rest over MCP). */
+export type IntegrationToolId =
+  | "copilot"
+  | "claude-code"
+  | "codex"
+  | "cursor"
+  | "windsurf"
+  | "vscode"
+  | "gemini"
+  | "claude-desktop";
+
+export interface IntegrationToolStatus {
+  id: IntegrationToolId;
+  name: string;
+  kind: "extension" | "mcp";
+  detected: boolean;
+  installed: boolean;
+  configPath: string;
+}
 
 export interface MoleCodeSettings {
   ai: {
@@ -750,6 +777,7 @@ export interface MoleCodeSettings {
     copilotExtensionInstalled: boolean;
     claudeMcpInstalled: boolean;
     mcpConfigSnippet: string;
+    tools: IntegrationToolStatus[];
   };
   preferences: {
     language: UiLanguage;
@@ -778,10 +806,12 @@ export interface ConnectionTestResult {
 
 export interface IntegrationInstallResult {
   ok: boolean;
-  target: "copilot" | "claude" | "mcp";
+  target: string;
   installedPath?: string;
   message: string;
   snippet?: string;
+  /** Every tool's status after the change, when the server reports it. */
+  tools?: IntegrationToolStatus[];
 }
 
 export interface ConnectedAccountProfile {

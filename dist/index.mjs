@@ -14,6 +14,10 @@ var VALID_AI_PROVIDERS = /* @__PURE__ */ new Set([
   "auto",
   "copilot",
   "claude",
+  "codex",
+  "gemini-cli",
+  "cursor",
+  "aider",
   "openai",
   "anthropic",
   "gemini",
@@ -9128,6 +9132,81 @@ import * as crypto4 from "node:crypto";
 import * as fs8 from "node:fs";
 import * as os5 from "node:os";
 import * as path11 from "node:path";
+
+// src/providers/agent-clis.ts
+var AGENT_CLI_SPECS = {
+  codex: { label: "OpenAI Codex CLI", binary: "codex", canAnswer: true },
+  "gemini-cli": { label: "Gemini CLI", binary: "gemini", canAnswer: true },
+  // The installer also adds a generic `agent` alias; only the unambiguous name is trusted.
+  cursor: { label: "Cursor Agent CLI", binary: "cursor-agent", canAnswer: true },
+  aider: { label: "Aider", binary: "aider", canAnswer: false }
+};
+var AGENT_CLI_KINDS = Object.keys(AGENT_CLI_SPECS);
+function isAgentCliKind(kind) {
+  return Object.prototype.hasOwnProperty.call(AGENT_CLI_SPECS, kind);
+}
+function isAgentCliInstalled(kind, env = process.env) {
+  return Boolean(resolveExecutableInPath(AGENT_CLI_SPECS[kind].binary, { env }));
+}
+var GEMINI_STDIN_DIRECTIVE = "Do exactly what the input above asks.";
+function buildAgentCliInvocation(kind, mode, prompt, promptFilePath) {
+  switch (kind) {
+    case "codex":
+      return {
+        args: [
+          "exec",
+          "--sandbox",
+          mode === "agent" ? "workspace-write" : "read-only",
+          "-c",
+          "approval_policy=never",
+          "--skip-git-repo-check",
+          "-"
+        ],
+        stdinText: prompt
+      };
+    case "gemini-cli":
+      return {
+        args: [
+          "-p",
+          GEMINI_STDIN_DIRECTIVE,
+          "--skip-trust",
+          ...mode === "agent" ? ["--approval-mode", "yolo"] : []
+        ],
+        stdinText: prompt
+      };
+    case "cursor":
+      return {
+        args: [
+          "-p",
+          "--trust",
+          "--output-format",
+          "text",
+          ...mode === "agent" ? ["--force"] : ["--mode", "ask"],
+          prompt
+        ]
+      };
+    case "aider":
+      if (mode === "ask") {
+        throw new Error("Aider only makes changes; choose another provider to answer questions.");
+      }
+      if (!promptFilePath) {
+        throw new Error("Aider reads its task from a file; promptFilePath is required.");
+      }
+      return {
+        args: [
+          "--message-file",
+          promptFilePath,
+          "--yes-always",
+          "--no-auto-commits",
+          "--no-gitignore",
+          "--no-check-update",
+          "--no-pretty"
+        ]
+      };
+  }
+}
+
+// src/providers/ai-provider.ts
 var DEFAULT_PROMPT_TIMEOUT_MS = 12e4;
 var DEFAULT_AGENT_TIMEOUT_MS = 6e5;
 var CONNECTION_TEST_TIMEOUT_MS = 6e4;
@@ -9370,6 +9449,7 @@ function buildAutoCandidates(settings, mode, env = process.env) {
   };
   const hasCopilot = Boolean(resolveExecutableInPath("copilot", { env }));
   const hasClaude = Boolean(resolveExecutableInPath("claude", { env }));
+  const installedAgentClis = AGENT_CLI_KINDS.filter((kind) => isAgentCliInstalled(kind, env));
   const hasOpenAiKey = Boolean(resolveOpenAiApiKey(settings, env));
   const hasAnthropicKey = Boolean(resolveAnthropicApiKey(settings, env));
   const hasGeminiKey = Boolean(resolveGeminiApiKey(settings, env));
@@ -9382,6 +9462,7 @@ function buildAutoCandidates(settings, mode, env = process.env) {
     if (hasClaude) {
       pushUnique("claude");
     }
+    installedAgentClis.forEach(pushUnique);
     if (hasCustomAgent) {
       pushUnique("custom-cli");
     }
@@ -9412,6 +9493,7 @@ function buildAutoCandidates(settings, mode, env = process.env) {
   if (hasClaude) {
     pushUnique("claude");
   }
+  installedAgentClis.filter((kind) => AGENT_CLI_SPECS[kind].canAnswer).forEach(pushUnique);
   if (hasCustomPrompt) {
     pushUnique("custom-cli");
   }
@@ -9683,7 +9765,61 @@ async function withCliSafePrompt(executable, fullPrompt, env, run) {
     }
   }
 }
+function listAiderFiles(dir) {
+  if (!dir || !fs8.existsSync(dir)) {
+    return [];
+  }
+  return fs8.readdirSync(dir).filter((name) => name.startsWith(".aider"));
+}
+async function runAgentCli(kind, mode, prompt, options) {
+  const spec = AGENT_CLI_SPECS[kind];
+  const run = async (cliPrompt, promptFilePath) => {
+    const invocation = buildAgentCliInvocation(kind, mode, cliPrompt, promptFilePath);
+    const res = await runSafeSubprocess(spec.binary, invocation.args, {
+      cwd: options.cwd,
+      stdinText: invocation.stdinText,
+      timeoutMs: options.timeoutMs,
+      onLine: options.onLine,
+      env: options.env
+    });
+    if (res.exitCode !== 0) {
+      throw new Error(
+        `${spec.label} exited with code ${res.exitCode}: ${(res.stderr || res.stdout).trim().slice(0, 400)}`
+      );
+    }
+    return res.stdout.trim();
+  };
+  if (kind === "aider") {
+    const promptFile = path11.join(
+      os5.tmpdir(),
+      `molecode-task-${crypto4.randomBytes(6).toString("hex")}.md`
+    );
+    fs8.writeFileSync(promptFile, prompt, { encoding: "utf8", mode: 384 });
+    const aiderFilesBefore = new Set(listAiderFiles(options.cwd));
+    try {
+      return await run(prompt, promptFile);
+    } finally {
+      fs8.rmSync(promptFile, { force: true });
+      for (const name of listAiderFiles(options.cwd)) {
+        if (!aiderFilesBefore.has(name)) {
+          fs8.rmSync(path11.join(options.cwd, name), { recursive: true, force: true });
+        }
+      }
+    }
+  }
+  if (kind === "cursor") {
+    return withCliSafePrompt(spec.binary, prompt, options.env, (cliPrompt) => run(cliPrompt));
+  }
+  return run(prompt);
+}
 async function completeWithSingleProvider(provider, prompt, settings, options) {
+  if (isAgentCliKind(provider)) {
+    return runAgentCli(provider, "ask", combinePromptsForCli(prompt, options), {
+      cwd: options?.cwd,
+      timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
+      env: options?.env
+    });
+  }
   switch (provider) {
     case "openai":
     case "ollama":
@@ -10191,6 +10327,20 @@ async function executeWithSingleAgentProvider(provider, params, settings) {
       summary: res.stdout.trim() || "Completed changes via Claude Code CLI."
     };
   }
+  if (isAgentCliKind(provider)) {
+    const label = AGENT_CLI_SPECS[provider].label;
+    onLog?.(`Running ${label} agent in ${worktreePath}...`);
+    const output = await runAgentCli(provider, "agent", prompt, {
+      cwd: worktreePath,
+      timeoutMs,
+      onLine: onLog,
+      env: params.env
+    });
+    return {
+      providerUsed: provider,
+      summary: output || `Completed changes via ${label}.`
+    };
+  }
   if (provider === "custom-cli") {
     const cmdTemplate = settings.ai.customCli.agentCommand.trim() || settings.ai.customCli.promptCommand.trim();
     onLog?.(
@@ -10259,30 +10409,51 @@ async function executeCodeChangesInWorktree(params) {
     `All auto agent providers failed. Attempted: ${errors.join(" | ")}`
   );
 }
-async function testAiConnection(overrideSettings) {
+async function probeChangeOnlyCli(kind) {
+  const spec = AGENT_CLI_SPECS[kind];
+  const res = await runSafeSubprocess(spec.binary, ["--version"], {
+    timeoutMs: CONNECTION_TEST_TIMEOUT_MS
+  });
+  if (res.exitCode !== 0) {
+    throw new Error(`${spec.label} --version exited with code ${res.exitCode}.`);
+  }
+  const version = (res.stdout || res.stderr).trim().split(/\r?\n/)[0] ?? "";
+  return `${spec.label} is installed (${version}). It makes changes only; questions use your main provider.`;
+}
+async function testAiConnection(overrideSettings, options) {
   const baseSettings = loadSettings();
   const effectiveSettings = mergeSettings(baseSettings, overrideSettings);
-  const configuredProvider = effectiveSettings.ai.understandingProvider;
+  const configuredProvider = options?.target === "agent" ? effectiveSettings.ai.agentProvider : effectiveSettings.ai.understandingProvider;
   const start = performance.now();
+  const elapsed = () => Math.max(1, Math.round(performance.now() - start));
   try {
+    if (isAgentCliKind(configuredProvider)) {
+      const spec = AGENT_CLI_SPECS[configuredProvider];
+      if (!isAgentCliInstalled(configuredProvider)) {
+        throw new Error(`${spec.label} isn't installed: '${spec.binary}' was not found on PATH.`);
+      }
+      if (!spec.canAnswer) {
+        const message = await probeChangeOnlyCli(configuredProvider);
+        return { ok: true, provider: configuredProvider, latencyMs: elapsed(), message };
+      }
+    }
     const result = await completePrompt("Reply with the single word OK.", {
       settings: effectiveSettings,
-      timeoutMs: CONNECTION_TEST_TIMEOUT_MS
+      timeoutMs: CONNECTION_TEST_TIMEOUT_MS,
+      providerOverride: configuredProvider
     });
-    const latencyMs = Math.max(1, Math.round(performance.now() - start));
     return {
       ok: true,
       provider: result.providerUsed,
-      latencyMs,
+      latencyMs: elapsed(),
       message: `Connected to ${result.providerUsed} (${result.text.slice(0, 80)})`
     };
   } catch (error) {
-    const latencyMs = Math.max(1, Math.round(performance.now() - start));
     const message = error instanceof Error ? error.message : String(error);
     return {
       ok: false,
       provider: configuredProvider,
-      latencyMs,
+      latencyMs: elapsed(),
       message
     };
   }
@@ -10774,11 +10945,14 @@ async function commandExists(cmd, cwd) {
   return ok;
 }
 async function detectEnvironmentCapabilities(cwd, forge) {
-  const [gitOk, copilotOk, claudeOk, codexOk, npxOk] = await Promise.all([
+  const [gitOk, copilotOk, claudeOk, codexOk, geminiOk, cursorOk, aiderOk, npxOk] = await Promise.all([
     commandExists("git", cwd),
     commandExists("copilot", cwd),
     commandExists("claude", cwd),
     commandExists("codex", cwd),
+    commandExists("gemini", cwd),
+    commandExists("cursor-agent", cwd),
+    commandExists("aider", cwd),
     commandExists("npx", cwd)
   ]);
   const cacheKey = `${forge.provider}:${forge.host}:${forge.ownerOrOrg}`;
@@ -10818,6 +10992,8 @@ async function detectEnvironmentCapabilities(cwd, forge) {
   if (copilotOk) preferredProvider = "copilot-cli";
   else if (claudeOk) preferredProvider = "claude-cli";
   else if (codexOk) preferredProvider = "codex-cli";
+  else if (geminiOk) preferredProvider = "gemini-cli";
+  else if (cursorOk) preferredProvider = "cursor-agent";
   else if (anthropicKey) preferredProvider = "anthropic-api";
   else if (openAiKey) preferredProvider = "openai-api";
   return {
@@ -10827,6 +11003,9 @@ async function detectEnvironmentCapabilities(cwd, forge) {
       copilotCli: copilotOk,
       claudeCli: claudeOk,
       codexCli: codexOk,
+      geminiCli: geminiOk,
+      cursorAgent: cursorOk,
+      aider: aiderOk,
       openAiKey,
       anthropicKey,
       githubModelsToken,
@@ -11359,10 +11538,443 @@ Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
   }
 }
 
-// src/core/settings.ts
-import fs10 from "node:fs";
+// src/integrations/agent-tools.ts
+import fs11 from "node:fs";
 import os7 from "node:os";
+import path15 from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+
+// src/integrations/config-files.ts
+import fs10 from "node:fs";
 import path14 from "node:path";
+function skipString(text, start) {
+  let i = start + 1;
+  while (i < text.length) {
+    if (text[i] === "\\") i += 2;
+    else if (text[i] === '"') return i + 1;
+    else i += 1;
+  }
+  return i;
+}
+function stripJsonComments(text) {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (ch === '"') {
+      const end = skipString(text, i);
+      out += text.slice(i, end);
+      i = end;
+    } else if (ch === "/" && next === "/") {
+      while (i < text.length && text[i] !== "\n") i += 1;
+    } else if (ch === "/" && next === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end === -1 ? text.length : end + 2;
+    } else if (ch === "," && /^\s*[}\]]/.test(text.slice(i + 1, i + 200).replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ""))) {
+      i += 1;
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return out;
+}
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function readTextIfExists(filePath) {
+  return fs10.existsSync(filePath) ? fs10.readFileSync(filePath, "utf8") : void 0;
+}
+function readJsonConfig(filePath) {
+  const raw = readTextIfExists(filePath)?.replace(/^\uFEFF/, "");
+  if (raw === void 0 || raw.trim().length === 0) {
+    return {};
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(stripJsonComments(raw));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Can't update ${filePath}: it isn't valid JSON (${reason}). Fix or remove the file, then try again.`
+    );
+  }
+  if (!isPlainObject(parsed)) {
+    throw new Error(`Can't update ${filePath}: its top level isn't a JSON object.`);
+  }
+  return parsed;
+}
+function writeFileAtomically(filePath, content) {
+  const target = fs10.existsSync(filePath) ? fs10.realpathSync(filePath) : filePath;
+  fs10.mkdirSync(path14.dirname(target), { recursive: true });
+  const existingMode = fs10.existsSync(target) ? fs10.statSync(target).mode & 511 : void 0;
+  const tempPath = `${target}.molecode-${process.pid}-${Date.now()}.tmp`;
+  fs10.writeFileSync(tempPath, content, { encoding: "utf8", mode: existingMode ?? 420 });
+  try {
+    fs10.renameSync(tempPath, target);
+  } catch (error) {
+    fs10.rmSync(tempPath, { force: true });
+    throw error;
+  }
+}
+function editJsonConfigEntry(filePath, containerKey, entryName, entry) {
+  const original = readTextIfExists(filePath);
+  const config = readJsonConfig(filePath);
+  const container = isPlainObject(config[containerKey]) ? config[containerKey] : void 0;
+  if (entry === void 0) {
+    if (!container || !(entryName in container)) {
+      return { changed: false };
+    }
+    delete container[entryName];
+  } else {
+    if (container && JSON.stringify(container[entryName]) === JSON.stringify(entry)) {
+      return { changed: false };
+    }
+    config[containerKey] = { ...container ?? {}, [entryName]: entry };
+  }
+  let backupPath;
+  const originalText = original?.replace(/^\uFEFF/, "");
+  if (originalText !== void 0 && stripJsonComments(originalText) !== originalText) {
+    backupPath = `${filePath}.molecode.bak`;
+    fs10.writeFileSync(backupPath, original, "utf8");
+  }
+  writeFileAtomically(filePath, `${JSON.stringify(config, null, 2)}
+`);
+  return { changed: true, ...backupPath ? { backupPath } : {} };
+}
+function hasJsonConfigEntry(filePath, containerKey, entryName) {
+  try {
+    const container = readJsonConfig(filePath)[containerKey];
+    return isPlainObject(container) && entryName in container;
+  } catch {
+    return false;
+  }
+}
+function tomlTableName(line) {
+  const match = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(?:#.*)?$/.exec(line);
+  return match?.[1]?.replace(/\s*\.\s*/g, ".").replace(/["']/g, "");
+}
+function removeTomlTableEntry(text, table, name) {
+  const own = `${table}.${name}`;
+  const inlineInParent = new RegExp(`^\\s*["']?${name}["']?\\s*=`);
+  const dottedAtRoot = new RegExp(`^\\s*${table}\\s*\\.\\s*["']?${name}["']?\\s*=`);
+  const kept = [];
+  let currentTable = "";
+  let skipping = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*\[/.test(line)) {
+      currentTable = tomlTableName(line) ?? "";
+      skipping = currentTable === own || currentTable.startsWith(`${own}.`);
+    }
+    const isOwnLine = skipping || currentTable === table && inlineInParent.test(line) || currentTable === "" && dottedAtRoot.test(line);
+    if (!isOwnLine) {
+      kept.push(line);
+    }
+  }
+  return kept.join("\n");
+}
+function hasTomlTableEntry(text, table, name) {
+  return removeTomlTableEntry(text, table, name) !== text.split(/\r?\n/).join("\n");
+}
+function tomlString(value) {
+  return JSON.stringify(value);
+}
+function editTomlConfigEntry(filePath, table, name, block) {
+  const original = readTextIfExists(filePath) ?? "";
+  if (block === void 0 && !hasTomlTableEntry(original, table, name)) {
+    return { changed: false };
+  }
+  const rest = removeTomlTableEntry(original, table, name).trimEnd();
+  const next = block === void 0 ? rest.length > 0 ? `${rest}
+` : "" : `${rest.length > 0 ? `${rest}
+
+` : ""}${block.trimEnd()}
+`;
+  if (next === original.replace(/\r\n/g, "\n")) {
+    return { changed: false };
+  }
+  writeFileAtomically(filePath, next);
+  return { changed: true };
+}
+
+// src/integrations/agent-tools.ts
+var INTEGRATION_TOOL_IDS = [
+  "copilot",
+  "claude-code",
+  "codex",
+  "cursor",
+  "windsurf",
+  "vscode",
+  "gemini",
+  "claude-desktop"
+];
+var MCP_SERVER_NAME = "molecode";
+function appConfigDir(env) {
+  if (env.platform === "win32") {
+    return env.env.APPDATA?.trim() || path15.join(env.homeDir, "AppData", "Roaming");
+  }
+  if (env.platform === "darwin") {
+    return path15.join(env.homeDir, "Library", "Application Support");
+  }
+  return env.env.XDG_CONFIG_HOME?.trim() || path15.join(env.homeDir, ".config");
+}
+function copilotHome(env) {
+  return env.env.COPILOT_HOME?.trim() || path15.join(env.homeDir, ".copilot");
+}
+function codexHome(env) {
+  return env.env.CODEX_HOME?.trim() || path15.join(env.homeDir, ".codex");
+}
+var TOOL_SPECS = {
+  copilot: {
+    id: "copilot",
+    name: "GitHub Copilot",
+    kind: "extension",
+    configPath: (env) => path15.join(copilotHome(env), "extensions", MCP_SERVER_NAME),
+    homeDirs: (env) => [copilotHome(env)],
+    binaries: ["copilot"]
+  },
+  "claude-code": {
+    id: "claude-code",
+    name: "Claude Code",
+    kind: "mcp",
+    format: "mcpServers-json",
+    configPath: (env) => path15.join(env.homeDir, ".claude.json"),
+    homeDirs: (env) => [path15.join(env.homeDir, ".claude")],
+    binaries: ["claude"]
+  },
+  codex: {
+    id: "codex",
+    name: "OpenAI Codex",
+    kind: "mcp",
+    format: "codex-toml",
+    configPath: (env) => path15.join(codexHome(env), "config.toml"),
+    homeDirs: (env) => [codexHome(env)],
+    binaries: ["codex"]
+  },
+  cursor: {
+    id: "cursor",
+    name: "Cursor",
+    kind: "mcp",
+    format: "mcpServers-json",
+    configPath: (env) => path15.join(env.homeDir, ".cursor", "mcp.json"),
+    homeDirs: (env) => [path15.join(env.homeDir, ".cursor")],
+    binaries: ["cursor", "cursor-agent"]
+  },
+  windsurf: {
+    id: "windsurf",
+    name: "Windsurf",
+    kind: "mcp",
+    format: "mcpServers-json",
+    configPath: (env) => path15.join(env.homeDir, ".codeium", "windsurf", "mcp_config.json"),
+    homeDirs: (env) => [path15.join(env.homeDir, ".codeium", "windsurf")],
+    binaries: ["windsurf"]
+  },
+  vscode: {
+    id: "vscode",
+    name: "VS Code",
+    kind: "mcp",
+    format: "vscode-servers-json",
+    configPath: (env) => path15.join(appConfigDir(env), "Code", "User", "mcp.json"),
+    homeDirs: (env) => [path15.join(appConfigDir(env), "Code", "User")],
+    binaries: ["code"]
+  },
+  gemini: {
+    id: "gemini",
+    name: "Gemini CLI",
+    kind: "mcp",
+    format: "mcpServers-json",
+    configPath: (env) => path15.join(env.homeDir, ".gemini", "settings.json"),
+    homeDirs: (env) => [path15.join(env.homeDir, ".gemini")],
+    binaries: ["gemini"]
+  },
+  "claude-desktop": {
+    id: "claude-desktop",
+    name: "Claude Desktop",
+    kind: "mcp",
+    format: "mcpServers-json",
+    configPath: (env) => path15.join(appConfigDir(env), "Claude", "claude_desktop_config.json"),
+    homeDirs: (env) => [path15.join(appConfigDir(env), "Claude")],
+    binaries: []
+  }
+};
+var TOOL_ALIASES = {
+  claude: "claude-code",
+  mcp: "claude-code",
+  "claude-cli": "claude-code",
+  "openai-codex": "codex",
+  "codex-cli": "codex",
+  "cursor-agent": "cursor",
+  code: "vscode",
+  "vs-code": "vscode",
+  "gemini-cli": "gemini",
+  "github-copilot": "copilot"
+};
+function resolveIntegrationToolId(raw) {
+  const key = raw.trim().toLowerCase();
+  if (INTEGRATION_TOOL_IDS.includes(key)) {
+    return key;
+  }
+  return TOOL_ALIASES[key];
+}
+function resolveEnvironment(partial) {
+  const env = partial?.env ?? process.env;
+  return {
+    env,
+    platform: partial?.platform ?? process.platform,
+    homeDir: partial?.homeDir ?? (env.MOLECODE_HOME?.trim() || os7.homedir())
+  };
+}
+function findPackageRoot() {
+  let dir = path15.dirname(fileURLToPath2(import.meta.url));
+  for (let i = 0; i < 5; i += 1) {
+    if (fs11.existsSync(path15.join(dir, "package.json"))) {
+      return dir;
+    }
+    const parent = path15.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return process.cwd();
+}
+function resolveMcpServerLaunch() {
+  const packageRoot = findPackageRoot();
+  const cliPath = path15.join(packageRoot, "dist", "cli.mjs");
+  const isNpxCache = packageRoot.split(/[\\/]/).includes("_npx");
+  if (fs11.existsSync(cliPath) && !isNpxCache) {
+    return { command: process.execPath, args: [cliPath, "mcp"] };
+  }
+  const npxArgs = ["-y", "github:dvireich/MoleCode", "mcp"];
+  return process.platform === "win32" ? { command: "cmd", args: ["/c", "npx", ...npxArgs] } : { command: "npx", args: npxArgs };
+}
+function mcpEntry(format, launch) {
+  return format === "vscode-servers-json" ? { type: "stdio", command: launch.command, args: launch.args } : { command: launch.command, args: launch.args };
+}
+function codexTomlBlock(launch) {
+  return [
+    `[mcp_servers.${MCP_SERVER_NAME}]`,
+    `command = ${tomlString(launch.command)}`,
+    `args = [${launch.args.map(tomlString).join(", ")}]`
+  ].join("\n");
+}
+function jsonContainerKey(format) {
+  return format === "vscode-servers-json" ? "servers" : "mcpServers";
+}
+function isInstalled(spec, env) {
+  const configPath = spec.configPath(env);
+  if (spec.kind === "extension") {
+    return fs11.existsSync(path15.join(configPath, "extension.mjs"));
+  }
+  if (spec.format === "codex-toml") {
+    return fs11.existsSync(configPath) && hasTomlTableEntry(fs11.readFileSync(configPath, "utf8"), "mcp_servers", MCP_SERVER_NAME);
+  }
+  return hasJsonConfigEntry(configPath, jsonContainerKey(spec.format), MCP_SERVER_NAME);
+}
+function isDetected(spec, env) {
+  return [...spec.homeDirs(env), spec.configPath(env)].some((p) => fs11.existsSync(p)) || spec.binaries.some(
+    (bin) => Boolean(resolveExecutableInPath(bin, { env: env.env, platform: env.platform }))
+  );
+}
+function getIntegrationToolStatus(id, options) {
+  const spec = TOOL_SPECS[id];
+  const env = resolveEnvironment(options?.environment);
+  return {
+    id,
+    name: spec.name,
+    kind: spec.kind,
+    detected: isDetected(spec, env),
+    installed: isInstalled(spec, env),
+    configPath: spec.configPath(env)
+  };
+}
+function listIntegrationTools(options) {
+  return INTEGRATION_TOOL_IDS.map((id) => getIntegrationToolStatus(id, options));
+}
+function countFiles(dir) {
+  let count = 0;
+  for (const entry of fs11.readdirSync(dir, { withFileTypes: true })) {
+    count += entry.isDirectory() ? countFiles(path15.join(dir, entry.name)) : 1;
+  }
+  return count;
+}
+function installCopilotExtensionAt(destDir, sourceDir) {
+  const srcDir = sourceDir ?? path15.join(findPackageRoot(), ".github", "extensions", MCP_SERVER_NAME);
+  if (!fs11.existsSync(path15.join(srcDir, "extension.mjs"))) {
+    throw new Error(
+      `Built Copilot extension not found at ${path15.join(srcDir, "extension.mjs")}. Run 'npm run build' first.`
+    );
+  }
+  if (path15.resolve(srcDir) !== path15.resolve(destDir)) {
+    fs11.mkdirSync(path15.dirname(destDir), { recursive: true });
+    fs11.rmSync(destDir, { recursive: true, force: true });
+    fs11.cpSync(srcDir, destDir, { recursive: true });
+  }
+  return { changed: true };
+}
+function editToolConfig(spec, configPath, launch) {
+  if (spec.format === "codex-toml") {
+    return editTomlConfigEntry(
+      configPath,
+      "mcp_servers",
+      MCP_SERVER_NAME,
+      launch ? codexTomlBlock(launch) : void 0
+    );
+  }
+  const format = spec.format;
+  return editJsonConfigEntry(
+    configPath,
+    jsonContainerKey(format),
+    MCP_SERVER_NAME,
+    launch ? mcpEntry(format, launch) : void 0
+  );
+}
+function installIntegrationTool(id, options) {
+  const spec = TOOL_SPECS[id];
+  const env = resolveEnvironment(options?.environment);
+  const configPath = spec.configPath(env);
+  if (spec.kind === "extension") {
+    installCopilotExtensionAt(configPath, options?.extensionSourceDir);
+    return {
+      id,
+      name: spec.name,
+      configPath,
+      changed: true,
+      message: `Installed the MoleCode Canvas extension for ${spec.name} in ${configPath} (${countFiles(configPath)} files).`
+    };
+  }
+  const edit = editToolConfig(spec, configPath, options?.launch ?? resolveMcpServerLaunch());
+  return {
+    id,
+    name: spec.name,
+    configPath,
+    changed: edit.changed,
+    message: edit.changed ? `Registered the MoleCode MCP server in ${spec.name} (${configPath}).` : `MoleCode is already registered in ${spec.name} (${configPath}).`,
+    ...edit.backupPath ? { backupPath: edit.backupPath } : {}
+  };
+}
+function uninstallIntegrationTool(id, options) {
+  const spec = TOOL_SPECS[id];
+  const env = resolveEnvironment(options?.environment);
+  const configPath = spec.configPath(env);
+  let changed;
+  let backupPath;
+  if (spec.kind === "extension") {
+    changed = fs11.existsSync(configPath);
+    fs11.rmSync(configPath, { recursive: true, force: true });
+  } else {
+    const edit = editToolConfig(spec, configPath, void 0);
+    changed = edit.changed;
+    backupPath = edit.backupPath;
+  }
+  return {
+    id,
+    name: spec.name,
+    configPath,
+    changed,
+    message: changed ? `Removed MoleCode from ${spec.name} (${configPath}).` : `MoleCode wasn't registered in ${spec.name}.`,
+    ...backupPath ? { backupPath } : {}
+  };
+}
 
 // src/providers/forge-provider.ts
 import { spawn as spawn4 } from "node:child_process";
@@ -12122,6 +12734,10 @@ function mapToProviderKind(raw) {
   if (!raw) return "auto";
   if (raw === "copilot" || raw === "copilot-cli") return "copilot";
   if (raw === "claude" || raw === "claude-cli") return "claude";
+  if (raw === "codex" || raw === "codex-cli") return "codex";
+  if (raw === "gemini-cli") return "gemini-cli";
+  if (raw === "cursor" || raw === "cursor-agent") return "cursor";
+  if (raw === "aider") return "aider";
   if (raw === "openai") return "openai";
   if (raw === "ollama") return "ollama";
   if (raw === "anthropic") return "anthropic";
@@ -12191,26 +12807,12 @@ function toProviderPartial(input) {
   };
   return partial;
 }
-function isCopilotExtensionInstalled() {
-  const copilotHome = process.env.COPILOT_HOME || path14.join(os7.homedir(), ".copilot");
-  const extEntry = path14.join(copilotHome, "extensions", "molecode", "extension.mjs");
-  return fs10.existsSync(extEntry);
-}
-function isClaudeMcpInstalled() {
-  const claudeJson = path14.join(os7.homedir(), ".claude.json");
-  if (fs10.existsSync(claudeJson)) {
-    try {
-      const parsed = JSON.parse(fs10.readFileSync(claudeJson, "utf8"));
-      if (parsed.mcpServers && "molecode" in parsed.mcpServers) {
-        return true;
-      }
-    } catch {
-    }
-  }
-  return false;
+function findTool(tools, id) {
+  return tools.some((tool) => tool.id === id && tool.installed);
 }
 function toUiSettings(raw, maskSecrets) {
   const activeKey = raw.ai.openai.apiKey || raw.ai.anthropic.apiKey || raw.ai.gemini.apiKey;
+  const tools = listIntegrationTools();
   return {
     ai: {
       provider: raw.ai.understandingProvider,
@@ -12238,9 +12840,10 @@ function toUiSettings(raw, maskSecrets) {
       enableAzdoMcp: raw.forges.enableAzureDevOpsMcp
     },
     integrations: {
-      copilotExtensionInstalled: isCopilotExtensionInstalled(),
-      claudeMcpInstalled: isClaudeMcpInstalled(),
-      mcpConfigSnippet: DEFAULT_MCP_SNIPPET
+      copilotExtensionInstalled: findTool(tools, "copilot"),
+      claudeMcpInstalled: findTool(tools, "claude-code"),
+      mcpConfigSnippet: DEFAULT_MCP_SNIPPET,
+      tools
     },
     preferences: {
       language: raw.preferences.language,
@@ -12273,8 +12876,9 @@ async function buildSettingsResponse(cwd) {
   const forge = await detectRepoForge(cwd);
   const envCaps = await detectEnvironmentCapabilities(cwd, forge);
   const activeKey = raw.ai.openai.apiKey || raw.ai.anthropic.apiKey || raw.ai.gemini.apiKey;
+  const settings = toUiSettings(raw, true);
   return {
-    settings: toUiSettings(raw, true),
+    settings,
     maskedSecrets: {
       hasAiApiKey: Boolean(activeKey),
       aiApiKeyPreview: maskPreview(activeKey),
@@ -12289,19 +12893,23 @@ async function buildSettingsResponse(cwd) {
       copilotCli: envCaps.agents.copilotCli,
       claudeCli: envCaps.agents.claudeCli,
       codexCli: envCaps.agents.codexCli,
+      geminiCli: envCaps.agents.geminiCli,
+      cursorAgent: envCaps.agents.cursorAgent,
+      aider: envCaps.agents.aider,
       gitCredential: envCaps.forges.githubAuth === "git-credential" || envCaps.forges.azdoAuth === "git-credential",
       githubAuthSource: envCaps.forges.githubAuth,
       azdoAuthSource: envCaps.forges.azdoAuth,
       azdoMcpAvailable: envCaps.forges.azdoMcpAvailable,
-      copilotExtensionInstalled: isCopilotExtensionInstalled(),
-      claudeMcpInstalled: isClaudeMcpInstalled(),
+      copilotExtensionInstalled: settings.integrations.copilotExtensionInstalled,
+      claudeMcpInstalled: settings.integrations.claudeMcpInstalled,
       preferredProvider: raw.ai.understandingProvider !== "auto" ? raw.ai.understandingProvider : envCaps.agents.preferredProvider
     }
   };
 }
 async function testAiProviderConnection(_cwd, override) {
   const partial = override ? toProviderPartial(override) : void 0;
-  const result = await testAiConnection(partial);
+  const target = override?.testTarget === "agent" ? "agent" : "understanding";
+  const result = await testAiConnection(partial, { target });
   return {
     ok: result.ok,
     provider: result.provider,
@@ -12326,34 +12934,34 @@ async function testForgeProviderConnection(_cwd, targetProvider = "github", over
 // src/core/engine.ts
 import { randomUUID as randomUUID4 } from "node:crypto";
 import { EventEmitter } from "node:events";
-import fs15 from "node:fs";
-import path20 from "node:path";
+import fs16 from "node:fs";
+import path21 from "node:path";
 
 // src/core/ai-enricher.ts
 import crypto6 from "node:crypto";
-import fs12 from "node:fs";
+import fs13 from "node:fs";
 import os8 from "node:os";
-import path16 from "node:path";
+import path17 from "node:path";
 
 // src/core/skill-loader.ts
-import fs11 from "node:fs";
-import path15 from "node:path";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
+import fs12 from "node:fs";
+import path16 from "node:path";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
 var cache = /* @__PURE__ */ new Map();
 function loadSkillMarkdown(skillName, fallback) {
   const cached = cache.get(skillName);
   if (cached !== void 0) return cached;
-  const here = path15.dirname(fileURLToPath2(import.meta.url));
+  const here = path16.dirname(fileURLToPath3(import.meta.url));
   const candidates = [
-    path15.resolve(here, "skills", skillName, "SKILL.md"),
-    path15.resolve(here, "..", "skills", skillName, "SKILL.md"),
-    path15.resolve(here, "..", "..", "skills", skillName, "SKILL.md"),
-    path15.resolve(process.cwd(), "skills", skillName, "SKILL.md")
+    path16.resolve(here, "skills", skillName, "SKILL.md"),
+    path16.resolve(here, "..", "skills", skillName, "SKILL.md"),
+    path16.resolve(here, "..", "..", "skills", skillName, "SKILL.md"),
+    path16.resolve(process.cwd(), "skills", skillName, "SKILL.md")
   ];
   for (const candidate of candidates) {
     try {
-      if (fs11.existsSync(candidate)) {
-        const text = fs11.readFileSync(candidate, "utf8").trim();
+      if (fs12.existsSync(candidate)) {
+        const text = fs12.readFileSync(candidate, "utf8").trim();
         cache.set(skillName, text);
         return text;
       }
@@ -12862,19 +13470,19 @@ var DEFAULT_SHARD_CONCURRENCY = 3;
 var AI_CALL_TIMEOUT_MS = 18e4;
 function getCacheDir() {
   const home = process.env.MOLECODE_HOME?.trim() || os8.homedir();
-  return path16.join(home, ".molecode", "cache");
+  return path17.join(home, ".molecode", "cache");
 }
 function writeJsonCacheAtomic(filePath, payload) {
-  const dir = path16.dirname(filePath);
+  const dir = path17.dirname(filePath);
   const tmpFile = `${filePath}.${process.pid}.${crypto6.randomBytes(5).toString("hex")}.tmp`;
   try {
-    fs12.mkdirSync(dir, { recursive: true });
-    fs12.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), "utf8");
-    fs12.renameSync(tmpFile, filePath);
+    fs13.mkdirSync(dir, { recursive: true });
+    fs13.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), "utf8");
+    fs13.renameSync(tmpFile, filePath);
   } catch {
     try {
-      if (fs12.existsSync(tmpFile)) {
-        fs12.unlinkSync(tmpFile);
+      if (fs13.existsSync(tmpFile)) {
+        fs13.unlinkSync(tmpFile);
       }
     } catch {
     }
@@ -13074,11 +13682,11 @@ function buildJourneysOperationInput(snapshot) {
 async function runJourneysPass(snapshot, runner) {
   if ((snapshot.scenarios ?? []).length === 0) return null;
   const signature = computeJourneysSignature(snapshot);
-  const cacheFile = path16.join(getCacheDir(), `semantic-journeys-${signature}.json`);
+  const cacheFile = path17.join(getCacheDir(), `semantic-journeys-${signature}.json`);
   try {
-    if (fs12.existsSync(cacheFile)) {
+    if (fs13.existsSync(cacheFile)) {
       logAi("journeys: cache hit");
-      return JSON.parse(fs12.readFileSync(cacheFile, "utf8"));
+      return JSON.parse(fs13.readFileSync(cacheFile, "utf8"));
     }
   } catch {
   }
@@ -13104,28 +13712,28 @@ async function runJourneysPass(snapshot, runner) {
 }
 function loadCachedSemanticEnrichment(signature) {
   try {
-    const file = path16.join(getCacheDir(), `semantic-${signature}.json`);
-    if (!fs12.existsSync(file)) return null;
-    return JSON.parse(fs12.readFileSync(file, "utf8"));
+    const file = path17.join(getCacheDir(), `semantic-${signature}.json`);
+    if (!fs13.existsSync(file)) return null;
+    return JSON.parse(fs13.readFileSync(file, "utf8"));
   } catch {
     return null;
   }
 }
 function loadCachedSemanticShard(shardHash) {
   try {
-    const file = path16.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
-    if (!fs12.existsSync(file)) return null;
-    return JSON.parse(fs12.readFileSync(file, "utf8"));
+    const file = path17.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
+    if (!fs13.existsSync(file)) return null;
+    return JSON.parse(fs13.readFileSync(file, "utf8"));
   } catch {
     return null;
   }
 }
 function saveCachedSemanticEnrichment(signature, data) {
-  const file = path16.join(getCacheDir(), `semantic-${signature}.json`);
+  const file = path17.join(getCacheDir(), `semantic-${signature}.json`);
   writeJsonCacheAtomic(file, data);
 }
 function saveCachedSemanticShard(shardHash, data) {
-  const file = path16.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
+  const file = path17.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
   writeJsonCacheAtomic(file, data);
 }
 function isValidTextBounds(text, minLen = 10, maxLen = 480) {
@@ -13678,7 +14286,7 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
 }
 
 // src/core/architecture-clustering.ts
-import path17 from "node:path";
+import path18 from "node:path";
 var ARCHITECTURE_LIMITS = {
   /** The top level is the big picture: 3 to 7 layers. */
   topMinChildren: 3,
@@ -13802,7 +14410,7 @@ function clusterSeeds(seeds, roles, dependencies, minCount, maxCount) {
   const twoM = degree.reduce((x, y) => x + y, 0);
   const members = seeds.map((_, i) => [i]);
   const size = seeds.map((s) => s.files.length);
-  const dirOf = seeds.map((s) => s.dir ?? path17.posix.dirname(s.files[0] ?? ""));
+  const dirOf = seeds.map((s) => s.dir ?? path18.posix.dirname(s.files[0] ?? ""));
   const active = new Set(seeds.map((_, i) => i));
   const hasAnchor = roles.map((r) => r === "anchor");
   const closed = roles.map((r) => r === "foundation");
@@ -13962,7 +14570,7 @@ var ResponsibilityNamer = class {
     );
     for (const m of evidence.modules) {
       const functionNames = /* @__PURE__ */ new Set([...m.operations, ...m.actions.map((a) => a.name)]);
-      for (const name of [m.title, path17.posix.basename(m.path).replace(/\.[^.]+$/, ""), ...m.symbols, ...functionNames]) {
+      for (const name of [m.title, path18.posix.basename(m.path).replace(/\.[^.]+$/, ""), ...m.symbols, ...functionNames]) {
         const words = splitWords(name);
         if (words.length >= 2) this.codeNames.add(words.join(" "));
       }
@@ -14359,8 +14967,8 @@ var DeterministicArchitectureBuilder = class {
   /** The group that owns a shared-kernel module: the one whose modules use it most. */
   ownerOf(kernelFile, groups) {
     const users = groups.map((g) => g.files.filter((f) => this.evidence.dependencies.get(f)?.has(kernelFile)).length);
-    const folder = path17.posix.dirname(kernelFile);
-    const sameFolder = groups.map((g) => g.files.filter((f) => path17.posix.dirname(f) === folder).length);
+    const folder = path18.posix.dirname(kernelFile);
+    const sameFolder = groups.map((g) => g.files.filter((f) => path18.posix.dirname(f) === folder).length);
     return groups.map((_, i) => i).sort((a, b) => users[b] - users[a] || sameFolder[b] - sameFolder[a] || groups[b].files.length - groups[a].files.length)[0];
   }
   buildLevel(files, scopeDir, depth, parentId, ancestorNames) {
@@ -14426,8 +15034,8 @@ function buildDeterministicArchitecture(evidence) {
 }
 
 // src/core/architecture-operation.ts
-import fs13 from "node:fs";
-import path18 from "node:path";
+import fs14 from "node:fs";
+import path19 from "node:path";
 var MAX_UNITS = 160;
 var MAX_ATTEMPTS2 = 4;
 var MAX_NAME_LENGTH = 40;
@@ -14603,7 +15211,7 @@ var CodeNameEvidence = class {
     const names = /* @__PURE__ */ new Set();
     for (const u of input.units) {
       for (const s of u.symbols ?? []) if (s.length >= 4 && /[a-z0-9][A-Z]|_/.test(s)) names.add(s);
-      for (const f of u.files) names.add(path18.posix.basename(f));
+      for (const f of u.files) names.add(path19.posix.basename(f));
     }
     this.patterns = Array.from(names).map(
       (n) => new RegExp(`(?<![\\w$.-])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`)
@@ -14713,7 +15321,7 @@ function repairSubmittedTree(input, layers) {
     collect(tidied);
     const behaviourLeaves = leaves.filter((l) => (l.units ?? []).some((u) => !withoutBehaviour(unitById.get(u))));
     const candidates = behaviourLeaves.length > 0 ? behaviourLeaves : leaves;
-    const folderOf = (unitId) => path18.posix.dirname(unitById.get(unitId)?.files[0] ?? unitId);
+    const folderOf = (unitId) => path19.posix.dirname(unitById.get(unitId)?.files[0] ?? unitId);
     for (const u of homeless) {
       const unit = unitById.get(u);
       const related = /* @__PURE__ */ new Set([...unit.uses, ...unit.usedBy ?? []]);
@@ -14871,7 +15479,7 @@ function splitOversizedLeaves(layers, evidence, unitFiles) {
   });
 }
 function cacheFileFor(signature) {
-  return path18.join(getCacheDir(), `architecture-${signature}.json`);
+  return path19.join(getCacheDir(), `architecture-${signature}.json`);
 }
 var acceptedInMemory = /* @__PURE__ */ new Map();
 function readCachedArchitecture(signature) {
@@ -14879,8 +15487,8 @@ function readCachedArchitecture(signature) {
   if (inMemory) return inMemory;
   try {
     const file = cacheFileFor(signature);
-    if (!fs13.existsSync(file)) return null;
-    const cached = JSON.parse(fs13.readFileSync(file, "utf8"));
+    if (!fs14.existsSync(file)) return null;
+    const cached = JSON.parse(fs14.readFileSync(file, "utf8"));
     return cached.signature === signature && Array.isArray(cached.layers) ? cached : null;
   } catch {
     return null;
@@ -14917,8 +15525,8 @@ async function refineArchitectureWithAi(evidence, runner, options) {
 }
 
 // src/core/map-layers.ts
-import fs14 from "node:fs";
-import path19 from "node:path";
+import fs15 from "node:fs";
+import path20 from "node:path";
 var customProducers = [];
 function pushAnnotation(map, targetId, item) {
   if (!targetId) return;
@@ -15317,17 +15925,17 @@ function produceCoverageLayer(snapshot) {
   };
 }
 function loadUserFileLayers(repoPath) {
-  const layersDir = path19.join(repoPath, ".molecode", "layers");
-  if (!fs14.existsSync(layersDir)) {
+  const layersDir = path20.join(repoPath, ".molecode", "layers");
+  if (!fs15.existsSync(layersDir)) {
     return [];
   }
   const loaded = [];
   try {
-    const entries = fs14.readdirSync(layersDir).filter((f) => f.toLowerCase().endsWith(".json")).sort();
+    const entries = fs15.readdirSync(layersDir).filter((f) => f.toLowerCase().endsWith(".json")).sort();
     for (const file of entries) {
       try {
         const raw = JSON.parse(
-          fs14.readFileSync(path19.join(layersDir, file), "utf8")
+          fs15.readFileSync(path20.join(layersDir, file), "utf8")
         );
         if (!raw || typeof raw !== "object" || typeof raw.title !== "string") {
           continue;
@@ -16028,9 +16636,9 @@ function cleanHumanSentence(raw) {
 }
 function extractHumanProjectPurpose(repoPath, repoName, scenarios) {
   try {
-    const pkgPath = path20.join(repoPath, "package.json");
-    if (fs15.existsSync(pkgPath)) {
-      const pkg = JSON.parse(fs15.readFileSync(pkgPath, "utf8"));
+    const pkgPath = path21.join(repoPath, "package.json");
+    if (fs16.existsSync(pkgPath)) {
+      const pkg = JSON.parse(fs16.readFileSync(pkgPath, "utf8"));
       if (typeof pkg.description === "string" && pkg.description.trim().length >= 16) {
         return `${repoName} \u2014 ${cleanHumanSentence(pkg.description)}`;
       }
@@ -16040,9 +16648,9 @@ function extractHumanProjectPurpose(repoPath, repoName, scenarios) {
   try {
     const readmeCandidates = ["README.md", "readme.md", "Readme.md"];
     for (const name of readmeCandidates) {
-      const p = path20.join(repoPath, name);
-      if (!fs15.existsSync(p)) continue;
-      const lines = fs15.readFileSync(p, "utf8").split(/\r?\n/);
+      const p = path21.join(repoPath, name);
+      if (!fs16.existsSync(p)) continue;
+      const lines = fs16.readFileSync(p, "utf8").split(/\r?\n/);
       for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("![") || trimmed.startsWith("[![") || trimmed.startsWith(">") || trimmed.startsWith("```") || trimmed.startsWith("|") || trimmed.startsWith("-")) {
@@ -16339,11 +16947,11 @@ var MoleCodeEngine = class extends EventEmitter {
   }
   setupWatcher(repoPath) {
     this.stopWatcher();
-    if (!fs15.existsSync(repoPath)) {
+    if (!fs16.existsSync(repoPath)) {
       return;
     }
     try {
-      this.watcher = fs15.watch(
+      this.watcher = fs16.watch(
         repoPath,
         { recursive: true },
         (_eventType, filename) => {
@@ -16393,99 +17001,61 @@ import path22 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/server/integrations.ts
-import fs16 from "node:fs";
-import os9 from "node:os";
-import path21 from "node:path";
-import { fileURLToPath as fileURLToPath3 } from "node:url";
-function findPackageRoot() {
-  let dir = path21.dirname(fileURLToPath3(import.meta.url));
-  for (let i = 0; i < 5; i++) {
-    if (fs16.existsSync(path21.join(dir, "package.json"))) {
-      return dir;
-    }
-    const parent = path21.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
+function resolveRequestedTools(requested, options, emptyRequest = "detected") {
+  const parts = (Array.isArray(requested) ? requested : [requested]).flatMap((value) => typeof value === "string" ? value.split(",") : []).map((value) => value.trim().toLowerCase()).filter((value) => value.length > 0);
+  if (parts.length === 0 && emptyRequest === "refuse") {
+    throw new Error("Say which tool to change, e.g. 'codex', or 'all'.");
   }
-  return process.cwd();
-}
-function installCopilotExtension(customDestRoot) {
-  const pkgRoot = findPackageRoot();
-  const srcExtDir = path21.join(pkgRoot, ".github", "extensions", "molecode");
-  const srcExtFile = path21.join(srcExtDir, "extension.mjs");
-  if (!fs16.existsSync(srcExtFile)) {
-    throw new Error(
-      `Built Copilot extension not found at ${srcExtFile}. Run 'npm run build' first.`
-    );
+  if (parts.length === 0 || parts.includes("detected")) {
+    const detected = listIntegrationTools(options).filter((tool) => tool.detected).map((tool) => tool.id);
+    return detected.length > 0 ? detected : ["copilot", "claude-code"];
   }
-  const copilotHome = customDestRoot || process.env.COPILOT_HOME || path21.join(os9.homedir(), ".copilot");
-  const destExtDir = path21.join(copilotHome, "extensions", "molecode");
-  if (path21.resolve(srcExtDir) !== path21.resolve(destExtDir)) {
-    fs16.mkdirSync(path21.dirname(destExtDir), { recursive: true });
-    fs16.rmSync(destExtDir, { recursive: true, force: true });
-    fs16.cpSync(srcExtDir, destExtDir, { recursive: true });
+  if (parts.includes("all")) {
+    return [...INTEGRATION_TOOL_IDS];
   }
-  const countFiles = (d) => {
-    let count = 0;
-    for (const ent of fs16.readdirSync(d, { withFileTypes: true })) {
-      if (ent.isDirectory()) {
-        count += countFiles(path21.join(d, ent.name));
-      } else {
-        count += 1;
+  const ids = /* @__PURE__ */ new Set();
+  for (const part of parts) {
+    const expanded = part === "both" ? ["copilot", "claude-code"] : [resolveIntegrationToolId(part)];
+    for (const id of expanded) {
+      if (!id) {
+        throw new Error(
+          `Unknown tool "${part}". Use one of: ${INTEGRATION_TOOL_IDS.join(", ")}, all, detected.`
+        );
       }
+      ids.add(id);
     }
-    return count;
-  };
-  return {
-    installedPath: destExtDir,
-    filesCopied: countFiles(destExtDir)
-  };
+  }
+  return [...ids];
 }
-function installClaudeMcpConfig(customClaudeJsonPath) {
-  const pkgRoot = findPackageRoot();
-  const cliPath = path21.join(pkgRoot, "dist", "cli.mjs");
-  const configPath = customClaudeJsonPath || path21.join(os9.homedir(), ".claude.json");
-  let existing = {};
-  if (fs16.existsSync(configPath)) {
+function applyToTools(tools, change) {
+  const results = [];
+  const errors = [];
+  for (const id of tools) {
     try {
-      existing = JSON.parse(fs16.readFileSync(configPath, "utf8"));
-    } catch {
-      existing = {};
+      results.push(change(id));
+    } catch (error) {
+      errors.push(`${id}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  const mcpServers = existing.mcpServers ?? {};
-  mcpServers.molecode = fs16.existsSync(cliPath) ? {
-    command: process.execPath,
-    args: [cliPath, "mcp"]
-  } : {
-    command: "npx",
-    args: ["-y", "github:dvireich/MoleCode", "mcp"]
-  };
-  existing.mcpServers = mcpServers;
-  fs16.mkdirSync(path21.dirname(configPath), { recursive: true });
-  fs16.writeFileSync(configPath, JSON.stringify(existing, null, 2), "utf8");
-  return { configPath };
-}
-function installIntegrations(target) {
-  const messages = [];
-  const paths = [];
-  if (target === "copilot" || target === "both") {
-    const res = installCopilotExtension();
-    messages.push(
-      `Installed MoleCode Copilot Canvas Extension to ${res.installedPath} (${res.filesCopied} files).`
-    );
-    paths.push(res.installedPath);
-  }
-  if (target === "claude" || target === "both") {
-    const res = installClaudeMcpConfig();
-    messages.push(`Registered MoleCode MCP server in ${res.configPath}.`);
-    paths.push(res.configPath);
-  }
   return {
-    ok: true,
-    details: messages.join(" "),
-    paths
+    ok: errors.length === 0,
+    details: [...results.map((r) => r.message), ...errors].join(" "),
+    paths: results.map((r) => r.configPath),
+    results,
+    errors
   };
+}
+function installIntegrations(requested, options) {
+  return applyToTools(
+    resolveRequestedTools(requested, options),
+    (id) => installIntegrationTool(id, options)
+  );
+}
+function uninstallIntegrations(requested, options) {
+  return applyToTools(
+    resolveRequestedTools(requested, options, "refuse"),
+    (id) => uninstallIntegrationTool(id, options)
+  );
 }
 
 // src/server/http-server.ts
@@ -16978,17 +17548,30 @@ data: ${JSON.stringify(toClientSnapshot(currentSnap))}
         sendJson(res, 200, result);
         return;
       }
-      if (req.method === "POST" && pathname === "/api/integrations/install") {
+      if (req.method === "GET" && pathname === "/api/integrations") {
+        sendJson(res, 200, { tools: listIntegrationTools() });
+        return;
+      }
+      if (req.method === "POST" && (pathname === "/api/integrations/install" || pathname === "/api/integrations/uninstall")) {
         const body = await readJsonBody(req);
-        const rawTarget = body.target ?? body.integration ?? "both";
-        const mappedTarget = rawTarget === "mcp" ? "claude" : rawTarget;
-        const result = installIntegrations(mappedTarget);
+        const requested = body.tool ?? body.target ?? body.integration;
+        const removing = pathname.endsWith("/uninstall");
+        let result;
+        try {
+          result = removing ? uninstallIntegrations(requested) : installIntegrations(requested ?? "both");
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          sendJson(res, 400, { ok: false, message, error: message });
+          return;
+        }
         sendJson(res, 200, {
           ok: result.ok,
-          target: rawTarget,
+          target: requested,
           installedPath: result.paths[0],
+          results: result.results,
           details: result.details,
-          message: result.details
+          message: result.details,
+          tools: listIntegrationTools()
         });
         return;
       }
@@ -17412,6 +17995,8 @@ ${json}`);
   });
 }
 export {
+  INTEGRATION_TOOL_IDS,
+  MCP_SERVER_NAME,
   MoleCodeEngine,
   analyzeRepositoryGraph,
   answerDeepQuestion,
@@ -17435,20 +18020,19 @@ export {
   findMatchingLocalCheckout,
   formatArchitecturalTitle,
   getCurrentBranch,
+  getIntegrationToolStatus,
   getRepoRemoteInfo,
   hasHeadCommit,
-  installClaudeMcpConfig,
-  installCopilotExtension,
+  installIntegrationTool,
   installIntegrations,
   invalidateCapabilitiesCache,
   invalidateConnectedAccountsCache,
-  isClaudeMcpInstalled,
-  isCopilotExtensionInstalled,
   isInAnalysisIgnoredDir,
   isSupportedSourceFile,
   keepProductNames,
   listBranches,
   listForgeOpenPullRequests,
+  listIntegrationTools,
   listOpenPullRequests,
   loadSettings2 as loadSettings,
   mergeForgePullRequest,
@@ -17469,6 +18053,9 @@ export {
   resolveConnectedAccounts,
   resolveGitHubAuth,
   resolveGitRoot,
+  resolveIntegrationToolId,
+  resolveMcpServerLaunch,
+  resolveRequestedTools,
   resolveTarget,
   runCmd,
   runMcpStdioServer,
@@ -17481,5 +18068,7 @@ export {
   synthesizeScenariosWithCoverage,
   testAiProviderConnection,
   testForgeProviderConnection,
+  uninstallIntegrationTool,
+  uninstallIntegrations,
   updateSettings
 };

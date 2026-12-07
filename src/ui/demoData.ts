@@ -40,7 +40,17 @@ export const DEFAULT_SETTINGS: MoleCodeSettings = {
   integrations: {
     copilotExtensionInstalled: true,
     claudeMcpInstalled: true,
-    mcpConfigSnippet: DEFAULT_MCP_SNIPPET
+    mcpConfigSnippet: DEFAULT_MCP_SNIPPET,
+    tools: [
+      { id: "copilot", name: "GitHub Copilot", kind: "extension", detected: true, installed: true, configPath: "~/.copilot/extensions/molecode" },
+      { id: "claude-code", name: "Claude Code", kind: "mcp", detected: true, installed: true, configPath: "~/.claude.json" },
+      { id: "codex", name: "OpenAI Codex", kind: "mcp", detected: true, installed: false, configPath: "~/.codex/config.toml" },
+      { id: "cursor", name: "Cursor", kind: "mcp", detected: true, installed: false, configPath: "~/.cursor/mcp.json" },
+      { id: "windsurf", name: "Windsurf", kind: "mcp", detected: false, installed: false, configPath: "~/.codeium/windsurf/mcp_config.json" },
+      { id: "vscode", name: "VS Code", kind: "mcp", detected: true, installed: false, configPath: "~/.config/Code/User/mcp.json" },
+      { id: "gemini", name: "Gemini CLI", kind: "mcp", detected: false, installed: false, configPath: "~/.gemini/settings.json" },
+      { id: "claude-desktop", name: "Claude Desktop", kind: "mcp", detected: false, installed: false, configPath: "~/.config/Claude/claude_desktop_config.json" }
+    ]
   },
   preferences: {
     language: "auto",

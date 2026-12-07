@@ -38,7 +38,8 @@ import {
   loadSettings as loadStoreSettings,
   saveSettings as saveStoreSettings
 } from "../providers/settings-store.js";
-import { installIntegrations } from "./integrations.js";
+import { listIntegrationTools } from "../integrations/agent-tools.js";
+import { installIntegrations, uninstallIntegrations } from "./integrations.js";
 
 export interface MoleCodeServerOptions extends MoleCodeEngineOptions {
   port?: number;
@@ -651,20 +652,40 @@ export async function startMoleCodeServer(
         return;
       }
 
-      if (req.method === "POST" && pathname === "/api/integrations/install") {
+      if (req.method === "GET" && pathname === "/api/integrations") {
+        sendJson(res, 200, { tools: listIntegrationTools() });
+        return;
+      }
+
+      if (
+        req.method === "POST" &&
+        (pathname === "/api/integrations/install" || pathname === "/api/integrations/uninstall")
+      ) {
         const body = await readJsonBody<{
-          target?: "copilot" | "claude" | "mcp" | "both";
-          integration?: "copilot" | "claude" | "mcp" | "both";
+          tool?: string | string[];
+          target?: string;
+          integration?: string;
         }>(req);
-        const rawTarget = body.target ?? body.integration ?? "both";
-        const mappedTarget = rawTarget === "mcp" ? "claude" : rawTarget;
-        const result = installIntegrations(mappedTarget);
+        const requested = body.tool ?? body.target ?? body.integration;
+        const removing = pathname.endsWith("/uninstall");
+        let result;
+        try {
+          result = removing
+            ? uninstallIntegrations(requested)
+            : installIntegrations(requested ?? "both");
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          sendJson(res, 400, { ok: false, message, error: message });
+          return;
+        }
         sendJson(res, 200, {
           ok: result.ok,
-          target: rawTarget,
+          target: requested,
           installedPath: result.paths[0],
+          results: result.results,
           details: result.details,
-          message: result.details
+          message: result.details,
+          tools: listIntegrationTools()
         });
         return;
       }

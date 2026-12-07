@@ -143,6 +143,9 @@ export interface EnvironmentCapabilities {
     copilotCli: boolean;
     claudeCli: boolean;
     codexCli: boolean;
+    geminiCli: boolean;
+    cursorAgent: boolean;
+    aider: boolean;
     openAiKey: boolean;
     anthropicKey: boolean;
     githubModelsToken: boolean;

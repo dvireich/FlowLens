@@ -1,6 +1,8 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import {
+  listIntegrationTools,
+  type IntegrationToolId,
+  type IntegrationToolStatus
+} from "../integrations/agent-tools.js";
 import { testAiConnection } from "../providers/ai-provider.js";
 import { testForgeConnection } from "../providers/forge-provider.js";
 import {
@@ -26,6 +28,10 @@ export type AiProviderMode =
   | "copilot-cli"
   | "claude"
   | "claude-cli"
+  | "codex"
+  | "gemini-cli"
+  | "cursor"
+  | "aider"
   | "openai"
   | "ollama"
   | "anthropic"
@@ -63,6 +69,7 @@ export interface UiCompatibleSettings {
     copilotExtensionInstalled: boolean;
     claudeMcpInstalled: boolean;
     mcpConfigSnippet: string;
+    tools: IntegrationToolStatus[];
   };
   preferences: {
     language: "auto" | "he" | "en";
@@ -92,6 +99,9 @@ export interface MoleCodeSettingsResponse {
     copilotCli: boolean;
     claudeCli: boolean;
     codexCli: boolean;
+    geminiCli: boolean;
+    cursorAgent: boolean;
+    aider: boolean;
     gitCredential: boolean;
     githubAuthSource: string;
     azdoAuthSource: string;
@@ -127,6 +137,10 @@ function mapToProviderKind(raw?: string): AiProviderKind {
   if (!raw) return "auto";
   if (raw === "copilot" || raw === "copilot-cli") return "copilot";
   if (raw === "claude" || raw === "claude-cli") return "claude";
+  if (raw === "codex" || raw === "codex-cli") return "codex";
+  if (raw === "gemini-cli") return "gemini-cli";
+  if (raw === "cursor" || raw === "cursor-agent") return "cursor";
+  if (raw === "aider") return "aider";
   if (raw === "openai") return "openai";
   if (raw === "ollama") return "ollama";
   if (raw === "anthropic") return "anthropic";
@@ -272,33 +286,14 @@ function toProviderPartial(input: Record<string, unknown>): DeepPartial<Provider
   return partial;
 }
 
-export function isCopilotExtensionInstalled(): boolean {
-  const copilotHome =
-    process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot");
-  const extEntry = path.join(copilotHome, "extensions", "molecode", "extension.mjs");
-  return fs.existsSync(extEntry);
-}
-
-export function isClaudeMcpInstalled(): boolean {
-  const claudeJson = path.join(os.homedir(), ".claude.json");
-  if (fs.existsSync(claudeJson)) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(claudeJson, "utf8")) as {
-        mcpServers?: Record<string, unknown>;
-      };
-      if (parsed.mcpServers && "molecode" in parsed.mcpServers) {
-        return true;
-      }
-    } catch {
-      // Ignore parse error
-    }
-  }
-  return false;
+function findTool(tools: IntegrationToolStatus[], id: IntegrationToolId): boolean {
+  return tools.some((tool) => tool.id === id && tool.installed);
 }
 
 function toUiSettings(raw: ProviderSettings, maskSecrets: boolean): UiCompatibleSettings {
   const activeKey =
     raw.ai.openai.apiKey || raw.ai.anthropic.apiKey || raw.ai.gemini.apiKey;
+  const tools = listIntegrationTools();
   return {
     ai: {
       provider: raw.ai.understandingProvider as AiProviderMode,
@@ -340,9 +335,10 @@ function toUiSettings(raw: ProviderSettings, maskSecrets: boolean): UiCompatible
       enableAzdoMcp: raw.forges.enableAzureDevOpsMcp
     },
     integrations: {
-      copilotExtensionInstalled: isCopilotExtensionInstalled(),
-      claudeMcpInstalled: isClaudeMcpInstalled(),
-      mcpConfigSnippet: DEFAULT_MCP_SNIPPET
+      copilotExtensionInstalled: findTool(tools, "copilot"),
+      claudeMcpInstalled: findTool(tools, "claude-code"),
+      mcpConfigSnippet: DEFAULT_MCP_SNIPPET,
+      tools
     },
     preferences: {
       language: raw.preferences.language,
@@ -384,9 +380,10 @@ export async function buildSettingsResponse(
   const envCaps = await detectEnvironmentCapabilities(cwd, forge);
   const activeKey =
     raw.ai.openai.apiKey || raw.ai.anthropic.apiKey || raw.ai.gemini.apiKey;
+  const settings = toUiSettings(raw, true);
 
   return {
-    settings: toUiSettings(raw, true),
+    settings,
     maskedSecrets: {
       hasAiApiKey: Boolean(activeKey),
       aiApiKeyPreview: maskPreview(activeKey),
@@ -401,14 +398,17 @@ export async function buildSettingsResponse(
       copilotCli: envCaps.agents.copilotCli,
       claudeCli: envCaps.agents.claudeCli,
       codexCli: envCaps.agents.codexCli,
+      geminiCli: envCaps.agents.geminiCli,
+      cursorAgent: envCaps.agents.cursorAgent,
+      aider: envCaps.agents.aider,
       gitCredential:
         envCaps.forges.githubAuth === "git-credential" ||
         envCaps.forges.azdoAuth === "git-credential",
       githubAuthSource: envCaps.forges.githubAuth,
       azdoAuthSource: envCaps.forges.azdoAuth,
       azdoMcpAvailable: envCaps.forges.azdoMcpAvailable,
-      copilotExtensionInstalled: isCopilotExtensionInstalled(),
-      claudeMcpInstalled: isClaudeMcpInstalled(),
+      copilotExtensionInstalled: settings.integrations.copilotExtensionInstalled,
+      claudeMcpInstalled: settings.integrations.claudeMcpInstalled,
       preferredProvider:
         raw.ai.understandingProvider !== "auto"
           ? raw.ai.understandingProvider
@@ -422,7 +422,8 @@ export async function testAiProviderConnection(
   override?: Record<string, unknown>
 ): Promise<{ ok: boolean; message: string; provider: string; latencyMs?: number }> {
   const partial = override ? toProviderPartial(override) : undefined;
-  const result = await testAiConnection(partial);
+  const target = override?.testTarget === "agent" ? "agent" : "understanding";
+  const result = await testAiConnection(partial, { target });
   return {
     ok: result.ok,
     provider: result.provider,

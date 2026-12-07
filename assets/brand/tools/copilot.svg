@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="GitHub Copilot">
+  <rect width="48" height="48" rx="11" fill="#24292F"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="9.5" y="11.5" width="13" height="10" rx="4.5"/>
+    <rect x="25.5" y="11.5" width="13" height="10" rx="4.5"/>
+    <path d="M10.5 24.5v4.8c0 4.6 6 7.7 13.5 7.7s13.5-3.1 13.5-7.7v-4.8"/>
+  </g>
+  <rect x="18.8" y="26.5" width="3" height="5.4" rx="1.5" fill="#FFFFFF"/>
+  <rect x="26.2" y="26.5" width="3" height="5.4" rx="1.5" fill="#FFFFFF"/>
+</svg>
