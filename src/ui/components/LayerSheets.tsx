@@ -10,6 +10,7 @@ import {
   type RefObject
 } from "react";
 import { fetchScopedLayers } from "../api";
+import { useT, type TranslationKey } from "../i18n";
 import {
   buildArchitectureSheets,
   buildVisibleSheets,
@@ -65,11 +66,11 @@ const CHROME_SELECTOR = [
   "[data-testid='peripheral-neighbor'][data-placed='1']"
 ].join(", ");
 
-const KIND_LABELS: Record<string, string> = {
-  change: "Changes",
-  planned: "Planned",
-  improvements: "Improvements",
-  coverage: "Dead code"
+const KIND_LABEL_KEYS: Record<string, TranslationKey> = {
+  change: "architecture.sheets.kinds.change",
+  planned: "architecture.sheets.kinds.planned",
+  improvements: "architecture.sheets.kinds.improvements",
+  coverage: "architecture.sheets.kinds.coverage"
 };
 
 export interface LayerSheetsProps {
@@ -263,6 +264,7 @@ function GlassSheet({
   stackIndex: number;
   leaving: boolean;
 }) {
+  const t = useT();
   const { bounds } = sheet;
   const itemCount = sheet.anchors.reduce((n, a) => n + a.items.length, 0);
   const placement = {
@@ -303,7 +305,9 @@ function GlassSheet({
             ))}
           <span className="fl-layer-sheet-tab" data-testid="layer-sheet-label">
             <span className="fl-layer-sheet-tab-dot" />
-            <span className="fl-layer-sheet-tab-name">{KIND_LABELS[sheet.kind] ?? sheet.title}</span>
+            <span className="fl-layer-sheet-tab-name">
+              {KIND_LABEL_KEYS[sheet.kind] ? t(KIND_LABEL_KEYS[sheet.kind]) : sheet.title}
+            </span>
             {itemCount > 0 && <span className="fl-layer-sheet-tab-count">{itemCount}</span>}
           </span>
         </div>
@@ -327,6 +331,7 @@ function hasCallout(sheet: LayerSheetModel, anchor: SheetAnchor): boolean {
 }
 
 function SheetAnchorMark({ sheet, anchor }: { sheet: LayerSheetModel; anchor: SheetAnchor }) {
+  const t = useT();
   const state = stateOf(anchor.items);
   const lead = anchor.items[0]!;
   const box = {
@@ -350,7 +355,7 @@ function SheetAnchorMark({ sheet, anchor }: { sheet: LayerSheetModel; anchor: Sh
   if (sheet.kind === "change" && state === "added") {
     return (
       <div {...common} className="fl-sheet-anchor is-added" style={box}>
-        <span className="fl-sheet-anchor-badge">+ Added</span>
+        <span className="fl-sheet-anchor-badge">{t("architecture.sheets.addedBadge")}</span>
         <span className="fl-sheet-added-title">{sanitizePlainTextLabel(anchor.title)}</span>
         <span className="fl-sheet-added-what">{lead.headline}</span>
       </div>
@@ -361,7 +366,7 @@ function SheetAnchorMark({ sheet, anchor }: { sheet: LayerSheetModel; anchor: Sh
     return (
       <div {...common} className="fl-sheet-anchor is-removed" style={box}>
         <span className="fl-sheet-strike" />
-        <span className="fl-sheet-anchor-badge">− Removed</span>
+        <span className="fl-sheet-anchor-badge">{t("architecture.sheets.removedBadge")}</span>
       </div>
     );
   }
@@ -374,9 +379,15 @@ function SheetAnchorMark({ sheet, anchor }: { sheet: LayerSheetModel; anchor: Sh
  * no free space for it. Both start hidden; `placeSheetFloaters` positions one of them.
  */
 function SheetCallout({ sheet, anchor }: { sheet: LayerSheetModel; anchor: SheetAnchor }) {
+  const t = useT();
   const lead = anchor.items[0]!;
   const state = stateOf(anchor.items);
-  const whatLabel = state === "added" ? "+ Added" : state === "removed" ? "− Removed" : "What";
+  const whatLabel =
+    state === "added"
+      ? t("architecture.sheets.addedBadge")
+      : state === "removed"
+        ? t("architecture.sheets.removedBadge")
+        : t("architecture.sheets.what");
   return (
     <>
       <div
@@ -391,7 +402,7 @@ function SheetCallout({ sheet, anchor }: { sheet: LayerSheetModel; anchor: Sheet
             </span>
             {lead.rationale && (
               <span className="fl-sheet-callout-line is-why">
-                <b>Why</b> {lead.rationale}
+                <b>{t("architecture.sheets.why")}</b> {lead.rationale}
               </span>
             )}
           </>
@@ -401,7 +412,9 @@ function SheetCallout({ sheet, anchor }: { sheet: LayerSheetModel; anchor: Sheet
           </span>
         )}
         {anchor.items.length > 1 && (
-          <span className="fl-sheet-callout-more">+{anchor.items.length - 1} more</span>
+          <span className="fl-sheet-callout-more">
+            {t("architecture.sheets.moreItems", { count: anchor.items.length - 1 })}
+          </span>
         )}
       </div>
       <span

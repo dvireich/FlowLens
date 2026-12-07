@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Crosshair,
@@ -12,63 +12,34 @@ import {
 } from "lucide-react";
 import { useChromeSafeZone } from "../chromeSafeZone";
 import type { ComposerScope } from "../contextCard";
-import { resolveTextDir } from "../i18n";
+import { resolveTextDir, useI18n, type Translator } from "../i18n";
 import { useFittingPlaceholder } from "../useFittingPlaceholder";
 import type {
   ApplyChangesRequest,
   DeepQuestionRequest,
   MoleCodeSnapshot,
-  PinnedChangeItem,
-  UiLanguage
+  PinnedChangeItem
 } from "../types";
 import { BilingualText } from "./BilingualText";
 
-const ASK_PLACEHOLDERS = [
-  "Ask how any journey works, what changed, or where a rule lives…",
-  "Ask how any journey works or what changed…",
-  "Ask about any journey…",
-  "Ask…"
-] as const;
+type PlaceholderSet = "ask" | "build" | "scopedAsk" | "scopedBuild";
 
-const BUILD_PLACEHOLDERS = [
-  "Describe a feature or architectural change for the AI agent to build…",
-  "Describe a feature or change to build…",
-  "Describe a change…",
-  "Describe…"
-] as const;
-
-const SCOPED_ASK_PLACEHOLDERS = [
-  "Ask anything about this — how it works, what breaks if it changes…",
-  "Ask anything about this…",
-  "Ask about this…",
-  "Ask…"
-] as const;
-
-const SCOPED_BUILD_PLACEHOLDERS = [
-  "Describe how this should change for the agent to build…",
-  "Describe how this should change…",
-  "Describe the change…",
-  "Describe…"
-] as const;
+/** Placeholders from the longest to the shortest; the input shows the longest that fits. */
+function placeholderCandidates(t: Translator, set: PlaceholderSet): string[] {
+  return [
+    t(`composer.placeholders.${set}.long`),
+    t(`composer.placeholders.${set}.medium`),
+    t(`composer.placeholders.${set}.short`),
+    t(`composer.placeholders.${set}.minimal`)
+  ];
+}
 
 type BuildTarget = "pr" | "local" | "queue";
 
-const BUILD_TARGETS: Array<{
-  id: BuildTarget;
-  label: string;
-  submitLabel: string;
-  tooltip: string;
-  needsScope?: boolean;
-}> = [
-  { id: "pr", label: "PR", submitLabel: "Build", tooltip: "Build it and open a pull request" },
-  { id: "local", label: "Local", submitLabel: "Apply", tooltip: "Apply it to your working tree" },
-  {
-    id: "queue",
-    label: "Queue",
-    submitLabel: "Queue",
-    tooltip: "Pin it to the plan and build it later",
-    needsScope: true
-  }
+const BUILD_TARGETS: Array<{ id: BuildTarget; needsScope?: boolean }> = [
+  { id: "pr" },
+  { id: "local" },
+  { id: "queue", needsScope: true }
 ];
 
 export interface ComposerModeTrigger {
@@ -82,7 +53,6 @@ export interface ComposerModeTrigger {
 export interface CommandComposerProps {
   snapshot: MoleCodeSnapshot;
   codeSheetOpen?: boolean;
-  language: UiLanguage;
   applyingAgent: boolean;
   submittingPin?: boolean;
   externalModeTrigger?: ComposerModeTrigger | null;
@@ -103,7 +73,6 @@ export interface CommandComposerProps {
 export function CommandComposer({
   snapshot,
   codeSheetOpen,
-  language,
   applyingAgent,
   submittingPin,
   externalModeTrigger,
@@ -130,20 +99,18 @@ export function CommandComposer({
   const canQueue = Boolean(scope && onQueueChange);
   const effectiveTarget: BuildTarget =
     buildTarget === "queue" && !canQueue ? "pr" : buildTarget;
-  const targetInfo = BUILD_TARGETS.find((t) => t.id === effectiveTarget)!;
+  const { t } = useI18n();
+  const submitLabel = t(`composer.buildTargets.${effectiveTarget}.submit`);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const { setZoomSlot } = useChromeSafeZone();
-  const placeholder = useFittingPlaceholder(
-    inputRef,
-    mode === "ask"
-      ? scope
-        ? SCOPED_ASK_PLACEHOLDERS
-        : ASK_PLACEHOLDERS
-      : scope
-        ? SCOPED_BUILD_PLACEHOLDERS
-        : BUILD_PLACEHOLDERS
+  const placeholderSet: PlaceholderSet =
+    mode === "ask" ? (scope ? "scopedAsk" : "ask") : scope ? "scopedBuild" : "build";
+  const placeholders = useMemo(
+    () => placeholderCandidates(t, placeholderSet),
+    [t, placeholderSet]
   );
+  const placeholder = useFittingPlaceholder(inputRef, placeholders);
 
   useEffect(() => {
     if (!externalModeTrigger) return;
@@ -262,7 +229,7 @@ export function CommandComposer({
         setLatestAnswer({
           question: trimmed,
           answer: `⚠️ ${
-            err instanceof Error ? err.message : "Failed to answer question."
+            err instanceof Error ? err.message : t("composer.answer.failed")
           }`,
           provider: "error"
         });
@@ -340,7 +307,7 @@ export function CommandComposer({
               type="button"
               className="fl-icon-ghost-btn"
               onClick={() => setLatestAnswer(null)}
-              aria-label="Dismiss answer"
+              aria-label={t("composer.answer.dismiss")}
             >
               <X size={13} />
             </button>
@@ -349,20 +316,24 @@ export function CommandComposer({
             className="fl-composer-answer-body"
             dir={resolveTextDir(latestAnswer.answer)}
           >
-            <BilingualText text={latestAnswer.answer} language={language} />
+            <BilingualText text={latestAnswer.answer} />
           </div>
           <div className="fl-composer-answer-footer">
-            <span className="fl-qa-provider">via {latestAnswer.provider}</span>
+            <span className="fl-qa-provider">
+              {t("composer.answer.via", { provider: latestAnswer.provider })}
+            </span>
             {latestAnswer.scopeLabel && (
               <span className="fl-composer-spotlight-tag">
-                <ArrowUpRight size={11} />
-                About: {latestAnswer.scopeLabel}
+                <ArrowUpRight size={11} className="fl-flip-rtl" />
+                {t("composer.answer.about", { label: latestAnswer.scopeLabel })}
               </span>
             )}
             {latestAnswer.matchedFlowTitle && (
               <span className="fl-composer-spotlight-tag">
-                <ArrowUpRight size={11} />
-                Focused flow: {latestAnswer.matchedFlowTitle}
+                <ArrowUpRight size={11} className="fl-flip-rtl" />
+                {t("composer.answer.focusedFlow", {
+                  title: latestAnswer.matchedFlowTitle
+                })}
               </span>
             )}
           </div>
@@ -381,12 +352,14 @@ export function CommandComposer({
             role="tab"
             aria-selected={mode === "ask"}
             className={`fl-composer-mode-btn ${mode === "ask" ? "is-active" : ""}`}
-            aria-label="Ask"
-            title="Ask a question"
+            aria-label={t("composer.modes.ask")}
+            title={t("composer.modes.askTitle")}
             onClick={() => setMode("ask")}
           >
             <MessageSquare size={12} />
-            <span className="fl-composer-collapsible-label">Ask</span>
+            <span className="fl-composer-collapsible-label">
+              {t("composer.modes.ask")}
+            </span>
           </button>
           <button
             type="button"
@@ -395,12 +368,14 @@ export function CommandComposer({
             className={`fl-composer-mode-btn is-build ${
               mode === "build" ? "is-active" : ""
             }`}
-            aria-label="Build"
-            title="Have the agent build a change"
+            aria-label={t("composer.modes.build")}
+            title={t("composer.modes.buildTitle")}
             onClick={() => setMode("build")}
           >
             <Wrench size={12} />
-            <span className="fl-composer-collapsible-label">Build</span>
+            <span className="fl-composer-collapsible-label">
+              {t("composer.modes.build")}
+            </span>
           </button>
         </div>
 
@@ -423,7 +398,7 @@ export function CommandComposer({
               type="button"
               className="fl-composer-scope-clear"
               onClick={() => setScope(null)}
-              aria-label="Ask about the whole system instead"
+              aria-label={t("composer.scope.clear")}
             >
               <X size={11} />
             </button>
@@ -433,14 +408,17 @@ export function CommandComposer({
         <input
           ref={inputRef}
           type="text"
-          dir="auto"
+          // Empty, it follows the interface so the placeholder reads the right way.
+          dir={prompt ? "auto" : undefined}
           data-testid="composer-input"
           aria-label={
             scope
-              ? `${mode === "ask" ? "Ask about" : "Change"} ${scope.label}`
+              ? mode === "ask"
+                ? t("composer.input.askAboutScope", { label: scope.label })
+                : t("composer.input.changeScope", { label: scope.label })
               : mode === "ask"
-                ? "Ask about the system"
-                : "Describe a change"
+                ? t("composer.input.askAboutSystem")
+                : t("composer.input.describeChange")
           }
           value={prompt}
           onFocus={() => setExpanded(true)}
@@ -456,20 +434,20 @@ export function CommandComposer({
           <div
             className="fl-composer-mode-seg"
             role="group"
-            aria-label="What the agent does with it"
+            aria-label={t("composer.buildTargets.groupLabel")}
           >
-            {BUILD_TARGETS.filter((t) => !t.needsScope || canQueue).map((t) => (
+            {BUILD_TARGETS.filter((bt) => !bt.needsScope || canQueue).map((bt) => (
               <button
-                key={t.id}
+                key={bt.id}
                 type="button"
                 className={`fl-composer-seg-item ${
-                  effectiveTarget === t.id ? "is-active" : ""
+                  effectiveTarget === bt.id ? "is-active" : ""
                 }`}
-                aria-pressed={effectiveTarget === t.id}
-                title={t.tooltip}
-                onClick={() => setBuildTarget(t.id)}
+                aria-pressed={effectiveTarget === bt.id}
+                title={t(`composer.buildTargets.${bt.id}.tooltip`)}
+                onClick={() => setBuildTarget(bt.id)}
               >
-                {t.label}
+                {t(`composer.buildTargets.${bt.id}.label`)}
               </button>
             ))}
           </div>
@@ -480,12 +458,12 @@ export function CommandComposer({
           className="fl-btn fl-btn-primary fl-btn-sm fl-composer-submit"
           aria-label={
             asking
-              ? "Thinking"
+              ? t("composer.submit.thinking")
               : applyingAgent
-                ? "Building"
+                ? t("composer.submit.building")
                 : mode === "ask"
-                  ? "Ask"
-                  : targetInfo.submitLabel
+                  ? t("composer.modes.ask")
+                  : submitLabel
           }
           disabled={
             !prompt.trim() ||
@@ -503,12 +481,12 @@ export function CommandComposer({
           )}
           <span className="fl-composer-collapsible-label">
             {asking
-              ? "Thinking..."
+              ? t("composer.submit.thinkingProgress")
               : applyingAgent
-                ? "Building..."
+                ? t("composer.submit.buildingProgress")
                 : mode === "ask"
-                  ? "Ask"
-                  : targetInfo.submitLabel}
+                  ? t("composer.modes.ask")
+                  : submitLabel}
           </span>
         </button>
 

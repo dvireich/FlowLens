@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { ArrowLeft, Code2, X } from "lucide-react";
 import { humanizeArchTitle, resolveSnapshotScenarios, sanitizePlainTextLabel } from "../layout";
+import { useT } from "../i18n";
 import type {
   CodeSheetState,
   MoleCodeSnapshot,
@@ -66,11 +67,15 @@ export function CodeSheet({
     return null;
   }, [selectedNode, state.methodId]);
 
+  const t = useT();
   const breadcrumbTrail = useMemo(() => {
     if (state.lens === "scenarios" && activeScenario) {
       const stepTitle = activeStep
-        ? `Step ${String(activeStep.order).padStart(2, "0")}: ${sanitizePlainTextLabel(activeStep.title)}`
-        : "Execution Code";
+        ? t("codeSheet.stepCrumb", {
+            order: String(activeStep.order).padStart(2, "0"),
+            title: sanitizePlainTextLabel(activeStep.title)
+          })
+        : t("codeSheet.executionCode");
       return {
         parent: sanitizePlainTextLabel(activeScenario.title),
         current: stepTitle,
@@ -79,7 +84,7 @@ export function CodeSheet({
     }
     if (selectedNode) {
       return {
-        parent: "All System Components",
+        parent: t("codeSheet.allComponents"),
         current: selectedMethod
           ? `${humanizeArchTitle(selectedNode)} · ${selectedMethod.name}`
           : humanizeArchTitle(selectedNode),
@@ -88,7 +93,7 @@ export function CodeSheet({
     }
     return {
       parent: snapshot.target.repoName,
-      current: "Code & Unified Diff",
+      current: t("codeSheet.codeAndDiff"),
       file: undefined
     };
   }, [
@@ -97,7 +102,8 @@ export function CodeSheet({
     activeStep,
     selectedNode,
     selectedMethod,
-    snapshot.target.repoName
+    snapshot.target.repoName,
+    t
   ]);
 
   return (
@@ -105,7 +111,7 @@ export function CodeSheet({
       className="fl-code-sheet-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Code and Unified Diff Viewer"
+      aria-label={t("codeSheet.dialogAria")}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -123,19 +129,19 @@ export function CodeSheet({
               className="fl-code-sheet-back-btn"
               onClick={onClose}
             >
-              <ArrowLeft size={14} />
+              <ArrowLeft size={14} className="fl-flip-rtl" />
               <span>{state.returnLabel}</span>
             </button>
 
             <div className="fl-code-sheet-crumbs">
               <Code2 size={13} className="fl-code-sheet-icon" />
-              <span className="fl-code-sheet-crumb-muted">
+              <span className="fl-code-sheet-crumb-muted" dir="auto">
                 {breadcrumbTrail.parent}
               </span>
               <span className="fl-crumb-sep" aria-hidden="true">
-                ›
+                {t("codeSheet.crumbSeparator")}
               </span>
-              <span className="fl-code-sheet-crumb-current">
+              <span className="fl-code-sheet-crumb-current" dir="auto">
                 {breadcrumbTrail.current}
               </span>
             </div>
@@ -146,7 +152,7 @@ export function CodeSheet({
               type="button"
               className="fl-icon-ghost-btn"
               onClick={onClose}
-              aria-label="Close code view"
+              aria-label={t("codeSheet.closeAria")}
             >
               <X size={15} />
             </button>

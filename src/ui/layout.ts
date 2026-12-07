@@ -1,5 +1,6 @@
 import { MarkerType, Position, type Edge, type Node } from "@xyflow/react";
 import { synthesizeFallbackScenarios } from "./api";
+import { translate, type TranslationKey } from "./i18n";
 import type {
   ArchitectureLayer,
   ArchEdge,
@@ -160,16 +161,10 @@ export function getDiffColor(status: DiffStatus): string {
 }
 
 export function getDiffBadgeLabel(status: DiffStatus): string | null {
-  if (status === "added") {
-    return "+ ADDED";
+  if (status === "unchanged") {
+    return null;
   }
-  if (status === "modified") {
-    return "~ MODIFIED";
-  }
-  if (status === "removed") {
-    return "- REMOVED";
-  }
-  return null;
+  return translate(`worldMap.diffBadges.${status}`);
 }
 
 function resolveHighestSeverity(
@@ -488,16 +483,21 @@ export function getEdgeVisualPresentation(
 
   let label = edge.label || "";
   if (edge.viaInterface) {
-    label = label ? `${label} · via ${edge.viaInterface}` : `via ${edge.viaInterface}`;
+    label = label
+      ? translate("worldMap.edges.labelVia", { label, iface: edge.viaInterface })
+      : translate("worldMap.edges.via", { iface: edge.viaInterface });
   } else if (isLayerBypass && !label) {
-    label = "Layer Bypass";
+    label = translate("worldMap.edges.layerBypass");
   }
 
   const rawCanvasText = isLayerBypass
-    ? "Direct layer bypass"
+    ? translate("worldMap.edges.directLayerBypass")
     : (edge.label || "")
         .replace(/\(\)/g, "")
-        .replace(/\bvia\s+I[A-Z][A-Za-z0-9_]*/g, "service contract")
+        .replace(
+          /\bvia\s+I[A-Z][A-Za-z0-9_]*/g,
+          translate("worldMap.edges.serviceContract")
+        )
         .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
         .trim();
 
@@ -579,7 +579,9 @@ export function aggregateParallelEdges(
     let mergedLabel = primary.label || "";
     if (group.length > 1) {
       const base = mergedLabel.replace(/\s*\(\+\d+\)$/, "");
-      mergedLabel = base ? `${base} · ${group.length} calls` : `${group.length} calls`;
+      mergedLabel = base
+        ? translate("worldMap.edges.labelWithCalls", { label: base, count: group.length })
+        : translate("worldMap.edges.calls", { count: group.length });
     }
 
     result.push({
@@ -1574,7 +1576,8 @@ export function buildArchitectureGraph(
 
     const effectiveLabel =
       edge.aggregatedCount > 1
-        ? edge.label || `${edge.aggregatedCount} calls`
+        ? edge.label ||
+          translate("worldMap.edges.calls", { count: edge.aggregatedCount })
         : pres.canvasLabel;
 
     return {
@@ -1679,8 +1682,8 @@ export function parseOmniboxPreview(rawInput: string): OmniboxPreview {
   if (!trimmed) {
     return {
       kind: "empty",
-      badge: "Target",
-      detail: "Paste GitHub/Azure DevOps PR URL, branch, base...head, or path"
+      badge: translate("worldMap.omniboxPreview.emptyBadge"),
+      detail: translate("worldMap.omniboxPreview.emptyDetail")
     };
   }
 
@@ -1690,8 +1693,11 @@ export function parseOmniboxPreview(rawInput: string): OmniboxPreview {
   if (ghPrMatch) {
     return {
       kind: "github-pr",
-      badge: `GitHub PR #${ghPrMatch[3]}`,
-      detail: `${ghPrMatch[2]} on ${ghPrMatch[1]}`
+      badge: translate("worldMap.omniboxPreview.githubPr", { number: ghPrMatch[3] }),
+      detail: translate("worldMap.omniboxPreview.githubPrDetail", {
+        repo: ghPrMatch[2],
+        host: ghPrMatch[1]
+      })
     };
   }
 
@@ -1701,8 +1707,10 @@ export function parseOmniboxPreview(rawInput: string): OmniboxPreview {
   if (adoPrMatch) {
     return {
       kind: "azdo-pr",
-      badge: `Azure DevOps PR #${adoPrMatch[2]}`,
-      detail: `Repository ${decodeURIComponent(adoPrMatch[1])}`
+      badge: translate("worldMap.omniboxPreview.azdoPr", { number: adoPrMatch[2] }),
+      detail: translate("worldMap.omniboxPreview.azdoPrDetail", {
+        repo: decodeURIComponent(adoPrMatch[1])
+      })
     };
   }
 
@@ -1712,10 +1720,11 @@ export function parseOmniboxPreview(rawInput: string): OmniboxPreview {
   if (urlCompareMatch) {
     return {
       kind: "compare",
-      badge: "Compare Range",
-      detail: `${decodeURIComponent(urlCompareMatch[1])} → ${decodeURIComponent(
-        urlCompareMatch[2]
-      )}`
+      badge: translate("worldMap.omniboxPreview.compareRange"),
+      detail: translate("worldMap.omniboxPreview.rangeDetail", {
+        base: decodeURIComponent(urlCompareMatch[1]),
+        head: decodeURIComponent(urlCompareMatch[2])
+      })
     };
   }
 
@@ -1723,8 +1732,11 @@ export function parseOmniboxPreview(rawInput: string): OmniboxPreview {
   if (inlineCompareMatch) {
     return {
       kind: "compare",
-      badge: "Branch Diff",
-      detail: `${inlineCompareMatch[1]} → ${inlineCompareMatch[2]}`
+      badge: translate("worldMap.omniboxPreview.branchDiff"),
+      detail: translate("worldMap.omniboxPreview.rangeDetail", {
+        base: inlineCompareMatch[1],
+        head: inlineCompareMatch[2]
+      })
     };
   }
 
@@ -1737,14 +1749,14 @@ export function parseOmniboxPreview(rawInput: string): OmniboxPreview {
   if (isWindowsPath || isPosixPath) {
     return {
       kind: "local-path",
-      badge: "Local Repo",
+      badge: translate("worldMap.omniboxPreview.localRepo"),
       detail: trimmed
     };
   }
 
   return {
     kind: "branch",
-    badge: "Branch / Ref",
+    badge: translate("worldMap.omniboxPreview.branchRef"),
     detail: trimmed
   };
 }
@@ -1811,9 +1823,9 @@ function ensureStageSubFlows(
       order: result.length + 1,
       title:
         result.length === 0
-          ? `${stage.title} Core`
-          : `${stage.title} Collaborators`,
-      role: stage.subtitle || "Functional Pipeline",
+          ? translate("worldMap.fallbackSubFlows.core", { stage: stage.title })
+          : translate("worldMap.fallbackSubFlows.collaborators", { stage: stage.title }),
+      role: stage.subtitle || translate("worldMap.fallbackSubFlows.role"),
       description: stage.description,
       nodeIds: chunk.map((c) => c.id),
       diffCounts: {
@@ -2408,7 +2420,7 @@ export function buildSemanticZoomGraph(
             id: `auto-sf:${id}=>${orderedSfIds[i + 1]}`,
             sourceSubFlowId: id,
             targetSubFlowId: orderedSfIds[i + 1],
-            label: "flows to",
+            label: translate("worldMap.edges.flowsTo"),
             diffStatus: "unchanged"
           }));
 
@@ -2724,27 +2736,59 @@ export const SCENARIO_CARD_WIDTH = 448;
 export const SCENARIO_STEP_COMPACT_WIDTH = 412;
 export const SCENARIO_STEP_EXPANDED_WIDTH = 486;
 
-export const TRIGGER_KIND_LABELS: Record<TriggerKind, string> = {
-  http_route: "HTTP API",
-  cli_command: "CLI",
-  mcp_tool: "MCP Tool",
-  event_consumer: "Event Stream",
-  scheduled_job: "Scheduled Job",
-  ui_action: "User Action",
-  orchestrator: "Workflow"
+const TRIGGER_KINDS: readonly TriggerKind[] = [
+  "http_route",
+  "cli_command",
+  "mcp_tool",
+  "event_consumer",
+  "scheduled_job",
+  "ui_action",
+  "orchestrator"
+];
+
+/** Display name of a flow trigger kind, in the active UI language. */
+export function triggerKindLabel(kind: TriggerKind): string {
+  return translate(`worldMap.triggerKinds.${kind}` as TranslationKey);
+}
+
+/**
+ * Display names of trigger kinds. Each entry is a getter, so a read returns the
+ * active UI language even though the record is built once.
+ */
+export const TRIGGER_KIND_LABELS: Readonly<Record<TriggerKind, string>> =
+  Object.defineProperties(
+    {} as Record<TriggerKind, string>,
+    Object.fromEntries(
+      TRIGGER_KINDS.map((kind) => [
+        kind,
+        { get: () => triggerKindLabel(kind), enumerable: true }
+      ])
+    )
+  );
+
+const DECISION_KIND_ICONS: Record<DecisionKind, string> = {
+  guard: "⚡",
+  branch: "🔀",
+  retry: "🔁",
+  loop: "🔄",
+  try_catch: "🛡️",
+  throw: "⚠️"
 };
 
-export const DECISION_KIND_META: Record<
-  DecisionKind,
-  { badge: string; icon: string }
-> = {
-  guard: { badge: "Guard", icon: "⚡" },
-  branch: { badge: "Branch", icon: "🔀" },
-  retry: { badge: "Retry", icon: "🔁" },
-  loop: { badge: "Loop", icon: "🔄" },
-  try_catch: { badge: "Try/Catch", icon: "🛡️" },
-  throw: { badge: "Throw", icon: "⚠️" }
-};
+/** Badge (active UI language, read on access) and icon of each decision kind. */
+export const DECISION_KIND_META: Readonly<
+  Record<DecisionKind, { readonly badge: string; readonly icon: string }>
+> = Object.fromEntries(
+  (Object.keys(DECISION_KIND_ICONS) as DecisionKind[]).map((kind) => [
+    kind,
+    {
+      get badge() {
+        return translate(`worldMap.decisionKinds.${kind}` as TranslationKey);
+      },
+      icon: DECISION_KIND_ICONS[kind]
+    }
+  ])
+) as Record<DecisionKind, { badge: string; icon: string }>;
 
 export interface ParsedDiffLine {
   kind: "hunk" | "add" | "del" | "context" | "meta";
@@ -3561,7 +3605,7 @@ export function buildScenarioOverviewGraph(
         targetHandle: "target-left",
         type: "smoothstep",
         animated: true,
-        label: "continues in →",
+        label: translate("worldMap.edges.continuesIn"),
         labelStyle: {
           fill: "#e2e8f0",
           fontSize: 10.5,
@@ -3962,8 +4006,16 @@ export function buildScenarioSpineGraph(
       animated: true,
       label: undefined,
       data: {
-        label: `${sanitizePlainTextLabel(srcStep.title)} → ${sanitizePlainTextLabel(dstStep.title)}`,
-        summary: `Causal handoff from Step ${String(srcStep.order).padStart(2, "0")} (${srcStep.title}) into Step ${String(dstStep.order).padStart(2, "0")} (${dstStep.title}).`,
+        label: translate("worldMap.edges.stepHandoff", {
+          from: sanitizePlainTextLabel(srcStep.title),
+          to: sanitizePlainTextLabel(dstStep.title)
+        }),
+        summary: translate("worldMap.edges.stepHandoffSummary", {
+          fromOrder: String(srcStep.order).padStart(2, "0"),
+          fromTitle: srcStep.title,
+          toOrder: String(dstStep.order).padStart(2, "0"),
+          toTitle: dstStep.title
+        }),
         diffStatus: edgeDiff
       },
       style: {

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { AuthStatusPayload, ConnectedAccountProfile } from "../types";
 import { ExternalServiceEmblem } from "./ExternalServiceIcon";
+import { useT, type Translator } from "../i18n";
 
 export interface AccountMenuProps {
   authStatus: AuthStatusPayload | null;
@@ -40,22 +41,22 @@ function getInitials(profile?: ConnectedAccountProfile | null): string {
   return raw.slice(0, 2).toUpperCase();
 }
 
-function formatAuthSourceLabel(source: string): string {
+function formatAuthSourceLabel(t: Translator, source: string): string {
   switch (source) {
     case "gh-cli":
-      return "GitHub CLI";
+      return t("account.authSource.ghCli");
     case "git-credential":
-      return "Git Credentials";
+      return t("account.authSource.gitCredential");
     case "token":
-      return "Personal Token";
+      return t("account.authSource.token");
     case "env":
-      return "Environment";
+      return t("account.authSource.env");
     case "az-cli":
-      return "Azure CLI";
+      return t("account.authSource.azCli");
     case "signed-out":
-      return "Signed out";
+      return t("account.authSource.signedOut");
     default:
-      return "Not connected";
+      return t("account.authSource.notConnected");
   }
 }
 
@@ -66,6 +67,7 @@ function AvatarCircle({
   profile: ConnectedAccountProfile | null;
   size?: number;
 }) {
+  const t = useT();
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
@@ -80,7 +82,7 @@ function AvatarCircle({
       >
         <img
           src={profile.avatarUrl}
-          alt={profile.name || profile.login || "Connected user"}
+          alt={profile.name || profile.login || t("account.connectedUser")}
           className="fl-account-avatar-img"
           onError={() => setImgFailed(true)}
         />
@@ -110,6 +112,7 @@ export function AccountMenu({
   onConnect,
   onDisconnect
 }: AccountMenuProps) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [busyProvider, setBusyProvider] = useState<"github" | "azdo" | null>(
     null
@@ -131,6 +134,13 @@ export function AccountMenu({
   const az = authStatus?.azdo ?? null;
   const primary = gh?.connected ? gh : az?.connected ? az : null;
   const connectedCount = (gh?.connected ? 1 : 0) + (az?.connected ? 1 : 0);
+  const primaryProviderName =
+    primary?.provider === "github" ? "GitHub" : "Azure DevOps";
+  const primaryIdentity = primary
+    ? primary.login
+      ? `@${primary.login}`
+      : formatAuthSourceLabel(t, primary.authSource)
+    : "";
 
   useEffect(() => {
     if (!open) return;
@@ -227,10 +237,10 @@ export function AccountMenu({
                   }`}
                 >
                   {profile?.connected
-                    ? formatAuthSourceLabel(profile.authSource)
+                    ? formatAuthSourceLabel(t, profile.authSource)
                     : profile?.disconnectedByUser
-                      ? "Signed out"
-                      : "Not signed in"}
+                      ? t("account.signedOut")
+                      : t("account.notSignedIn")}
                 </span>
               </div>
 
@@ -238,13 +248,19 @@ export function AccountMenu({
                 <div className="fl-acct-user-line">
                   <AvatarCircle profile={profile} size={18} />
                   <span className="fl-acct-user-handle">
-                    {profile.name
-                      ? `${profile.name}${
-                          profile.login ? ` (@${profile.login})` : ""
-                        }`
-                      : profile.login
-                        ? `@${profile.login}`
-                        : profile.email || "Authenticated Account"}
+                    {profile.name || profile.login || profile.email ? (
+                      <bdi>
+                        {profile.name
+                          ? `${profile.name}${
+                              profile.login ? ` (@${profile.login})` : ""
+                            }`
+                          : profile.login
+                            ? `@${profile.login}`
+                            : profile.email}
+                      </bdi>
+                    ) : (
+                      t("account.authenticatedAccount")
+                    )}
                   </span>
                   {profile.profileUrl && (
                     <a
@@ -252,7 +268,7 @@ export function AccountMenu({
                       target="_blank"
                       rel="noreferrer"
                       className="fl-acct-ext-link"
-                      title="Open profile"
+                      title={t("account.openProfile")}
                     >
                       <ExternalLink size={11} />
                     </a>
@@ -261,8 +277,8 @@ export function AccountMenu({
               ) : (
                 <p className="fl-acct-disconnected-sub">
                   {isGh
-                    ? "Sign in to load private GitHub PRs and merge directly."
-                    : "Sign in to inspect Azure DevOps PRs and branches."}
+                    ? t("account.disconnectedHint.github")
+                    : t("account.disconnectedHint.azdo")}
                 </p>
               )}
             </div>
@@ -280,7 +296,7 @@ export function AccountMenu({
               ) : (
                 <LogOut size={12} />
               )}
-              <span>Sign out</span>
+              <span>{t("account.signOut")}</span>
             </button>
           ) : (
             <div className="fl-acct-signin-actions">
@@ -289,14 +305,14 @@ export function AccountMenu({
                 className="fl-acct-signin-btn is-primary"
                 disabled={isBusy}
                 onClick={() => void handleQuickConnect(provider, "ambient")}
-                title="Detect signed-in CLI or Git Credential Manager account"
+                title={t("account.signInTitle")}
               >
                 {isBusy ? (
                   <Loader2 size={12} className="fl-spin" />
                 ) : (
                   <RefreshCw size={12} />
                 )}
-                <span>Sign in</span>
+                <span>{t("account.signIn")}</span>
               </button>
               <button
                 type="button"
@@ -307,10 +323,10 @@ export function AccountMenu({
                   setTokenValue("");
                   setHostOrOrgValue(profile?.hostOrOrg ?? "");
                 }}
-                title="Sign in with Personal Access Token"
+                title={t("account.tokenTitle")}
               >
                 <KeyRound size={12} />
-                <span>Token</span>
+                <span>{t("account.token")}</span>
               </button>
             </div>
           )}
@@ -325,10 +341,11 @@ export function AccountMenu({
               type="password"
               value={tokenValue}
               onChange={(e) => setTokenValue(e.target.value)}
+              dir={tokenValue ? "ltr" : undefined}
               placeholder={
                 isGh
-                  ? "Paste GitHub token (ghp_... or github_pat_...)"
-                  : "Paste Azure DevOps PAT..."
+                  ? t("account.tokenPlaceholder.github")
+                  : t("account.tokenPlaceholder.azdo")
               }
               className="fl-lux-input"
               autoFocus
@@ -338,9 +355,10 @@ export function AccountMenu({
                 type="text"
                 value={hostOrOrgValue}
                 onChange={(e) => setHostOrOrgValue(e.target.value)}
+                dir={hostOrOrgValue || !isGh ? "ltr" : undefined}
                 placeholder={
                   isGh
-                    ? "github.com (optional GHE host)"
+                    ? t("account.githubHostPlaceholder")
                     : "https://dev.azure.com/your-org"
                 }
                 className="fl-lux-input"
@@ -351,7 +369,7 @@ export function AccountMenu({
                 disabled={!tokenValue.trim() || isBusy}
               >
                 <Check size={12} />
-                <span>Connect</span>
+                <span>{t("account.connect")}</span>
               </button>
             </div>
           </form>
@@ -370,10 +388,13 @@ export function AccountMenu({
           onClick={toggleMenu}
           title={
             primary
-              ? `Signed in as ${primary.name || primary.login || "Account"} (click to manage)`
-              : "Sign in to GitHub or Azure DevOps"
+              ? t("account.signedInAs", {
+                  name:
+                    primary.name || primary.login || t("account.accountFallback")
+                })
+              : t("account.signInPrompt")
           }
-          aria-label="Account and Sign-In Menu"
+          aria-label={t("account.menuLabel")}
         >
           <AvatarCircle profile={primary} size={28} />
         </button>
@@ -384,25 +405,34 @@ export function AccountMenu({
           className={`fl-sidebar-account-pill ${open ? "is-open" : ""}`}
           onClick={toggleMenu}
           aria-expanded={open}
-          aria-label="Account and Sign-In Menu"
+          aria-label={t("account.menuLabel")}
         >
           <AvatarCircle profile={primary} size={30} />
           <div className="fl-sidebar-account-copy">
             <span className="fl-sidebar-account-name">
-              {primary
-                ? primary.name || (primary.login ? `@${primary.login}` : "Connected")
-                : "Sign in to GitHub / ADO"}
+              {primary ? (
+                primary.name || primary.login ? (
+                  <bdi>{primary.name || `@${primary.login}`}</bdi>
+                ) : (
+                  t("account.connected")
+                )
+              ) : (
+                t("account.signInShort")
+              )}
             </span>
             <span className="fl-sidebar-account-sub">
               {primary
-                ? `${
-                    primary.provider === "github" ? "GitHub" : "Azure DevOps"
-                  }${
-                    connectedCount > 1 ? " + 1 more" : ""
-                  } · ${
-                    primary.login ? `@${primary.login}` : formatAuthSourceLabel(primary.authSource)
-                  }`
-                : "Connect account for private PRs"}
+                ? connectedCount > 1
+                  ? t("account.summaryWithMore", {
+                      provider: primaryProviderName,
+                      count: connectedCount - 1,
+                      identity: primaryIdentity
+                    })
+                  : t("account.summary", {
+                      provider: primaryProviderName,
+                      identity: primaryIdentity
+                    })
+                : t("account.connectPrompt")}
             </span>
           </div>
           <ChevronUp size={14} className="fl-sidebar-account-chevron" />
@@ -423,7 +453,7 @@ export function AccountMenu({
             <div
               className="fl-acct-popover"
               role="dialog"
-              aria-label="Connected Accounts"
+              aria-label={t("account.popoverTitle")}
               style={{
                 left: `${Math.max(
                   24,
@@ -449,13 +479,13 @@ export function AccountMenu({
               <div className="fl-acct-popover-header">
                 <div className="fl-acct-popover-title">
                   <UserCheck size={14} className="is-violet-icon" />
-                  <span>Connected Accounts</span>
+                  <span>{t("account.popoverTitle")}</span>
                 </div>
                 <button
                   type="button"
                   className="fl-icon-ghost-btn"
                   onClick={() => setOpen(false)}
-                  aria-label="Close accounts menu"
+                  aria-label={t("account.closeMenu")}
                 >
                   <X size={14} />
                 </button>

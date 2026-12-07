@@ -42,6 +42,7 @@ import {
   tokenizeCodeLines,
   tokenizeUnifiedDiffRows
 } from "../syntaxHighlight";
+import { Trans, useT, type TranslationKey, type Translator } from "../i18n";
 
 export { parseTrueDiffLines, type ParsedDiffLine };
 
@@ -62,11 +63,9 @@ export interface PrecisionMicroscopeViewProps {
   onOpenImprovement: (improvementId: string) => void;
 }
 
-function getDiffBadgeText(status: DiffStatus): string | null {
-  if (status === "added") return "+ NEW";
-  if (status === "modified") return "~ CHANGED";
-  if (status === "removed") return "- REMOVED";
-  return null;
+function getDiffBadgeText(status: DiffStatus, t: Translator): string | null {
+  if (status === "unchanged") return null;
+  return t(`microscope.diffBadges.${status}`);
 }
 
 export function PrecisionMicroscopeView({
@@ -85,6 +84,7 @@ export function PrecisionMicroscopeView({
   onSelectCollaborator,
   onOpenImprovement
 }: PrecisionMicroscopeViewProps) {
+  const t = useT();
   const targetData = useMemo(() => {
     if (lens === "scenarios" && activeScenario && activeStep) {
       const collaborators = resolveStepCollaborators(activeStep, snapshot);
@@ -135,7 +135,9 @@ export function PrecisionMicroscopeView({
             {
               id: `node-fields-${fallbackNode.id}`,
               name: fallbackNode.name,
-              displayName: `${humanizeArchTitle(fallbackNode)} State`,
+              displayName: t("microscope.contractState", {
+                name: humanizeArchTitle(fallbackNode)
+              }),
               diffStatus: fallbackNode.diffStatus,
               fields: fallbackNode.fields.map((f) => ({
                 name: f.name,
@@ -188,7 +190,14 @@ export function PrecisionMicroscopeView({
       title: method
         ? `${humanizeArchTitle(fallbackNode)} · ${sanitizePlainTextLabel(method.name)}`
         : humanizeArchTitle(fallbackNode),
-      role: fallbackNode.role || `${fallbackNode.layer.toUpperCase()} ${fallbackNode.kind}`,
+      role:
+        fallbackNode.role ||
+        t("microscope.roleFallback", {
+          layerCode: fallbackNode.layer.toUpperCase(),
+          kindCode: fallbackNode.kind,
+          layer: t(`labels.layers.${fallbackNode.layer}` as TranslationKey),
+          kind: t(`labels.nodeKinds.${fallbackNode.kind}` as TranslationKey)
+        }),
       story: method?.summary || fallbackNode.summary,
       behavioralChange: fallbackNode.diffSummary,
       diffStatus: method?.diffStatus ?? fallbackNode.diffStatus,
@@ -210,7 +219,8 @@ export function PrecisionMicroscopeView({
     activeStep,
     selectedNode,
     selectedMethod,
-    snapshot
+    snapshot,
+    t
   ]);
 
   const hasDiffHunk = Boolean(targetData?.diffHunk?.trim());
@@ -266,18 +276,22 @@ export function PrecisionMicroscopeView({
     return (
       <div className="fl-microscope-empty">
         <Code2 size={24} />
-        <h3>No Component Source Available</h3>
-        <p>Select a scenario step or system component to inspect exact code.</p>
+        <h3>{t("microscope.empty.title")}</h3>
+        <p>{t("microscope.empty.body")}</p>
       </div>
     );
   }
 
-  const diffBadge = getDiffBadgeText(targetData.diffStatus);
+  const diffBadge = getDiffBadgeText(targetData.diffStatus, t);
 
   return (
     <div className="fl-microscope-shell">
       {/* Top Step / Method Selector Strip */}
-      <div className="fl-microscope-step-strip" role="tablist" aria-label="Execution Steps">
+      <div
+        className="fl-microscope-step-strip"
+        role="tablist"
+        aria-label={t("microscope.stepsAria")}
+      >
         {lens === "scenarios" && activeScenario ? (
           activeScenario.steps.map((step) => {
             const active = activeStep?.id === step.id;
@@ -374,7 +388,7 @@ export function PrecisionMicroscopeView({
         {/* LEFT PANE: Execution Logic & Decisions */}
         <section
           className="fl-microscope-left-pane"
-          aria-label="Execution Logic and Decisions"
+          aria-label={t("microscope.logicPaneAria")}
         >
           <div className="fl-microscope-pane-header">
             <div className="fl-microscope-eyebrow-row">
@@ -394,10 +408,9 @@ export function PrecisionMicroscopeView({
                 >
                   <Sparkles size={11} />
                   <span>
-                    {targetData.improvementIds.length} Risk{" "}
-                    {targetData.improvementIds.length === 1
-                      ? "Hotspot"
-                      : "Hotspots"}
+                    {t("microscope.riskHotspots", {
+                      count: targetData.improvementIds.length
+                    })}
                   </span>
                 </button>
               )}
@@ -417,7 +430,7 @@ export function PrecisionMicroscopeView({
                   className={`fl-step-diff-callout is-${targetData.diffStatus}`}
                   dir="auto"
                 >
-                  <strong>Behavioral Delta:</strong>{" "}
+                  <strong>{t("microscope.behavioralDelta")}</strong>{" "}
                   {targetData.behavioralChange}
                 </div>
               )}
@@ -430,7 +443,7 @@ export function PrecisionMicroscopeView({
               <div className="fl-microscope-section">
                 <div className="fl-step-exp-heading">
                   <Boxes size={12} />
-                  <span>Collaborators &amp; External I/O</span>
+                  <span>{t("microscope.collaboratorsAndIo")}</span>
                 </div>
 
                 {targetData.collaborators.length > 0 && (
@@ -446,7 +459,7 @@ export function PrecisionMicroscopeView({
                           {collab.title}
                         </span>
                         {collab.diBadge && (
-                          <span className="fl-step-di-badge">
+                          <span className="fl-step-di-badge" dir="ltr">
                             <GitFork size={10} />
                             <span>{collab.diBadge}</span>
                           </span>
@@ -475,20 +488,22 @@ export function PrecisionMicroscopeView({
               <div className="fl-step-exp-heading">
                 <Zap size={12} />
                 <span>
-                  Execution &amp; Decision Blocks ({targetData.decisions.length})
+                  {t("microscope.decisionBlocks", {
+                    count: targetData.decisions.length
+                  })}
                 </span>
               </div>
 
               {targetData.decisions.length === 0 ? (
                 <p className="fl-step-empty-note">
-                  Deterministic linear execution — click any line on the right to spotlight it.
+                  {t("microscope.linearExecution")}
                 </p>
               ) : (
                 <div className="fl-microscope-decisions-list">
                   {targetData.decisions.map((dec) => {
                     const meta =
                       DECISION_KIND_META[dec.kind] ?? DECISION_KIND_META.guard;
-                    const decDiff = getDiffBadgeText(dec.diffStatus);
+                    const decDiff = getDiffBadgeText(dec.diffStatus, t);
                     const isSynced = activeLine === dec.line;
                     return (
                       <button
@@ -518,7 +533,7 @@ export function PrecisionMicroscopeView({
                             </span>
                           )}
                           <span className="fl-decision-line-pill">
-                            L{dec.line}
+                            {t("microscope.linePill", { line: String(dec.line) })}
                           </span>
                         </div>
 
@@ -545,7 +560,11 @@ export function PrecisionMicroscopeView({
               <div className="fl-microscope-section">
                 <div className="fl-step-exp-heading">
                   <Package size={12} />
-                  <span>Data Contracts ({targetData.contracts.length})</span>
+                  <span>
+                    {t("microscope.dataContracts", {
+                      count: targetData.contracts.length
+                    })}
+                  </span>
                 </div>
                 <div className="fl-step-contracts-list">
                   {targetData.contracts.map((ct) => (
@@ -589,7 +608,7 @@ export function PrecisionMicroscopeView({
               onClick={() => onOpenInspectorAsk(targetData.selectedTarget)}
             >
               <MessageSquare size={13} />
-              <span>Ask AI about this logic</span>
+              <span>{t("microscope.askAi")}</span>
             </button>
 
             <button
@@ -598,7 +617,7 @@ export function PrecisionMicroscopeView({
               onClick={() => onOpenInspectorSteer(targetData.selectedTarget)}
             >
               <Wrench size={13} />
-              <span>Steer / Request Change</span>
+              <span>{t("microscope.steer")}</span>
             </button>
           </div>
         </section>
@@ -606,7 +625,7 @@ export function PrecisionMicroscopeView({
         {/* RIGHT PANE: Exact Source & True-Line Unified Diff */}
         <section
           className="fl-microscope-right-pane"
-          aria-label="Exact Source and True-Line Unified Diff"
+          aria-label={t("microscope.codePaneAria")}
         >
           <div className="fl-microscope-code-toolbar">
             <div className="fl-microscope-filepath" dir="ltr">
@@ -626,7 +645,7 @@ export function PrecisionMicroscopeView({
                 onClick={() => setSourceMode("diff")}
               >
                 <GitCompare size={12} />
-                <span>Unified Diff</span>
+                <span>{t("microscope.unifiedDiff")}</span>
               </button>
               <button
                 type="button"
@@ -637,7 +656,7 @@ export function PrecisionMicroscopeView({
                 onClick={() => setSourceMode("source")}
               >
                 <Code2 size={12} />
-                <span>Full Source</span>
+                <span>{t("microscope.fullSource")}</span>
               </button>
             </div>
           </div>
@@ -738,9 +757,11 @@ export function PrecisionMicroscopeView({
                 })}
               </div>
             ) : (
-              <div className="fl-microscope-no-code">
-                No inline diff hunk or source excerpt captured for{" "}
-                <code>{targetData.filePath}</code>.
+              <div className="fl-microscope-no-code" dir={t.dir}>
+                <Trans
+                  k="microscope.noCode"
+                  values={{ file: <code dir="ltr">{targetData.filePath}</code> }}
+                />
               </div>
             )}
           </div>

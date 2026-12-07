@@ -44,8 +44,9 @@ import type {
 } from "./StrataNavigator";
 import {
   sanitizePlainTextLabel,
-  TRIGGER_KIND_LABELS
+  triggerKindLabel
 } from "../layout";
+import { translate, useT } from "../i18n";
 import { useChromeSafeZone } from "../chromeSafeZone";
 import {
   createSpringCameraController,
@@ -151,6 +152,7 @@ const L0ScenarioTile = memo(
     onDiveIntoFlow,
     onSelectImprovement
   }: L0ScenarioTileProps) {
+    const t = useT();
     const cleanTitle = sanitizePlainTextLabel(scenario.title);
 
     if (tier === "variant") {
@@ -191,7 +193,9 @@ const L0ScenarioTile = memo(
           <div className="fl-variant-compact-row">
             <div className="fl-variant-compact-left">
               <span className="fl-variant-pill">
-                ↳ {scenario.variantLabel || cleanTitle}
+                {t("worldMap.card.variantPill", {
+                  label: scenario.variantLabel || cleanTitle
+                })}
               </span>
               <h3 className="fl-scenario-title is-compact-var" dir="auto">
                 {cleanTitle}
@@ -204,10 +208,12 @@ const L0ScenarioTile = memo(
                 e.stopPropagation();
                 onDiveIntoFlow(scenario.id);
               }}
-              title="Dive into sub-flow"
+              title={t("worldMap.card.diveIntoSubFlow")}
             >
-              <span>{scenario.steps.length} steps</span>
-              <ArrowRight size={12} />
+              <span>
+                {t("worldMap.card.stepCount", { count: scenario.steps.length })}
+              </span>
+              <ArrowRight size={12} className="fl-flip-rtl" />
             </button>
           </div>
         </div>
@@ -280,10 +286,10 @@ const L0ScenarioTile = memo(
             <div className="fl-scenario-trigger-cluster">
               <span className={`fl-trigger-pill is-${scenario.triggerKind}`}>
                 <TriggerIcon kind={scenario.triggerKind} />
-                <span>{TRIGGER_KIND_LABELS[scenario.triggerKind]}</span>
+                <span>{triggerKindLabel(scenario.triggerKind)}</span>
               </span>
               {scenario.inferred && (
-                <span className="fl-inferred-pill">INFERRED</span>
+                <span className="fl-inferred-pill">{t("worldMap.card.inferred")}</span>
               )}
               {subFlowCount > 0 && (
                 <span
@@ -345,10 +351,10 @@ const L0ScenarioTile = memo(
                   e.stopPropagation();
                   onDiveIntoFlow(scenario.id);
                 }}
-                title="Dive into flow steps"
+                title={t("worldMap.card.diveIntoFlowSteps")}
               >
-                <span>Dive</span>
-                <ArrowRight size={11} />
+                <span>{t("worldMap.card.dive")}</span>
+                <ArrowRight size={11} className="fl-flip-rtl" />
               </button>
             </div>
           </div>
@@ -383,7 +389,9 @@ const L0ScenarioTile = memo(
                 }}
               >
                 <div className="fl-diff-what-line">
-                  <span className="fl-scenario-diff-label">What changed:</span>{" "}
+                  <span className="fl-scenario-diff-label">
+                    {t("worldMap.card.whatChanged")}
+                  </span>{" "}
                   {chgItem?.headline ?? scenario.diffSummary ?? ""}
                 </div>
               </div>
@@ -410,13 +418,15 @@ const L0ScenarioTile = memo(
                 >
                   <div className="fl-diff-what-line">
                     <span className="fl-scenario-diff-label">
-                      What changed:
+                      {t("worldMap.card.whatChanged")}
                     </span>{" "}
                     <ConceptText text={chgItem.headline} />
                   </div>
                   {chgItem.rationale && (
                     <div className="fl-diff-why-line">
-                      <span className="fl-scenario-why-label">Why:</span>{" "}
+                      <span className="fl-scenario-why-label">
+                        {t("worldMap.card.why")}
+                      </span>{" "}
                       <ConceptText text={chgItem.rationale} />
                     </div>
                   )}
@@ -441,7 +451,11 @@ const L0ScenarioTile = memo(
                     className="fl-planned-pr-link"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <span>PR #{pa.prNumber ?? "Open"}</span>
+                    <span>
+                      {pa.prNumber != null
+                        ? t("worldMap.card.prLink", { number: String(pa.prNumber) })
+                        : t("worldMap.card.prLinkNoNumber")}
+                    </span>
                     <ExternalLink size={10} />
                   </a>
                 )}
@@ -600,9 +614,11 @@ export function WorldMapCanvas({
   onOpenNodeCode,
   onPrefetchFlowDetail
 }: WorldMapCanvasProps) {
+  const t = useT();
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const {
     insets: chromeInsets,
+    insetsWithoutPanel,
     viewportWidth: safeVw,
     viewportHeight: safeVh,
     zoomSlot,
@@ -612,7 +628,7 @@ export function WorldMapCanvas({
   chromeInsetsRef.current = chromeInsets;
   const rightPanelInsetRef = useRef(rightPanelInset);
   rightPanelInsetRef.current = rightPanelInset;
-  /** A fit happened while the contextual card reserved the right band. */
+  /** A fit happened while the contextual card reserved its (inline-end) band. */
   const fitWhilePanelRef = useRef(false);
   const planeRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
@@ -1435,15 +1451,14 @@ export function WorldMapCanvas({
   ]);
 
   // Re-fit current level cleanly when chrome safe-zone insets or viewport dimensions change.
-  // The contextual card's right band is left out: opening it only reveals the selection
-  // (below), and closing it re-fits only if a fit happened while it narrowed the map.
-  const chromeRightWithoutPanel = chromeInsets.right - rightPanelInset;
-  const prevInsetsKeyRef = useRef(
-    `${safeVw}x${safeVh}:${chromeInsets.top}:${chromeRightWithoutPanel}:${chromeInsets.bottom}:${chromeInsets.left}`
-  );
+  // The contextual card's band (inline end: right in LTR, left in RTL) is left out: opening
+  // it only reveals the selection (below), and closing it re-fits only if a fit happened
+  // while it narrowed the map.
+  const baseInsetsKey = `${safeVw}x${safeVh}:${insetsWithoutPanel.top}:${insetsWithoutPanel.right}:${insetsWithoutPanel.bottom}:${insetsWithoutPanel.left}`;
+  const prevInsetsKeyRef = useRef(baseInsetsKey);
   const prevPanelInsetRef = useRef(rightPanelInset);
   useEffect(() => {
-    const key = `${safeVw}x${safeVh}:${chromeInsets.top}:${chromeRightWithoutPanel}:${chromeInsets.bottom}:${chromeInsets.left}`;
+    const key = baseInsetsKey;
     const panelClosed = prevPanelInsetRef.current > 0 && rightPanelInset === 0;
     prevPanelInsetRef.current = rightPanelInset;
     const baseChanged = prevInsetsKeyRef.current !== key;
@@ -1458,10 +1473,7 @@ export function WorldMapCanvas({
     if (scenarios.length > 24 && expandedFlowIds.size === 0) return;
     fitCurrentTarget(false);
   }, [
-    safeVw,
-    safeVh,
-    chromeInsets,
-    chromeRightWithoutPanel,
+    baseInsetsKey,
     rightPanelInset,
     scenarios.length,
     expandedFlowIds.size,
@@ -1632,9 +1644,9 @@ export function WorldMapCanvas({
                 zoomCallbacksRef.current.onDiveIntoFlow(hitReg.scenario.id);
               } else {
                 updateHintPill(
-                  `Keep zooming in to enter ${sanitizePlainTextLabel(
-                    hitReg.scenario.title
-                  )}`
+                  translate("worldMap.hints.zoomInToEnter", {
+                    title: sanitizePlainTextLabel(hitReg.scenario.title)
+                  })
                 );
               }
               return;
@@ -1674,9 +1686,9 @@ export function WorldMapCanvas({
                 );
               } else {
                 updateHintPill(
-                  `Keep zooming in to inspect ${sanitizePlainTextLabel(
-                    hitStep.step.title
-                  )}`
+                  translate("worldMap.hints.zoomInToInspect", {
+                    title: sanitizePlainTextLabel(hitStep.step.title)
+                  })
                 );
               }
               return;
@@ -1703,8 +1715,8 @@ export function WorldMapCanvas({
           } else {
             updateHintPill(
               isDesignEmpty
-                ? "Keep zooming out to go back up"
-                : "Keep zooming out to return to this journey"
+                ? translate("worldMap.hints.zoomOutToGoUp")
+                : translate("worldMap.hints.zoomOutToJourney")
             );
           }
           return;
@@ -1927,7 +1939,7 @@ export function WorldMapCanvas({
       if (queryLower) {
         const hay = `${sc.title} ${sc.story} ${sc.triggerLabel} ${
           sc.triggerKind
-        } ${TRIGGER_KIND_LABELS[sc.triggerKind]} ${sc.steps
+        } ${triggerKindLabel(sc.triggerKind)} ${sc.steps
           .map((s) => `${s.title} ${s.filePath}`)
           .join(" ")}`.toLowerCase();
         if (!hay.includes(queryLower)) return false;
@@ -2147,7 +2159,9 @@ export function WorldMapCanvas({
             style={{ opacity: chgAnn.opacity }}
           >
             <div className="fl-diff-what-line">
-              <span className="fl-scenario-diff-label">What changed:</span>{" "}
+              <span className="fl-scenario-diff-label">
+                {t("worldMap.card.whatChanged")}
+              </span>{" "}
               {scenarios.length > 36 ? (
                 sanitizePlainTextLabel(chgAnn.item.headline)
               ) : (
@@ -2156,7 +2170,9 @@ export function WorldMapCanvas({
             </div>
             {chgAnn.item.rationale && (
               <div className="fl-diff-why-line">
-                <span className="fl-scenario-why-label">Why:</span>{" "}
+                <span className="fl-scenario-why-label">
+                  {t("worldMap.card.why")}
+                </span>{" "}
                 {scenarios.length > 36 ? (
                   sanitizePlainTextLabel(chgAnn.item.rationale)
                 ) : (
@@ -2201,7 +2217,7 @@ export function WorldMapCanvas({
                   onDiveIntoFlow(link.flowId);
                 }}
               >
-                <span>Continues in → {link.title}</span>
+                <span>{t("worldMap.step.continuesIn", { title: link.title })}</span>
               </button>
             ))}
           </div>
@@ -2217,7 +2233,11 @@ export function WorldMapCanvas({
             }}
           >
             <ShieldCheck size={12} />
-            <span>{designExpanded ? "Hide Design" : "Rules & Design"}</span>
+            <span>
+              {designExpanded
+                ? t("worldMap.step.hideDesign")
+                : t("worldMap.step.rulesAndDesign")}
+            </span>
           </button>
 
           <button
@@ -2229,7 +2249,7 @@ export function WorldMapCanvas({
             }}
           >
             <Code2 size={12} />
-            <span>Code</span>
+            <span>{t("worldMap.step.code")}</span>
           </button>
         </div>
 
@@ -2240,7 +2260,11 @@ export function WorldMapCanvas({
               <div className="fl-step-exp-block">
                 <div className="fl-step-exp-heading">
                   <Boxes size={11} />
-                  <span>Collaborators ({collaborators.length})</span>
+                  <span>
+                    {t("worldMap.step.collaborators", {
+                      count: collaborators.length
+                    })}
+                  </span>
                 </div>
                 <div className="fl-step-collab-list">
                   {collaborators.slice(0, 5).map((collab) => (
@@ -2255,7 +2279,7 @@ export function WorldMapCanvas({
                     >
                       <span className="fl-step-collab-title">{collab.title}</span>
                       {collab.diBadge && (
-                        <span className="fl-step-di-badge">
+                        <span className="fl-step-di-badge" dir="ltr">
                           <GitFork size={10} />
                           <span>{collab.diBadge}</span>
                         </span>
@@ -2270,7 +2294,11 @@ export function WorldMapCanvas({
               <div className="fl-step-exp-block">
                 <div className="fl-step-exp-heading">
                   <ShieldCheck size={11} />
-                  <span>Rules &amp; Guards ({step.decisions.length})</span>
+                  <span>
+                    {t("worldMap.step.rulesAndGuards", {
+                      count: step.decisions.length
+                    })}
+                  </span>
                 </div>
                 <div className="fl-step-decisions-list">
                   {step.decisions.slice(0, 4).map((dec) => (
@@ -2298,7 +2326,7 @@ export function WorldMapCanvas({
 
             {inlinePreview && inlinePreview.length > 0 && (
               <div className="fl-step-exp-block">
-                <div className="fl-step-inline-code-preview">
+                <div className="fl-step-inline-code-preview" dir="ltr">
                   <div className="fl-inline-code-rows">
                     {inlinePreview.map((row, idx) => (
                       <div
@@ -2543,6 +2571,10 @@ export function WorldMapCanvas({
                     (measuredBannerHeights[edge.ownerFlowId] ?? 138) + 22 - 128
                   )
                 : 0;
+            const edgeLabel =
+              edge.labelKind === "flowBundle"
+                ? t("worldMap.edges.flowBundle", { count: edge.bundleCount ?? 0 })
+                : edge.label;
 
             return (
               <g
@@ -2569,7 +2601,7 @@ export function WorldMapCanvas({
                   }
                   markerEnd={scenarios.length <= 36 ? marker : undefined}
                 />
-                {scenarios.length <= 36 && edge.label && edge.labelPos && (
+                {scenarios.length <= 36 && edgeLabel && edge.labelPos && (
                   <g
                     transform={`translate(${edge.labelPos.x}, ${edge.labelPos.y})`}
                   >
@@ -2590,7 +2622,7 @@ export function WorldMapCanvas({
                       fontSize="10"
                       fontWeight="650"
                     >
-                      {edge.label}
+                      {edgeLabel}
                     </text>
                   </g>
                 )}
@@ -2732,12 +2764,14 @@ export function WorldMapCanvas({
                   >
                     <div className="fl-flow-region-banner-copy">
                       <div className="fl-flow-region-banner-left">
-                        <span className="fl-inside-eyebrow">You are inside</span>
+                        <span className="fl-inside-eyebrow">
+                          {t("worldMap.region.youAreInside")}
+                        </span>
                         <span
                           className={`fl-trigger-pill is-${scenario.triggerKind}`}
                         >
                           <TriggerIcon kind={scenario.triggerKind} />
-                          <span>{TRIGGER_KIND_LABELS[scenario.triggerKind]}</span>
+                          <span>{triggerKindLabel(scenario.triggerKind)}</span>
                         </span>
                         <h3 className="fl-flow-region-title" dir="auto">
                           {cleanTitle}
@@ -2771,7 +2805,7 @@ export function WorldMapCanvas({
                       }}
                     >
                       <Minimize2 size={12} />
-                      <span>Collapse</span>
+                      <span>{t("worldMap.region.collapse")}</span>
                     </button>
                   </div>
 
@@ -2789,7 +2823,9 @@ export function WorldMapCanvas({
                       <div className="fl-expanded-subflows-label">
                         <Layers size={12} />
                         <span>
-                          Contained Sub-Flows ({containedSubFlows.length})
+                          {t("worldMap.region.containedSubFlows", {
+                            count: containedSubFlows.length
+                          })}
                         </span>
                       </div>
                       <div className="fl-expanded-subflows-row">
@@ -2808,11 +2844,13 @@ export function WorldMapCanvas({
                             >
                               <TriggerIcon kind={sf.triggerKind} />
                             </span>
-                            <span className="fl-expanded-subflow-title">
+                            <span className="fl-expanded-subflow-title" dir="auto">
                               {sf.title}
                             </span>
                             <span className="fl-expanded-subflow-meta">
-                              {sf.stepCount} steps →
+                              {t("worldMap.region.subFlowSteps", {
+                                count: sf.stepCount
+                              })}
                             </span>
                           </button>
                         ))}
@@ -2929,7 +2967,9 @@ export function WorldMapCanvas({
                         type="button"
                         className="fl-unreached-code-btn"
                         onClick={() => onOpenNodeCode(mod.id)}
-                        aria-label={`Open code for ${mod.title}`}
+                        aria-label={t("worldMap.coverage.openCodeFor", {
+                          title: mod.title
+                        })}
                       >
                         <Code2 size={12} />
                       </button>
@@ -2938,7 +2978,9 @@ export function WorldMapCanvas({
                   {regOverlay.items.length > 24 && (
                     <div className="fl-unreached-item">
                       <span className="fl-unreached-item-meta">
-                        +{regOverlay.items.length - 24} more unreached modules
+                        {t("worldMap.coverage.moreUnreached", {
+                          count: regOverlay.items.length - 24
+                        })}
                       </span>
                     </div>
                   )}
@@ -2956,14 +2998,14 @@ export function WorldMapCanvas({
             className="fl-map-zoom-controls fl-glass-surface"
             data-testid="chrome-zoom"
             role="group"
-            aria-label="Map Zoom Controls"
+            aria-label={t("worldMap.zoom.controlsAria")}
           >
             <button
               type="button"
               className="fl-map-zoom-btn"
               onClick={() => zoomStepNudge(1 / 1.32)}
-              aria-label="Zoom out detail"
-              title="Zoom out"
+              aria-label={t("worldMap.zoom.zoomOutAria")}
+              title={t("worldMap.zoom.zoomOut")}
             >
               <Minus size={13} />
             </button>
@@ -2974,8 +3016,8 @@ export function WorldMapCanvas({
               type="button"
               className="fl-map-zoom-btn"
               onClick={() => zoomStepNudge(1.32)}
-              aria-label="Zoom in detail"
-              title="Zoom in"
+              aria-label={t("worldMap.zoom.zoomInAria")}
+              title={t("worldMap.zoom.zoomIn")}
             >
               <Plus size={13} />
             </button>
@@ -2983,8 +3025,8 @@ export function WorldMapCanvas({
               type="button"
               className="fl-map-zoom-btn"
               onClick={() => fitCurrentTarget(false)}
-              aria-label="Fit entire map"
-              title="Fit entire map"
+              aria-label={t("worldMap.zoom.fitMap")}
+              title={t("worldMap.zoom.fitMap")}
             >
               <Maximize2 size={12} />
             </button>

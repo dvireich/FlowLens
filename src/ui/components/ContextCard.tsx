@@ -8,19 +8,17 @@ import {
   type ContextCardPlacement,
   type Rect
 } from "../contextCard";
-import { resolveTextDir } from "../i18n";
+import { resolveTextDir, useI18n } from "../i18n";
 import type {
   MoleCodeSnapshot,
   FlowScenario,
-  SelectedElement,
-  UiLanguage
+  SelectedElement
 } from "../types";
 
 export interface ContextCardProps {
   snapshot: MoleCodeSnapshot;
   scenarios: FlowScenario[];
   selected: SelectedElement;
-  language: UiLanguage;
   /** Element the user clicked to select, used to keep it visible when it has no map id. */
   fallbackAnchor?: Element | null;
   onClose: () => void;
@@ -64,7 +62,6 @@ export function ContextCard({
   snapshot,
   scenarios,
   selected,
-  language,
   fallbackAnchor,
   onClose,
   onDiveIn,
@@ -73,12 +70,16 @@ export function ContextCard({
   onChange,
   onOpenImprovement
 }: ContextCardProps) {
+  const { t, language } = useI18n();
   const model = useMemo(
     () => resolveContextCard(snapshot, selected, scenarios),
-    [snapshot, selected, scenarios]
+    // `language` re-derives the card's labels after a language switch.
+    [snapshot, selected, scenarios, language]
   );
-  const { insets, rightPanelInset, viewportWidth, viewportHeight, setRightPanelWidth } =
+  const { insetsWithoutPanel, dir, viewportWidth, viewportHeight, setRightPanelWidth } =
     useChromeSafeZone();
+  // The card docks at the inline end: the right edge, or the left one in a right-to-left interface.
+  const dockSide = dir === "rtl" ? "left" : "right";
   const cardRef = useRef<HTMLElement | null>(null);
   const [placement, setPlacement] = useState<ContextCardPlacement | null>(null);
   const cardWidth = Math.min(
@@ -86,7 +87,7 @@ export function ContextCard({
     Math.round(viewportWidth * CARD_VIEWPORT_SHARE)
   );
 
-  // Reserve the right band while the card is open, so the map keeps its content out of it.
+  // Reserve the docked band while the card is open, so the map keeps its content out of it.
   useLayoutEffect(() => {
     setRightPanelWidth(cardWidth);
     return () => setRightPanelWidth(0);
@@ -100,20 +101,22 @@ export function ContextCard({
     const next = placeContextCard({
       viewport: { width: window.innerWidth, height: window.innerHeight },
       // The card sits in the band it reserved, against the chrome edge.
-      insets: { ...insets, right: insets.right - rightPanelInset },
+      insets: insetsWithoutPanel,
       card: { width: cardWidth, height: card.scrollHeight },
       bottomLimit: dockTop && dockTop > 0 ? dockTop - CHROME_GAP : undefined,
-      avoid: findSelectedRect(selected, fallbackAnchor)
+      avoid: findSelectedRect(selected, fallbackAnchor),
+      preferredSide: dockSide
     });
     setPlacement((prev) =>
       prev &&
       prev.left === next.left &&
       prev.top === next.top &&
-      prev.maxHeight === next.maxHeight
+      prev.maxHeight === next.maxHeight &&
+      prev.side === next.side
         ? prev
         : next
     );
-  }, [insets, rightPanelInset, cardWidth, selected, fallbackAnchor]);
+  }, [insetsWithoutPanel, cardWidth, selected, fallbackAnchor, dockSide]);
 
   useLayoutEffect(() => {
     reposition();
@@ -141,15 +144,18 @@ export function ContextCard({
 
   if (!model) return null;
 
-  const titleDir = resolveTextDir(model.title, language);
+  const titleDir = resolveTextDir(model.title);
 
   return (
     <aside
       ref={cardRef}
       className="fl-context-card fl-glass-surface"
       data-testid="context-card"
-      data-side={placement?.side ?? "right"}
-      aria-label={`${model.kindLabel}: ${model.title}`}
+      data-side={placement?.side ?? dockSide}
+      aria-label={t("contextCard.card.ariaLabel", {
+        kind: model.kindLabel,
+        title: model.title
+      })}
       style={{
         width: `${cardWidth}px`,
         left: placement ? `${placement.left}px` : undefined,
@@ -165,7 +171,7 @@ export function ContextCard({
           type="button"
           className="fl-icon-ghost-btn"
           onClick={onClose}
-          aria-label="Close card"
+          aria-label={t("contextCard.card.close")}
         >
           <X size={14} />
         </button>
@@ -178,7 +184,7 @@ export function ContextCard({
         {model.sentence && (
           <p
             className="fl-context-card-sentence"
-            dir={resolveTextDir(model.sentence, language)}
+            dir={resolveTextDir(model.sentence)}
           >
             {model.sentence}
           </p>
@@ -186,20 +192,30 @@ export function ContextCard({
 
         {model.calls && (model.calls.out.length > 0 || model.calls.in.length > 0) && (
           <section className="fl-context-card-section" data-testid="context-card-calls">
-            <h3>Calls</h3>
+            <h3>{t("contextCard.sections.calls")}</h3>
             <ul className="fl-context-card-calls">
               {model.calls.out.map((c) => (
                 <li key={`out:${c.layerId}`} data-testid="context-card-call-out" data-layer-id={c.layerId}>
-                  <span className="fl-context-card-call-dir" aria-label="Calls">→</span>
-                  <b dir={resolveTextDir(c.name, language)}>{c.name}</b>
-                  {c.why && <span dir={resolveTextDir(c.why, language)}>{c.why}</span>}
+                  <span
+                    className="fl-context-card-call-dir"
+                    aria-label={t("contextCard.sections.callsOut")}
+                  >
+                    {t("contextCard.sections.callsOutArrow")}
+                  </span>
+                  <b dir={resolveTextDir(c.name)}>{c.name}</b>
+                  {c.why && <span dir={resolveTextDir(c.why)}>{c.why}</span>}
                 </li>
               ))}
               {model.calls.in.map((c) => (
                 <li key={`in:${c.layerId}`} data-testid="context-card-call-in" data-layer-id={c.layerId}>
-                  <span className="fl-context-card-call-dir" aria-label="Called by">←</span>
-                  <b dir={resolveTextDir(c.name, language)}>{c.name}</b>
-                  {c.why && <span dir={resolveTextDir(c.why, language)}>{c.why}</span>}
+                  <span
+                    className="fl-context-card-call-dir"
+                    aria-label={t("contextCard.sections.callsIn")}
+                  >
+                    {t("contextCard.sections.callsInArrow")}
+                  </span>
+                  <b dir={resolveTextDir(c.name)}>{c.name}</b>
+                  {c.why && <span dir={resolveTextDir(c.why)}>{c.why}</span>}
                 </li>
               ))}
             </ul>
@@ -208,14 +224,14 @@ export function ContextCard({
 
         {model.whatChanged && (
           <section className="fl-context-card-section" data-testid="context-card-changed">
-            <h3>What changed</h3>
-            <p dir={resolveTextDir(model.whatChanged, language)}>{model.whatChanged}</p>
+            <h3>{t("contextCard.sections.whatChanged")}</h3>
+            <p dir={resolveTextDir(model.whatChanged)}>{model.whatChanged}</p>
           </section>
         )}
         {model.why && (
           <section className="fl-context-card-section" data-testid="context-card-why">
-            <h3>Why</h3>
-            <p dir={resolveTextDir(model.why, language)}>{model.why}</p>
+            <h3>{t("contextCard.sections.why")}</h3>
+            <p dir={resolveTextDir(model.why)}>{model.why}</p>
           </section>
         )}
 
@@ -223,14 +239,14 @@ export function ContextCard({
           <section className="fl-context-card-improvements" data-testid="context-card-improvements">
             <h3>
               <Sparkles size={12} />
-              <span>Could be better</span>
+              <span>{t("contextCard.sections.couldBeBetter")}</span>
             </h3>
             {model.improvements.map((imp) => (
               <button
                 key={imp.id}
                 type="button"
                 className="fl-context-card-improvement"
-                dir={resolveTextDir(imp.title, language)}
+                dir={resolveTextDir(imp.title)}
                 onClick={() => onOpenImprovement(imp.id)}
               >
                 {imp.title}
@@ -245,21 +261,21 @@ export function ContextCard({
           type="button"
           className="fl-context-card-action"
           disabled={!model.canDive}
-          title={model.canDive ? undefined : "Nothing deeper to open here"}
+          title={model.canDive ? undefined : t("contextCard.actions.nothingDeeper")}
           onClick={() => onDiveIn(selected)}
         >
-          <ArrowDownRight size={14} />
-          <span>Dive in</span>
+          <ArrowDownRight size={14} className="fl-flip-rtl" />
+          <span>{t("contextCard.actions.diveIn")}</span>
         </button>
         <button
           type="button"
           className="fl-context-card-action"
           disabled={!model.canViewCode}
-          title={model.canViewCode ? undefined : "No source file for this item"}
+          title={model.canViewCode ? undefined : t("contextCard.actions.noSourceFile")}
           onClick={() => onViewCode(selected)}
         >
           <Code2 size={14} />
-          <span>View code</span>
+          <span>{t("contextCard.actions.viewCode")}</span>
         </button>
         <button
           type="button"
@@ -267,7 +283,7 @@ export function ContextCard({
           onClick={() => onAsk(model.scope)}
         >
           <MessageSquare size={14} />
-          <span>Ask about this</span>
+          <span>{t("contextCard.actions.ask")}</span>
         </button>
         <button
           type="button"
@@ -275,7 +291,7 @@ export function ContextCard({
           onClick={() => onChange(model.scope)}
         >
           <Wrench size={14} />
-          <span>Change this</span>
+          <span>{t("contextCard.actions.change")}</span>
         </button>
       </footer>
     </aside>

@@ -64,6 +64,7 @@ import {
   type ComposerScope
 } from "./contextCard";
 import { createDemoSnapshot, DEFAULT_SETTINGS } from "./demoData";
+import { resolveUiLanguage, translate, useI18n } from "./i18n";
 import {
   computeEffectiveFlowCoverage,
   resolveSnapshotScenarios
@@ -109,6 +110,14 @@ function applyDocumentTheme(theme: UiTheme): void {
 }
 
 export function App() {
+  const { t, dir, language, setLanguage } = useI18n();
+  const applyLanguagePreference = useCallback(
+    (preferences: MoleCodeSettings["preferences"]) =>
+      setLanguage(
+        resolveUiLanguage(preferences.language, preferences.systemLanguage)
+      ),
+    [setLanguage]
+  );
   const [snapshot, setSnapshot] = useState<MoleCodeSnapshot | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatusPayload | null>(null);
   const [settings, setSettings] = useState<MoleCodeSettings>(DEFAULT_SETTINGS);
@@ -203,11 +212,12 @@ export function App() {
       };
       setSettings(mergedSettings);
       applyDocumentTheme(mergedSettings.preferences.theme);
+      applyLanguagePreference(mergedSettings.preferences);
     } catch (err) {
       setLoadError(
         err instanceof Error
           ? err.message
-          : "Unable to reach MoleCode local server (/api/snapshot)."
+          : translate("app.unreachable.serverDown", { endpoint: "/api/snapshot" })
       );
     } finally {
       setLoading(false);
@@ -267,7 +277,8 @@ export function App() {
   const layers = useMemo(
     () =>
       snapshot ? resolveFallbackLayersFromSnapshot(snapshot, coverage) : [],
-    [snapshot, coverage]
+    // `language` re-derives the translated fallback layer titles after a switch.
+    [snapshot, coverage, language]
   );
 
   const scenariosRef = useRef(scenarios);
@@ -493,7 +504,10 @@ export function App() {
         scenarioId: flowId,
         stepId,
         line: line ?? null,
-        returnLabel: expandedFlowIds.size > 0 ? "Back to Flow" : "Back to Map"
+        returnLabel:
+          expandedFlowIds.size > 0
+            ? translate("app.codeSheet.backToFlow")
+            : translate("app.codeSheet.backToMap")
       });
     },
     [expandedFlowIds.size, hydrateFlowDetail]
@@ -506,7 +520,10 @@ export function App() {
         nodeId,
         methodId: methodId ?? null,
         line: null,
-        returnLabel: expandedFlowIds.size > 0 ? "Back to Flow" : "Back to Map"
+        returnLabel:
+          expandedFlowIds.size > 0
+            ? translate("app.codeSheet.backToFlow")
+            : translate("app.codeSheet.backToMap")
       });
     },
     [expandedFlowIds.size]
@@ -780,7 +797,7 @@ export function App() {
         setNavigationSeq((s) => s + 1);
       } catch (err) {
         showTransientError(
-          err instanceof Error ? err.message : "Failed to switch target."
+          err instanceof Error ? err.message : translate("app.errors.switchTarget")
         );
       } finally {
         setSwitchingTarget(false);
@@ -803,7 +820,7 @@ export function App() {
       setAuthStatus(nextAuth);
     } catch (err) {
       showTransientError(
-        err instanceof Error ? err.message : "Failed to refresh snapshot."
+        err instanceof Error ? err.message : translate("app.errors.refresh")
       );
     } finally {
       setRefreshing(false);
@@ -845,7 +862,7 @@ export function App() {
         }
       } catch (err) {
         showTransientError(
-          err instanceof Error ? err.message : "Failed to pin change."
+          err instanceof Error ? err.message : translate("app.errors.pinChange")
         );
       } finally {
         setSubmittingPin(false);
@@ -863,8 +880,8 @@ export function App() {
       startedAt: new Date().toISOString(),
       step:
         req.mode === "pr"
-          ? "Preparing worktree branch and invoking coding agent..."
-          : "Applying requested changes to working tree...",
+          ? translate("app.agentRun.preparingPr")
+          : translate("app.agentRun.applyingLocal"),
       logs: []
     });
 
@@ -888,7 +905,7 @@ export function App() {
               ...prev,
               status: "failed",
               error:
-                err instanceof Error ? err.message : "Agent execution failed."
+                err instanceof Error ? err.message : translate("app.errors.agentRun")
             }
           : null
       );
@@ -899,13 +916,17 @@ export function App() {
 
   const handleSaveSettings = useCallback(
     async (next: MoleCodeSettings) => {
+      // The interface switches language from the catalog at once, before the server answers.
+      applyLanguagePreference(next.preferences);
+      applyDocumentTheme(next.preferences.theme);
       const saved = await saveSettings(next, snapshot);
       setSettings(saved);
       applyDocumentTheme(saved.preferences.theme);
+      applyLanguagePreference(saved.preferences);
       const updatedAuth = await fetchAuthStatus(snapshot);
       setAuthStatus(updatedAuth);
     },
-    [snapshot]
+    [snapshot, applyLanguagePreference]
   );
 
   const handleConnectAccount = useCallback(
@@ -924,7 +945,7 @@ export function App() {
         }
       } catch (err) {
         showTransientError(
-          err instanceof Error ? err.message : "Failed to connect account."
+          err instanceof Error ? err.message : translate("app.errors.connectAccount")
         );
       }
     },
@@ -942,7 +963,7 @@ export function App() {
         }
       } catch (err) {
         showTransientError(
-          err instanceof Error ? err.message : "Failed to sign out."
+          err instanceof Error ? err.message : translate("app.errors.signOut")
         );
       }
     },
@@ -966,7 +987,7 @@ export function App() {
         }
       } catch (err) {
         showTransientError(
-          err instanceof Error ? err.message : "Failed to merge Pull Request."
+          err instanceof Error ? err.message : translate("app.errors.mergePullRequest")
         );
       }
     },
@@ -1046,8 +1067,8 @@ export function App() {
       <div className="fl-fullscreen-state">
         <div className="fl-loader-card">
           <Loader2 size={24} className="fl-spin is-violet-icon" />
-          <h2>Synthesizing System Map &amp; Layers</h2>
-          <p>Analyzing symbols, call chains, and diff blast radius...</p>
+          <h2>{t("app.loading.title")}</h2>
+          <p>{t("app.loading.detail")}</p>
         </div>
       </div>
     );
@@ -1058,8 +1079,8 @@ export function App() {
       <div className="fl-fullscreen-state">
         <div className="fl-loader-card is-error">
           <AlertCircle size={26} className="is-rose-icon" />
-          <h2>MoleCode Backend Unreachable</h2>
-          <p>{loadError || "Start the MoleCode server and retry."}</p>
+          <h2>{t("app.unreachable.title")}</h2>
+          <p dir="auto">{loadError || t("app.unreachable.startServer")}</p>
           <div className="fl-error-actions">
             <button
               type="button"
@@ -1067,7 +1088,7 @@ export function App() {
               onClick={() => void loadInitial()}
             >
               <RefreshCw size={14} />
-              <span>Retry Connection</span>
+              <span>{t("app.unreachable.retryConnection")}</span>
             </button>
             <button
               type="button"
@@ -1077,7 +1098,7 @@ export function App() {
                 setLoadError(null);
               }}
             >
-              <span>Explore Interactive Demo Snapshot</span>
+              <span>{t("app.unreachable.exploreDemo")}</span>
             </button>
           </div>
         </div>
@@ -1085,17 +1106,15 @@ export function App() {
     );
   }
 
-  const language = settings.preferences.language;
-
   return (
     <div
       className="fl-app-root"
-      dir={language === "he" ? "rtl" : "ltr"}
+      dir={dir}
     >
       {toastError && (
         <div className="fl-toast-error" role="alert">
           <AlertCircle size={14} />
-          <span>{toastError}</span>
+          <span dir="auto">{toastError}</span>
         </div>
       )}
 
@@ -1228,7 +1247,6 @@ export function App() {
         <CommandComposer
           snapshot={snapshot}
           codeSheetOpen={Boolean(codeSheet)}
-          language={language}
           applyingAgent={applyingAgent}
           submittingPin={submittingPin}
           externalModeTrigger={composerTrigger}
@@ -1275,7 +1293,6 @@ export function App() {
             snapshot={viewSnapshot ?? snapshot}
             scenarios={scenarios}
             selected={selected}
-            language={language}
             fallbackAnchor={selectionAnchor}
             onClose={() => setSelected(null)}
             onDiveIn={handleCardDiveIn}
@@ -1294,7 +1311,7 @@ export function App() {
           setComposerTrigger((prev) => ({
             seq: (prev?.seq ?? 0) + 1,
             mode: "ask",
-            initialPrompt: `How does this project use ${term} (${fullName})?`
+            initialPrompt: t("app.conceptQuestion", { term, fullName })
           }))
         }
       />

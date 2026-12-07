@@ -11,26 +11,22 @@ const TECH_TOKEN_REGEX =
 
 interface BilingualTextProps {
   text?: string | null;
+  /** @deprecated Direction comes from the text itself; kept so existing callers compile. */
   language?: UiLanguage;
   className?: string;
 }
 
-function renderProseSegment(
-  segmentText: string,
-  language: UiLanguage
-) {
-  const dir = resolveTextDir(segmentText, language);
+function renderProseSegment(segmentText: string) {
+  const dir = resolveTextDir(segmentText);
   if (dir !== "rtl") {
     const inlineParts = segmentText.split(/(`[^`]+`)/g);
     return (
       <span dir={dir}>
         {inlineParts.map((part, idx) =>
           part.startsWith("`") && part.endsWith("`") && part.length > 2 ? (
-            <HighlightedInlineCode
-              key={idx}
-              code={part.slice(1, -1)}
-              className="fl-bdi-code"
-            />
+            <bdi key={idx} dir="ltr" className="fl-bdi-code">
+              <HighlightedInlineCode code={part.slice(1, -1)} />
+            </bdi>
           ) : (
             <ConceptText key={idx} text={part} />
           )
@@ -84,11 +80,7 @@ function renderProseSegment(
   );
 }
 
-export function BilingualText({
-  text,
-  language = "auto",
-  className
-}: BilingualTextProps) {
+export function BilingualText({ text, className }: BilingualTextProps) {
   const segments = useMemo(
     () => (text ? splitMarkdownCodeBlocks(text) : []),
     [text]
@@ -99,10 +91,10 @@ export function BilingualText({
   }
 
   if (segments.length === 1 && segments[0].kind === "prose") {
-    const dir = resolveTextDir(text, language);
+    const dir = resolveTextDir(text);
     return (
       <span className={className} dir={dir}>
-        {renderProseSegment(segments[0].content, language)}
+        {renderProseSegment(segments[0].content)}
       </span>
     );
   }
@@ -120,7 +112,7 @@ export function BilingualText({
           />
         ) : (
           <div key={idx} className="fl-qa-prose-block">
-            {renderProseSegment(seg.content, language)}
+            {renderProseSegment(seg.content)}
           </div>
         )
       )}

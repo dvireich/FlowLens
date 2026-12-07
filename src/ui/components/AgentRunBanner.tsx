@@ -11,6 +11,7 @@ import {
   Terminal,
   X
 } from "lucide-react";
+import { useT } from "../i18n";
 import type { AgentRunState } from "../types";
 
 interface AgentRunBannerProps {
@@ -26,6 +27,7 @@ export function AgentRunBanner({
   onInspectCreatedPr,
   onDismiss
 }: AgentRunBannerProps) {
+  const t = useT();
   const [logsOpen, setLogsOpen] = useState(false);
 
   const isRunning = run.status === "running";
@@ -49,16 +51,18 @@ export function AgentRunBanner({
           <div className="fl-agent-text-group">
             <span className="fl-agent-title">
               {isRunning
-                ? "Agent Executing Architectural Changes"
+                ? t("banners.agentRun.titleRunning")
                 : isSucceeded
                   ? run.prUrl
-                    ? `Pull Request ${
-                        run.prNumber ? `#${run.prNumber} ` : ""
-                      }Ready`
-                    : "Changes Applied Cleanly"
-                  : "Agent Run Stopped"}
+                    ? run.prNumber
+                      ? t("banners.agentRun.titlePrReadyNumbered", {
+                          number: String(run.prNumber)
+                        })
+                      : t("banners.agentRun.titlePrReady")
+                    : t("banners.agentRun.titleApplied")
+                  : t("banners.agentRun.titleStopped")}
             </span>
-            <span className="fl-agent-step">
+            <span className="fl-agent-step" dir="auto">
               {run.error ? run.error : run.step}
             </span>
           </div>
@@ -66,7 +70,7 @@ export function AgentRunBanner({
           {run.branchName && (
             <span className="fl-agent-branch-chip">
               <GitBranch size={11} />
-              <code>{run.branchName}</code>
+              <code dir="ltr">{run.branchName}</code>
             </span>
           )}
         </div>
@@ -76,7 +80,7 @@ export function AgentRunBanner({
             <div className="fl-pr-success-cluster">
               {isViewingCreatedPr ? (
                 <span className="fl-viewing-pr-pill">
-                  Viewing Live PR Diff on Graph
+                  {t("banners.agentRun.viewingPrDiff")}
                 </span>
               ) : (
                 <button
@@ -85,7 +89,7 @@ export function AgentRunBanner({
                   onClick={() => onInspectCreatedPr(run.prUrl!, run.prNumber)}
                 >
                   <GitPullRequest size={12} />
-                  <span>View PR Diff on Graph</span>
+                  <span>{t("banners.agentRun.viewPrDiff")}</span>
                 </button>
               )}
 
@@ -97,7 +101,11 @@ export function AgentRunBanner({
               >
                 <GitPullRequest size={13} />
                 <span>
-                  {run.prNumber ? `PR #${run.prNumber} Opened` : "PR Opened"}
+                  {run.prNumber
+                    ? t("banners.agentRun.prOpenedNumbered", {
+                        number: String(run.prNumber)
+                      })
+                    : t("banners.agentRun.prOpened")}
                 </span>
                 <ExternalLink size={12} />
               </a>
@@ -111,7 +119,7 @@ export function AgentRunBanner({
               onClick={() => setLogsOpen((v) => !v)}
             >
               <Terminal size={12} />
-              <span>Logs ({run.logs.length})</span>
+              <span>{t("banners.agentRun.logs", { count: run.logs.length })}</span>
               {logsOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
             </button>
           )}
@@ -121,7 +129,7 @@ export function AgentRunBanner({
               type="button"
               className="fl-icon-ghost-btn"
               onClick={onDismiss}
-              aria-label="Dismiss agent banner"
+              aria-label={t("banners.agentRun.dismissAria")}
             >
               <X size={14} />
             </button>

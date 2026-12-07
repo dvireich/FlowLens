@@ -172,7 +172,7 @@ html.fl-map-interacting .fl-arch-plane * {
 }
 .fl-arch-count + .fl-arch-count::before {
   content: "·";
-  margin-right: 6px;
+  margin-inline-end: 6px;
   color: var(--fl-text-muted);
 }
 .fl-arch-overlay-badge {
@@ -404,7 +404,7 @@ html.fl-map-interacting .fl-arch-plane * {
   flex: none;
   width: 36px;
   border: 0;
-  border-left: 1px solid var(--fl-border-subtle);
+  border-inline-start: 1px solid var(--fl-border-subtle);
   background: var(--fl-bg-subtle);
   color: var(--fl-text-secondary);
   cursor: pointer;

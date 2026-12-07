@@ -47,8 +47,8 @@
   --fl-shadow-popover: 0 24px 60px -12px rgba(0, 0, 0, 0.72),
     0 0 0 1px rgba(255, 255, 255, 0.09);
 
-  --fl-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
-    "Heebo", "Rubik", Arial, sans-serif;
+  --fl-font-sans: "Inter", "MoleCode Hebrew", -apple-system, BlinkMacSystemFont,
+    "Segoe UI", "Heebo", "Rubik", Arial, sans-serif;
   --fl-font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas,
     monospace;
 
@@ -142,9 +142,40 @@ body,
   unicode-bidi: plaintext;
 }
 
+/* The app root sets the interface direction; it must not re-derive it from its first word. */
+html[dir],
+.fl-app-root[dir] {
+  unicode-bidi: normal;
+}
+
 code,
 pre {
   font-family: var(--fl-font-mono);
+}
+
+/* Code, paths and identifiers always read left-to-right, isolated from the surrounding prose. */
+code,
+pre,
+kbd,
+samp,
+.fl-ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+pre {
+  text-align: left;
+}
+
+/* Direction-implying icons (forward / back chevrons and arrows) point the reading way. */
+[dir="rtl"] .fl-flip-rtl {
+  transform: scaleX(-1);
+}
+
+/* Hebrew has no letter case: uppercase tracking used for English eyebrow labels only hurts it. */
+:lang(he) {
+  letter-spacing: normal !important;
+  text-transform: none !important;
 }
 
 /* Custom Thin Scrollbars & Global Form Polish */
@@ -1660,7 +1691,7 @@ textarea {
 .fl-floating-legend {
   position: absolute;
   bottom: 14px;
-  left: 56px;
+  inset-inline-start: 56px;
   z-index: 12;
   display: inline-flex;
   align-items: center;
@@ -2795,7 +2826,7 @@ textarea {
 .fl-toast-error {
   position: fixed;
   bottom: 18px;
-  right: 18px;
+  inset-inline-end: 18px;
   z-index: 130;
   display: inline-flex;
   align-items: center;
@@ -2913,7 +2944,7 @@ textarea {
 .fl-rail-badge {
   position: absolute;
   top: -3px;
-  right: -3px;
+  inset-inline-end: -3px;
   min-width: 15px;
   height: 15px;
   padding: 0 3.5px;
@@ -3350,7 +3381,7 @@ textarea {
 .fl-canvas-floating-hud {
   position: absolute;
   top: 14px;
-  right: 16px;
+  inset-inline-end: 16px;
   z-index: 15;
   display: flex;
   align-items: center;
@@ -5613,7 +5644,8 @@ button.fl-crumb-btn:hover {
 
 /* Indented Chronological Step Trail under Active Flow */
 .fl-toc-step-trail {
-  margin: 3px 0 6px 21px;
+  margin-block: 3px 6px;
+  margin-inline: 21px 0;
   padding-inline-start: 11px;
   border-inline-start: 1.5px solid rgba(99, 102, 241, 0.28);
   display: flex;
@@ -5793,7 +5825,7 @@ button.fl-crumb-btn:hover {
 }
 .fl-account-online-dot {
   position: absolute;
-  right: -1px;
+  inset-inline-end: -1px;
   bottom: -1px;
   width: 8.5px;
   height: 8.5px;
@@ -6055,7 +6087,7 @@ button.fl-crumb-btn:hover {
 
 .fl-semantic-zoom-lens-pill {
   position: absolute;
-  left: 56px;
+  inset-inline-start: 56px;
   bottom: 14px;
   z-index: 16;
   display: inline-flex;
@@ -6075,7 +6107,7 @@ button.fl-crumb-btn:hover {
 @media (max-width: 1080px) {
   .fl-semantic-zoom-lens-pill {
     top: 56px;
-    left: 14px;
+    inset-inline-start: 14px;
     bottom: auto;
   }
 }
@@ -6745,6 +6777,12 @@ button.fl-crumb-btn:hover {
 .fl-lux-group-header .fl-lux-group-label {
   margin-bottom: 0;
 }
+.fl-lux-group-hint {
+  margin: -2px 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--fl-text-secondary);
+}
 
 /* Tactile Visual AI Provider Cards */
 .fl-prov-card-grid {
@@ -6946,7 +6984,7 @@ button.fl-crumb-btn:hover {
 .fl-lux-switch-thumb {
   position: absolute;
   top: 2px;
-  left: 2px;
+  inset-inline-start: 2px;
   width: 15px;
   height: 15px;
   border-radius: 999px;
@@ -8591,7 +8629,7 @@ button.fl-crumb-btn:hover {
 .fl-map-omnibar-zone {
   position: fixed;
   top: var(--fl-chrome-edge, 16px);
-  left: var(--fl-chrome-bar-left, 324px);
+  inset-inline-start: var(--fl-chrome-bar-left, 324px);
   width: var(--fl-chrome-bar-width, 1080px);
   z-index: 46;
   display: flex;
@@ -8607,7 +8645,8 @@ button.fl-crumb-btn:hover {
 .fl-map-search-card {
   width: 100%;
   height: var(--fl-chrome-row-height, 48px);
-  padding: 0 10px 0 14px;
+  padding-block: 0;
+  padding-inline: 14px 10px;
   border-radius: 16px;
   display: flex;
   align-items: center;
@@ -8974,7 +9013,8 @@ button.fl-crumb-btn:hover {
   max-width: none;
   height: var(--fl-chrome-row-height, 48px);
   min-height: var(--fl-chrome-row-height, 48px);
-  padding: 0 6px 0 8px;
+  padding-block: 0;
+  padding-inline: 8px 6px;
   border-radius: 16px;
   gap: 8px;
 }
@@ -8988,7 +9028,7 @@ button.fl-crumb-btn:hover {
 .fl-strata-dock.is-topleft {
   position: fixed;
   top: var(--fl-chrome-edge, 16px);
-  left: var(--fl-chrome-edge, 16px);
+  inset-inline-start: var(--fl-chrome-edge, 16px);
   z-index: 75;
   width: var(--fl-chrome-navigator-width, 296px);
   max-height: calc(
@@ -9011,7 +9051,8 @@ button.fl-crumb-btn:hover {
   flex-shrink: 0;
   width: 100%;
   height: var(--fl-chrome-row-height, 48px);
-  padding: 4px 10px 4px 6px;
+  padding-block: 4px;
+  padding-inline: 6px 10px;
   border-radius: 16px;
   color: var(--fl-text-primary);
   font-family: inherit;
@@ -9255,7 +9296,7 @@ button.fl-crumb-btn:hover {
 .fl-iso-step-overlay-sheets {
   position: absolute;
   top: -2px;
-  right: 46px;
+  inset-inline-end: 46px;
   width: 30px;
   height: 7px;
   pointer-events: none;
@@ -9288,7 +9329,7 @@ button.fl-crumb-btn:hover {
 .fl-strata-mole-here {
   position: absolute;
   top: -13px;
-  right: 10px;
+  inset-inline-end: 10px;
   z-index: 2;
   display: inline-flex;
   filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55));
@@ -9635,13 +9676,14 @@ button.fl-crumb-btn:hover {
 .fl-strata-dock.is-collapsed .fl-coach-glass-card {
   position: fixed;
   top: var(--fl-chrome-coach-top, 76px);
-  left: var(--fl-chrome-edge, 16px);
+  inset-inline-start: var(--fl-chrome-edge, 16px);
   width: calc(
     var(--fl-chrome-bar-left, 324px) + var(--fl-chrome-bar-width, 1080px) -
       var(--fl-chrome-edge, 16px)
   );
   height: var(--fl-chrome-coach-height, 64px);
-  padding: 8px 10px 8px 16px;
+  padding-block: 8px;
+  padding-inline: 16px 10px;
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr) auto;
   grid-template-areas: "title steps action";
@@ -9737,7 +9779,7 @@ button.fl-crumb-btn:hover {
 }
 .fl-map-zoom-controls {
   position: fixed;
-  right: var(--fl-chrome-edge, 16px);
+  inset-inline-end: var(--fl-chrome-edge, 16px);
   bottom: var(--fl-chrome-edge, 16px);
   width: var(--fl-chrome-zoom-slot-width);
   height: var(--fl-chrome-row-height, 48px);
@@ -9750,7 +9792,7 @@ button.fl-crumb-btn:hover {
   gap: 2px;
 }
 .fl-app-root:has(.fl-composer-zoom-slot:empty) .fl-map-zoom-controls {
-  right: calc(var(--fl-chrome-edge, 16px) + 6px);
+  inset-inline-end: calc(var(--fl-chrome-edge, 16px) + 6px);
   bottom: calc(var(--fl-chrome-edge, 16px) + 6px);
   height: 36px;
 }
@@ -9794,7 +9836,7 @@ button.fl-crumb-btn:hover {
 .fl-context-card {
   position: fixed;
   top: var(--fl-safe-top, 76px);
-  right: var(--fl-chrome-edge, 16px);
+  inset-inline-end: var(--fl-chrome-edge, 16px);
   z-index: 44;
   display: flex;
   flex-direction: column;
@@ -9818,7 +9860,8 @@ button.fl-crumb-btn:hover {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 12px 12px 0 16px;
+  padding-block: 12px 0;
+  padding-inline: 16px 12px;
 }
 .fl-context-card-kind {
   font-size: 10.5px;
@@ -9981,7 +10024,8 @@ button.fl-crumb-btn:hover {
   gap: 4px;
   max-width: 180px;
   height: 26px;
-  padding: 0 4px 0 10px;
+  padding-block: 0;
+  padding-inline: 10px 4px;
   border-radius: 999px;
   border: 1px solid var(--fl-violet-border);
   background: var(--fl-violet-bg);
@@ -10049,9 +10093,40 @@ button.fl-crumb-btn:hover {
   }
   .fl-composer-bar.is-scoped .fl-composer-scope-chip {
     min-width: 0;
-    padding-left: 8px;
+    padding-inline-start: 8px;
   }
   .fl-composer-bar.is-scoped .fl-composer-scope-label {
     display: none;
   }
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Right-to-left mirroring for pieces that cannot be expressed with logical properties
+ * (transforms, skews and directional gradients). The map world itself is never mirrored.
+ * ------------------------------------------------------------------------------------------ */
+[dir="rtl"] .fl-lux-switch.is-on .fl-lux-switch-thumb {
+  transform: translateX(-17px);
+}
+
+[dir="rtl"] .fl-iso-glass-step {
+  border-radius: 4px 11px 4px 2px;
+}
+
+[dir="rtl"] .fl-iso-riser {
+  left: auto;
+  right: 0;
+  transform-origin: top right;
+  transform: skewX(-45deg);
+}
+
+[dir="rtl"] .fl-iso-bevel-right {
+  left: auto;
+  right: calc(100% - var(--stair-thickness));
+  transform-origin: top right;
+  transform: skewY(-45deg);
+  background: linear-gradient(
+    270deg,
+    rgba(var(--stair-rgb), 0.46) 0%,
+    rgba(15, 23, 42, 0.92) 100%
+  );
 }

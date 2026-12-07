@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { useChromeSafeInsets, type ChromeSafeInsets } from "../chromeSafeZone";
+import { useT } from "../i18n";
 import { sanitizePlainTextLabel } from "../layout";
 import type { FlowScenario } from "../types";
 
@@ -65,6 +66,7 @@ export function NeighbourPills({
   viewportRef,
   onDiveIntoFlow
 }: NeighbourPillsProps) {
+  const t = useT();
   const items = scenarios
     .filter((s) => !s.parentFlowId && !expandedFlowIds.has(s.id))
     .slice(0, MAX_NEIGHBOURS)
@@ -73,8 +75,8 @@ export function NeighbourPills({
       return {
         id: s.id,
         title,
-        eyebrow: "Neighbouring",
-        tooltip: `Fly to neighbouring journey: ${title}`
+        eyebrow: t("worldMap.neighbours.eyebrow"),
+        tooltip: t("worldMap.neighbours.tooltip", { title })
       };
     });
   return (
@@ -82,7 +84,7 @@ export function NeighbourPills({
       items={items}
       viewportRef={viewportRef}
       onPick={onDiveIntoFlow}
-      ariaLabel="Neighbouring journeys"
+      ariaLabel={t("worldMap.neighbours.ariaLabel")}
     />
   );
 }
@@ -169,7 +171,7 @@ export function NeighbourPillList({
           title={nb.tooltip}
         >
           <span className="fl-neighbor-eyebrow">{nb.eyebrow}</span>
-          <span className="fl-neighbor-title">{nb.title}</span>
+          <span className="fl-neighbor-title" dir="auto">{nb.title}</span>
         </button>
       ))}
     </div>

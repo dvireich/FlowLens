@@ -43,6 +43,7 @@
   },
   "devDependencies": {
     "@dagrejs/dagre": "^1.1.4",
+    "@fontsource-variable/heebo": "^5.3.0",
     "@playwright/test": "^1.51.0",
     "@types/node": "^22.13.0",
     "@types/react": "^19.0.10",

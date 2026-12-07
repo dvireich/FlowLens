@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Compass } from "lucide-react";
+import { resolveTextDir, useT } from "../i18n";
 import { ConceptText } from "./ConceptText";
 
 export const SYSTEM_BANNER_MAX_LINES = 2;
@@ -16,6 +17,7 @@ interface SystemBannerProps {
  * only ever cuts at a sentence or word boundary; a click shows the whole narrative.
  */
 export function SystemBanner({ narrative, coveredCount, totalModules }: SystemBannerProps) {
+  const t = useT();
   const [expanded, setExpanded] = useState(false);
   const [shownText, setShownText] = useState(narrative);
   const [fontsReady, setFontsReady] = useState(0);
@@ -56,11 +58,12 @@ export function SystemBanner({ narrative, coveredCount, totalModules }: SystemBa
         ref={narrativeRef}
         className={`fl-world-system-narrative ${expanded ? "is-open" : ""}`}
         data-testid="system-banner-narrative"
+        dir={resolveTextDir(narrative, t.dir)}
       >
         <ConceptText text={text} />
       </p>
       <span className="fl-world-coverage-chip" data-testid="flow-coverage-summary">
-        {coveredCount}/{totalModules} modules covered
+        {t("banners.system.coverage", { covered: coveredCount, total: totalModules })}
       </span>
     </div>
   );
