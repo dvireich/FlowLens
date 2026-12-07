@@ -667,7 +667,7 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones,
     firstCardBox!.y + firstCardBox!.height / 2
   );
   await page.keyboard.down("Control");
-  for (let z = 0; z < 4; z += 1) {
+  for (let z = 0; z < 8; z += 1) {
     await page.mouse.wheel(0, -150);
     await page.waitForTimeout(25);
   }
@@ -715,7 +715,7 @@ test("FlowLens Google-Maps Spatial UX: Full-Bleed Map (>=85%), Glass Safe Zones,
 
   // Deliberate continued zoom-out past floor resistance exits smoothly back to L0!
   await page.keyboard.down("Control");
-  for (let z = 0; z < 7; z += 1) {
+  for (let z = 0; z < 10; z += 1) {
     await page.mouse.wheel(0, 150);
     await page.waitForTimeout(55);
   }
@@ -1097,13 +1097,118 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
       ).toEqual([]);
       await page.getByRole("tab", { name: "Ask" }).click();
 
-      // Open a flow from the outline: its steps appear as one-line rows under it.
+      // Open a flow from the outline: its steps appear as one-line rows under it, and the flow centers inside the visible safe area!
+      const assertCenteredInSafeArea = async (
+        label: string,
+        selector: string,
+        unionAll = false
+      ) => {
+        await page.waitForTimeout(850);
+        const delta = await page.evaluate(
+          ({ sel, union }) => {
+            const rs = getComputedStyle(document.documentElement);
+            const top = Number.parseFloat(rs.getPropertyValue("--fl-safe-top")) || 76;
+            const right = Number.parseFloat(rs.getPropertyValue("--fl-safe-right")) || 16;
+            const bottom = Number.parseFloat(rs.getPropertyValue("--fl-safe-bottom")) || 76;
+            const left = Number.parseFloat(rs.getPropertyValue("--fl-safe-left")) || 16;
+            const visCx = left + (window.innerWidth - left - right) / 2;
+            const visCy = top + (window.innerHeight - top - bottom) / 2;
+
+            const els = Array.from(document.querySelectorAll<HTMLElement>(sel));
+            if (els.length === 0) return { dx: 999, dy: 999 };
+            let minX = Infinity;
+            let minY = Infinity;
+            let maxX = -Infinity;
+            let maxY = -Infinity;
+            const targets = union ? els : [els[0]!];
+            for (const el of targets) {
+              const r = el.getBoundingClientRect();
+              if (r.width <= 0 || r.height <= 0) continue;
+              minX = Math.min(minX, r.left);
+              minY = Math.min(minY, r.top);
+              maxX = Math.max(maxX, r.right);
+              maxY = Math.max(maxY, r.bottom);
+            }
+            const cx = (minX + maxX) / 2;
+            const cy = (minY + maxY) / 2;
+            return {
+              dx: Math.abs(cx - visCx),
+              dy: Math.abs(cy - visCy)
+            };
+          },
+          { sel: selector, union: unionAll }
+        );
+        expect(delta.dx, `${size} ${label}: horizontal center offset <= 24px`).toBeLessThanOrEqual(24);
+        expect(delta.dy, `${size} ${label}: vertical center offset <= 24px`).toBeLessThanOrEqual(24);
+      };
+
       await page.getByTestId("outline-flow-row").first().click();
       await expect(page.getByTestId("flow-step-row").first()).toBeVisible();
       expect(
         await page.evaluate(collectMultiLineNavigatorRows),
         `${size} flow opened: navigator rows wider than one line`
       ).toEqual([]);
+      await assertCenteredInSafeArea("outline flow row", "[data-expanded-container-id]");
+
+      // Select a second flow row in the outline -> centers that flow in the visible area too!
+      if ((await page.getByTestId("outline-flow-row").count()) > 1) {
+        await page.getByTestId("outline-flow-row").nth(1).click();
+        await page.waitForTimeout(100);
+        const activeId = await page.evaluate(() => {
+          const shells = Array.from(
+            document.querySelectorAll<HTMLElement>("[data-expanded-container-id]")
+          );
+          return shells[shells.length - 1]?.getAttribute("data-expanded-container-id") ?? "";
+        });
+        if (activeId) {
+          const escaped = activeId.replace(/["\\]/g, "\\$&");
+          await assertCenteredInSafeArea(
+            "second outline flow row",
+            `[data-expanded-container-id="${escaped}"]`
+          );
+        }
+      }
+
+      // Select a step row in the outline -> centers that step card in the visible area!
+      await page.getByTestId("flow-step-row").first().click();
+      await assertCenteredInSafeArea("outline step row", ".fl-step-card.is-expanded");
+
+      // Jump back to System (depth 0) -> centers the L0 map union in the visible area!
+      await page.getByTestId("strata-slab-0").click();
+      await assertCenteredInSafeArea(
+        "outline system slab",
+        ".fl-world-system-banner, [data-flow-region-id]",
+        true
+      );
+
+      // Select a search hit from the top bar -> centers the target flow in the visible area!
+      const searchInput = page.locator("[data-testid='chrome-topbar'] input").first();
+      if ((await searchInput.count()) > 0) {
+        await searchInput.click();
+        await searchInput.fill("Server");
+        const flowHit = page
+          .locator(".fl-map-search-hit")
+          .filter({ hasText: "Flow" })
+          .first();
+        if ((await flowHit.count()) > 0) {
+          await flowHit.dispatchEvent("mousedown");
+          await page.waitForTimeout(100);
+          const searchedId = await page.evaluate(() => {
+            const shells = Array.from(
+              document.querySelectorAll<HTMLElement>("[data-expanded-container-id]")
+            );
+            return shells[shells.length - 1]?.getAttribute("data-expanded-container-id") ?? "";
+          });
+          if (searchedId) {
+            await assertCenteredInSafeArea(
+              "search flow hit",
+              `[data-expanded-container-id="${searchedId.replace(/["\\]/g, "\\$&")}"]`
+            );
+          }
+        }
+        await searchInput.fill("");
+      }
+
       await page.screenshot({
         path: path.join(ARTIFACT_DIR, `15-safe-zones-${size}.png`)
       });

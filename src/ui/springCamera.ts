@@ -1,7 +1,23 @@
+import {
+  getChromeSafeInsets,
+  type ChromeSafeInsets
+} from "./chromeSafeZone";
+
+export { getChromeSafeInsets, type ChromeSafeInsets };
+
 export interface CameraState {
   x: number;
   y: number;
   zoom: number;
+}
+
+export type SafeViewportInsets = ChromeSafeInsets;
+
+export function resolveChromeSafeInsets(
+  containerWidth: number,
+  containerHeight: number
+): ChromeSafeInsets {
+  return getChromeSafeInsets(containerWidth, containerHeight);
 }
 
 export interface SpringCameraController {
@@ -23,7 +39,11 @@ export interface SpringCameraController {
     worldY: number,
     targetZoom: number,
     containerWidth: number,
-    containerHeight: number
+    containerHeight: number,
+    options?: {
+      insets?: Partial<ChromeSafeInsets>;
+      immediate?: boolean;
+    }
   ) => void;
   fitWorldBounds: (
     bounds: { x: number; y: number; width: number; height: number },
@@ -33,8 +53,12 @@ export interface SpringCameraController {
       padding?: number;
       maxZoom?: number;
       minZoom?: number;
+      insets?: Partial<ChromeSafeInsets>;
       topInset?: number;
+      rightInset?: number;
       bottomInset?: number;
+      leftInset?: number;
+      anchorTopLeft?: boolean;
       immediate?: boolean;
     }
   ) => number;
@@ -51,7 +75,7 @@ export function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-const MIN_ZOOM = 0.2;
+const MIN_ZOOM = 0.16;
 const MAX_ZOOM = 2.4;
 
 /**
@@ -75,10 +99,11 @@ function stepCriticallyDamped(
 
 export function createSpringCameraController(params: {
   initial?: CameraState;
+  onMotionStart?: () => void;
   onApplyFrame: (state: CameraState) => void;
   onSettle?: (state: CameraState) => void;
 }): SpringCameraController {
-  const { onApplyFrame, onSettle } = params;
+  const { onMotionStart, onApplyFrame, onSettle } = params;
 
   let cur: CameraState = params.initial
     ? { ...params.initial }
@@ -194,6 +219,7 @@ export function createSpringCameraController(params: {
     }
     if (!running) {
       running = true;
+      onMotionStart?.();
       lastTs = performance.now();
       rafId = scheduleFrame(tick);
     }
@@ -233,7 +259,6 @@ export function createSpringCameraController(params: {
       cur.x = clamped.x + (cur.x - (target.x - appliedDx)) * 0.28 + rubberX;
       cur.y = clamped.y + (cur.y - (target.y - appliedDy)) * 0.28 + rubberY;
 
-      onApplyFrame(cur);
       ensureRunning();
     },
 
@@ -256,45 +281,61 @@ export function createSpringCameraController(params: {
       worldY,
       targetZoom,
       containerWidth,
-      containerHeight
+      containerHeight,
+      options
     ) => {
-      viewportSize = {
-        width: containerWidth || 1440,
-        height: containerHeight || 900
-      };
+      const cw = containerWidth || 1440;
+      const ch = containerHeight || 900;
+      viewportSize = { width: cw, height: ch };
+      const fallback = getChromeSafeInsets(cw, ch);
+      const topInset = options?.insets?.top ?? fallback.top;
+      const rightInset = options?.insets?.right ?? fallback.right;
+      const bottomInset = options?.insets?.bottom ?? fallback.bottom;
+      const leftInset = options?.insets?.left ?? fallback.left;
+      const safeW = Math.max(180, cw - leftInset - rightInset);
+      const safeH = Math.max(140, ch - topInset - bottomInset);
+      const centerScreenX = leftInset + safeW / 2;
+      const centerScreenY = topInset + safeH / 2;
+
       const z = clampZoom(targetZoom);
-      const rawX = containerWidth / 2 - worldX * z;
-      const rawY = containerHeight / 2 - worldY * z;
-      const clamped = clampTargetPan(rawX, rawY, z);
-      target = {
-        x: clamped.x,
-        y: clamped.y,
+      const dest: CameraState = {
+        x: centerScreenX - worldX * z,
+        y: centerScreenY - worldY * z,
         zoom: z
       };
-      ensureRunning();
+      if (options?.immediate || prefersReducedMotion()) {
+        settleImmediately(dest);
+      } else {
+        target = dest;
+        ensureRunning();
+      }
     },
 
     fitWorldBounds: (bounds, containerWidth, containerHeight, options) => {
-      viewportSize = {
-        width: containerWidth || 1440,
-        height: containerHeight || 900
-      };
-      const pad = options?.padding ?? 0.06;
+      const cw = containerWidth || 1440;
+      const ch = containerHeight || 900;
+      viewportSize = { width: cw, height: ch };
+
+      const fallback = getChromeSafeInsets(cw, ch);
       const topInset =
-        options?.topInset ?? (containerWidth >= 1120 ? 70 : 138);
-      const bottomInset = options?.bottomInset ?? 72;
-      const leftInset = containerWidth >= 1120 ? 304 : 18;
-      const rightInset = 20;
+        options?.insets?.top ?? options?.topInset ?? fallback.top;
+      const rightInset =
+        options?.insets?.right ?? options?.rightInset ?? fallback.right;
+      const bottomInset =
+        options?.insets?.bottom ?? options?.bottomInset ?? fallback.bottom;
+      const leftInset =
+        options?.insets?.left ?? options?.leftInset ?? fallback.left;
+
+      const pad = options?.padding ?? 0.04;
       const maxZoom = options?.maxZoom ?? 1.0;
-      const minZoom = options?.minZoom ?? 0.8;
-      const availW = Math.max(
-        260,
-        (containerWidth - leftInset - rightInset) * (1 - pad)
-      );
-      const availH = Math.max(
-        220,
-        (containerHeight - topInset - bottomInset) * (1 - pad)
-      );
+      const defaultMinZoom = options?.anchorTopLeft ? 0.72 : MIN_ZOOM;
+      const minZoom = options?.minZoom ?? defaultMinZoom;
+
+      const safeW = Math.max(180, cw - leftInset - rightInset);
+      const safeH = Math.max(140, ch - topInset - bottomInset);
+      const availW = safeW * (1 - pad);
+      const availH = safeH * (1 - pad);
+
       const scale = Math.min(
         availW / Math.max(1, bounds.width),
         availH / Math.max(1, bounds.height)
@@ -302,21 +343,21 @@ export function createSpringCameraController(params: {
       const z = clampZoom(Math.max(minZoom, Math.min(maxZoom, scale)));
       const cx = bounds.x + bounds.width / 2;
       const cy = bounds.y + bounds.height / 2;
-      const centerScreenX =
-        leftInset + (containerWidth - leftInset - rightInset) / 2;
-      const centerScreenY =
-        topInset + (containerHeight - topInset - bottomInset) / 2;
+      const centerScreenX = leftInset + safeW / 2;
+      const centerScreenY = topInset + safeH / 2;
 
-      // On very large repos where z is clamped to minZoom, anchor cleanly to the top-left landmark region
-      const fitsWidth = bounds.width * z <= availW * 1.08;
-      const fitsHeight = bounds.height * z <= availH * 1.08;
+      const anchorTopLeft = Boolean(options?.anchorTopLeft);
+      const fitsWidth = bounds.width * z <= safeW * 1.02;
+      const fitsHeight = bounds.height * z <= safeH * 1.02;
       const dest: CameraState = {
-        x: fitsWidth
-          ? centerScreenX - cx * z
-          : leftInset + 12 - bounds.x * z,
-        y: fitsHeight
-          ? centerScreenY - cy * z
-          : topInset + 14 - bounds.y * z,
+        x:
+          !anchorTopLeft || fitsWidth
+            ? centerScreenX - cx * z
+            : leftInset + 12 - bounds.x * z,
+        y:
+          !anchorTopLeft || fitsHeight
+            ? centerScreenY - cy * z
+            : topInset + 12 - bounds.y * z,
         zoom: z
       };
       if (options?.immediate || prefersReducedMotion()) {
