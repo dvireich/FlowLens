@@ -9,6 +9,12 @@ import {
   type ComprehensionOperationInput
 } from "./comprehension-operation.js";
 import type { ArchNode, DiscoveredConcept, MoleCodeSnapshot } from "./types.js";
+import { DEFAULT_LANGUAGE, isLanguageCode, type LanguageCode } from "../i18n/index.js";
+
+/** The language a snapshot's explanations are written in; every AI input and cache key carries it. */
+export function snapshotLanguage(snapshot: MoleCodeSnapshot): LanguageCode {
+  return isLanguageCode(snapshot.language) ? snapshot.language : DEFAULT_LANGUAGE;
+}
 
 export interface CachedSemanticEnrichment {
   narrative: string;
@@ -141,6 +147,8 @@ export async function mapWithConcurrency<T, R>(
 export function computeSemanticSignature(snapshot: MoleCodeSnapshot): string {
   const hash = crypto.createHash("sha256");
   hash.update("v7-evidence-grounded:");
+  hash.update(snapshotLanguage(snapshot));
+  hash.update("|");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   hash.update(snapshot.target.baseRef ?? "");
@@ -173,6 +181,8 @@ export function computeShardSignature(
 ): string {
   const hash = crypto.createHash("sha256");
   hash.update("v6-evidence-shard:");
+  hash.update(snapshotLanguage(snapshot));
+  hash.update("|");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   const sorted = [...shardNodes].sort((a, b) =>
@@ -316,6 +326,8 @@ function logAi(message: string): void {
 function computeJourneysSignature(snapshot: MoleCodeSnapshot): string {
   const hash = crypto.createHash("sha256");
   hash.update("v1-journeys:");
+  hash.update(snapshotLanguage(snapshot));
+  hash.update("|");
   hash.update(snapshot.target.repoName);
   for (const sc of snapshot.scenarios ?? []) {
     hash.update(`${sc.id}:${sc.title}:${sc.diffStatus}:${sc.steps.map((st) => st.nodeId).join(",")};`);
@@ -333,7 +345,7 @@ function buildJourneysOperationInput(snapshot: MoleCodeSnapshot): ComprehensionO
     const entryNode = full ? graph.nodeById.get(full.steps[0]?.nodeId ?? "") : undefined;
     return {
       ...sc,
-      ...(entryNode?.summarySource === "doc" ? { entryAuthorDoc: entryNode.summary } : {}),
+      ...(entryNode && authorDocOf(entryNode) ? { entryAuthorDoc: authorDocOf(entryNode) } : {}),
       ...(entryNode ? { entryCodeExcerpt: buildCodeExcerpt(entryNode) } : {}),
       ...(full && full.externalDependencies.length > 0
         ? { externalSystems: full.externalDependencies.map((d) => d.label) }
@@ -343,6 +355,7 @@ function buildJourneysOperationInput(snapshot: MoleCodeSnapshot): ComprehensionO
   });
   return {
     phase: "journeys",
+    language: snapshotLanguage(snapshot),
     repoName: snapshot.target.repoName,
     prContext: snapshot.target.prMetadata
       ? {
@@ -760,6 +773,11 @@ function buildEvidenceGraph(snapshot: MoleCodeSnapshot): EvidenceGraph {
   return { nodeById, callersById, calleesById };
 }
 
+/** The author's own doc comment for a part, whether or not the map shows it in this language. */
+function authorDocOf(node: ArchNode): string | undefined {
+  return node.authorDoc ?? (node.summarySource === "doc" ? node.summary : undefined);
+}
+
 function titleOf(node: ArchNode): string {
   return node.displayName || node.name;
 }
@@ -810,7 +828,7 @@ function describeNodeEvidence(
     .slice(0, MAX_DECISIONS_IN_EVIDENCE);
 
   return {
-    ...(node.summarySource === "doc" ? { authorDoc: node.summary } : {}),
+    ...(authorDocOf(node) ? { authorDoc: authorDocOf(node) } : {}),
     ...(calledBy.length > 0 ? { calledBy } : {}),
     ...(calls.length > 0 ? { calls } : {}),
     ...(externalSystems.length > 0 ? { externalSystems } : {}),
@@ -830,6 +848,7 @@ function buildShardOperationInput(
 
   return {
     phase: "shard",
+    language: snapshotLanguage(snapshot),
     shardIndex: shard.shardIndex,
     totalShards,
     groupKey: shard.groupKey,
@@ -893,6 +912,7 @@ function buildReduceOperationInput(
 ): ComprehensionOperationInput {
   return {
     phase: "reduce",
+    language: snapshotLanguage(snapshot),
     repoName: snapshot.target.repoName,
     prContext: snapshot.target.prMetadata
       ? {

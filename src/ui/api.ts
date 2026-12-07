@@ -3,7 +3,12 @@ import {
   DEFAULT_MCP_SNIPPET,
   DEFAULT_SETTINGS
 } from "./demoData";
-import { isLanguageCode, isLanguagePreference, translate } from "./i18n";
+import {
+  getActiveTranslator,
+  isLanguageCode,
+  isLanguagePreference,
+  translate
+} from "./i18n";
 import type {
   AgentRunState,
   ApplyChangesRequest,
@@ -1573,7 +1578,8 @@ export async function askDeepQuestion(
   }
   const { data } = await requestJson<unknown>("/api/ask", {
     method: "POST",
-    body: JSON.stringify(req)
+    // Answer in the language the interface is showing, unless the caller asked for another one.
+    body: JSON.stringify({ ...req, language: req.language ?? getActiveTranslator().language })
   });
   const obj = isRecord(data) ? data : {};
   return {

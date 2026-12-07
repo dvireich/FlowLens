@@ -1,6 +1,5 @@
 import { plural } from "../translator";
 import type { en } from "./en";
-import * as fallback from "./staging/fallback";
 
 /**
  * Hebrew strings, written as an Israeli engineer would write them: gender-neutral, with the
@@ -261,8 +260,7 @@ export const he: typeof en = {
       bannerTitle: "MoleCode בתוך כלי הקוד",
       bannerSummary: plural({
         one: "במחשב נמצאו {detected} מתוך כלי אחד, ו-MoleCode מותקן ב-{installed}. אחרי התקנה יש להפעיל את הכלי מחדש כדי שיטען את MoleCode.",
-        other:
-          "במחשב נמצאו {detected} מתוך {count} כלים, ו-MoleCode מותקן ב-{installed} מהם. אחרי התקנה יש להפעיל את הכלי מחדש כדי שיטען את MoleCode."
+        other: "במחשב נמצאו {detected} מתוך {count} כלים, ו-MoleCode מותקן ב-{installed} מהם. אחרי התקנה יש להפעיל את הכלי מחדש כדי שיטען את MoleCode."
       }),
       installAllDetected: "התקנה בכל הכלים שזוהו",
       toolsLabel: "כלי קוד",
@@ -1172,5 +1170,570 @@ export const he: typeof en = {
       removedFor: "האינטגרציה של MoleCode הוסרה מ-{tool}."
     }
   },
-  fallback: fallback.he
+  fallback: {
+    common: {
+      namesAndMore: plural({ one: "{names} ועוד אחד", other: "{names} ועוד {count}" }),
+      namesAndOtherParts: plural({
+        one: "{names} ורכיב נוסף",
+        two: "{names} ועוד שני רכיבים",
+        other: "{names} ועוד {count} רכיבים"
+      })
+    },
+    system: {
+      handlesTwo: "{repo} — מאפשר {first} וגם {second}, מקצה לקצה.",
+      runsOne: "{repo} — מאפשר {first}, מקצה לקצה.",
+      narrative: "{repo} — מתאם את {stages} מקצה לקצה.",
+      narrativeChanged: plural({
+        one: "{repo} — מתאם את {stages} מקצה לקצה (אזור אחד השתנה ב-diff הזה).",
+        two: "{repo} — מתאם את {stages} מקצה לקצה (שני אזורים השתנו ב-diff הזה).",
+        other: "{repo} — מתאם את {stages} מקצה לקצה ({count} אזורים השתנו ב-diff הזה)."
+      }),
+      coreWorkflows: "תהליכי הליבה של האפליקציה"
+    },
+    concepts: {
+      usedIn: "משמש בתהליכים של {repo}."
+    },
+    externalSystems: {
+      "azure-eventhub": "Event Hubs",
+      "service-bus": "Service Bus",
+      "blob-storage": "blob storage",
+      "sql-database": "מסד נתונים SQL",
+      kusto: "Kusto",
+      "cosmos-nosql": "Cosmos DB",
+      "redis-cache": "Redis",
+      "key-vault": "Key Vault",
+      "ai-provider": "מודלי AI",
+      github: "GitHub",
+      "azure-devops": "Azure DevOps",
+      "git-vcs": "Git",
+      filesystem: "קבצים מקומיים",
+      "http-api": "שירותי web"
+    },
+    externalSystemNouns: {
+      "azure-eventhub": "Event Hubs",
+      "service-bus": "Service Bus",
+      "blob-storage": "blob storage",
+      "sql-database": "מסד הנתונים SQL",
+      kusto: "Kusto",
+      "cosmos-nosql": "Cosmos DB",
+      "redis-cache": "Redis",
+      "key-vault": "Key Vault",
+      "ai-provider": "מודלי AI",
+      github: "GitHub",
+      "azure-devops": "Azure DevOps",
+      "git-vcs": "Git",
+      filesystem: "קבצים מקומיים",
+      "http-api": "שירותי web"
+    },
+    entryKinds: {
+      http_route: "HTTP",
+      cli_command: "CLI",
+      mcp_tool: "MCP",
+      event_consumer: "תהליכי רקע",
+      scheduled_job: "משימות מתוזמנות",
+      ui_action: "UI",
+      orchestrator: "תזמור"
+    },
+    entryAudiences: {
+      cli_command: "הטרמינל",
+      http_route: "דפדפן או כל לקוח HTTP",
+      mcp_tool: "סוכני AI ב-MCP",
+      event_consumer: "תהליכי רקע",
+      scheduled_job: "תזמון קבוע",
+      ui_action: "המסך",
+      orchestrator: "קוד אחר"
+    },
+    architecture: {
+      usesIts: "נעזרת בחלקים שלה: {terms}.",
+      toolingName: "כלי עזר",
+      toolingPurpose: "קבצי עזר מחוץ למוצר, שאף חלק בו לא תלוי בהם: {files}.",
+      integrationsName: "אינטגרציות",
+      integrationsNameWithKinds: "אינטגרציות ({kinds})",
+      uiName: "ממשק {name}",
+      userInterfaceName: "ממשק המשתמש",
+      accessName: "גישה אל {systems}",
+      sharedPartsName: "חלקים משותפים",
+      integrations: "מאפשרת לעבוד עם {repo} דרך {audiences}.",
+      drawsTopic: "מציגה על המסך: {terms}.",
+      drawsScreen: "מציגה את מה שרואים על המסך.",
+      talks: "מתקשרת עם {systems} עבור שאר החלקים של {repo}.",
+      talksAbout: "מתקשרת עם {systems} לצורך עבודה עם: {terms}.",
+      handles: "אחראית על: {terms}.",
+      holdsCode: "מכילה קוד: {word}.",
+      supports: "תומכת בשאר החלקים של {repo}."
+    },
+    stages: {
+      blueprints: {
+        presentation: {
+          subtitle: "ממשק משתמש ותצוגות אינטראקטיביות",
+          trigger: "קולט ניווט, סינון ובדיקה אינטראקטיבית בכל סביבת העבודה החזותית",
+          outcome: "מתרגם את מה שהמשתמשים מבקשים לעדכוני state חיים ולבקשות ל-backend"
+        },
+        api: {
+          subtitle: "קבלת בקשות ונקודות כניסה",
+          trigger: "מקבל בקשות נכנסות מלקוחות, מהרצות בשורת הפקודה ומסוכנים מחוברים",
+          outcome: "מאמת פרמטרים ומנתב פקודות לתהליכי הליבה של האפליקציה"
+        },
+        application: {
+          subtitle: "תהליכי ליבה ותזמור",
+          trigger: "מתאם את התהליכים העסקיים ואת תהליכי הניתוח העיקריים מקצה לקצה",
+          outcome: "אוכף חוקים, ממיר נתונים ומתזמר את השירותים שבהמשך"
+        },
+        domain: {
+          subtitle: "חוקי דומיין וחוזי שירות",
+          trigger: "מרכז את ישויות הדומיין, את המדיניות של הספקים ואת האינווריאנטים העסקיים",
+          outcome: "שומר על חוקי הליבה עקביים ובלי תלות בפרטי התקשורת החיצונית"
+        },
+        infrastructure: {
+          subtitle: "שמירת נתונים ומתאמי מערכת",
+          trigger: "מבצע שמירת נתונים, שאילתות repository ופעולות מערכת ברמה נמוכה",
+          outcome: "מגשר בין פעולות הדומיין הפנימיות לבין מתאמי האחסון וסביבת הריצה"
+        },
+        shared: {
+          subtitle: "סכמות וכלים משותפים",
+          trigger: "מגדיר מודלי נתונים משותפים וחוזים שחוצים את המערכת",
+          outcome: "מבטיח תקשורת type-safe בין כל שכבות המערכת"
+        },
+        external: {
+          subtitle: "שירותים חיצוניים וגבולות סביבת הריצה",
+          trigger: "משתלב עם APIs ברשת, עם מסדי נתונים ועם סביבות ריצה חיצוניות",
+          outcome: "משלים את ה-I/O מקצה לקצה מול מערכות חיצוניות"
+        }
+      },
+      description: "{trigger}, עם דגש על {themes}. {outcome}.",
+      descriptionPlain: "{trigger}. {outcome}.",
+      externalDescription:
+        "מחבר את האפליקציה אל {systems}, ומטפל בבקשות רשת חיצוניות, באחסון ובפעולות של סביבת הריצה.",
+      titles: {
+        externalOne: "הגבול מול {name}",
+        externalMany: "מערכות {names}",
+        externalDefault: "מערכות ושירותים חיצוניים",
+        presentation: "החוויה החזותית של {concept}",
+        presentationDefault: "סביבת עבודה חזותית אינטראקטיבית",
+        api: "נקודות כניסה לבקשות {concept}",
+        apiDefault: "נקודות כניסה לבקשות ולמארחים",
+        application: "צינור התהליכים של {concept}",
+        applicationDefault: "תזמור תהליכי הליבה",
+        domain: "לוגיקת הדומיין של {concept}",
+        domainDefault: "חוקי הדומיין והספקים המרכזיים",
+        infrastructure: "מתאמי הנתונים והמערכת של {concept}",
+        infrastructureDefault: "שמירת נתונים ומתאמי מערכת",
+        shared: "חוזים וסכמות משותפים",
+        default: "שלב בזרימת המערכת"
+      },
+      themes: {
+        graphVisualization: "הצגה אינטראקטיבית של הגרף",
+        inspectionControls: "כלי בדיקה וסקירה לפי הקשר",
+        providerConfiguration: "הגדרת ספקים ובדיקות תקינות",
+        httpStreaming: "שרת HTTP מקומי והזרמת אירועים חיה",
+        mcpTools: "כלים לסוכנים ב-Model Context Protocol",
+        hostIntegration: "שילוב עם שורת הפקודה ועם ה-IDE",
+        targetResolution: "זיהוי repository, branch ו-pull request",
+        codeAnalysis: "ניתוח מבנה הקוד בכמה שפות וניתוח diff סמנטי",
+        hotspotDetection: "איתור יזום של נקודות חמות בארכיטקטורה",
+        aiAutomation: "תשובות AI לשאלות ו-pull requests מ-worktree מבודד",
+        forgeIntegration: "שילוב pull requests של GitHub ו-Azure DevOps",
+        riskValidation: "בדיקות הונאה וסיכון בזמן אמת",
+        payments: "checkout ועיבוד תשלומים",
+        orders: "מחזור החיים של הזמנות וחישוב חשבוניות",
+        ledger: "שמירה עמידה של ה-ledger במסד הנתונים",
+        gitInspection: "קריאת אובייקטים ו-diff מ-Git בלי לשנות דבר",
+        stemProcessing: "עיבוד {stem}"
+      },
+      defaultStems: {
+        request: "API",
+        core: "הליבה",
+        domain: "הדומיין",
+        storage: "האחסון"
+      },
+      subFlows: {
+        visualCanvas: {
+          title: "קנבס אינטראקטיבי של זרימות וגרף",
+          role: "רינדור מרחבי וזום סמנטי",
+          description:
+            "מחשב פריסות בלי חפיפות, מנתב את חיצי הזרימה ומציג כרטיסים אינטראקטיביים בכל רמות הזום."
+        },
+        controlsDrawers: {
+          title: "פאנלים לניווט, בדיקה וסקירה",
+          role: "סרגל צד, שאלות ובקרת שינויים",
+          description:
+            "מאפשר להחליף יעד, לשאול שאלות עומק על הארכיטקטורה, לסקור הצעות לשיפור ולנהל שינויים שממתינים לסוכן."
+        },
+        clientState: {
+          title: "מצב סביבת העבודה וסנכרון אירועים חי",
+          role: "מעטפת האפליקציה וסנכרון מול השרת",
+          description:
+            "מתאם את ה-state של האפליקציה, את העדפות התצוגה, את קריאות ה-API ואת הסנכרון החי ב-Server-Sent Events."
+        },
+        httpSse: {
+          title: "HTTP API וזרם אירועים חי",
+          role: "נקודות קצה REST ושידור SSE",
+          description:
+            "מגיש את ממשק ה-web, מטפל בבקשות API של יעדים וסקירות, ומזרים ללקוחות עדכוני גרף בזמן אמת."
+        },
+        hostEntrypoints: {
+          title: "נקודות כניסה מ-CLI, מ-Copilot Canvas ומ-MCP",
+          role: "גשרים למפתחים ולסוכנים",
+          description:
+            "מחבר את המנוע החי להרצות משורת הפקודה, לקנבסים בפאנל הצד של GitHub Copilot ולסוכני קוד ב-MCP."
+        },
+        apiStem: {
+          title: "טיפול בבקשות {stem}",
+          role: "אימות בקשות וניתובן",
+          description:
+            "מקבל בקשות {stemLower} נכנסות, מאמת את הקלט ומעביר את הביצוע לשירותי האפליקציה."
+        },
+        codeDiffAnalysis: {
+          title: "ניתוח מבנה הקוד וה-diff ב-Git",
+          role: "חילוץ AST ורדיוס השפעה",
+          description:
+            "מחלץ מחלקות, ממשקים וקשרי קריאה בכמה שפות, וממפה את הקוד שנוסף, שונה או הוסר."
+        },
+        targetResolution: {
+          title: "זיהוי repository, branch ו-PR",
+          role: "טעינת refs בלי לשנות דבר",
+          description:
+            "מזהה checkouts מקומיים, השוואות בין branches ו-pull requests מרוחקים ב-GitHub או ב-Azure DevOps, בלי לשנות את קבצי העבודה."
+        },
+        agentExecution: {
+          title: "תובנות AI ואוטומציית PR מ-worktree",
+          role: "תשובות מבוססות קוד ועריכות אוטונומיות",
+          description:
+            "עונה על שאלות עומק בארכיטקטורה ומחיל שינויי קוד שממתינים בתור בתוך worktrees מבודדים של Git, כדי לפתוח pull requests."
+        },
+        flowSynthesis: {
+          title: "זרימות המערכת ונקודות חמות",
+          role: "בניית זרימות ובדיקות איכות",
+          description:
+            "בונה את זרימות המערכת מקצה לקצה, מאתר נקודות חמות לשיפור הארכיטקטורה ומתאם רענון חי של סביבת העבודה."
+        },
+        riskValidation: {
+          title: "בדיקות סיכון ומדיניות",
+          role: "בדיקות בטיחות לפני ביצוע",
+          description:
+            "בודק חוקים עסקיים ואותות סיכון בזמן אמת, לפני שהוא מאפשר לשנות state בהמשך הדרך."
+        },
+        appStem: {
+          title: "תיאום התהליכים של {stem}",
+          role: "תזמור תהליכים עסקיים",
+          description: "מתזמר את פעולות {stemLower} מול מדיניות הדומיין וגבולות השמירה."
+        },
+        forgeClients: {
+          title: "לקוחות GitHub ו-Azure DevOps",
+          role: "הזדהות מול כמה forges ופעולות PR",
+          description:
+            "מזדהה עם tokens מהסביבה או עם פרטי הגישה של Git, כדי לקרוא וליצור pull requests ב-GitHub וב-Azure DevOps."
+        },
+        aiSettings: {
+          title: "ספקי AI מתחלפים והגדרות",
+          role: "ניתוב מודלים והגדרות",
+          description:
+            "מנהל backends מתחלפים של AI, הגדרות מקומיות מוצפנות ותוכניות עריכה מובנות לכמה קבצים."
+        },
+        domainStem: {
+          title: "חוקי הדומיין של {stem}",
+          role: "ישויות וחוזים מרכזיים",
+          description: "מגדיר את חוקי הדומיין, החישובים וחוזי השירות המשותפים של {stemLower}."
+        },
+        gitVcs: {
+          title: "קריאת אובייקטים ו-diff מ-Git",
+          role: "מתאם לניהול גרסאות",
+          description:
+            "קורא עצי קוד ישירות מ-commits, מ-branches ומ-refs של pull requests ב-Git, ומפרק unified diffs."
+        },
+        infraStem: {
+          title: "שמירה ושערים של {stem}",
+          role: "מתאם Repository ואחסון",
+          description: "שומר ושולף רשומות של {stemLower} ממסדי הנתונים וממערכות האחסון שמתחת."
+        },
+        external: {
+          role: "גבול מול מערכת חיצונית",
+          description: "גבול האינטגרציה החיצונית לפעולות של {nameLower}."
+        }
+      },
+      edges: {
+        directBypass: "עקיפה ישירה",
+        externalIo: "I/O חיצוני",
+        serviceCall: "קריאה לשירות",
+        invokes: "מפעיל",
+        flowsTo: "ממשיך אל"
+      }
+    },
+    structure: {
+      roles: {
+        trigger: {
+          http_route: "נקודת כניסה ל-HTTP",
+          cli_command: "נקודת כניסה משורת הפקודה",
+          mcp_tool: "נקודת כניסה לכלי סוכן",
+          ui_action: "נקודת כניסה מהמסך",
+          event_consumer: "מטפל באירועים",
+          scheduled_job: "משימה מתוזמנת",
+          orchestrator: "מתאם תהליך"
+        },
+        layer: {
+          presentation: "רכיב מסך",
+          api: "מטפל בבקשות",
+          application: "מתאם תהליך",
+          domain: "חוקים עסקיים",
+          infrastructure: "מתאם תשתית",
+          shared: "טיפוסים וכלים משותפים",
+          external: "מערכת חיצונית"
+        },
+        contract: "חוזה",
+        dataStore: "מאגר נתונים",
+        dataShape: "מבנה נתונים",
+        ioAdapter: "מתאם I/O",
+        buildingBlock: "אבן בניין"
+      },
+      purposes: {
+        trigger: {
+          http_route: "נקודת הכניסה לבקשות HTTP: מקבלת כל בקשה ומעבירה אותה לקוד שעושה את העבודה.",
+          cli_command: "נקודת הכניסה להרצות משורת הפקודה: קוראת מה התבקש ומתחילה את העבודה.",
+          mcp_tool:
+            "נקודת הכניסה לקריאות של סוכני AI לכלים: מקבלת כל קריאה ומעבירה אותה לקוד שעונה עליה.",
+          ui_action: "נקודת הכניסה למה שעושים על המסך.",
+          event_consumer: "אוסף אירועים או הודעות נכנסים ומעבד אותם.",
+          scheduled_job: "רץ לפי תזמון, בלי שמישהו יבקש.",
+          orchestrator: "מתאם תהליך שחלקים אחרים במערכת מתחילים."
+        },
+        contract: "חוזה שהמימושים מקיימים, כך שהקוראים תלויים במבנה שלו ולא במימוש מסוים.",
+        dataShape: "מבנה נתונים שעובר בין חלקי המערכת.",
+        layer: {
+          presentation: "חלק מממשק המשתמש.",
+          api: "מקבל בקשות מבחוץ ומעביר אותן לקוד שעושה את העבודה.",
+          application: "מתאם עבודה בין חלקים אחרים בקוד.",
+          domain: "מחזיק לוגיקה שחלקים אחרים בקוד תלויים בה.",
+          infrastructure: "תשתית בסיסית שחלקים אחרים נשענים עליה.",
+          shared: "טיפוסים וכלי עזר שמשותפים לכמה מודולים.",
+          external: "מערכת מחוץ לבסיס הקוד, שהקוד מתקשר איתה."
+        },
+        infrastructureIo: "קורא וכותב למערכות מחוץ לקוד, כמו קבצים, Git או שירותים מרוחקים.",
+        buildingBlock: "אבן בניין שחלקים אחרים בקוד משתמשים בה."
+      }
+    },
+    journeys: {
+      theApp: "האפליקציה",
+      executeMethod: "הרצת {name}",
+      titles: {
+        http: "שימוש ב-{product} דרך HTTP",
+        cli: "שימוש ב-{product} מהטרמינל",
+        mcp: "סוכני AI עובדים עם {product}",
+        mcpVia: "סוכני AI עובדים עם {product} דרך {channel}",
+        event: "עיבוד {subject} ברקע",
+        scheduled: "הרצה מתוזמנת של {subject}",
+        ui: "שימוש ב-{product} על המסך",
+        core: "הרצת עבודת הליבה של {subject}",
+        persistTail: "שמירת {noun} ב-SQL",
+        stateNoun: "המצב של {subject}",
+        orderLedgerState: "מצב ההזמנות וה-ledger"
+      },
+      habits: {
+        bypass: "כותב ישירות לאחסון, ומדלג על השכבה שבדרך כלל נמצאת באמצע.",
+        retry: "מנסה שוב קריאות שנכשלו, במקום לוותר מיד.",
+        guard: "עוצר מוקדם כשהקלט לא שמיש.",
+        tryCatch: "תופס כשלים, כך ששגיאה אחת לא עוצרת את כל הריצה."
+      },
+      steps: {
+        removed: "{title} היה חלק מהזרימה הזו; השינוי הזה מסיר אותו.",
+        startsAndMovesOn: "הזרימה מתחילה כאן וממשיכה אל {callees}.",
+        endsReaching: "הזרימה מסתיימת כאן, כשהיא מגיעה אל {systems}.",
+        startsHere: "הזרימה מתחילה כאן.",
+        handsWorkTo: "מכאן העבודה עוברת אל {callees}.",
+        usedByAndCalls: "משמש את {callers} ונעזר ב-{callees}.",
+        usedBy: "משמש את {callers}.",
+        callsOn: "נעזר ב-{callees}.",
+        worksWith: "עובד מול {systems}."
+      },
+      triggers: {
+        ui_action: "מתחילה כשלוחצים או מקלידים באפליקציה.",
+        http_route: "מתחילה כשמגיעה בקשה ב-HTTP.",
+        cli_command: "מתחילה כשמריצים פקודה בטרמינל.",
+        mcp_tool: "מתחילה כשסוכן AI קורא לאחד הכלים שלה.",
+        event_consumer: "מתחילה כשמגיעה עבודה חדשה ברקע.",
+        scheduled_job: "מתחילה לפי תזמון, בלי שמישהו יבקש.",
+        orchestrator: "מתחילה כשחלק אחר באפליקציה מבקש את העבודה הזו."
+      },
+      startsAtRoute: "מתחילה כשמגיעה בקשה ל-{route}.",
+      outcomes: {
+        ui_action: "המסך מתעדכן ומציג את התוצאה.",
+        http_route: "מי שקרא מקבל את התשובה בחזרה.",
+        cli_command: "התוצאה מוצגת בטרמינל או בדפדפן.",
+        mcp_tool: "הסוכן מקבל את התשובה וממשיך לעבוד איתה.",
+        event_consumer: "התוצאה חוזרת לחלק ששלח את העבודה.",
+        scheduled_job: "העבודה מסתיימת ונשמרת להמשך.",
+        orchestrator: "התוצאה חוזרת לחלק שביקש אותה."
+      },
+      alongTheWay: "בדרך היא {effects}.",
+      effects: {
+        filesystem: "קוראת ושומרת קבצים במחשב הזה",
+        "git-vcs": "קוראת את היסטוריית ה-Git",
+        github: "מתקשרת עם GitHub",
+        "azure-devops": "מתקשרת עם Azure DevOps",
+        "ai-provider": "פונה למודל AI",
+        "http-api": "קוראת לשירותי web",
+        "sql-database": "קוראת וכותבת למסד הנתונים",
+        "cosmos-nosql": "קוראת וכותבת למאגר המסמכים",
+        "redis-cache": "משתמשת ב-cache מהיר",
+        "blob-storage": "שומרת ושולפת קבצים מאחסון בענן",
+        "service-bus": "שולחת ומקבלת הודעות בתור",
+        "azure-eventhub": "מזרימה אירועים",
+        kusto: "מריצה שאילתות על מאגר האנליטיקה",
+        "key-vault": "שולפת סודות"
+      },
+      unreached: {
+        noCallers: "אין לו אף קורא ואף import מאף מודול ב-repository",
+        referencedOnly: "מוזכר רק בקוד שלא מגיעים אליו ({callers}) — אין אליו אף מסלול מנקודת כניסה"
+      }
+    },
+    changes: {
+      retiredStep: "שלב ישן שהשינוי הזה מסיר",
+      newStep: "שלב חדש ({title}): {purpose}",
+      addsToHandle: "הוספת {title} לטיפול ב-{what}",
+      updatesHow: "עדכון האופן שבו {title} מטפל ב-{methods}",
+      refines: "שיפור הטיפול בבקשות ובנתונים בתוך {title}",
+      introduces: "הוספת {steps}",
+      introducesTo: "הוספת {steps} לטובת {methods}",
+      bypassFromTo: "הוספת קריאה ישירה מ-{source} אל {target}, שעוקפת את השכבה שביניהם",
+      retires: "הסרת {steps}",
+      retiresAfter: "{summary}; הסרת {steps}",
+      clauses: {
+        bypassCall: "הוספת קריאה ישירה שעוקפת שכבה אל {targets}",
+        connectsTo: "חיבור אל {targets}",
+        adds: "הוספת {items}",
+        removes: "הסרת {items}",
+        safetyCheck: "הוספת בדיקת בטיחות ({rule})",
+        callsDirectly: "קריאה ישירה אל {targets}, מעבר לגבולות השכבות",
+        nowConnectsTo: "חיבור חדש אל {targets}",
+        addsSupport: "הוספת תמיכה ב-{actions}",
+        handlesRoutes: "הוספת טיפול ב-{routes}",
+        reportsError: "החזרת השגיאה \"{message}\" כשהבדיקה נכשלת",
+        updatesControls: "עדכון הפקדים של \"{label}\" בממשק",
+        updatesStatus: "עדכון הטיפול בתשובות HTTP {codes}",
+        readsSettings: "קריאת ההגדרות {keys}",
+        tracks: "מעקב אחרי {fields}",
+        updates: "עדכון {actions}",
+        retiresCalls: "הסרת הקריאות אל {targets}"
+      },
+      decisions: {
+        guard: "בדיקות תקינות לקלט",
+        retry: "ניסיונות חוזרים אוטומטיים",
+        errors: "טיפול בשגיאות",
+        branch: "חוקי ניתוב מותנים",
+        loop: "עיבוד באצוות בלולאה"
+      },
+      node: {
+        addsView: "הוספת המסך {title}{details}.",
+        viewFor: " עבור {labels}",
+        viewTo: " שמאפשר {actions}",
+        viewSendsTo: " ושולח פעולות אל {targets}",
+        addsRoute: "הוספת {title} לטיפול בבקשות {route}{details}.",
+        incomingHttp: "HTTP נכנסות",
+        routeTo: " כדי לבצע {actions}",
+        routeThrough: " דרך {targets}",
+        introducesActions: "הוספת {title} כדי לבצע {actions}{details}.",
+        using: " בעזרת {targets}",
+        enforcing: " תוך אכיפת {rules}",
+        introducesContract: "הוספת חוזה הנתונים {title}, שעוקב אחרי {fields}.",
+        introducesConnecting: "הוספת {title}, שמחבר שלבים בתהליך עם {targets}.",
+        introducesHandling: "הוספת {title} לטיפול בפעולות {what} בתהליך.",
+        removesSoNoLonger: "הסרת {title}, כך ש-{callers} כבר לא מריץ את {actions}.",
+        removesDisconnects: "הסרת {title} וניתוקו מ-{callers}.",
+        removesRetires: "הסרת {title} יחד עם הלוגיקה של {actions}.",
+        removes: "הסרת {title} מהתהליך הפעיל של המערכת.",
+        updatesLogic: "עדכון הלוגיקה של {title} עבור {action}.",
+        externalBoundary: "גבול אינטגרציה חיצוני שמחבר את המערכת אל {system}."
+      },
+      rationale: {
+        retired: "הסרת קוד ישן שלא בשימוש, כדי שכל הקוראים יעברו במסלול פעיל אחד וברור.",
+        resilience: "כדי שתקלות זמניות ברשת או בשירות לא יפילו את הבקשה.",
+        validation: "כדי לתפוס קלט לא תקין או מסוכן מוקדם, לפני שה-state משתנה בהמשך.",
+        external: "כדי לחבר את השלב הזה לאחסון חיצוני או ל-APIs שהפיצ'ר צריך.",
+        screen: "כדי לתת תמונה ברורה יותר ושליטה ישירה מתוך המסך.",
+        general: "כדי לתמוך בהתנהגות המעודכנת מקצה לקצה ב-branch הזה."
+      }
+    },
+    improvements: {
+      layerName: "שכבת {layer}",
+      directCall: "קריאה ישירה",
+      bypass: {
+        title: "ניתוק הגישה הישירה של {source} אל {target}",
+        whatToChange:
+          "להעביר את {source} ({sourceLayer}) דרך שירות אפליקציה או ממשק, במקום לקרוא ל-{target} ({targetLayer}) ישירות דרך {via}.",
+        whyItMatters:
+          "צימוד ישיר בין נקודת כניסה לתשתית עוקף את הבדיקות של הדומיין, משכפל חוקי תזמור בין נקודות הכניסה ומקשה על בדיקות יחידה."
+      },
+      cycle: {
+        title: "שבירת התלות המעגלית בין {first} ל-{second}",
+        whatToChange:
+          "לחלץ את החוזה או את ה-callback ש-{first} ו-{second} חולקים לממשק ייעודי או ל-domain event, כך שהתלות תזרום לכיוון אחד בלבד.",
+        whyItMatters:
+          "תלות הדדית גורמת לכל עריכה, גם בעזרת AI, להתגלגל לשני הצדדים, מסבכת את סדר האתחול ומונעת בדיקה מבודדת של כל מודול."
+      },
+      io: {
+        title: "הגנה על גבול ה-I/O החיצוני ב-{name}",
+        whatToChange:
+          "להוסיף טיפול מובנה בשגיאות, תמיכה ב-timeout ובביטול, והקשר ברור לכשלים סביב הקריאות ל-{system}.",
+        whatToChangeInMethod:
+          "להוסיף טיפול מובנה בשגיאות, תמיכה ב-timeout ובביטול, והקשר ברור לכשלים סביב הקריאות ל-{system} ב-{method}().",
+        whyItMatters:
+          "כשגבול I/O חיצוני לא מוגן, חריגות גולמיות של רשת, CLI או אחסון עולות במעלה מחסנית הקריאות בלי שום הקשר לאבחון."
+      },
+      complexity: {
+        title: "פיצול תחומי האחריות בנקודה החמה {name}",
+        lines: plural({ one: "שורה אחת", two: "שתי שורות", other: "{count} שורות" }),
+        methods: plural({ one: "מתודה אחת", two: "שתי מתודות", other: "{count} מתודות" }),
+        dependencies: plural({
+          one: "תלות יוצאת אחת",
+          two: "שתי תלויות יוצאות",
+          other: "{count} תלויות יוצאות"
+        }),
+        whatToChange: "לחלץ מ-{name} ({stats}) תחומי אחריות מגובשים למודולים ממוקדים שעובדים יחד.",
+        whyItMatters:
+          "ריכוז של יותר מדי תחומי אחריות ברכיב אחד מגדיל את הסיכוי לקונפליקטים ב-merge, את העומס ב-code review ואת רדיוס ההשפעה של כל שינוי."
+      },
+      tests: {
+        title: "הוספת בדיקות התנהגות ל-{names} ששונו",
+        whatToChange:
+          "לכתוב בדיקות אוטומטיות ממוקדות לתרחישים העיקריים ולמקרי הקצה של כשל ב-{names}.",
+        whyItMatters:
+          "חוזים התנהגותיים אוטומטיים תופסים רגרסיות מיד, כשסוכני קוד מבוססי AI עובדים על הרכיבים האלה."
+      }
+    },
+    ask: {
+      steps: "שלבים ({count})",
+      codeEvidence: "ראיות מהקוד",
+      calls: "קריאות",
+      callsLayer: "קוראת אל {name}: {why}",
+      calledByLayer: "נקראת על ידי {name}: {why}",
+      modules: "מודולים ({count})",
+      systemOverview: "{repo} — סקירת המערכת",
+      primaryFlows: "הזרימות העיקריות מקצה לקצה",
+      keyComponents: "רכיבים מרכזיים ({count})",
+      status: "סטטוס",
+      diffImpact: "ההשפעה של ה-diff",
+      diffImpactCounts: "+{added} נוספו, ~{modified} שונו, -{removed} הוסרו.",
+      whatToChange: "מה לשנות",
+      whyItMatters: "למה זה חשוב",
+      affectedFiles: "קבצים מושפעים",
+      flowConnection: "חיבור בזרימה",
+      kind: "סוג",
+      resolvedViaInterface: "דרך ממשק ה-DI {name}",
+      callOrTrigger: "קריאה / טריגר",
+      dependency: "תלות",
+      diffStatus: "סטטוס ב-diff",
+      source: "מקור",
+      target: "יעד",
+      layerName: "שכבת {layer}",
+      location: "מיקום",
+      inboundCallers: "קוראים נכנסים ({count})",
+      topLevelEntrypoint: "נקודת כניסה ברמה העליונה",
+      outboundDependencies: "תלויות יוצאות ({count})",
+      noneLeaf: "אין (רכיב עלה)",
+      methods: "מתודות ({count})",
+      structuralContext: "ההקשר המבני של {id} ב-{repo}, לפי MoleCode.",
+      question: "השאלה",
+      synthesizedNote:
+        "נבנה ישירות מהניתוח הסטטי של MoleCode: ה-AST, גרף הקריאות וה-DI, וה-diff ב-Git."
+    }
+  }
 };

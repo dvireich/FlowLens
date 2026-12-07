@@ -1,3 +1,4 @@
+import { type Catalog, createTranslator, DEFAULT_LANGUAGE, type LanguageCode, type Translator } from "../i18n/index.js";
 import type {
   ArchitectureLayer,
   ArchEdge,
@@ -10,76 +11,20 @@ import type {
   SubFlowEdge
 } from "./types.js";
 
+type FallbackCatalog = Catalog["fallback"];
+
+/** Stage order; each stage's subtitle and description clauses come from the "fallback.stages" catalog. */
 const STAGE_BLUEPRINTS: Array<{
   layer: ArchitectureLayer;
   order: number;
-  subtitle: string;
-  triggerClause: string;
-  outcomeClause: string;
 }> = [
-  {
-    layer: "presentation",
-    order: 1,
-    subtitle: "User Interface & Interactive Views",
-    triggerClause:
-      "Captures user navigation, filtering, and interactive inspection across the visual workspace",
-    outcomeClause:
-      "translating user intent into live state updates and backend requests"
-  },
-  {
-    layer: "api",
-    order: 2,
-    subtitle: "Request Ingress & Host Entrypoints",
-    triggerClause:
-      "Receives incoming requests from clients, command-line invocations, and connected agent hosts",
-    outcomeClause:
-      "validating parameters and routing commands into core application workflows"
-  },
-  {
-    layer: "application",
-    order: 3,
-    subtitle: "Core Workflows & Orchestration",
-    triggerClause:
-      "Coordinates the primary business and analysis workflows end to end",
-    outcomeClause:
-      "enforcing rules, transforming data, and orchestrating downstream services"
-  },
-  {
-    layer: "domain",
-    order: 4,
-    subtitle: "Domain Rules & Service Contracts",
-    triggerClause:
-      "Encapsulates core domain entities, provider policies, and business invariants",
-    outcomeClause:
-      "keeping core rules consistent and independent of external transport details"
-  },
-  {
-    layer: "infrastructure",
-    order: 5,
-    subtitle: "Persistence & System Adapters",
-    triggerClause:
-      "Executes data storage, repository queries, and low-level system operations",
-    outcomeClause:
-      "bridging internal domain operations with concrete storage and runtime adapters"
-  },
-  {
-    layer: "shared",
-    order: 6,
-    subtitle: "Shared Schemas & Utilities",
-    triggerClause:
-      "Defines shared data models and cross-cutting contracts",
-    outcomeClause:
-      "ensuring type-safe communication across every system layer"
-  },
-  {
-    layer: "external",
-    order: 7,
-    subtitle: "External Services & Runtime Boundaries",
-    triggerClause:
-      "Integrates with external network APIs, databases, and host runtimes",
-    outcomeClause:
-      "completing end-to-end I/O across external system boundaries"
-  }
+  { layer: "presentation", order: 1 },
+  { layer: "api", order: 2 },
+  { layer: "application", order: 3 },
+  { layer: "domain", order: 4 },
+  { layer: "infrastructure", order: 5 },
+  { layer: "shared", order: 6 },
+  { layer: "external", order: 7 }
 ];
 
 const ACRONYM_MAP: Record<string, string> = {
@@ -152,7 +97,8 @@ function cleanConceptStem(rawName: string): string {
 
 function buildDynamicStageTitle(
   layer: ArchitectureLayer,
-  layerNodes: ArchNode[]
+  layerNodes: ArchNode[],
+  t: Translator
 ): string {
   if (layer === "external") {
     const extStems = Array.from(
@@ -165,11 +111,11 @@ function buildDynamicStageTitle(
         )
       )
     ).filter(Boolean);
-    if (extStems.length === 1) return `${extStems[0]} Boundary`;
+    if (extStems.length === 1) return t("fallback.stages.titles.externalOne", { name: extStems[0]! });
     if (extStems.length >= 2) {
-      return `${extStems.slice(0, 2).join(" & ")} Systems`;
+      return t("fallback.stages.titles.externalMany", { names: extStems.slice(0, 2).join(" & ") });
     }
-    return "External Systems & Services";
+    return t("fallback.stages.titles.externalDefault");
   }
 
   const nonInterfaces = layerNodes.filter((n) => n.kind !== "interface");
@@ -195,72 +141,65 @@ function buildDynamicStageTitle(
 
   switch (layer) {
     case "presentation":
-      return conceptPrefix
-        ? `${conceptPrefix} Visual Experience`
-        : "Interactive Visual Workspace";
     case "api":
-      return conceptPrefix
-        ? `${conceptPrefix} Request Entrypoints`
-        : "Request & Host Entrypoints";
     case "application":
-      return conceptPrefix
-        ? `${conceptPrefix} Workflow Pipeline`
-        : "Core Workflow Orchestration";
     case "domain":
-      return conceptPrefix
-        ? `${conceptPrefix} Domain Logic`
-        : "Core Domain Rules & Providers";
     case "infrastructure":
       return conceptPrefix
-        ? `${conceptPrefix} Data & System Adapters`
-        : "Data Persistence & System Adapters";
+        ? t(`fallback.stages.titles.${layer}`, { concept: conceptPrefix })
+        : t(`fallback.stages.titles.${layer}Default`);
     case "shared":
-      return "Shared Contracts & Schemas";
+      return t("fallback.stages.titles.shared");
     default:
-      return conceptPrefix || "System Flow Stage";
+      return conceptPrefix || t("fallback.stages.titles.default");
   }
 }
 
-function inferCapabilityThemes(layerNodes: ArchNode[]): string[] {
+type CapabilityTheme = Exclude<keyof FallbackCatalog["stages"]["themes"], "stemProcessing">;
+
+function inferCapabilityThemes(layerNodes: ArchNode[], t: Translator): string[] {
   const themes = new Set<string>();
+  const add = (theme: CapabilityTheme): void => {
+    themes.add(t(`fallback.stages.themes.${theme}`));
+  };
   for (const n of layerNodes) {
     const lower = `${n.name} ${n.filePath}`.toLowerCase();
     if (lower.includes("canvas") || lower.includes("node") || lower.includes("layout")) {
-      themes.add("interactive graph visualization");
+      add("graphVisualization");
     } else if (lower.includes("drawer") || lower.includes("inspector") || lower.includes("queue")) {
-      themes.add("contextual inspection and review controls");
+      add("inspectionControls");
     } else if (lower.includes("setting")) {
-      themes.add("provider configuration and health checks");
+      add("providerConfiguration");
     } else if (lower.includes("http") || lower.includes("server")) {
-      themes.add("local HTTP and live event streaming");
+      add("httpStreaming");
     } else if (lower.includes("mcp")) {
-      themes.add("Model Context Protocol agent tools");
+      add("mcpTools");
     } else if (lower.includes("cli") || lower.includes("extension")) {
-      themes.add("command-line and IDE host integration");
+      add("hostIntegration");
     } else if (lower.includes("target") || lower.includes("resolver")) {
-      themes.add("repository, branch, and pull request resolution");
+      add("targetResolution");
     } else if (lower.includes("parser") || lower.includes("diff") || lower.includes("analyzer")) {
-      themes.add("multi-language code structure and semantic diff analysis");
+      add("codeAnalysis");
     } else if (lower.includes("improvement") || lower.includes("hotspot")) {
-      themes.add("proactive architectural hotspot detection");
+      add("hotspotDetection");
     } else if (lower.includes("agent") || lower.includes("ai-provider")) {
-      themes.add("AI question answering and isolated worktree pull requests");
+      add("aiAutomation");
     } else if (lower.includes("forge") || lower.includes("github") || lower.includes("azdo")) {
-      themes.add("GitHub and Azure DevOps pull request integration");
+      add("forgeIntegration");
     } else if (lower.includes("fraud") || lower.includes("risk")) {
-      themes.add("real-time fraud and risk validation");
+      add("riskValidation");
     } else if (lower.includes("checkout") || lower.includes("payment") || lower.includes("billing")) {
-      themes.add("checkout and payment processing");
+      add("payments");
     } else if (lower.includes("order") || lower.includes("invoice")) {
-      themes.add("order lifecycle and invoice calculation");
+      add("orders");
     } else if (lower.includes("ledger") || lower.includes("sql") || lower.includes("repo")) {
-      themes.add("durable ledger and database persistence");
+      add("ledger");
     } else if (lower.includes("git")) {
-      themes.add("non-destructive Git object and diff inspection");
+      add("gitInspection");
     } else {
       const stem = cleanConceptStem(n.name);
       if (stem) {
-        themes.add(`${stem.toLowerCase()} processing`);
+        themes.add(t("fallback.stages.themes.stemProcessing", { stem: stem.toLowerCase() }));
       }
     }
   }
@@ -269,27 +208,24 @@ function inferCapabilityThemes(layerNodes: ArchNode[]): string[] {
 
 function buildPlainEnglishStageDescription(
   bp: (typeof STAGE_BLUEPRINTS)[number],
-  layerNodes: ArchNode[]
+  layerNodes: ArchNode[],
+  t: Translator
 ): string {
   if (bp.layer === "external") {
     const extLabels = layerNodes.map((n) => n.name.toLowerCase()).slice(0, 3);
     if (extLabels.length > 0) {
-      return `Connects the application to ${extLabels.join(
-        ", "
-      )}, handling external network requests, persistence stores, and host runtime operations.`;
+      return t("fallback.stages.externalDescription", { systems: extLabels.join(", ") });
     }
   }
 
-  const themes = inferCapabilityThemes(layerNodes);
+  const trigger = t(`fallback.stages.blueprints.${bp.layer}.trigger`);
+  const outcome = t(`fallback.stages.blueprints.${bp.layer}.outcome`);
+  const themes = inferCapabilityThemes(layerNodes, t);
   if (themes.length > 0) {
-    const joinedThemes =
-      themes.length === 1
-        ? themes[0]
-        : `${themes.slice(0, -1).join(", ")} and ${themes[themes.length - 1]}`;
-    return `${bp.triggerClause}, focusing on ${joinedThemes} and ${bp.outcomeClause}.`;
+    return t("fallback.stages.description", { trigger, themes: t.formatList(themes), outcome });
   }
 
-  return `${bp.triggerClause}, ${bp.outcomeClause}.`;
+  return t("fallback.stages.descriptionPlain", { trigger, outcome });
 }
 
 interface SubFlowBucketSpec {
@@ -299,21 +235,36 @@ interface SubFlowBucketSpec {
   description: string;
 }
 
+type SubFlowBucketKey = Exclude<keyof FallbackCatalog["stages"]["subFlows"], "external">;
+
 function classifyNodeSubFlowBucket(
   stage: MainFlowStage,
-  node: ArchNode
+  node: ArchNode,
+  t: Translator
 ): SubFlowBucketSpec {
   const lower = `${node.name} ${node.filePath}`.toLowerCase();
+  /** A bucket's words come from the catalog; its key stays the same in every language. */
+  const bucket = (key: string, entry: SubFlowBucketKey, stem?: string): SubFlowBucketSpec => {
+    const params = stem ? { stem, stemLower: stem.toLowerCase() } : undefined;
+    return {
+      key,
+      title: t(`fallback.stages.subFlows.${entry}.title`, params),
+      role: t(`fallback.stages.subFlows.${entry}.role`, params),
+      description: t(`fallback.stages.subFlows.${entry}.description`, params)
+    };
+  };
+  /** The node's concept stem, or a catalog default when its name has none; the key uses the English stem. */
+  const stemOf = (fallbackKey: "request" | "core" | "domain" | "storage", keyFallback: string) => {
+    const stem = cleanConceptStem(node.name);
+    return {
+      key: (stem || keyFallback).toLowerCase(),
+      display: stem || t(`fallback.stages.defaultStems.${fallbackKey}`)
+    };
+  };
 
   if (stage.layer === "presentation") {
     if (lower.includes("canvas") || lower.includes("node") || lower.includes("layout")) {
-      return {
-        key: "visual-canvas",
-        title: "Interactive Flow & Graph Canvas",
-        role: "Spatial Rendering & Semantic Zoom",
-        description:
-          "Computes non-overlapping layouts, routes directional flow arrows, and renders interactive cards across zoom levels."
-      };
+      return bucket("visual-canvas", "visualCanvas");
     }
     if (
       lower.includes("drawer") ||
@@ -323,159 +274,67 @@ function classifyNodeSubFlowBucket(
       lower.includes("banner") ||
       lower.includes("bar")
     ) {
-      return {
-        key: "controls-drawers",
-        title: "Navigation, Inspection & Review Panels",
-        role: "Sidebar, Q&A & Change Controls",
-        description:
-          "Provides target switching, deep architectural Q&A, improvement review cards, and queued agent change controls."
-      };
+      return bucket("controls-drawers", "controlsDrawers");
     }
-    return {
-      key: "client-state",
-      title: "Workspace State & Live Event Sync",
-      role: "Application Shell & Server Sync",
-      description:
-        "Coordinates application state, theme preferences, API calls, and live Server-Sent Events synchronization."
-    };
+    return bucket("client-state", "clientState");
   }
 
   if (stage.layer === "api") {
     if (lower.includes("http") || lower.includes("server")) {
-      return {
-        key: "http-sse",
-        title: "HTTP API & Live Event Stream",
-        role: "REST Endpoints & SSE Broadcast",
-        description:
-          "Serves the web interface, handles target and review API requests, and streams real-time graph updates to clients."
-      };
+      return bucket("http-sse", "httpSse");
     }
     if (lower.includes("mcp") || lower.includes("extension") || lower.includes("cli") || lower.includes("integration")) {
-      return {
-        key: "host-entrypoints",
-        title: "CLI, Copilot Canvas & MCP Entrypoints",
-        role: "Developer & Agent Host Bridges",
-        description:
-          "Connects command-line invocations, GitHub Copilot side-panel canvases, and MCP coding agents to the live engine."
-      };
+      return bucket("host-entrypoints", "hostEntrypoints");
     }
-    const stem = cleanConceptStem(node.name) || "Request";
-    return {
-      key: `api-${stem.toLowerCase()}`,
-      title: `${stem} Request Handling`,
-      role: "Endpoint Validation & Dispatch",
-      description: `Accepts incoming ${stem.toLowerCase()} requests, validates inputs, and dispatches execution to application services.`
-    };
+    const stem = stemOf("request", "Request");
+    return bucket(`api-${stem.key}`, "apiStem", stem.display);
   }
 
   if (stage.layer === "application") {
     if (lower.includes("parser") || lower.includes("diff") || lower.includes("analyzer")) {
-      return {
-        key: "code-diff-analysis",
-        title: "Code Structure & Git Diff Analysis",
-        role: "AST Extraction & Blast Radius",
-        description:
-          "Extracts classes, interfaces, and call edges across languages while mapping added, modified, and removed code changes."
-      };
+      return bucket("code-diff-analysis", "codeDiffAnalysis");
     }
     if (lower.includes("target") || lower.includes("resolver")) {
-      return {
-        key: "target-resolution",
-        title: "Repository, Branch & PR Resolution",
-        role: "Non-Destructive Ref Loader",
-        description:
-          "Resolves local checkouts, branch comparisons, and remote GitHub or Azure DevOps pull requests without altering working files."
-      };
+      return bucket("target-resolution", "targetResolution");
     }
     if (lower.includes("agent") || lower.includes("enricher")) {
-      return {
-        key: "agent-execution",
-        title: "AI Insights & Worktree PR Automation",
-        role: "Grounded Q&A & Autonomous Edits",
-        description:
-          "Answers deep architectural questions and applies queued code changes inside isolated Git worktrees to open pull requests."
-      };
+      return bucket("agent-execution", "agentExecution");
     }
     if (lower.includes("flow") || lower.includes("improvement") || lower.includes("engine")) {
-      return {
-        key: "flow-synthesis",
-        title: "System Flow & Hotspot Orchestration",
-        role: "Pipeline Synthesis & Quality Checks",
-        description:
-          "Synthesizes end-to-end system flows, detects architectural improvement hotspots, and coordinates live workspace refreshes."
-      };
+      return bucket("flow-synthesis", "flowSynthesis");
     }
     if (lower.includes("fraud") || lower.includes("risk") || lower.includes("valid")) {
-      return {
-        key: "risk-validation",
-        title: "Risk & Policy Validation",
-        role: "Pre-Execution Safety Checks",
-        description:
-          "Evaluates business rules and real-time risk signals before allowing downstream state mutations."
-      };
+      return bucket("risk-validation", "riskValidation");
     }
-    const stem = cleanConceptStem(node.name) || "Core";
-    return {
-      key: `app-${stem.toLowerCase()}`,
-      title: `${stem} Workflow Coordination`,
-      role: "Business Process Orchestration",
-      description: `Orchestrates ${stem.toLowerCase()} operations across domain policies and persistence boundaries.`
-    };
+    const stem = stemOf("core", "Core");
+    return bucket(`app-${stem.key}`, "appStem", stem.display);
   }
 
   if (stage.layer === "domain") {
     if (lower.includes("forge")) {
-      return {
-        key: "forge-clients",
-        title: "GitHub & Azure DevOps Forge Clients",
-        role: "Multi-Forge Auth & PR Operations",
-        description:
-          "Authenticates via environment tokens or Git credentials to inspect and create pull requests across GitHub and Azure DevOps."
-      };
+      return bucket("forge-clients", "forgeClients");
     }
     if (lower.includes("ai-provider") || lower.includes("setting") || lower.includes("provider")) {
-      return {
-        key: "ai-settings",
-        title: "Pluggable AI Providers & Settings",
-        role: "Model Routing & Configuration",
-        description:
-          "Manages pluggable AI backends, encrypted local settings, and structured multi-file edit plans."
-      };
+      return bucket("ai-settings", "aiSettings");
     }
-    const stem = cleanConceptStem(node.name) || "Domain";
-    return {
-      key: `dom-${stem.toLowerCase()}`,
-      title: `${stem} Domain Rules`,
-      role: "Core Entities & Contracts",
-      description: `Defines ${stem.toLowerCase()} domain rules, calculations, and shared service contracts.`
-    };
+    const stem = stemOf("domain", "Domain");
+    return bucket(`dom-${stem.key}`, "domainStem", stem.display);
   }
 
   if (stage.layer === "infrastructure") {
     if (lower.includes("git")) {
-      return {
-        key: "git-vcs",
-        title: "Git Object & Diff Inspection",
-        role: "Version Control Adapter",
-        description:
-          "Reads source trees directly from Git commits, branches, and pull request refs while parsing unified diffs."
-      };
+      return bucket("git-vcs", "gitVcs");
     }
-    const stem = cleanConceptStem(node.name) || "Storage";
-    return {
-      key: `infra-${stem.toLowerCase()}`,
-      title: `${stem} Persistence & Gateways`,
-      role: "Repository & Storage Adapter",
-      description: `Persists and retrieves ${stem.toLowerCase()} records across underlying database and storage systems.`
-    };
+    const stem = stemOf("storage", "Storage");
+    return bucket(`infra-${stem.key}`, "infraStem", stem.display);
   }
 
   if (stage.layer === "external") {
     return {
       key: `ext-${node.id}`,
       title: node.name,
-      role: "External System Boundary",
-      description: `External integration boundary for ${node.name.toLowerCase()} operations.`
+      role: t("fallback.stages.subFlows.external.role"),
+      description: t("fallback.stages.subFlows.external.description", { nameLower: node.name.toLowerCase() })
     };
   }
 
@@ -487,26 +346,27 @@ function classifyNodeSubFlowBucket(
   };
 }
 
-function buildPlainEnglishEdgeVerb(bucketEdges: ArchEdge[]): string {
+function buildPlainEnglishEdgeVerb(bucketEdges: ArchEdge[], t: Translator): string {
   if (bucketEdges.some((e) => e.kind === "layer_bypass")) {
-    return "direct bypass";
+    return t("fallback.stages.edges.directBypass");
   }
   if (bucketEdges.some((e) => e.kind === "external_io")) {
-    return "external I/O";
+    return t("fallback.stages.edges.externalIo");
   }
   if (bucketEdges.some((e) => e.isResolvedFromInterface)) {
-    return "service call";
+    return t("fallback.stages.edges.serviceCall");
   }
   if (bucketEdges.some((e) => e.kind === "calls")) {
-    return "invokes";
+    return t("fallback.stages.edges.invokes");
   }
-  return "flows to";
+  return t("fallback.stages.edges.flowsTo");
 }
 
 export function synthesizeMainSystemFlow(
   repoName: string,
   nodes: ArchNode[],
-  edges: ArchEdge[]
+  edges: ArchEdge[],
+  language: LanguageCode = DEFAULT_LANGUAGE
 ): {
   narrative: string;
   source: "deterministic" | "ai_enriched";
@@ -515,6 +375,7 @@ export function synthesizeMainSystemFlow(
   subFlows: SubFlowCluster[];
   subFlowEdges: SubFlowEdge[];
 } {
+  const t = createTranslator(language);
   const nodesByLayer = new Map<ArchitectureLayer, ArchNode[]>();
   for (const node of nodes) {
     const list = nodesByLayer.get(node.layer) ?? [];
@@ -582,14 +443,14 @@ export function synthesizeMainSystemFlow(
       nodeToStageId.set(n.id, stageId);
     }
 
-    const dynamicTitle = buildDynamicStageTitle(bp.layer, concreteFirst);
-    const description = buildPlainEnglishStageDescription(bp, concreteFirst);
+    const dynamicTitle = buildDynamicStageTitle(bp.layer, concreteFirst, t);
+    const description = buildPlainEnglishStageDescription(bp, concreteFirst, t);
 
     stages.push({
       id: stageId,
       order: seq++,
       title: dynamicTitle,
-      subtitle: bp.subtitle,
+      subtitle: t(`fallback.stages.blueprints.${bp.layer}.subtitle`),
       description,
       layer: bp.layer,
       nodeIds: layerNodes.map((n) => n.id),
@@ -615,7 +476,7 @@ export function synthesizeMainSystemFlow(
       { spec: SubFlowBucketSpec; members: ArchNode[] }
     >();
     for (const node of stageNodes) {
-      const spec = classifyNodeSubFlowBucket(stage, node);
+      const spec = classifyNodeSubFlowBucket(stage, node, t);
       const existing = bucketMap.get(spec.key);
       if (existing) {
         existing.members.push(node);
@@ -689,7 +550,7 @@ export function synthesizeMainSystemFlow(
       id: `subedge:${key}`,
       sourceSubFlowId: b.src,
       targetSubFlowId: b.dst,
-      label: buildPlainEnglishEdgeVerb(b.underlying),
+      label: buildPlainEnglishEdgeVerb(b.underlying, t),
       diffStatus
     });
   }
@@ -735,7 +596,7 @@ export function synthesizeMainSystemFlow(
       id: `flowedge:${key}`,
       sourceStageId: bucket.sourceStageId,
       targetStageId: bucket.targetStageId,
-      label: buildPlainEnglishEdgeVerb(bucket.underlying),
+      label: buildPlainEnglishEdgeVerb(bucket.underlying, t),
       diffStatus,
       underlyingEdgeIds: bucket.underlying.map((e) => e.id)
     });
@@ -747,7 +608,7 @@ export function synthesizeMainSystemFlow(
         id: `flowedge:${stages[i].id}=>${stages[i + 1].id}`,
         sourceStageId: stages[i].id,
         targetStageId: stages[i + 1].id,
-        label: "flows to",
+        label: t("fallback.stages.edges.flowsTo"),
         diffStatus: "unchanged",
         underlyingEdgeIds: []
       });
@@ -757,20 +618,17 @@ export function synthesizeMainSystemFlow(
   const changedStages = stages.filter(
     (s) => s.diffCounts.added + s.diffCounts.modified + s.diffCounts.removed > 0
   );
-  const cleanStageSample = stages
-    .slice(0, 2)
-    .map((s) => s.subtitle.toLowerCase())
-    .join(" and ");
-  const diffNote =
+  const cleanStageSample = t.formatList(
+    stages.slice(0, 2).map((s) => s.subtitle.toLowerCase())
+  );
+  const narrativeParams = {
+    repo: repoName,
+    stages: cleanStageSample || t("fallback.system.coreWorkflows")
+  };
+  const narrative =
     changedStages.length > 0
-      ? ` (${changedStages.length} area${
-          changedStages.length === 1 ? "" : "s"
-        } modified in this diff)`
-      : "";
-
-  const narrative = `${repoName} — Coordinates ${
-    cleanStageSample || "core application workflows"
-  } end to end${diffNote}.`;
+      ? t("fallback.system.narrativeChanged", { ...narrativeParams, count: changedStages.length })
+      : t("fallback.system.narrative", narrativeParams);
 
   // Attach recognizable External Dependency badges to every Stage & SubFlow that interacts with external services
   const collectExtBadgesForNodeIds = (

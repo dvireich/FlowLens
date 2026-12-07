@@ -13,6 +13,8 @@ import {
 import { createForgePullRequest, resolveAzdoAuth, resolveGitHubAuth } from "./forge.js";
 import { filesInLayer, findArchitectureLayer } from "./architecture-model.js";
 import { runCmd } from "./git-utils.js";
+import { renderLanguageInstruction } from "./language.js";
+import { createTranslator, type LanguageCode, type Translator } from "../i18n/index.js";
 import type {
   AgentRunState,
   ApplyChangesRequest,
@@ -28,8 +30,13 @@ import type {
 export type CustomQuestionRunner = (
   prompt: string,
   snapshot: MoleCodeSnapshot,
-  req: DeepQuestionRequest
+  req: DeepQuestionInput
 ) => Promise<string>;
+
+/** Typed input of the Ask operation: the question and the language the answer is written in. */
+export interface DeepQuestionInput extends DeepQuestionRequest {
+  language: LanguageCode;
+}
 
 export type CustomChangeApplier = (ctx: {
   worktreePath: string;
@@ -179,7 +186,8 @@ function codeFenceLanguage(filePath: string): string {
 /** Grounds a question about one flow (journey) in its steps' code locations, snippets, and diffs. */
 function buildScenarioContext(
   snapshot: MoleCodeSnapshot,
-  scenario: FlowScenario
+  scenario: FlowScenario,
+  t: Translator
 ): {
   contextMarkdown: string;
   referencedFiles: string[];
@@ -243,14 +251,14 @@ function buildScenarioContext(
   const deterministicSummary = [
     `### ${scenario.title}`,
     `${scenario.story} ${scenario.outcome}`.trim(),
-    `**Steps (${steps.length}):**\n` +
+    `**${t("fallback.ask.steps", { count: steps.length })}:**\n` +
       steps
         .map(
           ({ step, location }) =>
             `${step.order}. **${step.title}** (\`${location}\`) — ${step.story}`
         )
         .join("\n"),
-    evidence.length > 0 ? `**Code evidence:**\n\n${evidence.join("\n\n")}` : ""
+    evidence.length > 0 ? `**${t("fallback.ask.codeEvidence")}:**\n\n${evidence.join("\n\n")}` : ""
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -260,7 +268,8 @@ function buildScenarioContext(
 
 function buildElementContext(
   snapshot: MoleCodeSnapshot,
-  req: DeepQuestionRequest
+  req: DeepQuestionRequest,
+  t: Translator
 ): {
   contextMarkdown: string;
   referencedFiles: string[];
@@ -277,7 +286,7 @@ function buildElementContext(
   const archLayer = scenario ? undefined : findArchitectureLayer(snapshot.architecture, req.elementId);
 
   if (scenario) {
-    const flowContext = buildScenarioContext(snapshot, scenario);
+    const flowContext = buildScenarioContext(snapshot, scenario, t);
     flowContext.referencedFiles.forEach((f) => referencedFiles.add(f));
     sections.push(flowContext.contextMarkdown);
     deterministicSummary = flowContext.deterministicSummary;
@@ -295,6 +304,14 @@ function buildElementContext(
         .filter((c) => c.toLayerId === archLayer.id)
         .map((c) => `- called by ${s.name}: ${c.why}`)
     );
+    const callsOutText = archLayer.calls.map(
+      (c) => `- ${t("fallback.ask.callsLayer", { name: nameOf(c.toLayerId), why: c.why })}`
+    );
+    const callsInText = siblings.flatMap((s) =>
+      s.calls
+        .filter((c) => c.toLayerId === archLayer.id)
+        .map((c) => `- ${t("fallback.ask.calledByLayer", { name: s.name, why: c.why })}`)
+    );
     const flows = (snapshot.scenarios ?? []).filter((sc) => archLayer.flows.includes(sc.id));
     sections.push(
       `Selected Architecture Layer: ${archLayer.name}`,
@@ -309,8 +326,10 @@ function buildElementContext(
     );
     deterministicSummary =
       `### ${archLayer.name}\n\n${archLayer.purpose}\n\n` +
-      (callsOut.length + callsIn.length > 0 ? `**Calls:**\n${[...callsOut, ...callsIn].join("\n")}\n\n` : "") +
-      `**Modules (${files.length}):** ${files
+      (callsOutText.length + callsInText.length > 0
+        ? `**${t("fallback.ask.calls")}:**\n${[...callsOutText, ...callsInText].join("\n")}\n\n`
+        : "") +
+      `**${t("fallback.ask.modules", { count: files.length })}:** ${files
         .slice(0, 12)
         .map((f) => `\`${f}\``)
         .join(", ")}`;
@@ -339,10 +358,10 @@ function buildElementContext(
           .join("\n")
     );
     deterministicSummary =
-      `### ${snapshot.target.repoName} — System Overview\n\n` +
+      `### ${t("fallback.ask.systemOverview", { repo: snapshot.target.repoName })}\n\n` +
       `${snapshot.mainFlow.narrative}\n\n` +
       (scenarios.length > 0
-        ? `**Primary End-to-End Flows:**\n` +
+        ? `**${t("fallback.ask.primaryFlows")}:**\n` +
           scenarios
             .slice(0, 4)
             .map((sc) => `- **${sc.title}** — ${sc.story}`)
@@ -366,16 +385,20 @@ function buildElementContext(
       deterministicSummary =
         `### ${stage.title}\n\n` +
         `${stage.description}\n\n` +
-        `**Key Components (${stageNodes.length}):**\n` +
+        `**${t("fallback.ask.keyComponents", { count: stageNodes.length })}:**\n` +
         stageNodes
           .slice(0, 8)
           .map(
             (n) =>
-              `- **\`${n.name}\`** (\`${n.filePath}:${n.startLine}\`, status: \`${n.diffStatus}\`) — ${n.summary}`
+              `- **\`${n.name}\`** (\`${n.filePath}:${n.startLine}\`, ${t("fallback.ask.status")}: \`${n.diffStatus}\`) — ${n.summary}`
           )
           .join("\n") +
         (stage.diffCounts.added + stage.diffCounts.modified + stage.diffCounts.removed > 0
-          ? `\n\n**Active Diff Impact:** +${stage.diffCounts.added} added, ~${stage.diffCounts.modified} modified, -${stage.diffCounts.removed} removed.`
+          ? `\n\n**${t("fallback.ask.diffImpact")}:** ${t("fallback.ask.diffImpactCounts", {
+              added: stage.diffCounts.added,
+              modified: stage.diffCounts.modified,
+              removed: stage.diffCounts.removed
+            })}`
           : "");
     }
   } else if (req.elementType === "improvement") {
@@ -390,9 +413,9 @@ function buildElementContext(
       );
       deterministicSummary =
         `### ✨ ${imp.title}\n\n` +
-        `- **What to change:** ${imp.whatToChange}\n` +
-        `- **Why it matters:** ${imp.whyItMatters}\n` +
-        `- **Affected files:** ${imp.affectedFiles.map((f) => `\`${f}\``).join(", ")}`;
+        `- **${t("fallback.ask.whatToChange")}:** ${imp.whatToChange}\n` +
+        `- **${t("fallback.ask.whyItMatters")}:** ${imp.whyItMatters}\n` +
+        `- **${t("fallback.ask.affectedFiles")}:** ${imp.affectedFiles.map((f) => `\`${f}\``).join(", ")}`;
     }
   } else if (req.elementType === "edge") {
     const edge =
@@ -414,13 +437,17 @@ function buildElementContext(
         src?.codeSnippet ? `Caller Snippet (${src.filePath}):\n${src.codeSnippet}` : "",
         dst?.codeSnippet ? `Target Snippet (${dst.filePath}):\n${dst.codeSnippet}` : ""
       );
+      const layerName = (layer: MoleCodeSnapshot["nodes"][number]["layer"]): string =>
+        t("fallback.improvements.layerName", { layer: t(`labels.layers.${layer}`) });
       deterministicSummary =
-        `### Flow Connection: \`${src?.name ?? edge.source}\` → \`${dst?.name ?? edge.target}\`\n\n` +
-        `- **Kind:** \`${edge.kind}\`${edge.viaInterface ? ` (resolved via DI interface \`${edge.viaInterface}\`)` : ""}\n` +
-        `- **Call / Trigger:** \`${edge.label ?? "dependency"}\`\n` +
-        `- **Diff Status:** \`${edge.diffStatus}\`\n` +
-        (src ? `- **Source:** \`${src.filePath}:${src.startLine}\` (${src.layer} layer)\n` : "") +
-        (dst ? `- **Target:** \`${dst.filePath}:${dst.startLine}\` (${dst.layer} layer)` : "");
+        `### ${t("fallback.ask.flowConnection")}: \`${src?.name ?? edge.source}\` → \`${dst?.name ?? edge.target}\`\n\n` +
+        `- **${t("fallback.ask.kind")}:** \`${edge.kind}\`${
+          edge.viaInterface ? ` (${t("fallback.ask.resolvedViaInterface", { name: `\`${edge.viaInterface}\`` })})` : ""
+        }\n` +
+        `- **${t("fallback.ask.callOrTrigger")}:** \`${edge.label ?? t("fallback.ask.dependency")}\`\n` +
+        `- **${t("fallback.ask.diffStatus")}:** \`${edge.diffStatus}\`\n` +
+        (src ? `- **${t("fallback.ask.source")}:** \`${src.filePath}:${src.startLine}\` (${layerName(src.layer)})\n` : "") +
+        (dst ? `- **${t("fallback.ask.target")}:** \`${dst.filePath}:${dst.startLine}\` (${layerName(dst.layer)})` : "");
     }
   } else {
     // Node or Method
@@ -455,14 +482,18 @@ function buildElementContext(
       );
 
       deterministicSummary =
-        `### \`${node.name}\` (${node.layer} layer)\n\n` +
+        `### \`${node.name}\` (${t("fallback.improvements.layerName", { layer: t(`labels.layers.${node.layer}`) })})\n\n` +
         `${node.summary}\n\n` +
-        `- **Location:** \`${node.filePath}:${node.startLine}-${node.endLine}\`\n` +
-        `- **Diff Status:** \`${node.diffStatus}\`${node.diffSummary ? ` — ${node.diffSummary}` : ""}\n` +
-        `- **Inbound Callers (${inbound.length}):** ${inbound.slice(0, 6).join(", ") || "Top-level entrypoint"}\n` +
-        `- **Outbound Dependencies (${outbound.length}):** ${outbound.slice(0, 6).join(", ") || "None (leaf component)"}\n` +
+        `- **${t("fallback.ask.location")}:** \`${node.filePath}:${node.startLine}-${node.endLine}\`\n` +
+        `- **${t("fallback.ask.diffStatus")}:** \`${node.diffStatus}\`${node.diffSummary ? ` — ${node.diffSummary}` : ""}\n` +
+        `- **${t("fallback.ask.inboundCallers", { count: inbound.length })}:** ${
+          inbound.slice(0, 6).join(", ") || t("fallback.ask.topLevelEntrypoint")
+        }\n` +
+        `- **${t("fallback.ask.outboundDependencies", { count: outbound.length })}:** ${
+          outbound.slice(0, 6).join(", ") || t("fallback.ask.noneLeaf")
+        }\n` +
         (node.methods.length > 0
-          ? `- **Methods (${node.methods.length}):** ${node.methods
+          ? `- **${t("fallback.ask.methods", { count: node.methods.length })}:** ${node.methods
               .slice(0, 6)
               .map((m) => `\`${m.signature}\` (${m.diffStatus})`)
               .join(", ")}`
@@ -475,7 +506,7 @@ function buildElementContext(
     referencedFiles: Array.from(referencedFiles),
     deterministicFallback:
       deterministicSummary ||
-      `MoleCode structural context for \`${req.elementId}\` in ${snapshot.target.repoName}.`
+      t("fallback.ask.structuralContext", { id: `\`${req.elementId}\``, repo: snapshot.target.repoName })
   };
 }
 
@@ -542,16 +573,17 @@ async function queryDirectLlmApi(prompt: string): Promise<{ text: string; provid
 
 export async function answerDeepQuestion(
   snapshot: MoleCodeSnapshot,
-  req: DeepQuestionRequest,
+  req: DeepQuestionInput,
   customRunner?: CustomQuestionRunner
 ): Promise<DeepQuestionResponse> {
+  const t = createTranslator(req.language);
   const { contextMarkdown, referencedFiles, deterministicFallback } =
-    buildElementContext(snapshot, req);
+    buildElementContext(snapshot, req, t);
 
   const fullPrompt = [
     "You are MoleCode, an architectural intelligence assistant.",
     "Answer the developer's question concisely and accurately using ONLY the grounded repository code, call graph, and Git diff context below.",
-    "Reply in the same language as the developer's question (e.g., Hebrew if asked in Hebrew, English if asked in English).",
+    renderLanguageInstruction(req.language),
     "Cite exact symbol names and file:line locations where relevant.",
     "",
     "=== GROUNDED GRAPH CONTEXT ===",
@@ -587,7 +619,7 @@ export async function answerDeepQuestion(
 
   // Deterministic structural fallback (zero-setup / offline guarantee)
   return {
-    answer: `${deterministicFallback}\n\n> **Question:** ${req.question}\n> *Synthesized directly from MoleCode static AST, DI call graph, and Git diff.*`,
+    answer: `${deterministicFallback}\n\n> **${t("fallback.ask.question")}:** ${req.question}\n> *${t("fallback.ask.synthesizedNote")}*`,
     provider: "deterministic-structural",
     referencedFiles
   };

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { createTranslator, DEFAULT_LANGUAGE, type Translator } from "../../i18n/index.js";
 import type {
   ArchitectureLayer,
   ArchNode,
@@ -256,44 +257,29 @@ export function formatArchitecturalTitle(
   return words.join(" ");
 }
 
-const TRIGGER_ROLE: Record<TriggerKind, string> = {
-  http_route: "HTTP entry point",
-  cli_command: "Command-line entry point",
-  mcp_tool: "Agent tool entry point",
-  ui_action: "UI entry point",
-  event_consumer: "Event handler",
-  scheduled_job: "Scheduled job",
-  orchestrator: "Workflow coordinator"
-};
-
-const LAYER_ROLE: Record<ArchitectureLayer, string> = {
-  presentation: "Screen component",
-  api: "Request handler",
-  application: "Workflow coordinator",
-  domain: "Business rules",
-  infrastructure: "Infrastructure adapter",
-  shared: "Shared types & helpers",
-  external: "External system"
-};
-
 /**
  * Names the job a part plays, derived only from structural facts (trigger, kind, layer, I/O).
  * Never from the symbol's name: names are what we are trying to explain, not evidence of a role.
  */
-export function describeStructuralRole(facts: {
-  kind: ArchNodeKind;
-  layer: ArchitectureLayer;
-  triggerKind?: TriggerKind;
-  touchesExternalSystems?: boolean;
-}): string {
-  if (facts.triggerKind) return TRIGGER_ROLE[facts.triggerKind];
-  if (facts.kind === "interface") return "Contract";
-  if (facts.kind === "repository") return "Data store";
-  if (facts.kind === "record") return "Data shape";
+export function describeStructuralRole(
+  facts: {
+    kind: ArchNodeKind;
+    layer: ArchitectureLayer;
+    triggerKind?: TriggerKind;
+    touchesExternalSystems?: boolean;
+  },
+  t: Translator = createTranslator(DEFAULT_LANGUAGE)
+): string {
+  if (facts.triggerKind) return t(`fallback.structure.roles.trigger.${facts.triggerKind}`);
+  if (facts.kind === "interface") return t("fallback.structure.roles.contract");
+  if (facts.kind === "repository") return t("fallback.structure.roles.dataStore");
+  if (facts.kind === "record") return t("fallback.structure.roles.dataShape");
   if (facts.layer === "infrastructure" && facts.touchesExternalSystems) {
-    return "I/O adapter";
+    return t("fallback.structure.roles.ioAdapter");
   }
-  return LAYER_ROLE[facts.layer] ?? "Building block";
+  return facts.layer
+    ? t(`fallback.structure.roles.layer.${facts.layer}`)
+    : t("fallback.structure.roles.buildingBlock");
 }
 
 function synthesizeRolePhrase(
@@ -382,41 +368,24 @@ function describeNodePurpose(params: {
   };
 }
 
-const TRIGGER_PURPOSE: Record<TriggerKind, string> = {
-  http_route: "Entry point for HTTP requests: it takes each request and passes it to the code that does the work.",
-  cli_command: "Entry point for command-line runs: it reads what was asked for and starts the work.",
-  mcp_tool: "Entry point for AI agent tool calls: it takes each call and passes it to the code that answers it.",
-  ui_action: "Entry point for what the user does on screen.",
-  event_consumer: "Picks up incoming events or messages and processes them.",
-  scheduled_job: "Runs on a schedule, without anyone asking.",
-  orchestrator: "Coordinates a workflow that other parts of the system start."
-};
-
-export function describeStructuralPurpose(facts: {
-  kind: ArchNodeKind;
-  layer: ArchitectureLayer;
-  triggerKind?: TriggerKind;
-  touchesExternalSystems?: boolean;
-}): string {
-  if (facts.triggerKind) return TRIGGER_PURPOSE[facts.triggerKind];
-  if (facts.kind === "interface") {
-    return "A contract that implementations follow, so callers depend on its shape rather than on one implementation.";
+export function describeStructuralPurpose(
+  facts: {
+    kind: ArchNodeKind;
+    layer: ArchitectureLayer;
+    triggerKind?: TriggerKind;
+    touchesExternalSystems?: boolean;
+  },
+  t: Translator = createTranslator(DEFAULT_LANGUAGE)
+): string {
+  if (facts.triggerKind) return t(`fallback.structure.purposes.trigger.${facts.triggerKind}`);
+  if (facts.kind === "interface") return t("fallback.structure.purposes.contract");
+  if (facts.kind === "record") return t("fallback.structure.purposes.dataShape");
+  if (facts.layer === "infrastructure" && facts.touchesExternalSystems) {
+    return t("fallback.structure.purposes.infrastructureIo");
   }
-  if (facts.kind === "record") {
-    return "A data shape passed between parts of the system.";
-  }
-  const byLayer: Record<ArchitectureLayer, string> = {
-    presentation: "Part of the user interface.",
-    api: "Takes requests from outside and passes them to the code that does the work.",
-    application: "Coordinates work across other parts of the code.",
-    domain: "Holds logic that other parts of the code depend on.",
-    infrastructure: facts.touchesExternalSystems
-      ? "Reads from and writes to systems outside the code, such as files, Git or remote services."
-      : "Low-level plumbing that other parts build on.",
-    shared: "Types and helpers shared across modules.",
-    external: "A system outside this codebase that the code talks to."
-  };
-  return byLayer[facts.layer] ?? "A building block used by other parts of the code.";
+  return facts.layer
+    ? t(`fallback.structure.purposes.layer.${facts.layer}`)
+    : t("fallback.structure.purposes.buildingBlock");
 }
 const CODE_SYMBOL_EXTERNAL_PATTERNS: Array<{
   regex: RegExp;

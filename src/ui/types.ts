@@ -674,6 +674,8 @@ export interface DeepQuestionRequest {
   question: string;
   elementType: "stage" | "node" | "edge" | "method" | "improvement";
   elementId: string;
+  /** Language to answer in; defaults to the language the interface is showing. */
+  language?: LanguageCode;
 }
 
 export interface DeepQuestionResponse {

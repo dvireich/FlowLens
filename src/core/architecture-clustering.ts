@@ -4,7 +4,6 @@ import {
   type ArchitectureEvidence,
   type ArchitectureModuleEvidence,
   ARCHITECTURE_ROOT_ID,
-  ENTRY_KIND_LABELS,
   EXTERNAL_SYSTEM_LABELS,
   finalizeArchitecture,
   GroundingVocabulary,
@@ -15,6 +14,7 @@ import {
   TOOLING_LAYER_ID
 } from "./architecture-model.js";
 import type { ArchitectureModel, ExternalServiceKind, TriggerKind } from "./types.js";
+import { createTranslator, DEFAULT_LANGUAGE, isWrittenIn, type Translator } from "../i18n/index.js";
 
 /** Objective shape of a good layer tree, shared by the deterministic builder and the AI validator. */
 export const ARCHITECTURE_LIMITS = {
@@ -396,10 +396,6 @@ const INTEGRATION_ENTRY_KINDS: ReadonlySet<TriggerKind> = new Set([
 
 const GENERIC_TRANSPORTS: ReadonlySet<ExternalServiceKind> = new Set(["http-api", "filesystem"]);
 
-/** Singular form of an outside system's label, for "<system> access" names. */
-function systemNoun(kind: ExternalServiceKind): string {
-  return EXTERNAL_SYSTEM_LABELS[kind].replace(/s$/, "");
-}
 
 /**
  * Names layers by what they do, from evidence the code gives: the ways in it offers, whether it
@@ -419,7 +415,11 @@ class ResponsibilityNamer {
   /** Names of the project and of the outside systems: proper nouns, not code. */
   private readonly properNames: ReadonlySet<string>;
 
+  /** Speaks the language the evidence asks for; names and purposes come from the "fallback" catalog. */
+  private readonly t: Translator;
+
   constructor(private readonly evidence: ArchitectureEvidence) {
+    this.t = createTranslator(evidence.language ?? DEFAULT_LANGUAGE);
     this.moduleByPath = new Map(evidence.modules.map((m) => [m.path, m]));
     this.properNames = new Set(
       [evidence.repoName, ...Object.values(EXTERNAL_SYSTEM_LABELS)].flatMap((n) => n.toLowerCase().split(/\s+/))
@@ -514,15 +514,15 @@ class ResponsibilityNamer {
       const entryLabels = new Map<string, number>();
       for (const m of ms) {
         if (m.triggerKind && INTEGRATION_ENTRY_KINDS.has(m.triggerKind)) {
-          const label = ENTRY_KIND_LABELS[m.triggerKind];
+          const label = this.t(`fallback.entryKinds.${m.triggerKind}`);
           entryLabels.set(label, (entryLabels.get(label) ?? 0) + 1);
         }
       }
       const entryCount = Array.from(entryLabels.values()).reduce((a, b) => a + b, 0);
       if (entryLabels.size >= 2 && entryCount / ms.length >= 0.4) {
         const labels = Array.from(entryLabels.entries()).sort((a, b) => b[1] - a[1]).map(([l]) => l);
-        const full = `Integrations (${labels.join(", ")})`;
-        return full.length <= 40 ? full : "Integrations";
+        const full = this.t("fallback.architecture.integrationsNameWithKinds", { kinds: labels.join(", ") });
+        return full.length <= 40 ? full : this.t("fallback.architecture.integrationsName");
       }
       const [best, runnerUp] = scoredTerms[i]!;
       const first = best ? this.surfaceOf(best[0]) : undefined;
@@ -533,8 +533,16 @@ class ResponsibilityNamer {
         const mainScreen = rankByCentrality(ms.filter((m) => m.drawsScreen).map((m) => m.path), dependencies)
           .map((p) => this.moduleByPath.get(p)!.title.split(" "))
           .find((words) => words.length >= 2);
-        if (mainScreen) return `${capitalize(mainScreen.slice(0, 2).join(" ").toLowerCase())} UI`;
-        return phrase ? `${capitalize(phrase.span)} UI` : first ? `${capitalize(first)} UI` : "User interface";
+        const screenName = mainScreen
+          ? capitalize(mainScreen.slice(0, 2).join(" ").toLowerCase())
+          : phrase
+            ? capitalize(phrase.span)
+            : first
+              ? capitalize(first)
+              : undefined;
+        return screenName
+          ? this.t("fallback.architecture.uiName", { name: screenName })
+          : this.t("fallback.architecture.userInterfaceName");
       }
       const systems = new Map<ExternalServiceKind, number>();
       for (const m of ms) {
@@ -545,8 +553,11 @@ class ResponsibilityNamer {
         // A generic transport only names a layer when nothing more specific is touched.
         const specific = Array.from(systems.entries()).filter(([k]) => !GENERIC_TRANSPORTS.has(k));
         const ranked = (specific.length > 0 ? specific : Array.from(systems.entries())).sort((a, b) => b[1] - a[1]);
-        const top = ranked.filter(([, n]) => n * 2 >= ranked[0]![1]).slice(0, 2).map(([k]) => systemNoun(k));
-        return `${capitalize(top.join(" & "))} access`;
+        const top = ranked
+          .filter(([, n]) => n * 2 >= ranked[0]![1])
+          .slice(0, 2)
+          .map(([k]) => this.t(`fallback.externalSystemNouns.${k}`));
+        return this.t("fallback.architecture.accessName", { systems: capitalize(top.join(" & ")) });
       }
       if (ms.length === 1) return ms[0]!.title;
       const orchestrator = ms.find((m) => m.triggerKind === "orchestrator");
@@ -555,7 +566,7 @@ class ResponsibilityNamer {
         return own.split(" ").some((w) => sameWordFamily(w, first)) ? capitalize(own) : `${capitalize(first)} ${own}`;
       }
       if (phrase) return capitalize(ms.length <= 3 && phrase.title.split(" ").length <= 3 ? phrase.title : phrase.span);
-      if (!first) return "Shared parts";
+      if (!first) return this.t("fallback.architecture.sharedPartsName");
       return second ? `${capitalize(first)} & ${second}` : capitalize(first);
     });
 
@@ -754,34 +765,55 @@ class ResponsibilityNamer {
       m && m.nodeIds.length === 1 && m.doc && this.readsAsProse(m.doc) ? m.doc : undefined;
     if (ms.length === 1 && ownDoc(ms[0])) return ownDoc(ms[0])!;
 
-    const audiences = integrationAudiences(ms);
-    if (audiences.length > 0) return `Lets you use ${repo} from ${joinPlain(audiences)}.`;
+    const t = this.t;
+    const audiences = integrationAudiences(ms).map((k) => t(`fallback.entryAudiences.${k}`));
+    if (audiences.length > 0) return t("fallback.architecture.integrations", { repo, audiences: t.formatList(audiences) });
 
-    const topic = joinPlain(topics);
+    // Topics are the code's own words: said as a phrase ("the map and text") or, where the language
+    // reads them better so, as a short list of terms ("map, text").
+    const topic = t.formatList(topics);
+    const terms = topics.join(", ");
     const screens = ms.filter((m) => m.drawsScreen).length;
     const presentation = ms.filter((m) => m.presentation || m.drawsScreen).length;
     if (screens / ms.length >= 0.5 || (screens > 0 && presentation / ms.length >= 0.6)) {
-      return topic ? `Draws the ${topic} on screen.` : "Draws what you see on screen.";
+      return topic ? t("fallback.architecture.drawsTopic", { topic, terms }) : t("fallback.architecture.drawsScreen");
     }
 
     // The layer that runs the system's main work does what the system does.
     const systemPurpose = this.systemPurpose();
     if (depth === 0 && systemPurpose && ms.some((m) => m.triggerKind === "orchestrator")) return systemPurpose;
 
-    const systems = accessedSystems(ms);
-    if (systems.length > 0) {
-      const talks = `Talks to ${joinPlain(systems)} for the rest of ${repo}.`;
-      return this.grounded(talks, ms) || !topic ? talks : `Talks to ${joinPlain(systems)} to work with the ${topic}.`;
+    const systemKinds = accessedSystems(ms);
+    if (systemKinds.length > 0) {
+      const systems = t.formatList(systemKinds.map((k) => t(`fallback.externalSystems.${k}`)));
+      const talks = t("fallback.architecture.talks", { systems, repo });
+      // Whether the plain sentence is grounded is judged on its English form, the language the code's
+      // own words are in, so every language picks the same sentence.
+      const english = createTranslator(DEFAULT_LANGUAGE);
+      const talksInEnglish = english("fallback.architecture.talks", {
+        systems: english.formatList(systemKinds.map((k) => english(`fallback.externalSystems.${k}`))),
+        repo
+      });
+      return this.grounded(talksInEnglish, ms) || !topic
+        ? talks
+        : t("fallback.architecture.talksAbout", { systems, topic, terms });
     }
 
     // The doc of the module the layer is organised around speaks for the layer.
     const centralDoc = ownDoc(this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? ""));
     if (centralDoc) return centralDoc;
-    if (topic) return `Handles the ${topic}.`;
-    // Nothing else to go on: say which code it holds, by the last word of its main module's name.
+    if (topic) return t("fallback.architecture.handles", { topic, terms });
+    // Nothing else to go on: say which code it holds, by the last word of its main module's name
+    // that is long enough to tie the sentence to the code (a catalog named "he" falls back to its folder).
     const central = this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? "");
-    const word = central ? splitWords(central.title).pop() : undefined;
-    return word ? `Holds the ${word} code.` : `Supports the rest of ${repo}.`;
+    const titleWords = central ? splitWords(central.title) : [];
+    const longEnough = (words: string[]): string | undefined =>
+      [...words].reverse().find((w) => w.length >= MIN_GROUNDING_WORD);
+    const word =
+      longEnough(titleWords) ??
+      (central ? longEnough(splitWords(path.posix.dirname(central.path))) : undefined) ??
+      titleWords.pop();
+    return word ? t("fallback.architecture.holdsCode", { word }) : t("fallback.architecture.supports", { repo });
   }
 
   /** The project's own one-line description, without the leading project name, when it is short prose. */
@@ -796,10 +828,12 @@ class ResponsibilityNamer {
   }
 
   /**
-   * Prose a newcomer can read: short, and free of code names (a camelCase or PascalCase word, a
+   * Prose a newcomer can read: written in the explanation language (an author's English doc is not
+   * shown as a Hebrew purpose), short, and free of code names (a camelCase or PascalCase word, a
    * snake_case or dotted name, or any of this repository's own module or function names).
    */
   private readsAsProse(text: string): boolean {
+    if (!isWrittenIn(text, this.t.language)) return false;
     if (text.length > MAX_PURPOSE_CHARS || /[`_(){}<>]|\w\.\w/.test(text)) return false;
     return !text.split(/[^A-Za-z0-9-]+/).some((token) => this.isCodeToken(token));
   }
@@ -853,7 +887,7 @@ interface TopicEvidence {
 }
 
 /** Who reaches a group through its entry points, when the group is an integration surface. */
-function integrationAudiences(modules: readonly ArchitectureModuleEvidence[]): string[] {
+function integrationAudiences(modules: readonly ArchitectureModuleEvidence[]): TriggerKind[] {
   const kinds = new Map<TriggerKind, number>();
   for (const m of modules) {
     if (m.triggerKind && INTEGRATION_ENTRY_KINDS.has(m.triggerKind)) kinds.set(m.triggerKind, (kinds.get(m.triggerKind) ?? 0) + 1);
@@ -862,11 +896,11 @@ function integrationAudiences(modules: readonly ArchitectureModuleEvidence[]): s
   if (kinds.size === 0 || entries / Math.max(1, modules.length) < 0.4) return [];
   return Array.from(kinds.entries())
     .sort((a, b) => b[1] - a[1])
-    .map(([k]) => ENTRY_KIND_AUDIENCE[k]);
+    .map(([k]) => k);
 }
 
 /** The specific outside systems a group talks to, when most of its modules talk to one. */
-function accessedSystems(modules: readonly ArchitectureModuleEvidence[]): string[] {
+function accessedSystems(modules: readonly ArchitectureModuleEvidence[]): ExternalServiceKind[] {
   const systems = new Map<ExternalServiceKind, number>();
   for (const m of modules) {
     for (const k of m.externalSystems) if (k !== "filesystem") systems.set(k, (systems.get(k) ?? 0) + 1);
@@ -875,19 +909,9 @@ function accessedSystems(modules: readonly ArchitectureModuleEvidence[]): string
   if (systems.size === 0 || touching / Math.max(1, modules.length) < 0.5) return [];
   const specific = Array.from(systems.entries()).filter(([k]) => !GENERIC_TRANSPORTS.has(k));
   const ranked = (specific.length > 0 ? specific : Array.from(systems.entries())).sort((a, b) => b[1] - a[1]);
-  return ranked.filter(([, n]) => n * 2 >= ranked[0]![1]).slice(0, 3).map(([k]) => EXTERNAL_SYSTEM_LABELS[k]);
+  return ranked.filter(([, n]) => n * 2 >= ranked[0]![1]).slice(0, 3).map(([k]) => k);
 }
 
-/** How each way in reaches the product, said from the user's side. */
-const ENTRY_KIND_AUDIENCE: Record<TriggerKind, string> = {
-  cli_command: "the terminal",
-  http_route: "a browser or any HTTP client",
-  mcp_tool: "AI agents over MCP",
-  event_consumer: "background workers",
-  scheduled_job: "a schedule",
-  ui_action: "the screen",
-  orchestrator: "other code"
-};
 class DeterministicArchitectureBuilder {
   private readonly titleByPath: Map<string, string>;
   private readonly kernel: Set<string>;

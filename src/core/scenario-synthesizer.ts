@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { createTranslator, DEFAULT_LANGUAGE, type LanguageCode, type Translator } from "../i18n/index.js";
 import { formatArchitecturalTitle } from "./analyzer/polyglot-parser.js";
 import type {
   ArchitectureLayer,
@@ -148,12 +149,8 @@ export function readProductNames(repoPath: string): string[] {
   return names;
 }
 
-function joinHumanList(items: string[]): string {
-  const unique = Array.from(new Set(items.filter(Boolean)));
-  if (unique.length === 0) return "";
-  if (unique.length === 1) return unique[0];
-  if (unique.length === 2) return `${unique[0]} and ${unique[1]}`;
-  return `${unique.slice(0, -1).join(", ")}, and ${unique[unique.length - 1]}`;
+function joinHumanList(items: string[], t: Translator): string {
+  return t.formatList(Array.from(new Set(items.filter(Boolean))));
 }
 
 function slugifyId(raw: string): string {
@@ -174,13 +171,13 @@ function isMeaningfulEntryMethod(methodName: string): boolean {
   return !LOW_SIGNAL_METHOD_PATTERN.test(methodName);
 }
 
-function humanizeMethodAction(methodName: string): string {
+function humanizeMethodAction(methodName: string, t: Translator): string {
   const words = toTitleCaseWords(methodName).split(/\s+/).filter(Boolean);
   if (words.length === 0) {
     return "";
   }
   if (words.length === 1) {
-    return `Execute ${words[0]}`;
+    return t("fallback.journeys.executeMethod", { name: words[0]! });
   }
   return words.slice(0, 4).join(" ");
 }
@@ -208,30 +205,33 @@ function buildScenarioTitle(params: {
   focusMethod?: MemberMethod;
   activeSteps: ArchNode[];
   externalDeps: ExternalDependencyBadgeInfo[];
+  t: Translator;
 }): string {
-  const { repoName, triggerLabel, triggerNode, triggerKind, focusMethod, activeSteps, externalDeps } =
+  const { repoName, triggerLabel, triggerNode, triggerKind, focusMethod, activeSteps, externalDeps, t } =
     params;
-  const product = repoName.trim() || "the app";
+  const product = repoName.trim() || t("fallback.journeys.theApp");
   const channel = triggerLabel.split("·")[0]?.trim() ?? "";
   const domainSubject = extractDomainSubjectTitle(triggerNode);
 
   let leadPhrase = "";
   if (focusMethod && isMeaningfulEntryMethod(focusMethod.name)) {
-    leadPhrase = humanizeMethodAction(focusMethod.name);
+    leadPhrase = humanizeMethodAction(focusMethod.name, t);
   } else if (triggerKind === "http_route") {
-    leadPhrase = `Use ${product} over HTTP`;
+    leadPhrase = t("fallback.journeys.titles.http", { product });
   } else if (triggerKind === "cli_command") {
-    leadPhrase = `Use ${product} from the terminal`;
+    leadPhrase = t("fallback.journeys.titles.cli", { product });
   } else if (triggerKind === "mcp_tool") {
-    leadPhrase = channel ? `Let AI agents use ${product} via ${channel}` : `Let AI agents use ${product}`;
+    leadPhrase = channel
+      ? t("fallback.journeys.titles.mcpVia", { product, channel })
+      : t("fallback.journeys.titles.mcp", { product });
   } else if (triggerKind === "event_consumer") {
-    leadPhrase = `Process ${domainSubject} work in the background`;
+    leadPhrase = t("fallback.journeys.titles.event", { subject: domainSubject });
   } else if (triggerKind === "scheduled_job") {
-    leadPhrase = `Run scheduled ${domainSubject} work`;
+    leadPhrase = t("fallback.journeys.titles.scheduled", { subject: domainSubject });
   } else if (triggerKind === "ui_action") {
-    leadPhrase = `Use ${product} on screen`;
+    leadPhrase = t("fallback.journeys.titles.ui", { product });
   } else {
-    leadPhrase = `Run the core ${domainSubject} work`;
+    leadPhrase = t("fallback.journeys.titles.core", { subject: domainSubject });
   }
 
   const lastStep = activeSteps[activeSteps.length - 1];
@@ -247,9 +247,9 @@ function buildScenarioTitle(params: {
     const noun =
       lastSubject &&
       !leadPhrase.toLowerCase().includes(lastSubject.toLowerCase())
-        ? `${lastSubject} State`
-        : "Order & Ledger State";
-    tailPhrase = `Persist SQL ${noun}`;
+        ? t("fallback.journeys.titles.stateNoun", { subject: lastSubject })
+        : t("fallback.journeys.titles.orderLedgerState");
+    tailPhrase = t("fallback.journeys.titles.persistTail", { noun });
   }
 
   const rawTitle = tailPhrase ? `${leadPhrase} & ${tailPhrase}` : leadPhrase;
@@ -322,28 +322,31 @@ function extractFirstCleanSentence(rawSummary: string | undefined): string {
   return first.endsWith(".") ? first : `${first}.`;
 }
 
-function summarizeNames(names: string[], max = 2): string {
+function summarizeNames(names: string[], t: Translator, max = 2): string {
   const unique = Array.from(new Set(names.filter(Boolean)));
-  if (unique.length <= max) return joinHumanList(unique);
-  const rest = unique.length - max;
-  return `${unique.slice(0, max).join(", ")} and ${rest} other part${rest === 1 ? "" : "s"}`;
+  if (unique.length <= max) return joinHumanList(unique, t);
+  return t("fallback.common.namesAndOtherParts", {
+    names: unique.slice(0, max).join(", "),
+    count: unique.length - max
+  });
 }
 
 function describeDecisionHabit(
   decisions: DecisionFact[],
-  hasBypassOut: boolean
+  hasBypassOut: boolean,
+  t: Translator
 ): string {
   if (hasBypassOut) {
-    return "It writes straight to storage, skipping the layer that normally sits in between.";
+    return t("fallback.journeys.habits.bypass");
   }
   if (decisions.some((d) => d.kind === "retry")) {
-    return "It retries calls that fail instead of giving up at once.";
+    return t("fallback.journeys.habits.retry");
   }
   if (decisions.some((d) => d.kind === "guard")) {
-    return "It stops early when the input is not usable.";
+    return t("fallback.journeys.habits.guard");
   }
   if (decisions.some((d) => d.kind === "try_catch")) {
-    return "It catches failures so one error does not stop the whole run.";
+    return t("fallback.journeys.habits.tryCatch");
   }
   return "";
 }
@@ -361,6 +364,7 @@ function buildStepStory(params: {
   decisions: DecisionFact[];
   externalDeps: ExternalDependencyBadgeInfo[];
   hasBypassOut: boolean;
+  t: Translator;
 }): string {
   const {
     node,
@@ -370,51 +374,52 @@ function buildStepStory(params: {
     calleeTitles,
     decisions,
     externalDeps,
-    hasBypassOut
+    hasBypassOut,
+    t
   } = params;
   const title = getCleanNodeTitle(node);
 
   if (node.diffStatus === "removed") {
-    return `${title} used to take part in this journey; this change removes it.`;
+    return t("fallback.journeys.steps.removed", { title });
   }
 
   const parts: string[] = [];
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === totalSteps - 1;
-  const extNames = joinHumanList(externalDeps.slice(0, 3).map((e) => e.label));
+  const extNames = joinHumanList(externalDeps.slice(0, 3).map((e) => e.label), t);
   const purpose = extractFirstCleanSentence(node.summary);
 
-  const callers = summarizeNames(callerTitles);
-  const callees = summarizeNames(calleeTitles);
+  const callers = summarizeNames(callerTitles, t);
+  const callees = summarizeNames(calleeTitles, t);
 
   if (node.summarySource === "doc" && purpose) {
     // The author explained this part; lead with their words, then place it in the journey.
     parts.push(purpose);
     if (isFirst && callees) {
-      parts.push(`The journey starts here and moves on to ${callees}.`);
+      parts.push(t("fallback.journeys.steps.startsAndMovesOn", { callees }));
     } else if (isLast && extNames) {
-      parts.push(`The journey ends here, where it reaches ${extNames}.`);
+      parts.push(t("fallback.journeys.steps.endsReaching", { systems: extNames }));
     }
   } else {
     // No author explanation: say only what the call graph proves - who uses this part, what it
     // calls on, and which outside systems it touches. Never invent a purpose.
     if (isFirst) {
-      parts.push(purpose || "The journey starts here.");
-      if (callees) parts.push(`It hands the work to ${callees}.`);
+      parts.push(purpose || t("fallback.journeys.steps.startsHere"));
+      if (callees) parts.push(t("fallback.journeys.steps.handsWorkTo", { callees }));
     } else if (callers && callees) {
-      parts.push(`Used by ${callers}, it calls on ${callees}.`);
+      parts.push(t("fallback.journeys.steps.usedByAndCalls", { callers, callees }));
     } else if (callers) {
-      parts.push(`Used by ${callers}.`);
+      parts.push(t("fallback.journeys.steps.usedBy", { callers }));
     } else if (callees) {
-      parts.push(`It calls on ${callees}.`);
+      parts.push(t("fallback.journeys.steps.callsOn", { callees }));
     }
     if (extNames) {
-      parts.push(`It works with ${extNames}.`);
+      parts.push(t("fallback.journeys.steps.worksWith", { systems: extNames }));
     } else if (!isFirst && purpose) {
       parts.push(purpose);
     }
   }
-  const habit = describeDecisionHabit(decisions, hasBypassOut);
+  const habit = describeDecisionHabit(decisions, hasBypassOut, t);
   if (habit && parts.length < 3) {
     parts.push(habit);
   }
@@ -435,34 +440,34 @@ function buildStepBehavioralChange(params: {
   bypassTargetTitles: string[];
   addedCalleeTitles: string[];
   changedDecisionsCount: number;
+  t: Translator;
 }): string | undefined {
-  const { node, bypassTargetTitles, addedCalleeTitles } = params;
+  const { node, bypassTargetTitles, addedCalleeTitles, t } = params;
   if (node.diffStatus === "unchanged" && bypassTargetTitles.length === 0) {
     return undefined;
   }
   if (node.diffStatus === "removed") {
-    return "Retired legacy step removed in this change";
+    return t("fallback.changes.retiredStep");
   }
   if (node.diffStatus === "added") {
     const purpose = (node.diffSummary || node.summary || "")
       .replace(/\.$/, "")
       .trim();
     if (purpose) {
-      return `New step (${getCleanNodeTitle(node)}): ${purpose.charAt(0).toLowerCase()}${purpose.slice(1)}`;
+      return t("fallback.changes.newStep", {
+        title: getCleanNodeTitle(node),
+        purpose: `${purpose.charAt(0).toLowerCase()}${purpose.slice(1)}`
+      });
     }
-    return `Adds ${getCleanNodeTitle(node)} to handle ${humanizeCamelWords(node.name)}`;
+    return t("fallback.changes.addsToHandle", { title: getCleanNodeTitle(node), what: humanizeCamelWords(node.name) });
   }
 
   const details: string[] = [];
   if (bypassTargetTitles.length > 0) {
-    details.push(
-      `adds a direct Layer Bypass call straight to ${joinHumanList(bypassTargetTitles)}`
-    );
+    details.push(t("fallback.changes.clauses.bypassCall", { targets: joinHumanList(bypassTargetTitles, t) }));
   }
   if (addedCalleeTitles.length > 0) {
-    details.push(
-      `connects to ${joinHumanList(addedCalleeTitles)}`
-    );
+    details.push(t("fallback.changes.clauses.connectsTo", { targets: joinHumanList(addedCalleeTitles, t) }));
   }
 
   const addedMethods = node.methods
@@ -470,7 +475,7 @@ function buildStepBehavioralChange(params: {
     .slice(0, 2)
     .map((m) => humanizeCamelWords(m.name));
   if (addedMethods.length > 0) {
-    details.push(`adds ${joinHumanList(addedMethods)}`);
+    details.push(t("fallback.changes.clauses.adds", { items: joinHumanList(addedMethods, t) }));
   }
 
   const removedMethods = node.methods
@@ -478,7 +483,7 @@ function buildStepBehavioralChange(params: {
     .slice(0, 2)
     .map((m) => humanizeCamelWords(m.name));
   if (removedMethods.length > 0) {
-    details.push(`removes ${joinHumanList(removedMethods)}`);
+    details.push(t("fallback.changes.clauses.removes", { items: joinHumanList(removedMethods, t) }));
   }
 
   const addedOrChangedRule = (node.decisions ?? []).find(
@@ -490,13 +495,15 @@ function buildStepBehavioralChange(params: {
       .trim();
     if (plainRule) {
       details.push(
-        `adds a safety check (${plainRule.charAt(0).toLowerCase()}${plainRule.slice(1)})`
+        t("fallback.changes.clauses.safetyCheck", {
+          rule: `${plainRule.charAt(0).toLowerCase()}${plainRule.slice(1)}`
+        })
       );
     }
   }
 
   if (details.length > 0) {
-    const joined = details.slice(0, 3).join(", and ");
+    const joined = t.formatList(details.slice(0, 3));
     return joined.charAt(0).toUpperCase() + joined.slice(1);
   }
 
@@ -509,49 +516,14 @@ function buildStepBehavioralChange(params: {
     .slice(0, 2)
     .map((m) => humanizeCamelWords(m.name));
   if (modifiedMethods.length > 0) {
-    return `Updates how ${getCleanNodeTitle(node)} handles ${joinHumanList(modifiedMethods)}`;
+    return t("fallback.changes.updatesHow", {
+      title: getCleanNodeTitle(node),
+      methods: joinHumanList(modifiedMethods, t)
+    });
   }
 
-  return `Refines the request and data handling inside ${getCleanNodeTitle(node)}`;
+  return t("fallback.changes.refines", { title: getCleanNodeTitle(node) });
 }
-
-const TRIGGER_MOMENT: Record<TriggerKind, string> = {
-  ui_action: "Starts when you click or type in the app.",
-  http_route: "Starts when a request arrives over HTTP.",
-  cli_command: "Starts when you run a command in the terminal.",
-  mcp_tool: "Starts when an AI agent calls one of its tools.",
-  event_consumer: "Starts when new work arrives in the background.",
-  scheduled_job: "Starts on a schedule, without anyone asking.",
-  orchestrator: "Starts when another part of the app asks for this work."
-};
-
-const TRIGGER_OUTCOME: Record<TriggerKind, string> = {
-  ui_action: "The screen updates to show you the result.",
-  http_route: "The caller gets the answer back.",
-  cli_command: "You get the result in the terminal or in your browser.",
-  mcp_tool: "The agent gets the answer back to use in its work.",
-  event_consumer: "The result is handed back to the part that sent the work.",
-  scheduled_job: "The work is done and saved for later.",
-  orchestrator: "The result goes back to the part that asked for it."
-};
-
-/** What touching an outside system means for the person, keyed by the kind of system. */
-const EXTERNAL_EFFECT: Partial<Record<ExternalServiceKind, string>> = {
-  filesystem: "reads and saves files on this computer",
-  "git-vcs": "reads your Git history",
-  github: "talks to GitHub",
-  "azure-devops": "talks to Azure DevOps",
-  "ai-provider": "asks an AI model",
-  "http-api": "calls web services",
-  "sql-database": "reads and writes the database",
-  "cosmos-nosql": "reads and writes the document store",
-  "redis-cache": "uses a fast cache",
-  "blob-storage": "stores and fetches files in cloud storage",
-  "service-bus": "sends and receives queue messages",
-  "azure-eventhub": "streams events",
-  kusto: "queries the analytics store",
-  "key-vault": "fetches secrets"
-};
 
 /**
  * Pre-AI journey story, told from the person's side: what starts it, the author's own words for
@@ -565,17 +537,19 @@ function buildScenarioStoryAndOutcome(params: {
   orderedNodes: ArchNode[];
   externalDeps: ExternalDependencyBadgeInfo[];
   decisionsCount: number;
+  t: Translator;
 }): { story: string; outcome: string } {
-  const { triggerKind, triggerLabel, orderedNodes, externalDeps } = params;
+  const { triggerKind, triggerLabel, orderedNodes, externalDeps, t } = params;
   const routeDetail = triggerLabel.includes("·")
     ? triggerLabel.split("·").slice(1).join("·").trim()
     : "";
   const routeLooksLikePath = /^(?:GET|POST|PUT|PATCH|DELETE)?\s*\//i.test(routeDetail);
+  const outcome = t(`fallback.journeys.outcomes.${triggerKind}`);
 
   const sentences: string[] = [
     triggerKind === "http_route" && routeLooksLikePath
-      ? `Starts when a request arrives at ${routeDetail}.`
-      : TRIGGER_MOMENT[triggerKind]
+      ? t("fallback.journeys.startsAtRoute", { route: routeDetail })
+      : t(`fallback.journeys.triggers.${triggerKind}`)
   ];
 
   const entryNode = orderedNodes[0];
@@ -584,24 +558,25 @@ function buildScenarioStoryAndOutcome(params: {
   }
 
   const effects = Array.from(
-    new Set(externalDeps.map((d) => EXTERNAL_EFFECT[d.kind]).filter((e): e is string => Boolean(e)))
+    new Set(externalDeps.map((d) => t(`fallback.journeys.effects.${d.kind}`)))
   ).slice(0, 3);
   if (effects.length > 0) {
-    sentences.push(`Along the way it ${joinHumanList(effects)}.`);
+    sentences.push(t("fallback.journeys.alongTheWay", { effects: joinHumanList(effects, t) }));
   }
 
   if (sentences.length === 1) {
-    sentences.push(TRIGGER_OUTCOME[triggerKind]);
+    sentences.push(outcome);
   }
   return {
     story: sentences.join(" "),
-    outcome: TRIGGER_OUTCOME[triggerKind]
+    outcome
   };
 }
 function buildScenarioBehavioralDiffSummary(
   steps: ScenarioStep[],
   scenarioEdges: ArchEdge[],
-  nodeById: Map<string, ArchNode>
+  nodeById: Map<string, ArchNode>,
+  t: Translator
 ): string | undefined {
   const addedSteps = steps.filter((s) => s.diffStatus === "added");
   const modifiedSteps = steps.filter((s) => s.diffStatus === "modified");
@@ -628,14 +603,12 @@ function buildScenarioBehavioralDiffSummary(
       .slice(0, 2)
       .map((m) => humanizeCamelWords(m.name))
       .filter(Boolean);
-    const purposeClause =
-      firstAddedMethods.length > 0
-        ? ` to ${firstAddedMethods.join(" and ")}`
-        : "";
+    const purposeMethods = firstAddedMethods.length > 0 ? t.formatList(firstAddedMethods) : "";
+    const addedTitles = joinHumanList(addedSteps.map((s) => s.title), t);
     activeClauses.push(
-      `Introduces ${joinHumanList(addedSteps.map((s) => s.title))}${
-        addedSteps.length === 1 ? purposeClause : ""
-      }`
+      addedSteps.length === 1 && purposeMethods
+        ? t("fallback.changes.introducesTo", { steps: addedTitles, methods: purposeMethods })
+        : t("fallback.changes.introduces", { steps: addedTitles })
     );
   }
 
@@ -646,9 +619,12 @@ function buildScenarioBehavioralDiffSummary(
     const dstNode = nodeById.get(firstBypass.target);
     if (srcNode && dstNode) {
       bypassCoveredNodeIds.add(srcNode.id);
-      const verb = activeClauses.length === 0 ? "Adds" : "adds";
+      const clause = t("fallback.changes.bypassFromTo", {
+        source: getCleanNodeTitle(srcNode),
+        target: getCleanNodeTitle(dstNode)
+      });
       activeClauses.push(
-        `${verb} a direct bypass call from ${getCleanNodeTitle(srcNode)} straight to ${getCleanNodeTitle(dstNode)}`
+        activeClauses.length === 0 ? `${clause.charAt(0).toUpperCase()}${clause.slice(1)}` : clause
       );
     }
   }
@@ -669,12 +645,12 @@ function buildScenarioBehavioralDiffSummary(
     }
   }
 
-  let summary = activeClauses.join(" and ");
+  let summary = t.formatList(activeClauses);
   if (removedSteps.length > 0) {
-    const retiredText = joinHumanList(removedSteps.map((s) => s.title));
+    const retiredText = joinHumanList(removedSteps.map((s) => s.title), t);
     summary = summary
-      ? `${summary}; retires ${retiredText}`
-      : `Retires ${retiredText}`;
+      ? t("fallback.changes.retiresAfter", { summary, steps: retiredText })
+      : t("fallback.changes.retires", { steps: retiredText });
   }
 
   return summary || undefined;
@@ -693,20 +669,22 @@ interface CandidateSeed {
 export function synthesizeScenarios(
   repoName: string,
   nodes: ArchNode[],
-  edges: ArchEdge[]
+  edges: ArchEdge[],
+  options?: { language?: LanguageCode }
 ): FlowScenario[] {
-  return synthesizeScenariosWithCoverage(repoName, nodes, edges).scenarios;
+  return synthesizeScenariosWithCoverage(repoName, nodes, edges, options).scenarios;
 }
 
 export function synthesizeScenariosWithCoverage(
   repoName: string,
   nodes: ArchNode[],
   edges: ArchEdge[],
-  options?: { productNames?: readonly string[] }
+  options?: { productNames?: readonly string[]; language?: LanguageCode }
 ): {
   scenarios: FlowScenario[];
   flowCoverage: FlowCoverageSummary;
 } {
+  const t = createTranslator(options?.language ?? DEFAULT_LANGUAGE);
   const codeNodes = nodes.filter((n) => n.kind !== "external");
   if (codeNodes.length === 0) {
     return {
@@ -1466,7 +1444,8 @@ export function synthesizeScenariosWithCoverage(
         node: stepNode,
         bypassTargetTitles,
         addedCalleeTitles,
-        changedDecisionsCount
+        changedDecisionsCount,
+        t
       });
 
       return {
@@ -1482,7 +1461,8 @@ export function synthesizeScenariosWithCoverage(
           calleeTitles: titlesOfStepNeighbours(stepNode.id, "callees"),
           decisions: stepDecisions,
           externalDeps: externalBadgesByNode.get(stepNode.id) ?? [],
-          hasBypassOut: bypassTargetTitles.length > 0
+          hasBypassOut: bypassTargetTitles.length > 0,
+          t
         }),
         diffStatus: stepNode.diffStatus,
         behavioralChange: stepDiffChange,
@@ -1534,7 +1514,8 @@ export function synthesizeScenariosWithCoverage(
       triggerKind,
       focusMethod,
       activeSteps: orderedActiveNodes,
-      externalDeps: scenarioExternals
+      externalDeps: scenarioExternals,
+      t
     }), [repoName, ...(options?.productNames ?? [])]);
 
     const { story, outcome } = buildScenarioStoryAndOutcome({
@@ -1543,13 +1524,15 @@ export function synthesizeScenariosWithCoverage(
       steps,
       orderedNodes: orderedActiveNodes,
       externalDeps: scenarioExternals,
-      decisionsCount
+      decisionsCount,
+      t
     });
 
     const behavioralDiffSummary = buildScenarioBehavioralDiffSummary(
       steps,
       scenarioEdges,
-      nodeById
+      nodeById,
+      t
     );
 
     const rationaleSourcePriority = {
@@ -1616,7 +1599,7 @@ export function synthesizeScenariosWithCoverage(
       const parent = nodePrimaryByTriggerId.get(cand.seed.triggerNode.id);
       if (parent && parent.scenario.id !== cand.scenario.id) {
         cand.scenario.parentFlowId = parent.scenario.id;
-        cand.scenario.variantLabel = humanizeMethodAction(cand.seed.focusMethod.name);
+        cand.scenario.variantLabel = humanizeMethodAction(cand.seed.focusMethod.name, t);
         parent.scenario.variantIds = parent.scenario.variantIds ?? [];
         if (!parent.scenario.variantIds.includes(cand.scenario.id)) {
           parent.scenario.variantIds.push(cand.scenario.id);
@@ -1957,8 +1940,8 @@ export function synthesizeScenariosWithCoverage(
             : "isolated_module";
       const evidence =
         inboundCallers.length === 0
-          ? "0 callers and 0 imports from any module in the repository"
-          : `Referenced only by unreached code (${inboundCallers.slice(0, 2).join(", ")}) — 0 paths from any entrypoint`;
+          ? t("fallback.journeys.unreached.noCallers")
+          : t("fallback.journeys.unreached.referencedOnly", { callers: inboundCallers.slice(0, 2).join(", ") });
 
       unreachedModules.push({
         nodeId: mod.id,

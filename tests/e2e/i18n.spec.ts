@@ -145,6 +145,17 @@ test("Hebrew: the whole chrome is right-to-left and translated, code stays left-
     const size = `${viewport.width}x${viewport.height}`;
     await openInHebrew(page);
 
+    // The explanations speak Hebrew too: every layer's name or purpose on the map is Hebrew prose.
+    await expect
+      .poll(
+        () =>
+          page
+            .locator("[data-testid='arch-layer'][data-parent-id='root'] .fl-arch-layer-purpose")
+            .evaluateAll((els) => els.filter((el) => !/[\u0590-\u05FF]/.test(el.textContent ?? "")).length),
+        { timeout: 10_000 }
+      )
+      .toBe(0);
+
     // Mirrored chrome: the navigator pill sits at the right edge, the bar spans the bottom.
     const pill = (await page.getByTestId("layers-button").boundingBox())!;
     expect(pill.x + pill.width, `${size} navigator at the right edge`).toBeGreaterThan(viewport.width - 24);

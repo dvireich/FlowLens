@@ -1,6 +1,6 @@
 ---
 name: molecode-comprehension
-description: Principles for explaining system flows, component responsibilities, code changes (What + Why), and technical concepts in clear, customer-friendly English grounded in the code.
+description: Principles for explaining system flows, component responsibilities, code changes (What + Why), and technical concepts in clear, customer-friendly prose in the requested language, grounded in the code.
 ---
 
 # MoleCode Architectural Comprehension Skill
@@ -45,6 +45,9 @@ You are given evidence for every part: the author's own doc comment (`authorDoc`
 
 9. **Write the top-level `narrative` as a one-line answer to "what is this and why would I use it?"**
    - *Why:* It is the first line on the map. One natural sentence under 160 characters that a customer would understand, never a list of folders or layers.
+
+10. **Write in the requested language the way a native senior engineer would.**
+    - *Why:* The reader asked for the language they think in, and prose that reads like a translation makes them work twice. Write every field in natural, native-quality prose in that language, as a senior engineer who is a native speaker would explain it, not as a translation from English. Keep code identifiers, file paths, API names and quoted code exactly as written (left to right), and keep the technical terms engineers normally say in English (PR, API, cache) in English. Apart from those terms, never mix languages within a sentence.
 
 ## Single Decision Question
 

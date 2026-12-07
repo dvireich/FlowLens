@@ -3,6 +3,3373 @@ import { parentPort, workerData } from "node:worker_threads";
 
 // src/core/analyzer/polyglot-parser.ts
 import path from "node:path";
+
+// src/i18n/translator.ts
+function plural(forms) {
+  return { kind: "plural", ...forms };
+}
+var FIRST_STRONG_ISOLATE = "\u2068";
+var POP_DIRECTIONAL_ISOLATE = "\u2069";
+var PLACEHOLDER_PATTERN = /\{(\w+)\}/g;
+function isPluralForms(value) {
+  return typeof value === "object" && value !== null && value.kind === "plural";
+}
+function lookupCatalogEntry(catalog, key) {
+  let node = catalog;
+  for (const segment of key.split(".")) {
+    if (typeof node !== "object" || node === null || isPluralForms(node)) {
+      return void 0;
+    }
+    node = node[segment];
+  }
+  if (typeof node === "string" || isPluralForms(node)) {
+    return node;
+  }
+  return void 0;
+}
+function selectPluralForm(forms, count, locale) {
+  if (count === 0 && forms.zero !== void 0) {
+    return forms.zero;
+  }
+  const category = new Intl.PluralRules(locale).select(count);
+  return forms[category] ?? forms.other;
+}
+function isolateBidi(text) {
+  return `${FIRST_STRONG_ISOLATE}${text}${POP_DIRECTIONAL_ISOLATE}`;
+}
+function interpolate(template, params, direction, locale) {
+  if (!params) {
+    return template;
+  }
+  return template.replace(PLACEHOLDER_PATTERN, (placeholder, name) => {
+    const value = params[name];
+    if (value === void 0) {
+      return placeholder;
+    }
+    if (typeof value === "number") {
+      return new Intl.NumberFormat(locale).format(value);
+    }
+    return direction === "rtl" ? isolateBidi(value) : value;
+  });
+}
+function resolveTemplate(source, key, count) {
+  const entry = lookupCatalogEntry(source.catalog, key) ?? (source.fallbackCatalog ? lookupCatalogEntry(source.fallbackCatalog, key) : void 0);
+  if (entry === void 0) {
+    return key;
+  }
+  if (typeof entry === "string") {
+    return entry;
+  }
+  return selectPluralForm(entry, count ?? 0, source.locale);
+}
+function translateWith(source, key, params) {
+  const count = typeof params?.count === "number" ? params.count : void 0;
+  const template = resolveTemplate(source, key, count);
+  return interpolate(template, params, source.dir, source.locale);
+}
+
+// src/i18n/locales/en.ts
+var en = {
+  common: {
+    close: "Close",
+    cancel: "Cancel",
+    save: "Save",
+    back: "Back",
+    retry: "Retry",
+    loading: "Loading\u2026",
+    copy: "Copy",
+    copied: "Copied",
+    open: "Open",
+    more: "More",
+    less: "Less",
+    showMore: "Show more",
+    showLess: "Show less",
+    dismiss: "Dismiss",
+    unknown: "Unknown",
+    none: "None",
+    files: plural({ one: "{count} file", other: "{count} files" }),
+    items: plural({ one: "{count} item", other: "{count} items" })
+  },
+  language: {
+    sectionTitle: "Explanation language",
+    sectionHint: "The interface and every AI explanation use this language. Code, file paths and identifiers always stay as written.",
+    systemDefault: "Match my system",
+    systemDefaultHint: "Currently {language}",
+    switchedTo: "Language switched to {language}"
+  },
+  labels: {
+    layers: {
+      presentation: "Presentation",
+      api: "API & Routing",
+      application: "Application",
+      domain: "Domain",
+      infrastructure: "Infrastructure",
+      shared: "Shared",
+      external: "External I/O"
+    },
+    diff: {
+      added: "Added",
+      modified: "Modified",
+      removed: "Removed",
+      unchanged: "Unchanged"
+    },
+    improvementCategories: {
+      layer_bypass: "Layer Bypass",
+      high_coupling: "High Coupling",
+      circular_dependency: "Circular Dependency",
+      unhandled_external_io: "Unhandled External I/O",
+      god_component: "Oversized Component",
+      missing_tests: "Missing Test Coverage",
+      ai_architecture: "Architecture Opportunity"
+    },
+    nodeKinds: {
+      controller: "Controller",
+      service: "Service",
+      repository: "Repository",
+      interface: "Interface",
+      class: "Class",
+      record: "Record",
+      component: "Component",
+      module: "Module",
+      external: "External"
+    }
+  },
+  app: {
+    loading: {
+      title: "Synthesizing System Map & Layers",
+      detail: "Analyzing symbols, call chains, and diff blast radius..."
+    },
+    unreachable: {
+      title: "MoleCode Backend Unreachable",
+      serverDown: "Unable to reach MoleCode local server ({endpoint}).",
+      startServer: "Start the MoleCode server and retry.",
+      retryConnection: "Retry Connection",
+      exploreDemo: "Explore Interactive Demo Snapshot"
+    },
+    errors: {
+      switchTarget: "Failed to switch target.",
+      refresh: "Failed to refresh snapshot.",
+      pinChange: "Failed to pin change.",
+      agentRun: "Agent execution failed.",
+      connectAccount: "Failed to connect account.",
+      signOut: "Failed to sign out.",
+      mergePullRequest: "Failed to merge Pull Request."
+    },
+    agentRun: {
+      preparingPr: "Preparing worktree branch and invoking coding agent...",
+      applyingLocal: "Applying requested changes to working tree..."
+    },
+    codeSheet: {
+      backToFlow: "Back to Flow",
+      backToMap: "Back to Map"
+    },
+    conceptQuestion: "How does this project use {term} ({fullName})?"
+  },
+  settings: {
+    dialogLabel: "MoleCode Settings",
+    title: "Settings",
+    subtitle: "AI engine, Git accounts, editor plugins & workspace preferences",
+    verifyConnections: "Verify Connections",
+    closeSettings: "Close settings",
+    nav: {
+      label: "Settings Categories",
+      ai: "AI Engine",
+      forges: "Git & Pull Requests",
+      integrations: "Editor & MCP Plugins",
+      preferences: "Appearance"
+    },
+    ai: {
+      activeRuntime: "Active AI Runtime",
+      verify: "Verify",
+      chooseProvider: "Choose AI Provider",
+      hideKeys: "Hide keys",
+      revealKeys: "Reveal keys",
+      status: {
+        verified: "Verified",
+        verifiedWithLatency: "Verified \xB7 {latency}ms",
+        unreachable: "Unreachable",
+        needsSetup: "Needs setup",
+        ready: "Ready",
+        staticMode: "Static mode"
+      },
+      reasons: {
+        ready: "Signed-in AI runtime detected and ready for flow explanations, Q&A, and automated PRs.",
+        staticMode: "Deterministic code & flow analysis works immediately; connect an AI provider below for Q&A and PR automation."
+      },
+      recommended: "Recommended",
+      readiness: {
+        ready: "Ready",
+        auto: "Auto",
+        detected: "Detected",
+        cli: "CLI",
+        keySet: "Key set",
+        apiKey: "API key",
+        local: "Local",
+        configured: "Configured",
+        template: "Template"
+      },
+      providers: {
+        auto: {
+          title: "Auto (Zero-Config)",
+          subtitle: "Uses the first signed-in coding agent or API key on this machine"
+        },
+        copilot: {
+          title: "GitHub Copilot",
+          subtitle: "Native Copilot CLI & workspace session integration"
+        },
+        claude: {
+          title: "Claude Code",
+          subtitle: "Local Anthropic Claude Code CLI agent"
+        },
+        codex: {
+          title: "OpenAI Codex",
+          subtitle: "Codex CLI ({command}) in a sandboxed worktree"
+        },
+        geminiCli: {
+          title: "Gemini CLI",
+          subtitle: "Google's Gemini CLI agent, headless"
+        },
+        cursor: {
+          title: "Cursor Agent",
+          subtitle: "Cursor's agent CLI ({command})"
+        },
+        openai: {
+          title: "OpenAI / Compatible",
+          subtitle: "GPT-4.1, o3, Azure OpenAI, or any v1 chat endpoint"
+        },
+        anthropic: {
+          title: "Anthropic API",
+          subtitle: "Direct Claude Sonnet / Opus API key connection"
+        },
+        gemini: {
+          title: "Google Gemini",
+          subtitle: "Direct Gemini Pro / Flash API key connection"
+        },
+        ollama: {
+          title: "Ollama (Local)",
+          subtitle: "100% offline local models on localhost:11434"
+        },
+        custom: {
+          title: "Custom Agent CLI",
+          subtitle: "Bring any shell command or internal company agent"
+        },
+        aider: {
+          title: "Aider",
+          subtitle: "Aider in the worktree; changes only"
+        }
+      },
+      drawers: {
+        openai: "OpenAI / Compatible Endpoint",
+        anthropic: "Anthropic Claude API",
+        gemini: "Google Gemini API",
+        ollama: "Ollama Local Runtime",
+        custom: "Custom Agent CLI Command"
+      },
+      fields: {
+        apiKey: "API Key",
+        model: "Model",
+        baseUrl: "Base URL",
+        geminiApiKey: "Gemini API Key",
+        localModel: "Local Model",
+        commandTemplate: "Shell command template (supports {prompt} or {promptFile})"
+      },
+      separateAgent: {
+        label: "Use a separate agent for Pull Request code edits",
+        description: "Route worktree code changes to a dedicated coding agent (for example Codex, Cursor or Aider) while questions stay on your primary model."
+      },
+      testAgent: "Test agent"
+    },
+    forges: {
+      test: "Test",
+      configure: "Configure",
+      tokenOptional: "Personal Access Token (optional)",
+      status: {
+        connected: "Connected",
+        needsSignIn: "Needs sign-in",
+        notSignedIn: "Not signed in",
+        notConfigured: "Not configured",
+        optional: "Optional"
+      },
+      github: {
+        connectedReason: "Authenticated to {host} for PR inspection, creation, and merging.",
+        missingReason: "Sign in via GitHub CLI ({command}) or add a Personal Access Token.",
+        hostLabel: "GitHub / Enterprise Host",
+        tokenPlaceholder: "ghp_... or github_pat_..."
+      },
+      azdo: {
+        connectedReason: "Authenticated for Azure DevOps pull requests and branch comparisons.",
+        missingReason: "Connect only when working with dev.azure.com or visualstudio.com repositories.",
+        orgUrlLabel: "Default Organization URL",
+        patPlaceholder: "Azure DevOps PAT"
+      },
+      workflow: {
+        heading: "Pull Request Workflow Defaults",
+        draftLabel: "Open agent pull requests as Draft",
+        draftDescription: "Creates newly generated PRs in Draft state so you can review the visual diff before marking Ready.",
+        azdoMcpLabel: "Enable Azure DevOps MCP bridge",
+        azdoMcpDescription: "Allows local MCP hosts to inspect Azure DevOps pull request threads and metadata.",
+        branchPrefix: "Generated Branch Prefix"
+      }
+    },
+    integrations: {
+      changeFailed: "Couldn't change the integration.",
+      registeredInAll: "Registered MoleCode in {names}.",
+      registeredInSomeThenFailed: "Registered MoleCode in {names}. {error}",
+      bannerTitle: "Use MoleCode inside your coding tools",
+      bannerSummary: plural({
+        one: "{detected} of {count} tool found on this machine; MoleCode is in {installed}. Restart a tool after installing so it loads MoleCode.",
+        other: "{detected} of {count} tools found on this machine; MoleCode is in {installed}. Restart a tool after installing so it loads MoleCode."
+      }),
+      installAllDetected: "Install in all detected",
+      toolsLabel: "Coding tools",
+      update: "Update",
+      install: "Install",
+      remove: "Remove",
+      copyJson: "Copy JSON",
+      status: {
+        installed: "Installed",
+        detected: "Detected",
+        notFound: "Not found"
+      },
+      tools: {
+        copilot: "The MoleCode Canvas in the side panel, plus {tools} tools.",
+        claudeCode: "MCP server for the Claude Code CLI.",
+        codex: "MCP server for the Codex CLI, IDE extension and app.",
+        cursor: "MCP server for Cursor's agent and its CLI.",
+        windsurf: "MCP server for Windsurf's Cascade agent.",
+        vscode: "MCP server for agent mode in VS Code.",
+        gemini: "MCP server for Google's Gemini CLI.",
+        claudeDesktop: "MCP server for the Claude desktop app."
+      },
+      mcp: {
+        heading: "Any other MCP host",
+        hint: "Add this server to the host's MCP config to give it the MoleCode tools."
+      }
+    },
+    preferences: {
+      themeTitle: "Appearance Theme",
+      themes: {
+        dark: {
+          title: "Obsidian Dark",
+          subtitle: "High-contrast deep slate"
+        },
+        light: {
+          title: "Alabaster Light",
+          subtitle: "Crisp daylight paper"
+        },
+        system: {
+          title: "Match Host / OS",
+          subtitle: "Syncs with Copilot theme"
+        }
+      },
+      watcher: {
+        label: "Live Working-Tree Watcher",
+        description: "Automatically refreshes flows via Server-Sent Events the instant files change on disk."
+      }
+    },
+    footer: {
+      saved: "Saved changes",
+      saveChanges: "Save Changes"
+    },
+    externalService: {
+      dependencyTitle: "External dependency: {service}",
+      labels: {
+        aiProvider: "AI Runtime",
+        filesystem: "Disk Storage"
+      }
+    }
+  },
+  account: {
+    authSource: {
+      ghCli: "GitHub CLI",
+      gitCredential: "Git Credentials",
+      token: "Personal Token",
+      env: "Environment",
+      azCli: "Azure CLI",
+      signedOut: "Signed out",
+      notConnected: "Not connected"
+    },
+    connectedUser: "Connected user",
+    authenticatedAccount: "Authenticated Account",
+    signedOut: "Signed out",
+    notSignedIn: "Not signed in",
+    openProfile: "Open profile",
+    disconnectedHint: {
+      github: "Sign in to load private GitHub PRs and merge directly.",
+      azdo: "Sign in to inspect Azure DevOps PRs and branches."
+    },
+    signOut: "Sign out",
+    signIn: "Sign in",
+    signInTitle: "Detect signed-in CLI or Git Credential Manager account",
+    token: "Token",
+    tokenTitle: "Sign in with Personal Access Token",
+    tokenPlaceholder: {
+      github: "Paste GitHub token (ghp_... or github_pat_...)",
+      azdo: "Paste Azure DevOps PAT..."
+    },
+    githubHostPlaceholder: "github.com (optional GHE host)",
+    connect: "Connect",
+    menuLabel: "Account and Sign-In Menu",
+    signedInAs: "Signed in as {name} (click to manage)",
+    accountFallback: "Account",
+    signInPrompt: "Sign in to GitHub or Azure DevOps",
+    connected: "Connected",
+    signInShort: "Sign in to GitHub / ADO",
+    connectPrompt: "Connect account for private PRs",
+    summary: "{provider} \xB7 {identity}",
+    summaryWithMore: plural({
+      one: "{provider} + {count} more \xB7 {identity}",
+      other: "{provider} + {count} more \xB7 {identity}"
+    }),
+    popoverTitle: "Connected Accounts",
+    closeMenu: "Close accounts menu"
+  },
+  omnibar: {
+    search: {
+      placeholderLong: "Search flows, files, or concepts\u2026",
+      placeholderMedium: "Search flows and files\u2026",
+      placeholderShort: "Search\u2026",
+      ariaLabel: "Search map",
+      clear: "Clear search"
+    },
+    hitKind: {
+      flow: "Flow",
+      step: "Step"
+    },
+    target: {
+      chipTitle: "{target} \u2014 switch repository, branch, or pull request",
+      switching: "Switching...",
+      popoverLabel: "Switch Repository, Branch, or PR",
+      inputPlaceholder: "Paste GitHub/ADO PR URL, branch, base...head...",
+      load: "Load",
+      previewHint: "{badge}: {detail}"
+    },
+    sync: {
+      liveTitle: "Live sync active \u2014 click to refresh snapshot",
+      refresh: "Refresh snapshot"
+    },
+    settings: {
+      title: "Settings & AI Providers",
+      ariaLabel: "Open Settings"
+    },
+    pr: {
+      open: "Open PR",
+      merge: "Merge PR",
+      mergeMethods: {
+        squash: "Squash",
+        merge: "Merge",
+        rebase: "Rebase"
+      },
+      confirmMerge: "Confirm Merge",
+      merging: "Merging..."
+    },
+    tabs: {
+      prs: "PRs ({count})",
+      branches: "Branches ({count})",
+      working: "Working"
+    },
+    prList: {
+      empty: "No open PRs listed \u2014 paste any PR URL above."
+    },
+    branches: {
+      comparingAgainst: "Comparing against {base}",
+      clearBase: "Clear base",
+      compareAgainst: "Compare against {base}...",
+      filterPlaceholder: "Filter branches...",
+      empty: "No matching branches.",
+      head: "head"
+    }
+  },
+  composer: {
+    placeholders: {
+      ask: {
+        long: "Ask how any journey works, what changed, or where a rule lives\u2026",
+        medium: "Ask how any journey works or what changed\u2026",
+        short: "Ask about any journey\u2026",
+        minimal: "Ask\u2026"
+      },
+      build: {
+        long: "Describe a feature or architectural change for the AI agent to build\u2026",
+        medium: "Describe a feature or change to build\u2026",
+        short: "Describe a change\u2026",
+        minimal: "Describe\u2026"
+      },
+      scopedAsk: {
+        long: "Ask anything about this \u2014 how it works, what breaks if it changes\u2026",
+        medium: "Ask anything about this\u2026",
+        short: "Ask about this\u2026",
+        minimal: "Ask\u2026"
+      },
+      scopedBuild: {
+        long: "Describe how this should change for the agent to build\u2026",
+        medium: "Describe how this should change\u2026",
+        short: "Describe the change\u2026",
+        minimal: "Describe\u2026"
+      }
+    },
+    modes: {
+      ask: "Ask",
+      askTitle: "Ask a question",
+      build: "Build",
+      buildTitle: "Have the agent build a change"
+    },
+    buildTargets: {
+      groupLabel: "What the agent does with it",
+      pr: {
+        label: "PR",
+        submit: "Build",
+        tooltip: "Build it and open a pull request"
+      },
+      local: {
+        label: "Local",
+        submit: "Apply",
+        tooltip: "Apply it to your working tree"
+      },
+      queue: {
+        label: "Queue",
+        submit: "Queue",
+        tooltip: "Pin it to the plan and build it later"
+      }
+    },
+    scope: {
+      clear: "Ask about the whole system instead"
+    },
+    input: {
+      askAboutScope: "Ask about {label}",
+      changeScope: "Change {label}",
+      askAboutSystem: "Ask about the system",
+      describeChange: "Describe a change"
+    },
+    submit: {
+      thinking: "Thinking",
+      thinkingProgress: "Thinking...",
+      building: "Building",
+      buildingProgress: "Building..."
+    },
+    answer: {
+      dismiss: "Dismiss answer",
+      via: "via {provider}",
+      about: "About: {label}",
+      focusedFlow: "Focused flow: {title}",
+      failed: "Failed to answer question."
+    }
+  },
+  contextCard: {
+    kinds: {
+      layer: "Layer",
+      flow: "Flow",
+      step: "Step {number}",
+      rule: "Rule",
+      area: "Area",
+      subflow: "Sub-flow",
+      file: "File",
+      method: "Method",
+      handoff: "Handoff",
+      suggestion: "Suggestion"
+    },
+    layer: {
+      modulesChanged: plural({
+        one: "{count} module changed in this layer.",
+        other: "{count} modules changed in this layer."
+      })
+    },
+    rule: {
+      checkedIn: "Checked in {step} before the work can continue.",
+      changed: {
+        added: "This rule was added in this change.",
+        modified: "This rule was modified in this change.",
+        removed: "This rule was removed in this change."
+      }
+    },
+    handoff: {
+      title: "Handoff",
+      sentence: "Where one part hands the work to the next."
+    },
+    card: {
+      ariaLabel: "{kind}: {title}",
+      close: "Close card"
+    },
+    sections: {
+      calls: "Calls",
+      callsOut: "Calls",
+      callsIn: "Called by",
+      callsOutArrow: "\u2192",
+      callsInArrow: "\u2190",
+      whatChanged: "What changed",
+      why: "Why",
+      couldBeBetter: "Could be better"
+    },
+    actions: {
+      diveIn: "Dive in",
+      nothingDeeper: "Nothing deeper to open here",
+      viewCode: "View code",
+      noSourceFile: "No source file for this item",
+      ask: "Ask about this",
+      change: "Change this"
+    }
+  },
+  worldMap: {
+    triggerKinds: {
+      http_route: "HTTP API",
+      cli_command: "CLI",
+      mcp_tool: "MCP Tool",
+      event_consumer: "Event Stream",
+      scheduled_job: "Scheduled Job",
+      ui_action: "User Action",
+      orchestrator: "Workflow"
+    },
+    decisionKinds: {
+      guard: "Guard",
+      branch: "Branch",
+      retry: "Retry",
+      loop: "Loop",
+      try_catch: "Try/Catch",
+      throw: "Throw"
+    },
+    diffBadges: {
+      added: "+ ADDED",
+      modified: "~ MODIFIED",
+      removed: "- REMOVED"
+    },
+    edges: {
+      via: "via {iface}",
+      labelVia: "{label} \xB7 via {iface}",
+      layerBypass: "Layer Bypass",
+      directLayerBypass: "Direct layer bypass",
+      serviceContract: "service contract",
+      calls: plural({ one: "{count} call", other: "{count} calls" }),
+      labelWithCalls: plural({ one: "{label} \xB7 {count} call", other: "{label} \xB7 {count} calls" }),
+      flowsTo: "flows to",
+      continuesIn: "continues in \u2192",
+      flowBundle: plural({ one: "{count} flow \u2192", other: "{count} flows \u2192" }),
+      stepHandoff: "{from} \u2192 {to}",
+      stepHandoffSummary: "Causal handoff from Step {fromOrder} ({fromTitle}) into Step {toOrder} ({toTitle})."
+    },
+    fallbackSubFlows: {
+      core: "{stage} Core",
+      collaborators: "{stage} Collaborators",
+      role: "Functional Pipeline"
+    },
+    omniboxPreview: {
+      emptyBadge: "Target",
+      emptyDetail: "Paste GitHub/Azure DevOps PR URL, branch, base...head, or path",
+      githubPr: "GitHub PR #{number}",
+      githubPrDetail: "{repo} on {host}",
+      azdoPr: "Azure DevOps PR #{number}",
+      azdoPrDetail: "Repository {repo}",
+      compareRange: "Compare Range",
+      branchDiff: "Branch Diff",
+      localRepo: "Local Repo",
+      branchRef: "Branch / Ref",
+      rangeDetail: "{base} \u2192 {head}"
+    },
+    outline: {
+      entryPoints: "Entry points",
+      background: "Background"
+    },
+    neighbours: {
+      eyebrow: "Neighbouring",
+      tooltip: "Fly to neighbouring journey: {title}",
+      ariaLabel: "Neighbouring journeys"
+    },
+    card: {
+      variantPill: "\u21B3 {label}",
+      stepCount: plural({ one: "{count} step", other: "{count} steps" }),
+      diveIntoSubFlow: "Dive into sub-flow",
+      diveIntoFlowSteps: "Dive into flow steps",
+      dive: "Dive",
+      inferred: "INFERRED",
+      whatChanged: "What changed:",
+      why: "Why:",
+      prLink: "PR #{number}",
+      prLinkNoNumber: "PR #Open"
+    },
+    step: {
+      continuesIn: "Continues in \u2192 {title}",
+      hideDesign: "Hide Design",
+      rulesAndDesign: "Rules & Design",
+      code: "Code",
+      collaborators: "Collaborators ({count})",
+      rulesAndGuards: "Rules & Guards ({count})"
+    },
+    region: {
+      youAreInside: "You are inside",
+      collapse: "Collapse",
+      containedSubFlows: "Contained Sub-Flows ({count})",
+      subFlowSteps: plural({ one: "{count} step \u2192", other: "{count} steps \u2192" })
+    },
+    coverage: {
+      openCodeFor: "Open code for {title}",
+      moreUnreached: plural({
+        one: "+{count} more unreached module",
+        other: "+{count} more unreached modules"
+      })
+    },
+    hints: {
+      zoomInToEnter: "Keep zooming in to enter {title}",
+      zoomInToInspect: "Keep zooming in to inspect {title}",
+      zoomOutToGoUp: "Keep zooming out to go back up",
+      zoomOutToJourney: "Keep zooming out to return to this journey"
+    },
+    zoom: {
+      controlsAria: "Map Zoom Controls",
+      zoomOutAria: "Zoom out detail",
+      zoomOut: "Zoom out",
+      zoomInAria: "Zoom in detail",
+      zoomIn: "Zoom in",
+      fitMap: "Fit entire map"
+    },
+    fallbackLayers: {
+      newBadge: "+ NEW",
+      changedBadge: plural({ one: "~ {count} CHANGED", other: "~ {count} CHANGED" }),
+      addedBadge: "+ ADDED",
+      removedBadge: "\u2212 REMOVED",
+      modifiedBadge: "~ MODIFIED",
+      plannedBadge: "PLANNED",
+      behavioralUpdate: "Behavioral update in this flow",
+      change: {
+        title: "Branch / PR Changes",
+        subtitle: "Tracing-paper diff sheet over the base system map",
+        badge: "DIFF"
+      },
+      planned: {
+        title: "Planned Changes",
+        subtitle: "Pending change proposals anchored to target flows",
+        badge: "PLANNED"
+      },
+      improvements: {
+        title: "Improvements",
+        subtitle: "Architectural hotspot recommendations on the map",
+        badge: "INSIGHT"
+      },
+      journeys: {
+        title: "Journey Links",
+        subtitle: "Cross-flow continuation routes",
+        badge: "JOURNEY"
+      },
+      externalServices: {
+        title: "External Services",
+        subtitle: "External databases, queues, and APIs",
+        badge: "I/O"
+      },
+      coverage: {
+        title: "Coverage & Dead Code",
+        subtitle: "Modules not reached by any flow",
+        regionTitle: "Possibly dead code ({count})",
+        regionSubtitle: "{covered}/{total} modules covered"
+      },
+      severity: {
+        high: "\u2726 HIGH",
+        medium: "\u2726 MEDIUM",
+        opportunity: "\u2726 OPPORTUNITY"
+      }
+    }
+  },
+  microscope: {
+    diffBadges: {
+      added: "+ NEW",
+      modified: "~ CHANGED",
+      removed: "- REMOVED"
+    },
+    empty: {
+      title: "No Component Source Available",
+      body: "Select a scenario step or system component to inspect exact code."
+    },
+    stepsAria: "Execution Steps",
+    logicPaneAria: "Execution Logic and Decisions",
+    codePaneAria: "Exact Source and True-Line Unified Diff",
+    riskHotspots: plural({ one: "{count} Risk Hotspot", other: "{count} Risk Hotspots" }),
+    behavioralDelta: "Behavioral Delta:",
+    collaboratorsAndIo: "Collaborators & External I/O",
+    decisionBlocks: "Execution & Decision Blocks ({count})",
+    linearExecution: "Deterministic linear execution \u2014 click any line on the right to spotlight it.",
+    linePill: "L{line}",
+    dataContracts: "Data Contracts ({count})",
+    contractState: "{name} State",
+    roleFallback: "{layerCode} {kindCode}",
+    askAi: "Ask AI about this logic",
+    steer: "Steer / Request Change",
+    unifiedDiff: "Unified Diff",
+    fullSource: "Full Source",
+    noCode: "No inline diff hunk or source excerpt captured for {file}."
+  },
+  codeSheet: {
+    dialogAria: "Code and Unified Diff Viewer",
+    closeAria: "Close code view",
+    stepCrumb: "Step {order}: {title}",
+    executionCode: "Execution Code",
+    allComponents: "All System Components",
+    codeAndDiff: "Code & Unified Diff",
+    crumbSeparator: "\u203A"
+  },
+  banners: {
+    agentRun: {
+      titleRunning: "Agent Executing Architectural Changes",
+      titlePrReadyNumbered: "Pull Request #{number} Ready",
+      titlePrReady: "Pull Request Ready",
+      titleApplied: "Changes Applied Cleanly",
+      titleStopped: "Agent Run Stopped",
+      viewingPrDiff: "Viewing Live PR Diff on Graph",
+      viewPrDiff: "View PR Diff on Graph",
+      prOpenedNumbered: "PR #{number} Opened",
+      prOpened: "PR Opened",
+      logs: "Logs ({count})",
+      dismissAria: "Dismiss agent banner"
+    },
+    system: {
+      coverage: "{covered}/{total} modules covered"
+    }
+  },
+  concepts: {
+    categories: {
+      webNetworking: "Web & Networking",
+      architecture: "Architecture",
+      gitCodeReview: "Git & Code Review",
+      cloudData: "Cloud & Data",
+      aiAgents: "AI & Agents",
+      reliability: "Reliability"
+    },
+    tooltip: {
+      termAria: "Concept: {term} ({fullName})",
+      cta: "Click for detailed explanation & example"
+    },
+    popup: {
+      closeAria: "Close concept window",
+      meaningHeading: "What it means in plain words",
+      exampleHeading: "Concrete Example",
+      askAi: "Ask AI how this project uses {term} \u2192"
+    },
+    api: {
+      shortTip: "A clear menu of requests a frontend or external app can send to the server to read data or trigger an action.",
+      detailedExplanation: "An API is the front desk between two parts of software. Instead of reaching directly into another module's internal files or database, one part sends a structured request (like 'get the current snapshot' or 'submit an order') and receives a structured answer back.",
+      concreteExample: "When MoleCode opens in your browser, the UI calls GET /api/snapshot to fetch the flow diagram and POST /api/ask when you ask a question."
+    },
+    sse: {
+      shortTip: "A live one-way connection where the server automatically pushes instant updates to the browser the moment something changes.",
+      detailedExplanation: "Normally a browser has to keep asking the server 'did anything change yet?'. With Server-Sent Events (SSE), the browser opens one lightweight HTTP connection and keeps listening \u2014 whenever a file changes on disk or an AI agent finishes a step, the server pushes the update immediately.",
+      concreteExample: "MoleCode opens /api/events via EventSource so the moment you edit a file or an AI agent creates a branch, your flow diagram refreshes live with zero manual reload."
+    },
+    mcp: {
+      shortTip: "An open standard (like USB-C for AI agents) that lets tools like Claude Code or GitHub Copilot call local tools and inspect context.",
+      detailedExplanation: "Model Context Protocol (MCP) gives AI coding assistants a standard way to discover and run external tools safely over local messages. Instead of building a custom plugin for every AI assistant, one MCP server lets any compatible AI read your architecture and pinned review notes.",
+      concreteExample: "Running `npx molecode mcp` exposes tools like `molecode_summary` and `molecode_pending_feedback` so Claude Code or Copilot can inspect your system flow directly."
+    },
+    jsonRpc: {
+      shortTip: "A simple message format where one program calls a function in another program by sending a small JSON request and matching the reply by ID.",
+      detailedExplanation: "JSON-RPC is a lightweight protocol for two processes to talk over standard input/output or a socket. Every request has a `method` name, `params`, and an `id`, and the receiver replies with `{ id, result }`.",
+      concreteExample: "GitHub Copilot extensions and MCP servers communicate over stdio using JSON-RPC 2.0 messages."
+    },
+    rest: {
+      shortTip: "The standard web style of organizing server URLs around resources using GET (read), POST (create/run), PUT (update), and DELETE.",
+      detailedExplanation: "A REST API uses ordinary HTTP URLs and verbs so any browser, CLI, or service can interact with it predictably: GET reads information without changing anything, while POST/PUT/DELETE modify state.",
+      concreteExample: "Merging a GitHub Pull Request sends `PUT /repos/{owner}/{repo}/pulls/{number}/merge` over GitHub's REST API."
+    },
+    ast: {
+      shortTip: "A structured tree representation of source code (classes, functions, calls, and if-guards) rather than raw plain text.",
+      detailedExplanation: "When a parser reads code, it turns raw text into a structured tree of declarations, methods, imports, and control-flow branches. Analyzing code structurally avoids false matches inside comments or strings.",
+      concreteExample: "MoleCode extracts classes, methods, `if` guards, and `SqlConnection` calls from real code structure while ignoring text inside comments or string quotes."
+    },
+    di: {
+      shortTip: "Passing a component its collaborators from the outside (often through an interface) instead of hardcoding `new Database()` inside it.",
+      detailedExplanation: "With Dependency Injection, a service asks for an interface contract (such as `ILedgerRepository`) in its constructor, and the app wires the real implementation (`SqlLedgerRepository`) at startup. That keeps business logic easy to test and swap.",
+      concreteExample: "`OrderOrchestrator` calls `_ledger.RecordEntry()`, and MoleCode traces that interface call straight to `SqlLedgerRepository` (`ILedgerRepository \u2192 SqlLedgerRepository`)."
+    },
+    layerBypass: {
+      shortTip: "A shortcut where a top-level UI or API controller skips the business layer and writes straight to a database or repository.",
+      detailedExplanation: "Clean architectures separate HTTP/UI handling from business rules and database storage. When a controller bypasses the orchestration layer to touch storage directly, validation rules, retries, and audit logs get skipped.",
+      concreteExample: "If `CheckoutController` calls `SqlLedgerRepository` directly instead of going through `OrderOrchestrator`, MoleCode flags it as a Violet Improvement Hotspot."
+    },
+    blastRadius: {
+      shortTip: "The set of flows, components, and immediate neighbors that could be affected by a code change.",
+      detailedExplanation: "Even a small 5-line edit inside a shared service can affect three upstream endpoints and two downstream databases. The Blast Radius highlights both the edited components and the immediate callers/callees connected to them.",
+      concreteExample: "Toggling 'Changed Only' focuses the diagram on modified steps and their direct neighbors so you review impact in seconds."
+    },
+    worktree: {
+      shortTip: "A separate temporary folder linked to your Git repo so an AI agent can edit, test, and commit on a new branch without touching your open files.",
+      detailedExplanation: "Normally switching branches in Git changes all the files in your working folder. `git worktree` creates a clean side-folder on its own branch sharing the same Git history, so an AI coding agent can build a PR in parallel while your main folder stays untouched.",
+      concreteExample: "When you click 'Build' (with PR selected) in MoleCode, the agent edits and runs tests inside a temporary worktree, pushes a new branch, opens the PR, and cleans up the temp folder."
+    },
+    pullRequest: {
+      shortTip: "A proposed set of code changes on a branch ready for visual review, discussion, automated checks, and merging into `main`.",
+      detailedExplanation: "A Pull Request (PR) packages commits on a feature branch so teammates (or you reviewing an AI agent's work) can inspect what changed behaviorally before merging it into the main codebase.",
+      concreteExample: "Paste any GitHub or Azure DevOps PR link into MoleCode (`\u2318K`) to review its behavioral changes flow-by-flow and merge it right from the sidebar."
+    },
+    dto: {
+      shortTip: "A plain data object (fields & types, no heavy logic) used to pass structured information cleanly between steps or over an API.",
+      detailedExplanation: "A DTO defines the exact shape of data crossing a boundary \u2014 for example, `OrderRequest` with `sku`, `amount`, and `currency` \u2014 so both caller and receiver agree on every field.",
+      concreteExample: "Expanding 'Rules & Design' on a step card shows the Data Contracts and highlights any newly added or modified fields."
+    },
+    orchestrator: {
+      shortTip: "A coordinator service that runs multi-step business work in the right order (validate \u2192 check fraud \u2192 charge \u2192 save).",
+      detailedExplanation: "Instead of letting controllers or UI components call five services directly, an Orchestrator owns the step-by-step sequence, error handling, and rollback logic in one clear place.",
+      concreteExample: "`OrderOrchestrator` coordinates fraud scoring, invoice calculation, and SQL ledger persistence in sequence."
+    },
+    sql: {
+      shortTip: "A relational database (like PostgreSQL, SQL Server, or SQLite) that stores structured tables with strict ACID transaction guarantees.",
+      detailedExplanation: "SQL databases organize data into rows and tables with schemas, indexes, and atomic transactions \u2014 ideal for financial ledgers, orders, and user accounts where data must stay consistent.",
+      concreteExample: "MoleCode detects `SqlConnection`, `DbContext`, `PrismaClient`, or `Npgsql` and marks the step with a SQL Database emblem."
+    },
+    eventHubs: {
+      shortTip: "A high-throughput cloud event stream (similar to Kafka) capable of ingesting millions of telemetry or domain events per second.",
+      detailedExplanation: "Instead of making a user wait while analytics, fraud audit, and billing systems all run synchronously, a service publishes an event to Event Hubs in milliseconds and downstream consumers process the stream independently.",
+      concreteExample: "`FraudRiskEngine` publishes real-time checkout risk telemetry via `EventHubProducerClient`."
+    },
+    blobStorage: {
+      shortTip: "Durable cloud storage for files, audit snapshots, images, and large documents rather than database rows.",
+      detailedExplanation: "Object/Blob storage (Azure Blob Storage, Amazon S3) stores arbitrary files cheaply and durably over HTTPS, organized into containers/buckets.",
+      concreteExample: "Archiving raw payment audit payloads into an `audit` container with `BlobContainerClient`."
+    },
+    kusto: {
+      shortTip: "A fast log and telemetry analytics engine queried with Kusto Query Language (KQL) across billions of time-series events.",
+      detailedExplanation: "Kusto (Azure Data Explorer) indexes streaming logs, metrics, and business events so engineers and services can filter, aggregate, and spot anomalies in seconds.",
+      concreteExample: "`StormEvents | where State == 'TEXAS' | summarize count() by EventType`"
+    },
+    redis: {
+      shortTip: "An ultra-fast in-memory key-value store (<1ms) used for caching hot data, rate-limiting, and short-lived locks.",
+      detailedExplanation: "Reading from disk or a remote SQL query can take 10\u201350ms; Redis keeps frequently accessed data in RAM so repeated lookups return in sub-millisecond time.",
+      concreteExample: "Caching session tokens or idempotency keys in Redis with a 15-minute expiration (`TTL`)."
+    },
+    cosmosDb: {
+      shortTip: "A globally distributed document database that stores flexible JSON documents with low-latency reads and writes.",
+      detailedExplanation: "Document/NoSQL stores like Cosmos DB, MongoDB, and DynamoDB store JSON-like records partitioned by a key instead of rigid relational joins, scaling horizontally across regions.",
+      concreteExample: "Storing per-tenant JSON configuration or shopping cart documents via `CosmosClient`."
+    },
+    keyVault: {
+      shortTip: "A secure encrypted vault for API keys, certificates, and connection strings so secrets never sit in source code.",
+      detailedExplanation: "Instead of hardcoding passwords or tokens in config files, services authenticate with managed identity (`DefaultAzureCredential`) and fetch secrets from Key Vault at runtime.",
+      concreteExample: '`await secretClient.GetSecretAsync("PaymentGatewayApiKey")`'
+    },
+    idempotency: {
+      shortTip: "Ensuring that if the same request is accidentally sent twice (e.g. double-click or network retry), the side effect only happens once.",
+      detailedExplanation: "Networks drop responses all the time. If a client retries a payment request with the same `Idempotency-Key`, an idempotent server recognizes the key and returns the original receipt instead of charging the card a second time.",
+      concreteExample: "Checking `IdempotencyKey` before inserting a ledger entry prevents duplicate charges on retry."
+    },
+    retry: {
+      shortTip: "Automatically re-attempting a temporary network or rate-limit failure (429 / 503) after a short pause instead of failing immediately.",
+      detailedExplanation: "Cloud calls occasionally blip for 100ms or hit a rate limit (`HTTP 429`). Exponential backoff waits `200ms`, `400ms`, `800ms` between retries so temporary hiccups heal automatically without overwhelming the downstream service.",
+      concreteExample: "Retrying an external fraud-check API up to 3 times on `HTTP 429` before surfacing an error."
+    },
+    webhook: {
+      shortTip: "An HTTP POST notification that an external service sends to your server URL whenever an event occurs (like 'payment succeeded' or 'PR opened').",
+      detailedExplanation: "Instead of polling Stripe or GitHub every minute to check if an event happened, you register a callback URL (`/webhooks/stripe`) and they POST the event payload to you right when it happens.",
+      concreteExample: "GitHub sends a `pull_request.synchronize` webhook payload whenever new commits are pushed to a PR."
+    },
+    cli: {
+      shortTip: "A terminal command (`npx molecode`, `git`, `gh`) that runs directly from the shell or can be invoked by automation and AI agents.",
+      detailedExplanation: "CLIs take text flags and arguments (`molecode --port 4200`) and return exit codes and structured output, making them fast for both developers and AI agents to compose.",
+      concreteExample: "Running `npx molecode` in any Git repository launches the local server and opens the interactive visual workspace."
+    },
+    sdk: {
+      shortTip: "An official library of typed functions and classes (`@microsoft/copilot-sdk`, `@azure/storage-blob`) that wraps a platform's raw protocol.",
+      detailedExplanation: "Rather than hand-crafting raw HTTP headers, retries, or JSON-RPC frames, an SDK gives you ready-made functions (`joinSession()`, `createCanvas()`) with TypeScript types.",
+      concreteExample: "MoleCode uses `@microsoft/copilot-sdk/extension` to register its side-panel Canvas inside GitHub Copilot."
+    },
+    pat: {
+      shortTip: "A scoped secret token generated in GitHub or Azure DevOps that lets tools authenticate to APIs on your behalf without using your password.",
+      detailedExplanation: "Unlike a full account password, a PAT can be restricted to specific permissions (such as `repo` or `Code Read & Write`) and revoked anytime.",
+      concreteExample: "MoleCode automatically reuses your existing `gh` CLI or Git Credential Manager login so you rarely even need to paste a PAT manually."
+    },
+    oauth: {
+      shortTip: "The secure 'Sign in with GitHub / Microsoft' flow that grants an app a scoped access token without ever sharing your password.",
+      detailedExplanation: "With OAuth, you approve access in the provider's browser page, and the app receives a short-lived token limited to only the permissions you approved.",
+      concreteExample: "`gh auth login` uses OAuth device sign-in to store a GitHub token securely in your OS keychain."
+    },
+    telemetry: {
+      shortTip: "Live operational signals (timings, error rates, and event traces) emitted by running code so you can see how it behaves in production.",
+      detailedExplanation: "Telemetry answers 'is the system healthy right now and why was that request slow?' by recording structured events, latency histograms, and distributed request IDs.",
+      concreteExample: "Streaming fraud-score latency and decision outcomes to Azure Event Hubs or OpenTelemetry."
+    },
+    websocket: {
+      shortTip: "A persistent two-way connection where both browser and server can send messages back and forth at any instant.",
+      detailedExplanation: "While SSE streams live updates one-way from server to browser over standard HTTP, WebSockets upgrade the connection into a full two-way pipe for multiplayer apps or live chat.",
+      concreteExample: "Live collaborative cursors and multiplayer whiteboards stream coordinates over a WebSocket."
+    }
+  },
+  architecture: {
+    counts: {
+      modules: plural({ one: "{count} module", other: "{count} modules" }),
+      flows: plural({ one: "{count} flow", other: "{count} flows" }),
+      layers: plural({ one: "{count} layer", other: "{count} layers" })
+    },
+    overlays: {
+      change: {
+        count: plural({ one: "{count} changed", other: "{count} changed" }),
+        title: "Changed modules"
+      },
+      planned: {
+        count: plural({ one: "{count} planned", other: "{count} planned" }),
+        title: "Planned changes"
+      },
+      improvements: {
+        count: plural({ one: "{count} hotspot", other: "{count} hotspots" }),
+        title: "Improvement hotspots"
+      },
+      coverage: {
+        count: plural({ one: "{count} unreached", other: "{count} unreached" }),
+        title: "Modules no flow reaches"
+      }
+    },
+    diveInto: "Dive into {name}",
+    diveIn: "Dive in",
+    hintZoomInToEnter: "Keep zooming to enter {name}",
+    hintZoomOutToGoUp: "Keep zooming out to go up a layer",
+    relations: {
+      calls: "Calls",
+      calledBy: "Called by",
+      beside: "Beside"
+    },
+    flyTo: "Fly to {name}",
+    neighbouringLayers: "Neighbouring layers",
+    zoomControls: "Map Zoom Controls",
+    zoomOut: "Zoom out",
+    zoomIn: "Zoom in",
+    fitToView: "Fit to view",
+    sections: {
+      flows: "Flows",
+      modules: "Modules"
+    },
+    allFlows: plural({ one: "All {count} flow", other: "All {count} flows" }),
+    openCodeFor: "Open code for {name}",
+    viewCode: "View code",
+    sheets: {
+      kinds: {
+        change: "Changes",
+        planned: "Planned",
+        improvements: "Improvements",
+        coverage: "Dead code"
+      },
+      addedBadge: "+ Added",
+      removedBadge: "\u2212 Removed",
+      what: "What",
+      why: "Why",
+      moreItems: "+{count} more"
+    }
+  },
+  navigator: {
+    overlayShort: {
+      change: "Changes",
+      planned: "Planned",
+      improvements: "Improvements",
+      coverage: "Dead code",
+      journeys: "Journeys",
+      externalServices: "External"
+    },
+    coach: {
+      label: "How this map works",
+      title: "How to explore your code",
+      dismiss: "Dismiss guide",
+      step1Lead: "Each card is one layer",
+      step1: "{lead} of your code; arrows show which layer calls which.",
+      step2Lead: "Dive in:",
+      step2: "{lead} double-click a layer or zoom into it.",
+      step3Lead: "Toggle glass sheets",
+      step3: "{lead} like {changes} on any level.",
+      gotIt: "Got it"
+    },
+    youAreHere: "You are here",
+    changed: "Changed",
+    fewer: "Fewer",
+    showAll: "All {count}",
+    architectureLayers: "Architecture layers",
+    systemLayers: "System layers",
+    glassLabel: "{name} glass",
+    opacityLabel: "{name} opacity",
+    peekingBase: "Peeking base",
+    compareWithBase: "Compare vs Base",
+    agentRunning: "Agent running...",
+    runPlanned: plural({ one: "Run {count} Planned \u2192 PR", other: "Run {count} Planned \u2192 PR" }),
+    whereYouAreLabel: "Where you are: {path}",
+    whereYouAre: "Where you are",
+    howToExplore: "How to explore",
+    closePanel: "Close navigation panel",
+    data: "Data",
+    repositoryFallback: "Repository",
+    pathSeparator: " \u203A "
+  },
+  api: {
+    errors: {
+      requestFailed: "Request failed ({status})"
+    },
+    ask: {
+      noResponse: "No response returned by provider.",
+      demoAnswer: "This element coordinates the verified execution path for {element}: inbound requests validate idempotency keys, evaluate fraud signals before ledger mutation, and commit balanced double-entry records prior to external gateway settlement."
+    },
+    agentRun: {
+      completed: "Completed",
+      working: "Working...",
+      demo: {
+        openedPr: "Opened PR #{number} and switched live graph to PR diff",
+        appliedLocally: "Applied changes cleanly to working tree",
+        createdWorktree: "Created isolated worktree branch {branch}",
+        executedChanges: plural({
+          one: "Executed agent changes across {count} file",
+          other: "Executed agent changes across {count} files"
+        }),
+        verifiedBuild: "Verified build & unit tests passed",
+        createdPr: "Created Pull Request #{number} on GitHub",
+        syncedLocal: "Synced changes into local checkout"
+      }
+    },
+    merge: {
+      demoMerged: "Merged PR #{number} ({method}).",
+      merged: "Pull Request merged."
+    },
+    aiTest: {
+      demoVerified: "Verified live model handshake and structured response.",
+      ok: "AI provider responded cleanly.",
+      rejected: "Provider rejected credentials.",
+      unverified: "Couldn't verify AI connection \u2014 check network or server."
+    },
+    forgeTest: {
+      demoGithub: "Authenticated to {host} (repo & PR scopes active).",
+      demoAzdo: "Authenticated to {org} via Git Credential Manager.",
+      ok: "Forge authentication verified.",
+      missing: "Forge authentication missing.",
+      unverified: "Couldn't check forge credentials \u2014 try again."
+    },
+    integrations: {
+      registeredIn: "Registered MoleCode in {name}.",
+      removedFrom: "Removed MoleCode from {name}.",
+      installedFor: "Installed MoleCode integration for {tool}.",
+      removedFor: "Removed MoleCode integration for {tool}."
+    }
+  },
+  fallback: {
+    common: {
+      namesAndMore: plural({ one: "{names} and {count} more", other: "{names} and {count} more" }),
+      namesAndOtherParts: plural({
+        one: "{names} and {count} other part",
+        other: "{names} and {count} other parts"
+      })
+    },
+    system: {
+      handlesTwo: "{repo} \u2014 Handles {first} and {second} end to end.",
+      runsOne: "{repo} \u2014 Runs {first} end to end.",
+      narrative: "{repo} \u2014 Coordinates {stages} end to end.",
+      narrativeChanged: plural({
+        one: "{repo} \u2014 Coordinates {stages} end to end ({count} area modified in this diff).",
+        other: "{repo} \u2014 Coordinates {stages} end to end ({count} areas modified in this diff)."
+      }),
+      coreWorkflows: "core application workflows"
+    },
+    concepts: {
+      usedIn: "Used in {repo} workflows."
+    },
+    externalSystems: {
+      "azure-eventhub": "Event Hubs",
+      "service-bus": "Service Bus",
+      "blob-storage": "blob storage",
+      "sql-database": "SQL database",
+      kusto: "Kusto",
+      "cosmos-nosql": "Cosmos DB",
+      "redis-cache": "Redis",
+      "key-vault": "Key Vault",
+      "ai-provider": "AI models",
+      github: "GitHub",
+      "azure-devops": "Azure DevOps",
+      "git-vcs": "Git",
+      filesystem: "local files",
+      "http-api": "web services"
+    },
+    externalSystemNouns: {
+      "azure-eventhub": "Event Hub",
+      "service-bus": "Service Bus",
+      "blob-storage": "blob storage",
+      "sql-database": "SQL database",
+      kusto: "Kusto",
+      "cosmos-nosql": "Cosmos DB",
+      "redis-cache": "Redis",
+      "key-vault": "Key Vault",
+      "ai-provider": "AI model",
+      github: "GitHub",
+      "azure-devops": "Azure DevOps",
+      "git-vcs": "Git",
+      filesystem: "local file",
+      "http-api": "web service"
+    },
+    entryKinds: {
+      http_route: "HTTP",
+      cli_command: "CLI",
+      mcp_tool: "MCP",
+      event_consumer: "background worker",
+      scheduled_job: "scheduled jobs",
+      ui_action: "UI",
+      orchestrator: "orchestrator"
+    },
+    entryAudiences: {
+      cli_command: "the terminal",
+      http_route: "a browser or any HTTP client",
+      mcp_tool: "AI agents over MCP",
+      event_consumer: "background workers",
+      scheduled_job: "a schedule",
+      ui_action: "the screen",
+      orchestrator: "other code"
+    },
+    architecture: {
+      usesIts: "Uses its {names}.",
+      toolingName: "Tooling",
+      toolingPurpose: "Support files outside the product that nothing in it depends on: {files}.",
+      integrationsName: "Integrations",
+      integrationsNameWithKinds: "Integrations ({kinds})",
+      uiName: "{name} UI",
+      userInterfaceName: "User interface",
+      accessName: "{systems} access",
+      sharedPartsName: "Shared parts",
+      integrations: "Lets you use {repo} from {audiences}.",
+      drawsTopic: "Draws the {topic} on screen.",
+      drawsScreen: "Draws what you see on screen.",
+      talks: "Talks to {systems} for the rest of {repo}.",
+      talksAbout: "Talks to {systems} to work with the {topic}.",
+      handles: "Handles the {topic}.",
+      holdsCode: "Holds the {word} code.",
+      supports: "Supports the rest of {repo}."
+    },
+    stages: {
+      blueprints: {
+        presentation: {
+          subtitle: "User Interface & Interactive Views",
+          trigger: "Captures user navigation, filtering, and interactive inspection across the visual workspace",
+          outcome: "translating user intent into live state updates and backend requests"
+        },
+        api: {
+          subtitle: "Request Ingress & Host Entrypoints",
+          trigger: "Receives incoming requests from clients, command-line invocations, and connected agent hosts",
+          outcome: "validating parameters and routing commands into core application workflows"
+        },
+        application: {
+          subtitle: "Core Workflows & Orchestration",
+          trigger: "Coordinates the primary business and analysis workflows end to end",
+          outcome: "enforcing rules, transforming data, and orchestrating downstream services"
+        },
+        domain: {
+          subtitle: "Domain Rules & Service Contracts",
+          trigger: "Encapsulates core domain entities, provider policies, and business invariants",
+          outcome: "keeping core rules consistent and independent of external transport details"
+        },
+        infrastructure: {
+          subtitle: "Persistence & System Adapters",
+          trigger: "Executes data storage, repository queries, and low-level system operations",
+          outcome: "bridging internal domain operations with concrete storage and runtime adapters"
+        },
+        shared: {
+          subtitle: "Shared Schemas & Utilities",
+          trigger: "Defines shared data models and cross-cutting contracts",
+          outcome: "ensuring type-safe communication across every system layer"
+        },
+        external: {
+          subtitle: "External Services & Runtime Boundaries",
+          trigger: "Integrates with external network APIs, databases, and host runtimes",
+          outcome: "completing end-to-end I/O across external system boundaries"
+        }
+      },
+      description: "{trigger}, focusing on {themes} and {outcome}.",
+      descriptionPlain: "{trigger}, {outcome}.",
+      externalDescription: "Connects the application to {systems}, handling external network requests, persistence stores, and host runtime operations.",
+      titles: {
+        externalOne: "{name} Boundary",
+        externalMany: "{names} Systems",
+        externalDefault: "External Systems & Services",
+        presentation: "{concept} Visual Experience",
+        presentationDefault: "Interactive Visual Workspace",
+        api: "{concept} Request Entrypoints",
+        apiDefault: "Request & Host Entrypoints",
+        application: "{concept} Workflow Pipeline",
+        applicationDefault: "Core Workflow Orchestration",
+        domain: "{concept} Domain Logic",
+        domainDefault: "Core Domain Rules & Providers",
+        infrastructure: "{concept} Data & System Adapters",
+        infrastructureDefault: "Data Persistence & System Adapters",
+        shared: "Shared Contracts & Schemas",
+        default: "System Flow Stage"
+      },
+      themes: {
+        graphVisualization: "interactive graph visualization",
+        inspectionControls: "contextual inspection and review controls",
+        providerConfiguration: "provider configuration and health checks",
+        httpStreaming: "local HTTP and live event streaming",
+        mcpTools: "Model Context Protocol agent tools",
+        hostIntegration: "command-line and IDE host integration",
+        targetResolution: "repository, branch, and pull request resolution",
+        codeAnalysis: "multi-language code structure and semantic diff analysis",
+        hotspotDetection: "proactive architectural hotspot detection",
+        aiAutomation: "AI question answering and isolated worktree pull requests",
+        forgeIntegration: "GitHub and Azure DevOps pull request integration",
+        riskValidation: "real-time fraud and risk validation",
+        payments: "checkout and payment processing",
+        orders: "order lifecycle and invoice calculation",
+        ledger: "durable ledger and database persistence",
+        gitInspection: "non-destructive Git object and diff inspection",
+        stemProcessing: "{stem} processing"
+      },
+      defaultStems: {
+        request: "Request",
+        core: "Core",
+        domain: "Domain",
+        storage: "Storage"
+      },
+      subFlows: {
+        visualCanvas: {
+          title: "Interactive Flow & Graph Canvas",
+          role: "Spatial Rendering & Semantic Zoom",
+          description: "Computes non-overlapping layouts, routes directional flow arrows, and renders interactive cards across zoom levels."
+        },
+        controlsDrawers: {
+          title: "Navigation, Inspection & Review Panels",
+          role: "Sidebar, Q&A & Change Controls",
+          description: "Provides target switching, deep architectural Q&A, improvement review cards, and queued agent change controls."
+        },
+        clientState: {
+          title: "Workspace State & Live Event Sync",
+          role: "Application Shell & Server Sync",
+          description: "Coordinates application state, theme preferences, API calls, and live Server-Sent Events synchronization."
+        },
+        httpSse: {
+          title: "HTTP API & Live Event Stream",
+          role: "REST Endpoints & SSE Broadcast",
+          description: "Serves the web interface, handles target and review API requests, and streams real-time graph updates to clients."
+        },
+        hostEntrypoints: {
+          title: "CLI, Copilot Canvas & MCP Entrypoints",
+          role: "Developer & Agent Host Bridges",
+          description: "Connects command-line invocations, GitHub Copilot side-panel canvases, and MCP coding agents to the live engine."
+        },
+        apiStem: {
+          title: "{stem} Request Handling",
+          role: "Endpoint Validation & Dispatch",
+          description: "Accepts incoming {stemLower} requests, validates inputs, and dispatches execution to application services."
+        },
+        codeDiffAnalysis: {
+          title: "Code Structure & Git Diff Analysis",
+          role: "AST Extraction & Blast Radius",
+          description: "Extracts classes, interfaces, and call edges across languages while mapping added, modified, and removed code changes."
+        },
+        targetResolution: {
+          title: "Repository, Branch & PR Resolution",
+          role: "Non-Destructive Ref Loader",
+          description: "Resolves local checkouts, branch comparisons, and remote GitHub or Azure DevOps pull requests without altering working files."
+        },
+        agentExecution: {
+          title: "AI Insights & Worktree PR Automation",
+          role: "Grounded Q&A & Autonomous Edits",
+          description: "Answers deep architectural questions and applies queued code changes inside isolated Git worktrees to open pull requests."
+        },
+        flowSynthesis: {
+          title: "System Flow & Hotspot Orchestration",
+          role: "Pipeline Synthesis & Quality Checks",
+          description: "Synthesizes end-to-end system flows, detects architectural improvement hotspots, and coordinates live workspace refreshes."
+        },
+        riskValidation: {
+          title: "Risk & Policy Validation",
+          role: "Pre-Execution Safety Checks",
+          description: "Evaluates business rules and real-time risk signals before allowing downstream state mutations."
+        },
+        appStem: {
+          title: "{stem} Workflow Coordination",
+          role: "Business Process Orchestration",
+          description: "Orchestrates {stemLower} operations across domain policies and persistence boundaries."
+        },
+        forgeClients: {
+          title: "GitHub & Azure DevOps Forge Clients",
+          role: "Multi-Forge Auth & PR Operations",
+          description: "Authenticates via environment tokens or Git credentials to inspect and create pull requests across GitHub and Azure DevOps."
+        },
+        aiSettings: {
+          title: "Pluggable AI Providers & Settings",
+          role: "Model Routing & Configuration",
+          description: "Manages pluggable AI backends, encrypted local settings, and structured multi-file edit plans."
+        },
+        domainStem: {
+          title: "{stem} Domain Rules",
+          role: "Core Entities & Contracts",
+          description: "Defines {stemLower} domain rules, calculations, and shared service contracts."
+        },
+        gitVcs: {
+          title: "Git Object & Diff Inspection",
+          role: "Version Control Adapter",
+          description: "Reads source trees directly from Git commits, branches, and pull request refs while parsing unified diffs."
+        },
+        infraStem: {
+          title: "{stem} Persistence & Gateways",
+          role: "Repository & Storage Adapter",
+          description: "Persists and retrieves {stemLower} records across underlying database and storage systems."
+        },
+        external: {
+          role: "External System Boundary",
+          description: "External integration boundary for {nameLower} operations."
+        }
+      },
+      edges: {
+        directBypass: "direct bypass",
+        externalIo: "external I/O",
+        serviceCall: "service call",
+        invokes: "invokes",
+        flowsTo: "flows to"
+      }
+    },
+    structure: {
+      roles: {
+        trigger: {
+          http_route: "HTTP entry point",
+          cli_command: "Command-line entry point",
+          mcp_tool: "Agent tool entry point",
+          ui_action: "UI entry point",
+          event_consumer: "Event handler",
+          scheduled_job: "Scheduled job",
+          orchestrator: "Workflow coordinator"
+        },
+        layer: {
+          presentation: "Screen component",
+          api: "Request handler",
+          application: "Workflow coordinator",
+          domain: "Business rules",
+          infrastructure: "Infrastructure adapter",
+          shared: "Shared types & helpers",
+          external: "External system"
+        },
+        contract: "Contract",
+        dataStore: "Data store",
+        dataShape: "Data shape",
+        ioAdapter: "I/O adapter",
+        buildingBlock: "Building block"
+      },
+      purposes: {
+        trigger: {
+          http_route: "Entry point for HTTP requests: it takes each request and passes it to the code that does the work.",
+          cli_command: "Entry point for command-line runs: it reads what was asked for and starts the work.",
+          mcp_tool: "Entry point for AI agent tool calls: it takes each call and passes it to the code that answers it.",
+          ui_action: "Entry point for what the user does on screen.",
+          event_consumer: "Picks up incoming events or messages and processes them.",
+          scheduled_job: "Runs on a schedule, without anyone asking.",
+          orchestrator: "Coordinates a workflow that other parts of the system start."
+        },
+        contract: "A contract that implementations follow, so callers depend on its shape rather than on one implementation.",
+        dataShape: "A data shape passed between parts of the system.",
+        layer: {
+          presentation: "Part of the user interface.",
+          api: "Takes requests from outside and passes them to the code that does the work.",
+          application: "Coordinates work across other parts of the code.",
+          domain: "Holds logic that other parts of the code depend on.",
+          infrastructure: "Low-level plumbing that other parts build on.",
+          shared: "Types and helpers shared across modules.",
+          external: "A system outside this codebase that the code talks to."
+        },
+        infrastructureIo: "Reads from and writes to systems outside the code, such as files, Git or remote services.",
+        buildingBlock: "A building block used by other parts of the code."
+      }
+    },
+    journeys: {
+      theApp: "the app",
+      executeMethod: "Execute {name}",
+      titles: {
+        http: "Use {product} over HTTP",
+        cli: "Use {product} from the terminal",
+        mcp: "Let AI agents use {product}",
+        mcpVia: "Let AI agents use {product} via {channel}",
+        event: "Process {subject} work in the background",
+        scheduled: "Run scheduled {subject} work",
+        ui: "Use {product} on screen",
+        core: "Run the core {subject} work",
+        persistTail: "Persist SQL {noun}",
+        stateNoun: "{subject} State",
+        orderLedgerState: "Order & Ledger State"
+      },
+      habits: {
+        bypass: "It writes straight to storage, skipping the layer that normally sits in between.",
+        retry: "It retries calls that fail instead of giving up at once.",
+        guard: "It stops early when the input is not usable.",
+        tryCatch: "It catches failures so one error does not stop the whole run."
+      },
+      steps: {
+        removed: "{title} used to take part in this journey; this change removes it.",
+        startsAndMovesOn: "The journey starts here and moves on to {callees}.",
+        endsReaching: "The journey ends here, where it reaches {systems}.",
+        startsHere: "The journey starts here.",
+        handsWorkTo: "It hands the work to {callees}.",
+        usedByAndCalls: "Used by {callers}, it calls on {callees}.",
+        usedBy: "Used by {callers}.",
+        callsOn: "It calls on {callees}.",
+        worksWith: "It works with {systems}."
+      },
+      triggers: {
+        ui_action: "Starts when you click or type in the app.",
+        http_route: "Starts when a request arrives over HTTP.",
+        cli_command: "Starts when you run a command in the terminal.",
+        mcp_tool: "Starts when an AI agent calls one of its tools.",
+        event_consumer: "Starts when new work arrives in the background.",
+        scheduled_job: "Starts on a schedule, without anyone asking.",
+        orchestrator: "Starts when another part of the app asks for this work."
+      },
+      startsAtRoute: "Starts when a request arrives at {route}.",
+      outcomes: {
+        ui_action: "The screen updates to show you the result.",
+        http_route: "The caller gets the answer back.",
+        cli_command: "You get the result in the terminal or in your browser.",
+        mcp_tool: "The agent gets the answer back to use in its work.",
+        event_consumer: "The result is handed back to the part that sent the work.",
+        scheduled_job: "The work is done and saved for later.",
+        orchestrator: "The result goes back to the part that asked for it."
+      },
+      alongTheWay: "Along the way it {effects}.",
+      effects: {
+        filesystem: "reads and saves files on this computer",
+        "git-vcs": "reads your Git history",
+        github: "talks to GitHub",
+        "azure-devops": "talks to Azure DevOps",
+        "ai-provider": "asks an AI model",
+        "http-api": "calls web services",
+        "sql-database": "reads and writes the database",
+        "cosmos-nosql": "reads and writes the document store",
+        "redis-cache": "uses a fast cache",
+        "blob-storage": "stores and fetches files in cloud storage",
+        "service-bus": "sends and receives queue messages",
+        "azure-eventhub": "streams events",
+        kusto: "queries the analytics store",
+        "key-vault": "fetches secrets"
+      },
+      unreached: {
+        noCallers: "0 callers and 0 imports from any module in the repository",
+        referencedOnly: "Referenced only by unreached code ({callers}) \u2014 0 paths from any entrypoint"
+      }
+    },
+    changes: {
+      retiredStep: "Retired legacy step removed in this change",
+      newStep: "New step ({title}): {purpose}",
+      addsToHandle: "Adds {title} to handle {what}",
+      updatesHow: "Updates how {title} handles {methods}",
+      refines: "Refines the request and data handling inside {title}",
+      introduces: "Introduces {steps}",
+      introducesTo: "Introduces {steps} to {methods}",
+      bypassFromTo: "adds a direct bypass call from {source} straight to {target}",
+      retires: "Retires {steps}",
+      retiresAfter: "{summary}; retires {steps}",
+      clauses: {
+        bypassCall: "adds a direct Layer Bypass call straight to {targets}",
+        connectsTo: "connects to {targets}",
+        adds: "adds {items}",
+        removes: "removes {items}",
+        safetyCheck: "adds a safety check ({rule})",
+        callsDirectly: "now calls {targets} directly across layers",
+        nowConnectsTo: "now connects to {targets}",
+        addsSupport: "adds support to {actions}",
+        handlesRoutes: "adds handling for {routes}",
+        reportsError: 'reports "{message}" when validation fails',
+        updatesControls: 'updates "{label}" interface controls',
+        updatesStatus: "updates HTTP {codes} response handling",
+        readsSettings: "reads {keys} settings",
+        tracks: "tracks {fields}",
+        updates: "updates {actions}",
+        retiresCalls: "retires calls to {targets}"
+      },
+      decisions: {
+        guard: "input validation guards",
+        retry: "automatic retry checks",
+        errors: "error handling checks",
+        branch: "conditional routing rules",
+        loop: "batch loop processing"
+      },
+      node: {
+        addsView: "Adds the {title} interface view{details}.",
+        viewFor: " for {labels}",
+        viewTo: " to {actions}",
+        viewSendsTo: " and send actions to {targets}",
+        addsRoute: "Adds {title} handling {route} requests{details}.",
+        incomingHttp: "incoming HTTP",
+        routeTo: " to {actions}",
+        routeThrough: " through {targets}",
+        introducesActions: "Introduces {title} to {actions}{details}.",
+        using: " using {targets}",
+        enforcing: " while enforcing {rules}",
+        introducesContract: "Introduces {title} data contract tracking {fields}.",
+        introducesConnecting: "Introduces {title} connecting workflow steps with {targets}.",
+        introducesHandling: "Introduces {title} to handle {what} operations in the workflow.",
+        removesSoNoLonger: "Removes {title} so {callers} no longer runs {actions}.",
+        removesDisconnects: "Removes {title} and disconnects it from {callers}.",
+        removesRetires: "Removes {title} and retires its {actions} logic.",
+        removes: "Removes {title} from the active system workflow.",
+        updatesLogic: "Updates {title} logic for {action}.",
+        externalBoundary: "External integration boundary connecting the system to {system}."
+      },
+      rationale: {
+        retired: "Retires unused legacy code so callers follow one clear active path.",
+        resilience: "Keeps temporary network or service failures from crashing the request.",
+        validation: "Catches invalid or risky inputs early before downstream state changes.",
+        external: "Connects this step to live external storage or APIs needed by the feature.",
+        screen: "Gives the user clearer visibility and direct controls right from the screen.",
+        general: "Supports the updated end-to-end behavior on this branch."
+      }
+    },
+    improvements: {
+      layerName: "{layer} layer",
+      directCall: "direct call",
+      bypass: {
+        title: "Decouple {source} from direct {target} access",
+        whatToChange: "Route {source} ({sourceLayer}) through an application service or interface instead of calling {target} ({targetLayer}) directly via {via}.",
+        whyItMatters: "Direct entrypoint-to-infrastructure coupling bypasses domain validation, duplicates orchestration rules across entrypoints, and makes unit testing harder."
+      },
+      cycle: {
+        title: "Break circular dependency between {first} and {second}",
+        whatToChange: "Extract the shared contract or callback shared by {first} and {second} into a dedicated interface or domain event so dependency flow becomes one-way.",
+        whyItMatters: "Mutual dependencies create tight ripple effects during AI-assisted edits, complicate initialization order, and prevent isolated module testing."
+      },
+      io: {
+        title: "Guard external I/O boundary in {name}",
+        whatToChange: "Add structured error handling, timeout/cancellation awareness, and actionable failure context around {system} calls.",
+        whatToChangeInMethod: "Add structured error handling, timeout/cancellation awareness, and actionable failure context around {system} calls in {method}().",
+        whyItMatters: "Unguarded external I/O boundaries propagate raw network, CLI, or storage exceptions up the call stack without diagnostic context."
+      },
+      complexity: {
+        title: "Split responsibilities in hotspot {name}",
+        lines: plural({ one: "{count} line", other: "{count} lines" }),
+        methods: plural({ one: "{count} method", other: "{count} methods" }),
+        dependencies: plural({ one: "{count} outbound dependency", other: "{count} outbound dependencies" }),
+        whatToChange: "Extract cohesive sub-responsibilities from {name} ({stats}) into focused collaborator modules.",
+        whyItMatters: "Concentrating too many responsibilities in one component increases merge conflicts, cognitive load during code review, and blast radius on every change."
+      },
+      tests: {
+        title: "Add behavioral tests covering modified {names}",
+        whatToChange: "Create focused automated tests exercising the primary scenarios and failure edge cases of {names}.",
+        whyItMatters: "Automated behavioral contracts catch regressions immediately when AI coding agents iterate on these components."
+      }
+    },
+    ask: {
+      steps: "Steps ({count})",
+      codeEvidence: "Code evidence",
+      calls: "Calls",
+      callsLayer: "calls {name}: {why}",
+      calledByLayer: "called by {name}: {why}",
+      modules: "Modules ({count})",
+      systemOverview: "{repo} \u2014 System Overview",
+      primaryFlows: "Primary End-to-End Flows",
+      keyComponents: "Key Components ({count})",
+      status: "status",
+      diffImpact: "Active Diff Impact",
+      diffImpactCounts: "+{added} added, ~{modified} modified, -{removed} removed.",
+      whatToChange: "What to change",
+      whyItMatters: "Why it matters",
+      affectedFiles: "Affected files",
+      flowConnection: "Flow Connection",
+      kind: "Kind",
+      resolvedViaInterface: "resolved via DI interface {name}",
+      callOrTrigger: "Call / Trigger",
+      dependency: "dependency",
+      diffStatus: "Diff Status",
+      source: "Source",
+      target: "Target",
+      layerName: "{layer} layer",
+      location: "Location",
+      inboundCallers: "Inbound Callers ({count})",
+      topLevelEntrypoint: "Top-level entrypoint",
+      outboundDependencies: "Outbound Dependencies ({count})",
+      noneLeaf: "None (leaf component)",
+      methods: "Methods ({count})",
+      structuralContext: "MoleCode structural context for {id} in {repo}.",
+      question: "Question",
+      synthesizedNote: "Synthesized directly from MoleCode static AST, DI call graph, and Git diff."
+    }
+  }
+};
+
+// src/i18n/locales/he.ts
+var he = {
+  common: {
+    close: "\u05E1\u05D2\u05D9\u05E8\u05D4",
+    cancel: "\u05D1\u05D9\u05D8\u05D5\u05DC",
+    save: "\u05E9\u05DE\u05D9\u05E8\u05D4",
+    back: "\u05D7\u05D6\u05E8\u05D4",
+    retry: "\u05E0\u05D9\u05E1\u05D9\u05D5\u05DF \u05D7\u05D5\u05D6\u05E8",
+    loading: "\u05D1\u05D8\u05E2\u05D9\u05E0\u05D4\u2026",
+    copy: "\u05D4\u05E2\u05EA\u05E7\u05D4",
+    copied: "\u05D4\u05D5\u05E2\u05EA\u05E7",
+    open: "\u05E4\u05EA\u05D9\u05D7\u05D4",
+    more: "\u05E2\u05D5\u05D3",
+    less: "\u05E4\u05D7\u05D5\u05EA",
+    showMore: "\u05D4\u05E6\u05D2\u05EA \u05E2\u05D5\u05D3",
+    showLess: "\u05D4\u05E6\u05D2\u05EA \u05E4\u05D7\u05D5\u05EA",
+    dismiss: "\u05D4\u05E1\u05EA\u05E8\u05D4",
+    unknown: "\u05DC\u05D0 \u05D9\u05D3\u05D5\u05E2",
+    none: "\u05D0\u05D9\u05DF",
+    files: plural({ one: "\u05E7\u05D5\u05D1\u05E5 \u05D0\u05D7\u05D3", two: "\u05E9\u05E0\u05D9 \u05E7\u05D1\u05E6\u05D9\u05DD", other: "{count} \u05E7\u05D1\u05E6\u05D9\u05DD" }),
+    items: plural({ one: "\u05E4\u05E8\u05D9\u05D8 \u05D0\u05D7\u05D3", two: "\u05E9\u05E0\u05D9 \u05E4\u05E8\u05D9\u05D8\u05D9\u05DD", other: "{count} \u05E4\u05E8\u05D9\u05D8\u05D9\u05DD" })
+  },
+  language: {
+    sectionTitle: "\u05E9\u05E4\u05EA \u05D4\u05D4\u05E1\u05D1\u05E8\u05D9\u05DD",
+    sectionHint: "\u05D4\u05DE\u05DE\u05E9\u05E7 \u05D5\u05DB\u05DC \u05D4\u05D4\u05E1\u05D1\u05E8\u05D9\u05DD \u05E9\u05DC \u05D4-AI \u05D9\u05D5\u05E6\u05D2\u05D5 \u05D1\u05E9\u05E4\u05D4 \u05D4\u05D6\u05D5. \u05E7\u05D5\u05D3, \u05E0\u05EA\u05D9\u05D1\u05D9 \u05E7\u05D1\u05E6\u05D9\u05DD \u05D5\u05DE\u05D6\u05D4\u05D9\u05DD \u05E0\u05E9\u05D0\u05E8\u05D9\u05DD \u05EA\u05DE\u05D9\u05D3 \u05DB\u05DE\u05D5 \u05E9\u05D4\u05DD.",
+    systemDefault: "\u05DC\u05E4\u05D9 \u05D4\u05D2\u05D3\u05E8\u05D5\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA",
+    systemDefaultHint: "\u05DB\u05E8\u05D2\u05E2: {language}",
+    switchedTo: "\u05E9\u05E4\u05EA \u05D4\u05DE\u05DE\u05E9\u05E7: {language}"
+  },
+  labels: {
+    layers: {
+      presentation: "\u05EA\u05E6\u05D5\u05D2\u05D4",
+      api: "API \u05D5\u05E0\u05D9\u05EA\u05D5\u05D1",
+      application: "\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4",
+      domain: "\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF",
+      infrastructure: "\u05EA\u05E9\u05EA\u05D9\u05EA",
+      shared: "\u05DE\u05E9\u05D5\u05EA\u05E3",
+      external: "\u05DE\u05E2\u05E8\u05DB\u05D5\u05EA \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D5\u05EA"
+    },
+    diff: {
+      added: "\u05E0\u05D5\u05E1\u05E3",
+      modified: "\u05E9\u05D5\u05E0\u05D4",
+      removed: "\u05D4\u05D5\u05E1\u05E8",
+      unchanged: "\u05DC\u05DC\u05D0 \u05E9\u05D9\u05E0\u05D5\u05D9"
+    },
+    improvementCategories: {
+      layer_bypass: "\u05E2\u05E7\u05D9\u05E4\u05EA \u05E9\u05DB\u05D1\u05D4",
+      high_coupling: "\u05E6\u05D9\u05DE\u05D5\u05D3 \u05D2\u05D1\u05D5\u05D4",
+      circular_dependency: "\u05EA\u05DC\u05D5\u05EA \u05DE\u05E2\u05D2\u05DC\u05D9\u05EA",
+      unhandled_external_io: "\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05EA \u05DC\u05DC\u05D0 \u05D4\u05D2\u05E0\u05D4",
+      god_component: "\u05E8\u05DB\u05D9\u05D1 \u05E2\u05DE\u05D5\u05E1 \u05DE\u05D3\u05D9",
+      missing_tests: "\u05D7\u05E1\u05E8\u05D5\u05EA \u05D1\u05D3\u05D9\u05E7\u05D5\u05EA",
+      ai_architecture: "\u05D4\u05D6\u05D3\u05DE\u05E0\u05D5\u05EA \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8 \u05D4\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4"
+    },
+    nodeKinds: {
+      controller: "Controller",
+      service: "Service",
+      repository: "Repository",
+      interface: "\u05DE\u05DE\u05E9\u05E7",
+      class: "\u05DE\u05D7\u05DC\u05E7\u05D4",
+      record: "Record",
+      component: "\u05E8\u05DB\u05D9\u05D1",
+      module: "\u05DE\u05D5\u05D3\u05D5\u05DC",
+      external: "\u05D7\u05D9\u05E6\u05D5\u05E0\u05D9"
+    }
+  },
+  app: {
+    loading: {
+      title: "\u05DE\u05DB\u05D9\u05E0\u05D9\u05DD \u05D0\u05EA \u05DE\u05E4\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05D5\u05D4\u05E9\u05DB\u05D1\u05D5\u05EA",
+      detail: "\u05DE\u05E0\u05EA\u05D7\u05D9\u05DD \u05E1\u05DE\u05DC\u05D9\u05DD, \u05E9\u05E8\u05E9\u05E8\u05D0\u05D5\u05EA \u05E7\u05E8\u05D9\u05D0\u05D4 \u05D5\u05D0\u05EA \u05D4\u05D9\u05E7\u05E3 \u05D4\u05D4\u05E9\u05E4\u05E2\u05D4 \u05E9\u05DC \u05D4-diff\u2026"
+    },
+    unreachable: {
+      title: "\u05D0\u05D9\u05DF \u05D7\u05D9\u05D1\u05D5\u05E8 \u05DC\u05E9\u05E8\u05EA \u05E9\u05DC MoleCode",
+      serverDown: "\u05D0\u05D9\u05DF \u05D2\u05D9\u05E9\u05D4 \u05DC\u05E9\u05E8\u05EA \u05D4\u05DE\u05E7\u05D5\u05DE\u05D9 \u05E9\u05DC MoleCode ({endpoint}).",
+      startServer: "\u05D9\u05E9 \u05DC\u05D4\u05E4\u05E2\u05D9\u05DC \u05D0\u05EA \u05D4\u05E9\u05E8\u05EA \u05E9\u05DC MoleCode \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
+      retryConnection: "\u05DC\u05E0\u05E1\u05D5\u05EA \u05DC\u05D4\u05EA\u05D7\u05D1\u05E8 \u05E9\u05D5\u05D1",
+      exploreDemo: "\u05DC\u05E2\u05D9\u05D9\u05DF \u05D1\u05D4\u05D3\u05D2\u05DE\u05D4 \u05D0\u05D9\u05E0\u05D8\u05E8\u05D0\u05E7\u05D8\u05D9\u05D1\u05D9\u05EA"
+    },
+    errors: {
+      switchTarget: "\u05D4\u05D7\u05DC\u05E4\u05EA \u05D4\u05D9\u05E2\u05D3 \u05E0\u05DB\u05E9\u05DC\u05D4.",
+      refresh: "\u05E8\u05E2\u05E0\u05D5\u05DF \u05EA\u05DE\u05D5\u05E0\u05EA \u05D4\u05DE\u05E6\u05D1 \u05E0\u05DB\u05E9\u05DC.",
+      pinChange: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05DC\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA \u05E0\u05DB\u05E9\u05DC\u05D4.",
+      agentRun: "\u05D4\u05E8\u05E6\u05EA \u05D4\u05E1\u05D5\u05DB\u05DF \u05E0\u05DB\u05E9\u05DC\u05D4.",
+      connectAccount: "\u05D7\u05D9\u05D1\u05D5\u05E8 \u05D4\u05D7\u05E9\u05D1\u05D5\u05DF \u05E0\u05DB\u05E9\u05DC.",
+      signOut: "\u05D4\u05D4\u05EA\u05E0\u05EA\u05E7\u05D5\u05EA \u05E0\u05DB\u05E9\u05DC\u05D4.",
+      mergePullRequest: "\u05D4-merge \u05E9\u05DC \u05D4-pull request \u05E0\u05DB\u05E9\u05DC."
+    },
+    agentRun: {
+      preparingPr: "\u05DE\u05DB\u05D9\u05E0\u05D9\u05DD branch \u05D1-worktree \u05D5\u05DE\u05E4\u05E2\u05D9\u05DC\u05D9\u05DD \u05D0\u05EA \u05E1\u05D5\u05DB\u05DF \u05D4\u05E7\u05D5\u05D3\u2026",
+      applyingLocal: "\u05DE\u05D7\u05D9\u05DC\u05D9\u05DD \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D4\u05DE\u05D1\u05D5\u05E7\u05E9\u05D9\u05DD \u05E2\u05DC \u05D4\u05E7\u05D5\u05D3 \u05D4\u05DE\u05E7\u05D5\u05DE\u05D9\u2026"
+    },
+    codeSheet: {
+      backToFlow: "\u05D7\u05D6\u05E8\u05D4 \u05DC\u05D6\u05E8\u05D9\u05DE\u05D4",
+      backToMap: "\u05D7\u05D6\u05E8\u05D4 \u05DC\u05DE\u05E4\u05D4"
+    },
+    conceptQuestion: "\u05D0\u05D9\u05DA \u05D4\u05E4\u05E8\u05D5\u05D9\u05E7\u05D8 \u05D4\u05D6\u05D4 \u05DE\u05E9\u05EA\u05DE\u05E9 \u05D1-{term} ({fullName})?"
+  },
+  settings: {
+    dialogLabel: "\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA MoleCode",
+    title: "\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA",
+    subtitle: "\u05DE\u05E0\u05D5\u05E2 AI, \u05D7\u05E9\u05D1\u05D5\u05E0\u05D5\u05EA Git, \u05EA\u05D5\u05E1\u05E4\u05D9\u05DD \u05DC\u05E2\u05D5\u05E8\u05DA \u05D5\u05D4\u05E2\u05D3\u05E4\u05D5\u05EA \u05E1\u05D1\u05D9\u05D1\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4",
+    verifyConnections: "\u05D1\u05D3\u05D9\u05E7\u05EA \u05D7\u05D9\u05D1\u05D5\u05E8\u05D9\u05DD",
+    closeSettings: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA",
+    nav: {
+      label: "\u05E7\u05D8\u05D2\u05D5\u05E8\u05D9\u05D5\u05EA \u05D4\u05D2\u05D3\u05E8\u05D5\u05EA",
+      ai: "\u05DE\u05E0\u05D5\u05E2 AI",
+      forges: "Git \u05D5-Pull Requests",
+      integrations: "\u05EA\u05D5\u05E1\u05E4\u05D9\u05DD \u05DC\u05E2\u05D5\u05E8\u05DA \u05D5-MCP",
+      preferences: "\u05DE\u05E8\u05D0\u05D4"
+    },
+    ai: {
+      activeRuntime: "\u05DE\u05E0\u05D5\u05E2 \u05D4-AI \u05D4\u05E4\u05E2\u05D9\u05DC",
+      verify: "\u05D1\u05D3\u05D9\u05E7\u05D4",
+      chooseProvider: "\u05D1\u05D7\u05D9\u05E8\u05EA \u05E1\u05E4\u05E7 AI",
+      hideKeys: "\u05D4\u05E1\u05EA\u05E8\u05EA \u05DE\u05E4\u05EA\u05D7\u05D5\u05EA",
+      revealKeys: "\u05D4\u05E6\u05D2\u05EA \u05DE\u05E4\u05EA\u05D7\u05D5\u05EA",
+      status: {
+        verified: "\u05D0\u05D5\u05DE\u05EA",
+        verifiedWithLatency: "\u05D0\u05D5\u05DE\u05EA \xB7 {latency}ms",
+        unreachable: "\u05DC\u05D0 \u05D6\u05DE\u05D9\u05DF",
+        needsSetup: "\u05D3\u05D5\u05E8\u05E9 \u05D4\u05D2\u05D3\u05E8\u05D4",
+        ready: "\u05DE\u05D5\u05DB\u05DF",
+        staticMode: "\u05DE\u05E6\u05D1 \u05E1\u05D8\u05D8\u05D9"
+      },
+      reasons: {
+        ready: "\u05D6\u05D5\u05D4\u05D4 \u05D7\u05D9\u05D1\u05D5\u05E8 \u05E4\u05E2\u05D9\u05DC \u05DC-AI, \u05DE\u05D5\u05DB\u05DF \u05DC\u05D4\u05E1\u05D1\u05E8\u05D9 \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA, \u05DC\u05E9\u05D0\u05DC\u05D5\u05EA \u05D5\u05EA\u05E9\u05D5\u05D1\u05D5\u05EA \u05D5\u05DC-PR \u05D0\u05D5\u05D8\u05D5\u05DE\u05D8\u05D9\u05D9\u05DD.",
+        staticMode: "\u05E0\u05D9\u05EA\u05D5\u05D7 \u05D4\u05E7\u05D5\u05D3 \u05D5\u05D4\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05E2\u05D5\u05D1\u05D3 \u05DE\u05D9\u05D3 \u05D2\u05DD \u05D1\u05DC\u05D9 AI. \u05DC\u05E9\u05D0\u05DC\u05D5\u05EA \u05D5\u05EA\u05E9\u05D5\u05D1\u05D5\u05EA \u05D5\u05DC-PR \u05D0\u05D5\u05D8\u05D5\u05DE\u05D8\u05D9\u05D9\u05DD \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D7\u05D1\u05E8 \u05E1\u05E4\u05E7 AI \u05DB\u05D0\u05DF \u05DC\u05DE\u05D8\u05D4."
+      },
+      recommended: "\u05DE\u05D5\u05DE\u05DC\u05E5",
+      readiness: {
+        ready: "\u05DE\u05D5\u05DB\u05DF",
+        auto: "\u05D0\u05D5\u05D8\u05D5\u05DE\u05D8\u05D9",
+        detected: "\u05D6\u05D5\u05D4\u05D4",
+        cli: "CLI",
+        keySet: "\u05DE\u05E4\u05EA\u05D7 \u05D4\u05D5\u05D2\u05D3\u05E8",
+        apiKey: "\u05DE\u05E4\u05EA\u05D7 API",
+        local: "\u05DE\u05E7\u05D5\u05DE\u05D9",
+        configured: "\u05DE\u05D5\u05D2\u05D3\u05E8",
+        template: "\u05EA\u05D1\u05E0\u05D9\u05EA"
+      },
+      providers: {
+        auto: {
+          title: "\u05D0\u05D5\u05D8\u05D5\u05DE\u05D8\u05D9 (\u05D1\u05DC\u05D9 \u05D4\u05D2\u05D3\u05E8\u05D5\u05EA)",
+          subtitle: "\u05DE\u05E9\u05EA\u05DE\u05E9 \u05D1\u05E1\u05D5\u05DB\u05DF \u05D4\u05E7\u05D5\u05D3 \u05D0\u05D5 \u05D1\u05DE\u05E4\u05EA\u05D7 \u05D4-API \u05D4\u05E8\u05D0\u05E9\u05D5\u05DF \u05E9\u05DE\u05D7\u05D5\u05D1\u05E8 \u05D1\u05DE\u05D7\u05E9\u05D1"
+        },
+        copilot: {
+          title: "GitHub Copilot",
+          subtitle: "\u05E9\u05D9\u05DC\u05D5\u05D1 \u05DE\u05D5\u05D1\u05E0\u05D4 \u05E2\u05DD Copilot CLI \u05D5\u05E2\u05DD \u05E1\u05D1\u05D9\u05D1\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4"
+        },
+        claude: {
+          title: "Claude Code",
+          subtitle: "\u05E1\u05D5\u05DB\u05DF Claude Code CLI \u05DE\u05E7\u05D5\u05DE\u05D9 \u05E9\u05DC Anthropic"
+        },
+        codex: {
+          title: "OpenAI Codex",
+          subtitle: "Codex CLI ({command}) \u05D1-worktree \u05DE\u05D1\u05D5\u05D3\u05D3"
+        },
+        geminiCli: {
+          title: "Gemini CLI",
+          subtitle: "\u05E1\u05D5\u05DB\u05DF Gemini CLI \u05E9\u05DC Google, \u05D1\u05DE\u05E6\u05D1 headless"
+        },
+        cursor: {
+          title: "Cursor Agent",
+          subtitle: "\u05D4-agent CLI \u05E9\u05DC Cursor ({command})"
+        },
+        openai: {
+          title: "OpenAI / \u05EA\u05D5\u05D0\u05DD",
+          subtitle: "GPT-4.1, o3, Azure OpenAI \u05D0\u05D5 \u05DB\u05DC chat endpoint \u05EA\u05D5\u05D0\u05DD v1"
+        },
+        anthropic: {
+          title: "Anthropic API",
+          subtitle: "\u05D7\u05D9\u05D1\u05D5\u05E8 \u05D9\u05E9\u05D9\u05E8 \u05DC-Claude Sonnet / Opus \u05E2\u05DD \u05DE\u05E4\u05EA\u05D7 API"
+        },
+        gemini: {
+          title: "Google Gemini",
+          subtitle: "\u05D7\u05D9\u05D1\u05D5\u05E8 \u05D9\u05E9\u05D9\u05E8 \u05DC-Gemini Pro / Flash \u05E2\u05DD \u05DE\u05E4\u05EA\u05D7 API"
+        },
+        ollama: {
+          title: "Ollama (\u05DE\u05E7\u05D5\u05DE\u05D9)",
+          subtitle: "\u05DE\u05D5\u05D3\u05DC\u05D9\u05DD \u05DE\u05E7\u05D5\u05DE\u05D9\u05D9\u05DD, \u05D0\u05D5\u05E4\u05DC\u05D9\u05D9\u05DF \u05DC\u05D2\u05DE\u05E8\u05D9, \u05E2\u05DC localhost:11434"
+        },
+        custom: {
+          title: "\u05E1\u05D5\u05DB\u05DF CLI \u05DE\u05D5\u05EA\u05D0\u05DD",
+          subtitle: "\u05DB\u05DC \u05E4\u05E7\u05D5\u05D3\u05EA shell \u05D0\u05D5 \u05E1\u05D5\u05DB\u05DF \u05E4\u05E0\u05D9\u05DE\u05D9 \u05E9\u05DC \u05D4\u05D0\u05E8\u05D2\u05D5\u05DF"
+        },
+        aider: {
+          title: "Aider",
+          subtitle: "Aider \u05D1-worktree, \u05DC\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05DC\u05D1\u05D3"
+        }
+      },
+      drawers: {
+        openai: "OpenAI / endpoint \u05EA\u05D5\u05D0\u05DD",
+        anthropic: "Anthropic Claude API",
+        gemini: "Google Gemini API",
+        ollama: "Ollama \u05DE\u05E7\u05D5\u05DE\u05D9",
+        custom: "\u05E4\u05E7\u05D5\u05D3\u05EA CLI \u05DC\u05E1\u05D5\u05DB\u05DF \u05DE\u05D5\u05EA\u05D0\u05DD"
+      },
+      fields: {
+        apiKey: "\u05DE\u05E4\u05EA\u05D7 API",
+        model: "\u05DE\u05D5\u05D3\u05DC",
+        baseUrl: "\u05DB\u05EA\u05D5\u05D1\u05EA \u05D1\u05E1\u05D9\u05E1",
+        geminiApiKey: "\u05DE\u05E4\u05EA\u05D7 API \u05E9\u05DC Gemini",
+        localModel: "\u05DE\u05D5\u05D3\u05DC \u05DE\u05E7\u05D5\u05DE\u05D9",
+        commandTemplate: "\u05EA\u05D1\u05E0\u05D9\u05EA \u05DC\u05E4\u05E7\u05D5\u05D3\u05EA shell (\u05EA\u05D5\u05DE\u05DB\u05EA \u05D1-{prompt} \u05D0\u05D5 \u05D1-{promptFile})"
+      },
+      separateAgent: {
+        label: "\u05E1\u05D5\u05DB\u05DF \u05E0\u05E4\u05E8\u05D3 \u05DC\u05E2\u05E8\u05D9\u05DB\u05D5\u05EA \u05E7\u05D5\u05D3 \u05D1-Pull Requests",
+        description: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9 \u05E7\u05D5\u05D3 \u05D1-worktree \u05E2\u05D5\u05D1\u05E8\u05D9\u05DD \u05DC\u05E1\u05D5\u05DB\u05DF \u05E7\u05D5\u05D3 \u05D9\u05D9\u05E2\u05D5\u05D3\u05D9 (\u05DC\u05DE\u05E9\u05DC Codex, Cursor \u05D0\u05D5 Aider), \u05D5\u05D4\u05E9\u05D0\u05DC\u05D5\u05EA \u05E0\u05E9\u05D0\u05E8\u05D5\u05EA \u05D1\u05DE\u05D5\u05D3\u05DC \u05D4\u05E8\u05D0\u05E9\u05D9."
+      },
+      testAgent: "\u05D1\u05D3\u05D9\u05E7\u05EA \u05D4\u05E1\u05D5\u05DB\u05DF"
+    },
+    forges: {
+      test: "\u05D1\u05D3\u05D9\u05E7\u05D4",
+      configure: "\u05D4\u05D2\u05D3\u05E8\u05D4",
+      tokenOptional: "Personal Access Token (\u05D0\u05D5\u05E4\u05E6\u05D9\u05D5\u05E0\u05DC\u05D9)",
+      status: {
+        connected: "\u05DE\u05D7\u05D5\u05D1\u05E8",
+        needsSignIn: "\u05E0\u05D3\u05E8\u05E9\u05EA \u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA",
+        notSignedIn: "\u05DC\u05D0 \u05DE\u05D7\u05D5\u05D1\u05E8",
+        notConfigured: "\u05DC\u05D0 \u05DE\u05D5\u05D2\u05D3\u05E8",
+        optional: "\u05D0\u05D5\u05E4\u05E6\u05D9\u05D5\u05E0\u05DC\u05D9"
+      },
+      github: {
+        connectedReason: "\u05DE\u05D7\u05D5\u05D1\u05E8 \u05DC-{host}: \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05D3\u05D5\u05E7, \u05DC\u05D9\u05E6\u05D5\u05E8 \u05D5\u05DC\u05DE\u05D6\u05D2 PR.",
+        missingReason: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05EA\u05D7\u05D1\u05E8 \u05D3\u05E8\u05DA GitHub CLI \u05E2\u05DD \u05D4\u05E4\u05E7\u05D5\u05D3\u05D4 {command}, \u05D0\u05D5 \u05DC\u05D4\u05D5\u05E1\u05D9\u05E3 Personal Access Token.",
+        hostLabel: "\u05E9\u05E8\u05EA GitHub / Enterprise",
+        tokenPlaceholder: "ghp_... \u05D0\u05D5 github_pat_..."
+      },
+      azdo: {
+        connectedReason: "\u05DE\u05D7\u05D5\u05D1\u05E8 \u05DC-Azure DevOps \u05DC\u05E6\u05E4\u05D9\u05D9\u05D4 \u05D1-pull requests \u05D5\u05DC\u05D4\u05E9\u05D5\u05D5\u05D0\u05EA branches.",
+        missingReason: "\u05E0\u05D3\u05E8\u05E9 \u05E8\u05E7 \u05DC\u05E2\u05D1\u05D5\u05D3\u05D4 \u05E2\u05DD repos \u05D1-dev.azure.com \u05D0\u05D5 \u05D1-visualstudio.com.",
+        orgUrlLabel: "\u05DB\u05EA\u05D5\u05D1\u05EA \u05D0\u05E8\u05D2\u05D5\u05DF \u05D1\u05E8\u05D9\u05E8\u05EA \u05DE\u05D7\u05D3\u05DC",
+        patPlaceholder: "PAT \u05E9\u05DC Azure DevOps"
+      },
+      workflow: {
+        heading: "\u05D1\u05E8\u05D9\u05E8\u05D5\u05EA \u05DE\u05D7\u05D3\u05DC \u05DC-Pull Requests",
+        draftLabel: "\u05E4\u05EA\u05D9\u05D7\u05EA PR \u05E9\u05DC \u05D4\u05E1\u05D5\u05DB\u05DF \u05DB\u05D8\u05D9\u05D5\u05D8\u05D4",
+        draftDescription: "PR \u05D7\u05D3\u05E9\u05D9\u05DD \u05E0\u05E4\u05EA\u05D7\u05D9\u05DD \u05D1\u05DE\u05E6\u05D1 Draft, \u05DB\u05DA \u05E9\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E2\u05D1\u05D5\u05E8 \u05E2\u05DC \u05D4-diff \u05D4\u05D5\u05D5\u05D9\u05D6\u05D5\u05D0\u05DC\u05D9 \u05DC\u05E4\u05E0\u05D9 \u05E9\u05DE\u05E1\u05DE\u05E0\u05D9\u05DD \u05D0\u05D5\u05EA\u05DD \u05DB-Ready.",
+        azdoMcpLabel: "\u05D4\u05E4\u05E2\u05DC\u05EA \u05D2\u05E9\u05E8 MCP \u05DC-Azure DevOps",
+        azdoMcpDescription: "\u05DE\u05D0\u05E4\u05E9\u05E8 \u05DC-MCP hosts \u05DE\u05E7\u05D5\u05DE\u05D9\u05D9\u05DD \u05DC\u05E7\u05E8\u05D5\u05D0 \u05E9\u05E8\u05E9\u05D5\u05E8\u05D9 \u05D3\u05D9\u05D5\u05DF \u05D5-metadata \u05E9\u05DC pull requests \u05D1-Azure DevOps.",
+        branchPrefix: "\u05EA\u05D7\u05D9\u05DC\u05D9\u05EA \u05DC-branches \u05E9\u05E0\u05D5\u05E6\u05E8\u05D9\u05DD"
+      }
+    },
+    integrations: {
+      changeFailed: "\u05DC\u05D0 \u05E0\u05D9\u05EA\u05DF \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05EA \u05D4\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D4.",
+      registeredInAll: "MoleCode \u05E0\u05E8\u05E9\u05DD \u05D1-{names}.",
+      registeredInSomeThenFailed: "MoleCode \u05E0\u05E8\u05E9\u05DD \u05D1-{names}. {error}",
+      bannerTitle: "MoleCode \u05D1\u05EA\u05D5\u05DA \u05DB\u05DC\u05D9 \u05D4\u05E7\u05D5\u05D3",
+      bannerSummary: plural({
+        one: "\u05D1\u05DE\u05D7\u05E9\u05D1 \u05E0\u05DE\u05E6\u05D0\u05D5 {detected} \u05DE\u05EA\u05D5\u05DA \u05DB\u05DC\u05D9 \u05D0\u05D7\u05D3, \u05D5-MoleCode \u05DE\u05D5\u05EA\u05E7\u05DF \u05D1-{installed}. \u05D0\u05D7\u05E8\u05D9 \u05D4\u05EA\u05E7\u05E0\u05D4 \u05D9\u05E9 \u05DC\u05D4\u05E4\u05E2\u05D9\u05DC \u05D0\u05EA \u05D4\u05DB\u05DC\u05D9 \u05DE\u05D7\u05D3\u05E9 \u05DB\u05D3\u05D9 \u05E9\u05D9\u05D8\u05E2\u05DF \u05D0\u05EA MoleCode.",
+        other: "\u05D1\u05DE\u05D7\u05E9\u05D1 \u05E0\u05DE\u05E6\u05D0\u05D5 {detected} \u05DE\u05EA\u05D5\u05DA {count} \u05DB\u05DC\u05D9\u05DD, \u05D5-MoleCode \u05DE\u05D5\u05EA\u05E7\u05DF \u05D1-{installed} \u05DE\u05D4\u05DD. \u05D0\u05D7\u05E8\u05D9 \u05D4\u05EA\u05E7\u05E0\u05D4 \u05D9\u05E9 \u05DC\u05D4\u05E4\u05E2\u05D9\u05DC \u05D0\u05EA \u05D4\u05DB\u05DC\u05D9 \u05DE\u05D7\u05D3\u05E9 \u05DB\u05D3\u05D9 \u05E9\u05D9\u05D8\u05E2\u05DF \u05D0\u05EA MoleCode."
+      }),
+      installAllDetected: "\u05D4\u05EA\u05E7\u05E0\u05D4 \u05D1\u05DB\u05DC \u05D4\u05DB\u05DC\u05D9\u05DD \u05E9\u05D6\u05D5\u05D4\u05D5",
+      toolsLabel: "\u05DB\u05DC\u05D9 \u05E7\u05D5\u05D3",
+      update: "\u05E2\u05D3\u05DB\u05D5\u05DF",
+      install: "\u05D4\u05EA\u05E7\u05E0\u05D4",
+      remove: "\u05D4\u05E1\u05E8\u05D4",
+      copyJson: "\u05D4\u05E2\u05EA\u05E7\u05EA JSON",
+      status: {
+        installed: "\u05DE\u05D5\u05EA\u05E7\u05DF",
+        detected: "\u05D6\u05D5\u05D4\u05D4",
+        notFound: "\u05DC\u05D0 \u05E0\u05DE\u05E6\u05D0"
+      },
+      tools: {
+        copilot: "\u05D4-Canvas \u05E9\u05DC MoleCode \u05D1\u05D7\u05DC\u05D5\u05E0\u05D9\u05EA \u05D4\u05E6\u05D3, \u05D5\u05D2\u05DD \u05DB\u05DC\u05D9 {tools}.",
+        claudeCode: "\u05E9\u05E8\u05EA MCP \u05DC-Claude Code CLI.",
+        codex: "\u05E9\u05E8\u05EA MCP \u05DC-Codex: \u05D4-CLI, \u05D4\u05EA\u05D5\u05E1\u05E3 \u05DC-IDE \u05D5\u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4.",
+        cursor: "\u05E9\u05E8\u05EA MCP \u05DC\u05E1\u05D5\u05DB\u05DF \u05E9\u05DC Cursor \u05D5\u05DC-CLI \u05E9\u05DC\u05D5.",
+        windsurf: "\u05E9\u05E8\u05EA MCP \u05DC\u05E1\u05D5\u05DB\u05DF Cascade \u05E9\u05DC Windsurf.",
+        vscode: "\u05E9\u05E8\u05EA MCP \u05DC\u05DE\u05E6\u05D1 agent \u05D1-VS Code.",
+        gemini: "\u05E9\u05E8\u05EA MCP \u05DC-Gemini CLI \u05E9\u05DC Google.",
+        claudeDesktop: "\u05E9\u05E8\u05EA MCP \u05DC\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D9\u05EA Claude \u05DC\u05D3\u05E1\u05E7\u05D8\u05D5\u05E4."
+      },
+      mcp: {
+        heading: "\u05DB\u05DC MCP host \u05D0\u05D7\u05E8",
+        hint: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05D5\u05E1\u05D9\u05E3 \u05D0\u05EA \u05D4\u05E9\u05E8\u05EA \u05D4\u05D6\u05D4 \u05DC\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA \u05D4-MCP \u05E9\u05DC \u05D4-host \u05DB\u05D3\u05D9 \u05DC\u05EA\u05EA \u05DC\u05D5 \u05D0\u05EA \u05D4\u05DB\u05DC\u05D9\u05DD \u05E9\u05DC MoleCode."
+      }
+    },
+    preferences: {
+      themeTitle: "\u05E2\u05E8\u05DB\u05EA \u05E0\u05D5\u05E9\u05D0",
+      themes: {
+        dark: {
+          title: "Obsidian \u05DB\u05D4\u05D4",
+          subtitle: "\u05D0\u05E4\u05D5\u05E8-\u05DB\u05D7\u05DC\u05D7\u05DC \u05E2\u05DE\u05D5\u05E7 \u05D1\u05E0\u05D9\u05D2\u05D5\u05D3\u05D9\u05D5\u05EA \u05D2\u05D1\u05D5\u05D4\u05D4"
+        },
+        light: {
+          title: "Alabaster \u05D1\u05D4\u05D9\u05E8",
+          subtitle: "\u05D1\u05D4\u05D9\u05E8 \u05D5\u05E0\u05E7\u05D9, \u05DB\u05DE\u05D5 \u05E0\u05D9\u05D9\u05E8 \u05D1\u05D0\u05D5\u05E8 \u05D9\u05D5\u05DD"
+        },
+        system: {
+          title: "\u05DC\u05E4\u05D9 \u05D4\u05DE\u05D0\u05E8\u05D7 / \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA",
+          subtitle: "\u05DE\u05E1\u05D5\u05E0\u05DB\u05E8\u05DF \u05E2\u05DD \u05E2\u05E8\u05DB\u05EA \u05D4\u05E0\u05D5\u05E9\u05D0 \u05E9\u05DC Copilot"
+        }
+      },
+      watcher: {
+        label: "\u05DE\u05E2\u05E7\u05D1 \u05D7\u05D9 \u05D0\u05D7\u05E8 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05E7\u05D1\u05E6\u05D9\u05DD",
+        description: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05DE\u05EA\u05E8\u05E2\u05E0\u05E0\u05D5\u05EA \u05D0\u05D5\u05D8\u05D5\u05DE\u05D8\u05D9\u05EA \u05D3\u05E8\u05DA SSE \u05D1\u05E8\u05D2\u05E2 \u05E9\u05E7\u05D1\u05E6\u05D9\u05DD \u05DE\u05E9\u05EA\u05E0\u05D9\u05DD \u05D1\u05D3\u05D9\u05E1\u05E7."
+      }
+    },
+    footer: {
+      saved: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05E0\u05E9\u05DE\u05E8\u05D5",
+      saveChanges: "\u05E9\u05DE\u05D9\u05E8\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD"
+    },
+    externalService: {
+      dependencyTitle: "\u05EA\u05DC\u05D5\u05EA \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05EA: {service}",
+      labels: {
+        aiProvider: "\u05E1\u05D1\u05D9\u05D1\u05EA AI",
+        filesystem: "\u05D0\u05D7\u05E1\u05D5\u05DF \u05D1\u05D3\u05D9\u05E1\u05E7"
+      }
+    }
+  },
+  account: {
+    authSource: {
+      ghCli: "GitHub CLI",
+      gitCredential: "\u05E4\u05E8\u05D8\u05D9 \u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA \u05E9\u05DC Git",
+      token: "token \u05D0\u05D9\u05E9\u05D9",
+      env: "\u05DE\u05E9\u05EA\u05E0\u05D9 \u05E1\u05D1\u05D9\u05D1\u05D4",
+      azCli: "Azure CLI",
+      signedOut: "\u05DE\u05E0\u05D5\u05EA\u05E7",
+      notConnected: "\u05DC\u05D0 \u05DE\u05D7\u05D5\u05D1\u05E8"
+    },
+    connectedUser: "\u05DE\u05E9\u05EA\u05DE\u05E9 \u05DE\u05D7\u05D5\u05D1\u05E8",
+    authenticatedAccount: "\u05D7\u05E9\u05D1\u05D5\u05DF \u05DE\u05D7\u05D5\u05D1\u05E8",
+    signedOut: "\u05DE\u05E0\u05D5\u05EA\u05E7",
+    notSignedIn: "\u05DC\u05D0 \u05DE\u05D7\u05D5\u05D1\u05E8",
+    openProfile: "\u05E4\u05EA\u05D9\u05D7\u05EA \u05D4\u05E4\u05E8\u05D5\u05E4\u05D9\u05DC",
+    disconnectedHint: {
+      github: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05EA\u05D7\u05D1\u05E8 \u05DB\u05D3\u05D9 \u05DC\u05D8\u05E2\u05D5\u05DF PR \u05E4\u05E8\u05D8\u05D9\u05D9\u05DD \u05DE-GitHub \u05D5\u05DC\u05DE\u05D6\u05D2 \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA.",
+      azdo: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05EA\u05D7\u05D1\u05E8 \u05DB\u05D3\u05D9 \u05DC\u05E6\u05E4\u05D5\u05EA \u05D1-PR \u05D5\u05D1-branches \u05E9\u05DC Azure DevOps."
+    },
+    signOut: "\u05D4\u05EA\u05E0\u05EA\u05E7\u05D5\u05EA",
+    signIn: "\u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA",
+    signInTitle: "\u05D6\u05D9\u05D4\u05D5\u05D9 \u05D7\u05E9\u05D1\u05D5\u05DF \u05E9\u05DB\u05D1\u05E8 \u05DE\u05D7\u05D5\u05D1\u05E8 \u05D1-CLI \u05D0\u05D5 \u05D1-Git Credential Manager",
+    token: "Token",
+    tokenTitle: "\u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA \u05E2\u05DD Personal Access Token",
+    tokenPlaceholder: {
+      github: "\u05D4\u05D3\u05D1\u05E7\u05EA token \u05E9\u05DC GitHub (ghp_... \u05D0\u05D5 github_pat_...)",
+      azdo: "\u05D4\u05D3\u05D1\u05E7\u05EA PAT \u05E9\u05DC Azure DevOps\u2026"
+    },
+    githubHostPlaceholder: "github.com (\u05E9\u05E8\u05EA GHE, \u05D0\u05D5\u05E4\u05E6\u05D9\u05D5\u05E0\u05DC\u05D9)",
+    connect: "\u05D7\u05D9\u05D1\u05D5\u05E8",
+    menuLabel: "\u05EA\u05E4\u05E8\u05D9\u05D8 \u05D7\u05E9\u05D1\u05D5\u05DF \u05D5\u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA",
+    signedInAs: "\u05DE\u05D7\u05D5\u05D1\u05E8 \u05DB-{name} (\u05DC\u05D7\u05D9\u05E6\u05D4 \u05DC\u05E0\u05D9\u05D4\u05D5\u05DC)",
+    accountFallback: "\u05D7\u05E9\u05D1\u05D5\u05DF",
+    signInPrompt: "\u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA \u05DC-GitHub \u05D0\u05D5 \u05DC-Azure DevOps",
+    connected: "\u05DE\u05D7\u05D5\u05D1\u05E8",
+    signInShort: "\u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA \u05DC-GitHub / ADO",
+    connectPrompt: "\u05D7\u05D9\u05D1\u05D5\u05E8 \u05D7\u05E9\u05D1\u05D5\u05DF \u05DC-PR \u05E4\u05E8\u05D8\u05D9\u05D9\u05DD",
+    summary: "{provider} \xB7 {identity}",
+    summaryWithMore: plural({
+      one: "{provider} \u05D5\u05E2\u05D5\u05D3 \u05D7\u05E9\u05D1\u05D5\u05DF \xB7 {identity}",
+      two: "{provider} \u05D5\u05E2\u05D5\u05D3 \u05E9\u05E0\u05D9\u05D9\u05DD \xB7 {identity}",
+      other: "{provider} \u05D5\u05E2\u05D5\u05D3 {count} \xB7 {identity}"
+    }),
+    popoverTitle: "\u05D7\u05E9\u05D1\u05D5\u05E0\u05D5\u05EA \u05DE\u05D7\u05D5\u05D1\u05E8\u05D9\u05DD",
+    closeMenu: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05EA\u05E4\u05E8\u05D9\u05D8 \u05D4\u05D7\u05E9\u05D1\u05D5\u05E0\u05D5\u05EA"
+  },
+  omnibar: {
+    search: {
+      placeholderLong: "\u05D7\u05D9\u05E4\u05D5\u05E9 \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA, \u05E7\u05D1\u05E6\u05D9\u05DD \u05D0\u05D5 \u05DE\u05D5\u05E9\u05D2\u05D9\u05DD\u2026",
+      placeholderMedium: "\u05D7\u05D9\u05E4\u05D5\u05E9 \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05D5\u05E7\u05D1\u05E6\u05D9\u05DD\u2026",
+      placeholderShort: "\u05D7\u05D9\u05E4\u05D5\u05E9\u2026",
+      ariaLabel: "\u05D7\u05D9\u05E4\u05D5\u05E9 \u05D1\u05DE\u05E4\u05D4",
+      clear: "\u05E0\u05D9\u05E7\u05D5\u05D9 \u05D4\u05D7\u05D9\u05E4\u05D5\u05E9"
+    },
+    hitKind: {
+      flow: "\u05D6\u05E8\u05D9\u05DE\u05D4",
+      step: "\u05E9\u05DC\u05D1"
+    },
+    target: {
+      chipTitle: "{target} \u2014 \u05DE\u05E2\u05D1\u05E8 \u05DC-repo, \u05DC-branch \u05D0\u05D5 \u05DC-pull request \u05D0\u05D7\u05E8",
+      switching: "\u05DE\u05D7\u05DC\u05D9\u05E4\u05D9\u05DD\u2026",
+      popoverLabel: "\u05D4\u05D7\u05DC\u05E4\u05EA repo, branch \u05D0\u05D5 PR",
+      inputPlaceholder: "\u05D4\u05D3\u05D1\u05E7\u05EA URL \u05E9\u05DC PR \u05DE-GitHub/ADO, branch \u05D0\u05D5 base...head",
+      load: "\u05D8\u05E2\u05D9\u05E0\u05D4",
+      previewHint: "{badge}: {detail}"
+    },
+    sync: {
+      liveTitle: "\u05E1\u05E0\u05DB\u05E8\u05D5\u05DF \u05D7\u05D9 \u05E4\u05E2\u05D9\u05DC \u2014 \u05DC\u05D7\u05D9\u05E6\u05D4 \u05DE\u05E8\u05E2\u05E0\u05E0\u05EA \u05D0\u05EA \u05EA\u05DE\u05D5\u05E0\u05EA \u05D4\u05DE\u05E6\u05D1",
+      refresh: "\u05E8\u05E2\u05E0\u05D5\u05DF \u05EA\u05DE\u05D5\u05E0\u05EA \u05D4\u05DE\u05E6\u05D1"
+    },
+    settings: {
+      title: "\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA \u05D5\u05E1\u05E4\u05E7\u05D9 AI",
+      ariaLabel: "\u05E4\u05EA\u05D9\u05D7\u05EA \u05D4\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA"
+    },
+    pr: {
+      open: "\u05E4\u05EA\u05D9\u05D7\u05EA \u05D4-PR",
+      merge: "\u05DE\u05D9\u05D6\u05D5\u05D2 \u05D4-PR",
+      mergeMethods: {
+        squash: "Squash",
+        merge: "Merge",
+        rebase: "Rebase"
+      },
+      confirmMerge: "\u05D0\u05D9\u05E9\u05D5\u05E8 \u05D4-merge",
+      merging: "\u05DE\u05D1\u05E6\u05E2\u05D9\u05DD merge\u2026"
+    },
+    tabs: {
+      prs: "PR-\u05D9\u05DD ({count})",
+      branches: "branch-\u05D9\u05DD ({count})",
+      working: "\u05DE\u05E7\u05D5\u05DE\u05D9"
+    },
+    prList: {
+      empty: "\u05D0\u05D9\u05DF PR-\u05D9\u05DD \u05E4\u05EA\u05D5\u05D7\u05D9\u05DD \u2014 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05D3\u05D1\u05D9\u05E7 \u05DC\u05DE\u05E2\u05DC\u05D4 URL \u05E9\u05DC \u05DB\u05DC PR."
+    },
+    branches: {
+      comparingAgainst: "\u05D4\u05E9\u05D5\u05D5\u05D0\u05D4 \u05DE\u05D5\u05DC {base}",
+      clearBase: "\u05E0\u05D9\u05E7\u05D5\u05D9 \u05D4-base",
+      compareAgainst: "\u05D4\u05E9\u05D5\u05D5\u05D0\u05D4 \u05DE\u05D5\u05DC {base}\u2026",
+      filterPlaceholder: "\u05E1\u05D9\u05E0\u05D5\u05DF branch-\u05D9\u05DD\u2026",
+      empty: "\u05D0\u05D9\u05DF branch-\u05D9\u05DD \u05EA\u05D5\u05D0\u05DE\u05D9\u05DD.",
+      head: "head"
+    }
+  },
+  composer: {
+    placeholders: {
+      ask: {
+        long: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D0\u05D5\u05DC \u05D0\u05D9\u05DA \u05D6\u05E8\u05D9\u05DE\u05D4 \u05E2\u05D5\u05D1\u05D3\u05EA, \u05DE\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4 \u05D0\u05D5 \u05D0\u05D9\u05E4\u05D4 \u05D9\u05D5\u05E9\u05D1 \u05DB\u05DC\u05DC\u2026",
+        medium: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D0\u05D5\u05DC \u05D0\u05D9\u05DA \u05D6\u05E8\u05D9\u05DE\u05D4 \u05E2\u05D5\u05D1\u05D3\u05EA \u05D0\u05D5 \u05DE\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4\u2026",
+        short: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC \u05DB\u05DC \u05D6\u05E8\u05D9\u05DE\u05D4\u2026",
+        minimal: "\u05E9\u05D0\u05DC\u05D4\u2026"
+      },
+      build: {
+        long: "\u05EA\u05D9\u05D0\u05D5\u05E8 \u05E9\u05DC \u05E4\u05D9\u05E6\u05F3\u05E8 \u05D0\u05D5 \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E0\u05D9 \u05E9\u05E1\u05D5\u05DB\u05DF \u05D4-AI \u05D9\u05D1\u05E0\u05D4\u2026",
+        medium: "\u05EA\u05D9\u05D0\u05D5\u05E8 \u05E9\u05DC \u05E4\u05D9\u05E6\u05F3\u05E8 \u05D0\u05D5 \u05E9\u05D9\u05E0\u05D5\u05D9 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4\u2026",
+        short: "\u05EA\u05D9\u05D0\u05D5\u05E8 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u2026",
+        minimal: "\u05EA\u05D9\u05D0\u05D5\u05E8\u2026"
+      },
+      scopedAsk: {
+        long: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D0\u05D5\u05DC \u05DB\u05DC \u05D3\u05D1\u05E8 \u05E2\u05DC \u05D6\u05D4 \u2014 \u05D0\u05D9\u05DA \u05D6\u05D4 \u05E2\u05D5\u05D1\u05D3, \u05DE\u05D4 \u05D9\u05D9\u05E9\u05D1\u05E8 \u05D0\u05DD \u05D9\u05E9\u05EA\u05E0\u05D4\u2026",
+        medium: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D0\u05D5\u05DC \u05DB\u05DC \u05D3\u05D1\u05E8 \u05E2\u05DC \u05D6\u05D4\u2026",
+        short: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC \u05D6\u05D4\u2026",
+        minimal: "\u05E9\u05D0\u05DC\u05D4\u2026"
+      },
+      scopedBuild: {
+        long: "\u05D0\u05D9\u05DA \u05D6\u05D4 \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05E9\u05EA\u05E0\u05D5\u05EA? \u05D4\u05E1\u05D5\u05DB\u05DF \u05D9\u05D1\u05E0\u05D4 \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u2026",
+        medium: "\u05D0\u05D9\u05DA \u05D6\u05D4 \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05E9\u05EA\u05E0\u05D5\u05EA\u2026",
+        short: "\u05EA\u05D9\u05D0\u05D5\u05E8 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u2026",
+        minimal: "\u05EA\u05D9\u05D0\u05D5\u05E8\u2026"
+      }
+    },
+    modes: {
+      ask: "\u05E9\u05D0\u05DC\u05D4",
+      askTitle: "\u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D0\u05DC\u05D4",
+      build: "\u05D1\u05E0\u05D9\u05D9\u05D4",
+      buildTitle: "\u05DC\u05EA\u05EA \u05DC\u05E1\u05D5\u05DB\u05DF \u05DC\u05D1\u05E0\u05D5\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9"
+    },
+    buildTargets: {
+      groupLabel: "\u05DE\u05D4 \u05D4\u05E1\u05D5\u05DB\u05DF \u05D9\u05E2\u05E9\u05D4 \u05E2\u05DD \u05D6\u05D4",
+      pr: {
+        label: "PR",
+        submit: "\u05D1\u05E0\u05D9\u05D9\u05D4",
+        tooltip: "\u05DC\u05D1\u05E0\u05D5\u05EA \u05D5\u05DC\u05E4\u05EA\u05D5\u05D7 pull request"
+      },
+      local: {
+        label: "\u05DE\u05E7\u05D5\u05DE\u05D9",
+        submit: "\u05D4\u05D7\u05DC\u05D4",
+        tooltip: "\u05DC\u05D4\u05D7\u05D9\u05DC \u05E2\u05DC \u05D4\u05E7\u05D5\u05D3 \u05D4\u05DE\u05E7\u05D5\u05DE\u05D9"
+      },
+      queue: {
+        label: "\u05EA\u05D5\u05E8",
+        submit: "\u05D4\u05D5\u05E1\u05E4\u05D4 \u05DC\u05EA\u05D5\u05E8",
+        tooltip: "\u05DC\u05D4\u05D5\u05E1\u05D9\u05E3 \u05DC\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA \u05D5\u05DC\u05D1\u05E0\u05D5\u05EA \u05D0\u05D7\u05E8 \u05DB\u05DA"
+      }
+    },
+    scope: {
+      clear: "\u05DC\u05E9\u05D0\u05D5\u05DC \u05E2\u05DC \u05DB\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05D1\u05DE\u05E7\u05D5\u05DD \u05E2\u05DC \u05D4\u05E4\u05E8\u05D9\u05D8 \u05D4\u05D6\u05D4"
+    },
+    input: {
+      askAboutScope: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC {label}",
+      changeScope: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D1-{label}",
+      askAboutSystem: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA",
+      describeChange: "\u05EA\u05D9\u05D0\u05D5\u05E8 \u05E9\u05D9\u05E0\u05D5\u05D9"
+    },
+    submit: {
+      thinking: "\u05D7\u05D5\u05E9\u05D1",
+      thinkingProgress: "\u05D7\u05D5\u05E9\u05D1\u2026",
+      building: "\u05D1\u05D5\u05E0\u05D4",
+      buildingProgress: "\u05D1\u05D5\u05E0\u05D4\u2026"
+    },
+    answer: {
+      dismiss: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4",
+      via: "\u05D3\u05E8\u05DA {provider}",
+      about: "\u05D1\u05E0\u05D5\u05E9\u05D0: {label}",
+      focusedFlow: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D1\u05DE\u05D5\u05E7\u05D3: {title}",
+      failed: "\u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05E0\u05D5 \u05DC\u05E2\u05E0\u05D5\u05EA \u05E2\u05DC \u05D4\u05E9\u05D0\u05DC\u05D4."
+    }
+  },
+  contextCard: {
+    kinds: {
+      layer: "\u05E9\u05DB\u05D1\u05D4",
+      flow: "\u05D6\u05E8\u05D9\u05DE\u05D4",
+      step: "\u05E9\u05DC\u05D1 {number}",
+      rule: "\u05DB\u05DC\u05DC",
+      area: "\u05D0\u05D6\u05D5\u05E8",
+      subflow: "\u05EA\u05EA-\u05D6\u05E8\u05D9\u05DE\u05D4",
+      file: "\u05E7\u05D5\u05D1\u05E5",
+      method: "\u05DE\u05EA\u05D5\u05D3\u05D4",
+      handoff: "\u05D4\u05E2\u05D1\u05E8\u05D4",
+      suggestion: "\u05D4\u05E6\u05E2\u05D4"
+    },
+    layer: {
+      modulesChanged: plural({
+        one: "\u05DE\u05D5\u05D3\u05D5\u05DC \u05D0\u05D7\u05D3 \u05D4\u05E9\u05EA\u05E0\u05D4 \u05D1\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5.",
+        two: "\u05E9\u05E0\u05D9 \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05D4\u05E9\u05EA\u05E0\u05D5 \u05D1\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5.",
+        other: "{count} \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05D4\u05E9\u05EA\u05E0\u05D5 \u05D1\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5."
+      })
+    },
+    rule: {
+      checkedIn: "\u05E0\u05D1\u05D3\u05E7 \u05D1-{step} \u05DC\u05E4\u05E0\u05D9 \u05E9\u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05DE\u05DE\u05E9\u05D9\u05DB\u05D4.",
+      changed: {
+        added: "\u05D4\u05DB\u05DC\u05DC \u05D4\u05D6\u05D4 \u05E0\u05D5\u05E1\u05E3 \u05D1\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4.",
+        modified: "\u05D4\u05DB\u05DC\u05DC \u05D4\u05D6\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4 \u05D1\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4.",
+        removed: "\u05D4\u05DB\u05DC\u05DC \u05D4\u05D6\u05D4 \u05D4\u05D5\u05E1\u05E8 \u05D1\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4."
+      }
+    },
+    handoff: {
+      title: "\u05D4\u05E2\u05D1\u05E8\u05D4",
+      sentence: "\u05D4\u05DE\u05E7\u05D5\u05DD \u05E9\u05D1\u05D5 \u05D7\u05DC\u05E7 \u05D0\u05D7\u05D3 \u05DE\u05E2\u05D1\u05D9\u05E8 \u05D0\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05DC\u05D7\u05DC\u05E7 \u05D4\u05D1\u05D0."
+    },
+    card: {
+      ariaLabel: "{kind}: {title}",
+      close: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05DB\u05E8\u05D8\u05D9\u05E1"
+    },
+    sections: {
+      calls: "\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA",
+      callsOut: "\u05E7\u05D5\u05E8\u05D0 \u05D0\u05DC",
+      callsIn: "\u05E0\u05E7\u05E8\u05D0 \u05E2\u05DC \u05D9\u05D3\u05D9",
+      callsOutArrow: "\u2190",
+      callsInArrow: "\u2192",
+      whatChanged: "\u05DE\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4",
+      why: "\u05DC\u05DE\u05D4",
+      couldBeBetter: "\u05DE\u05D4 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05E4\u05E8"
+    },
+    actions: {
+      diveIn: "\u05DC\u05E6\u05DC\u05D5\u05DC \u05E4\u05E0\u05D9\u05DE\u05D4",
+      nothingDeeper: "\u05D0\u05D9\u05DF \u05DB\u05D0\u05DF \u05E8\u05DE\u05D4 \u05E2\u05DE\u05D5\u05E7\u05D4 \u05D9\u05D5\u05EA\u05E8",
+      viewCode: "\u05DC\u05E8\u05D0\u05D5\u05EA \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3",
+      noSourceFile: "\u05D0\u05D9\u05DF \u05E7\u05D5\u05D1\u05E5 \u05DE\u05E7\u05D5\u05E8 \u05DC\u05E4\u05E8\u05D9\u05D8 \u05D4\u05D6\u05D4",
+      ask: "\u05DC\u05E9\u05D0\u05D5\u05DC \u05E2\u05DC \u05D6\u05D4",
+      change: "\u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05EA \u05D6\u05D4"
+    }
+  },
+  worldMap: {
+    triggerKinds: {
+      http_route: "HTTP API",
+      cli_command: "CLI",
+      mcp_tool: "\u05DB\u05DC\u05D9 MCP",
+      event_consumer: "\u05D6\u05E8\u05DD \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD",
+      scheduled_job: "\u05DE\u05E9\u05D9\u05DE\u05D4 \u05DE\u05EA\u05D5\u05D6\u05DE\u05E0\u05EA",
+      ui_action: "\u05E4\u05E2\u05D5\u05DC\u05EA \u05DE\u05E9\u05EA\u05DE\u05E9",
+      orchestrator: "\u05EA\u05D4\u05DC\u05D9\u05DA \u05E2\u05D1\u05D5\u05D3\u05D4"
+    },
+    decisionKinds: {
+      guard: "\u05EA\u05E0\u05D0\u05D9 \u05DE\u05E7\u05D3\u05D9\u05DD",
+      branch: "\u05D4\u05E1\u05EA\u05E2\u05E4\u05D5\u05EA",
+      retry: "\u05E0\u05D9\u05E1\u05D9\u05D5\u05DF \u05D7\u05D5\u05D6\u05E8",
+      loop: "\u05DC\u05D5\u05DC\u05D0\u05D4",
+      try_catch: "Try/Catch",
+      throw: "\u05D7\u05E8\u05D9\u05D2\u05D4"
+    },
+    diffBadges: {
+      added: "+ \u05E0\u05D5\u05E1\u05E3",
+      modified: "~ \u05E9\u05D5\u05E0\u05D4",
+      removed: "- \u05D4\u05D5\u05E1\u05E8"
+    },
+    edges: {
+      via: "\u05D3\u05E8\u05DA {iface}",
+      labelVia: "{label} \xB7 \u05D3\u05E8\u05DA {iface}",
+      layerBypass: "\u05E2\u05E7\u05D9\u05E4\u05EA \u05E9\u05DB\u05D1\u05D4",
+      directLayerBypass: "\u05E2\u05E7\u05D9\u05E4\u05EA \u05E9\u05DB\u05D1\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D4",
+      serviceContract: "\u05D7\u05D5\u05D6\u05D4 \u05E9\u05D9\u05E8\u05D5\u05EA",
+      calls: plural({ one: "\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D0\u05D7\u05EA", two: "\u05E9\u05EA\u05D9 \u05E7\u05E8\u05D9\u05D0\u05D5\u05EA", other: "{count} \u05E7\u05E8\u05D9\u05D0\u05D5\u05EA" }),
+      labelWithCalls: plural({
+        one: "{label} \xB7 \u05E7\u05E8\u05D9\u05D0\u05D4 \u05D0\u05D7\u05EA",
+        two: "{label} \xB7 \u05E9\u05EA\u05D9 \u05E7\u05E8\u05D9\u05D0\u05D5\u05EA",
+        other: "{label} \xB7 {count} \u05E7\u05E8\u05D9\u05D0\u05D5\u05EA"
+      }),
+      flowsTo: "\u05DE\u05DE\u05E9\u05D9\u05DA \u05D0\u05DC",
+      continuesIn: "\u05D4\u05DE\u05E9\u05DA \u2190",
+      flowBundle: plural({ one: "\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D0\u05D7\u05EA \u2190", two: "\u05E9\u05EA\u05D9 \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u2190", other: "{count} \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u2190" }),
+      stepHandoff: "{from} \u2190 {to}",
+      stepHandoffSummary: "\u05E9\u05DC\u05D1 {fromOrder} ({fromTitle}) \u05DE\u05E2\u05D1\u05D9\u05E8 \u05D0\u05EA \u05D4\u05D8\u05D9\u05E4\u05D5\u05DC \u05DC\u05E9\u05DC\u05D1 {toOrder} ({toTitle})."
+    },
+    fallbackSubFlows: {
+      core: "\u05D4\u05DC\u05D9\u05D1\u05D4 \u05E9\u05DC {stage}",
+      collaborators: "\u05E8\u05DB\u05D9\u05D1\u05D9\u05DD \u05E0\u05DC\u05D5\u05D5\u05D9\u05DD \u05DC-{stage}",
+      role: "\u05E9\u05E8\u05E9\u05E8\u05EA \u05E2\u05D9\u05D1\u05D5\u05D3"
+    },
+    omniboxPreview: {
+      emptyBadge: "\u05D9\u05E2\u05D3",
+      emptyDetail: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05D3\u05D1\u05D9\u05E7 \u05DB\u05EA\u05D5\u05D1\u05EA PR \u05DE-GitHub \u05D0\u05D5 \u05DE-Azure DevOps, branch, base...head \u05D0\u05D5 \u05E0\u05EA\u05D9\u05D1",
+      githubPr: "GitHub PR #{number}",
+      githubPrDetail: "{repo} \u05D1-{host}",
+      azdoPr: "Azure DevOps PR #{number}",
+      azdoPrDetail: "repo {repo}",
+      compareRange: "\u05D8\u05D5\u05D5\u05D7 \u05D4\u05E9\u05D5\u05D5\u05D0\u05D4",
+      branchDiff: "diff \u05D1\u05D9\u05DF branches",
+      localRepo: "repo \u05DE\u05E7\u05D5\u05DE\u05D9",
+      branchRef: "Branch / Ref",
+      rangeDetail: "{base} \u2190 {head}"
+    },
+    outline: {
+      entryPoints: "\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4",
+      background: "\u05D1\u05E8\u05E7\u05E2"
+    },
+    neighbours: {
+      eyebrow: "\u05E9\u05DB\u05E0\u05D4",
+      tooltip: "\u05DE\u05E2\u05D1\u05E8 \u05DC\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D4\u05E9\u05DB\u05E0\u05D4: {title}",
+      ariaLabel: "\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05E9\u05DB\u05E0\u05D5\u05EA"
+    },
+    card: {
+      variantPill: "\u21B2 {label}",
+      stepCount: plural({ one: "\u05E9\u05DC\u05D1 \u05D0\u05D7\u05D3", two: "\u05E9\u05E0\u05D9 \u05E9\u05DC\u05D1\u05D9\u05DD", other: "{count} \u05E9\u05DC\u05D1\u05D9\u05DD" }),
+      diveIntoSubFlow: "\u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05EA\u05EA-\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4",
+      diveIntoFlowSteps: "\u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05E9\u05DC\u05D1\u05D9 \u05D4\u05D6\u05E8\u05D9\u05DE\u05D4",
+      dive: "\u05DB\u05E0\u05D9\u05E1\u05D4",
+      inferred: "\u05DE\u05E9\u05D5\u05E2\u05E8",
+      whatChanged: "\u05DE\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4:",
+      why: "\u05DC\u05DE\u05D4:",
+      prLink: "PR #{number}",
+      prLinkNoNumber: "\u05DC\u05E4\u05EA\u05D5\u05D7 PR"
+    },
+    step: {
+      continuesIn: "\u05DE\u05DE\u05E9\u05D9\u05DA \u05D1-{title} \u2190",
+      hideDesign: "\u05D4\u05E1\u05EA\u05E8\u05EA \u05D4\u05E2\u05D9\u05E6\u05D5\u05D1",
+      rulesAndDesign: "\u05DB\u05DC\u05DC\u05D9\u05DD \u05D5\u05E2\u05D9\u05E6\u05D5\u05D1",
+      code: "\u05E7\u05D5\u05D3",
+      collaborators: "\u05E8\u05DB\u05D9\u05D1\u05D9\u05DD \u05E7\u05E9\u05D5\u05E8\u05D9\u05DD ({count})",
+      rulesAndGuards: "\u05DB\u05DC\u05DC\u05D9\u05DD \u05D5\u05EA\u05E0\u05D0\u05D9\u05DD ({count})"
+    },
+    region: {
+      youAreInside: "\u05E0\u05DE\u05E6\u05D0\u05D9\u05DD \u05D1\u05EA\u05D5\u05DA",
+      collapse: "\u05DB\u05D9\u05D5\u05D5\u05E5",
+      containedSubFlows: "\u05EA\u05EA-\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA ({count})",
+      subFlowSteps: plural({ one: "\u05E9\u05DC\u05D1 \u05D0\u05D7\u05D3 \u2190", two: "\u05E9\u05E0\u05D9 \u05E9\u05DC\u05D1\u05D9\u05DD \u2190", other: "{count} \u05E9\u05DC\u05D1\u05D9\u05DD \u2190" })
+    },
+    coverage: {
+      openCodeFor: "\u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05E9\u05DC {title}",
+      moreUnreached: plural({
+        one: "+ \u05DE\u05D5\u05D3\u05D5\u05DC \u05E0\u05D5\u05E1\u05E3 \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA",
+        other: "+{count} \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E0\u05D5\u05E1\u05E4\u05D9\u05DD \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA"
+      })
+    },
+    hints: {
+      zoomInToEnter: "\u05E2\u05D5\u05D3 \u05E7\u05E6\u05EA \u05D6\u05D5\u05DD \u05E4\u05E0\u05D9\u05DE\u05D4 \u05DB\u05D3\u05D9 \u05DC\u05D4\u05D9\u05DB\u05E0\u05E1 \u05D0\u05DC {title}",
+      zoomInToInspect: "\u05E2\u05D5\u05D3 \u05E7\u05E6\u05EA \u05D6\u05D5\u05DD \u05E4\u05E0\u05D9\u05DE\u05D4 \u05DB\u05D3\u05D9 \u05DC\u05D1\u05D7\u05D5\u05DF \u05D0\u05EA {title}",
+      zoomOutToGoUp: "\u05E2\u05D5\u05D3 \u05E7\u05E6\u05EA \u05D6\u05D5\u05DD \u05D4\u05D7\u05D5\u05E6\u05D4 \u05DB\u05D3\u05D9 \u05DC\u05D7\u05D6\u05D5\u05E8 \u05E8\u05DE\u05D4 \u05DC\u05DE\u05E2\u05DC\u05D4",
+      zoomOutToJourney: "\u05E2\u05D5\u05D3 \u05E7\u05E6\u05EA \u05D6\u05D5\u05DD \u05D4\u05D7\u05D5\u05E6\u05D4 \u05DB\u05D3\u05D9 \u05DC\u05D7\u05D6\u05D5\u05E8 \u05DC\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D4\u05D6\u05D5"
+    },
+    zoom: {
+      controlsAria: "\u05E4\u05E7\u05D3\u05D9 \u05D6\u05D5\u05DD \u05E9\u05DC \u05D4\u05DE\u05E4\u05D4",
+      zoomOutAria: "\u05D6\u05D5\u05DD \u05D4\u05D7\u05D5\u05E6\u05D4",
+      zoomOut: "\u05D6\u05D5\u05DD \u05D4\u05D7\u05D5\u05E6\u05D4",
+      zoomInAria: "\u05D6\u05D5\u05DD \u05E4\u05E0\u05D9\u05DE\u05D4",
+      zoomIn: "\u05D6\u05D5\u05DD \u05E4\u05E0\u05D9\u05DE\u05D4",
+      fitMap: "\u05D4\u05EA\u05D0\u05DE\u05D4 \u05DC\u05DB\u05DC \u05D4\u05DE\u05E4\u05D4"
+    },
+    fallbackLayers: {
+      newBadge: "+ \u05D7\u05D3\u05E9",
+      changedBadge: plural({ one: "~ \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D0\u05D7\u05D3", two: "~ \u05E9\u05E0\u05D9 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD", other: "~ {count} \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD" }),
+      addedBadge: "+ \u05E0\u05D5\u05E1\u05E3",
+      removedBadge: "\u2212 \u05D4\u05D5\u05E1\u05E8",
+      modifiedBadge: "~ \u05E9\u05D5\u05E0\u05D4",
+      plannedBadge: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF",
+      behavioralUpdate: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05EA\u05E0\u05D4\u05D2\u05D5\u05EA \u05D1\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D4\u05D6\u05D5",
+      change: {
+        title: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1-branch \u05D0\u05D5 \u05D1-PR",
+        subtitle: "\u05E9\u05DB\u05D1\u05EA diff \u05E9\u05E7\u05D5\u05E4\u05D4 \u05DE\u05E2\u05DC \u05DE\u05E4\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA",
+        badge: "DIFF"
+      },
+      planned: {
+        title: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05DE\u05EA\u05D5\u05DB\u05E0\u05E0\u05D9\u05DD",
+        subtitle: "\u05D4\u05E6\u05E2\u05D5\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9 \u05E9\u05DE\u05DE\u05EA\u05D9\u05E0\u05D5\u05EA, \u05DE\u05E2\u05D5\u05D2\u05E0\u05D5\u05EA \u05DC\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05D4\u05D9\u05E2\u05D3",
+        badge: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF"
+      },
+      improvements: {
+        title: "\u05E9\u05D9\u05E4\u05D5\u05E8\u05D9\u05DD",
+        subtitle: "\u05D4\u05DE\u05DC\u05E6\u05D5\u05EA \u05E2\u05DC \u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA \u05D1\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4, \u05E2\u05DC \u05D2\u05D1\u05D9 \u05D4\u05DE\u05E4\u05D4",
+        badge: "\u05EA\u05D5\u05D1\u05E0\u05D4"
+      },
+      journeys: {
+        title: "\u05E7\u05D9\u05E9\u05D5\u05E8\u05D9\u05DD \u05D1\u05D9\u05DF \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA",
+        subtitle: "\u05D4\u05DE\u05E9\u05DB\u05D9\u05DD \u05DE\u05D6\u05E8\u05D9\u05DE\u05D4 \u05DC\u05D6\u05E8\u05D9\u05DE\u05D4",
+        badge: "\u05D4\u05DE\u05E9\u05DA"
+      },
+      externalServices: {
+        title: "\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D9\u05DD",
+        subtitle: "\u05DE\u05E1\u05D3\u05D9 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD, \u05EA\u05D5\u05E8\u05D9\u05DD \u05D5-APIs \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D9\u05DD",
+        badge: "I/O"
+      },
+      coverage: {
+        title: "\u05DB\u05D9\u05E1\u05D5\u05D9 \u05D5\u05E7\u05D5\u05D3 \u05DE\u05EA",
+        subtitle: "\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05D0\u05E3 \u05D6\u05E8\u05D9\u05DE\u05D4 \u05DC\u05D0 \u05DE\u05D2\u05D9\u05E2\u05D4 \u05D0\u05DC\u05D9\u05D4\u05DD",
+        regionTitle: "\u05E7\u05D5\u05D3 \u05E9\u05D0\u05D5\u05DC\u05D9 \u05DE\u05EA ({count})",
+        regionSubtitle: "{covered}/{total} \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05DE\u05DB\u05D5\u05E1\u05D9\u05DD"
+      },
+      severity: {
+        high: "\u2726 \u05D2\u05D1\u05D5\u05D4\u05D4",
+        medium: "\u2726 \u05D1\u05D9\u05E0\u05D5\u05E0\u05D9\u05EA",
+        opportunity: "\u2726 \u05D4\u05D6\u05D3\u05DE\u05E0\u05D5\u05EA"
+      }
+    }
+  },
+  microscope: {
+    diffBadges: {
+      added: "+ \u05D7\u05D3\u05E9",
+      modified: "~ \u05E9\u05D5\u05E0\u05D4",
+      removed: "- \u05D4\u05D5\u05E1\u05E8"
+    },
+    empty: {
+      title: "\u05D0\u05D9\u05DF \u05E7\u05D5\u05D3 \u05DE\u05E7\u05D5\u05E8 \u05DC\u05D4\u05E6\u05D2\u05D4",
+      body: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05D7\u05D5\u05E8 \u05E9\u05DC\u05D1 \u05D1\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D0\u05D5 \u05E8\u05DB\u05D9\u05D1 \u05D1\u05DE\u05E2\u05E8\u05DB\u05EA \u05DB\u05D3\u05D9 \u05DC\u05E8\u05D0\u05D5\u05EA \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05D4\u05DE\u05D3\u05D5\u05D9\u05E7."
+    },
+    stepsAria: "\u05E9\u05DC\u05D1\u05D9 \u05D4\u05D1\u05D9\u05E6\u05D5\u05E2",
+    logicPaneAria: "\u05DC\u05D5\u05D2\u05D9\u05E7\u05EA \u05D4\u05D1\u05D9\u05E6\u05D5\u05E2 \u05D5\u05D4\u05D4\u05D7\u05DC\u05D8\u05D5\u05EA",
+    codePaneAria: "\u05E7\u05D5\u05D3 \u05D4\u05DE\u05E7\u05D5\u05E8 \u05D5\u05D4-diff \u05DC\u05E4\u05D9 \u05DE\u05E1\u05E4\u05E8\u05D9 \u05D4\u05E9\u05D5\u05E8\u05D5\u05EA \u05D4\u05D0\u05DE\u05D9\u05EA\u05D9\u05D9\u05DD",
+    riskHotspots: plural({ one: "\u05E0\u05E7\u05D5\u05D3\u05D4 \u05D7\u05DE\u05D4 \u05D0\u05D7\u05EA", two: "\u05E9\u05EA\u05D9 \u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA", other: "{count} \u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA" }),
+    behavioralDelta: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D1\u05D4\u05EA\u05E0\u05D4\u05D2\u05D5\u05EA:",
+    collaboratorsAndIo: "\u05E8\u05DB\u05D9\u05D1\u05D9\u05DD \u05E7\u05E9\u05D5\u05E8\u05D9\u05DD \u05D5-I/O \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9",
+    decisionBlocks: "\u05D1\u05D9\u05E6\u05D5\u05E2 \u05D5\u05D4\u05D7\u05DC\u05D8\u05D5\u05EA ({count})",
+    linearExecution: "\u05D1\u05D9\u05E6\u05D5\u05E2 \u05DC\u05D9\u05E0\u05D9\u05D0\u05E8\u05D9 \u05D1\u05DC\u05D9 \u05D4\u05E1\u05EA\u05E2\u05E4\u05D5\u05D9\u05D5\u05EA. \u05DC\u05D7\u05D9\u05E6\u05D4 \u05E2\u05DC \u05E9\u05D5\u05E8\u05D4 \u05D1\u05E7\u05D5\u05D3 \u05DE\u05D3\u05D2\u05D9\u05E9\u05D4 \u05D0\u05D5\u05EA\u05D4.",
+    linePill: "\u05E9\u05D5\u05E8\u05D4 {line}",
+    dataContracts: "\u05D7\u05D5\u05D6\u05D9 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD ({count})",
+    contractState: "\u05D4\u05DE\u05E6\u05D1 \u05E9\u05DC {name}",
+    roleFallback: "{kind} \xB7 {layer}",
+    askAi: "\u05DC\u05E9\u05D0\u05D5\u05DC \u05D0\u05EA \u05D4-AI \u05E2\u05DC \u05D4\u05DC\u05D5\u05D2\u05D9\u05E7\u05D4 \u05D4\u05D6\u05D5",
+    steer: "\u05D1\u05E7\u05E9\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9",
+    unifiedDiff: "diff \u05DE\u05D0\u05D5\u05D7\u05D3",
+    fullSource: "\u05E7\u05D5\u05D3 \u05DE\u05DC\u05D0",
+    noCode: "\u05DC\u05D0 \u05E0\u05E9\u05DE\u05E8\u05D5 diff \u05D0\u05D5 \u05E7\u05D8\u05E2 \u05E7\u05D5\u05D3 \u05E2\u05D1\u05D5\u05E8 {file}."
+  },
+  codeSheet: {
+    dialogAria: "\u05EA\u05E6\u05D5\u05D2\u05EA \u05E7\u05D5\u05D3 \u05D5-diff",
+    closeAria: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05EA\u05E6\u05D5\u05D2\u05EA \u05D4\u05E7\u05D5\u05D3",
+    stepCrumb: "\u05E9\u05DC\u05D1 {order}: {title}",
+    executionCode: "\u05E7\u05D5\u05D3 \u05D4\u05D1\u05D9\u05E6\u05D5\u05E2",
+    allComponents: "\u05DB\u05DC \u05E8\u05DB\u05D9\u05D1\u05D9 \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA",
+    codeAndDiff: "\u05E7\u05D5\u05D3 \u05D5-diff",
+    crumbSeparator: "\u2039"
+  },
+  banners: {
+    agentRun: {
+      titleRunning: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05DE\u05D1\u05E6\u05E2 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4",
+      titlePrReadyNumbered: "Pull Request #{number} \u05DE\u05D5\u05DB\u05DF",
+      titlePrReady: "\u05D4-Pull Request \u05DE\u05D5\u05DB\u05DF",
+      titleApplied: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D4\u05D5\u05D7\u05DC\u05D5 \u05D1\u05D4\u05E6\u05DC\u05D7\u05D4",
+      titleStopped: "\u05E8\u05D9\u05E6\u05EA \u05D4\u05E1\u05D5\u05DB\u05DF \u05E0\u05E2\u05E6\u05E8\u05D4",
+      viewingPrDiff: "\u05D4-diff \u05D4\u05D7\u05D9 \u05E9\u05DC \u05D4-PR \u05DE\u05D5\u05E6\u05D2 \u05D1\u05D2\u05E8\u05E3",
+      viewPrDiff: "\u05D4\u05E6\u05D2\u05EA \u05D4-diff \u05E9\u05DC \u05D4-PR \u05D1\u05D2\u05E8\u05E3",
+      prOpenedNumbered: "PR #{number} \u05E0\u05E4\u05EA\u05D7",
+      prOpened: "\u05D4-PR \u05E0\u05E4\u05EA\u05D7",
+      logs: "\u05DC\u05D5\u05D2\u05D9\u05DD ({count})",
+      dismissAria: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05D4\u05D5\u05D3\u05E2\u05D4 \u05E9\u05DC \u05D4\u05E1\u05D5\u05DB\u05DF"
+    },
+    system: {
+      coverage: "{covered}/{total} \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05DE\u05DB\u05D5\u05E1\u05D9\u05DD"
+    }
+  },
+  concepts: {
+    categories: {
+      webNetworking: "\u05D5\u05D5\u05D1 \u05D5\u05E8\u05E9\u05EA\u05D5\u05EA",
+      architecture: "\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4",
+      gitCodeReview: "Git \u05D5\u05E1\u05E7\u05D9\u05E8\u05EA \u05E7\u05D5\u05D3",
+      cloudData: "\u05E2\u05E0\u05DF \u05D5\u05D3\u05D0\u05D8\u05D4",
+      aiAgents: "AI \u05D5\u05E1\u05D5\u05DB\u05E0\u05D9\u05DD",
+      reliability: "\u05D0\u05DE\u05D9\u05E0\u05D5\u05EA"
+    },
+    tooltip: {
+      termAria: "\u05DE\u05D5\u05E9\u05D2: {term} ({fullName})",
+      cta: "\u05DC\u05D7\u05D9\u05E6\u05D4 \u05DC\u05D4\u05E1\u05D1\u05E8 \u05DE\u05E4\u05D5\u05E8\u05D8 \u05D5\u05DC\u05D3\u05D5\u05D2\u05DE\u05D4"
+    },
+    popup: {
+      closeAria: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D7\u05DC\u05D5\u05DF \u05D4\u05DE\u05D5\u05E9\u05D2",
+      meaningHeading: "\u05DE\u05D4 \u05D6\u05D4 \u05D0\u05D5\u05DE\u05E8, \u05D1\u05DE\u05D9\u05DC\u05D9\u05DD \u05E4\u05E9\u05D5\u05D8\u05D5\u05EA",
+      exampleHeading: "\u05D3\u05D5\u05D2\u05DE\u05D4 \u05DE\u05E2\u05E9\u05D9\u05EA",
+      askAi: "\u05DC\u05E9\u05D0\u05D5\u05DC \u05D0\u05EA \u05D4-AI \u05D0\u05D9\u05DA \u05D4\u05E4\u05E8\u05D5\u05D9\u05E7\u05D8 \u05DE\u05E9\u05EA\u05DE\u05E9 \u05D1-{term} \u2190"
+    },
+    api: {
+      shortTip: "\u05EA\u05E4\u05E8\u05D9\u05D8 \u05DE\u05E1\u05D5\u05D3\u05E8 \u05E9\u05DC \u05D1\u05E7\u05E9\u05D5\u05EA \u05E9\u05D4-frontend \u05D0\u05D5 \u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05EA \u05D9\u05DB\u05D5\u05DC\u05D9\u05DD \u05DC\u05E9\u05DC\u05D5\u05D7 \u05DC\u05E9\u05E8\u05EA, \u05DB\u05D3\u05D9 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D0\u05D5 \u05DC\u05D4\u05E4\u05E2\u05D9\u05DC \u05E4\u05E2\u05D5\u05DC\u05D4.",
+      detailedExplanation: 'API \u05D4\u05D5\u05D0 \u05D3\u05DC\u05E4\u05E7 \u05D4\u05E7\u05D1\u05DC\u05D4 \u05D1\u05D9\u05DF \u05E9\u05E0\u05D9 \u05D7\u05DC\u05E7\u05D9\u05DD \u05E9\u05DC \u05EA\u05D5\u05DB\u05E0\u05D4. \u05D1\u05DE\u05E7\u05D5\u05DD \u05DC\u05E9\u05DC\u05D5\u05D7 \u05D9\u05D3 \u05D9\u05E9\u05E8 \u05DC\u05E7\u05D1\u05E6\u05D9\u05DD \u05D4\u05E4\u05E0\u05D9\u05DE\u05D9\u05D9\u05DD \u05D0\u05D5 \u05DC\u05D3\u05D0\u05D8\u05D4\u05D1\u05D9\u05D9\u05E1 \u05E9\u05DC \u05DE\u05D5\u05D3\u05D5\u05DC \u05D0\u05D7\u05E8, \u05D7\u05DC\u05E7 \u05D0\u05D7\u05D3 \u05E9\u05D5\u05DC\u05D7 \u05D1\u05E7\u05E9\u05D4 \u05DE\u05D5\u05D1\u05E0\u05D9\u05EA (\u05DC\u05DE\u05E9\u05DC "\u05DE\u05D4 \u05D4-snapshot \u05D4\u05E0\u05D5\u05DB\u05D7\u05D9?" \u05D0\u05D5 "\u05D4\u05E0\u05D4 \u05D4\u05D6\u05DE\u05E0\u05D4 \u05D7\u05D3\u05E9\u05D4") \u05D5\u05DE\u05E7\u05D1\u05DC \u05D1\u05D7\u05D6\u05E8\u05D4 \u05EA\u05E9\u05D5\u05D1\u05D4 \u05DE\u05D5\u05D1\u05E0\u05D9\u05EA.',
+      concreteExample: "\u05DB\u05E9-MoleCode \u05E0\u05E4\u05EA\u05D7 \u05D1\u05D3\u05E4\u05D3\u05E4\u05DF, \u05D4\u05DE\u05DE\u05E9\u05E7 \u05E7\u05D5\u05E8\u05D0 \u05DC-GET /api/snapshot \u05DB\u05D3\u05D9 \u05DC\u05D8\u05E2\u05D5\u05DF \u05D0\u05EA \u05EA\u05E8\u05E9\u05D9\u05DD \u05D4\u05D6\u05E8\u05D9\u05DE\u05D4, \u05D5\u05DC-POST /api/ask \u05DB\u05E9\u05E9\u05D5\u05D0\u05DC\u05D9\u05DD \u05E9\u05D0\u05DC\u05D4."
+    },
+    sse: {
+      shortTip: "\u05D7\u05D9\u05D1\u05D5\u05E8 \u05D7\u05D9 \u05D1\u05DB\u05D9\u05D5\u05D5\u05DF \u05D0\u05D7\u05D3: \u05D4\u05E9\u05E8\u05EA \u05D3\u05D5\u05D7\u05E3 \u05DC\u05D3\u05E4\u05D3\u05E4\u05DF \u05E2\u05D3\u05DB\u05D5\u05DF \u05DE\u05D9\u05D9\u05D3\u05D9 \u05D1\u05E8\u05D2\u05E2 \u05E9\u05DE\u05E9\u05D4\u05D5 \u05DE\u05E9\u05EA\u05E0\u05D4.",
+      detailedExplanation: '\u05D1\u05D3\u05E8\u05DA \u05DB\u05DC\u05DC \u05D4\u05D3\u05E4\u05D3\u05E4\u05DF \u05E6\u05E8\u05D9\u05DA \u05DC\u05E9\u05D0\u05D5\u05DC \u05D0\u05EA \u05D4\u05E9\u05E8\u05EA \u05E9\u05D5\u05D1 \u05D5\u05E9\u05D5\u05D1 "\u05D4\u05E9\u05EA\u05E0\u05D4 \u05DE\u05E9\u05D4\u05D5?". \u05E2\u05DD Server-Sent Events (SSE) \u05D4\u05D3\u05E4\u05D3\u05E4\u05DF \u05E4\u05D5\u05EA\u05D7 \u05D7\u05D9\u05D1\u05D5\u05E8 HTTP \u05E7\u05DC\u05D9\u05DC \u05D0\u05D7\u05D3 \u05D5\u05E4\u05E9\u05D5\u05D8 \u05DE\u05E7\u05E9\u05D9\u05D1 \u2014 \u05D1\u05E8\u05D2\u05E2 \u05E9\u05E7\u05D5\u05D1\u05E5 \u05DE\u05E9\u05EA\u05E0\u05D4 \u05D1\u05D3\u05D9\u05E1\u05E7 \u05D0\u05D5 \u05E9\u05E1\u05D5\u05DB\u05DF AI \u05DE\u05E1\u05D9\u05D9\u05DD \u05E9\u05DC\u05D1, \u05D4\u05E9\u05E8\u05EA \u05D3\u05D5\u05D7\u05E3 \u05D0\u05EA \u05D4\u05E2\u05D3\u05DB\u05D5\u05DF \u05DE\u05D9\u05D3.',
+      concreteExample: "MoleCode \u05E4\u05D5\u05EA\u05D7 \u05D0\u05EA /api/events \u05D3\u05E8\u05DA EventSource, \u05DB\u05DA \u05E9\u05D1\u05E8\u05D2\u05E2 \u05E9\u05E2\u05D5\u05E8\u05DB\u05D9\u05DD \u05E7\u05D5\u05D1\u05E5 \u05D0\u05D5 \u05E9\u05E1\u05D5\u05DB\u05DF AI \u05D9\u05D5\u05E6\u05E8 branch, \u05EA\u05E8\u05E9\u05D9\u05DD \u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05DE\u05EA\u05E2\u05D3\u05DB\u05DF \u05D1\u05D6\u05DE\u05DF \u05D0\u05DE\u05EA \u05D1\u05DC\u05D9 \u05E9\u05D5\u05DD \u05E8\u05D9\u05E2\u05E0\u05D5\u05DF \u05D9\u05D3\u05E0\u05D9."
+    },
+    mcp: {
+      shortTip: "\u05EA\u05E7\u05DF \u05E4\u05EA\u05D5\u05D7 (\u05DE\u05E2\u05D9\u05DF USB-C \u05DC\u05E1\u05D5\u05DB\u05E0\u05D9 AI) \u05E9\u05DE\u05D0\u05E4\u05E9\u05E8 \u05DC\u05DB\u05DC\u05D9\u05DD \u05DB\u05DE\u05D5 Claude Code \u05D0\u05D5 GitHub Copilot \u05DC\u05D4\u05E4\u05E2\u05D9\u05DC \u05DB\u05DC\u05D9\u05DD \u05DE\u05E7\u05D5\u05DE\u05D9\u05D9\u05DD \u05D5\u05DC\u05E7\u05D1\u05DC \u05D4\u05E7\u05E9\u05E8.",
+      detailedExplanation: "Model Context Protocol (MCP) \u05E0\u05D5\u05EA\u05DF \u05DC\u05E2\u05D5\u05D6\u05E8\u05D9 \u05E7\u05D5\u05D3 \u05DE\u05D1\u05D5\u05E1\u05E1\u05D9 AI \u05D3\u05E8\u05DA \u05E1\u05D8\u05E0\u05D3\u05E8\u05D8\u05D9\u05EA \u05DC\u05D2\u05DC\u05D5\u05EA \u05DB\u05DC\u05D9\u05DD \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D9\u05DD \u05D5\u05DC\u05D4\u05E8\u05D9\u05E5 \u05D0\u05D5\u05EA\u05DD \u05D1\u05D1\u05D8\u05D7\u05D4, \u05D1\u05D0\u05DE\u05E6\u05E2\u05D5\u05EA \u05D4\u05D5\u05D3\u05E2\u05D5\u05EA \u05DE\u05E7\u05D5\u05DE\u05D9\u05D5\u05EA. \u05D1\u05DE\u05E7\u05D5\u05DD \u05DC\u05D1\u05E0\u05D5\u05EA plugin \u05E0\u05E4\u05E8\u05D3 \u05DC\u05DB\u05DC \u05E2\u05D5\u05D6\u05E8 AI, \u05E9\u05E8\u05EA MCP \u05D0\u05D7\u05D3 \u05DE\u05D0\u05E4\u05E9\u05E8 \u05DC\u05DB\u05DC AI \u05EA\u05D5\u05D0\u05DD \u05DC\u05E7\u05E8\u05D5\u05D0 \u05D0\u05EA \u05D4\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4 \u05D5\u05D0\u05EA \u05D4\u05E2\u05E8\u05D5\u05EA \u05D4\u05E1\u05E7\u05D9\u05E8\u05D4 \u05D4\u05DE\u05D5\u05E6\u05DE\u05D3\u05D5\u05EA.",
+      concreteExample: "\u05D4\u05E8\u05E6\u05EA `npx molecode mcp` \u05D7\u05D5\u05E9\u05E4\u05EA \u05DB\u05DC\u05D9\u05DD \u05DB\u05DE\u05D5 `molecode_summary` \u05D5-`molecode_pending_feedback`, \u05DB\u05DA \u05E9-Claude Code \u05D0\u05D5 Copilot \u05D9\u05DB\u05D5\u05DC\u05D9\u05DD \u05DC\u05D1\u05D7\u05D5\u05DF \u05D0\u05EA \u05D6\u05E8\u05D9\u05DE\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA."
+    },
+    jsonRpc: {
+      shortTip: "\u05E4\u05D5\u05E8\u05DE\u05D8 \u05D4\u05D5\u05D3\u05E2\u05D5\u05EA \u05E4\u05E9\u05D5\u05D8: \u05EA\u05D5\u05DB\u05E0\u05D4 \u05D0\u05D7\u05EA \u05E7\u05D5\u05E8\u05D0\u05EA \u05DC\u05E4\u05D5\u05E0\u05E7\u05E6\u05D9\u05D4 \u05D1\u05EA\u05D5\u05DB\u05E0\u05D4 \u05D0\u05D7\u05E8\u05EA \u05D1\u05E2\u05D6\u05E8\u05EA \u05D1\u05E7\u05E9\u05EA JSON \u05E7\u05D8\u05E0\u05D4, \u05D5\u05DE\u05E9\u05D9\u05D9\u05DB\u05EA \u05D0\u05EA \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4 \u05DC\u05D1\u05E7\u05E9\u05D4 \u05DC\u05E4\u05D9 ID.",
+      detailedExplanation: "JSON-RPC \u05D4\u05D5\u05D0 \u05E4\u05E8\u05D5\u05D8\u05D5\u05E7\u05D5\u05DC \u05E7\u05DC\u05D9\u05DC \u05E9\u05D1\u05D5 \u05E9\u05E0\u05D9 \u05EA\u05D4\u05DC\u05D9\u05DB\u05D9\u05DD \u05DE\u05D3\u05D1\u05E8\u05D9\u05DD \u05D3\u05E8\u05DA standard input/output \u05D0\u05D5 socket. \u05DC\u05DB\u05DC \u05D1\u05E7\u05E9\u05D4 \u05D9\u05E9 \u05E9\u05DD `method`, `params` \u05D5-`id`, \u05D5\u05D4\u05E6\u05D3 \u05D4\u05DE\u05E7\u05D1\u05DC \u05E2\u05D5\u05E0\u05D4 \u05D1-`{ id, result }`.",
+      concreteExample: "\u05EA\u05D5\u05E1\u05E4\u05D9\u05DD \u05E9\u05DC GitHub Copilot \u05D5\u05E9\u05E8\u05EA\u05D9 MCP \u05DE\u05EA\u05E7\u05E9\u05E8\u05D9\u05DD \u05D3\u05E8\u05DA stdio \u05D1\u05D4\u05D5\u05D3\u05E2\u05D5\u05EA JSON-RPC 2.0."
+    },
+    rest: {
+      shortTip: "\u05D4\u05E1\u05D2\u05E0\u05D5\u05DF \u05D4\u05DE\u05E7\u05D5\u05D1\u05DC \u05D1\u05D5\u05D5\u05D1 \u05DC\u05D0\u05E8\u05D2\u05D5\u05DF \u05DB\u05EA\u05D5\u05D1\u05D5\u05EA \u05D4\u05E9\u05E8\u05EA \u05E1\u05D1\u05D9\u05D1 \u05DE\u05E9\u05D0\u05D1\u05D9\u05DD, \u05E2\u05DD GET (\u05E7\u05E8\u05D9\u05D0\u05D4), POST (\u05D9\u05E6\u05D9\u05E8\u05D4 \u05D0\u05D5 \u05D4\u05E8\u05E6\u05D4), PUT (\u05E2\u05D3\u05DB\u05D5\u05DF) \u05D5-DELETE.",
+      detailedExplanation: "REST API \u05DE\u05E9\u05EA\u05DE\u05E9 \u05D1\u05DB\u05EA\u05D5\u05D1\u05D5\u05EA \u05D5\u05D1\u05E4\u05E2\u05DC\u05D9\u05DD \u05E8\u05D2\u05D9\u05DC\u05D9\u05DD \u05E9\u05DC HTTP, \u05DB\u05DA \u05E9\u05DB\u05DC \u05D3\u05E4\u05D3\u05E4\u05DF, CLI \u05D0\u05D5 \u05E9\u05D9\u05E8\u05D5\u05EA \u05D9\u05DB\u05D5\u05DC\u05D9\u05DD \u05DC\u05E2\u05D1\u05D5\u05D3 \u05DE\u05D5\u05DC\u05D5 \u05D1\u05E6\u05D5\u05E8\u05D4 \u05E6\u05E4\u05D5\u05D9\u05D4: GET \u05E7\u05D5\u05E8\u05D0 \u05DE\u05D9\u05D3\u05E2 \u05D1\u05DC\u05D9 \u05DC\u05E9\u05E0\u05D5\u05EA \u05DB\u05DC\u05D5\u05DD, \u05D5-POST/PUT/DELETE \u05DE\u05E9\u05E0\u05D9\u05DD \u05DE\u05E6\u05D1.",
+      concreteExample: "\u05DE\u05D9\u05D6\u05D5\u05D2 \u05E9\u05DC Pull Request \u05D1-GitHub \u05E9\u05D5\u05DC\u05D7 `PUT /repos/{owner}/{repo}/pulls/{number}/merge` \u05D3\u05E8\u05DA \u05D4-REST API \u05E9\u05DC GitHub."
+    },
+    ast: {
+      shortTip: "\u05D9\u05D9\u05E6\u05D5\u05D2 \u05E9\u05DC \u05E7\u05D5\u05D3 \u05D4\u05DE\u05E7\u05D5\u05E8 \u05DB\u05E2\u05E5 \u05DE\u05D5\u05D1\u05E0\u05D4 (\u05DE\u05D7\u05DC\u05E7\u05D5\u05EA, \u05E4\u05D5\u05E0\u05E7\u05E6\u05D9\u05D5\u05EA, \u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05D5\u05EA\u05E0\u05D0\u05D9 if) \u05D1\u05DE\u05E7\u05D5\u05DD \u05DB\u05D8\u05E7\u05E1\u05D8 \u05D2\u05D5\u05DC\u05DE\u05D9.",
+      detailedExplanation: "\u05DB\u05E9-parser \u05E7\u05D5\u05E8\u05D0 \u05E7\u05D5\u05D3, \u05D4\u05D5\u05D0 \u05D4\u05D5\u05E4\u05DA \u05D0\u05EA \u05D4\u05D8\u05E7\u05E1\u05D8 \u05D4\u05D2\u05D5\u05DC\u05DE\u05D9 \u05DC\u05E2\u05E5 \u05DE\u05D5\u05D1\u05E0\u05D4 \u05E9\u05DC \u05D4\u05E6\u05D4\u05E8\u05D5\u05EA, \u05DE\u05EA\u05D5\u05D3\u05D5\u05EA, imports \u05D5\u05D4\u05E1\u05EA\u05E2\u05E4\u05D5\u05D9\u05D5\u05EA \u05E9\u05DC \u05D6\u05E8\u05D9\u05DE\u05EA \u05D4\u05D1\u05E7\u05E8\u05D4. \u05E0\u05D9\u05EA\u05D5\u05D7 \u05DE\u05D1\u05E0\u05D9 \u05E9\u05DC \u05D4\u05E7\u05D5\u05D3 \u05DE\u05D5\u05E0\u05E2 \u05D4\u05EA\u05D0\u05DE\u05D5\u05EA \u05E9\u05D2\u05D5\u05D9\u05D5\u05EA \u05D1\u05EA\u05D5\u05DA \u05D4\u05E2\u05E8\u05D5\u05EA \u05D0\u05D5 \u05DE\u05D7\u05E8\u05D5\u05D6\u05D5\u05EA.",
+      concreteExample: "MoleCode \u05DE\u05D7\u05DC\u05E5 \u05DE\u05D7\u05DC\u05E7\u05D5\u05EA, \u05DE\u05EA\u05D5\u05D3\u05D5\u05EA, \u05EA\u05E0\u05D0\u05D9 `if` \u05D5\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05DC-`SqlConnection` \u05DE\u05EA\u05D5\u05DA \u05D4\u05DE\u05D1\u05E0\u05D4 \u05D4\u05D0\u05DE\u05D9\u05EA\u05D9 \u05E9\u05DC \u05D4\u05E7\u05D5\u05D3, \u05D5\u05DE\u05EA\u05E2\u05DC\u05DD \u05DE\u05D8\u05E7\u05E1\u05D8 \u05E9\u05E0\u05DE\u05E6\u05D0 \u05D1\u05EA\u05D5\u05DA \u05D4\u05E2\u05E8\u05D5\u05EA \u05D0\u05D5 \u05DE\u05D7\u05E8\u05D5\u05D6\u05D5\u05EA."
+    },
+    di: {
+      shortTip: "\u05DE\u05E2\u05D1\u05D9\u05E8\u05D9\u05DD \u05DC\u05E8\u05DB\u05D9\u05D1 \u05D0\u05EA \u05D4\u05EA\u05DC\u05D5\u05D9\u05D5\u05EA \u05E9\u05DC\u05D5 \u05DE\u05D1\u05D7\u05D5\u05E5 (\u05D1\u05D3\u05E8\u05DA \u05DB\u05DC\u05DC \u05D3\u05E8\u05DA interface), \u05D1\u05DE\u05E7\u05D5\u05DD \u05DC\u05DB\u05EA\u05D5\u05D1 \u05D1\u05EA\u05D5\u05DB\u05D5 `new Database()`.",
+      detailedExplanation: "\u05D1-Dependency Injection, \u05E9\u05D9\u05E8\u05D5\u05EA \u05DE\u05D1\u05E7\u05E9 \u05D1-constructor \u05D7\u05D5\u05D6\u05D4 \u05E9\u05DC interface (\u05DB\u05DE\u05D5 `ILedgerRepository`), \u05D5\u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \u05DE\u05D7\u05D1\u05E8\u05EA \u05D0\u05EA \u05D4\u05DE\u05D9\u05DE\u05D5\u05E9 \u05D4\u05D0\u05DE\u05D9\u05EA\u05D9 (`SqlLedgerRepository`) \u05D1\u05D6\u05DE\u05DF \u05D4\u05E2\u05DC\u05D9\u05D9\u05D4. \u05DB\u05DA \u05E7\u05DC \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05D4\u05DC\u05D5\u05D2\u05D9\u05E7\u05D4 \u05D4\u05E2\u05E1\u05E7\u05D9\u05EA \u05D5\u05DC\u05D4\u05D7\u05DC\u05D9\u05E3 \u05DE\u05D9\u05DE\u05D5\u05E9\u05D9\u05DD.",
+      concreteExample: "`OrderOrchestrator` \u05E7\u05D5\u05E8\u05D0 \u05DC-`_ledger.RecordEntry()`, \u05D5-MoleCode \u05E2\u05D5\u05E7\u05D1 \u05D0\u05D7\u05E8\u05D9 \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D3\u05E8\u05DA \u05D4-interface \u05D9\u05E9\u05E8 \u05E2\u05D3 `SqlLedgerRepository` (`ILedgerRepository \u2192 SqlLedgerRepository`)."
+    },
+    layerBypass: {
+      shortTip: "\u05E7\u05D9\u05E6\u05D5\u05E8 \u05D3\u05E8\u05DA \u05E9\u05D1\u05D5 controller \u05E9\u05DC UI \u05D0\u05D5 \u05E9\u05DC API \u05DE\u05D3\u05DC\u05D2 \u05E2\u05DC \u05D4\u05E9\u05DB\u05D1\u05D4 \u05D4\u05E2\u05E1\u05E7\u05D9\u05EA \u05D5\u05DB\u05D5\u05EA\u05D1 \u05D9\u05E9\u05E8 \u05DC\u05D3\u05D0\u05D8\u05D4\u05D1\u05D9\u05D9\u05E1 \u05D0\u05D5 \u05DC-repository.",
+      detailedExplanation: "\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4 \u05E0\u05E7\u05D9\u05D9\u05D4 \u05DE\u05E4\u05E8\u05D9\u05D3\u05D4 \u05D1\u05D9\u05DF \u05D4\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1-HTTP/UI, \u05D4\u05D7\u05D5\u05E7\u05D9\u05DD \u05D4\u05E2\u05E1\u05E7\u05D9\u05D9\u05DD \u05D5\u05D4\u05D0\u05D7\u05E1\u05D5\u05DF \u05D1\u05D3\u05D0\u05D8\u05D4\u05D1\u05D9\u05D9\u05E1. \u05DB\u05E9-controller \u05E2\u05D5\u05E7\u05E3 \u05D0\u05EA \u05E9\u05DB\u05D1\u05EA \u05D4\u05EA\u05D6\u05DE\u05D5\u05E8 \u05D5\u05E0\u05D9\u05D2\u05E9 \u05D9\u05E9\u05E8 \u05DC\u05D0\u05D7\u05E1\u05D5\u05DF, \u05DB\u05DC\u05DC\u05D9 \u05D4\u05D5\u05D5\u05DC\u05D9\u05D3\u05E6\u05D9\u05D4, \u05D4-retries \u05D5\u05DC\u05D5\u05D2\u05D9 \u05D4-audit \u05E4\u05E9\u05D5\u05D8 \u05DC\u05D0 \u05E8\u05E6\u05D9\u05DD.",
+      concreteExample: "\u05D0\u05DD `CheckoutController` \u05E7\u05D5\u05E8\u05D0 \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05DC-`SqlLedgerRepository` \u05D1\u05DE\u05E7\u05D5\u05DD \u05DC\u05E2\u05D1\u05D5\u05E8 \u05D3\u05E8\u05DA `OrderOrchestrator`, MoleCode \u05DE\u05E1\u05DE\u05DF \u05D0\u05EA \u05D6\u05D4 \u05DB\u05E0\u05E7\u05D5\u05D3\u05D4 \u05D7\u05DE\u05D4 \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8 (\u05D1\u05E1\u05D2\u05D5\u05DC)."
+    },
+    blastRadius: {
+      shortTip: "\u05DB\u05DC \u05D4\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA, \u05D4\u05E8\u05DB\u05D9\u05D1\u05D9\u05DD \u05D5\u05D4\u05E9\u05DB\u05E0\u05D9\u05DD \u05D4\u05E7\u05E8\u05D5\u05D1\u05D9\u05DD \u05E9\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D1\u05E7\u05D5\u05D3 \u05E2\u05DC\u05D5\u05DC \u05DC\u05D4\u05E9\u05E4\u05D9\u05E2 \u05E2\u05DC\u05D9\u05D4\u05DD.",
+      detailedExplanation: "\u05D2\u05DD \u05E9\u05D9\u05E0\u05D5\u05D9 \u05E7\u05D8\u05DF \u05E9\u05DC 5 \u05E9\u05D5\u05E8\u05D5\u05EA \u05D1\u05E9\u05D9\u05E8\u05D5\u05EA \u05DE\u05E9\u05D5\u05EA\u05E3 \u05D9\u05DB\u05D5\u05DC \u05DC\u05D4\u05E9\u05E4\u05D9\u05E2 \u05E2\u05DC \u05E9\u05DC\u05D5\u05E9\u05D4 endpoints \u05E9\u05E7\u05D5\u05E8\u05D0\u05D9\u05DD \u05DC\u05D5 \u05D5\u05E2\u05DC \u05E9\u05E0\u05D9 \u05D3\u05D0\u05D8\u05D4\u05D1\u05D9\u05D9\u05E1\u05D9\u05DD \u05E9\u05D4\u05D5\u05D0 \u05DB\u05D5\u05EA\u05D1 \u05D0\u05DC\u05D9\u05D4\u05DD. \u05D4-Blast Radius \u05DE\u05D3\u05D2\u05D9\u05E9 \u05D2\u05DD \u05D0\u05EA \u05D4\u05E8\u05DB\u05D9\u05D1\u05D9\u05DD \u05E9\u05E0\u05E2\u05E8\u05DB\u05D5 \u05D5\u05D2\u05DD \u05D0\u05EA \u05DE\u05D9 \u05E9\u05E7\u05D5\u05E8\u05D0 \u05DC\u05D4\u05DD \u05D5\u05D0\u05EA \u05DE\u05D9 \u05E9\u05D4\u05DD \u05E7\u05D5\u05E8\u05D0\u05D9\u05DD \u05DC\u05D5 \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA.",
+      concreteExample: "\u05D4\u05E6\u05D2\u05D4 \u05E9\u05DC \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05DC\u05D1\u05D3 \u05DE\u05DE\u05E7\u05D3\u05EA \u05D0\u05EA \u05D4\u05EA\u05E8\u05E9\u05D9\u05DD \u05D1\u05E9\u05DC\u05D1\u05D9\u05DD \u05E9\u05E9\u05D5\u05E0\u05D5 \u05D5\u05D1\u05E9\u05DB\u05E0\u05D9\u05DD \u05D4\u05D9\u05E9\u05D9\u05E8\u05D9\u05DD \u05E9\u05DC\u05D4\u05DD, \u05DB\u05DA \u05E9\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E1\u05E7\u05D5\u05E8 \u05D0\u05EA \u05D4\u05D4\u05E9\u05E4\u05E2\u05D4 \u05EA\u05D5\u05DA \u05E9\u05E0\u05D9\u05D5\u05EA."
+    },
+    worktree: {
+      shortTip: "\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05D6\u05DE\u05E0\u05D9\u05EA \u05E0\u05E4\u05E8\u05D3\u05EA \u05E9\u05DE\u05E7\u05D5\u05E9\u05E8\u05EA \u05DC-repo, \u05DB\u05D3\u05D9 \u05E9\u05E1\u05D5\u05DB\u05DF AI \u05D9\u05D5\u05DB\u05DC \u05DC\u05E2\u05E8\u05D5\u05DA, \u05DC\u05D4\u05E8\u05D9\u05E5 \u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05D5\u05DC\u05E2\u05E9\u05D5\u05EA commit \u05D1-branch \u05D7\u05D3\u05E9 \u05D1\u05DC\u05D9 \u05DC\u05D2\u05E2\u05EA \u05D1\u05E7\u05D1\u05E6\u05D9\u05DD \u05D4\u05E4\u05EA\u05D5\u05D7\u05D9\u05DD.",
+      detailedExplanation: "\u05D1\u05D3\u05E8\u05DA \u05DB\u05DC\u05DC, \u05DE\u05E2\u05D1\u05E8 \u05D1\u05D9\u05DF branches \u05D1-Git \u05DE\u05E9\u05E0\u05D4 \u05D0\u05EA \u05DB\u05DC \u05D4\u05E7\u05D1\u05E6\u05D9\u05DD \u05D1\u05EA\u05D9\u05E7\u05D9\u05D9\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4. `git worktree` \u05D9\u05D5\u05E6\u05E8 \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05E6\u05D3\u05D3\u05D9\u05EA \u05E0\u05E7\u05D9\u05D9\u05D4 \u05E2\u05DD branch \u05DE\u05E9\u05DC\u05D4, \u05E9\u05D7\u05D5\u05DC\u05E7\u05EA \u05D0\u05EA \u05D0\u05D5\u05EA\u05D4 \u05D4\u05D9\u05E1\u05D8\u05D5\u05E8\u05D9\u05D9\u05EA Git, \u05DB\u05DA \u05E9\u05E1\u05D5\u05DB\u05DF AI \u05D9\u05DB\u05D5\u05DC \u05DC\u05D1\u05E0\u05D5\u05EA PR \u05D1\u05DE\u05E7\u05D1\u05D9\u05DC \u05D5\u05D4\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05D4\u05E8\u05D0\u05E9\u05D9\u05EA \u05E0\u05E9\u05D0\u05E8\u05EA \u05D1\u05D3\u05D9\u05D5\u05E7 \u05DB\u05DE\u05D5 \u05E9\u05D4\u05D9\u05D9\u05EA\u05D4.",
+      concreteExample: "\u05DB\u05E9\u05DE\u05E4\u05E2\u05D9\u05DC\u05D9\u05DD Build \u05D1-MoleCode (\u05E2\u05DD PR \u05DE\u05E1\u05D5\u05DE\u05DF), \u05D4\u05E1\u05D5\u05DB\u05DF \u05E2\u05D5\u05E8\u05DA \u05D5\u05DE\u05E8\u05D9\u05E5 \u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05D1\u05EA\u05D5\u05DA worktree \u05D6\u05DE\u05E0\u05D9, \u05D3\u05D5\u05D7\u05E3 branch \u05D7\u05D3\u05E9, \u05E4\u05D5\u05EA\u05D7 \u05D0\u05EA \u05D4-PR \u05D5\u05DE\u05E0\u05E7\u05D4 \u05D0\u05EA \u05D4\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05D4\u05D6\u05DE\u05E0\u05D9\u05EA."
+    },
+    pullRequest: {
+      shortTip: "\u05E1\u05D8 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05DE\u05D5\u05E6\u05E2 \u05E2\u05DC branch, \u05DE\u05D5\u05DB\u05DF \u05DC\u05E1\u05E7\u05D9\u05E8\u05D4 \u05D5\u05D9\u05D6\u05D5\u05D0\u05DC\u05D9\u05EA, \u05DC\u05D3\u05D9\u05D5\u05DF, \u05DC\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05D0\u05D5\u05D8\u05D5\u05DE\u05D8\u05D9\u05D5\u05EA \u05D5\u05DC-merge \u05DC-`main`.",
+      detailedExplanation: "Pull Request (PR) \u05D0\u05D5\u05E8\u05D6 commits \u05DE-feature branch, \u05DB\u05D3\u05D9 \u05E9\u05D7\u05D1\u05E8\u05D9 \u05D4\u05E6\u05D5\u05D5\u05EA \u05D9\u05D5\u05DB\u05DC\u05D5 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05DE\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4 \u05D1\u05D4\u05EA\u05E0\u05D4\u05D2\u05D5\u05EA \u05DC\u05E4\u05E0\u05D9 \u05D4-merge \u05DC\u05E7\u05D5\u05D3 \u05D4\u05E8\u05D0\u05E9\u05D9. \u05D0\u05D5\u05EA\u05D5 \u05D3\u05D1\u05E8 \u05DB\u05E9\u05E1\u05D5\u05E7\u05E8\u05D9\u05DD \u05E2\u05D1\u05D5\u05D3\u05D4 \u05E9\u05DC \u05E1\u05D5\u05DB\u05DF AI.",
+      concreteExample: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05D3\u05D1\u05D9\u05E7 \u05D1-MoleCode (`\u2318K`) \u05DB\u05DC \u05E7\u05D9\u05E9\u05D5\u05E8 \u05DC-PR \u05D1-GitHub \u05D0\u05D5 \u05D1-Azure DevOps, \u05DC\u05E1\u05E7\u05D5\u05E8 \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05D4\u05EA\u05E0\u05D4\u05D2\u05D5\u05EA \u05D6\u05E8\u05D9\u05DE\u05D4 \u05D0\u05D7\u05E8 \u05D6\u05E8\u05D9\u05DE\u05D4 \u05D5\u05DC\u05E2\u05E9\u05D5\u05EA merge \u05D9\u05E9\u05E8 \u05DE\u05D4\u05E1\u05E8\u05D2\u05DC \u05D4\u05E6\u05D3\u05D3\u05D9."
+    },
+    dto: {
+      shortTip: "\u05D0\u05D5\u05D1\u05D9\u05D9\u05E7\u05D8 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05E4\u05E9\u05D5\u05D8 (\u05E9\u05D3\u05D5\u05EA \u05D5\u05D8\u05D9\u05E4\u05D5\u05E1\u05D9\u05DD, \u05D1\u05DC\u05D9 \u05DC\u05D5\u05D2\u05D9\u05E7\u05D4 \u05DB\u05D1\u05D3\u05D4) \u05E9\u05DE\u05E2\u05D1\u05D9\u05E8 \u05DE\u05D9\u05D3\u05E2 \u05DE\u05D5\u05D1\u05E0\u05D4 \u05D1\u05E6\u05D5\u05E8\u05D4 \u05E0\u05E7\u05D9\u05D9\u05D4 \u05D1\u05D9\u05DF \u05E9\u05DC\u05D1\u05D9\u05DD \u05D0\u05D5 \u05D3\u05E8\u05DA API.",
+      detailedExplanation: "DTO \u05DE\u05D2\u05D3\u05D9\u05E8 \u05D1\u05D3\u05D9\u05D5\u05E7 \u05D0\u05EA \u05DE\u05D1\u05E0\u05D4 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05E9\u05D7\u05D5\u05E6\u05D9\u05DD \u05D2\u05D1\u05D5\u05DC \u2014 \u05DC\u05DE\u05E9\u05DC `OrderRequest` \u05E2\u05DD `sku`, `amount` \u05D5-`currency` \u2014 \u05DB\u05DA \u05E9\u05D4\u05E6\u05D3 \u05E9\u05E9\u05D5\u05DC\u05D7 \u05D5\u05D4\u05E6\u05D3 \u05E9\u05DE\u05E7\u05D1\u05DC \u05DE\u05E1\u05DB\u05D9\u05DE\u05D9\u05DD \u05E2\u05DC \u05DB\u05DC \u05E9\u05D3\u05D4.",
+      concreteExample: '\u05E4\u05EA\u05D9\u05D7\u05D4 \u05E9\u05DC "\u05D7\u05D5\u05E7\u05D9\u05DD \u05D5\u05E2\u05D9\u05E6\u05D5\u05D1" \u05D1\u05DB\u05E8\u05D8\u05D9\u05E1 \u05E9\u05DC \u05E9\u05DC\u05D1 \u05DE\u05E6\u05D9\u05D2\u05D4 \u05D0\u05EA \u05D7\u05D5\u05D6\u05D9 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D5\u05DE\u05D3\u05D2\u05D9\u05E9\u05D4 \u05E9\u05D3\u05D5\u05EA \u05E9\u05E0\u05D5\u05E1\u05E4\u05D5 \u05D0\u05D5 \u05D4\u05E9\u05EA\u05E0\u05D5.'
+    },
+    orchestrator: {
+      shortTip: "\u05E9\u05D9\u05E8\u05D5\u05EA \u05DE\u05EA\u05D0\u05DD \u05E9\u05DE\u05E8\u05D9\u05E5 \u05E2\u05D1\u05D5\u05D3\u05D4 \u05E2\u05E1\u05E7\u05D9\u05EA \u05DE\u05E8\u05D5\u05D1\u05EA \u05E9\u05DC\u05D1\u05D9\u05DD \u05D1\u05E1\u05D3\u05E8 \u05D4\u05E0\u05DB\u05D5\u05DF (\u05D5\u05DC\u05D9\u05D3\u05E6\u05D9\u05D4 \u2190 \u05D1\u05D3\u05D9\u05E7\u05EA \u05D4\u05D5\u05E0\u05D0\u05D4 \u2190 \u05D7\u05D9\u05D5\u05D1 \u2190 \u05E9\u05DE\u05D9\u05E8\u05D4).",
+      detailedExplanation: "\u05D1\u05DE\u05E7\u05D5\u05DD \u05E9-controllers \u05D0\u05D5 \u05E8\u05DB\u05D9\u05D1\u05D9 UI \u05D9\u05E7\u05E8\u05D0\u05D5 \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05DC\u05D7\u05DE\u05D9\u05E9\u05D4 \u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD, \u05D4-Orchestrator \u05DE\u05D7\u05D6\u05D9\u05E7 \u05D1\u05DE\u05E7\u05D5\u05DD \u05D0\u05D7\u05D3 \u05D5\u05D1\u05E8\u05D5\u05E8 \u05D0\u05EA \u05E8\u05E6\u05E3 \u05D4\u05E9\u05DC\u05D1\u05D9\u05DD, \u05D0\u05EA \u05D4\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05E9\u05D2\u05D9\u05D0\u05D5\u05EA \u05D5\u05D0\u05EA \u05DC\u05D5\u05D2\u05D9\u05E7\u05EA \u05D4-rollback.",
+      concreteExample: "`OrderOrchestrator` \u05DE\u05EA\u05D0\u05DD \u05DC\u05E4\u05D9 \u05D4\u05E1\u05D3\u05E8 \u05D0\u05EA \u05E6\u05D9\u05D5\u05DF \u05D4\u05D4\u05D5\u05E0\u05D0\u05D4, \u05D7\u05D9\u05E9\u05D5\u05D1 \u05D4\u05D7\u05E9\u05D1\u05D5\u05E0\u05D9\u05EA \u05D5\u05D4\u05E9\u05DE\u05D9\u05E8\u05D4 \u05D1-ledger \u05D1-SQL."
+    },
+    sql: {
+      shortTip: "\u05D3\u05D0\u05D8\u05D4\u05D1\u05D9\u05D9\u05E1 \u05E8\u05DC\u05E6\u05D9\u05D5\u05E0\u05D9 (\u05DB\u05DE\u05D5 PostgreSQL, SQL Server \u05D0\u05D5 SQLite) \u05E9\u05E9\u05D5\u05DE\u05E8 \u05D8\u05D1\u05DC\u05D0\u05D5\u05EA \u05DE\u05D5\u05D1\u05E0\u05D5\u05EA \u05E2\u05DD \u05D4\u05D1\u05D8\u05D7\u05D5\u05EA \u05D8\u05E8\u05E0\u05D6\u05E7\u05E6\u05D9\u05D4 \u05E7\u05E4\u05D3\u05E0\u05D9\u05D5\u05EA \u05E9\u05DC ACID.",
+      detailedExplanation: "\u05D3\u05D0\u05D8\u05D4\u05D1\u05D9\u05D9\u05E1\u05D9\u05DD \u05E9\u05DC SQL \u05DE\u05D0\u05E8\u05D2\u05E0\u05D9\u05DD \u05D0\u05EA \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D1\u05E9\u05D5\u05E8\u05D5\u05EA \u05D5\u05D1\u05D8\u05D1\u05DC\u05D0\u05D5\u05EA \u05E2\u05DD \u05E1\u05DB\u05DE\u05D5\u05EA, \u05D0\u05D9\u05E0\u05D3\u05E7\u05E1\u05D9\u05DD \u05D5\u05D8\u05E8\u05E0\u05D6\u05E7\u05E6\u05D9\u05D5\u05EA \u05D0\u05D8\u05D5\u05DE\u05D9\u05D5\u05EA \u2014 \u05DE\u05D5\u05E9\u05DC\u05DD \u05DC-ledgers \u05E4\u05D9\u05E0\u05E0\u05E1\u05D9\u05D9\u05DD, \u05D4\u05D6\u05DE\u05E0\u05D5\u05EA \u05D5\u05D7\u05E9\u05D1\u05D5\u05E0\u05D5\u05EA \u05DE\u05E9\u05EA\u05DE\u05E9\u05D9\u05DD, \u05E9\u05D1\u05D4\u05DD \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D7\u05D9\u05D9\u05D1\u05D9\u05DD \u05DC\u05D4\u05D9\u05E9\u05D0\u05E8 \u05E2\u05E7\u05D1\u05D9\u05D9\u05DD.",
+      concreteExample: "MoleCode \u05DE\u05D6\u05D4\u05D4 `SqlConnection`, `DbContext`, `PrismaClient` \u05D0\u05D5 `Npgsql` \u05D5\u05DE\u05E1\u05DE\u05DF \u05D0\u05EA \u05D4\u05E9\u05DC\u05D1 \u05D1\u05E1\u05DE\u05DC \u05E9\u05DC \u05D3\u05D0\u05D8\u05D4\u05D1\u05D9\u05D9\u05E1 SQL."
+    },
+    eventHubs: {
+      shortTip: "\u05D6\u05E8\u05DD \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD \u05D1\u05E2\u05E0\u05DF \u05E2\u05DD throughput \u05D2\u05D1\u05D5\u05D4 (\u05D1\u05D3\u05D5\u05DE\u05D4 \u05DC-Kafka), \u05E9\u05DE\u05E1\u05D5\u05D2\u05DC \u05DC\u05E7\u05DC\u05D5\u05D8 \u05DE\u05D9\u05DC\u05D9\u05D5\u05E0\u05D9 \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9 \u05D8\u05DC\u05DE\u05D8\u05E8\u05D9\u05D4 \u05D0\u05D5 \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD \u05E2\u05E1\u05E7\u05D9\u05D9\u05DD \u05D1\u05E9\u05E0\u05D9\u05D9\u05D4.",
+      detailedExplanation: "\u05D1\u05DE\u05E7\u05D5\u05DD \u05E9\u05D4\u05DE\u05E9\u05EA\u05DE\u05E9 \u05D9\u05D7\u05DB\u05D4 \u05E2\u05D3 \u05E9\u05DE\u05E2\u05E8\u05DB\u05D5\u05EA \u05D4\u05D0\u05E0\u05DC\u05D9\u05D8\u05D9\u05E7\u05D4, \u05D1\u05E7\u05E8\u05EA \u05D4\u05D4\u05D5\u05E0\u05D0\u05D5\u05EA \u05D5\u05D4\u05D7\u05D9\u05D5\u05D1 \u05D9\u05E8\u05D5\u05E6\u05D5 \u05D0\u05D7\u05EA \u05D0\u05D7\u05E8\u05D9 \u05D4\u05E9\u05E0\u05D9\u05D9\u05D4, \u05D4\u05E9\u05D9\u05E8\u05D5\u05EA \u05DE\u05E4\u05E8\u05E1\u05DD \u05D0\u05D9\u05E8\u05D5\u05E2 \u05DC-Event Hubs \u05EA\u05D5\u05DA \u05D0\u05DC\u05E4\u05D9\u05D5\u05EA \u05E9\u05E0\u05D9\u05D9\u05D4, \u05D5\u05D4\u05E6\u05E8\u05DB\u05E0\u05D9\u05DD \u05D1\u05D4\u05DE\u05E9\u05DA \u05D4\u05D3\u05E8\u05DA \u05DE\u05E2\u05D1\u05D3\u05D9\u05DD \u05D0\u05EA \u05D4\u05D6\u05E8\u05DD \u05DB\u05DC \u05D0\u05D7\u05D3 \u05D1\u05E7\u05E6\u05D1 \u05E9\u05DC\u05D5.",
+      concreteExample: "`FraudRiskEngine` \u05DE\u05E4\u05E8\u05E1\u05DD \u05D1\u05D6\u05DE\u05DF \u05D0\u05DE\u05EA \u05D8\u05DC\u05DE\u05D8\u05E8\u05D9\u05D4 \u05E2\u05DC \u05E1\u05D9\u05DB\u05D5\u05DF \u05D1-checkout \u05D3\u05E8\u05DA `EventHubProducerClient`."
+    },
+    blobStorage: {
+      shortTip: "\u05D0\u05D7\u05E1\u05D5\u05DF \u05E2\u05DE\u05D9\u05D3 \u05D1\u05E2\u05E0\u05DF \u05DC\u05E7\u05D1\u05E6\u05D9\u05DD, \u05DC-snapshots \u05E9\u05DC audit, \u05DC\u05EA\u05DE\u05D5\u05E0\u05D5\u05EA \u05D5\u05DC\u05DE\u05E1\u05DE\u05DB\u05D9\u05DD \u05D2\u05D3\u05D5\u05DC\u05D9\u05DD \u2014 \u05D1\u05DE\u05E7\u05D5\u05DD \u05E9\u05D5\u05E8\u05D5\u05EA \u05D1\u05D3\u05D0\u05D8\u05D4\u05D1\u05D9\u05D9\u05E1.",
+      detailedExplanation: "\u05D0\u05D7\u05E1\u05D5\u05DF Object/Blob (\u05DB\u05DE\u05D5 Azure Blob Storage \u05D0\u05D5 Amazon S3) \u05E9\u05D5\u05DE\u05E8 \u05E7\u05D1\u05E6\u05D9\u05DD \u05DE\u05DB\u05DC \u05E1\u05D5\u05D2 \u05D1\u05D6\u05D5\u05DC \u05D5\u05D1\u05D0\u05DE\u05D9\u05E0\u05D5\u05EA \u05D3\u05E8\u05DA HTTPS, \u05DE\u05D0\u05D5\u05E8\u05D2\u05E0\u05D9\u05DD \u05D1-containers \u05D0\u05D5 \u05D1-buckets.",
+      concreteExample: "\u05D0\u05E8\u05DB\u05D5\u05D1 \u05E9\u05DC payloads \u05D2\u05D5\u05DC\u05DE\u05D9\u05D9\u05DD \u05DE\u05D4-audit \u05E9\u05DC \u05D4\u05EA\u05E9\u05DC\u05D5\u05DE\u05D9\u05DD \u05D1-container \u05D1\u05E9\u05DD `audit` \u05D1\u05E2\u05D6\u05E8\u05EA `BlobContainerClient`."
+    },
+    kusto: {
+      shortTip: "\u05DE\u05E0\u05D5\u05E2 \u05D0\u05E0\u05DC\u05D9\u05D8\u05D9\u05E7\u05D4 \u05DE\u05D4\u05D9\u05E8 \u05DC\u05DC\u05D5\u05D2\u05D9\u05DD \u05D5\u05DC\u05D8\u05DC\u05DE\u05D8\u05E8\u05D9\u05D4, \u05E9\u05DE\u05EA\u05E9\u05D0\u05DC\u05D9\u05DD \u05D0\u05D5\u05EA\u05D5 \u05D1-Kusto Query Language (KQL) \u05E2\u05DC \u05E4\u05E0\u05D9 \u05DE\u05D9\u05DC\u05D9\u05D0\u05E8\u05D3\u05D9 \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD \u05DC\u05D0\u05D5\u05E8\u05DA \u05D6\u05DE\u05DF.",
+      detailedExplanation: "Kusto (Azure Data Explorer) \u05DE\u05D0\u05E0\u05D3\u05E7\u05E1 \u05DC\u05D5\u05D2\u05D9\u05DD, \u05DE\u05D8\u05E8\u05D9\u05E7\u05D5\u05EA \u05D5\u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD \u05E2\u05E1\u05E7\u05D9\u05D9\u05DD \u05D1\u05D6\u05DE\u05DF \u05E9\u05D4\u05DD \u05D6\u05D5\u05E8\u05DE\u05D9\u05DD, \u05DB\u05DA \u05E9\u05DE\u05D4\u05E0\u05D3\u05E1\u05D9\u05DD \u05D5\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD \u05D9\u05DB\u05D5\u05DC\u05D9\u05DD \u05DC\u05E1\u05E0\u05DF, \u05DC\u05E1\u05DB\u05DD \u05D5\u05DC\u05D6\u05D4\u05D5\u05EA \u05D7\u05E8\u05D9\u05D2\u05D5\u05EA \u05EA\u05D5\u05DA \u05E9\u05E0\u05D9\u05D5\u05EA.",
+      concreteExample: "`StormEvents | where State == 'TEXAS' | summarize count() by EventType`"
+    },
+    redis: {
+      shortTip: "\u05DE\u05D0\u05D2\u05E8 key-value \u05DE\u05D4\u05D9\u05E8 \u05D1\u05DE\u05D9\u05D5\u05D7\u05D3 \u05D1\u05D6\u05D9\u05DB\u05E8\u05D5\u05DF (\u05E4\u05D7\u05D5\u05EA \u05DE-1ms), \u05DC-cache \u05E9\u05DC \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D7\u05DE\u05D9\u05DD, \u05DC-rate limiting \u05D5\u05DC\u05E0\u05E2\u05D9\u05DC\u05D5\u05EA \u05E7\u05E6\u05E8\u05D5\u05EA.",
+      detailedExplanation: "\u05E7\u05E8\u05D9\u05D0\u05D4 \u05DE\u05D4\u05D3\u05D9\u05E1\u05E7 \u05D0\u05D5 \u05E9\u05D0\u05D9\u05DC\u05EA\u05EA SQL \u05DE\u05E8\u05D5\u05D7\u05E7\u05EA \u05D9\u05DB\u05D5\u05DC\u05D5\u05EA \u05DC\u05E7\u05D7\u05EA 10\u201350ms. Redis \u05DE\u05D7\u05D6\u05D9\u05E7 \u05D1-RAM \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05E9\u05E0\u05D9\u05D2\u05E9\u05D9\u05DD \u05D0\u05DC\u05D9\u05D4\u05DD \u05D4\u05E8\u05D1\u05D4, \u05DB\u05DA \u05E9\u05E9\u05DC\u05D9\u05E4\u05D5\u05EA \u05D7\u05D5\u05D6\u05E8\u05D5\u05EA \u05DE\u05E1\u05EA\u05D9\u05D9\u05DE\u05D5\u05EA \u05D1\u05E4\u05D7\u05D5\u05EA \u05DE\u05D0\u05DC\u05E4\u05D9\u05EA \u05E9\u05E0\u05D9\u05D9\u05D4.",
+      concreteExample: "\u05E9\u05DE\u05D9\u05E8\u05D4 \u05E9\u05DC session tokens \u05D0\u05D5 idempotency keys \u05D1-Redis \u05E2\u05DD \u05EA\u05E4\u05D5\u05D2\u05D4 \u05E9\u05DC 15 \u05D3\u05E7\u05D5\u05EA (`TTL`)."
+    },
+    cosmosDb: {
+      shortTip: "\u05D3\u05D0\u05D8\u05D4\u05D1\u05D9\u05D9\u05E1 \u05DE\u05E1\u05DE\u05DB\u05D9\u05DD \u05DE\u05D1\u05D5\u05D6\u05E8 \u05D2\u05DC\u05D5\u05D1\u05DC\u05D9\u05EA \u05E9\u05E9\u05D5\u05DE\u05E8 \u05DE\u05E1\u05DE\u05DB\u05D9 JSON \u05D2\u05DE\u05D9\u05E9\u05D9\u05DD, \u05E2\u05DD latency \u05E0\u05DE\u05D5\u05DA \u05D1\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D5\u05D1\u05DB\u05EA\u05D9\u05D1\u05D4.",
+      detailedExplanation: "\u05DE\u05D0\u05D2\u05E8\u05D9 \u05DE\u05E1\u05DE\u05DB\u05D9\u05DD \u05D0\u05D5 NoSQL \u05DB\u05DE\u05D5 Cosmos DB, MongoDB \u05D5-DynamoDB \u05E9\u05D5\u05DE\u05E8\u05D9\u05DD \u05E8\u05E9\u05D5\u05DE\u05D5\u05EA \u05D1\u05E1\u05D2\u05E0\u05D5\u05DF JSON, \u05DE\u05D7\u05D5\u05DC\u05E7\u05D5\u05EA \u05DC\u05E4\u05D9 \u05DE\u05E4\u05EA\u05D7 \u05D1\u05DE\u05E7\u05D5\u05DD joins \u05E8\u05DC\u05E6\u05D9\u05D5\u05E0\u05D9\u05D9\u05DD \u05E0\u05D5\u05E7\u05E9\u05D9\u05DD, \u05D5\u05DE\u05EA\u05E8\u05D7\u05D1\u05D9\u05DD \u05D0\u05D5\u05E4\u05E7\u05D9\u05EA \u05E2\u05DC \u05E4\u05E0\u05D9 \u05DB\u05DE\u05D4 regions.",
+      concreteExample: "\u05E9\u05DE\u05D9\u05E8\u05D4 \u05E9\u05DC \u05E7\u05D5\u05E0\u05E4\u05D9\u05D2\u05D5\u05E8\u05E6\u05D9\u05D9\u05EA JSON \u05DC\u05DB\u05DC tenant \u05D0\u05D5 \u05E9\u05DC \u05DE\u05E1\u05DE\u05DB\u05D9 \u05E2\u05D2\u05DC\u05EA \u05E7\u05E0\u05D9\u05D5\u05EA \u05D3\u05E8\u05DA `CosmosClient`."
+    },
+    keyVault: {
+      shortTip: "\u05DB\u05E1\u05E4\u05EA \u05DE\u05D0\u05D5\u05D1\u05D8\u05D7\u05EA \u05D5\u05DE\u05D5\u05E6\u05E4\u05E0\u05EA \u05DC\u05DE\u05E4\u05EA\u05D7\u05D5\u05EA API, \u05DC\u05EA\u05E2\u05D5\u05D3\u05D5\u05EA \u05D5\u05DC-connection strings, \u05DB\u05D3\u05D9 \u05E9\u05E1\u05D5\u05D3\u05D5\u05EA \u05D0\u05E3 \u05E4\u05E2\u05DD \u05DC\u05D0 \u05D9\u05D9\u05E9\u05D1\u05D5 \u05D1\u05E7\u05D5\u05D3 \u05D4\u05DE\u05E7\u05D5\u05E8.",
+      detailedExplanation: "\u05D1\u05DE\u05E7\u05D5\u05DD \u05DC\u05DB\u05EA\u05D5\u05D1 \u05E1\u05D9\u05E1\u05DE\u05D0\u05D5\u05EA \u05D0\u05D5 tokens \u05D1\u05E7\u05D5\u05D1\u05E6\u05D9 \u05E7\u05D5\u05E0\u05E4\u05D9\u05D2\u05D5\u05E8\u05E6\u05D9\u05D4, \u05D4\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD \u05DE\u05D6\u05D3\u05D4\u05D9\u05DD \u05E2\u05DD managed identity (`DefaultAzureCredential`) \u05D5\u05E9\u05D5\u05DC\u05E4\u05D9\u05DD \u05D0\u05EA \u05D4\u05E1\u05D5\u05D3\u05D5\u05EA \u05DE-Key Vault \u05D1\u05D6\u05DE\u05DF \u05E8\u05D9\u05E6\u05D4.",
+      concreteExample: '`await secretClient.GetSecretAsync("PaymentGatewayApiKey")`'
+    },
+    idempotency: {
+      shortTip: "\u05D4\u05D1\u05D8\u05D7\u05D4 \u05E9\u05D0\u05DD \u05D0\u05D5\u05EA\u05D4 \u05D1\u05E7\u05E9\u05D4 \u05E0\u05E9\u05DC\u05D7\u05EA \u05D1\u05D8\u05E2\u05D5\u05EA \u05E4\u05E2\u05DE\u05D9\u05D9\u05DD (\u05D3\u05D0\u05D1\u05DC-\u05E7\u05DC\u05D9\u05E7 \u05D0\u05D5 retry \u05D1\u05E8\u05E9\u05EA), \u05D4\u05E4\u05E2\u05D5\u05DC\u05D4 \u05E2\u05E6\u05DE\u05D4 \u05DE\u05EA\u05D1\u05E6\u05E2\u05EA \u05E8\u05E7 \u05E4\u05E2\u05DD \u05D0\u05D7\u05EA.",
+      detailedExplanation: "\u05D1\u05E8\u05E9\u05EA, \u05EA\u05E9\u05D5\u05D1\u05D5\u05EA \u05D4\u05D5\u05DC\u05DB\u05D5\u05EA \u05DC\u05D0\u05D9\u05D1\u05D5\u05D3 \u05DB\u05DC \u05D4\u05D6\u05DE\u05DF. \u05D0\u05DD \u05DC\u05E7\u05D5\u05D7 \u05E9\u05D5\u05DC\u05D7 \u05E9\u05D5\u05D1 \u05D1\u05E7\u05E9\u05EA \u05EA\u05E9\u05DC\u05D5\u05DD \u05E2\u05DD \u05D0\u05D5\u05EA\u05D5 `Idempotency-Key`, \u05E9\u05E8\u05EA idempotent \u05DE\u05D6\u05D4\u05D4 \u05D0\u05EA \u05D4\u05DE\u05E4\u05EA\u05D7 \u05D5\u05DE\u05D7\u05D6\u05D9\u05E8 \u05D0\u05EA \u05D4\u05E7\u05D1\u05DC\u05D4 \u05D4\u05DE\u05E7\u05D5\u05E8\u05D9\u05EA, \u05D1\u05DE\u05E7\u05D5\u05DD \u05DC\u05D7\u05D9\u05D9\u05D1 \u05D0\u05EA \u05D4\u05DB\u05E8\u05D8\u05D9\u05E1 \u05E4\u05E2\u05DD \u05E9\u05E0\u05D9\u05D9\u05D4.",
+      concreteExample: "\u05D1\u05D3\u05D9\u05E7\u05D4 \u05E9\u05DC `IdempotencyKey` \u05DC\u05E4\u05E0\u05D9 \u05E9\u05DE\u05D5\u05E1\u05D9\u05E4\u05D9\u05DD \u05E8\u05E9\u05D5\u05DE\u05D4 \u05DC-ledger \u05DE\u05D5\u05E0\u05E2\u05EA \u05D7\u05D9\u05D5\u05D1 \u05DB\u05E4\u05D5\u05DC \u05DB\u05E9\u05D9\u05E9 retry."
+    },
+    retry: {
+      shortTip: "\u05E0\u05D9\u05E1\u05D9\u05D5\u05DF \u05D7\u05D5\u05D6\u05E8 \u05D0\u05D5\u05D8\u05D5\u05DE\u05D8\u05D9 \u05D0\u05D7\u05E8\u05D9 \u05DB\u05E9\u05DC \u05D6\u05DE\u05E0\u05D9 \u05D1\u05E8\u05E9\u05EA \u05D0\u05D5 \u05D7\u05E8\u05D9\u05D2\u05D4 \u05DE\u05DE\u05D2\u05D1\u05DC\u05EA \u05E7\u05E6\u05D1 (429 / 503), \u05D0\u05D7\u05E8\u05D9 \u05D4\u05DE\u05EA\u05E0\u05D4 \u05E7\u05E6\u05E8\u05D4, \u05D1\u05DE\u05E7\u05D5\u05DD \u05DC\u05D4\u05D9\u05DB\u05E9\u05DC \u05DE\u05D9\u05D3.",
+      detailedExplanation: "\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05D1\u05E2\u05E0\u05DF \u05E0\u05EA\u05E7\u05E2\u05D5\u05EA \u05DC\u05E4\u05E2\u05DE\u05D9\u05DD \u05DC-100ms \u05D0\u05D5 \u05E0\u05EA\u05E7\u05DC\u05D5\u05EA \u05D1-rate limit (`HTTP 429`). \u05E2\u05DD exponential backoff \u05DE\u05DE\u05EA\u05D9\u05E0\u05D9\u05DD `200ms`, `400ms`, `800ms` \u05D1\u05D9\u05DF \u05E0\u05D9\u05E1\u05D9\u05D5\u05DF \u05DC\u05E0\u05D9\u05E1\u05D9\u05D5\u05DF, \u05DB\u05DA \u05E9\u05EA\u05E7\u05DC\u05D5\u05EA \u05E8\u05D2\u05E2\u05D9\u05D5\u05EA \u05E0\u05E4\u05EA\u05E8\u05D5\u05EA \u05DE\u05E2\u05E6\u05DE\u05DF \u05D1\u05DC\u05D9 \u05DC\u05D4\u05E6\u05D9\u05E3 \u05D0\u05EA \u05D4\u05E9\u05D9\u05E8\u05D5\u05EA \u05E9\u05D1\u05E6\u05D3 \u05D4\u05E9\u05E0\u05D9.",
+      concreteExample: "\u05E2\u05D3 3 \u05E0\u05D9\u05E1\u05D9\u05D5\u05E0\u05D5\u05EA \u05D7\u05D5\u05D6\u05E8\u05D9\u05DD \u05DE\u05D5\u05DC API \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9 \u05DC\u05D1\u05D3\u05D9\u05E7\u05EA \u05D4\u05D5\u05E0\u05D0\u05D4 \u05DB\u05E9\u05DE\u05EA\u05E7\u05D1\u05DC `HTTP 429`, \u05D5\u05E8\u05E7 \u05D0\u05D6 \u05DE\u05E6\u05D9\u05D2\u05D9\u05DD \u05E9\u05D2\u05D9\u05D0\u05D4."
+    },
+    webhook: {
+      shortTip: '\u05D4\u05EA\u05E8\u05D0\u05EA HTTP POST \u05E9\u05E9\u05D9\u05E8\u05D5\u05EA \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9 \u05E9\u05D5\u05DC\u05D7 \u05DC\u05DB\u05EA\u05D5\u05D1\u05EA \u05D1\u05E9\u05E8\u05EA \u05E9\u05DC\u05E0\u05D5 \u05D1\u05DB\u05DC \u05E4\u05E2\u05DD \u05E9\u05E7\u05D5\u05E8\u05D4 \u05D0\u05D9\u05E8\u05D5\u05E2 (\u05DB\u05DE\u05D5 "\u05D4\u05EA\u05E9\u05DC\u05D5\u05DD \u05D4\u05E6\u05DC\u05D9\u05D7" \u05D0\u05D5 "\u05E0\u05E4\u05EA\u05D7 PR").',
+      detailedExplanation: "\u05D1\u05DE\u05E7\u05D5\u05DD \u05DC\u05E9\u05D0\u05D5\u05DC \u05D0\u05EA Stripe \u05D0\u05D5 \u05D0\u05EA GitHub \u05DB\u05DC \u05D3\u05E7\u05D4 \u05D0\u05DD \u05E7\u05E8\u05D4 \u05DE\u05E9\u05D4\u05D5, \u05E8\u05D5\u05E9\u05DE\u05D9\u05DD \u05D0\u05E6\u05DC\u05DD \u05DB\u05EA\u05D5\u05D1\u05EA callback (`/webhooks/stripe`), \u05D5\u05D4\u05DD \u05E9\u05D5\u05DC\u05D7\u05D9\u05DD POST \u05E2\u05DD \u05D4-payload \u05E9\u05DC \u05D4\u05D0\u05D9\u05E8\u05D5\u05E2 \u05D1\u05E8\u05D2\u05E2 \u05E9\u05D4\u05D5\u05D0 \u05E7\u05D5\u05E8\u05D4.",
+      concreteExample: "GitHub \u05E9\u05D5\u05DC\u05D7 webhook \u05DE\u05E1\u05D5\u05D2 `pull_request.synchronize` \u05D1\u05DB\u05DC \u05E4\u05E2\u05DD \u05E9\u05E0\u05D3\u05D7\u05E4\u05D9\u05DD commits \u05D7\u05D3\u05E9\u05D9\u05DD \u05DC-PR."
+    },
+    cli: {
+      shortTip: "\u05E4\u05E7\u05D5\u05D3\u05EA \u05D8\u05E8\u05DE\u05D9\u05E0\u05DC (`npx molecode`, `git`, `gh`) \u05E9\u05E8\u05E6\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05DE\u05D4-shell, \u05D5\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05E4\u05E2\u05D9\u05DC \u05D0\u05D5\u05EA\u05D4 \u05D2\u05DD \u05DE\u05D0\u05D5\u05D8\u05D5\u05DE\u05E6\u05D9\u05D5\u05EA \u05D5\u05DE\u05E1\u05D5\u05DB\u05E0\u05D9 AI.",
+      detailedExplanation: "\u05DB\u05DC\u05D9 CLI \u05DE\u05E7\u05D1\u05DC\u05D9\u05DD flags \u05D5\u05D0\u05E8\u05D2\u05D5\u05DE\u05E0\u05D8\u05D9\u05DD \u05DB\u05D8\u05E7\u05E1\u05D8 (`molecode --port 4200`) \u05D5\u05DE\u05D7\u05D6\u05D9\u05E8\u05D9\u05DD exit codes \u05D5\u05E4\u05DC\u05D8 \u05DE\u05D5\u05D1\u05E0\u05D4, \u05D5\u05DC\u05DB\u05DF \u05E7\u05DC \u05D5\u05DE\u05D4\u05D9\u05E8 \u05DC\u05E9\u05DC\u05D1 \u05D0\u05D5\u05EA\u05DD \u2014 \u05D2\u05DD \u05DC\u05DE\u05E4\u05EA\u05D7\u05D9\u05DD \u05D5\u05D2\u05DD \u05DC\u05E1\u05D5\u05DB\u05E0\u05D9 AI.",
+      concreteExample: "\u05D4\u05E8\u05E6\u05D4 \u05E9\u05DC `npx molecode` \u05D1\u05DB\u05DC repo \u05E9\u05DC Git \u05DE\u05E4\u05E2\u05D9\u05DC\u05D4 \u05D0\u05EA \u05D4\u05E9\u05E8\u05EA \u05D4\u05DE\u05E7\u05D5\u05DE\u05D9 \u05D5\u05E4\u05D5\u05EA\u05D7\u05EA \u05D0\u05EA \u05E1\u05D1\u05D9\u05D1\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05D4\u05D5\u05D5\u05D9\u05D6\u05D5\u05D0\u05DC\u05D9\u05EA \u05D5\u05D4\u05D0\u05D9\u05E0\u05D8\u05E8\u05D0\u05E7\u05D8\u05D9\u05D1\u05D9\u05EA."
+    },
+    sdk: {
+      shortTip: "\u05E1\u05E4\u05E8\u05D9\u05D9\u05D4 \u05E8\u05E9\u05DE\u05D9\u05EA \u05E9\u05DC \u05E4\u05D5\u05E0\u05E7\u05E6\u05D9\u05D5\u05EA \u05D5\u05DE\u05D7\u05DC\u05E7\u05D5\u05EA \u05E2\u05DD \u05D8\u05D9\u05E4\u05D5\u05E1\u05D9\u05DD (`@microsoft/copilot-sdk`, `@azure/storage-blob`) \u05E9\u05E2\u05D5\u05D8\u05E4\u05EA \u05D0\u05EA \u05D4\u05E4\u05E8\u05D5\u05D8\u05D5\u05E7\u05D5\u05DC \u05D4\u05D2\u05D5\u05DC\u05DE\u05D9 \u05E9\u05DC \u05D4\u05E4\u05DC\u05D8\u05E4\u05D5\u05E8\u05DE\u05D4.",
+      detailedExplanation: "\u05D1\u05DE\u05E7\u05D5\u05DD \u05DC\u05D1\u05E0\u05D5\u05EA \u05D9\u05D3\u05E0\u05D9\u05EA HTTP headers, retries \u05D0\u05D5 \u05D4\u05D5\u05D3\u05E2\u05D5\u05EA JSON-RPC \u05D2\u05D5\u05DC\u05DE\u05D9\u05D5\u05EA, \u05D4-SDK \u05E0\u05D5\u05EA\u05DF \u05E4\u05D5\u05E0\u05E7\u05E6\u05D9\u05D5\u05EA \u05DE\u05D5\u05DB\u05E0\u05D5\u05EA (`joinSession()`, `createCanvas()`) \u05E2\u05DD \u05D8\u05D9\u05E4\u05D5\u05E1\u05D9 TypeScript.",
+      concreteExample: "MoleCode \u05DE\u05E9\u05EA\u05DE\u05E9 \u05D1-`@microsoft/copilot-sdk/extension` \u05DB\u05D3\u05D9 \u05DC\u05E8\u05E9\u05D5\u05DD \u05D0\u05EA \u05D4-Canvas \u05E9\u05DC\u05D5 \u05D1\u05D7\u05DC\u05D5\u05E0\u05D9\u05EA \u05D4\u05E6\u05D3 \u05E9\u05DC GitHub Copilot."
+    },
+    pat: {
+      shortTip: "token \u05E1\u05D5\u05D3\u05D9 \u05E2\u05DD \u05D4\u05E8\u05E9\u05D0\u05D5\u05EA \u05DE\u05D5\u05D2\u05D1\u05DC\u05D5\u05EA, \u05E9\u05E0\u05D5\u05E6\u05E8 \u05D1-GitHub \u05D0\u05D5 \u05D1-Azure DevOps \u05D5\u05DE\u05D0\u05E4\u05E9\u05E8 \u05DC\u05DB\u05DC\u05D9\u05DD \u05DC\u05D4\u05D6\u05D3\u05D4\u05D5\u05EA \u05DE\u05D5\u05DC APIs \u05D1\u05E9\u05DD \u05D4\u05DE\u05E9\u05EA\u05DE\u05E9, \u05D1\u05DC\u05D9 \u05D4\u05E1\u05D9\u05E1\u05DE\u05D4.",
+      detailedExplanation: "\u05D1\u05E0\u05D9\u05D2\u05D5\u05D3 \u05DC\u05E1\u05D9\u05E1\u05DE\u05D4 \u05E9\u05DC \u05D4\u05D7\u05E9\u05D1\u05D5\u05DF \u05DB\u05D5\u05DC\u05D5, \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05D2\u05D1\u05D9\u05DC PAT \u05DC\u05D4\u05E8\u05E9\u05D0\u05D5\u05EA \u05DE\u05E1\u05D5\u05D9\u05DE\u05D5\u05EA (\u05DB\u05DE\u05D5 `repo` \u05D0\u05D5 `Code Read & Write`) \u05D5\u05DC\u05D1\u05D8\u05DC \u05D0\u05D5\u05EA\u05D5 \u05D1\u05DB\u05DC \u05E8\u05D2\u05E2.",
+      concreteExample: "MoleCode \u05DE\u05E9\u05EA\u05DE\u05E9 \u05D0\u05D5\u05D8\u05D5\u05DE\u05D8\u05D9\u05EA \u05D1\u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA \u05E9\u05DB\u05D1\u05E8 \u05E7\u05D9\u05D9\u05DE\u05EA \u05D1-CLI \u05E9\u05DC `gh` \u05D0\u05D5 \u05D1-Git Credential Manager, \u05DB\u05DA \u05E9\u05DB\u05DE\u05E2\u05D8 \u05D0\u05E3 \u05E4\u05E2\u05DD \u05DC\u05D0 \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05D3\u05D1\u05D9\u05E7 PAT \u05D9\u05D3\u05E0\u05D9\u05EA."
+    },
+    oauth: {
+      shortTip: '\u05D4\u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA \u05D4\u05DE\u05D0\u05D5\u05D1\u05D8\u05D7\u05EA \u05E9\u05DC "Sign in with GitHub / Microsoft", \u05E9\u05E0\u05D5\u05EA\u05E0\u05EA \u05DC\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 access token \u05DE\u05D5\u05D2\u05D1\u05DC \u05D1\u05D4\u05E8\u05E9\u05D0\u05D5\u05EA \u05D1\u05DC\u05D9 \u05DC\u05D7\u05E9\u05D5\u05E3 \u05D0\u05EA \u05D4\u05E1\u05D9\u05E1\u05DE\u05D4.',
+      detailedExplanation: "\u05D1-OAuth \u05DE\u05D0\u05E9\u05E8\u05D9\u05DD \u05D0\u05EA \u05D4\u05D2\u05D9\u05E9\u05D4 \u05D1\u05D3\u05E3 \u05E9\u05DC \u05D4\u05E1\u05E4\u05E7 \u05D1\u05D3\u05E4\u05D3\u05E4\u05DF, \u05D5\u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \u05DE\u05E7\u05D1\u05DC\u05EA token \u05E7\u05E6\u05E8-\u05DE\u05D5\u05E2\u05D3 \u05E9\u05DE\u05D5\u05D2\u05D1\u05DC \u05E8\u05E7 \u05DC\u05D4\u05E8\u05E9\u05D0\u05D5\u05EA \u05E9\u05D0\u05D5\u05E9\u05E8\u05D5.",
+      concreteExample: "`gh auth login` \u05DE\u05E9\u05EA\u05DE\u05E9 \u05D1\u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA OAuth \u05DE\u05E1\u05D5\u05D2 device \u05DB\u05D3\u05D9 \u05DC\u05E9\u05DE\u05D5\u05E8 token \u05E9\u05DC GitHub \u05D1\u05E6\u05D5\u05E8\u05D4 \u05DE\u05D0\u05D5\u05D1\u05D8\u05D7\u05EA \u05D1-keychain \u05E9\u05DC \u05DE\u05E2\u05E8\u05DB\u05EA \u05D4\u05D4\u05E4\u05E2\u05DC\u05D4."
+    },
+    telemetry: {
+      shortTip: "\u05D0\u05D5\u05EA\u05D5\u05EA \u05EA\u05E4\u05E2\u05D5\u05DC\u05D9\u05D9\u05DD \u05D7\u05D9\u05D9\u05DD (\u05D6\u05DE\u05E0\u05D9 \u05EA\u05D2\u05D5\u05D1\u05D4, \u05E9\u05D9\u05E2\u05D5\u05E8\u05D9 \u05E9\u05D2\u05D9\u05D0\u05D5\u05EA \u05D5-traces \u05E9\u05DC \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD) \u05E9\u05D4\u05E7\u05D5\u05D3 \u05E4\u05D5\u05DC\u05D8 \u05D1\u05D6\u05DE\u05DF \u05E8\u05D9\u05E6\u05D4, \u05DB\u05D3\u05D9 \u05DC\u05E8\u05D0\u05D5\u05EA \u05D0\u05D9\u05DA \u05D4\u05D5\u05D0 \u05DE\u05EA\u05E0\u05D4\u05D2 \u05D1-production.",
+      detailedExplanation: '\u05D8\u05DC\u05DE\u05D8\u05E8\u05D9\u05D4 \u05E2\u05D5\u05E0\u05D4 \u05E2\u05DC \u05D4\u05E9\u05D0\u05DC\u05D4 "\u05D4\u05D0\u05DD \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05D1\u05E8\u05D9\u05D0\u05D4 \u05E2\u05DB\u05E9\u05D9\u05D5, \u05D5\u05DC\u05DE\u05D4 \u05D4\u05D1\u05E7\u05E9\u05D4 \u05D4\u05D6\u05D5 \u05D4\u05D9\u05D9\u05EA\u05D4 \u05D0\u05D9\u05D8\u05D9\u05EA?", \u05D1\u05E2\u05D6\u05E8\u05EA \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD \u05DE\u05D5\u05D1\u05E0\u05D9\u05DD, \u05D4\u05D9\u05E1\u05D8\u05D5\u05D2\u05E8\u05DE\u05D5\u05EA \u05E9\u05DC latency \u05D5\u05DE\u05D6\u05D4\u05D9 \u05D1\u05E7\u05E9\u05D4 \u05E9\u05E2\u05D5\u05D1\u05E8\u05D9\u05DD \u05D1\u05D9\u05DF \u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD.',
+      concreteExample: "\u05D4\u05D6\u05E8\u05DE\u05D4 \u05E9\u05DC \u05D4-latency \u05E9\u05DC \u05E6\u05D9\u05D5\u05DF \u05D4\u05D4\u05D5\u05E0\u05D0\u05D4 \u05D5\u05E9\u05DC \u05EA\u05D5\u05E6\u05D0\u05D5\u05EA \u05D4\u05D4\u05D7\u05DC\u05D8\u05D4 \u05DC-Azure Event Hubs \u05D0\u05D5 \u05DC-OpenTelemetry."
+    },
+    websocket: {
+      shortTip: "\u05D7\u05D9\u05D1\u05D5\u05E8 \u05E7\u05D1\u05D5\u05E2 \u05D5\u05D3\u05D5-\u05DB\u05D9\u05D5\u05D5\u05E0\u05D9, \u05E9\u05D1\u05D5 \u05D2\u05DD \u05D4\u05D3\u05E4\u05D3\u05E4\u05DF \u05D5\u05D2\u05DD \u05D4\u05E9\u05E8\u05EA \u05D9\u05DB\u05D5\u05DC\u05D9\u05DD \u05DC\u05E9\u05DC\u05D5\u05D7 \u05D4\u05D5\u05D3\u05E2\u05D5\u05EA \u05D4\u05DC\u05D5\u05DA \u05D5\u05E9\u05D5\u05D1 \u05D1\u05DB\u05DC \u05E8\u05D2\u05E2.",
+      detailedExplanation: "SSE \u05DE\u05D6\u05E8\u05D9\u05DD \u05E2\u05D3\u05DB\u05D5\u05E0\u05D9\u05DD \u05D7\u05D9\u05D9\u05DD \u05D1\u05DB\u05D9\u05D5\u05D5\u05DF \u05D0\u05D7\u05D3, \u05DE\u05D4\u05E9\u05E8\u05EA \u05DC\u05D3\u05E4\u05D3\u05E4\u05DF, \u05E2\u05DC HTTP \u05E8\u05D2\u05D9\u05DC. WebSockets \u05DE\u05E9\u05D3\u05E8\u05D2\u05D9\u05DD \u05D0\u05EA \u05D4\u05D7\u05D9\u05D1\u05D5\u05E8 \u05DC\u05E6\u05D9\u05E0\u05D5\u05E8 \u05D3\u05D5-\u05DB\u05D9\u05D5\u05D5\u05E0\u05D9 \u05DE\u05DC\u05D0, \u05D1\u05E9\u05D1\u05D9\u05DC \u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D5\u05EA \u05DE\u05E8\u05D5\u05D1\u05D5\u05EA \u05DE\u05E9\u05EA\u05EA\u05E4\u05D9\u05DD \u05D0\u05D5 \u05E6'\u05D0\u05D8 \u05D7\u05D9.",
+      concreteExample: "\u05E1\u05DE\u05E0\u05D9\u05DD \u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD \u05D1\u05D6\u05DE\u05DF \u05D0\u05DE\u05EA \u05D5\u05DC\u05D5\u05D7\u05D5\u05EA \u05E6\u05D9\u05D5\u05E8 \u05E9\u05D9\u05EA\u05D5\u05E4\u05D9\u05D9\u05DD \u05DE\u05D6\u05E8\u05D9\u05DE\u05D9\u05DD \u05E7\u05D5\u05D0\u05D5\u05E8\u05D3\u05D9\u05E0\u05D8\u05D5\u05EA \u05D3\u05E8\u05DA WebSocket."
+    }
+  },
+  architecture: {
+    counts: {
+      modules: plural({ one: "\u05DE\u05D5\u05D3\u05D5\u05DC \u05D0\u05D7\u05D3", two: "\u05E9\u05E0\u05D9 \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD", other: "{count} \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD" }),
+      flows: plural({ one: "\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D0\u05D7\u05EA", two: "\u05E9\u05EA\u05D9 \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA", other: "{count} \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA" }),
+      layers: plural({ one: "\u05E9\u05DB\u05D1\u05D4 \u05D0\u05D7\u05EA", two: "\u05E9\u05EA\u05D9 \u05E9\u05DB\u05D1\u05D5\u05EA", other: "{count} \u05E9\u05DB\u05D1\u05D5\u05EA" })
+    },
+    overlays: {
+      change: {
+        count: plural({ one: "{count} \u05D4\u05E9\u05EA\u05E0\u05D4", other: "{count} \u05D4\u05E9\u05EA\u05E0\u05D5" }),
+        title: "\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05D4\u05E9\u05EA\u05E0\u05D5"
+      },
+      planned: {
+        count: plural({ one: "{count} \u05DE\u05EA\u05D5\u05DB\u05E0\u05DF", other: "{count} \u05DE\u05EA\u05D5\u05DB\u05E0\u05E0\u05D9\u05DD" }),
+        title: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05DE\u05EA\u05D5\u05DB\u05E0\u05E0\u05D9\u05DD"
+      },
+      improvements: {
+        count: plural({ one: "{count} \u05E0\u05E7\u05D5\u05D3\u05D4 \u05D7\u05DE\u05D4", other: "{count} \u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA" }),
+        title: "\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8"
+      },
+      coverage: {
+        count: plural({ one: "{count} \u05DC\u05DC\u05D0 \u05D6\u05E8\u05D9\u05DE\u05D4", other: "{count} \u05DC\u05DC\u05D0 \u05D6\u05E8\u05D9\u05DE\u05D4" }),
+        title: "\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05D0\u05E3 \u05D6\u05E8\u05D9\u05DE\u05D4 \u05DC\u05D0 \u05DE\u05D2\u05D9\u05E2\u05D4 \u05D0\u05DC\u05D9\u05D4\u05DD"
+      }
+    },
+    diveInto: "\u05E6\u05DC\u05D9\u05DC\u05D4 \u05D0\u05DC {name}",
+    diveIn: "\u05E6\u05DC\u05D9\u05DC\u05D4 \u05E4\u05E0\u05D9\u05DE\u05D4",
+    hintZoomInToEnter: "\u05DE\u05DE\u05E9\u05D9\u05DB\u05D9\u05DD \u05DC\u05D4\u05D2\u05D3\u05D9\u05DC \u05DB\u05D3\u05D9 \u05DC\u05D4\u05D9\u05DB\u05E0\u05E1 \u05D0\u05DC {name}",
+    hintZoomOutToGoUp: "\u05DE\u05DE\u05E9\u05D9\u05DB\u05D9\u05DD \u05DC\u05D4\u05E7\u05D8\u05D9\u05DF \u05DB\u05D3\u05D9 \u05DC\u05E2\u05DC\u05D5\u05EA \u05E9\u05DB\u05D1\u05D4",
+    relations: {
+      calls: "\u05E0\u05E7\u05E8\u05D0\u05EA \u05DE\u05DB\u05D0\u05DF",
+      calledBy: "\u05E7\u05D5\u05E8\u05D0\u05EA \u05DC\u05DB\u05D0\u05DF",
+      beside: "\u05E9\u05DB\u05E0\u05D4"
+    },
+    flyTo: "\u05DE\u05E2\u05D1\u05E8 \u05D0\u05DC {name}",
+    neighbouringLayers: "\u05E9\u05DB\u05D1\u05D5\u05EA \u05E9\u05DB\u05E0\u05D5\u05EA",
+    zoomControls: "\u05E9\u05DC\u05D9\u05D8\u05D4 \u05D1\u05D6\u05D5\u05DD \u05E9\u05DC \u05D4\u05DE\u05E4\u05D4",
+    zoomOut: "\u05D4\u05E7\u05D8\u05E0\u05D4",
+    zoomIn: "\u05D4\u05D2\u05D3\u05DC\u05D4",
+    fitToView: "\u05D4\u05EA\u05D0\u05DE\u05D4 \u05DC\u05EA\u05E6\u05D5\u05D2\u05D4",
+    sections: {
+      flows: "\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA",
+      modules: "\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD"
+    },
+    allFlows: plural({ one: "\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D0\u05D7\u05EA", two: "\u05E9\u05EA\u05D9 \u05D4\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA", other: "\u05DB\u05DC {count} \u05D4\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA" }),
+    openCodeFor: "\u05E4\u05EA\u05D9\u05D7\u05EA \u05D4\u05E7\u05D5\u05D3 \u05E9\u05DC {name}",
+    viewCode: "\u05D4\u05E6\u05D2\u05EA \u05D4\u05E7\u05D5\u05D3",
+    sheets: {
+      kinds: {
+        change: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD",
+        planned: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF",
+        improvements: "\u05E9\u05D9\u05E4\u05D5\u05E8\u05D9\u05DD",
+        coverage: "\u05E7\u05D5\u05D3 \u05DE\u05EA"
+      },
+      addedBadge: "+ \u05E0\u05D5\u05E1\u05E3",
+      removedBadge: "\u2212 \u05D4\u05D5\u05E1\u05E8",
+      what: "\u05DE\u05D4",
+      why: "\u05DC\u05DE\u05D4",
+      moreItems: "\u05D5\u05E2\u05D5\u05D3 {count}"
+    }
+  },
+  navigator: {
+    overlayShort: {
+      change: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD",
+      planned: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF",
+      improvements: "\u05E9\u05D9\u05E4\u05D5\u05E8\u05D9\u05DD",
+      coverage: "\u05E7\u05D5\u05D3 \u05DE\u05EA",
+      journeys: "\u05DE\u05E1\u05E2\u05D5\u05EA",
+      externalServices: "\u05D7\u05D9\u05E6\u05D5\u05E0\u05D9"
+    },
+    coach: {
+      label: "\u05D0\u05D9\u05DA \u05D4\u05DE\u05E4\u05D4 \u05E2\u05D5\u05D1\u05D3\u05EA",
+      title: "\u05D0\u05D9\u05DA \u05DC\u05D7\u05E7\u05D5\u05E8 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3",
+      dismiss: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05DE\u05D3\u05E8\u05D9\u05DA",
+      step1Lead: "\u05DB\u05DC \u05DB\u05E8\u05D8\u05D9\u05E1 \u05D4\u05D5\u05D0 \u05E9\u05DB\u05D1\u05D4 \u05D0\u05D7\u05EA",
+      step1: "{lead} \u05D1\u05E7\u05D5\u05D3, \u05D5\u05D4\u05D7\u05D9\u05E6\u05D9\u05DD \u05DE\u05E8\u05D0\u05D9\u05DD \u05D0\u05D9\u05D6\u05D5 \u05E9\u05DB\u05D1\u05D4 \u05E7\u05D5\u05E8\u05D0\u05EA \u05DC\u05D0\u05D9\u05D6\u05D5.",
+      step2Lead: "\u05E6\u05DC\u05D9\u05DC\u05D4 \u05E4\u05E0\u05D9\u05DE\u05D4:",
+      step2: "{lead} \u05DC\u05D7\u05D9\u05E6\u05D4 \u05DB\u05E4\u05D5\u05DC\u05D4 \u05E2\u05DC \u05E9\u05DB\u05D1\u05D4, \u05D0\u05D5 \u05D4\u05D2\u05D3\u05DC\u05D4 \u05DC\u05EA\u05D5\u05DB\u05D4.",
+      step3Lead: "\u05E9\u05DB\u05D1\u05D5\u05EA \u05D6\u05DB\u05D5\u05DB\u05D9\u05EA",
+      step3: "\u05D1\u05DB\u05DC \u05E8\u05DE\u05D4 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05D3\u05DC\u05D9\u05E7 {lead} \u05DB\u05DE\u05D5 {changes}.",
+      gotIt: "\u05D4\u05D1\u05E0\u05EA\u05D9"
+    },
+    youAreHere: "\u05D4\u05DE\u05D9\u05E7\u05D5\u05DD \u05E9\u05DC\u05DA",
+    changed: "\u05D4\u05E9\u05EA\u05E0\u05D4",
+    fewer: "\u05E4\u05D7\u05D5\u05EA",
+    showAll: "\u05D4\u05DB\u05D5\u05DC ({count})",
+    architectureLayers: "\u05E9\u05DB\u05D1\u05D5\u05EA \u05D4\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4",
+    systemLayers: "\u05E9\u05DB\u05D1\u05D5\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA",
+    glassLabel: "\u05D6\u05DB\u05D5\u05DB\u05D9\u05EA: {name}",
+    opacityLabel: "\u05E9\u05E7\u05D9\u05E4\u05D5\u05EA: {name}",
+    peekingBase: "\u05DE\u05D5\u05E6\u05D2 \u05D4\u05D1\u05E1\u05D9\u05E1",
+    compareWithBase: "\u05D4\u05E9\u05D5\u05D5\u05D0\u05D4 \u05DC\u05D1\u05E1\u05D9\u05E1",
+    agentRunning: "\u05D4-agent \u05E2\u05D5\u05D1\u05D3\u2026",
+    runPlanned: plural({
+      one: "\u05DC\u05D4\u05E8\u05D9\u05E5 \u05E9\u05D9\u05E0\u05D5\u05D9 \u05DE\u05EA\u05D5\u05DB\u05E0\u05DF \u05D0\u05D7\u05D3 \u2190 PR",
+      other: "\u05DC\u05D4\u05E8\u05D9\u05E5 {count} \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05DE\u05EA\u05D5\u05DB\u05E0\u05E0\u05D9\u05DD \u2190 PR"
+    }),
+    whereYouAreLabel: "\u05D4\u05DE\u05D9\u05E7\u05D5\u05DD \u05E9\u05DC\u05DA: {path}",
+    whereYouAre: "\u05D4\u05DE\u05D9\u05E7\u05D5\u05DD \u05E9\u05DC\u05DA",
+    howToExplore: "\u05D0\u05D9\u05DA \u05DC\u05E0\u05D5\u05D5\u05D8",
+    closePanel: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D7\u05DC\u05D5\u05E0\u05D9\u05EA \u05D4\u05E0\u05D9\u05D5\u05D5\u05D8",
+    data: "\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD",
+    repositoryFallback: "\u05D4\u05E8\u05D9\u05E4\u05D5",
+    pathSeparator: " \u2039 "
+  },
+  api: {
+    errors: {
+      requestFailed: "\u05D4\u05D1\u05E7\u05E9\u05D4 \u05E0\u05DB\u05E9\u05DC\u05D4 ({status})"
+    },
+    ask: {
+      noResponse: "\u05D4\u05E1\u05E4\u05E7 \u05DC\u05D0 \u05D4\u05D7\u05D6\u05D9\u05E8 \u05EA\u05E9\u05D5\u05D1\u05D4.",
+      demoAnswer: "\u05D4\u05E8\u05DB\u05D9\u05D1 \u05DE\u05E8\u05DB\u05D6 \u05D0\u05EA \u05D6\u05E8\u05D9\u05DE\u05EA \u05D4\u05D0\u05D9\u05DE\u05D5\u05EA \u05D5\u05D4\u05D1\u05D9\u05E6\u05D5\u05E2 \u05E2\u05D1\u05D5\u05E8 {element}: \u05E7\u05E8\u05D9\u05D0\u05D4 \u05E0\u05DB\u05E0\u05E1\u05EA \u05E2\u05D5\u05D1\u05E8\u05EA \u05D3\u05E8\u05DA \u05E9\u05DB\u05D1\u05EA \u05D4\u05EA\u05D9\u05D0\u05D5\u05DD, \u05DE\u05E4\u05E2\u05D9\u05DC\u05D4 \u05D1\u05D3\u05D9\u05E7\u05EA \u05E1\u05D9\u05DB\u05D5\u05DF \u05E1\u05D9\u05E0\u05DB\u05E8\u05D5\u05E0\u05D9\u05EA \u05D5\u05DE\u05EA\u05E2\u05D3\u05EA \u05E8\u05E9\u05D5\u05DE\u05D5\u05EA \u05DE\u05D0\u05D5\u05D6\u05E0\u05D5\u05EA \u05DC\u05E4\u05E0\u05D9 \u05E4\u05E0\u05D9\u05D9\u05D4 \u05DC\u05E9\u05E2\u05E8 \u05D4\u05EA\u05E9\u05DC\u05D5\u05DE\u05D9\u05DD \u05D4\u05D7\u05D9\u05E6\u05D5\u05E0\u05D9."
+    },
+    agentRun: {
+      completed: "\u05D4\u05D5\u05E9\u05DC\u05DD",
+      working: "\u05D1\u05E2\u05D1\u05D5\u05D3\u05D4\u2026",
+      demo: {
+        openedPr: "\u05E0\u05E4\u05EA\u05D7 PR #{number} \u05D5\u05D4\u05DE\u05E4\u05D4 \u05D4\u05D7\u05D9\u05D4 \u05E2\u05D1\u05E8\u05D4 \u05DC-diff \u05E9\u05DC \u05D4-PR",
+        appliedLocally: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D4\u05D5\u05D7\u05DC\u05D5 \u05D1\u05D4\u05E6\u05DC\u05D7\u05D4 \u05E2\u05DC \u05D4\u05E7\u05D5\u05D3 \u05D4\u05DE\u05E7\u05D5\u05DE\u05D9",
+        createdWorktree: "\u05E0\u05D5\u05E6\u05E8 branch \u05DE\u05D1\u05D5\u05D3\u05D3 \u05D1-worktree: {branch}",
+        executedChanges: plural({
+          one: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05D1\u05D9\u05E6\u05E2 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05E7\u05D5\u05D1\u05E5 \u05D0\u05D7\u05D3",
+          two: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05D1\u05D9\u05E6\u05E2 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05E9\u05E0\u05D9 \u05E7\u05D1\u05E6\u05D9\u05DD",
+          other: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05D1\u05D9\u05E6\u05E2 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1-{count} \u05E7\u05D1\u05E6\u05D9\u05DD"
+        }),
+        verifiedBuild: "\u05D4-build \u05D5\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05D4\u05D9\u05D7\u05D9\u05D3\u05D4 \u05E2\u05D1\u05E8\u05D5",
+        createdPr: "\u05E0\u05D5\u05E6\u05E8 pull request #{number} \u05D1-GitHub",
+        syncedLocal: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05E1\u05D5\u05E0\u05DB\u05E8\u05E0\u05D5 \u05DC\u05E2\u05D5\u05EA\u05E7 \u05D4\u05DE\u05E7\u05D5\u05DE\u05D9"
+      }
+    },
+    merge: {
+      demoMerged: "\u05D4-PR #{number} \u05DE\u05D5\u05D6\u05D2 ({method}).",
+      merged: "\u05D4-pull request \u05DE\u05D5\u05D6\u05D2."
+    },
+    aiTest: {
+      demoVerified: "\u05D4\u05D7\u05D9\u05D1\u05D5\u05E8 \u05DC\u05DE\u05D5\u05D3\u05DC \u05D0\u05D5\u05DE\u05EA \u05D5\u05D4\u05EA\u05E7\u05D1\u05DC\u05D4 \u05EA\u05E9\u05D5\u05D1\u05D4 \u05DE\u05D5\u05D1\u05E0\u05D9\u05EA.",
+      ok: "\u05E1\u05E4\u05E7 \u05D4-AI \u05E2\u05E0\u05D4 \u05DB\u05DE\u05D5 \u05E9\u05E6\u05E8\u05D9\u05DA.",
+      rejected: "\u05D4\u05E1\u05E4\u05E7 \u05D3\u05D7\u05D4 \u05D0\u05EA \u05E4\u05E8\u05D8\u05D9 \u05D4\u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA.",
+      unverified: "\u05DC\u05D0 \u05E0\u05D9\u05EA\u05DF \u05DC\u05D0\u05DE\u05EA \u05D0\u05EA \u05D4\u05D7\u05D9\u05D1\u05D5\u05E8 \u05DC-AI \u2014 \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05D4\u05E8\u05E9\u05EA \u05D0\u05D5 \u05D0\u05EA \u05D4\u05E9\u05E8\u05EA."
+    },
+    forgeTest: {
+      demoGithub: "\u05DE\u05D7\u05D5\u05D1\u05E8 \u05DC-{host} (\u05D4\u05E8\u05E9\u05D0\u05D5\u05EA repo \u05D5-PR \u05E4\u05E2\u05D9\u05DC\u05D5\u05EA).",
+      demoAzdo: "\u05DE\u05D7\u05D5\u05D1\u05E8 \u05DC-{org} \u05D3\u05E8\u05DA Git Credential Manager.",
+      ok: "\u05D4\u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA \u05DC\u05E9\u05D9\u05E8\u05D5\u05EA \u05D4-Git \u05D0\u05D5\u05DE\u05EA\u05D4.",
+      missing: "\u05D0\u05D9\u05DF \u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA \u05DC\u05E9\u05D9\u05E8\u05D5\u05EA \u05D4-Git.",
+      unverified: "\u05DC\u05D0 \u05E0\u05D9\u05EA\u05DF \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05E4\u05E8\u05D8\u05D9 \u05D4\u05D4\u05EA\u05D7\u05D1\u05E8\u05D5\u05EA \u2014 \u05DB\u05D3\u05D0\u05D9 \u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1."
+    },
+    integrations: {
+      registeredIn: "MoleCode \u05E0\u05E8\u05E9\u05DD \u05D1-{name}.",
+      removedFrom: "MoleCode \u05D4\u05D5\u05E1\u05E8 \u05DE-{name}.",
+      installedFor: "\u05D4\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D4 \u05E9\u05DC MoleCode \u05D4\u05D5\u05EA\u05E7\u05E0\u05D4 \u05E2\u05D1\u05D5\u05E8 {tool}.",
+      removedFor: "\u05D4\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D4 \u05E9\u05DC MoleCode \u05D4\u05D5\u05E1\u05E8\u05D4 \u05DE-{tool}."
+    }
+  },
+  fallback: {
+    common: {
+      namesAndMore: plural({ one: "{names} \u05D5\u05E2\u05D5\u05D3 \u05D0\u05D7\u05D3", other: "{names} \u05D5\u05E2\u05D5\u05D3 {count}" }),
+      namesAndOtherParts: plural({
+        one: "{names} \u05D5\u05E8\u05DB\u05D9\u05D1 \u05E0\u05D5\u05E1\u05E3",
+        two: "{names} \u05D5\u05E2\u05D5\u05D3 \u05E9\u05E0\u05D9 \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD",
+        other: "{names} \u05D5\u05E2\u05D5\u05D3 {count} \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD"
+      })
+    },
+    system: {
+      handlesTwo: "{repo} \u2014 \u05DE\u05D0\u05E4\u05E9\u05E8 {first} \u05D5\u05D2\u05DD {second}, \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4.",
+      runsOne: "{repo} \u2014 \u05DE\u05D0\u05E4\u05E9\u05E8 {first}, \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4.",
+      narrative: "{repo} \u2014 \u05DE\u05EA\u05D0\u05DD \u05D0\u05EA {stages} \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4.",
+      narrativeChanged: plural({
+        one: "{repo} \u2014 \u05DE\u05EA\u05D0\u05DD \u05D0\u05EA {stages} \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4 (\u05D0\u05D6\u05D5\u05E8 \u05D0\u05D7\u05D3 \u05D4\u05E9\u05EA\u05E0\u05D4 \u05D1-diff \u05D4\u05D6\u05D4).",
+        two: "{repo} \u2014 \u05DE\u05EA\u05D0\u05DD \u05D0\u05EA {stages} \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4 (\u05E9\u05E0\u05D9 \u05D0\u05D6\u05D5\u05E8\u05D9\u05DD \u05D4\u05E9\u05EA\u05E0\u05D5 \u05D1-diff \u05D4\u05D6\u05D4).",
+        other: "{repo} \u2014 \u05DE\u05EA\u05D0\u05DD \u05D0\u05EA {stages} \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4 ({count} \u05D0\u05D6\u05D5\u05E8\u05D9\u05DD \u05D4\u05E9\u05EA\u05E0\u05D5 \u05D1-diff \u05D4\u05D6\u05D4)."
+      }),
+      coreWorkflows: "\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05D4\u05DC\u05D9\u05D1\u05D4 \u05E9\u05DC \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4"
+    },
+    concepts: {
+      usedIn: "\u05DE\u05E9\u05DE\u05E9 \u05D1\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9\u05DD \u05E9\u05DC {repo}."
+    },
+    externalSystems: {
+      "azure-eventhub": "Event Hubs",
+      "service-bus": "Service Bus",
+      "blob-storage": "blob storage",
+      "sql-database": "\u05DE\u05E1\u05D3 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD SQL",
+      kusto: "Kusto",
+      "cosmos-nosql": "Cosmos DB",
+      "redis-cache": "Redis",
+      "key-vault": "Key Vault",
+      "ai-provider": "\u05DE\u05D5\u05D3\u05DC\u05D9 AI",
+      github: "GitHub",
+      "azure-devops": "Azure DevOps",
+      "git-vcs": "Git",
+      filesystem: "\u05E7\u05D1\u05E6\u05D9\u05DD \u05DE\u05E7\u05D5\u05DE\u05D9\u05D9\u05DD",
+      "http-api": "\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9 web"
+    },
+    externalSystemNouns: {
+      "azure-eventhub": "Event Hubs",
+      "service-bus": "Service Bus",
+      "blob-storage": "blob storage",
+      "sql-database": "\u05DE\u05E1\u05D3 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD SQL",
+      kusto: "Kusto",
+      "cosmos-nosql": "Cosmos DB",
+      "redis-cache": "Redis",
+      "key-vault": "Key Vault",
+      "ai-provider": "\u05DE\u05D5\u05D3\u05DC\u05D9 AI",
+      github: "GitHub",
+      "azure-devops": "Azure DevOps",
+      "git-vcs": "Git",
+      filesystem: "\u05E7\u05D1\u05E6\u05D9\u05DD \u05DE\u05E7\u05D5\u05DE\u05D9\u05D9\u05DD",
+      "http-api": "\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9 web"
+    },
+    entryKinds: {
+      http_route: "HTTP",
+      cli_command: "CLI",
+      mcp_tool: "MCP",
+      event_consumer: "\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05E8\u05E7\u05E2",
+      scheduled_job: "\u05DE\u05E9\u05D9\u05DE\u05D5\u05EA \u05DE\u05EA\u05D5\u05D6\u05DE\u05E0\u05D5\u05EA",
+      ui_action: "UI",
+      orchestrator: "\u05EA\u05D6\u05DE\u05D5\u05E8"
+    },
+    entryAudiences: {
+      cli_command: "\u05D4\u05D8\u05E8\u05DE\u05D9\u05E0\u05DC",
+      http_route: "\u05D3\u05E4\u05D3\u05E4\u05DF \u05D0\u05D5 \u05DB\u05DC \u05DC\u05E7\u05D5\u05D7 HTTP",
+      mcp_tool: "\u05E1\u05D5\u05DB\u05E0\u05D9 AI \u05D1-MCP",
+      event_consumer: "\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05E8\u05E7\u05E2",
+      scheduled_job: "\u05EA\u05D6\u05DE\u05D5\u05DF \u05E7\u05D1\u05D5\u05E2",
+      ui_action: "\u05D4\u05DE\u05E1\u05DA",
+      orchestrator: "\u05E7\u05D5\u05D3 \u05D0\u05D7\u05E8"
+    },
+    architecture: {
+      usesIts: "\u05E0\u05E2\u05D6\u05E8\u05EA \u05D1\u05D7\u05DC\u05E7\u05D9\u05DD \u05E9\u05DC\u05D4: {terms}.",
+      toolingName: "\u05DB\u05DC\u05D9 \u05E2\u05D6\u05E8",
+      toolingPurpose: "\u05E7\u05D1\u05E6\u05D9 \u05E2\u05D6\u05E8 \u05DE\u05D7\u05D5\u05E5 \u05DC\u05DE\u05D5\u05E6\u05E8, \u05E9\u05D0\u05E3 \u05D7\u05DC\u05E7 \u05D1\u05D5 \u05DC\u05D0 \u05EA\u05DC\u05D5\u05D9 \u05D1\u05D4\u05DD: {files}.",
+      integrationsName: "\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D5\u05EA",
+      integrationsNameWithKinds: "\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D5\u05EA ({kinds})",
+      uiName: "\u05DE\u05DE\u05E9\u05E7 {name}",
+      userInterfaceName: "\u05DE\u05DE\u05E9\u05E7 \u05D4\u05DE\u05E9\u05EA\u05DE\u05E9",
+      accessName: "\u05D2\u05D9\u05E9\u05D4 \u05D0\u05DC {systems}",
+      sharedPartsName: "\u05D7\u05DC\u05E7\u05D9\u05DD \u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD",
+      integrations: "\u05DE\u05D0\u05E4\u05E9\u05E8\u05EA \u05DC\u05E2\u05D1\u05D5\u05D3 \u05E2\u05DD {repo} \u05D3\u05E8\u05DA {audiences}.",
+      drawsTopic: "\u05DE\u05E6\u05D9\u05D2\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA: {terms}.",
+      drawsScreen: "\u05DE\u05E6\u05D9\u05D2\u05D4 \u05D0\u05EA \u05DE\u05D4 \u05E9\u05E8\u05D5\u05D0\u05D9\u05DD \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA.",
+      talks: "\u05DE\u05EA\u05E7\u05E9\u05E8\u05EA \u05E2\u05DD {systems} \u05E2\u05D1\u05D5\u05E8 \u05E9\u05D0\u05E8 \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05E9\u05DC {repo}.",
+      talksAbout: "\u05DE\u05EA\u05E7\u05E9\u05E8\u05EA \u05E2\u05DD {systems} \u05DC\u05E6\u05D5\u05E8\u05DA \u05E2\u05D1\u05D5\u05D3\u05D4 \u05E2\u05DD: {terms}.",
+      handles: "\u05D0\u05D7\u05E8\u05D0\u05D9\u05EA \u05E2\u05DC: {terms}.",
+      holdsCode: "\u05DE\u05DB\u05D9\u05DC\u05D4 \u05E7\u05D5\u05D3: {word}.",
+      supports: "\u05EA\u05D5\u05DE\u05DB\u05EA \u05D1\u05E9\u05D0\u05E8 \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05E9\u05DC {repo}."
+    },
+    stages: {
+      blueprints: {
+        presentation: {
+          subtitle: "\u05DE\u05DE\u05E9\u05E7 \u05DE\u05E9\u05EA\u05DE\u05E9 \u05D5\u05EA\u05E6\u05D5\u05D2\u05D5\u05EA \u05D0\u05D9\u05E0\u05D8\u05E8\u05D0\u05E7\u05D8\u05D9\u05D1\u05D9\u05D5\u05EA",
+          trigger: "\u05E7\u05D5\u05DC\u05D8 \u05E0\u05D9\u05D5\u05D5\u05D8, \u05E1\u05D9\u05E0\u05D5\u05DF \u05D5\u05D1\u05D3\u05D9\u05E7\u05D4 \u05D0\u05D9\u05E0\u05D8\u05E8\u05D0\u05E7\u05D8\u05D9\u05D1\u05D9\u05EA \u05D1\u05DB\u05DC \u05E1\u05D1\u05D9\u05D1\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05D4\u05D7\u05D6\u05D5\u05EA\u05D9\u05EA",
+          outcome: "\u05DE\u05EA\u05E8\u05D2\u05DD \u05D0\u05EA \u05DE\u05D4 \u05E9\u05D4\u05DE\u05E9\u05EA\u05DE\u05E9\u05D9\u05DD \u05DE\u05D1\u05E7\u05E9\u05D9\u05DD \u05DC\u05E2\u05D3\u05DB\u05D5\u05E0\u05D9 state \u05D7\u05D9\u05D9\u05DD \u05D5\u05DC\u05D1\u05E7\u05E9\u05D5\u05EA \u05DC-backend"
+        },
+        api: {
+          subtitle: "\u05E7\u05D1\u05DC\u05EA \u05D1\u05E7\u05E9\u05D5\u05EA \u05D5\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4",
+          trigger: "\u05DE\u05E7\u05D1\u05DC \u05D1\u05E7\u05E9\u05D5\u05EA \u05E0\u05DB\u05E0\u05E1\u05D5\u05EA \u05DE\u05DC\u05E7\u05D5\u05D7\u05D5\u05EA, \u05DE\u05D4\u05E8\u05E6\u05D5\u05EA \u05D1\u05E9\u05D5\u05E8\u05EA \u05D4\u05E4\u05E7\u05D5\u05D3\u05D4 \u05D5\u05DE\u05E1\u05D5\u05DB\u05E0\u05D9\u05DD \u05DE\u05D7\u05D5\u05D1\u05E8\u05D9\u05DD",
+          outcome: "\u05DE\u05D0\u05DE\u05EA \u05E4\u05E8\u05DE\u05D8\u05E8\u05D9\u05DD \u05D5\u05DE\u05E0\u05EA\u05D1 \u05E4\u05E7\u05D5\u05D3\u05D5\u05EA \u05DC\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05D4\u05DC\u05D9\u05D1\u05D4 \u05E9\u05DC \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4"
+        },
+        application: {
+          subtitle: "\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05DC\u05D9\u05D1\u05D4 \u05D5\u05EA\u05D6\u05DE\u05D5\u05E8",
+          trigger: "\u05DE\u05EA\u05D0\u05DD \u05D0\u05EA \u05D4\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9\u05DD \u05D4\u05E2\u05E1\u05E7\u05D9\u05D9\u05DD \u05D5\u05D0\u05EA \u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05D4\u05E0\u05D9\u05EA\u05D5\u05D7 \u05D4\u05E2\u05D9\u05E7\u05E8\u05D9\u05D9\u05DD \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4",
+          outcome: "\u05D0\u05D5\u05DB\u05E3 \u05D7\u05D5\u05E7\u05D9\u05DD, \u05DE\u05DE\u05D9\u05E8 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D5\u05DE\u05EA\u05D6\u05DE\u05E8 \u05D0\u05EA \u05D4\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD \u05E9\u05D1\u05D4\u05DE\u05E9\u05DA"
+        },
+        domain: {
+          subtitle: "\u05D7\u05D5\u05E7\u05D9 \u05D3\u05D5\u05DE\u05D9\u05D9\u05DF \u05D5\u05D7\u05D5\u05D6\u05D9 \u05E9\u05D9\u05E8\u05D5\u05EA",
+          trigger: "\u05DE\u05E8\u05DB\u05D6 \u05D0\u05EA \u05D9\u05E9\u05D5\u05D9\u05D5\u05EA \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF, \u05D0\u05EA \u05D4\u05DE\u05D3\u05D9\u05E0\u05D9\u05D5\u05EA \u05E9\u05DC \u05D4\u05E1\u05E4\u05E7\u05D9\u05DD \u05D5\u05D0\u05EA \u05D4\u05D0\u05D9\u05E0\u05D5\u05D5\u05E8\u05D9\u05D0\u05E0\u05D8\u05D9\u05DD \u05D4\u05E2\u05E1\u05E7\u05D9\u05D9\u05DD",
+          outcome: "\u05E9\u05D5\u05DE\u05E8 \u05E2\u05DC \u05D7\u05D5\u05E7\u05D9 \u05D4\u05DC\u05D9\u05D1\u05D4 \u05E2\u05E7\u05D1\u05D9\u05D9\u05DD \u05D5\u05D1\u05DC\u05D9 \u05EA\u05DC\u05D5\u05EA \u05D1\u05E4\u05E8\u05D8\u05D9 \u05D4\u05EA\u05E7\u05E9\u05D5\u05E8\u05EA \u05D4\u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05EA"
+        },
+        infrastructure: {
+          subtitle: "\u05E9\u05DE\u05D9\u05E8\u05EA \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D5\u05DE\u05EA\u05D0\u05DE\u05D9 \u05DE\u05E2\u05E8\u05DB\u05EA",
+          trigger: "\u05DE\u05D1\u05E6\u05E2 \u05E9\u05DE\u05D9\u05E8\u05EA \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD, \u05E9\u05D0\u05D9\u05DC\u05EA\u05D5\u05EA repository \u05D5\u05E4\u05E2\u05D5\u05DC\u05D5\u05EA \u05DE\u05E2\u05E8\u05DB\u05EA \u05D1\u05E8\u05DE\u05D4 \u05E0\u05DE\u05D5\u05DB\u05D4",
+          outcome: "\u05DE\u05D2\u05E9\u05E8 \u05D1\u05D9\u05DF \u05E4\u05E2\u05D5\u05DC\u05D5\u05EA \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF \u05D4\u05E4\u05E0\u05D9\u05DE\u05D9\u05D5\u05EA \u05DC\u05D1\u05D9\u05DF \u05DE\u05EA\u05D0\u05DE\u05D9 \u05D4\u05D0\u05D7\u05E1\u05D5\u05DF \u05D5\u05E1\u05D1\u05D9\u05D1\u05EA \u05D4\u05E8\u05D9\u05E6\u05D4"
+        },
+        shared: {
+          subtitle: "\u05E1\u05DB\u05DE\u05D5\u05EA \u05D5\u05DB\u05DC\u05D9\u05DD \u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD",
+          trigger: "\u05DE\u05D2\u05D3\u05D9\u05E8 \u05DE\u05D5\u05D3\u05DC\u05D9 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD \u05D5\u05D7\u05D5\u05D6\u05D9\u05DD \u05E9\u05D7\u05D5\u05E6\u05D9\u05DD \u05D0\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA",
+          outcome: "\u05DE\u05D1\u05D8\u05D9\u05D7 \u05EA\u05E7\u05E9\u05D5\u05E8\u05EA type-safe \u05D1\u05D9\u05DF \u05DB\u05DC \u05E9\u05DB\u05D1\u05D5\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA"
+        },
+        external: {
+          subtitle: "\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D9\u05DD \u05D5\u05D2\u05D1\u05D5\u05DC\u05D5\u05EA \u05E1\u05D1\u05D9\u05D1\u05EA \u05D4\u05E8\u05D9\u05E6\u05D4",
+          trigger: "\u05DE\u05E9\u05EA\u05DC\u05D1 \u05E2\u05DD APIs \u05D1\u05E8\u05E9\u05EA, \u05E2\u05DD \u05DE\u05E1\u05D3\u05D9 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D5\u05E2\u05DD \u05E1\u05D1\u05D9\u05D1\u05D5\u05EA \u05E8\u05D9\u05E6\u05D4 \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D5\u05EA",
+          outcome: "\u05DE\u05E9\u05DC\u05D9\u05DD \u05D0\u05EA \u05D4-I/O \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4 \u05DE\u05D5\u05DC \u05DE\u05E2\u05E8\u05DB\u05D5\u05EA \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D5\u05EA"
+        }
+      },
+      description: "{trigger}, \u05E2\u05DD \u05D3\u05D2\u05E9 \u05E2\u05DC {themes}. {outcome}.",
+      descriptionPlain: "{trigger}. {outcome}.",
+      externalDescription: "\u05DE\u05D7\u05D1\u05E8 \u05D0\u05EA \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \u05D0\u05DC {systems}, \u05D5\u05DE\u05D8\u05E4\u05DC \u05D1\u05D1\u05E7\u05E9\u05D5\u05EA \u05E8\u05E9\u05EA \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D5\u05EA, \u05D1\u05D0\u05D7\u05E1\u05D5\u05DF \u05D5\u05D1\u05E4\u05E2\u05D5\u05DC\u05D5\u05EA \u05E9\u05DC \u05E1\u05D1\u05D9\u05D1\u05EA \u05D4\u05E8\u05D9\u05E6\u05D4.",
+      titles: {
+        externalOne: "\u05D4\u05D2\u05D1\u05D5\u05DC \u05DE\u05D5\u05DC {name}",
+        externalMany: "\u05DE\u05E2\u05E8\u05DB\u05D5\u05EA {names}",
+        externalDefault: "\u05DE\u05E2\u05E8\u05DB\u05D5\u05EA \u05D5\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D9\u05DD",
+        presentation: "\u05D4\u05D7\u05D5\u05D5\u05D9\u05D4 \u05D4\u05D7\u05D6\u05D5\u05EA\u05D9\u05EA \u05E9\u05DC {concept}",
+        presentationDefault: "\u05E1\u05D1\u05D9\u05D1\u05EA \u05E2\u05D1\u05D5\u05D3\u05D4 \u05D7\u05D6\u05D5\u05EA\u05D9\u05EA \u05D0\u05D9\u05E0\u05D8\u05E8\u05D0\u05E7\u05D8\u05D9\u05D1\u05D9\u05EA",
+        api: "\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05D1\u05E7\u05E9\u05D5\u05EA {concept}",
+        apiDefault: "\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05D1\u05E7\u05E9\u05D5\u05EA \u05D5\u05DC\u05DE\u05D0\u05E8\u05D7\u05D9\u05DD",
+        application: "\u05E6\u05D9\u05E0\u05D5\u05E8 \u05D4\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9\u05DD \u05E9\u05DC {concept}",
+        applicationDefault: "\u05EA\u05D6\u05DE\u05D5\u05E8 \u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05D4\u05DC\u05D9\u05D1\u05D4",
+        domain: "\u05DC\u05D5\u05D2\u05D9\u05E7\u05EA \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF \u05E9\u05DC {concept}",
+        domainDefault: "\u05D7\u05D5\u05E7\u05D9 \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF \u05D5\u05D4\u05E1\u05E4\u05E7\u05D9\u05DD \u05D4\u05DE\u05E8\u05DB\u05D6\u05D9\u05D9\u05DD",
+        infrastructure: "\u05DE\u05EA\u05D0\u05DE\u05D9 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D5\u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05E9\u05DC {concept}",
+        infrastructureDefault: "\u05E9\u05DE\u05D9\u05E8\u05EA \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D5\u05DE\u05EA\u05D0\u05DE\u05D9 \u05DE\u05E2\u05E8\u05DB\u05EA",
+        shared: "\u05D7\u05D5\u05D6\u05D9\u05DD \u05D5\u05E1\u05DB\u05DE\u05D5\u05EA \u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD",
+        default: "\u05E9\u05DC\u05D1 \u05D1\u05D6\u05E8\u05D9\u05DE\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA"
+      },
+      themes: {
+        graphVisualization: "\u05D4\u05E6\u05D2\u05D4 \u05D0\u05D9\u05E0\u05D8\u05E8\u05D0\u05E7\u05D8\u05D9\u05D1\u05D9\u05EA \u05E9\u05DC \u05D4\u05D2\u05E8\u05E3",
+        inspectionControls: "\u05DB\u05DC\u05D9 \u05D1\u05D3\u05D9\u05E7\u05D4 \u05D5\u05E1\u05E7\u05D9\u05E8\u05D4 \u05DC\u05E4\u05D9 \u05D4\u05E7\u05E9\u05E8",
+        providerConfiguration: "\u05D4\u05D2\u05D3\u05E8\u05EA \u05E1\u05E4\u05E7\u05D9\u05DD \u05D5\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05EA\u05E7\u05D9\u05E0\u05D5\u05EA",
+        httpStreaming: "\u05E9\u05E8\u05EA HTTP \u05DE\u05E7\u05D5\u05DE\u05D9 \u05D5\u05D4\u05D6\u05E8\u05DE\u05EA \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD \u05D7\u05D9\u05D4",
+        mcpTools: "\u05DB\u05DC\u05D9\u05DD \u05DC\u05E1\u05D5\u05DB\u05E0\u05D9\u05DD \u05D1-Model Context Protocol",
+        hostIntegration: "\u05E9\u05D9\u05DC\u05D5\u05D1 \u05E2\u05DD \u05E9\u05D5\u05E8\u05EA \u05D4\u05E4\u05E7\u05D5\u05D3\u05D4 \u05D5\u05E2\u05DD \u05D4-IDE",
+        targetResolution: "\u05D6\u05D9\u05D4\u05D5\u05D9 repository, branch \u05D5-pull request",
+        codeAnalysis: "\u05E0\u05D9\u05EA\u05D5\u05D7 \u05DE\u05D1\u05E0\u05D4 \u05D4\u05E7\u05D5\u05D3 \u05D1\u05DB\u05DE\u05D4 \u05E9\u05E4\u05D5\u05EA \u05D5\u05E0\u05D9\u05EA\u05D5\u05D7 diff \u05E1\u05DE\u05E0\u05D8\u05D9",
+        hotspotDetection: "\u05D0\u05D9\u05EA\u05D5\u05E8 \u05D9\u05D6\u05D5\u05DD \u05E9\u05DC \u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA \u05D1\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4",
+        aiAutomation: "\u05EA\u05E9\u05D5\u05D1\u05D5\u05EA AI \u05DC\u05E9\u05D0\u05DC\u05D5\u05EA \u05D5-pull requests \u05DE-worktree \u05DE\u05D1\u05D5\u05D3\u05D3",
+        forgeIntegration: "\u05E9\u05D9\u05DC\u05D5\u05D1 pull requests \u05E9\u05DC GitHub \u05D5-Azure DevOps",
+        riskValidation: "\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05D4\u05D5\u05E0\u05D0\u05D4 \u05D5\u05E1\u05D9\u05DB\u05D5\u05DF \u05D1\u05D6\u05DE\u05DF \u05D0\u05DE\u05EA",
+        payments: "checkout \u05D5\u05E2\u05D9\u05D1\u05D5\u05D3 \u05EA\u05E9\u05DC\u05D5\u05DE\u05D9\u05DD",
+        orders: "\u05DE\u05D7\u05D6\u05D5\u05E8 \u05D4\u05D7\u05D9\u05D9\u05DD \u05E9\u05DC \u05D4\u05D6\u05DE\u05E0\u05D5\u05EA \u05D5\u05D7\u05D9\u05E9\u05D5\u05D1 \u05D7\u05E9\u05D1\u05D5\u05E0\u05D9\u05D5\u05EA",
+        ledger: "\u05E9\u05DE\u05D9\u05E8\u05D4 \u05E2\u05DE\u05D9\u05D3\u05D4 \u05E9\u05DC \u05D4-ledger \u05D1\u05DE\u05E1\u05D3 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD",
+        gitInspection: "\u05E7\u05E8\u05D9\u05D0\u05EA \u05D0\u05D5\u05D1\u05D9\u05D9\u05E7\u05D8\u05D9\u05DD \u05D5-diff \u05DE-Git \u05D1\u05DC\u05D9 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D3\u05D1\u05E8",
+        stemProcessing: "\u05E2\u05D9\u05D1\u05D5\u05D3 {stem}"
+      },
+      defaultStems: {
+        request: "API",
+        core: "\u05D4\u05DC\u05D9\u05D1\u05D4",
+        domain: "\u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF",
+        storage: "\u05D4\u05D0\u05D7\u05E1\u05D5\u05DF"
+      },
+      subFlows: {
+        visualCanvas: {
+          title: "\u05E7\u05E0\u05D1\u05E1 \u05D0\u05D9\u05E0\u05D8\u05E8\u05D0\u05E7\u05D8\u05D9\u05D1\u05D9 \u05E9\u05DC \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05D5\u05D2\u05E8\u05E3",
+          role: "\u05E8\u05D9\u05E0\u05D3\u05D5\u05E8 \u05DE\u05E8\u05D7\u05D1\u05D9 \u05D5\u05D6\u05D5\u05DD \u05E1\u05DE\u05E0\u05D8\u05D9",
+          description: "\u05DE\u05D7\u05E9\u05D1 \u05E4\u05E8\u05D9\u05E1\u05D5\u05EA \u05D1\u05DC\u05D9 \u05D7\u05E4\u05D9\u05E4\u05D5\u05EA, \u05DE\u05E0\u05EA\u05D1 \u05D0\u05EA \u05D7\u05D9\u05E6\u05D9 \u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D5\u05DE\u05E6\u05D9\u05D2 \u05DB\u05E8\u05D8\u05D9\u05E1\u05D9\u05DD \u05D0\u05D9\u05E0\u05D8\u05E8\u05D0\u05E7\u05D8\u05D9\u05D1\u05D9\u05D9\u05DD \u05D1\u05DB\u05DC \u05E8\u05DE\u05D5\u05EA \u05D4\u05D6\u05D5\u05DD."
+        },
+        controlsDrawers: {
+          title: "\u05E4\u05D0\u05E0\u05DC\u05D9\u05DD \u05DC\u05E0\u05D9\u05D5\u05D5\u05D8, \u05D1\u05D3\u05D9\u05E7\u05D4 \u05D5\u05E1\u05E7\u05D9\u05E8\u05D4",
+          role: "\u05E1\u05E8\u05D2\u05DC \u05E6\u05D3, \u05E9\u05D0\u05DC\u05D5\u05EA \u05D5\u05D1\u05E7\u05E8\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD",
+          description: "\u05DE\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05D7\u05DC\u05D9\u05E3 \u05D9\u05E2\u05D3, \u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D0\u05DC\u05D5\u05EA \u05E2\u05D5\u05DE\u05E7 \u05E2\u05DC \u05D4\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4, \u05DC\u05E1\u05E7\u05D5\u05E8 \u05D4\u05E6\u05E2\u05D5\u05EA \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8 \u05D5\u05DC\u05E0\u05D4\u05DC \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05E9\u05DE\u05DE\u05EA\u05D9\u05E0\u05D9\u05DD \u05DC\u05E1\u05D5\u05DB\u05DF."
+        },
+        clientState: {
+          title: "\u05DE\u05E6\u05D1 \u05E1\u05D1\u05D9\u05D1\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05D5\u05E1\u05E0\u05DB\u05E8\u05D5\u05DF \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD \u05D7\u05D9",
+          role: "\u05DE\u05E2\u05D8\u05E4\u05EA \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \u05D5\u05E1\u05E0\u05DB\u05E8\u05D5\u05DF \u05DE\u05D5\u05DC \u05D4\u05E9\u05E8\u05EA",
+          description: "\u05DE\u05EA\u05D0\u05DD \u05D0\u05EA \u05D4-state \u05E9\u05DC \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4, \u05D0\u05EA \u05D4\u05E2\u05D3\u05E4\u05D5\u05EA \u05D4\u05EA\u05E6\u05D5\u05D2\u05D4, \u05D0\u05EA \u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05D4-API \u05D5\u05D0\u05EA \u05D4\u05E1\u05E0\u05DB\u05E8\u05D5\u05DF \u05D4\u05D7\u05D9 \u05D1-Server-Sent Events."
+        },
+        httpSse: {
+          title: "HTTP API \u05D5\u05D6\u05E8\u05DD \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD \u05D7\u05D9",
+          role: "\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05E7\u05E6\u05D4 REST \u05D5\u05E9\u05D9\u05D3\u05D5\u05E8 SSE",
+          description: "\u05DE\u05D2\u05D9\u05E9 \u05D0\u05EA \u05DE\u05DE\u05E9\u05E7 \u05D4-web, \u05DE\u05D8\u05E4\u05DC \u05D1\u05D1\u05E7\u05E9\u05D5\u05EA API \u05E9\u05DC \u05D9\u05E2\u05D3\u05D9\u05DD \u05D5\u05E1\u05E7\u05D9\u05E8\u05D5\u05EA, \u05D5\u05DE\u05D6\u05E8\u05D9\u05DD \u05DC\u05DC\u05E7\u05D5\u05D7\u05D5\u05EA \u05E2\u05D3\u05DB\u05D5\u05E0\u05D9 \u05D2\u05E8\u05E3 \u05D1\u05D6\u05DE\u05DF \u05D0\u05DE\u05EA."
+        },
+        hostEntrypoints: {
+          title: "\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DE-CLI, \u05DE-Copilot Canvas \u05D5\u05DE-MCP",
+          role: "\u05D2\u05E9\u05E8\u05D9\u05DD \u05DC\u05DE\u05E4\u05EA\u05D7\u05D9\u05DD \u05D5\u05DC\u05E1\u05D5\u05DB\u05E0\u05D9\u05DD",
+          description: "\u05DE\u05D7\u05D1\u05E8 \u05D0\u05EA \u05D4\u05DE\u05E0\u05D5\u05E2 \u05D4\u05D7\u05D9 \u05DC\u05D4\u05E8\u05E6\u05D5\u05EA \u05DE\u05E9\u05D5\u05E8\u05EA \u05D4\u05E4\u05E7\u05D5\u05D3\u05D4, \u05DC\u05E7\u05E0\u05D1\u05E1\u05D9\u05DD \u05D1\u05E4\u05D0\u05E0\u05DC \u05D4\u05E6\u05D3 \u05E9\u05DC GitHub Copilot \u05D5\u05DC\u05E1\u05D5\u05DB\u05E0\u05D9 \u05E7\u05D5\u05D3 \u05D1-MCP."
+        },
+        apiStem: {
+          title: "\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05D1\u05E7\u05E9\u05D5\u05EA {stem}",
+          role: "\u05D0\u05D9\u05DE\u05D5\u05EA \u05D1\u05E7\u05E9\u05D5\u05EA \u05D5\u05E0\u05D9\u05EA\u05D5\u05D1\u05DF",
+          description: "\u05DE\u05E7\u05D1\u05DC \u05D1\u05E7\u05E9\u05D5\u05EA {stemLower} \u05E0\u05DB\u05E0\u05E1\u05D5\u05EA, \u05DE\u05D0\u05DE\u05EA \u05D0\u05EA \u05D4\u05E7\u05DC\u05D8 \u05D5\u05DE\u05E2\u05D1\u05D9\u05E8 \u05D0\u05EA \u05D4\u05D1\u05D9\u05E6\u05D5\u05E2 \u05DC\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9 \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4."
+        },
+        codeDiffAnalysis: {
+          title: "\u05E0\u05D9\u05EA\u05D5\u05D7 \u05DE\u05D1\u05E0\u05D4 \u05D4\u05E7\u05D5\u05D3 \u05D5\u05D4-diff \u05D1-Git",
+          role: "\u05D7\u05D9\u05DC\u05D5\u05E5 AST \u05D5\u05E8\u05D3\u05D9\u05D5\u05E1 \u05D4\u05E9\u05E4\u05E2\u05D4",
+          description: "\u05DE\u05D7\u05DC\u05E5 \u05DE\u05D7\u05DC\u05E7\u05D5\u05EA, \u05DE\u05DE\u05E9\u05E7\u05D9\u05DD \u05D5\u05E7\u05E9\u05E8\u05D9 \u05E7\u05E8\u05D9\u05D0\u05D4 \u05D1\u05DB\u05DE\u05D4 \u05E9\u05E4\u05D5\u05EA, \u05D5\u05DE\u05DE\u05E4\u05D4 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05E9\u05E0\u05D5\u05E1\u05E3, \u05E9\u05D5\u05E0\u05D4 \u05D0\u05D5 \u05D4\u05D5\u05E1\u05E8."
+        },
+        targetResolution: {
+          title: "\u05D6\u05D9\u05D4\u05D5\u05D9 repository, branch \u05D5-PR",
+          role: "\u05D8\u05E2\u05D9\u05E0\u05EA refs \u05D1\u05DC\u05D9 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D3\u05D1\u05E8",
+          description: "\u05DE\u05D6\u05D4\u05D4 checkouts \u05DE\u05E7\u05D5\u05DE\u05D9\u05D9\u05DD, \u05D4\u05E9\u05D5\u05D5\u05D0\u05D5\u05EA \u05D1\u05D9\u05DF branches \u05D5-pull requests \u05DE\u05E8\u05D5\u05D7\u05E7\u05D9\u05DD \u05D1-GitHub \u05D0\u05D5 \u05D1-Azure DevOps, \u05D1\u05DC\u05D9 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05EA \u05E7\u05D1\u05E6\u05D9 \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4."
+        },
+        agentExecution: {
+          title: "\u05EA\u05D5\u05D1\u05E0\u05D5\u05EA AI \u05D5\u05D0\u05D5\u05D8\u05D5\u05DE\u05E6\u05D9\u05D9\u05EA PR \u05DE-worktree",
+          role: "\u05EA\u05E9\u05D5\u05D1\u05D5\u05EA \u05DE\u05D1\u05D5\u05E1\u05E1\u05D5\u05EA \u05E7\u05D5\u05D3 \u05D5\u05E2\u05E8\u05D9\u05DB\u05D5\u05EA \u05D0\u05D5\u05D8\u05D5\u05E0\u05D5\u05DE\u05D9\u05D5\u05EA",
+          description: "\u05E2\u05D5\u05E0\u05D4 \u05E2\u05DC \u05E9\u05D0\u05DC\u05D5\u05EA \u05E2\u05D5\u05DE\u05E7 \u05D1\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4 \u05D5\u05DE\u05D7\u05D9\u05DC \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9 \u05E7\u05D5\u05D3 \u05E9\u05DE\u05DE\u05EA\u05D9\u05E0\u05D9\u05DD \u05D1\u05EA\u05D5\u05E8 \u05D1\u05EA\u05D5\u05DA worktrees \u05DE\u05D1\u05D5\u05D3\u05D3\u05D9\u05DD \u05E9\u05DC Git, \u05DB\u05D3\u05D9 \u05DC\u05E4\u05EA\u05D5\u05D7 pull requests."
+        },
+        flowSynthesis: {
+          title: "\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05D5\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA",
+          role: "\u05D1\u05E0\u05D9\u05D9\u05EA \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05D5\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05D0\u05D9\u05DB\u05D5\u05EA",
+          description: "\u05D1\u05D5\u05E0\u05D4 \u05D0\u05EA \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4, \u05DE\u05D0\u05EA\u05E8 \u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8 \u05D4\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4 \u05D5\u05DE\u05EA\u05D0\u05DD \u05E8\u05E2\u05E0\u05D5\u05DF \u05D7\u05D9 \u05E9\u05DC \u05E1\u05D1\u05D9\u05D1\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4."
+        },
+        riskValidation: {
+          title: "\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05E1\u05D9\u05DB\u05D5\u05DF \u05D5\u05DE\u05D3\u05D9\u05E0\u05D9\u05D5\u05EA",
+          role: "\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05D1\u05D8\u05D9\u05D7\u05D5\u05EA \u05DC\u05E4\u05E0\u05D9 \u05D1\u05D9\u05E6\u05D5\u05E2",
+          description: "\u05D1\u05D5\u05D3\u05E7 \u05D7\u05D5\u05E7\u05D9\u05DD \u05E2\u05E1\u05E7\u05D9\u05D9\u05DD \u05D5\u05D0\u05D5\u05EA\u05D5\u05EA \u05E1\u05D9\u05DB\u05D5\u05DF \u05D1\u05D6\u05DE\u05DF \u05D0\u05DE\u05EA, \u05DC\u05E4\u05E0\u05D9 \u05E9\u05D4\u05D5\u05D0 \u05DE\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05E0\u05D5\u05EA state \u05D1\u05D4\u05DE\u05E9\u05DA \u05D4\u05D3\u05E8\u05DA."
+        },
+        appStem: {
+          title: "\u05EA\u05D9\u05D0\u05D5\u05DD \u05D4\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9\u05DD \u05E9\u05DC {stem}",
+          role: "\u05EA\u05D6\u05DE\u05D5\u05E8 \u05EA\u05D4\u05DC\u05D9\u05DB\u05D9\u05DD \u05E2\u05E1\u05E7\u05D9\u05D9\u05DD",
+          description: "\u05DE\u05EA\u05D6\u05DE\u05E8 \u05D0\u05EA \u05E4\u05E2\u05D5\u05DC\u05D5\u05EA {stemLower} \u05DE\u05D5\u05DC \u05DE\u05D3\u05D9\u05E0\u05D9\u05D5\u05EA \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF \u05D5\u05D2\u05D1\u05D5\u05DC\u05D5\u05EA \u05D4\u05E9\u05DE\u05D9\u05E8\u05D4."
+        },
+        forgeClients: {
+          title: "\u05DC\u05E7\u05D5\u05D7\u05D5\u05EA GitHub \u05D5-Azure DevOps",
+          role: "\u05D4\u05D6\u05D3\u05D4\u05D5\u05EA \u05DE\u05D5\u05DC \u05DB\u05DE\u05D4 forges \u05D5\u05E4\u05E2\u05D5\u05DC\u05D5\u05EA PR",
+          description: "\u05DE\u05D6\u05D3\u05D4\u05D4 \u05E2\u05DD tokens \u05DE\u05D4\u05E1\u05D1\u05D9\u05D1\u05D4 \u05D0\u05D5 \u05E2\u05DD \u05E4\u05E8\u05D8\u05D9 \u05D4\u05D2\u05D9\u05E9\u05D4 \u05E9\u05DC Git, \u05DB\u05D3\u05D9 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05D5\u05DC\u05D9\u05E6\u05D5\u05E8 pull requests \u05D1-GitHub \u05D5\u05D1-Azure DevOps."
+        },
+        aiSettings: {
+          title: "\u05E1\u05E4\u05E7\u05D9 AI \u05DE\u05EA\u05D7\u05DC\u05E4\u05D9\u05DD \u05D5\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA",
+          role: "\u05E0\u05D9\u05EA\u05D5\u05D1 \u05DE\u05D5\u05D3\u05DC\u05D9\u05DD \u05D5\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA",
+          description: "\u05DE\u05E0\u05D4\u05DC backends \u05DE\u05EA\u05D7\u05DC\u05E4\u05D9\u05DD \u05E9\u05DC AI, \u05D4\u05D2\u05D3\u05E8\u05D5\u05EA \u05DE\u05E7\u05D5\u05DE\u05D9\u05D5\u05EA \u05DE\u05D5\u05E6\u05E4\u05E0\u05D5\u05EA \u05D5\u05EA\u05D5\u05DB\u05E0\u05D9\u05D5\u05EA \u05E2\u05E8\u05D9\u05DB\u05D4 \u05DE\u05D5\u05D1\u05E0\u05D5\u05EA \u05DC\u05DB\u05DE\u05D4 \u05E7\u05D1\u05E6\u05D9\u05DD."
+        },
+        domainStem: {
+          title: "\u05D7\u05D5\u05E7\u05D9 \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF \u05E9\u05DC {stem}",
+          role: "\u05D9\u05E9\u05D5\u05D9\u05D5\u05EA \u05D5\u05D7\u05D5\u05D6\u05D9\u05DD \u05DE\u05E8\u05DB\u05D6\u05D9\u05D9\u05DD",
+          description: "\u05DE\u05D2\u05D3\u05D9\u05E8 \u05D0\u05EA \u05D7\u05D5\u05E7\u05D9 \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF, \u05D4\u05D7\u05D9\u05E9\u05D5\u05D1\u05D9\u05DD \u05D5\u05D7\u05D5\u05D6\u05D9 \u05D4\u05E9\u05D9\u05E8\u05D5\u05EA \u05D4\u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD \u05E9\u05DC {stemLower}."
+        },
+        gitVcs: {
+          title: "\u05E7\u05E8\u05D9\u05D0\u05EA \u05D0\u05D5\u05D1\u05D9\u05D9\u05E7\u05D8\u05D9\u05DD \u05D5-diff \u05DE-Git",
+          role: "\u05DE\u05EA\u05D0\u05DD \u05DC\u05E0\u05D9\u05D4\u05D5\u05DC \u05D2\u05E8\u05E1\u05D0\u05D5\u05EA",
+          description: "\u05E7\u05D5\u05E8\u05D0 \u05E2\u05E6\u05D9 \u05E7\u05D5\u05D3 \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05DE-commits, \u05DE-branches \u05D5\u05DE-refs \u05E9\u05DC pull requests \u05D1-Git, \u05D5\u05DE\u05E4\u05E8\u05E7 unified diffs."
+        },
+        infraStem: {
+          title: "\u05E9\u05DE\u05D9\u05E8\u05D4 \u05D5\u05E9\u05E2\u05E8\u05D9\u05DD \u05E9\u05DC {stem}",
+          role: "\u05DE\u05EA\u05D0\u05DD Repository \u05D5\u05D0\u05D7\u05E1\u05D5\u05DF",
+          description: "\u05E9\u05D5\u05DE\u05E8 \u05D5\u05E9\u05D5\u05DC\u05E3 \u05E8\u05E9\u05D5\u05DE\u05D5\u05EA \u05E9\u05DC {stemLower} \u05DE\u05DE\u05E1\u05D3\u05D9 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D5\u05DE\u05DE\u05E2\u05E8\u05DB\u05D5\u05EA \u05D4\u05D0\u05D7\u05E1\u05D5\u05DF \u05E9\u05DE\u05EA\u05D7\u05EA."
+        },
+        external: {
+          role: "\u05D2\u05D1\u05D5\u05DC \u05DE\u05D5\u05DC \u05DE\u05E2\u05E8\u05DB\u05EA \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05EA",
+          description: "\u05D2\u05D1\u05D5\u05DC \u05D4\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D4 \u05D4\u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05EA \u05DC\u05E4\u05E2\u05D5\u05DC\u05D5\u05EA \u05E9\u05DC {nameLower}."
+        }
+      },
+      edges: {
+        directBypass: "\u05E2\u05E7\u05D9\u05E4\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D4",
+        externalIo: "I/O \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9",
+        serviceCall: "\u05E7\u05E8\u05D9\u05D0\u05D4 \u05DC\u05E9\u05D9\u05E8\u05D5\u05EA",
+        invokes: "\u05DE\u05E4\u05E2\u05D9\u05DC",
+        flowsTo: "\u05DE\u05DE\u05E9\u05D9\u05DA \u05D0\u05DC"
+      }
+    },
+    structure: {
+      roles: {
+        trigger: {
+          http_route: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC-HTTP",
+          cli_command: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DE\u05E9\u05D5\u05E8\u05EA \u05D4\u05E4\u05E7\u05D5\u05D3\u05D4",
+          mcp_tool: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05DB\u05DC\u05D9 \u05E1\u05D5\u05DB\u05DF",
+          ui_action: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DE\u05D4\u05DE\u05E1\u05DA",
+          event_consumer: "\u05DE\u05D8\u05E4\u05DC \u05D1\u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD",
+          scheduled_job: "\u05DE\u05E9\u05D9\u05DE\u05D4 \u05DE\u05EA\u05D5\u05D6\u05DE\u05E0\u05EA",
+          orchestrator: "\u05DE\u05EA\u05D0\u05DD \u05EA\u05D4\u05DC\u05D9\u05DA"
+        },
+        layer: {
+          presentation: "\u05E8\u05DB\u05D9\u05D1 \u05DE\u05E1\u05DA",
+          api: "\u05DE\u05D8\u05E4\u05DC \u05D1\u05D1\u05E7\u05E9\u05D5\u05EA",
+          application: "\u05DE\u05EA\u05D0\u05DD \u05EA\u05D4\u05DC\u05D9\u05DA",
+          domain: "\u05D7\u05D5\u05E7\u05D9\u05DD \u05E2\u05E1\u05E7\u05D9\u05D9\u05DD",
+          infrastructure: "\u05DE\u05EA\u05D0\u05DD \u05EA\u05E9\u05EA\u05D9\u05EA",
+          shared: "\u05D8\u05D9\u05E4\u05D5\u05E1\u05D9\u05DD \u05D5\u05DB\u05DC\u05D9\u05DD \u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD",
+          external: "\u05DE\u05E2\u05E8\u05DB\u05EA \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05EA"
+        },
+        contract: "\u05D7\u05D5\u05D6\u05D4",
+        dataStore: "\u05DE\u05D0\u05D2\u05E8 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD",
+        dataShape: "\u05DE\u05D1\u05E0\u05D4 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD",
+        ioAdapter: "\u05DE\u05EA\u05D0\u05DD I/O",
+        buildingBlock: "\u05D0\u05D1\u05DF \u05D1\u05E0\u05D9\u05D9\u05DF"
+      },
+      purposes: {
+        trigger: {
+          http_route: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05D4\u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05D1\u05E7\u05E9\u05D5\u05EA HTTP: \u05DE\u05E7\u05D1\u05DC\u05EA \u05DB\u05DC \u05D1\u05E7\u05E9\u05D4 \u05D5\u05DE\u05E2\u05D1\u05D9\u05E8\u05D4 \u05D0\u05D5\u05EA\u05D4 \u05DC\u05E7\u05D5\u05D3 \u05E9\u05E2\u05D5\u05E9\u05D4 \u05D0\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4.",
+          cli_command: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05D4\u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05D4\u05E8\u05E6\u05D5\u05EA \u05DE\u05E9\u05D5\u05E8\u05EA \u05D4\u05E4\u05E7\u05D5\u05D3\u05D4: \u05E7\u05D5\u05E8\u05D0\u05EA \u05DE\u05D4 \u05D4\u05EA\u05D1\u05E7\u05E9 \u05D5\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05D0\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4.",
+          mcp_tool: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05D4\u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05E9\u05DC \u05E1\u05D5\u05DB\u05E0\u05D9 AI \u05DC\u05DB\u05DC\u05D9\u05DD: \u05DE\u05E7\u05D1\u05DC\u05EA \u05DB\u05DC \u05E7\u05E8\u05D9\u05D0\u05D4 \u05D5\u05DE\u05E2\u05D1\u05D9\u05E8\u05D4 \u05D0\u05D5\u05EA\u05D4 \u05DC\u05E7\u05D5\u05D3 \u05E9\u05E2\u05D5\u05E0\u05D4 \u05E2\u05DC\u05D9\u05D4.",
+          ui_action: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05D4\u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05DE\u05D4 \u05E9\u05E2\u05D5\u05E9\u05D9\u05DD \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA.",
+          event_consumer: "\u05D0\u05D5\u05E1\u05E3 \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD \u05D0\u05D5 \u05D4\u05D5\u05D3\u05E2\u05D5\u05EA \u05E0\u05DB\u05E0\u05E1\u05D9\u05DD \u05D5\u05DE\u05E2\u05D1\u05D3 \u05D0\u05D5\u05EA\u05DD.",
+          scheduled_job: "\u05E8\u05E5 \u05DC\u05E4\u05D9 \u05EA\u05D6\u05DE\u05D5\u05DF, \u05D1\u05DC\u05D9 \u05E9\u05DE\u05D9\u05E9\u05D4\u05D5 \u05D9\u05D1\u05E7\u05E9.",
+          orchestrator: "\u05DE\u05EA\u05D0\u05DD \u05EA\u05D4\u05DC\u05D9\u05DA \u05E9\u05D7\u05DC\u05E7\u05D9\u05DD \u05D0\u05D7\u05E8\u05D9\u05DD \u05D1\u05DE\u05E2\u05E8\u05DB\u05EA \u05DE\u05EA\u05D7\u05D9\u05DC\u05D9\u05DD."
+        },
+        contract: "\u05D7\u05D5\u05D6\u05D4 \u05E9\u05D4\u05DE\u05D9\u05DE\u05D5\u05E9\u05D9\u05DD \u05DE\u05E7\u05D9\u05D9\u05DE\u05D9\u05DD, \u05DB\u05DA \u05E9\u05D4\u05E7\u05D5\u05E8\u05D0\u05D9\u05DD \u05EA\u05DC\u05D5\u05D9\u05D9\u05DD \u05D1\u05DE\u05D1\u05E0\u05D4 \u05E9\u05DC\u05D5 \u05D5\u05DC\u05D0 \u05D1\u05DE\u05D9\u05DE\u05D5\u05E9 \u05DE\u05E1\u05D5\u05D9\u05DD.",
+        dataShape: "\u05DE\u05D1\u05E0\u05D4 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05E9\u05E2\u05D5\u05D1\u05E8 \u05D1\u05D9\u05DF \u05D7\u05DC\u05E7\u05D9 \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA.",
+        layer: {
+          presentation: "\u05D7\u05DC\u05E7 \u05DE\u05DE\u05DE\u05E9\u05E7 \u05D4\u05DE\u05E9\u05EA\u05DE\u05E9.",
+          api: "\u05DE\u05E7\u05D1\u05DC \u05D1\u05E7\u05E9\u05D5\u05EA \u05DE\u05D1\u05D7\u05D5\u05E5 \u05D5\u05DE\u05E2\u05D1\u05D9\u05E8 \u05D0\u05D5\u05EA\u05DF \u05DC\u05E7\u05D5\u05D3 \u05E9\u05E2\u05D5\u05E9\u05D4 \u05D0\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4.",
+          application: "\u05DE\u05EA\u05D0\u05DD \u05E2\u05D1\u05D5\u05D3\u05D4 \u05D1\u05D9\u05DF \u05D7\u05DC\u05E7\u05D9\u05DD \u05D0\u05D7\u05E8\u05D9\u05DD \u05D1\u05E7\u05D5\u05D3.",
+          domain: "\u05DE\u05D7\u05D6\u05D9\u05E7 \u05DC\u05D5\u05D2\u05D9\u05E7\u05D4 \u05E9\u05D7\u05DC\u05E7\u05D9\u05DD \u05D0\u05D7\u05E8\u05D9\u05DD \u05D1\u05E7\u05D5\u05D3 \u05EA\u05DC\u05D5\u05D9\u05D9\u05DD \u05D1\u05D4.",
+          infrastructure: "\u05EA\u05E9\u05EA\u05D9\u05EA \u05D1\u05E1\u05D9\u05E1\u05D9\u05EA \u05E9\u05D7\u05DC\u05E7\u05D9\u05DD \u05D0\u05D7\u05E8\u05D9\u05DD \u05E0\u05E9\u05E2\u05E0\u05D9\u05DD \u05E2\u05DC\u05D9\u05D4.",
+          shared: "\u05D8\u05D9\u05E4\u05D5\u05E1\u05D9\u05DD \u05D5\u05DB\u05DC\u05D9 \u05E2\u05D6\u05E8 \u05E9\u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD \u05DC\u05DB\u05DE\u05D4 \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD.",
+          external: "\u05DE\u05E2\u05E8\u05DB\u05EA \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D1\u05E1\u05D9\u05E1 \u05D4\u05E7\u05D5\u05D3, \u05E9\u05D4\u05E7\u05D5\u05D3 \u05DE\u05EA\u05E7\u05E9\u05E8 \u05D0\u05D9\u05EA\u05D4."
+        },
+        infrastructureIo: "\u05E7\u05D5\u05E8\u05D0 \u05D5\u05DB\u05D5\u05EA\u05D1 \u05DC\u05DE\u05E2\u05E8\u05DB\u05D5\u05EA \u05DE\u05D7\u05D5\u05E5 \u05DC\u05E7\u05D5\u05D3, \u05DB\u05DE\u05D5 \u05E7\u05D1\u05E6\u05D9\u05DD, Git \u05D0\u05D5 \u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD \u05DE\u05E8\u05D5\u05D7\u05E7\u05D9\u05DD.",
+        buildingBlock: "\u05D0\u05D1\u05DF \u05D1\u05E0\u05D9\u05D9\u05DF \u05E9\u05D7\u05DC\u05E7\u05D9\u05DD \u05D0\u05D7\u05E8\u05D9\u05DD \u05D1\u05E7\u05D5\u05D3 \u05DE\u05E9\u05EA\u05DE\u05E9\u05D9\u05DD \u05D1\u05D4."
+      }
+    },
+    journeys: {
+      theApp: "\u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4",
+      executeMethod: "\u05D4\u05E8\u05E6\u05EA {name}",
+      titles: {
+        http: "\u05E9\u05D9\u05DE\u05D5\u05E9 \u05D1-{product} \u05D3\u05E8\u05DA HTTP",
+        cli: "\u05E9\u05D9\u05DE\u05D5\u05E9 \u05D1-{product} \u05DE\u05D4\u05D8\u05E8\u05DE\u05D9\u05E0\u05DC",
+        mcp: "\u05E1\u05D5\u05DB\u05E0\u05D9 AI \u05E2\u05D5\u05D1\u05D3\u05D9\u05DD \u05E2\u05DD {product}",
+        mcpVia: "\u05E1\u05D5\u05DB\u05E0\u05D9 AI \u05E2\u05D5\u05D1\u05D3\u05D9\u05DD \u05E2\u05DD {product} \u05D3\u05E8\u05DA {channel}",
+        event: "\u05E2\u05D9\u05D1\u05D5\u05D3 {subject} \u05D1\u05E8\u05E7\u05E2",
+        scheduled: "\u05D4\u05E8\u05E6\u05D4 \u05DE\u05EA\u05D5\u05D6\u05DE\u05E0\u05EA \u05E9\u05DC {subject}",
+        ui: "\u05E9\u05D9\u05DE\u05D5\u05E9 \u05D1-{product} \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA",
+        core: "\u05D4\u05E8\u05E6\u05EA \u05E2\u05D1\u05D5\u05D3\u05EA \u05D4\u05DC\u05D9\u05D1\u05D4 \u05E9\u05DC {subject}",
+        persistTail: "\u05E9\u05DE\u05D9\u05E8\u05EA {noun} \u05D1-SQL",
+        stateNoun: "\u05D4\u05DE\u05E6\u05D1 \u05E9\u05DC {subject}",
+        orderLedgerState: "\u05DE\u05E6\u05D1 \u05D4\u05D4\u05D6\u05DE\u05E0\u05D5\u05EA \u05D5\u05D4-ledger"
+      },
+      habits: {
+        bypass: "\u05DB\u05D5\u05EA\u05D1 \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05DC\u05D0\u05D7\u05E1\u05D5\u05DF, \u05D5\u05DE\u05D3\u05DC\u05D2 \u05E2\u05DC \u05D4\u05E9\u05DB\u05D1\u05D4 \u05E9\u05D1\u05D3\u05E8\u05DA \u05DB\u05DC\u05DC \u05E0\u05DE\u05E6\u05D0\u05EA \u05D1\u05D0\u05DE\u05E6\u05E2.",
+        retry: "\u05DE\u05E0\u05E1\u05D4 \u05E9\u05D5\u05D1 \u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05E9\u05E0\u05DB\u05E9\u05DC\u05D5, \u05D1\u05DE\u05E7\u05D5\u05DD \u05DC\u05D5\u05D5\u05EA\u05E8 \u05DE\u05D9\u05D3.",
+        guard: "\u05E2\u05D5\u05E6\u05E8 \u05DE\u05D5\u05E7\u05D3\u05DD \u05DB\u05E9\u05D4\u05E7\u05DC\u05D8 \u05DC\u05D0 \u05E9\u05DE\u05D9\u05E9.",
+        tryCatch: "\u05EA\u05D5\u05E4\u05E1 \u05DB\u05E9\u05DC\u05D9\u05DD, \u05DB\u05DA \u05E9\u05E9\u05D2\u05D9\u05D0\u05D4 \u05D0\u05D7\u05EA \u05DC\u05D0 \u05E2\u05D5\u05E6\u05E8\u05EA \u05D0\u05EA \u05DB\u05DC \u05D4\u05E8\u05D9\u05E6\u05D4."
+      },
+      steps: {
+        removed: "{title} \u05D4\u05D9\u05D4 \u05D7\u05DC\u05E7 \u05DE\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D4\u05D6\u05D5; \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4 \u05DE\u05E1\u05D9\u05E8 \u05D0\u05D5\u05EA\u05D5.",
+        startsAndMovesOn: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05D0\u05DF \u05D5\u05DE\u05DE\u05E9\u05D9\u05DB\u05D4 \u05D0\u05DC {callees}.",
+        endsReaching: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05DE\u05E1\u05EA\u05D9\u05D9\u05DE\u05EA \u05DB\u05D0\u05DF, \u05DB\u05E9\u05D4\u05D9\u05D0 \u05DE\u05D2\u05D9\u05E2\u05D4 \u05D0\u05DC {systems}.",
+        startsHere: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05D0\u05DF.",
+        handsWorkTo: "\u05DE\u05DB\u05D0\u05DF \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05E2\u05D5\u05D1\u05E8\u05EA \u05D0\u05DC {callees}.",
+        usedByAndCalls: "\u05DE\u05E9\u05DE\u05E9 \u05D0\u05EA {callers} \u05D5\u05E0\u05E2\u05D6\u05E8 \u05D1-{callees}.",
+        usedBy: "\u05DE\u05E9\u05DE\u05E9 \u05D0\u05EA {callers}.",
+        callsOn: "\u05E0\u05E2\u05D6\u05E8 \u05D1-{callees}.",
+        worksWith: "\u05E2\u05D5\u05D1\u05D3 \u05DE\u05D5\u05DC {systems}."
+      },
+      triggers: {
+        ui_action: "\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05E9\u05DC\u05D5\u05D7\u05E6\u05D9\u05DD \u05D0\u05D5 \u05DE\u05E7\u05DC\u05D9\u05D3\u05D9\u05DD \u05D1\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4.",
+        http_route: "\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05E9\u05DE\u05D2\u05D9\u05E2\u05D4 \u05D1\u05E7\u05E9\u05D4 \u05D1-HTTP.",
+        cli_command: "\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05E9\u05DE\u05E8\u05D9\u05E6\u05D9\u05DD \u05E4\u05E7\u05D5\u05D3\u05D4 \u05D1\u05D8\u05E8\u05DE\u05D9\u05E0\u05DC.",
+        mcp_tool: "\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05E9\u05E1\u05D5\u05DB\u05DF AI \u05E7\u05D5\u05E8\u05D0 \u05DC\u05D0\u05D7\u05D3 \u05D4\u05DB\u05DC\u05D9\u05DD \u05E9\u05DC\u05D4.",
+        event_consumer: "\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05E9\u05DE\u05D2\u05D9\u05E2\u05D4 \u05E2\u05D1\u05D5\u05D3\u05D4 \u05D7\u05D3\u05E9\u05D4 \u05D1\u05E8\u05E7\u05E2.",
+        scheduled_job: "\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DC\u05E4\u05D9 \u05EA\u05D6\u05DE\u05D5\u05DF, \u05D1\u05DC\u05D9 \u05E9\u05DE\u05D9\u05E9\u05D4\u05D5 \u05D9\u05D1\u05E7\u05E9.",
+        orchestrator: "\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05E9\u05D7\u05DC\u05E7 \u05D0\u05D7\u05E8 \u05D1\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \u05DE\u05D1\u05E7\u05E9 \u05D0\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05D4\u05D6\u05D5."
+      },
+      startsAtRoute: "\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05E9\u05DE\u05D2\u05D9\u05E2\u05D4 \u05D1\u05E7\u05E9\u05D4 \u05DC-{route}.",
+      outcomes: {
+        ui_action: "\u05D4\u05DE\u05E1\u05DA \u05DE\u05EA\u05E2\u05D3\u05DB\u05DF \u05D5\u05DE\u05E6\u05D9\u05D2 \u05D0\u05EA \u05D4\u05EA\u05D5\u05E6\u05D0\u05D4.",
+        http_route: "\u05DE\u05D9 \u05E9\u05E7\u05E8\u05D0 \u05DE\u05E7\u05D1\u05DC \u05D0\u05EA \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4 \u05D1\u05D7\u05D6\u05E8\u05D4.",
+        cli_command: "\u05D4\u05EA\u05D5\u05E6\u05D0\u05D4 \u05DE\u05D5\u05E6\u05D2\u05EA \u05D1\u05D8\u05E8\u05DE\u05D9\u05E0\u05DC \u05D0\u05D5 \u05D1\u05D3\u05E4\u05D3\u05E4\u05DF.",
+        mcp_tool: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05DE\u05E7\u05D1\u05DC \u05D0\u05EA \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4 \u05D5\u05DE\u05DE\u05E9\u05D9\u05DA \u05DC\u05E2\u05D1\u05D5\u05D3 \u05D0\u05D9\u05EA\u05D4.",
+        event_consumer: "\u05D4\u05EA\u05D5\u05E6\u05D0\u05D4 \u05D7\u05D5\u05D6\u05E8\u05EA \u05DC\u05D7\u05DC\u05E7 \u05E9\u05E9\u05DC\u05D7 \u05D0\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4.",
+        scheduled_job: "\u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05DE\u05E1\u05EA\u05D9\u05D9\u05DE\u05EA \u05D5\u05E0\u05E9\u05DE\u05E8\u05EA \u05DC\u05D4\u05DE\u05E9\u05DA.",
+        orchestrator: "\u05D4\u05EA\u05D5\u05E6\u05D0\u05D4 \u05D7\u05D5\u05D6\u05E8\u05EA \u05DC\u05D7\u05DC\u05E7 \u05E9\u05D1\u05D9\u05E7\u05E9 \u05D0\u05D5\u05EA\u05D4."
+      },
+      alongTheWay: "\u05D1\u05D3\u05E8\u05DA \u05D4\u05D9\u05D0 {effects}.",
+      effects: {
+        filesystem: "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D5\u05E9\u05D5\u05DE\u05E8\u05EA \u05E7\u05D1\u05E6\u05D9\u05DD \u05D1\u05DE\u05D7\u05E9\u05D1 \u05D4\u05D6\u05D4",
+        "git-vcs": "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D0\u05EA \u05D4\u05D9\u05E1\u05D8\u05D5\u05E8\u05D9\u05D9\u05EA \u05D4-Git",
+        github: "\u05DE\u05EA\u05E7\u05E9\u05E8\u05EA \u05E2\u05DD GitHub",
+        "azure-devops": "\u05DE\u05EA\u05E7\u05E9\u05E8\u05EA \u05E2\u05DD Azure DevOps",
+        "ai-provider": "\u05E4\u05D5\u05E0\u05D4 \u05DC\u05DE\u05D5\u05D3\u05DC AI",
+        "http-api": "\u05E7\u05D5\u05E8\u05D0\u05EA \u05DC\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9 web",
+        "sql-database": "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D5\u05DB\u05D5\u05EA\u05D1\u05EA \u05DC\u05DE\u05E1\u05D3 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD",
+        "cosmos-nosql": "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D5\u05DB\u05D5\u05EA\u05D1\u05EA \u05DC\u05DE\u05D0\u05D2\u05E8 \u05D4\u05DE\u05E1\u05DE\u05DB\u05D9\u05DD",
+        "redis-cache": "\u05DE\u05E9\u05EA\u05DE\u05E9\u05EA \u05D1-cache \u05DE\u05D4\u05D9\u05E8",
+        "blob-storage": "\u05E9\u05D5\u05DE\u05E8\u05EA \u05D5\u05E9\u05D5\u05DC\u05E4\u05EA \u05E7\u05D1\u05E6\u05D9\u05DD \u05DE\u05D0\u05D7\u05E1\u05D5\u05DF \u05D1\u05E2\u05E0\u05DF",
+        "service-bus": "\u05E9\u05D5\u05DC\u05D7\u05EA \u05D5\u05DE\u05E7\u05D1\u05DC\u05EA \u05D4\u05D5\u05D3\u05E2\u05D5\u05EA \u05D1\u05EA\u05D5\u05E8",
+        "azure-eventhub": "\u05DE\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD",
+        kusto: "\u05DE\u05E8\u05D9\u05E6\u05D4 \u05E9\u05D0\u05D9\u05DC\u05EA\u05D5\u05EA \u05E2\u05DC \u05DE\u05D0\u05D2\u05E8 \u05D4\u05D0\u05E0\u05DC\u05D9\u05D8\u05D9\u05E7\u05D4",
+        "key-vault": "\u05E9\u05D5\u05DC\u05E4\u05EA \u05E1\u05D5\u05D3\u05D5\u05EA"
+      },
+      unreached: {
+        noCallers: "\u05D0\u05D9\u05DF \u05DC\u05D5 \u05D0\u05E3 \u05E7\u05D5\u05E8\u05D0 \u05D5\u05D0\u05E3 import \u05DE\u05D0\u05E3 \u05DE\u05D5\u05D3\u05D5\u05DC \u05D1-repository",
+        referencedOnly: "\u05DE\u05D5\u05D6\u05DB\u05E8 \u05E8\u05E7 \u05D1\u05E7\u05D5\u05D3 \u05E9\u05DC\u05D0 \u05DE\u05D2\u05D9\u05E2\u05D9\u05DD \u05D0\u05DC\u05D9\u05D5 ({callers}) \u2014 \u05D0\u05D9\u05DF \u05D0\u05DC\u05D9\u05D5 \u05D0\u05E3 \u05DE\u05E1\u05DC\u05D5\u05DC \u05DE\u05E0\u05E7\u05D5\u05D3\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4"
+      }
+    },
+    changes: {
+      retiredStep: "\u05E9\u05DC\u05D1 \u05D9\u05E9\u05DF \u05E9\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4 \u05DE\u05E1\u05D9\u05E8",
+      newStep: "\u05E9\u05DC\u05D1 \u05D7\u05D3\u05E9 ({title}): {purpose}",
+      addsToHandle: "\u05D4\u05D5\u05E1\u05E4\u05EA {title} \u05DC\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1-{what}",
+      updatesHow: "\u05E2\u05D3\u05DB\u05D5\u05DF \u05D4\u05D0\u05D5\u05E4\u05DF \u05E9\u05D1\u05D5 {title} \u05DE\u05D8\u05E4\u05DC \u05D1-{methods}",
+      refines: "\u05E9\u05D9\u05E4\u05D5\u05E8 \u05D4\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05D1\u05E7\u05E9\u05D5\u05EA \u05D5\u05D1\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D1\u05EA\u05D5\u05DA {title}",
+      introduces: "\u05D4\u05D5\u05E1\u05E4\u05EA {steps}",
+      introducesTo: "\u05D4\u05D5\u05E1\u05E4\u05EA {steps} \u05DC\u05D8\u05D5\u05D1\u05EA {methods}",
+      bypassFromTo: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05E7\u05E8\u05D9\u05D0\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D4 \u05DE-{source} \u05D0\u05DC {target}, \u05E9\u05E2\u05D5\u05E7\u05E4\u05EA \u05D0\u05EA \u05D4\u05E9\u05DB\u05D1\u05D4 \u05E9\u05D1\u05D9\u05E0\u05D9\u05D4\u05DD",
+      retires: "\u05D4\u05E1\u05E8\u05EA {steps}",
+      retiresAfter: "{summary}; \u05D4\u05E1\u05E8\u05EA {steps}",
+      clauses: {
+        bypassCall: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05E7\u05E8\u05D9\u05D0\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D4 \u05E9\u05E2\u05D5\u05E7\u05E4\u05EA \u05E9\u05DB\u05D1\u05D4 \u05D0\u05DC {targets}",
+        connectsTo: "\u05D7\u05D9\u05D1\u05D5\u05E8 \u05D0\u05DC {targets}",
+        adds: "\u05D4\u05D5\u05E1\u05E4\u05EA {items}",
+        removes: "\u05D4\u05E1\u05E8\u05EA {items}",
+        safetyCheck: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05D1\u05D3\u05D9\u05E7\u05EA \u05D1\u05D8\u05D9\u05D7\u05D5\u05EA ({rule})",
+        callsDirectly: "\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D4 \u05D0\u05DC {targets}, \u05DE\u05E2\u05D1\u05E8 \u05DC\u05D2\u05D1\u05D5\u05DC\u05D5\u05EA \u05D4\u05E9\u05DB\u05D1\u05D5\u05EA",
+        nowConnectsTo: "\u05D7\u05D9\u05D1\u05D5\u05E8 \u05D7\u05D3\u05E9 \u05D0\u05DC {targets}",
+        addsSupport: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05EA\u05DE\u05D9\u05DB\u05D4 \u05D1-{actions}",
+        handlesRoutes: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05D8\u05D9\u05E4\u05D5\u05DC \u05D1-{routes}",
+        reportsError: '\u05D4\u05D7\u05D6\u05E8\u05EA \u05D4\u05E9\u05D2\u05D9\u05D0\u05D4 "{message}" \u05DB\u05E9\u05D4\u05D1\u05D3\u05D9\u05E7\u05D4 \u05E0\u05DB\u05E9\u05DC\u05EA',
+        updatesControls: '\u05E2\u05D3\u05DB\u05D5\u05DF \u05D4\u05E4\u05E7\u05D3\u05D9\u05DD \u05E9\u05DC "{label}" \u05D1\u05DE\u05DE\u05E9\u05E7',
+        updatesStatus: "\u05E2\u05D3\u05DB\u05D5\u05DF \u05D4\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05EA\u05E9\u05D5\u05D1\u05D5\u05EA HTTP {codes}",
+        readsSettings: "\u05E7\u05E8\u05D9\u05D0\u05EA \u05D4\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA {keys}",
+        tracks: "\u05DE\u05E2\u05E7\u05D1 \u05D0\u05D7\u05E8\u05D9 {fields}",
+        updates: "\u05E2\u05D3\u05DB\u05D5\u05DF {actions}",
+        retiresCalls: "\u05D4\u05E1\u05E8\u05EA \u05D4\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05D0\u05DC {targets}"
+      },
+      decisions: {
+        guard: "\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05EA\u05E7\u05D9\u05E0\u05D5\u05EA \u05DC\u05E7\u05DC\u05D8",
+        retry: "\u05E0\u05D9\u05E1\u05D9\u05D5\u05E0\u05D5\u05EA \u05D7\u05D5\u05D6\u05E8\u05D9\u05DD \u05D0\u05D5\u05D8\u05D5\u05DE\u05D8\u05D9\u05D9\u05DD",
+        errors: "\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05E9\u05D2\u05D9\u05D0\u05D5\u05EA",
+        branch: "\u05D7\u05D5\u05E7\u05D9 \u05E0\u05D9\u05EA\u05D5\u05D1 \u05DE\u05D5\u05EA\u05E0\u05D9\u05DD",
+        loop: "\u05E2\u05D9\u05D1\u05D5\u05D3 \u05D1\u05D0\u05E6\u05D5\u05D5\u05EA \u05D1\u05DC\u05D5\u05DC\u05D0\u05D4"
+      },
+      node: {
+        addsView: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05D4\u05DE\u05E1\u05DA {title}{details}.",
+        viewFor: " \u05E2\u05D1\u05D5\u05E8 {labels}",
+        viewTo: " \u05E9\u05DE\u05D0\u05E4\u05E9\u05E8 {actions}",
+        viewSendsTo: " \u05D5\u05E9\u05D5\u05DC\u05D7 \u05E4\u05E2\u05D5\u05DC\u05D5\u05EA \u05D0\u05DC {targets}",
+        addsRoute: "\u05D4\u05D5\u05E1\u05E4\u05EA {title} \u05DC\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05D1\u05E7\u05E9\u05D5\u05EA {route}{details}.",
+        incomingHttp: "HTTP \u05E0\u05DB\u05E0\u05E1\u05D5\u05EA",
+        routeTo: " \u05DB\u05D3\u05D9 \u05DC\u05D1\u05E6\u05E2 {actions}",
+        routeThrough: " \u05D3\u05E8\u05DA {targets}",
+        introducesActions: "\u05D4\u05D5\u05E1\u05E4\u05EA {title} \u05DB\u05D3\u05D9 \u05DC\u05D1\u05E6\u05E2 {actions}{details}.",
+        using: " \u05D1\u05E2\u05D6\u05E8\u05EA {targets}",
+        enforcing: " \u05EA\u05D5\u05DA \u05D0\u05DB\u05D9\u05E4\u05EA {rules}",
+        introducesContract: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05D7\u05D5\u05D6\u05D4 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD {title}, \u05E9\u05E2\u05D5\u05E7\u05D1 \u05D0\u05D7\u05E8\u05D9 {fields}.",
+        introducesConnecting: "\u05D4\u05D5\u05E1\u05E4\u05EA {title}, \u05E9\u05DE\u05D7\u05D1\u05E8 \u05E9\u05DC\u05D1\u05D9\u05DD \u05D1\u05EA\u05D4\u05DC\u05D9\u05DA \u05E2\u05DD {targets}.",
+        introducesHandling: "\u05D4\u05D5\u05E1\u05E4\u05EA {title} \u05DC\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05E4\u05E2\u05D5\u05DC\u05D5\u05EA {what} \u05D1\u05EA\u05D4\u05DC\u05D9\u05DA.",
+        removesSoNoLonger: "\u05D4\u05E1\u05E8\u05EA {title}, \u05DB\u05DA \u05E9-{callers} \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05E8\u05D9\u05E5 \u05D0\u05EA {actions}.",
+        removesDisconnects: "\u05D4\u05E1\u05E8\u05EA {title} \u05D5\u05E0\u05D9\u05EA\u05D5\u05E7\u05D5 \u05DE-{callers}.",
+        removesRetires: "\u05D4\u05E1\u05E8\u05EA {title} \u05D9\u05D7\u05D3 \u05E2\u05DD \u05D4\u05DC\u05D5\u05D2\u05D9\u05E7\u05D4 \u05E9\u05DC {actions}.",
+        removes: "\u05D4\u05E1\u05E8\u05EA {title} \u05DE\u05D4\u05EA\u05D4\u05DC\u05D9\u05DA \u05D4\u05E4\u05E2\u05D9\u05DC \u05E9\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA.",
+        updatesLogic: "\u05E2\u05D3\u05DB\u05D5\u05DF \u05D4\u05DC\u05D5\u05D2\u05D9\u05E7\u05D4 \u05E9\u05DC {title} \u05E2\u05D1\u05D5\u05E8 {action}.",
+        externalBoundary: "\u05D2\u05D1\u05D5\u05DC \u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D4 \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9 \u05E9\u05DE\u05D7\u05D1\u05E8 \u05D0\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05D0\u05DC {system}."
+      },
+      rationale: {
+        retired: "\u05D4\u05E1\u05E8\u05EA \u05E7\u05D5\u05D3 \u05D9\u05E9\u05DF \u05E9\u05DC\u05D0 \u05D1\u05E9\u05D9\u05DE\u05D5\u05E9, \u05DB\u05D3\u05D9 \u05E9\u05DB\u05DC \u05D4\u05E7\u05D5\u05E8\u05D0\u05D9\u05DD \u05D9\u05E2\u05D1\u05E8\u05D5 \u05D1\u05DE\u05E1\u05DC\u05D5\u05DC \u05E4\u05E2\u05D9\u05DC \u05D0\u05D7\u05D3 \u05D5\u05D1\u05E8\u05D5\u05E8.",
+        resilience: "\u05DB\u05D3\u05D9 \u05E9\u05EA\u05E7\u05DC\u05D5\u05EA \u05D6\u05DE\u05E0\u05D9\u05D5\u05EA \u05D1\u05E8\u05E9\u05EA \u05D0\u05D5 \u05D1\u05E9\u05D9\u05E8\u05D5\u05EA \u05DC\u05D0 \u05D9\u05E4\u05D9\u05DC\u05D5 \u05D0\u05EA \u05D4\u05D1\u05E7\u05E9\u05D4.",
+        validation: "\u05DB\u05D3\u05D9 \u05DC\u05EA\u05E4\u05D5\u05E1 \u05E7\u05DC\u05D8 \u05DC\u05D0 \u05EA\u05E7\u05D9\u05DF \u05D0\u05D5 \u05DE\u05E1\u05D5\u05DB\u05DF \u05DE\u05D5\u05E7\u05D3\u05DD, \u05DC\u05E4\u05E0\u05D9 \u05E9\u05D4-state \u05DE\u05E9\u05EA\u05E0\u05D4 \u05D1\u05D4\u05DE\u05E9\u05DA.",
+        external: "\u05DB\u05D3\u05D9 \u05DC\u05D7\u05D1\u05E8 \u05D0\u05EA \u05D4\u05E9\u05DC\u05D1 \u05D4\u05D6\u05D4 \u05DC\u05D0\u05D7\u05E1\u05D5\u05DF \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9 \u05D0\u05D5 \u05DC-APIs \u05E9\u05D4\u05E4\u05D9\u05E6'\u05E8 \u05E6\u05E8\u05D9\u05DA.",
+        screen: "\u05DB\u05D3\u05D9 \u05DC\u05EA\u05EA \u05EA\u05DE\u05D5\u05E0\u05D4 \u05D1\u05E8\u05D5\u05E8\u05D4 \u05D9\u05D5\u05EA\u05E8 \u05D5\u05E9\u05DC\u05D9\u05D8\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D4 \u05DE\u05EA\u05D5\u05DA \u05D4\u05DE\u05E1\u05DA.",
+        general: "\u05DB\u05D3\u05D9 \u05DC\u05EA\u05DE\u05D5\u05DA \u05D1\u05D4\u05EA\u05E0\u05D4\u05D2\u05D5\u05EA \u05D4\u05DE\u05E2\u05D5\u05D3\u05DB\u05E0\u05EA \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4 \u05D1-branch \u05D4\u05D6\u05D4."
+      }
+    },
+    improvements: {
+      layerName: "\u05E9\u05DB\u05D1\u05EA {layer}",
+      directCall: "\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D4",
+      bypass: {
+        title: "\u05E0\u05D9\u05EA\u05D5\u05E7 \u05D4\u05D2\u05D9\u05E9\u05D4 \u05D4\u05D9\u05E9\u05D9\u05E8\u05D4 \u05E9\u05DC {source} \u05D0\u05DC {target}",
+        whatToChange: "\u05DC\u05D4\u05E2\u05D1\u05D9\u05E8 \u05D0\u05EA {source} ({sourceLayer}) \u05D3\u05E8\u05DA \u05E9\u05D9\u05E8\u05D5\u05EA \u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \u05D0\u05D5 \u05DE\u05DE\u05E9\u05E7, \u05D1\u05DE\u05E7\u05D5\u05DD \u05DC\u05E7\u05E8\u05D5\u05D0 \u05DC-{target} ({targetLayer}) \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05D3\u05E8\u05DA {via}.",
+        whyItMatters: "\u05E6\u05D9\u05DE\u05D5\u05D3 \u05D9\u05E9\u05D9\u05E8 \u05D1\u05D9\u05DF \u05E0\u05E7\u05D5\u05D3\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05EA\u05E9\u05EA\u05D9\u05EA \u05E2\u05D5\u05E7\u05E3 \u05D0\u05EA \u05D4\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05E9\u05DC \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF, \u05DE\u05E9\u05DB\u05E4\u05DC \u05D7\u05D5\u05E7\u05D9 \u05EA\u05D6\u05DE\u05D5\u05E8 \u05D1\u05D9\u05DF \u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D4\u05DB\u05E0\u05D9\u05E1\u05D4 \u05D5\u05DE\u05E7\u05E9\u05D4 \u05E2\u05DC \u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05D9\u05D7\u05D9\u05D3\u05D4."
+      },
+      cycle: {
+        title: "\u05E9\u05D1\u05D9\u05E8\u05EA \u05D4\u05EA\u05DC\u05D5\u05EA \u05D4\u05DE\u05E2\u05D2\u05DC\u05D9\u05EA \u05D1\u05D9\u05DF {first} \u05DC-{second}",
+        whatToChange: "\u05DC\u05D7\u05DC\u05E5 \u05D0\u05EA \u05D4\u05D7\u05D5\u05D6\u05D4 \u05D0\u05D5 \u05D0\u05EA \u05D4-callback \u05E9-{first} \u05D5-{second} \u05D7\u05D5\u05DC\u05E7\u05D9\u05DD \u05DC\u05DE\u05DE\u05E9\u05E7 \u05D9\u05D9\u05E2\u05D5\u05D3\u05D9 \u05D0\u05D5 \u05DC-domain event, \u05DB\u05DA \u05E9\u05D4\u05EA\u05DC\u05D5\u05EA \u05EA\u05D6\u05E8\u05D5\u05DD \u05DC\u05DB\u05D9\u05D5\u05D5\u05DF \u05D0\u05D7\u05D3 \u05D1\u05DC\u05D1\u05D3.",
+        whyItMatters: "\u05EA\u05DC\u05D5\u05EA \u05D4\u05D3\u05D3\u05D9\u05EA \u05D2\u05D5\u05E8\u05DE\u05EA \u05DC\u05DB\u05DC \u05E2\u05E8\u05D9\u05DB\u05D4, \u05D2\u05DD \u05D1\u05E2\u05D6\u05E8\u05EA AI, \u05DC\u05D4\u05EA\u05D2\u05DC\u05D2\u05DC \u05DC\u05E9\u05E0\u05D9 \u05D4\u05E6\u05D3\u05D3\u05D9\u05DD, \u05DE\u05E1\u05D1\u05DB\u05EA \u05D0\u05EA \u05E1\u05D3\u05E8 \u05D4\u05D0\u05EA\u05D7\u05D5\u05DC \u05D5\u05DE\u05D5\u05E0\u05E2\u05EA \u05D1\u05D3\u05D9\u05E7\u05D4 \u05DE\u05D1\u05D5\u05D3\u05D3\u05EA \u05E9\u05DC \u05DB\u05DC \u05DE\u05D5\u05D3\u05D5\u05DC."
+      },
+      io: {
+        title: "\u05D4\u05D2\u05E0\u05D4 \u05E2\u05DC \u05D2\u05D1\u05D5\u05DC \u05D4-I/O \u05D4\u05D7\u05D9\u05E6\u05D5\u05E0\u05D9 \u05D1-{name}",
+        whatToChange: "\u05DC\u05D4\u05D5\u05E1\u05D9\u05E3 \u05D8\u05D9\u05E4\u05D5\u05DC \u05DE\u05D5\u05D1\u05E0\u05D4 \u05D1\u05E9\u05D2\u05D9\u05D0\u05D5\u05EA, \u05EA\u05DE\u05D9\u05DB\u05D4 \u05D1-timeout \u05D5\u05D1\u05D1\u05D9\u05D8\u05D5\u05DC, \u05D5\u05D4\u05E7\u05E9\u05E8 \u05D1\u05E8\u05D5\u05E8 \u05DC\u05DB\u05E9\u05DC\u05D9\u05DD \u05E1\u05D1\u05D9\u05D1 \u05D4\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05DC-{system}.",
+        whatToChangeInMethod: "\u05DC\u05D4\u05D5\u05E1\u05D9\u05E3 \u05D8\u05D9\u05E4\u05D5\u05DC \u05DE\u05D5\u05D1\u05E0\u05D4 \u05D1\u05E9\u05D2\u05D9\u05D0\u05D5\u05EA, \u05EA\u05DE\u05D9\u05DB\u05D4 \u05D1-timeout \u05D5\u05D1\u05D1\u05D9\u05D8\u05D5\u05DC, \u05D5\u05D4\u05E7\u05E9\u05E8 \u05D1\u05E8\u05D5\u05E8 \u05DC\u05DB\u05E9\u05DC\u05D9\u05DD \u05E1\u05D1\u05D9\u05D1 \u05D4\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05DC-{system} \u05D1-{method}().",
+        whyItMatters: "\u05DB\u05E9\u05D2\u05D1\u05D5\u05DC I/O \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9 \u05DC\u05D0 \u05DE\u05D5\u05D2\u05DF, \u05D7\u05E8\u05D9\u05D2\u05D5\u05EA \u05D2\u05D5\u05DC\u05DE\u05D9\u05D5\u05EA \u05E9\u05DC \u05E8\u05E9\u05EA, CLI \u05D0\u05D5 \u05D0\u05D7\u05E1\u05D5\u05DF \u05E2\u05D5\u05DC\u05D5\u05EA \u05D1\u05DE\u05E2\u05DC\u05D4 \u05DE\u05D7\u05E1\u05E0\u05D9\u05EA \u05D4\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05D1\u05DC\u05D9 \u05E9\u05D5\u05DD \u05D4\u05E7\u05E9\u05E8 \u05DC\u05D0\u05D1\u05D7\u05D5\u05DF."
+      },
+      complexity: {
+        title: "\u05E4\u05D9\u05E6\u05D5\u05DC \u05EA\u05D7\u05D5\u05DE\u05D9 \u05D4\u05D0\u05D7\u05E8\u05D9\u05D5\u05EA \u05D1\u05E0\u05E7\u05D5\u05D3\u05D4 \u05D4\u05D7\u05DE\u05D4 {name}",
+        lines: plural({ one: "\u05E9\u05D5\u05E8\u05D4 \u05D0\u05D7\u05EA", two: "\u05E9\u05EA\u05D9 \u05E9\u05D5\u05E8\u05D5\u05EA", other: "{count} \u05E9\u05D5\u05E8\u05D5\u05EA" }),
+        methods: plural({ one: "\u05DE\u05EA\u05D5\u05D3\u05D4 \u05D0\u05D7\u05EA", two: "\u05E9\u05EA\u05D9 \u05DE\u05EA\u05D5\u05D3\u05D5\u05EA", other: "{count} \u05DE\u05EA\u05D5\u05D3\u05D5\u05EA" }),
+        dependencies: plural({
+          one: "\u05EA\u05DC\u05D5\u05EA \u05D9\u05D5\u05E6\u05D0\u05EA \u05D0\u05D7\u05EA",
+          two: "\u05E9\u05EA\u05D9 \u05EA\u05DC\u05D5\u05D9\u05D5\u05EA \u05D9\u05D5\u05E6\u05D0\u05D5\u05EA",
+          other: "{count} \u05EA\u05DC\u05D5\u05D9\u05D5\u05EA \u05D9\u05D5\u05E6\u05D0\u05D5\u05EA"
+        }),
+        whatToChange: "\u05DC\u05D7\u05DC\u05E5 \u05DE-{name} ({stats}) \u05EA\u05D7\u05D5\u05DE\u05D9 \u05D0\u05D7\u05E8\u05D9\u05D5\u05EA \u05DE\u05D2\u05D5\u05D1\u05E9\u05D9\u05DD \u05DC\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05DE\u05DE\u05D5\u05E7\u05D3\u05D9\u05DD \u05E9\u05E2\u05D5\u05D1\u05D3\u05D9\u05DD \u05D9\u05D7\u05D3.",
+        whyItMatters: "\u05E8\u05D9\u05DB\u05D5\u05D6 \u05E9\u05DC \u05D9\u05D5\u05EA\u05E8 \u05DE\u05D3\u05D9 \u05EA\u05D7\u05D5\u05DE\u05D9 \u05D0\u05D7\u05E8\u05D9\u05D5\u05EA \u05D1\u05E8\u05DB\u05D9\u05D1 \u05D0\u05D7\u05D3 \u05DE\u05D2\u05D3\u05D9\u05DC \u05D0\u05EA \u05D4\u05E1\u05D9\u05DB\u05D5\u05D9 \u05DC\u05E7\u05D5\u05E0\u05E4\u05DC\u05D9\u05E7\u05D8\u05D9\u05DD \u05D1-merge, \u05D0\u05EA \u05D4\u05E2\u05D5\u05DE\u05E1 \u05D1-code review \u05D5\u05D0\u05EA \u05E8\u05D3\u05D9\u05D5\u05E1 \u05D4\u05D4\u05E9\u05E4\u05E2\u05D4 \u05E9\u05DC \u05DB\u05DC \u05E9\u05D9\u05E0\u05D5\u05D9."
+      },
+      tests: {
+        title: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05D4\u05EA\u05E0\u05D4\u05D2\u05D5\u05EA \u05DC-{names} \u05E9\u05E9\u05D5\u05E0\u05D5",
+        whatToChange: "\u05DC\u05DB\u05EA\u05D5\u05D1 \u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05D0\u05D5\u05D8\u05D5\u05DE\u05D8\u05D9\u05D5\u05EA \u05DE\u05DE\u05D5\u05E7\u05D3\u05D5\u05EA \u05DC\u05EA\u05E8\u05D7\u05D9\u05E9\u05D9\u05DD \u05D4\u05E2\u05D9\u05E7\u05E8\u05D9\u05D9\u05DD \u05D5\u05DC\u05DE\u05E7\u05E8\u05D9 \u05D4\u05E7\u05E6\u05D4 \u05E9\u05DC \u05DB\u05E9\u05DC \u05D1-{names}.",
+        whyItMatters: "\u05D7\u05D5\u05D6\u05D9\u05DD \u05D4\u05EA\u05E0\u05D4\u05D2\u05D5\u05EA\u05D9\u05D9\u05DD \u05D0\u05D5\u05D8\u05D5\u05DE\u05D8\u05D9\u05D9\u05DD \u05EA\u05D5\u05E4\u05E1\u05D9\u05DD \u05E8\u05D2\u05E8\u05E1\u05D9\u05D5\u05EA \u05DE\u05D9\u05D3, \u05DB\u05E9\u05E1\u05D5\u05DB\u05E0\u05D9 \u05E7\u05D5\u05D3 \u05DE\u05D1\u05D5\u05E1\u05E1\u05D9 AI \u05E2\u05D5\u05D1\u05D3\u05D9\u05DD \u05E2\u05DC \u05D4\u05E8\u05DB\u05D9\u05D1\u05D9\u05DD \u05D4\u05D0\u05DC\u05D4."
+      }
+    },
+    ask: {
+      steps: "\u05E9\u05DC\u05D1\u05D9\u05DD ({count})",
+      codeEvidence: "\u05E8\u05D0\u05D9\u05D5\u05EA \u05DE\u05D4\u05E7\u05D5\u05D3",
+      calls: "\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA",
+      callsLayer: "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D0\u05DC {name}: {why}",
+      calledByLayer: "\u05E0\u05E7\u05E8\u05D0\u05EA \u05E2\u05DC \u05D9\u05D3\u05D9 {name}: {why}",
+      modules: "\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD ({count})",
+      systemOverview: "{repo} \u2014 \u05E1\u05E7\u05D9\u05E8\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA",
+      primaryFlows: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05D4\u05E2\u05D9\u05E7\u05E8\u05D9\u05D5\u05EA \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4",
+      keyComponents: "\u05E8\u05DB\u05D9\u05D1\u05D9\u05DD \u05DE\u05E8\u05DB\u05D6\u05D9\u05D9\u05DD ({count})",
+      status: "\u05E1\u05D8\u05D8\u05D5\u05E1",
+      diffImpact: "\u05D4\u05D4\u05E9\u05E4\u05E2\u05D4 \u05E9\u05DC \u05D4-diff",
+      diffImpactCounts: "+{added} \u05E0\u05D5\u05E1\u05E4\u05D5, ~{modified} \u05E9\u05D5\u05E0\u05D5, -{removed} \u05D4\u05D5\u05E1\u05E8\u05D5.",
+      whatToChange: "\u05DE\u05D4 \u05DC\u05E9\u05E0\u05D5\u05EA",
+      whyItMatters: "\u05DC\u05DE\u05D4 \u05D6\u05D4 \u05D7\u05E9\u05D5\u05D1",
+      affectedFiles: "\u05E7\u05D1\u05E6\u05D9\u05DD \u05DE\u05D5\u05E9\u05E4\u05E2\u05D9\u05DD",
+      flowConnection: "\u05D7\u05D9\u05D1\u05D5\u05E8 \u05D1\u05D6\u05E8\u05D9\u05DE\u05D4",
+      kind: "\u05E1\u05D5\u05D2",
+      resolvedViaInterface: "\u05D3\u05E8\u05DA \u05DE\u05DE\u05E9\u05E7 \u05D4-DI {name}",
+      callOrTrigger: "\u05E7\u05E8\u05D9\u05D0\u05D4 / \u05D8\u05E8\u05D9\u05D2\u05E8",
+      dependency: "\u05EA\u05DC\u05D5\u05EA",
+      diffStatus: "\u05E1\u05D8\u05D8\u05D5\u05E1 \u05D1-diff",
+      source: "\u05DE\u05E7\u05D5\u05E8",
+      target: "\u05D9\u05E2\u05D3",
+      layerName: "\u05E9\u05DB\u05D1\u05EA {layer}",
+      location: "\u05DE\u05D9\u05E7\u05D5\u05DD",
+      inboundCallers: "\u05E7\u05D5\u05E8\u05D0\u05D9\u05DD \u05E0\u05DB\u05E0\u05E1\u05D9\u05DD ({count})",
+      topLevelEntrypoint: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05D1\u05E8\u05DE\u05D4 \u05D4\u05E2\u05DC\u05D9\u05D5\u05E0\u05D4",
+      outboundDependencies: "\u05EA\u05DC\u05D5\u05D9\u05D5\u05EA \u05D9\u05D5\u05E6\u05D0\u05D5\u05EA ({count})",
+      noneLeaf: "\u05D0\u05D9\u05DF (\u05E8\u05DB\u05D9\u05D1 \u05E2\u05DC\u05D4)",
+      methods: "\u05DE\u05EA\u05D5\u05D3\u05D5\u05EA ({count})",
+      structuralContext: "\u05D4\u05D4\u05E7\u05E9\u05E8 \u05D4\u05DE\u05D1\u05E0\u05D9 \u05E9\u05DC {id} \u05D1-{repo}, \u05DC\u05E4\u05D9 MoleCode.",
+      question: "\u05D4\u05E9\u05D0\u05DC\u05D4",
+      synthesizedNote: "\u05E0\u05D1\u05E0\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05DE\u05D4\u05E0\u05D9\u05EA\u05D5\u05D7 \u05D4\u05E1\u05D8\u05D8\u05D9 \u05E9\u05DC MoleCode: \u05D4-AST, \u05D2\u05E8\u05E3 \u05D4\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05D5\u05D4-DI, \u05D5\u05D4-diff \u05D1-Git."
+    }
+  }
+};
+
+// src/i18n/languages.ts
+var LANGUAGES = {
+  en: {
+    englishName: "English",
+    nativeName: "English",
+    locale: "en-US",
+    dir: "ltr",
+    script: "Latin",
+    aliases: [],
+    catalog: en
+  },
+  he: {
+    englishName: "Hebrew",
+    nativeName: "\u05E2\u05D1\u05E8\u05D9\u05EA",
+    locale: "he-IL",
+    dir: "rtl",
+    script: "Hebrew",
+    aliases: ["iw"],
+    catalog: he
+  }
+};
+var DEFAULT_LANGUAGE = "en";
+var LANGUAGE_CODES = Object.keys(LANGUAGES);
+function getLanguage(code) {
+  return LANGUAGES[code];
+}
+var WORD_PATTERN = new RegExp("\\p{L}+", "gu");
+
+// src/i18n/index.ts
+var translatorCache = /* @__PURE__ */ new Map();
+var RELATIVE_TIME_STEPS = [
+  ["second", 60],
+  ["minute", 60],
+  ["hour", 24],
+  ["day", 7],
+  ["week", 4.345],
+  ["month", 12],
+  ["year", Number.POSITIVE_INFINITY]
+];
+function buildTranslator(language) {
+  const definition = getLanguage(language);
+  const source = {
+    language,
+    locale: definition.locale,
+    dir: definition.dir,
+    catalog: definition.catalog,
+    fallbackCatalog: language === "en" ? void 0 : LANGUAGES.en.catalog
+  };
+  const translate = ((key, params) => translateWith(source, key, params));
+  return Object.assign(translate, {
+    language,
+    locale: definition.locale,
+    dir: definition.dir,
+    template: (key, count) => resolveTemplate(source, key, count),
+    formatNumber: (value, options) => new Intl.NumberFormat(definition.locale, options).format(value),
+    formatList: (items, type = "conjunction") => new Intl.ListFormat(definition.locale, { style: "long", type }).format(items),
+    formatDateTime: (value, options) => new Intl.DateTimeFormat(definition.locale, options).format(
+      value instanceof Date ? value : new Date(value)
+    ),
+    formatTimeAgo: (elapsedMs) => {
+      const formatter = new Intl.RelativeTimeFormat(definition.locale, {
+        numeric: "auto"
+      });
+      let amount = Math.max(0, elapsedMs) / 1e3;
+      for (const [unit, unitsInNext] of RELATIVE_TIME_STEPS) {
+        if (amount < unitsInNext) {
+          return formatter.format(-Math.round(amount), unit);
+        }
+        amount /= unitsInNext;
+      }
+      return formatter.format(-Math.round(amount), "year");
+    }
+  });
+}
+function createTranslator(language) {
+  let translator = translatorCache.get(language);
+  if (!translator) {
+    translator = buildTranslator(language);
+    translatorCache.set(language, translator);
+  }
+  return translator;
+}
+
+// src/core/analyzer/polyglot-parser.ts
 function detectLanguage(filePath) {
   const ext = path.posix.extname(filePath.replace(/\\/g, "/")).toLowerCase();
   if (ext === ".cs") return "csharp";
@@ -102,33 +3469,15 @@ function formatArchitecturalTitle(symbolName, kind, layer) {
   }
   return words.join(" ");
 }
-var TRIGGER_ROLE = {
-  http_route: "HTTP entry point",
-  cli_command: "Command-line entry point",
-  mcp_tool: "Agent tool entry point",
-  ui_action: "UI entry point",
-  event_consumer: "Event handler",
-  scheduled_job: "Scheduled job",
-  orchestrator: "Workflow coordinator"
-};
-var LAYER_ROLE = {
-  presentation: "Screen component",
-  api: "Request handler",
-  application: "Workflow coordinator",
-  domain: "Business rules",
-  infrastructure: "Infrastructure adapter",
-  shared: "Shared types & helpers",
-  external: "External system"
-};
-function describeStructuralRole(facts) {
-  if (facts.triggerKind) return TRIGGER_ROLE[facts.triggerKind];
-  if (facts.kind === "interface") return "Contract";
-  if (facts.kind === "repository") return "Data store";
-  if (facts.kind === "record") return "Data shape";
+function describeStructuralRole(facts, t = createTranslator(DEFAULT_LANGUAGE)) {
+  if (facts.triggerKind) return t(`fallback.structure.roles.trigger.${facts.triggerKind}`);
+  if (facts.kind === "interface") return t("fallback.structure.roles.contract");
+  if (facts.kind === "repository") return t("fallback.structure.roles.dataStore");
+  if (facts.kind === "record") return t("fallback.structure.roles.dataShape");
   if (facts.layer === "infrastructure" && facts.touchesExternalSystems) {
-    return "I/O adapter";
+    return t("fallback.structure.roles.ioAdapter");
   }
-  return LAYER_ROLE[facts.layer] ?? "Building block";
+  return facts.layer ? t(`fallback.structure.roles.layer.${facts.layer}`) : t("fallback.structure.roles.buildingBlock");
 }
 function synthesizeRolePhrase(_symbolName, kind, layer) {
   return describeStructuralRole({ kind, layer });
@@ -164,33 +3513,14 @@ function describeNodePurpose(params) {
     summarySource: "structural"
   };
 }
-var TRIGGER_PURPOSE = {
-  http_route: "Entry point for HTTP requests: it takes each request and passes it to the code that does the work.",
-  cli_command: "Entry point for command-line runs: it reads what was asked for and starts the work.",
-  mcp_tool: "Entry point for AI agent tool calls: it takes each call and passes it to the code that answers it.",
-  ui_action: "Entry point for what the user does on screen.",
-  event_consumer: "Picks up incoming events or messages and processes them.",
-  scheduled_job: "Runs on a schedule, without anyone asking.",
-  orchestrator: "Coordinates a workflow that other parts of the system start."
-};
-function describeStructuralPurpose(facts) {
-  if (facts.triggerKind) return TRIGGER_PURPOSE[facts.triggerKind];
-  if (facts.kind === "interface") {
-    return "A contract that implementations follow, so callers depend on its shape rather than on one implementation.";
+function describeStructuralPurpose(facts, t = createTranslator(DEFAULT_LANGUAGE)) {
+  if (facts.triggerKind) return t(`fallback.structure.purposes.trigger.${facts.triggerKind}`);
+  if (facts.kind === "interface") return t("fallback.structure.purposes.contract");
+  if (facts.kind === "record") return t("fallback.structure.purposes.dataShape");
+  if (facts.layer === "infrastructure" && facts.touchesExternalSystems) {
+    return t("fallback.structure.purposes.infrastructureIo");
   }
-  if (facts.kind === "record") {
-    return "A data shape passed between parts of the system.";
-  }
-  const byLayer = {
-    presentation: "Part of the user interface.",
-    api: "Takes requests from outside and passes them to the code that does the work.",
-    application: "Coordinates work across other parts of the code.",
-    domain: "Holds logic that other parts of the code depend on.",
-    infrastructure: facts.touchesExternalSystems ? "Reads from and writes to systems outside the code, such as files, Git or remote services." : "Low-level plumbing that other parts build on.",
-    shared: "Types and helpers shared across modules.",
-    external: "A system outside this codebase that the code talks to."
-  };
-  return byLayer[facts.layer] ?? "A building block used by other parts of the code.";
+  return facts.layer ? t(`fallback.structure.purposes.layer.${facts.layer}`) : t("fallback.structure.purposes.buildingBlock");
 }
 var CODE_SYMBOL_EXTERNAL_PATTERNS = [
   {

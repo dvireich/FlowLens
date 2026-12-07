@@ -33,13 +33,68 @@ import * as path from "node:path";
 function plural(forms) {
   return { kind: "plural", ...forms };
 }
-
-// src/i18n/locales/staging/fallback.ts
-var en = {};
-var he = {};
+var FIRST_STRONG_ISOLATE = "\u2068";
+var POP_DIRECTIONAL_ISOLATE = "\u2069";
+var PLACEHOLDER_PATTERN = /\{(\w+)\}/g;
+function isPluralForms(value) {
+  return typeof value === "object" && value !== null && value.kind === "plural";
+}
+function lookupCatalogEntry(catalog, key) {
+  let node = catalog;
+  for (const segment of key.split(".")) {
+    if (typeof node !== "object" || node === null || isPluralForms(node)) {
+      return void 0;
+    }
+    node = node[segment];
+  }
+  if (typeof node === "string" || isPluralForms(node)) {
+    return node;
+  }
+  return void 0;
+}
+function selectPluralForm(forms, count, locale) {
+  if (count === 0 && forms.zero !== void 0) {
+    return forms.zero;
+  }
+  const category = new Intl.PluralRules(locale).select(count);
+  return forms[category] ?? forms.other;
+}
+function isolateBidi(text) {
+  return `${FIRST_STRONG_ISOLATE}${text}${POP_DIRECTIONAL_ISOLATE}`;
+}
+function interpolate(template, params, direction, locale) {
+  if (!params) {
+    return template;
+  }
+  return template.replace(PLACEHOLDER_PATTERN, (placeholder, name) => {
+    const value = params[name];
+    if (value === void 0) {
+      return placeholder;
+    }
+    if (typeof value === "number") {
+      return new Intl.NumberFormat(locale).format(value);
+    }
+    return direction === "rtl" ? isolateBidi(value) : value;
+  });
+}
+function resolveTemplate(source, key, count) {
+  const entry = lookupCatalogEntry(source.catalog, key) ?? (source.fallbackCatalog ? lookupCatalogEntry(source.fallbackCatalog, key) : void 0);
+  if (entry === void 0) {
+    return key;
+  }
+  if (typeof entry === "string") {
+    return entry;
+  }
+  return selectPluralForm(entry, count ?? 0, source.locale);
+}
+function translateWith(source, key, params) {
+  const count = typeof params?.count === "number" ? params.count : void 0;
+  const template = resolveTemplate(source, key, count);
+  return interpolate(template, params, source.dir, source.locale);
+}
 
 // src/i18n/locales/en.ts
-var en2 = {
+var en = {
   common: {
     close: "Close",
     cancel: "Cancel",
@@ -1104,11 +1159,543 @@ var en2 = {
       removedFor: "Removed MoleCode integration for {tool}."
     }
   },
-  fallback: en
+  fallback: {
+    common: {
+      namesAndMore: plural({ one: "{names} and {count} more", other: "{names} and {count} more" }),
+      namesAndOtherParts: plural({
+        one: "{names} and {count} other part",
+        other: "{names} and {count} other parts"
+      })
+    },
+    system: {
+      handlesTwo: "{repo} \u2014 Handles {first} and {second} end to end.",
+      runsOne: "{repo} \u2014 Runs {first} end to end.",
+      narrative: "{repo} \u2014 Coordinates {stages} end to end.",
+      narrativeChanged: plural({
+        one: "{repo} \u2014 Coordinates {stages} end to end ({count} area modified in this diff).",
+        other: "{repo} \u2014 Coordinates {stages} end to end ({count} areas modified in this diff)."
+      }),
+      coreWorkflows: "core application workflows"
+    },
+    concepts: {
+      usedIn: "Used in {repo} workflows."
+    },
+    externalSystems: {
+      "azure-eventhub": "Event Hubs",
+      "service-bus": "Service Bus",
+      "blob-storage": "blob storage",
+      "sql-database": "SQL database",
+      kusto: "Kusto",
+      "cosmos-nosql": "Cosmos DB",
+      "redis-cache": "Redis",
+      "key-vault": "Key Vault",
+      "ai-provider": "AI models",
+      github: "GitHub",
+      "azure-devops": "Azure DevOps",
+      "git-vcs": "Git",
+      filesystem: "local files",
+      "http-api": "web services"
+    },
+    externalSystemNouns: {
+      "azure-eventhub": "Event Hub",
+      "service-bus": "Service Bus",
+      "blob-storage": "blob storage",
+      "sql-database": "SQL database",
+      kusto: "Kusto",
+      "cosmos-nosql": "Cosmos DB",
+      "redis-cache": "Redis",
+      "key-vault": "Key Vault",
+      "ai-provider": "AI model",
+      github: "GitHub",
+      "azure-devops": "Azure DevOps",
+      "git-vcs": "Git",
+      filesystem: "local file",
+      "http-api": "web service"
+    },
+    entryKinds: {
+      http_route: "HTTP",
+      cli_command: "CLI",
+      mcp_tool: "MCP",
+      event_consumer: "background worker",
+      scheduled_job: "scheduled jobs",
+      ui_action: "UI",
+      orchestrator: "orchestrator"
+    },
+    entryAudiences: {
+      cli_command: "the terminal",
+      http_route: "a browser or any HTTP client",
+      mcp_tool: "AI agents over MCP",
+      event_consumer: "background workers",
+      scheduled_job: "a schedule",
+      ui_action: "the screen",
+      orchestrator: "other code"
+    },
+    architecture: {
+      usesIts: "Uses its {names}.",
+      toolingName: "Tooling",
+      toolingPurpose: "Support files outside the product that nothing in it depends on: {files}.",
+      integrationsName: "Integrations",
+      integrationsNameWithKinds: "Integrations ({kinds})",
+      uiName: "{name} UI",
+      userInterfaceName: "User interface",
+      accessName: "{systems} access",
+      sharedPartsName: "Shared parts",
+      integrations: "Lets you use {repo} from {audiences}.",
+      drawsTopic: "Draws the {topic} on screen.",
+      drawsScreen: "Draws what you see on screen.",
+      talks: "Talks to {systems} for the rest of {repo}.",
+      talksAbout: "Talks to {systems} to work with the {topic}.",
+      handles: "Handles the {topic}.",
+      holdsCode: "Holds the {word} code.",
+      supports: "Supports the rest of {repo}."
+    },
+    stages: {
+      blueprints: {
+        presentation: {
+          subtitle: "User Interface & Interactive Views",
+          trigger: "Captures user navigation, filtering, and interactive inspection across the visual workspace",
+          outcome: "translating user intent into live state updates and backend requests"
+        },
+        api: {
+          subtitle: "Request Ingress & Host Entrypoints",
+          trigger: "Receives incoming requests from clients, command-line invocations, and connected agent hosts",
+          outcome: "validating parameters and routing commands into core application workflows"
+        },
+        application: {
+          subtitle: "Core Workflows & Orchestration",
+          trigger: "Coordinates the primary business and analysis workflows end to end",
+          outcome: "enforcing rules, transforming data, and orchestrating downstream services"
+        },
+        domain: {
+          subtitle: "Domain Rules & Service Contracts",
+          trigger: "Encapsulates core domain entities, provider policies, and business invariants",
+          outcome: "keeping core rules consistent and independent of external transport details"
+        },
+        infrastructure: {
+          subtitle: "Persistence & System Adapters",
+          trigger: "Executes data storage, repository queries, and low-level system operations",
+          outcome: "bridging internal domain operations with concrete storage and runtime adapters"
+        },
+        shared: {
+          subtitle: "Shared Schemas & Utilities",
+          trigger: "Defines shared data models and cross-cutting contracts",
+          outcome: "ensuring type-safe communication across every system layer"
+        },
+        external: {
+          subtitle: "External Services & Runtime Boundaries",
+          trigger: "Integrates with external network APIs, databases, and host runtimes",
+          outcome: "completing end-to-end I/O across external system boundaries"
+        }
+      },
+      description: "{trigger}, focusing on {themes} and {outcome}.",
+      descriptionPlain: "{trigger}, {outcome}.",
+      externalDescription: "Connects the application to {systems}, handling external network requests, persistence stores, and host runtime operations.",
+      titles: {
+        externalOne: "{name} Boundary",
+        externalMany: "{names} Systems",
+        externalDefault: "External Systems & Services",
+        presentation: "{concept} Visual Experience",
+        presentationDefault: "Interactive Visual Workspace",
+        api: "{concept} Request Entrypoints",
+        apiDefault: "Request & Host Entrypoints",
+        application: "{concept} Workflow Pipeline",
+        applicationDefault: "Core Workflow Orchestration",
+        domain: "{concept} Domain Logic",
+        domainDefault: "Core Domain Rules & Providers",
+        infrastructure: "{concept} Data & System Adapters",
+        infrastructureDefault: "Data Persistence & System Adapters",
+        shared: "Shared Contracts & Schemas",
+        default: "System Flow Stage"
+      },
+      themes: {
+        graphVisualization: "interactive graph visualization",
+        inspectionControls: "contextual inspection and review controls",
+        providerConfiguration: "provider configuration and health checks",
+        httpStreaming: "local HTTP and live event streaming",
+        mcpTools: "Model Context Protocol agent tools",
+        hostIntegration: "command-line and IDE host integration",
+        targetResolution: "repository, branch, and pull request resolution",
+        codeAnalysis: "multi-language code structure and semantic diff analysis",
+        hotspotDetection: "proactive architectural hotspot detection",
+        aiAutomation: "AI question answering and isolated worktree pull requests",
+        forgeIntegration: "GitHub and Azure DevOps pull request integration",
+        riskValidation: "real-time fraud and risk validation",
+        payments: "checkout and payment processing",
+        orders: "order lifecycle and invoice calculation",
+        ledger: "durable ledger and database persistence",
+        gitInspection: "non-destructive Git object and diff inspection",
+        stemProcessing: "{stem} processing"
+      },
+      defaultStems: {
+        request: "Request",
+        core: "Core",
+        domain: "Domain",
+        storage: "Storage"
+      },
+      subFlows: {
+        visualCanvas: {
+          title: "Interactive Flow & Graph Canvas",
+          role: "Spatial Rendering & Semantic Zoom",
+          description: "Computes non-overlapping layouts, routes directional flow arrows, and renders interactive cards across zoom levels."
+        },
+        controlsDrawers: {
+          title: "Navigation, Inspection & Review Panels",
+          role: "Sidebar, Q&A & Change Controls",
+          description: "Provides target switching, deep architectural Q&A, improvement review cards, and queued agent change controls."
+        },
+        clientState: {
+          title: "Workspace State & Live Event Sync",
+          role: "Application Shell & Server Sync",
+          description: "Coordinates application state, theme preferences, API calls, and live Server-Sent Events synchronization."
+        },
+        httpSse: {
+          title: "HTTP API & Live Event Stream",
+          role: "REST Endpoints & SSE Broadcast",
+          description: "Serves the web interface, handles target and review API requests, and streams real-time graph updates to clients."
+        },
+        hostEntrypoints: {
+          title: "CLI, Copilot Canvas & MCP Entrypoints",
+          role: "Developer & Agent Host Bridges",
+          description: "Connects command-line invocations, GitHub Copilot side-panel canvases, and MCP coding agents to the live engine."
+        },
+        apiStem: {
+          title: "{stem} Request Handling",
+          role: "Endpoint Validation & Dispatch",
+          description: "Accepts incoming {stemLower} requests, validates inputs, and dispatches execution to application services."
+        },
+        codeDiffAnalysis: {
+          title: "Code Structure & Git Diff Analysis",
+          role: "AST Extraction & Blast Radius",
+          description: "Extracts classes, interfaces, and call edges across languages while mapping added, modified, and removed code changes."
+        },
+        targetResolution: {
+          title: "Repository, Branch & PR Resolution",
+          role: "Non-Destructive Ref Loader",
+          description: "Resolves local checkouts, branch comparisons, and remote GitHub or Azure DevOps pull requests without altering working files."
+        },
+        agentExecution: {
+          title: "AI Insights & Worktree PR Automation",
+          role: "Grounded Q&A & Autonomous Edits",
+          description: "Answers deep architectural questions and applies queued code changes inside isolated Git worktrees to open pull requests."
+        },
+        flowSynthesis: {
+          title: "System Flow & Hotspot Orchestration",
+          role: "Pipeline Synthesis & Quality Checks",
+          description: "Synthesizes end-to-end system flows, detects architectural improvement hotspots, and coordinates live workspace refreshes."
+        },
+        riskValidation: {
+          title: "Risk & Policy Validation",
+          role: "Pre-Execution Safety Checks",
+          description: "Evaluates business rules and real-time risk signals before allowing downstream state mutations."
+        },
+        appStem: {
+          title: "{stem} Workflow Coordination",
+          role: "Business Process Orchestration",
+          description: "Orchestrates {stemLower} operations across domain policies and persistence boundaries."
+        },
+        forgeClients: {
+          title: "GitHub & Azure DevOps Forge Clients",
+          role: "Multi-Forge Auth & PR Operations",
+          description: "Authenticates via environment tokens or Git credentials to inspect and create pull requests across GitHub and Azure DevOps."
+        },
+        aiSettings: {
+          title: "Pluggable AI Providers & Settings",
+          role: "Model Routing & Configuration",
+          description: "Manages pluggable AI backends, encrypted local settings, and structured multi-file edit plans."
+        },
+        domainStem: {
+          title: "{stem} Domain Rules",
+          role: "Core Entities & Contracts",
+          description: "Defines {stemLower} domain rules, calculations, and shared service contracts."
+        },
+        gitVcs: {
+          title: "Git Object & Diff Inspection",
+          role: "Version Control Adapter",
+          description: "Reads source trees directly from Git commits, branches, and pull request refs while parsing unified diffs."
+        },
+        infraStem: {
+          title: "{stem} Persistence & Gateways",
+          role: "Repository & Storage Adapter",
+          description: "Persists and retrieves {stemLower} records across underlying database and storage systems."
+        },
+        external: {
+          role: "External System Boundary",
+          description: "External integration boundary for {nameLower} operations."
+        }
+      },
+      edges: {
+        directBypass: "direct bypass",
+        externalIo: "external I/O",
+        serviceCall: "service call",
+        invokes: "invokes",
+        flowsTo: "flows to"
+      }
+    },
+    structure: {
+      roles: {
+        trigger: {
+          http_route: "HTTP entry point",
+          cli_command: "Command-line entry point",
+          mcp_tool: "Agent tool entry point",
+          ui_action: "UI entry point",
+          event_consumer: "Event handler",
+          scheduled_job: "Scheduled job",
+          orchestrator: "Workflow coordinator"
+        },
+        layer: {
+          presentation: "Screen component",
+          api: "Request handler",
+          application: "Workflow coordinator",
+          domain: "Business rules",
+          infrastructure: "Infrastructure adapter",
+          shared: "Shared types & helpers",
+          external: "External system"
+        },
+        contract: "Contract",
+        dataStore: "Data store",
+        dataShape: "Data shape",
+        ioAdapter: "I/O adapter",
+        buildingBlock: "Building block"
+      },
+      purposes: {
+        trigger: {
+          http_route: "Entry point for HTTP requests: it takes each request and passes it to the code that does the work.",
+          cli_command: "Entry point for command-line runs: it reads what was asked for and starts the work.",
+          mcp_tool: "Entry point for AI agent tool calls: it takes each call and passes it to the code that answers it.",
+          ui_action: "Entry point for what the user does on screen.",
+          event_consumer: "Picks up incoming events or messages and processes them.",
+          scheduled_job: "Runs on a schedule, without anyone asking.",
+          orchestrator: "Coordinates a workflow that other parts of the system start."
+        },
+        contract: "A contract that implementations follow, so callers depend on its shape rather than on one implementation.",
+        dataShape: "A data shape passed between parts of the system.",
+        layer: {
+          presentation: "Part of the user interface.",
+          api: "Takes requests from outside and passes them to the code that does the work.",
+          application: "Coordinates work across other parts of the code.",
+          domain: "Holds logic that other parts of the code depend on.",
+          infrastructure: "Low-level plumbing that other parts build on.",
+          shared: "Types and helpers shared across modules.",
+          external: "A system outside this codebase that the code talks to."
+        },
+        infrastructureIo: "Reads from and writes to systems outside the code, such as files, Git or remote services.",
+        buildingBlock: "A building block used by other parts of the code."
+      }
+    },
+    journeys: {
+      theApp: "the app",
+      executeMethod: "Execute {name}",
+      titles: {
+        http: "Use {product} over HTTP",
+        cli: "Use {product} from the terminal",
+        mcp: "Let AI agents use {product}",
+        mcpVia: "Let AI agents use {product} via {channel}",
+        event: "Process {subject} work in the background",
+        scheduled: "Run scheduled {subject} work",
+        ui: "Use {product} on screen",
+        core: "Run the core {subject} work",
+        persistTail: "Persist SQL {noun}",
+        stateNoun: "{subject} State",
+        orderLedgerState: "Order & Ledger State"
+      },
+      habits: {
+        bypass: "It writes straight to storage, skipping the layer that normally sits in between.",
+        retry: "It retries calls that fail instead of giving up at once.",
+        guard: "It stops early when the input is not usable.",
+        tryCatch: "It catches failures so one error does not stop the whole run."
+      },
+      steps: {
+        removed: "{title} used to take part in this journey; this change removes it.",
+        startsAndMovesOn: "The journey starts here and moves on to {callees}.",
+        endsReaching: "The journey ends here, where it reaches {systems}.",
+        startsHere: "The journey starts here.",
+        handsWorkTo: "It hands the work to {callees}.",
+        usedByAndCalls: "Used by {callers}, it calls on {callees}.",
+        usedBy: "Used by {callers}.",
+        callsOn: "It calls on {callees}.",
+        worksWith: "It works with {systems}."
+      },
+      triggers: {
+        ui_action: "Starts when you click or type in the app.",
+        http_route: "Starts when a request arrives over HTTP.",
+        cli_command: "Starts when you run a command in the terminal.",
+        mcp_tool: "Starts when an AI agent calls one of its tools.",
+        event_consumer: "Starts when new work arrives in the background.",
+        scheduled_job: "Starts on a schedule, without anyone asking.",
+        orchestrator: "Starts when another part of the app asks for this work."
+      },
+      startsAtRoute: "Starts when a request arrives at {route}.",
+      outcomes: {
+        ui_action: "The screen updates to show you the result.",
+        http_route: "The caller gets the answer back.",
+        cli_command: "You get the result in the terminal or in your browser.",
+        mcp_tool: "The agent gets the answer back to use in its work.",
+        event_consumer: "The result is handed back to the part that sent the work.",
+        scheduled_job: "The work is done and saved for later.",
+        orchestrator: "The result goes back to the part that asked for it."
+      },
+      alongTheWay: "Along the way it {effects}.",
+      effects: {
+        filesystem: "reads and saves files on this computer",
+        "git-vcs": "reads your Git history",
+        github: "talks to GitHub",
+        "azure-devops": "talks to Azure DevOps",
+        "ai-provider": "asks an AI model",
+        "http-api": "calls web services",
+        "sql-database": "reads and writes the database",
+        "cosmos-nosql": "reads and writes the document store",
+        "redis-cache": "uses a fast cache",
+        "blob-storage": "stores and fetches files in cloud storage",
+        "service-bus": "sends and receives queue messages",
+        "azure-eventhub": "streams events",
+        kusto: "queries the analytics store",
+        "key-vault": "fetches secrets"
+      },
+      unreached: {
+        noCallers: "0 callers and 0 imports from any module in the repository",
+        referencedOnly: "Referenced only by unreached code ({callers}) \u2014 0 paths from any entrypoint"
+      }
+    },
+    changes: {
+      retiredStep: "Retired legacy step removed in this change",
+      newStep: "New step ({title}): {purpose}",
+      addsToHandle: "Adds {title} to handle {what}",
+      updatesHow: "Updates how {title} handles {methods}",
+      refines: "Refines the request and data handling inside {title}",
+      introduces: "Introduces {steps}",
+      introducesTo: "Introduces {steps} to {methods}",
+      bypassFromTo: "adds a direct bypass call from {source} straight to {target}",
+      retires: "Retires {steps}",
+      retiresAfter: "{summary}; retires {steps}",
+      clauses: {
+        bypassCall: "adds a direct Layer Bypass call straight to {targets}",
+        connectsTo: "connects to {targets}",
+        adds: "adds {items}",
+        removes: "removes {items}",
+        safetyCheck: "adds a safety check ({rule})",
+        callsDirectly: "now calls {targets} directly across layers",
+        nowConnectsTo: "now connects to {targets}",
+        addsSupport: "adds support to {actions}",
+        handlesRoutes: "adds handling for {routes}",
+        reportsError: 'reports "{message}" when validation fails',
+        updatesControls: 'updates "{label}" interface controls',
+        updatesStatus: "updates HTTP {codes} response handling",
+        readsSettings: "reads {keys} settings",
+        tracks: "tracks {fields}",
+        updates: "updates {actions}",
+        retiresCalls: "retires calls to {targets}"
+      },
+      decisions: {
+        guard: "input validation guards",
+        retry: "automatic retry checks",
+        errors: "error handling checks",
+        branch: "conditional routing rules",
+        loop: "batch loop processing"
+      },
+      node: {
+        addsView: "Adds the {title} interface view{details}.",
+        viewFor: " for {labels}",
+        viewTo: " to {actions}",
+        viewSendsTo: " and send actions to {targets}",
+        addsRoute: "Adds {title} handling {route} requests{details}.",
+        incomingHttp: "incoming HTTP",
+        routeTo: " to {actions}",
+        routeThrough: " through {targets}",
+        introducesActions: "Introduces {title} to {actions}{details}.",
+        using: " using {targets}",
+        enforcing: " while enforcing {rules}",
+        introducesContract: "Introduces {title} data contract tracking {fields}.",
+        introducesConnecting: "Introduces {title} connecting workflow steps with {targets}.",
+        introducesHandling: "Introduces {title} to handle {what} operations in the workflow.",
+        removesSoNoLonger: "Removes {title} so {callers} no longer runs {actions}.",
+        removesDisconnects: "Removes {title} and disconnects it from {callers}.",
+        removesRetires: "Removes {title} and retires its {actions} logic.",
+        removes: "Removes {title} from the active system workflow.",
+        updatesLogic: "Updates {title} logic for {action}.",
+        externalBoundary: "External integration boundary connecting the system to {system}."
+      },
+      rationale: {
+        retired: "Retires unused legacy code so callers follow one clear active path.",
+        resilience: "Keeps temporary network or service failures from crashing the request.",
+        validation: "Catches invalid or risky inputs early before downstream state changes.",
+        external: "Connects this step to live external storage or APIs needed by the feature.",
+        screen: "Gives the user clearer visibility and direct controls right from the screen.",
+        general: "Supports the updated end-to-end behavior on this branch."
+      }
+    },
+    improvements: {
+      layerName: "{layer} layer",
+      directCall: "direct call",
+      bypass: {
+        title: "Decouple {source} from direct {target} access",
+        whatToChange: "Route {source} ({sourceLayer}) through an application service or interface instead of calling {target} ({targetLayer}) directly via {via}.",
+        whyItMatters: "Direct entrypoint-to-infrastructure coupling bypasses domain validation, duplicates orchestration rules across entrypoints, and makes unit testing harder."
+      },
+      cycle: {
+        title: "Break circular dependency between {first} and {second}",
+        whatToChange: "Extract the shared contract or callback shared by {first} and {second} into a dedicated interface or domain event so dependency flow becomes one-way.",
+        whyItMatters: "Mutual dependencies create tight ripple effects during AI-assisted edits, complicate initialization order, and prevent isolated module testing."
+      },
+      io: {
+        title: "Guard external I/O boundary in {name}",
+        whatToChange: "Add structured error handling, timeout/cancellation awareness, and actionable failure context around {system} calls.",
+        whatToChangeInMethod: "Add structured error handling, timeout/cancellation awareness, and actionable failure context around {system} calls in {method}().",
+        whyItMatters: "Unguarded external I/O boundaries propagate raw network, CLI, or storage exceptions up the call stack without diagnostic context."
+      },
+      complexity: {
+        title: "Split responsibilities in hotspot {name}",
+        lines: plural({ one: "{count} line", other: "{count} lines" }),
+        methods: plural({ one: "{count} method", other: "{count} methods" }),
+        dependencies: plural({ one: "{count} outbound dependency", other: "{count} outbound dependencies" }),
+        whatToChange: "Extract cohesive sub-responsibilities from {name} ({stats}) into focused collaborator modules.",
+        whyItMatters: "Concentrating too many responsibilities in one component increases merge conflicts, cognitive load during code review, and blast radius on every change."
+      },
+      tests: {
+        title: "Add behavioral tests covering modified {names}",
+        whatToChange: "Create focused automated tests exercising the primary scenarios and failure edge cases of {names}.",
+        whyItMatters: "Automated behavioral contracts catch regressions immediately when AI coding agents iterate on these components."
+      }
+    },
+    ask: {
+      steps: "Steps ({count})",
+      codeEvidence: "Code evidence",
+      calls: "Calls",
+      callsLayer: "calls {name}: {why}",
+      calledByLayer: "called by {name}: {why}",
+      modules: "Modules ({count})",
+      systemOverview: "{repo} \u2014 System Overview",
+      primaryFlows: "Primary End-to-End Flows",
+      keyComponents: "Key Components ({count})",
+      status: "status",
+      diffImpact: "Active Diff Impact",
+      diffImpactCounts: "+{added} added, ~{modified} modified, -{removed} removed.",
+      whatToChange: "What to change",
+      whyItMatters: "Why it matters",
+      affectedFiles: "Affected files",
+      flowConnection: "Flow Connection",
+      kind: "Kind",
+      resolvedViaInterface: "resolved via DI interface {name}",
+      callOrTrigger: "Call / Trigger",
+      dependency: "dependency",
+      diffStatus: "Diff Status",
+      source: "Source",
+      target: "Target",
+      layerName: "{layer} layer",
+      location: "Location",
+      inboundCallers: "Inbound Callers ({count})",
+      topLevelEntrypoint: "Top-level entrypoint",
+      outboundDependencies: "Outbound Dependencies ({count})",
+      noneLeaf: "None (leaf component)",
+      methods: "Methods ({count})",
+      structuralContext: "MoleCode structural context for {id} in {repo}.",
+      question: "Question",
+      synthesizedNote: "Synthesized directly from MoleCode static AST, DI call graph, and Git diff."
+    }
+  }
 };
 
 // src/i18n/locales/he.ts
-var he2 = {
+var he = {
   common: {
     close: "\u05E1\u05D2\u05D9\u05E8\u05D4",
     cancel: "\u05D1\u05D9\u05D8\u05D5\u05DC",
@@ -2183,7 +2770,545 @@ var he2 = {
       removedFor: "\u05D4\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D4 \u05E9\u05DC MoleCode \u05D4\u05D5\u05E1\u05E8\u05D4 \u05DE-{tool}."
     }
   },
-  fallback: he
+  fallback: {
+    common: {
+      namesAndMore: plural({ one: "{names} \u05D5\u05E2\u05D5\u05D3 \u05D0\u05D7\u05D3", other: "{names} \u05D5\u05E2\u05D5\u05D3 {count}" }),
+      namesAndOtherParts: plural({
+        one: "{names} \u05D5\u05E8\u05DB\u05D9\u05D1 \u05E0\u05D5\u05E1\u05E3",
+        two: "{names} \u05D5\u05E2\u05D5\u05D3 \u05E9\u05E0\u05D9 \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD",
+        other: "{names} \u05D5\u05E2\u05D5\u05D3 {count} \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD"
+      })
+    },
+    system: {
+      handlesTwo: "{repo} \u2014 \u05DE\u05D0\u05E4\u05E9\u05E8 {first} \u05D5\u05D2\u05DD {second}, \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4.",
+      runsOne: "{repo} \u2014 \u05DE\u05D0\u05E4\u05E9\u05E8 {first}, \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4.",
+      narrative: "{repo} \u2014 \u05DE\u05EA\u05D0\u05DD \u05D0\u05EA {stages} \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4.",
+      narrativeChanged: plural({
+        one: "{repo} \u2014 \u05DE\u05EA\u05D0\u05DD \u05D0\u05EA {stages} \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4 (\u05D0\u05D6\u05D5\u05E8 \u05D0\u05D7\u05D3 \u05D4\u05E9\u05EA\u05E0\u05D4 \u05D1-diff \u05D4\u05D6\u05D4).",
+        two: "{repo} \u2014 \u05DE\u05EA\u05D0\u05DD \u05D0\u05EA {stages} \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4 (\u05E9\u05E0\u05D9 \u05D0\u05D6\u05D5\u05E8\u05D9\u05DD \u05D4\u05E9\u05EA\u05E0\u05D5 \u05D1-diff \u05D4\u05D6\u05D4).",
+        other: "{repo} \u2014 \u05DE\u05EA\u05D0\u05DD \u05D0\u05EA {stages} \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4 ({count} \u05D0\u05D6\u05D5\u05E8\u05D9\u05DD \u05D4\u05E9\u05EA\u05E0\u05D5 \u05D1-diff \u05D4\u05D6\u05D4)."
+      }),
+      coreWorkflows: "\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05D4\u05DC\u05D9\u05D1\u05D4 \u05E9\u05DC \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4"
+    },
+    concepts: {
+      usedIn: "\u05DE\u05E9\u05DE\u05E9 \u05D1\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9\u05DD \u05E9\u05DC {repo}."
+    },
+    externalSystems: {
+      "azure-eventhub": "Event Hubs",
+      "service-bus": "Service Bus",
+      "blob-storage": "blob storage",
+      "sql-database": "\u05DE\u05E1\u05D3 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD SQL",
+      kusto: "Kusto",
+      "cosmos-nosql": "Cosmos DB",
+      "redis-cache": "Redis",
+      "key-vault": "Key Vault",
+      "ai-provider": "\u05DE\u05D5\u05D3\u05DC\u05D9 AI",
+      github: "GitHub",
+      "azure-devops": "Azure DevOps",
+      "git-vcs": "Git",
+      filesystem: "\u05E7\u05D1\u05E6\u05D9\u05DD \u05DE\u05E7\u05D5\u05DE\u05D9\u05D9\u05DD",
+      "http-api": "\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9 web"
+    },
+    externalSystemNouns: {
+      "azure-eventhub": "Event Hubs",
+      "service-bus": "Service Bus",
+      "blob-storage": "blob storage",
+      "sql-database": "\u05DE\u05E1\u05D3 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD SQL",
+      kusto: "Kusto",
+      "cosmos-nosql": "Cosmos DB",
+      "redis-cache": "Redis",
+      "key-vault": "Key Vault",
+      "ai-provider": "\u05DE\u05D5\u05D3\u05DC\u05D9 AI",
+      github: "GitHub",
+      "azure-devops": "Azure DevOps",
+      "git-vcs": "Git",
+      filesystem: "\u05E7\u05D1\u05E6\u05D9\u05DD \u05DE\u05E7\u05D5\u05DE\u05D9\u05D9\u05DD",
+      "http-api": "\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9 web"
+    },
+    entryKinds: {
+      http_route: "HTTP",
+      cli_command: "CLI",
+      mcp_tool: "MCP",
+      event_consumer: "\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05E8\u05E7\u05E2",
+      scheduled_job: "\u05DE\u05E9\u05D9\u05DE\u05D5\u05EA \u05DE\u05EA\u05D5\u05D6\u05DE\u05E0\u05D5\u05EA",
+      ui_action: "UI",
+      orchestrator: "\u05EA\u05D6\u05DE\u05D5\u05E8"
+    },
+    entryAudiences: {
+      cli_command: "\u05D4\u05D8\u05E8\u05DE\u05D9\u05E0\u05DC",
+      http_route: "\u05D3\u05E4\u05D3\u05E4\u05DF \u05D0\u05D5 \u05DB\u05DC \u05DC\u05E7\u05D5\u05D7 HTTP",
+      mcp_tool: "\u05E1\u05D5\u05DB\u05E0\u05D9 AI \u05D1-MCP",
+      event_consumer: "\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05E8\u05E7\u05E2",
+      scheduled_job: "\u05EA\u05D6\u05DE\u05D5\u05DF \u05E7\u05D1\u05D5\u05E2",
+      ui_action: "\u05D4\u05DE\u05E1\u05DA",
+      orchestrator: "\u05E7\u05D5\u05D3 \u05D0\u05D7\u05E8"
+    },
+    architecture: {
+      usesIts: "\u05E0\u05E2\u05D6\u05E8\u05EA \u05D1\u05D7\u05DC\u05E7\u05D9\u05DD \u05E9\u05DC\u05D4: {terms}.",
+      toolingName: "\u05DB\u05DC\u05D9 \u05E2\u05D6\u05E8",
+      toolingPurpose: "\u05E7\u05D1\u05E6\u05D9 \u05E2\u05D6\u05E8 \u05DE\u05D7\u05D5\u05E5 \u05DC\u05DE\u05D5\u05E6\u05E8, \u05E9\u05D0\u05E3 \u05D7\u05DC\u05E7 \u05D1\u05D5 \u05DC\u05D0 \u05EA\u05DC\u05D5\u05D9 \u05D1\u05D4\u05DD: {files}.",
+      integrationsName: "\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D5\u05EA",
+      integrationsNameWithKinds: "\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D5\u05EA ({kinds})",
+      uiName: "\u05DE\u05DE\u05E9\u05E7 {name}",
+      userInterfaceName: "\u05DE\u05DE\u05E9\u05E7 \u05D4\u05DE\u05E9\u05EA\u05DE\u05E9",
+      accessName: "\u05D2\u05D9\u05E9\u05D4 \u05D0\u05DC {systems}",
+      sharedPartsName: "\u05D7\u05DC\u05E7\u05D9\u05DD \u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD",
+      integrations: "\u05DE\u05D0\u05E4\u05E9\u05E8\u05EA \u05DC\u05E2\u05D1\u05D5\u05D3 \u05E2\u05DD {repo} \u05D3\u05E8\u05DA {audiences}.",
+      drawsTopic: "\u05DE\u05E6\u05D9\u05D2\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA: {terms}.",
+      drawsScreen: "\u05DE\u05E6\u05D9\u05D2\u05D4 \u05D0\u05EA \u05DE\u05D4 \u05E9\u05E8\u05D5\u05D0\u05D9\u05DD \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA.",
+      talks: "\u05DE\u05EA\u05E7\u05E9\u05E8\u05EA \u05E2\u05DD {systems} \u05E2\u05D1\u05D5\u05E8 \u05E9\u05D0\u05E8 \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05E9\u05DC {repo}.",
+      talksAbout: "\u05DE\u05EA\u05E7\u05E9\u05E8\u05EA \u05E2\u05DD {systems} \u05DC\u05E6\u05D5\u05E8\u05DA \u05E2\u05D1\u05D5\u05D3\u05D4 \u05E2\u05DD: {terms}.",
+      handles: "\u05D0\u05D7\u05E8\u05D0\u05D9\u05EA \u05E2\u05DC: {terms}.",
+      holdsCode: "\u05DE\u05DB\u05D9\u05DC\u05D4 \u05E7\u05D5\u05D3: {word}.",
+      supports: "\u05EA\u05D5\u05DE\u05DB\u05EA \u05D1\u05E9\u05D0\u05E8 \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05E9\u05DC {repo}."
+    },
+    stages: {
+      blueprints: {
+        presentation: {
+          subtitle: "\u05DE\u05DE\u05E9\u05E7 \u05DE\u05E9\u05EA\u05DE\u05E9 \u05D5\u05EA\u05E6\u05D5\u05D2\u05D5\u05EA \u05D0\u05D9\u05E0\u05D8\u05E8\u05D0\u05E7\u05D8\u05D9\u05D1\u05D9\u05D5\u05EA",
+          trigger: "\u05E7\u05D5\u05DC\u05D8 \u05E0\u05D9\u05D5\u05D5\u05D8, \u05E1\u05D9\u05E0\u05D5\u05DF \u05D5\u05D1\u05D3\u05D9\u05E7\u05D4 \u05D0\u05D9\u05E0\u05D8\u05E8\u05D0\u05E7\u05D8\u05D9\u05D1\u05D9\u05EA \u05D1\u05DB\u05DC \u05E1\u05D1\u05D9\u05D1\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05D4\u05D7\u05D6\u05D5\u05EA\u05D9\u05EA",
+          outcome: "\u05DE\u05EA\u05E8\u05D2\u05DD \u05D0\u05EA \u05DE\u05D4 \u05E9\u05D4\u05DE\u05E9\u05EA\u05DE\u05E9\u05D9\u05DD \u05DE\u05D1\u05E7\u05E9\u05D9\u05DD \u05DC\u05E2\u05D3\u05DB\u05D5\u05E0\u05D9 state \u05D7\u05D9\u05D9\u05DD \u05D5\u05DC\u05D1\u05E7\u05E9\u05D5\u05EA \u05DC-backend"
+        },
+        api: {
+          subtitle: "\u05E7\u05D1\u05DC\u05EA \u05D1\u05E7\u05E9\u05D5\u05EA \u05D5\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4",
+          trigger: "\u05DE\u05E7\u05D1\u05DC \u05D1\u05E7\u05E9\u05D5\u05EA \u05E0\u05DB\u05E0\u05E1\u05D5\u05EA \u05DE\u05DC\u05E7\u05D5\u05D7\u05D5\u05EA, \u05DE\u05D4\u05E8\u05E6\u05D5\u05EA \u05D1\u05E9\u05D5\u05E8\u05EA \u05D4\u05E4\u05E7\u05D5\u05D3\u05D4 \u05D5\u05DE\u05E1\u05D5\u05DB\u05E0\u05D9\u05DD \u05DE\u05D7\u05D5\u05D1\u05E8\u05D9\u05DD",
+          outcome: "\u05DE\u05D0\u05DE\u05EA \u05E4\u05E8\u05DE\u05D8\u05E8\u05D9\u05DD \u05D5\u05DE\u05E0\u05EA\u05D1 \u05E4\u05E7\u05D5\u05D3\u05D5\u05EA \u05DC\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05D4\u05DC\u05D9\u05D1\u05D4 \u05E9\u05DC \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4"
+        },
+        application: {
+          subtitle: "\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05DC\u05D9\u05D1\u05D4 \u05D5\u05EA\u05D6\u05DE\u05D5\u05E8",
+          trigger: "\u05DE\u05EA\u05D0\u05DD \u05D0\u05EA \u05D4\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9\u05DD \u05D4\u05E2\u05E1\u05E7\u05D9\u05D9\u05DD \u05D5\u05D0\u05EA \u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05D4\u05E0\u05D9\u05EA\u05D5\u05D7 \u05D4\u05E2\u05D9\u05E7\u05E8\u05D9\u05D9\u05DD \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4",
+          outcome: "\u05D0\u05D5\u05DB\u05E3 \u05D7\u05D5\u05E7\u05D9\u05DD, \u05DE\u05DE\u05D9\u05E8 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D5\u05DE\u05EA\u05D6\u05DE\u05E8 \u05D0\u05EA \u05D4\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD \u05E9\u05D1\u05D4\u05DE\u05E9\u05DA"
+        },
+        domain: {
+          subtitle: "\u05D7\u05D5\u05E7\u05D9 \u05D3\u05D5\u05DE\u05D9\u05D9\u05DF \u05D5\u05D7\u05D5\u05D6\u05D9 \u05E9\u05D9\u05E8\u05D5\u05EA",
+          trigger: "\u05DE\u05E8\u05DB\u05D6 \u05D0\u05EA \u05D9\u05E9\u05D5\u05D9\u05D5\u05EA \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF, \u05D0\u05EA \u05D4\u05DE\u05D3\u05D9\u05E0\u05D9\u05D5\u05EA \u05E9\u05DC \u05D4\u05E1\u05E4\u05E7\u05D9\u05DD \u05D5\u05D0\u05EA \u05D4\u05D0\u05D9\u05E0\u05D5\u05D5\u05E8\u05D9\u05D0\u05E0\u05D8\u05D9\u05DD \u05D4\u05E2\u05E1\u05E7\u05D9\u05D9\u05DD",
+          outcome: "\u05E9\u05D5\u05DE\u05E8 \u05E2\u05DC \u05D7\u05D5\u05E7\u05D9 \u05D4\u05DC\u05D9\u05D1\u05D4 \u05E2\u05E7\u05D1\u05D9\u05D9\u05DD \u05D5\u05D1\u05DC\u05D9 \u05EA\u05DC\u05D5\u05EA \u05D1\u05E4\u05E8\u05D8\u05D9 \u05D4\u05EA\u05E7\u05E9\u05D5\u05E8\u05EA \u05D4\u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05EA"
+        },
+        infrastructure: {
+          subtitle: "\u05E9\u05DE\u05D9\u05E8\u05EA \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D5\u05DE\u05EA\u05D0\u05DE\u05D9 \u05DE\u05E2\u05E8\u05DB\u05EA",
+          trigger: "\u05DE\u05D1\u05E6\u05E2 \u05E9\u05DE\u05D9\u05E8\u05EA \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD, \u05E9\u05D0\u05D9\u05DC\u05EA\u05D5\u05EA repository \u05D5\u05E4\u05E2\u05D5\u05DC\u05D5\u05EA \u05DE\u05E2\u05E8\u05DB\u05EA \u05D1\u05E8\u05DE\u05D4 \u05E0\u05DE\u05D5\u05DB\u05D4",
+          outcome: "\u05DE\u05D2\u05E9\u05E8 \u05D1\u05D9\u05DF \u05E4\u05E2\u05D5\u05DC\u05D5\u05EA \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF \u05D4\u05E4\u05E0\u05D9\u05DE\u05D9\u05D5\u05EA \u05DC\u05D1\u05D9\u05DF \u05DE\u05EA\u05D0\u05DE\u05D9 \u05D4\u05D0\u05D7\u05E1\u05D5\u05DF \u05D5\u05E1\u05D1\u05D9\u05D1\u05EA \u05D4\u05E8\u05D9\u05E6\u05D4"
+        },
+        shared: {
+          subtitle: "\u05E1\u05DB\u05DE\u05D5\u05EA \u05D5\u05DB\u05DC\u05D9\u05DD \u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD",
+          trigger: "\u05DE\u05D2\u05D3\u05D9\u05E8 \u05DE\u05D5\u05D3\u05DC\u05D9 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD \u05D5\u05D7\u05D5\u05D6\u05D9\u05DD \u05E9\u05D7\u05D5\u05E6\u05D9\u05DD \u05D0\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA",
+          outcome: "\u05DE\u05D1\u05D8\u05D9\u05D7 \u05EA\u05E7\u05E9\u05D5\u05E8\u05EA type-safe \u05D1\u05D9\u05DF \u05DB\u05DC \u05E9\u05DB\u05D1\u05D5\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA"
+        },
+        external: {
+          subtitle: "\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D9\u05DD \u05D5\u05D2\u05D1\u05D5\u05DC\u05D5\u05EA \u05E1\u05D1\u05D9\u05D1\u05EA \u05D4\u05E8\u05D9\u05E6\u05D4",
+          trigger: "\u05DE\u05E9\u05EA\u05DC\u05D1 \u05E2\u05DD APIs \u05D1\u05E8\u05E9\u05EA, \u05E2\u05DD \u05DE\u05E1\u05D3\u05D9 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D5\u05E2\u05DD \u05E1\u05D1\u05D9\u05D1\u05D5\u05EA \u05E8\u05D9\u05E6\u05D4 \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D5\u05EA",
+          outcome: "\u05DE\u05E9\u05DC\u05D9\u05DD \u05D0\u05EA \u05D4-I/O \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4 \u05DE\u05D5\u05DC \u05DE\u05E2\u05E8\u05DB\u05D5\u05EA \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D5\u05EA"
+        }
+      },
+      description: "{trigger}, \u05E2\u05DD \u05D3\u05D2\u05E9 \u05E2\u05DC {themes}. {outcome}.",
+      descriptionPlain: "{trigger}. {outcome}.",
+      externalDescription: "\u05DE\u05D7\u05D1\u05E8 \u05D0\u05EA \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \u05D0\u05DC {systems}, \u05D5\u05DE\u05D8\u05E4\u05DC \u05D1\u05D1\u05E7\u05E9\u05D5\u05EA \u05E8\u05E9\u05EA \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D5\u05EA, \u05D1\u05D0\u05D7\u05E1\u05D5\u05DF \u05D5\u05D1\u05E4\u05E2\u05D5\u05DC\u05D5\u05EA \u05E9\u05DC \u05E1\u05D1\u05D9\u05D1\u05EA \u05D4\u05E8\u05D9\u05E6\u05D4.",
+      titles: {
+        externalOne: "\u05D4\u05D2\u05D1\u05D5\u05DC \u05DE\u05D5\u05DC {name}",
+        externalMany: "\u05DE\u05E2\u05E8\u05DB\u05D5\u05EA {names}",
+        externalDefault: "\u05DE\u05E2\u05E8\u05DB\u05D5\u05EA \u05D5\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05D9\u05DD",
+        presentation: "\u05D4\u05D7\u05D5\u05D5\u05D9\u05D4 \u05D4\u05D7\u05D6\u05D5\u05EA\u05D9\u05EA \u05E9\u05DC {concept}",
+        presentationDefault: "\u05E1\u05D1\u05D9\u05D1\u05EA \u05E2\u05D1\u05D5\u05D3\u05D4 \u05D7\u05D6\u05D5\u05EA\u05D9\u05EA \u05D0\u05D9\u05E0\u05D8\u05E8\u05D0\u05E7\u05D8\u05D9\u05D1\u05D9\u05EA",
+        api: "\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05D1\u05E7\u05E9\u05D5\u05EA {concept}",
+        apiDefault: "\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05D1\u05E7\u05E9\u05D5\u05EA \u05D5\u05DC\u05DE\u05D0\u05E8\u05D7\u05D9\u05DD",
+        application: "\u05E6\u05D9\u05E0\u05D5\u05E8 \u05D4\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9\u05DD \u05E9\u05DC {concept}",
+        applicationDefault: "\u05EA\u05D6\u05DE\u05D5\u05E8 \u05EA\u05D4\u05DC\u05D9\u05DB\u05D9 \u05D4\u05DC\u05D9\u05D1\u05D4",
+        domain: "\u05DC\u05D5\u05D2\u05D9\u05E7\u05EA \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF \u05E9\u05DC {concept}",
+        domainDefault: "\u05D7\u05D5\u05E7\u05D9 \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF \u05D5\u05D4\u05E1\u05E4\u05E7\u05D9\u05DD \u05D4\u05DE\u05E8\u05DB\u05D6\u05D9\u05D9\u05DD",
+        infrastructure: "\u05DE\u05EA\u05D0\u05DE\u05D9 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D5\u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05E9\u05DC {concept}",
+        infrastructureDefault: "\u05E9\u05DE\u05D9\u05E8\u05EA \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D5\u05DE\u05EA\u05D0\u05DE\u05D9 \u05DE\u05E2\u05E8\u05DB\u05EA",
+        shared: "\u05D7\u05D5\u05D6\u05D9\u05DD \u05D5\u05E1\u05DB\u05DE\u05D5\u05EA \u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD",
+        default: "\u05E9\u05DC\u05D1 \u05D1\u05D6\u05E8\u05D9\u05DE\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA"
+      },
+      themes: {
+        graphVisualization: "\u05D4\u05E6\u05D2\u05D4 \u05D0\u05D9\u05E0\u05D8\u05E8\u05D0\u05E7\u05D8\u05D9\u05D1\u05D9\u05EA \u05E9\u05DC \u05D4\u05D2\u05E8\u05E3",
+        inspectionControls: "\u05DB\u05DC\u05D9 \u05D1\u05D3\u05D9\u05E7\u05D4 \u05D5\u05E1\u05E7\u05D9\u05E8\u05D4 \u05DC\u05E4\u05D9 \u05D4\u05E7\u05E9\u05E8",
+        providerConfiguration: "\u05D4\u05D2\u05D3\u05E8\u05EA \u05E1\u05E4\u05E7\u05D9\u05DD \u05D5\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05EA\u05E7\u05D9\u05E0\u05D5\u05EA",
+        httpStreaming: "\u05E9\u05E8\u05EA HTTP \u05DE\u05E7\u05D5\u05DE\u05D9 \u05D5\u05D4\u05D6\u05E8\u05DE\u05EA \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD \u05D7\u05D9\u05D4",
+        mcpTools: "\u05DB\u05DC\u05D9\u05DD \u05DC\u05E1\u05D5\u05DB\u05E0\u05D9\u05DD \u05D1-Model Context Protocol",
+        hostIntegration: "\u05E9\u05D9\u05DC\u05D5\u05D1 \u05E2\u05DD \u05E9\u05D5\u05E8\u05EA \u05D4\u05E4\u05E7\u05D5\u05D3\u05D4 \u05D5\u05E2\u05DD \u05D4-IDE",
+        targetResolution: "\u05D6\u05D9\u05D4\u05D5\u05D9 repository, branch \u05D5-pull request",
+        codeAnalysis: "\u05E0\u05D9\u05EA\u05D5\u05D7 \u05DE\u05D1\u05E0\u05D4 \u05D4\u05E7\u05D5\u05D3 \u05D1\u05DB\u05DE\u05D4 \u05E9\u05E4\u05D5\u05EA \u05D5\u05E0\u05D9\u05EA\u05D5\u05D7 diff \u05E1\u05DE\u05E0\u05D8\u05D9",
+        hotspotDetection: "\u05D0\u05D9\u05EA\u05D5\u05E8 \u05D9\u05D6\u05D5\u05DD \u05E9\u05DC \u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA \u05D1\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4",
+        aiAutomation: "\u05EA\u05E9\u05D5\u05D1\u05D5\u05EA AI \u05DC\u05E9\u05D0\u05DC\u05D5\u05EA \u05D5-pull requests \u05DE-worktree \u05DE\u05D1\u05D5\u05D3\u05D3",
+        forgeIntegration: "\u05E9\u05D9\u05DC\u05D5\u05D1 pull requests \u05E9\u05DC GitHub \u05D5-Azure DevOps",
+        riskValidation: "\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05D4\u05D5\u05E0\u05D0\u05D4 \u05D5\u05E1\u05D9\u05DB\u05D5\u05DF \u05D1\u05D6\u05DE\u05DF \u05D0\u05DE\u05EA",
+        payments: "checkout \u05D5\u05E2\u05D9\u05D1\u05D5\u05D3 \u05EA\u05E9\u05DC\u05D5\u05DE\u05D9\u05DD",
+        orders: "\u05DE\u05D7\u05D6\u05D5\u05E8 \u05D4\u05D7\u05D9\u05D9\u05DD \u05E9\u05DC \u05D4\u05D6\u05DE\u05E0\u05D5\u05EA \u05D5\u05D7\u05D9\u05E9\u05D5\u05D1 \u05D7\u05E9\u05D1\u05D5\u05E0\u05D9\u05D5\u05EA",
+        ledger: "\u05E9\u05DE\u05D9\u05E8\u05D4 \u05E2\u05DE\u05D9\u05D3\u05D4 \u05E9\u05DC \u05D4-ledger \u05D1\u05DE\u05E1\u05D3 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD",
+        gitInspection: "\u05E7\u05E8\u05D9\u05D0\u05EA \u05D0\u05D5\u05D1\u05D9\u05D9\u05E7\u05D8\u05D9\u05DD \u05D5-diff \u05DE-Git \u05D1\u05DC\u05D9 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D3\u05D1\u05E8",
+        stemProcessing: "\u05E2\u05D9\u05D1\u05D5\u05D3 {stem}"
+      },
+      defaultStems: {
+        request: "API",
+        core: "\u05D4\u05DC\u05D9\u05D1\u05D4",
+        domain: "\u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF",
+        storage: "\u05D4\u05D0\u05D7\u05E1\u05D5\u05DF"
+      },
+      subFlows: {
+        visualCanvas: {
+          title: "\u05E7\u05E0\u05D1\u05E1 \u05D0\u05D9\u05E0\u05D8\u05E8\u05D0\u05E7\u05D8\u05D9\u05D1\u05D9 \u05E9\u05DC \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05D5\u05D2\u05E8\u05E3",
+          role: "\u05E8\u05D9\u05E0\u05D3\u05D5\u05E8 \u05DE\u05E8\u05D7\u05D1\u05D9 \u05D5\u05D6\u05D5\u05DD \u05E1\u05DE\u05E0\u05D8\u05D9",
+          description: "\u05DE\u05D7\u05E9\u05D1 \u05E4\u05E8\u05D9\u05E1\u05D5\u05EA \u05D1\u05DC\u05D9 \u05D7\u05E4\u05D9\u05E4\u05D5\u05EA, \u05DE\u05E0\u05EA\u05D1 \u05D0\u05EA \u05D7\u05D9\u05E6\u05D9 \u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D5\u05DE\u05E6\u05D9\u05D2 \u05DB\u05E8\u05D8\u05D9\u05E1\u05D9\u05DD \u05D0\u05D9\u05E0\u05D8\u05E8\u05D0\u05E7\u05D8\u05D9\u05D1\u05D9\u05D9\u05DD \u05D1\u05DB\u05DC \u05E8\u05DE\u05D5\u05EA \u05D4\u05D6\u05D5\u05DD."
+        },
+        controlsDrawers: {
+          title: "\u05E4\u05D0\u05E0\u05DC\u05D9\u05DD \u05DC\u05E0\u05D9\u05D5\u05D5\u05D8, \u05D1\u05D3\u05D9\u05E7\u05D4 \u05D5\u05E1\u05E7\u05D9\u05E8\u05D4",
+          role: "\u05E1\u05E8\u05D2\u05DC \u05E6\u05D3, \u05E9\u05D0\u05DC\u05D5\u05EA \u05D5\u05D1\u05E7\u05E8\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD",
+          description: "\u05DE\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05D7\u05DC\u05D9\u05E3 \u05D9\u05E2\u05D3, \u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D0\u05DC\u05D5\u05EA \u05E2\u05D5\u05DE\u05E7 \u05E2\u05DC \u05D4\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4, \u05DC\u05E1\u05E7\u05D5\u05E8 \u05D4\u05E6\u05E2\u05D5\u05EA \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8 \u05D5\u05DC\u05E0\u05D4\u05DC \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05E9\u05DE\u05DE\u05EA\u05D9\u05E0\u05D9\u05DD \u05DC\u05E1\u05D5\u05DB\u05DF."
+        },
+        clientState: {
+          title: "\u05DE\u05E6\u05D1 \u05E1\u05D1\u05D9\u05D1\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05D5\u05E1\u05E0\u05DB\u05E8\u05D5\u05DF \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD \u05D7\u05D9",
+          role: "\u05DE\u05E2\u05D8\u05E4\u05EA \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \u05D5\u05E1\u05E0\u05DB\u05E8\u05D5\u05DF \u05DE\u05D5\u05DC \u05D4\u05E9\u05E8\u05EA",
+          description: "\u05DE\u05EA\u05D0\u05DD \u05D0\u05EA \u05D4-state \u05E9\u05DC \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4, \u05D0\u05EA \u05D4\u05E2\u05D3\u05E4\u05D5\u05EA \u05D4\u05EA\u05E6\u05D5\u05D2\u05D4, \u05D0\u05EA \u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05D4-API \u05D5\u05D0\u05EA \u05D4\u05E1\u05E0\u05DB\u05E8\u05D5\u05DF \u05D4\u05D7\u05D9 \u05D1-Server-Sent Events."
+        },
+        httpSse: {
+          title: "HTTP API \u05D5\u05D6\u05E8\u05DD \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD \u05D7\u05D9",
+          role: "\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05E7\u05E6\u05D4 REST \u05D5\u05E9\u05D9\u05D3\u05D5\u05E8 SSE",
+          description: "\u05DE\u05D2\u05D9\u05E9 \u05D0\u05EA \u05DE\u05DE\u05E9\u05E7 \u05D4-web, \u05DE\u05D8\u05E4\u05DC \u05D1\u05D1\u05E7\u05E9\u05D5\u05EA API \u05E9\u05DC \u05D9\u05E2\u05D3\u05D9\u05DD \u05D5\u05E1\u05E7\u05D9\u05E8\u05D5\u05EA, \u05D5\u05DE\u05D6\u05E8\u05D9\u05DD \u05DC\u05DC\u05E7\u05D5\u05D7\u05D5\u05EA \u05E2\u05D3\u05DB\u05D5\u05E0\u05D9 \u05D2\u05E8\u05E3 \u05D1\u05D6\u05DE\u05DF \u05D0\u05DE\u05EA."
+        },
+        hostEntrypoints: {
+          title: "\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DE-CLI, \u05DE-Copilot Canvas \u05D5\u05DE-MCP",
+          role: "\u05D2\u05E9\u05E8\u05D9\u05DD \u05DC\u05DE\u05E4\u05EA\u05D7\u05D9\u05DD \u05D5\u05DC\u05E1\u05D5\u05DB\u05E0\u05D9\u05DD",
+          description: "\u05DE\u05D7\u05D1\u05E8 \u05D0\u05EA \u05D4\u05DE\u05E0\u05D5\u05E2 \u05D4\u05D7\u05D9 \u05DC\u05D4\u05E8\u05E6\u05D5\u05EA \u05DE\u05E9\u05D5\u05E8\u05EA \u05D4\u05E4\u05E7\u05D5\u05D3\u05D4, \u05DC\u05E7\u05E0\u05D1\u05E1\u05D9\u05DD \u05D1\u05E4\u05D0\u05E0\u05DC \u05D4\u05E6\u05D3 \u05E9\u05DC GitHub Copilot \u05D5\u05DC\u05E1\u05D5\u05DB\u05E0\u05D9 \u05E7\u05D5\u05D3 \u05D1-MCP."
+        },
+        apiStem: {
+          title: "\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05D1\u05E7\u05E9\u05D5\u05EA {stem}",
+          role: "\u05D0\u05D9\u05DE\u05D5\u05EA \u05D1\u05E7\u05E9\u05D5\u05EA \u05D5\u05E0\u05D9\u05EA\u05D5\u05D1\u05DF",
+          description: "\u05DE\u05E7\u05D1\u05DC \u05D1\u05E7\u05E9\u05D5\u05EA {stemLower} \u05E0\u05DB\u05E0\u05E1\u05D5\u05EA, \u05DE\u05D0\u05DE\u05EA \u05D0\u05EA \u05D4\u05E7\u05DC\u05D8 \u05D5\u05DE\u05E2\u05D1\u05D9\u05E8 \u05D0\u05EA \u05D4\u05D1\u05D9\u05E6\u05D5\u05E2 \u05DC\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9 \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4."
+        },
+        codeDiffAnalysis: {
+          title: "\u05E0\u05D9\u05EA\u05D5\u05D7 \u05DE\u05D1\u05E0\u05D4 \u05D4\u05E7\u05D5\u05D3 \u05D5\u05D4-diff \u05D1-Git",
+          role: "\u05D7\u05D9\u05DC\u05D5\u05E5 AST \u05D5\u05E8\u05D3\u05D9\u05D5\u05E1 \u05D4\u05E9\u05E4\u05E2\u05D4",
+          description: "\u05DE\u05D7\u05DC\u05E5 \u05DE\u05D7\u05DC\u05E7\u05D5\u05EA, \u05DE\u05DE\u05E9\u05E7\u05D9\u05DD \u05D5\u05E7\u05E9\u05E8\u05D9 \u05E7\u05E8\u05D9\u05D0\u05D4 \u05D1\u05DB\u05DE\u05D4 \u05E9\u05E4\u05D5\u05EA, \u05D5\u05DE\u05DE\u05E4\u05D4 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05E9\u05E0\u05D5\u05E1\u05E3, \u05E9\u05D5\u05E0\u05D4 \u05D0\u05D5 \u05D4\u05D5\u05E1\u05E8."
+        },
+        targetResolution: {
+          title: "\u05D6\u05D9\u05D4\u05D5\u05D9 repository, branch \u05D5-PR",
+          role: "\u05D8\u05E2\u05D9\u05E0\u05EA refs \u05D1\u05DC\u05D9 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D3\u05D1\u05E8",
+          description: "\u05DE\u05D6\u05D4\u05D4 checkouts \u05DE\u05E7\u05D5\u05DE\u05D9\u05D9\u05DD, \u05D4\u05E9\u05D5\u05D5\u05D0\u05D5\u05EA \u05D1\u05D9\u05DF branches \u05D5-pull requests \u05DE\u05E8\u05D5\u05D7\u05E7\u05D9\u05DD \u05D1-GitHub \u05D0\u05D5 \u05D1-Azure DevOps, \u05D1\u05DC\u05D9 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05EA \u05E7\u05D1\u05E6\u05D9 \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4."
+        },
+        agentExecution: {
+          title: "\u05EA\u05D5\u05D1\u05E0\u05D5\u05EA AI \u05D5\u05D0\u05D5\u05D8\u05D5\u05DE\u05E6\u05D9\u05D9\u05EA PR \u05DE-worktree",
+          role: "\u05EA\u05E9\u05D5\u05D1\u05D5\u05EA \u05DE\u05D1\u05D5\u05E1\u05E1\u05D5\u05EA \u05E7\u05D5\u05D3 \u05D5\u05E2\u05E8\u05D9\u05DB\u05D5\u05EA \u05D0\u05D5\u05D8\u05D5\u05E0\u05D5\u05DE\u05D9\u05D5\u05EA",
+          description: "\u05E2\u05D5\u05E0\u05D4 \u05E2\u05DC \u05E9\u05D0\u05DC\u05D5\u05EA \u05E2\u05D5\u05DE\u05E7 \u05D1\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4 \u05D5\u05DE\u05D7\u05D9\u05DC \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9 \u05E7\u05D5\u05D3 \u05E9\u05DE\u05DE\u05EA\u05D9\u05E0\u05D9\u05DD \u05D1\u05EA\u05D5\u05E8 \u05D1\u05EA\u05D5\u05DA worktrees \u05DE\u05D1\u05D5\u05D3\u05D3\u05D9\u05DD \u05E9\u05DC Git, \u05DB\u05D3\u05D9 \u05DC\u05E4\u05EA\u05D5\u05D7 pull requests."
+        },
+        flowSynthesis: {
+          title: "\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05D5\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA",
+          role: "\u05D1\u05E0\u05D9\u05D9\u05EA \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05D5\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05D0\u05D9\u05DB\u05D5\u05EA",
+          description: "\u05D1\u05D5\u05E0\u05D4 \u05D0\u05EA \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4, \u05DE\u05D0\u05EA\u05E8 \u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8 \u05D4\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4 \u05D5\u05DE\u05EA\u05D0\u05DD \u05E8\u05E2\u05E0\u05D5\u05DF \u05D7\u05D9 \u05E9\u05DC \u05E1\u05D1\u05D9\u05D1\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4."
+        },
+        riskValidation: {
+          title: "\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05E1\u05D9\u05DB\u05D5\u05DF \u05D5\u05DE\u05D3\u05D9\u05E0\u05D9\u05D5\u05EA",
+          role: "\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05D1\u05D8\u05D9\u05D7\u05D5\u05EA \u05DC\u05E4\u05E0\u05D9 \u05D1\u05D9\u05E6\u05D5\u05E2",
+          description: "\u05D1\u05D5\u05D3\u05E7 \u05D7\u05D5\u05E7\u05D9\u05DD \u05E2\u05E1\u05E7\u05D9\u05D9\u05DD \u05D5\u05D0\u05D5\u05EA\u05D5\u05EA \u05E1\u05D9\u05DB\u05D5\u05DF \u05D1\u05D6\u05DE\u05DF \u05D0\u05DE\u05EA, \u05DC\u05E4\u05E0\u05D9 \u05E9\u05D4\u05D5\u05D0 \u05DE\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05E0\u05D5\u05EA state \u05D1\u05D4\u05DE\u05E9\u05DA \u05D4\u05D3\u05E8\u05DA."
+        },
+        appStem: {
+          title: "\u05EA\u05D9\u05D0\u05D5\u05DD \u05D4\u05EA\u05D4\u05DC\u05D9\u05DB\u05D9\u05DD \u05E9\u05DC {stem}",
+          role: "\u05EA\u05D6\u05DE\u05D5\u05E8 \u05EA\u05D4\u05DC\u05D9\u05DB\u05D9\u05DD \u05E2\u05E1\u05E7\u05D9\u05D9\u05DD",
+          description: "\u05DE\u05EA\u05D6\u05DE\u05E8 \u05D0\u05EA \u05E4\u05E2\u05D5\u05DC\u05D5\u05EA {stemLower} \u05DE\u05D5\u05DC \u05DE\u05D3\u05D9\u05E0\u05D9\u05D5\u05EA \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF \u05D5\u05D2\u05D1\u05D5\u05DC\u05D5\u05EA \u05D4\u05E9\u05DE\u05D9\u05E8\u05D4."
+        },
+        forgeClients: {
+          title: "\u05DC\u05E7\u05D5\u05D7\u05D5\u05EA GitHub \u05D5-Azure DevOps",
+          role: "\u05D4\u05D6\u05D3\u05D4\u05D5\u05EA \u05DE\u05D5\u05DC \u05DB\u05DE\u05D4 forges \u05D5\u05E4\u05E2\u05D5\u05DC\u05D5\u05EA PR",
+          description: "\u05DE\u05D6\u05D3\u05D4\u05D4 \u05E2\u05DD tokens \u05DE\u05D4\u05E1\u05D1\u05D9\u05D1\u05D4 \u05D0\u05D5 \u05E2\u05DD \u05E4\u05E8\u05D8\u05D9 \u05D4\u05D2\u05D9\u05E9\u05D4 \u05E9\u05DC Git, \u05DB\u05D3\u05D9 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05D5\u05DC\u05D9\u05E6\u05D5\u05E8 pull requests \u05D1-GitHub \u05D5\u05D1-Azure DevOps."
+        },
+        aiSettings: {
+          title: "\u05E1\u05E4\u05E7\u05D9 AI \u05DE\u05EA\u05D7\u05DC\u05E4\u05D9\u05DD \u05D5\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA",
+          role: "\u05E0\u05D9\u05EA\u05D5\u05D1 \u05DE\u05D5\u05D3\u05DC\u05D9\u05DD \u05D5\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA",
+          description: "\u05DE\u05E0\u05D4\u05DC backends \u05DE\u05EA\u05D7\u05DC\u05E4\u05D9\u05DD \u05E9\u05DC AI, \u05D4\u05D2\u05D3\u05E8\u05D5\u05EA \u05DE\u05E7\u05D5\u05DE\u05D9\u05D5\u05EA \u05DE\u05D5\u05E6\u05E4\u05E0\u05D5\u05EA \u05D5\u05EA\u05D5\u05DB\u05E0\u05D9\u05D5\u05EA \u05E2\u05E8\u05D9\u05DB\u05D4 \u05DE\u05D5\u05D1\u05E0\u05D5\u05EA \u05DC\u05DB\u05DE\u05D4 \u05E7\u05D1\u05E6\u05D9\u05DD."
+        },
+        domainStem: {
+          title: "\u05D7\u05D5\u05E7\u05D9 \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF \u05E9\u05DC {stem}",
+          role: "\u05D9\u05E9\u05D5\u05D9\u05D5\u05EA \u05D5\u05D7\u05D5\u05D6\u05D9\u05DD \u05DE\u05E8\u05DB\u05D6\u05D9\u05D9\u05DD",
+          description: "\u05DE\u05D2\u05D3\u05D9\u05E8 \u05D0\u05EA \u05D7\u05D5\u05E7\u05D9 \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF, \u05D4\u05D7\u05D9\u05E9\u05D5\u05D1\u05D9\u05DD \u05D5\u05D7\u05D5\u05D6\u05D9 \u05D4\u05E9\u05D9\u05E8\u05D5\u05EA \u05D4\u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD \u05E9\u05DC {stemLower}."
+        },
+        gitVcs: {
+          title: "\u05E7\u05E8\u05D9\u05D0\u05EA \u05D0\u05D5\u05D1\u05D9\u05D9\u05E7\u05D8\u05D9\u05DD \u05D5-diff \u05DE-Git",
+          role: "\u05DE\u05EA\u05D0\u05DD \u05DC\u05E0\u05D9\u05D4\u05D5\u05DC \u05D2\u05E8\u05E1\u05D0\u05D5\u05EA",
+          description: "\u05E7\u05D5\u05E8\u05D0 \u05E2\u05E6\u05D9 \u05E7\u05D5\u05D3 \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05DE-commits, \u05DE-branches \u05D5\u05DE-refs \u05E9\u05DC pull requests \u05D1-Git, \u05D5\u05DE\u05E4\u05E8\u05E7 unified diffs."
+        },
+        infraStem: {
+          title: "\u05E9\u05DE\u05D9\u05E8\u05D4 \u05D5\u05E9\u05E2\u05E8\u05D9\u05DD \u05E9\u05DC {stem}",
+          role: "\u05DE\u05EA\u05D0\u05DD Repository \u05D5\u05D0\u05D7\u05E1\u05D5\u05DF",
+          description: "\u05E9\u05D5\u05DE\u05E8 \u05D5\u05E9\u05D5\u05DC\u05E3 \u05E8\u05E9\u05D5\u05DE\u05D5\u05EA \u05E9\u05DC {stemLower} \u05DE\u05DE\u05E1\u05D3\u05D9 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D5\u05DE\u05DE\u05E2\u05E8\u05DB\u05D5\u05EA \u05D4\u05D0\u05D7\u05E1\u05D5\u05DF \u05E9\u05DE\u05EA\u05D7\u05EA."
+        },
+        external: {
+          role: "\u05D2\u05D1\u05D5\u05DC \u05DE\u05D5\u05DC \u05DE\u05E2\u05E8\u05DB\u05EA \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05EA",
+          description: "\u05D2\u05D1\u05D5\u05DC \u05D4\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D4 \u05D4\u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05EA \u05DC\u05E4\u05E2\u05D5\u05DC\u05D5\u05EA \u05E9\u05DC {nameLower}."
+        }
+      },
+      edges: {
+        directBypass: "\u05E2\u05E7\u05D9\u05E4\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D4",
+        externalIo: "I/O \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9",
+        serviceCall: "\u05E7\u05E8\u05D9\u05D0\u05D4 \u05DC\u05E9\u05D9\u05E8\u05D5\u05EA",
+        invokes: "\u05DE\u05E4\u05E2\u05D9\u05DC",
+        flowsTo: "\u05DE\u05DE\u05E9\u05D9\u05DA \u05D0\u05DC"
+      }
+    },
+    structure: {
+      roles: {
+        trigger: {
+          http_route: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC-HTTP",
+          cli_command: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DE\u05E9\u05D5\u05E8\u05EA \u05D4\u05E4\u05E7\u05D5\u05D3\u05D4",
+          mcp_tool: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05DB\u05DC\u05D9 \u05E1\u05D5\u05DB\u05DF",
+          ui_action: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DE\u05D4\u05DE\u05E1\u05DA",
+          event_consumer: "\u05DE\u05D8\u05E4\u05DC \u05D1\u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD",
+          scheduled_job: "\u05DE\u05E9\u05D9\u05DE\u05D4 \u05DE\u05EA\u05D5\u05D6\u05DE\u05E0\u05EA",
+          orchestrator: "\u05DE\u05EA\u05D0\u05DD \u05EA\u05D4\u05DC\u05D9\u05DA"
+        },
+        layer: {
+          presentation: "\u05E8\u05DB\u05D9\u05D1 \u05DE\u05E1\u05DA",
+          api: "\u05DE\u05D8\u05E4\u05DC \u05D1\u05D1\u05E7\u05E9\u05D5\u05EA",
+          application: "\u05DE\u05EA\u05D0\u05DD \u05EA\u05D4\u05DC\u05D9\u05DA",
+          domain: "\u05D7\u05D5\u05E7\u05D9\u05DD \u05E2\u05E1\u05E7\u05D9\u05D9\u05DD",
+          infrastructure: "\u05DE\u05EA\u05D0\u05DD \u05EA\u05E9\u05EA\u05D9\u05EA",
+          shared: "\u05D8\u05D9\u05E4\u05D5\u05E1\u05D9\u05DD \u05D5\u05DB\u05DC\u05D9\u05DD \u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD",
+          external: "\u05DE\u05E2\u05E8\u05DB\u05EA \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9\u05EA"
+        },
+        contract: "\u05D7\u05D5\u05D6\u05D4",
+        dataStore: "\u05DE\u05D0\u05D2\u05E8 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD",
+        dataShape: "\u05DE\u05D1\u05E0\u05D4 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD",
+        ioAdapter: "\u05DE\u05EA\u05D0\u05DD I/O",
+        buildingBlock: "\u05D0\u05D1\u05DF \u05D1\u05E0\u05D9\u05D9\u05DF"
+      },
+      purposes: {
+        trigger: {
+          http_route: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05D4\u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05D1\u05E7\u05E9\u05D5\u05EA HTTP: \u05DE\u05E7\u05D1\u05DC\u05EA \u05DB\u05DC \u05D1\u05E7\u05E9\u05D4 \u05D5\u05DE\u05E2\u05D1\u05D9\u05E8\u05D4 \u05D0\u05D5\u05EA\u05D4 \u05DC\u05E7\u05D5\u05D3 \u05E9\u05E2\u05D5\u05E9\u05D4 \u05D0\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4.",
+          cli_command: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05D4\u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05D4\u05E8\u05E6\u05D5\u05EA \u05DE\u05E9\u05D5\u05E8\u05EA \u05D4\u05E4\u05E7\u05D5\u05D3\u05D4: \u05E7\u05D5\u05E8\u05D0\u05EA \u05DE\u05D4 \u05D4\u05EA\u05D1\u05E7\u05E9 \u05D5\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05D0\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4.",
+          mcp_tool: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05D4\u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05E9\u05DC \u05E1\u05D5\u05DB\u05E0\u05D9 AI \u05DC\u05DB\u05DC\u05D9\u05DD: \u05DE\u05E7\u05D1\u05DC\u05EA \u05DB\u05DC \u05E7\u05E8\u05D9\u05D0\u05D4 \u05D5\u05DE\u05E2\u05D1\u05D9\u05E8\u05D4 \u05D0\u05D5\u05EA\u05D4 \u05DC\u05E7\u05D5\u05D3 \u05E9\u05E2\u05D5\u05E0\u05D4 \u05E2\u05DC\u05D9\u05D4.",
+          ui_action: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05D4\u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05DE\u05D4 \u05E9\u05E2\u05D5\u05E9\u05D9\u05DD \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA.",
+          event_consumer: "\u05D0\u05D5\u05E1\u05E3 \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD \u05D0\u05D5 \u05D4\u05D5\u05D3\u05E2\u05D5\u05EA \u05E0\u05DB\u05E0\u05E1\u05D9\u05DD \u05D5\u05DE\u05E2\u05D1\u05D3 \u05D0\u05D5\u05EA\u05DD.",
+          scheduled_job: "\u05E8\u05E5 \u05DC\u05E4\u05D9 \u05EA\u05D6\u05DE\u05D5\u05DF, \u05D1\u05DC\u05D9 \u05E9\u05DE\u05D9\u05E9\u05D4\u05D5 \u05D9\u05D1\u05E7\u05E9.",
+          orchestrator: "\u05DE\u05EA\u05D0\u05DD \u05EA\u05D4\u05DC\u05D9\u05DA \u05E9\u05D7\u05DC\u05E7\u05D9\u05DD \u05D0\u05D7\u05E8\u05D9\u05DD \u05D1\u05DE\u05E2\u05E8\u05DB\u05EA \u05DE\u05EA\u05D7\u05D9\u05DC\u05D9\u05DD."
+        },
+        contract: "\u05D7\u05D5\u05D6\u05D4 \u05E9\u05D4\u05DE\u05D9\u05DE\u05D5\u05E9\u05D9\u05DD \u05DE\u05E7\u05D9\u05D9\u05DE\u05D9\u05DD, \u05DB\u05DA \u05E9\u05D4\u05E7\u05D5\u05E8\u05D0\u05D9\u05DD \u05EA\u05DC\u05D5\u05D9\u05D9\u05DD \u05D1\u05DE\u05D1\u05E0\u05D4 \u05E9\u05DC\u05D5 \u05D5\u05DC\u05D0 \u05D1\u05DE\u05D9\u05DE\u05D5\u05E9 \u05DE\u05E1\u05D5\u05D9\u05DD.",
+        dataShape: "\u05DE\u05D1\u05E0\u05D4 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05E9\u05E2\u05D5\u05D1\u05E8 \u05D1\u05D9\u05DF \u05D7\u05DC\u05E7\u05D9 \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA.",
+        layer: {
+          presentation: "\u05D7\u05DC\u05E7 \u05DE\u05DE\u05DE\u05E9\u05E7 \u05D4\u05DE\u05E9\u05EA\u05DE\u05E9.",
+          api: "\u05DE\u05E7\u05D1\u05DC \u05D1\u05E7\u05E9\u05D5\u05EA \u05DE\u05D1\u05D7\u05D5\u05E5 \u05D5\u05DE\u05E2\u05D1\u05D9\u05E8 \u05D0\u05D5\u05EA\u05DF \u05DC\u05E7\u05D5\u05D3 \u05E9\u05E2\u05D5\u05E9\u05D4 \u05D0\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4.",
+          application: "\u05DE\u05EA\u05D0\u05DD \u05E2\u05D1\u05D5\u05D3\u05D4 \u05D1\u05D9\u05DF \u05D7\u05DC\u05E7\u05D9\u05DD \u05D0\u05D7\u05E8\u05D9\u05DD \u05D1\u05E7\u05D5\u05D3.",
+          domain: "\u05DE\u05D7\u05D6\u05D9\u05E7 \u05DC\u05D5\u05D2\u05D9\u05E7\u05D4 \u05E9\u05D7\u05DC\u05E7\u05D9\u05DD \u05D0\u05D7\u05E8\u05D9\u05DD \u05D1\u05E7\u05D5\u05D3 \u05EA\u05DC\u05D5\u05D9\u05D9\u05DD \u05D1\u05D4.",
+          infrastructure: "\u05EA\u05E9\u05EA\u05D9\u05EA \u05D1\u05E1\u05D9\u05E1\u05D9\u05EA \u05E9\u05D7\u05DC\u05E7\u05D9\u05DD \u05D0\u05D7\u05E8\u05D9\u05DD \u05E0\u05E9\u05E2\u05E0\u05D9\u05DD \u05E2\u05DC\u05D9\u05D4.",
+          shared: "\u05D8\u05D9\u05E4\u05D5\u05E1\u05D9\u05DD \u05D5\u05DB\u05DC\u05D9 \u05E2\u05D6\u05E8 \u05E9\u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD \u05DC\u05DB\u05DE\u05D4 \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD.",
+          external: "\u05DE\u05E2\u05E8\u05DB\u05EA \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D1\u05E1\u05D9\u05E1 \u05D4\u05E7\u05D5\u05D3, \u05E9\u05D4\u05E7\u05D5\u05D3 \u05DE\u05EA\u05E7\u05E9\u05E8 \u05D0\u05D9\u05EA\u05D4."
+        },
+        infrastructureIo: "\u05E7\u05D5\u05E8\u05D0 \u05D5\u05DB\u05D5\u05EA\u05D1 \u05DC\u05DE\u05E2\u05E8\u05DB\u05D5\u05EA \u05DE\u05D7\u05D5\u05E5 \u05DC\u05E7\u05D5\u05D3, \u05DB\u05DE\u05D5 \u05E7\u05D1\u05E6\u05D9\u05DD, Git \u05D0\u05D5 \u05E9\u05D9\u05E8\u05D5\u05EA\u05D9\u05DD \u05DE\u05E8\u05D5\u05D7\u05E7\u05D9\u05DD.",
+        buildingBlock: "\u05D0\u05D1\u05DF \u05D1\u05E0\u05D9\u05D9\u05DF \u05E9\u05D7\u05DC\u05E7\u05D9\u05DD \u05D0\u05D7\u05E8\u05D9\u05DD \u05D1\u05E7\u05D5\u05D3 \u05DE\u05E9\u05EA\u05DE\u05E9\u05D9\u05DD \u05D1\u05D4."
+      }
+    },
+    journeys: {
+      theApp: "\u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4",
+      executeMethod: "\u05D4\u05E8\u05E6\u05EA {name}",
+      titles: {
+        http: "\u05E9\u05D9\u05DE\u05D5\u05E9 \u05D1-{product} \u05D3\u05E8\u05DA HTTP",
+        cli: "\u05E9\u05D9\u05DE\u05D5\u05E9 \u05D1-{product} \u05DE\u05D4\u05D8\u05E8\u05DE\u05D9\u05E0\u05DC",
+        mcp: "\u05E1\u05D5\u05DB\u05E0\u05D9 AI \u05E2\u05D5\u05D1\u05D3\u05D9\u05DD \u05E2\u05DD {product}",
+        mcpVia: "\u05E1\u05D5\u05DB\u05E0\u05D9 AI \u05E2\u05D5\u05D1\u05D3\u05D9\u05DD \u05E2\u05DD {product} \u05D3\u05E8\u05DA {channel}",
+        event: "\u05E2\u05D9\u05D1\u05D5\u05D3 {subject} \u05D1\u05E8\u05E7\u05E2",
+        scheduled: "\u05D4\u05E8\u05E6\u05D4 \u05DE\u05EA\u05D5\u05D6\u05DE\u05E0\u05EA \u05E9\u05DC {subject}",
+        ui: "\u05E9\u05D9\u05DE\u05D5\u05E9 \u05D1-{product} \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA",
+        core: "\u05D4\u05E8\u05E6\u05EA \u05E2\u05D1\u05D5\u05D3\u05EA \u05D4\u05DC\u05D9\u05D1\u05D4 \u05E9\u05DC {subject}",
+        persistTail: "\u05E9\u05DE\u05D9\u05E8\u05EA {noun} \u05D1-SQL",
+        stateNoun: "\u05D4\u05DE\u05E6\u05D1 \u05E9\u05DC {subject}",
+        orderLedgerState: "\u05DE\u05E6\u05D1 \u05D4\u05D4\u05D6\u05DE\u05E0\u05D5\u05EA \u05D5\u05D4-ledger"
+      },
+      habits: {
+        bypass: "\u05DB\u05D5\u05EA\u05D1 \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05DC\u05D0\u05D7\u05E1\u05D5\u05DF, \u05D5\u05DE\u05D3\u05DC\u05D2 \u05E2\u05DC \u05D4\u05E9\u05DB\u05D1\u05D4 \u05E9\u05D1\u05D3\u05E8\u05DA \u05DB\u05DC\u05DC \u05E0\u05DE\u05E6\u05D0\u05EA \u05D1\u05D0\u05DE\u05E6\u05E2.",
+        retry: "\u05DE\u05E0\u05E1\u05D4 \u05E9\u05D5\u05D1 \u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05E9\u05E0\u05DB\u05E9\u05DC\u05D5, \u05D1\u05DE\u05E7\u05D5\u05DD \u05DC\u05D5\u05D5\u05EA\u05E8 \u05DE\u05D9\u05D3.",
+        guard: "\u05E2\u05D5\u05E6\u05E8 \u05DE\u05D5\u05E7\u05D3\u05DD \u05DB\u05E9\u05D4\u05E7\u05DC\u05D8 \u05DC\u05D0 \u05E9\u05DE\u05D9\u05E9.",
+        tryCatch: "\u05EA\u05D5\u05E4\u05E1 \u05DB\u05E9\u05DC\u05D9\u05DD, \u05DB\u05DA \u05E9\u05E9\u05D2\u05D9\u05D0\u05D4 \u05D0\u05D7\u05EA \u05DC\u05D0 \u05E2\u05D5\u05E6\u05E8\u05EA \u05D0\u05EA \u05DB\u05DC \u05D4\u05E8\u05D9\u05E6\u05D4."
+      },
+      steps: {
+        removed: "{title} \u05D4\u05D9\u05D4 \u05D7\u05DC\u05E7 \u05DE\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D4\u05D6\u05D5; \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4 \u05DE\u05E1\u05D9\u05E8 \u05D0\u05D5\u05EA\u05D5.",
+        startsAndMovesOn: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05D0\u05DF \u05D5\u05DE\u05DE\u05E9\u05D9\u05DB\u05D4 \u05D0\u05DC {callees}.",
+        endsReaching: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05DE\u05E1\u05EA\u05D9\u05D9\u05DE\u05EA \u05DB\u05D0\u05DF, \u05DB\u05E9\u05D4\u05D9\u05D0 \u05DE\u05D2\u05D9\u05E2\u05D4 \u05D0\u05DC {systems}.",
+        startsHere: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05D0\u05DF.",
+        handsWorkTo: "\u05DE\u05DB\u05D0\u05DF \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05E2\u05D5\u05D1\u05E8\u05EA \u05D0\u05DC {callees}.",
+        usedByAndCalls: "\u05DE\u05E9\u05DE\u05E9 \u05D0\u05EA {callers} \u05D5\u05E0\u05E2\u05D6\u05E8 \u05D1-{callees}.",
+        usedBy: "\u05DE\u05E9\u05DE\u05E9 \u05D0\u05EA {callers}.",
+        callsOn: "\u05E0\u05E2\u05D6\u05E8 \u05D1-{callees}.",
+        worksWith: "\u05E2\u05D5\u05D1\u05D3 \u05DE\u05D5\u05DC {systems}."
+      },
+      triggers: {
+        ui_action: "\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05E9\u05DC\u05D5\u05D7\u05E6\u05D9\u05DD \u05D0\u05D5 \u05DE\u05E7\u05DC\u05D9\u05D3\u05D9\u05DD \u05D1\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4.",
+        http_route: "\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05E9\u05DE\u05D2\u05D9\u05E2\u05D4 \u05D1\u05E7\u05E9\u05D4 \u05D1-HTTP.",
+        cli_command: "\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05E9\u05DE\u05E8\u05D9\u05E6\u05D9\u05DD \u05E4\u05E7\u05D5\u05D3\u05D4 \u05D1\u05D8\u05E8\u05DE\u05D9\u05E0\u05DC.",
+        mcp_tool: "\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05E9\u05E1\u05D5\u05DB\u05DF AI \u05E7\u05D5\u05E8\u05D0 \u05DC\u05D0\u05D7\u05D3 \u05D4\u05DB\u05DC\u05D9\u05DD \u05E9\u05DC\u05D4.",
+        event_consumer: "\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05E9\u05DE\u05D2\u05D9\u05E2\u05D4 \u05E2\u05D1\u05D5\u05D3\u05D4 \u05D7\u05D3\u05E9\u05D4 \u05D1\u05E8\u05E7\u05E2.",
+        scheduled_job: "\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DC\u05E4\u05D9 \u05EA\u05D6\u05DE\u05D5\u05DF, \u05D1\u05DC\u05D9 \u05E9\u05DE\u05D9\u05E9\u05D4\u05D5 \u05D9\u05D1\u05E7\u05E9.",
+        orchestrator: "\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05E9\u05D7\u05DC\u05E7 \u05D0\u05D7\u05E8 \u05D1\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \u05DE\u05D1\u05E7\u05E9 \u05D0\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05D4\u05D6\u05D5."
+      },
+      startsAtRoute: "\u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05E9\u05DE\u05D2\u05D9\u05E2\u05D4 \u05D1\u05E7\u05E9\u05D4 \u05DC-{route}.",
+      outcomes: {
+        ui_action: "\u05D4\u05DE\u05E1\u05DA \u05DE\u05EA\u05E2\u05D3\u05DB\u05DF \u05D5\u05DE\u05E6\u05D9\u05D2 \u05D0\u05EA \u05D4\u05EA\u05D5\u05E6\u05D0\u05D4.",
+        http_route: "\u05DE\u05D9 \u05E9\u05E7\u05E8\u05D0 \u05DE\u05E7\u05D1\u05DC \u05D0\u05EA \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4 \u05D1\u05D7\u05D6\u05E8\u05D4.",
+        cli_command: "\u05D4\u05EA\u05D5\u05E6\u05D0\u05D4 \u05DE\u05D5\u05E6\u05D2\u05EA \u05D1\u05D8\u05E8\u05DE\u05D9\u05E0\u05DC \u05D0\u05D5 \u05D1\u05D3\u05E4\u05D3\u05E4\u05DF.",
+        mcp_tool: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05DE\u05E7\u05D1\u05DC \u05D0\u05EA \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4 \u05D5\u05DE\u05DE\u05E9\u05D9\u05DA \u05DC\u05E2\u05D1\u05D5\u05D3 \u05D0\u05D9\u05EA\u05D4.",
+        event_consumer: "\u05D4\u05EA\u05D5\u05E6\u05D0\u05D4 \u05D7\u05D5\u05D6\u05E8\u05EA \u05DC\u05D7\u05DC\u05E7 \u05E9\u05E9\u05DC\u05D7 \u05D0\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4.",
+        scheduled_job: "\u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05DE\u05E1\u05EA\u05D9\u05D9\u05DE\u05EA \u05D5\u05E0\u05E9\u05DE\u05E8\u05EA \u05DC\u05D4\u05DE\u05E9\u05DA.",
+        orchestrator: "\u05D4\u05EA\u05D5\u05E6\u05D0\u05D4 \u05D7\u05D5\u05D6\u05E8\u05EA \u05DC\u05D7\u05DC\u05E7 \u05E9\u05D1\u05D9\u05E7\u05E9 \u05D0\u05D5\u05EA\u05D4."
+      },
+      alongTheWay: "\u05D1\u05D3\u05E8\u05DA \u05D4\u05D9\u05D0 {effects}.",
+      effects: {
+        filesystem: "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D5\u05E9\u05D5\u05DE\u05E8\u05EA \u05E7\u05D1\u05E6\u05D9\u05DD \u05D1\u05DE\u05D7\u05E9\u05D1 \u05D4\u05D6\u05D4",
+        "git-vcs": "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D0\u05EA \u05D4\u05D9\u05E1\u05D8\u05D5\u05E8\u05D9\u05D9\u05EA \u05D4-Git",
+        github: "\u05DE\u05EA\u05E7\u05E9\u05E8\u05EA \u05E2\u05DD GitHub",
+        "azure-devops": "\u05DE\u05EA\u05E7\u05E9\u05E8\u05EA \u05E2\u05DD Azure DevOps",
+        "ai-provider": "\u05E4\u05D5\u05E0\u05D4 \u05DC\u05DE\u05D5\u05D3\u05DC AI",
+        "http-api": "\u05E7\u05D5\u05E8\u05D0\u05EA \u05DC\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9 web",
+        "sql-database": "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D5\u05DB\u05D5\u05EA\u05D1\u05EA \u05DC\u05DE\u05E1\u05D3 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD",
+        "cosmos-nosql": "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D5\u05DB\u05D5\u05EA\u05D1\u05EA \u05DC\u05DE\u05D0\u05D2\u05E8 \u05D4\u05DE\u05E1\u05DE\u05DB\u05D9\u05DD",
+        "redis-cache": "\u05DE\u05E9\u05EA\u05DE\u05E9\u05EA \u05D1-cache \u05DE\u05D4\u05D9\u05E8",
+        "blob-storage": "\u05E9\u05D5\u05DE\u05E8\u05EA \u05D5\u05E9\u05D5\u05DC\u05E4\u05EA \u05E7\u05D1\u05E6\u05D9\u05DD \u05DE\u05D0\u05D7\u05E1\u05D5\u05DF \u05D1\u05E2\u05E0\u05DF",
+        "service-bus": "\u05E9\u05D5\u05DC\u05D7\u05EA \u05D5\u05DE\u05E7\u05D1\u05DC\u05EA \u05D4\u05D5\u05D3\u05E2\u05D5\u05EA \u05D1\u05EA\u05D5\u05E8",
+        "azure-eventhub": "\u05DE\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D0\u05D9\u05E8\u05D5\u05E2\u05D9\u05DD",
+        kusto: "\u05DE\u05E8\u05D9\u05E6\u05D4 \u05E9\u05D0\u05D9\u05DC\u05EA\u05D5\u05EA \u05E2\u05DC \u05DE\u05D0\u05D2\u05E8 \u05D4\u05D0\u05E0\u05DC\u05D9\u05D8\u05D9\u05E7\u05D4",
+        "key-vault": "\u05E9\u05D5\u05DC\u05E4\u05EA \u05E1\u05D5\u05D3\u05D5\u05EA"
+      },
+      unreached: {
+        noCallers: "\u05D0\u05D9\u05DF \u05DC\u05D5 \u05D0\u05E3 \u05E7\u05D5\u05E8\u05D0 \u05D5\u05D0\u05E3 import \u05DE\u05D0\u05E3 \u05DE\u05D5\u05D3\u05D5\u05DC \u05D1-repository",
+        referencedOnly: "\u05DE\u05D5\u05D6\u05DB\u05E8 \u05E8\u05E7 \u05D1\u05E7\u05D5\u05D3 \u05E9\u05DC\u05D0 \u05DE\u05D2\u05D9\u05E2\u05D9\u05DD \u05D0\u05DC\u05D9\u05D5 ({callers}) \u2014 \u05D0\u05D9\u05DF \u05D0\u05DC\u05D9\u05D5 \u05D0\u05E3 \u05DE\u05E1\u05DC\u05D5\u05DC \u05DE\u05E0\u05E7\u05D5\u05D3\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4"
+      }
+    },
+    changes: {
+      retiredStep: "\u05E9\u05DC\u05D1 \u05D9\u05E9\u05DF \u05E9\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4 \u05DE\u05E1\u05D9\u05E8",
+      newStep: "\u05E9\u05DC\u05D1 \u05D7\u05D3\u05E9 ({title}): {purpose}",
+      addsToHandle: "\u05D4\u05D5\u05E1\u05E4\u05EA {title} \u05DC\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1-{what}",
+      updatesHow: "\u05E2\u05D3\u05DB\u05D5\u05DF \u05D4\u05D0\u05D5\u05E4\u05DF \u05E9\u05D1\u05D5 {title} \u05DE\u05D8\u05E4\u05DC \u05D1-{methods}",
+      refines: "\u05E9\u05D9\u05E4\u05D5\u05E8 \u05D4\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05D1\u05E7\u05E9\u05D5\u05EA \u05D5\u05D1\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05D1\u05EA\u05D5\u05DA {title}",
+      introduces: "\u05D4\u05D5\u05E1\u05E4\u05EA {steps}",
+      introducesTo: "\u05D4\u05D5\u05E1\u05E4\u05EA {steps} \u05DC\u05D8\u05D5\u05D1\u05EA {methods}",
+      bypassFromTo: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05E7\u05E8\u05D9\u05D0\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D4 \u05DE-{source} \u05D0\u05DC {target}, \u05E9\u05E2\u05D5\u05E7\u05E4\u05EA \u05D0\u05EA \u05D4\u05E9\u05DB\u05D1\u05D4 \u05E9\u05D1\u05D9\u05E0\u05D9\u05D4\u05DD",
+      retires: "\u05D4\u05E1\u05E8\u05EA {steps}",
+      retiresAfter: "{summary}; \u05D4\u05E1\u05E8\u05EA {steps}",
+      clauses: {
+        bypassCall: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05E7\u05E8\u05D9\u05D0\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D4 \u05E9\u05E2\u05D5\u05E7\u05E4\u05EA \u05E9\u05DB\u05D1\u05D4 \u05D0\u05DC {targets}",
+        connectsTo: "\u05D7\u05D9\u05D1\u05D5\u05E8 \u05D0\u05DC {targets}",
+        adds: "\u05D4\u05D5\u05E1\u05E4\u05EA {items}",
+        removes: "\u05D4\u05E1\u05E8\u05EA {items}",
+        safetyCheck: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05D1\u05D3\u05D9\u05E7\u05EA \u05D1\u05D8\u05D9\u05D7\u05D5\u05EA ({rule})",
+        callsDirectly: "\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D4 \u05D0\u05DC {targets}, \u05DE\u05E2\u05D1\u05E8 \u05DC\u05D2\u05D1\u05D5\u05DC\u05D5\u05EA \u05D4\u05E9\u05DB\u05D1\u05D5\u05EA",
+        nowConnectsTo: "\u05D7\u05D9\u05D1\u05D5\u05E8 \u05D7\u05D3\u05E9 \u05D0\u05DC {targets}",
+        addsSupport: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05EA\u05DE\u05D9\u05DB\u05D4 \u05D1-{actions}",
+        handlesRoutes: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05D8\u05D9\u05E4\u05D5\u05DC \u05D1-{routes}",
+        reportsError: '\u05D4\u05D7\u05D6\u05E8\u05EA \u05D4\u05E9\u05D2\u05D9\u05D0\u05D4 "{message}" \u05DB\u05E9\u05D4\u05D1\u05D3\u05D9\u05E7\u05D4 \u05E0\u05DB\u05E9\u05DC\u05EA',
+        updatesControls: '\u05E2\u05D3\u05DB\u05D5\u05DF \u05D4\u05E4\u05E7\u05D3\u05D9\u05DD \u05E9\u05DC "{label}" \u05D1\u05DE\u05DE\u05E9\u05E7',
+        updatesStatus: "\u05E2\u05D3\u05DB\u05D5\u05DF \u05D4\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05EA\u05E9\u05D5\u05D1\u05D5\u05EA HTTP {codes}",
+        readsSettings: "\u05E7\u05E8\u05D9\u05D0\u05EA \u05D4\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA {keys}",
+        tracks: "\u05DE\u05E2\u05E7\u05D1 \u05D0\u05D7\u05E8\u05D9 {fields}",
+        updates: "\u05E2\u05D3\u05DB\u05D5\u05DF {actions}",
+        retiresCalls: "\u05D4\u05E1\u05E8\u05EA \u05D4\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05D0\u05DC {targets}"
+      },
+      decisions: {
+        guard: "\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05EA\u05E7\u05D9\u05E0\u05D5\u05EA \u05DC\u05E7\u05DC\u05D8",
+        retry: "\u05E0\u05D9\u05E1\u05D9\u05D5\u05E0\u05D5\u05EA \u05D7\u05D5\u05D6\u05E8\u05D9\u05DD \u05D0\u05D5\u05D8\u05D5\u05DE\u05D8\u05D9\u05D9\u05DD",
+        errors: "\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05E9\u05D2\u05D9\u05D0\u05D5\u05EA",
+        branch: "\u05D7\u05D5\u05E7\u05D9 \u05E0\u05D9\u05EA\u05D5\u05D1 \u05DE\u05D5\u05EA\u05E0\u05D9\u05DD",
+        loop: "\u05E2\u05D9\u05D1\u05D5\u05D3 \u05D1\u05D0\u05E6\u05D5\u05D5\u05EA \u05D1\u05DC\u05D5\u05DC\u05D0\u05D4"
+      },
+      node: {
+        addsView: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05D4\u05DE\u05E1\u05DA {title}{details}.",
+        viewFor: " \u05E2\u05D1\u05D5\u05E8 {labels}",
+        viewTo: " \u05E9\u05DE\u05D0\u05E4\u05E9\u05E8 {actions}",
+        viewSendsTo: " \u05D5\u05E9\u05D5\u05DC\u05D7 \u05E4\u05E2\u05D5\u05DC\u05D5\u05EA \u05D0\u05DC {targets}",
+        addsRoute: "\u05D4\u05D5\u05E1\u05E4\u05EA {title} \u05DC\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05D1\u05E7\u05E9\u05D5\u05EA {route}{details}.",
+        incomingHttp: "HTTP \u05E0\u05DB\u05E0\u05E1\u05D5\u05EA",
+        routeTo: " \u05DB\u05D3\u05D9 \u05DC\u05D1\u05E6\u05E2 {actions}",
+        routeThrough: " \u05D3\u05E8\u05DA {targets}",
+        introducesActions: "\u05D4\u05D5\u05E1\u05E4\u05EA {title} \u05DB\u05D3\u05D9 \u05DC\u05D1\u05E6\u05E2 {actions}{details}.",
+        using: " \u05D1\u05E2\u05D6\u05E8\u05EA {targets}",
+        enforcing: " \u05EA\u05D5\u05DA \u05D0\u05DB\u05D9\u05E4\u05EA {rules}",
+        introducesContract: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05D7\u05D5\u05D6\u05D4 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD {title}, \u05E9\u05E2\u05D5\u05E7\u05D1 \u05D0\u05D7\u05E8\u05D9 {fields}.",
+        introducesConnecting: "\u05D4\u05D5\u05E1\u05E4\u05EA {title}, \u05E9\u05DE\u05D7\u05D1\u05E8 \u05E9\u05DC\u05D1\u05D9\u05DD \u05D1\u05EA\u05D4\u05DC\u05D9\u05DA \u05E2\u05DD {targets}.",
+        introducesHandling: "\u05D4\u05D5\u05E1\u05E4\u05EA {title} \u05DC\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1\u05E4\u05E2\u05D5\u05DC\u05D5\u05EA {what} \u05D1\u05EA\u05D4\u05DC\u05D9\u05DA.",
+        removesSoNoLonger: "\u05D4\u05E1\u05E8\u05EA {title}, \u05DB\u05DA \u05E9-{callers} \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05E8\u05D9\u05E5 \u05D0\u05EA {actions}.",
+        removesDisconnects: "\u05D4\u05E1\u05E8\u05EA {title} \u05D5\u05E0\u05D9\u05EA\u05D5\u05E7\u05D5 \u05DE-{callers}.",
+        removesRetires: "\u05D4\u05E1\u05E8\u05EA {title} \u05D9\u05D7\u05D3 \u05E2\u05DD \u05D4\u05DC\u05D5\u05D2\u05D9\u05E7\u05D4 \u05E9\u05DC {actions}.",
+        removes: "\u05D4\u05E1\u05E8\u05EA {title} \u05DE\u05D4\u05EA\u05D4\u05DC\u05D9\u05DA \u05D4\u05E4\u05E2\u05D9\u05DC \u05E9\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA.",
+        updatesLogic: "\u05E2\u05D3\u05DB\u05D5\u05DF \u05D4\u05DC\u05D5\u05D2\u05D9\u05E7\u05D4 \u05E9\u05DC {title} \u05E2\u05D1\u05D5\u05E8 {action}.",
+        externalBoundary: "\u05D2\u05D1\u05D5\u05DC \u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D4 \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9 \u05E9\u05DE\u05D7\u05D1\u05E8 \u05D0\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05D0\u05DC {system}."
+      },
+      rationale: {
+        retired: "\u05D4\u05E1\u05E8\u05EA \u05E7\u05D5\u05D3 \u05D9\u05E9\u05DF \u05E9\u05DC\u05D0 \u05D1\u05E9\u05D9\u05DE\u05D5\u05E9, \u05DB\u05D3\u05D9 \u05E9\u05DB\u05DC \u05D4\u05E7\u05D5\u05E8\u05D0\u05D9\u05DD \u05D9\u05E2\u05D1\u05E8\u05D5 \u05D1\u05DE\u05E1\u05DC\u05D5\u05DC \u05E4\u05E2\u05D9\u05DC \u05D0\u05D7\u05D3 \u05D5\u05D1\u05E8\u05D5\u05E8.",
+        resilience: "\u05DB\u05D3\u05D9 \u05E9\u05EA\u05E7\u05DC\u05D5\u05EA \u05D6\u05DE\u05E0\u05D9\u05D5\u05EA \u05D1\u05E8\u05E9\u05EA \u05D0\u05D5 \u05D1\u05E9\u05D9\u05E8\u05D5\u05EA \u05DC\u05D0 \u05D9\u05E4\u05D9\u05DC\u05D5 \u05D0\u05EA \u05D4\u05D1\u05E7\u05E9\u05D4.",
+        validation: "\u05DB\u05D3\u05D9 \u05DC\u05EA\u05E4\u05D5\u05E1 \u05E7\u05DC\u05D8 \u05DC\u05D0 \u05EA\u05E7\u05D9\u05DF \u05D0\u05D5 \u05DE\u05E1\u05D5\u05DB\u05DF \u05DE\u05D5\u05E7\u05D3\u05DD, \u05DC\u05E4\u05E0\u05D9 \u05E9\u05D4-state \u05DE\u05E9\u05EA\u05E0\u05D4 \u05D1\u05D4\u05DE\u05E9\u05DA.",
+        external: "\u05DB\u05D3\u05D9 \u05DC\u05D7\u05D1\u05E8 \u05D0\u05EA \u05D4\u05E9\u05DC\u05D1 \u05D4\u05D6\u05D4 \u05DC\u05D0\u05D7\u05E1\u05D5\u05DF \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9 \u05D0\u05D5 \u05DC-APIs \u05E9\u05D4\u05E4\u05D9\u05E6'\u05E8 \u05E6\u05E8\u05D9\u05DA.",
+        screen: "\u05DB\u05D3\u05D9 \u05DC\u05EA\u05EA \u05EA\u05DE\u05D5\u05E0\u05D4 \u05D1\u05E8\u05D5\u05E8\u05D4 \u05D9\u05D5\u05EA\u05E8 \u05D5\u05E9\u05DC\u05D9\u05D8\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D4 \u05DE\u05EA\u05D5\u05DA \u05D4\u05DE\u05E1\u05DA.",
+        general: "\u05DB\u05D3\u05D9 \u05DC\u05EA\u05DE\u05D5\u05DA \u05D1\u05D4\u05EA\u05E0\u05D4\u05D2\u05D5\u05EA \u05D4\u05DE\u05E2\u05D5\u05D3\u05DB\u05E0\u05EA \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4 \u05D1-branch \u05D4\u05D6\u05D4."
+      }
+    },
+    improvements: {
+      layerName: "\u05E9\u05DB\u05D1\u05EA {layer}",
+      directCall: "\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D4",
+      bypass: {
+        title: "\u05E0\u05D9\u05EA\u05D5\u05E7 \u05D4\u05D2\u05D9\u05E9\u05D4 \u05D4\u05D9\u05E9\u05D9\u05E8\u05D4 \u05E9\u05DC {source} \u05D0\u05DC {target}",
+        whatToChange: "\u05DC\u05D4\u05E2\u05D1\u05D9\u05E8 \u05D0\u05EA {source} ({sourceLayer}) \u05D3\u05E8\u05DA \u05E9\u05D9\u05E8\u05D5\u05EA \u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \u05D0\u05D5 \u05DE\u05DE\u05E9\u05E7, \u05D1\u05DE\u05E7\u05D5\u05DD \u05DC\u05E7\u05E8\u05D5\u05D0 \u05DC-{target} ({targetLayer}) \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05D3\u05E8\u05DA {via}.",
+        whyItMatters: "\u05E6\u05D9\u05DE\u05D5\u05D3 \u05D9\u05E9\u05D9\u05E8 \u05D1\u05D9\u05DF \u05E0\u05E7\u05D5\u05D3\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05DC\u05EA\u05E9\u05EA\u05D9\u05EA \u05E2\u05D5\u05E7\u05E3 \u05D0\u05EA \u05D4\u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05E9\u05DC \u05D4\u05D3\u05D5\u05DE\u05D9\u05D9\u05DF, \u05DE\u05E9\u05DB\u05E4\u05DC \u05D7\u05D5\u05E7\u05D9 \u05EA\u05D6\u05DE\u05D5\u05E8 \u05D1\u05D9\u05DF \u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D4\u05DB\u05E0\u05D9\u05E1\u05D4 \u05D5\u05DE\u05E7\u05E9\u05D4 \u05E2\u05DC \u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05D9\u05D7\u05D9\u05D3\u05D4."
+      },
+      cycle: {
+        title: "\u05E9\u05D1\u05D9\u05E8\u05EA \u05D4\u05EA\u05DC\u05D5\u05EA \u05D4\u05DE\u05E2\u05D2\u05DC\u05D9\u05EA \u05D1\u05D9\u05DF {first} \u05DC-{second}",
+        whatToChange: "\u05DC\u05D7\u05DC\u05E5 \u05D0\u05EA \u05D4\u05D7\u05D5\u05D6\u05D4 \u05D0\u05D5 \u05D0\u05EA \u05D4-callback \u05E9-{first} \u05D5-{second} \u05D7\u05D5\u05DC\u05E7\u05D9\u05DD \u05DC\u05DE\u05DE\u05E9\u05E7 \u05D9\u05D9\u05E2\u05D5\u05D3\u05D9 \u05D0\u05D5 \u05DC-domain event, \u05DB\u05DA \u05E9\u05D4\u05EA\u05DC\u05D5\u05EA \u05EA\u05D6\u05E8\u05D5\u05DD \u05DC\u05DB\u05D9\u05D5\u05D5\u05DF \u05D0\u05D7\u05D3 \u05D1\u05DC\u05D1\u05D3.",
+        whyItMatters: "\u05EA\u05DC\u05D5\u05EA \u05D4\u05D3\u05D3\u05D9\u05EA \u05D2\u05D5\u05E8\u05DE\u05EA \u05DC\u05DB\u05DC \u05E2\u05E8\u05D9\u05DB\u05D4, \u05D2\u05DD \u05D1\u05E2\u05D6\u05E8\u05EA AI, \u05DC\u05D4\u05EA\u05D2\u05DC\u05D2\u05DC \u05DC\u05E9\u05E0\u05D9 \u05D4\u05E6\u05D3\u05D3\u05D9\u05DD, \u05DE\u05E1\u05D1\u05DB\u05EA \u05D0\u05EA \u05E1\u05D3\u05E8 \u05D4\u05D0\u05EA\u05D7\u05D5\u05DC \u05D5\u05DE\u05D5\u05E0\u05E2\u05EA \u05D1\u05D3\u05D9\u05E7\u05D4 \u05DE\u05D1\u05D5\u05D3\u05D3\u05EA \u05E9\u05DC \u05DB\u05DC \u05DE\u05D5\u05D3\u05D5\u05DC."
+      },
+      io: {
+        title: "\u05D4\u05D2\u05E0\u05D4 \u05E2\u05DC \u05D2\u05D1\u05D5\u05DC \u05D4-I/O \u05D4\u05D7\u05D9\u05E6\u05D5\u05E0\u05D9 \u05D1-{name}",
+        whatToChange: "\u05DC\u05D4\u05D5\u05E1\u05D9\u05E3 \u05D8\u05D9\u05E4\u05D5\u05DC \u05DE\u05D5\u05D1\u05E0\u05D4 \u05D1\u05E9\u05D2\u05D9\u05D0\u05D5\u05EA, \u05EA\u05DE\u05D9\u05DB\u05D4 \u05D1-timeout \u05D5\u05D1\u05D1\u05D9\u05D8\u05D5\u05DC, \u05D5\u05D4\u05E7\u05E9\u05E8 \u05D1\u05E8\u05D5\u05E8 \u05DC\u05DB\u05E9\u05DC\u05D9\u05DD \u05E1\u05D1\u05D9\u05D1 \u05D4\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05DC-{system}.",
+        whatToChangeInMethod: "\u05DC\u05D4\u05D5\u05E1\u05D9\u05E3 \u05D8\u05D9\u05E4\u05D5\u05DC \u05DE\u05D5\u05D1\u05E0\u05D4 \u05D1\u05E9\u05D2\u05D9\u05D0\u05D5\u05EA, \u05EA\u05DE\u05D9\u05DB\u05D4 \u05D1-timeout \u05D5\u05D1\u05D1\u05D9\u05D8\u05D5\u05DC, \u05D5\u05D4\u05E7\u05E9\u05E8 \u05D1\u05E8\u05D5\u05E8 \u05DC\u05DB\u05E9\u05DC\u05D9\u05DD \u05E1\u05D1\u05D9\u05D1 \u05D4\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05DC-{system} \u05D1-{method}().",
+        whyItMatters: "\u05DB\u05E9\u05D2\u05D1\u05D5\u05DC I/O \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9 \u05DC\u05D0 \u05DE\u05D5\u05D2\u05DF, \u05D7\u05E8\u05D9\u05D2\u05D5\u05EA \u05D2\u05D5\u05DC\u05DE\u05D9\u05D5\u05EA \u05E9\u05DC \u05E8\u05E9\u05EA, CLI \u05D0\u05D5 \u05D0\u05D7\u05E1\u05D5\u05DF \u05E2\u05D5\u05DC\u05D5\u05EA \u05D1\u05DE\u05E2\u05DC\u05D4 \u05DE\u05D7\u05E1\u05E0\u05D9\u05EA \u05D4\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05D1\u05DC\u05D9 \u05E9\u05D5\u05DD \u05D4\u05E7\u05E9\u05E8 \u05DC\u05D0\u05D1\u05D7\u05D5\u05DF."
+      },
+      complexity: {
+        title: "\u05E4\u05D9\u05E6\u05D5\u05DC \u05EA\u05D7\u05D5\u05DE\u05D9 \u05D4\u05D0\u05D7\u05E8\u05D9\u05D5\u05EA \u05D1\u05E0\u05E7\u05D5\u05D3\u05D4 \u05D4\u05D7\u05DE\u05D4 {name}",
+        lines: plural({ one: "\u05E9\u05D5\u05E8\u05D4 \u05D0\u05D7\u05EA", two: "\u05E9\u05EA\u05D9 \u05E9\u05D5\u05E8\u05D5\u05EA", other: "{count} \u05E9\u05D5\u05E8\u05D5\u05EA" }),
+        methods: plural({ one: "\u05DE\u05EA\u05D5\u05D3\u05D4 \u05D0\u05D7\u05EA", two: "\u05E9\u05EA\u05D9 \u05DE\u05EA\u05D5\u05D3\u05D5\u05EA", other: "{count} \u05DE\u05EA\u05D5\u05D3\u05D5\u05EA" }),
+        dependencies: plural({
+          one: "\u05EA\u05DC\u05D5\u05EA \u05D9\u05D5\u05E6\u05D0\u05EA \u05D0\u05D7\u05EA",
+          two: "\u05E9\u05EA\u05D9 \u05EA\u05DC\u05D5\u05D9\u05D5\u05EA \u05D9\u05D5\u05E6\u05D0\u05D5\u05EA",
+          other: "{count} \u05EA\u05DC\u05D5\u05D9\u05D5\u05EA \u05D9\u05D5\u05E6\u05D0\u05D5\u05EA"
+        }),
+        whatToChange: "\u05DC\u05D7\u05DC\u05E5 \u05DE-{name} ({stats}) \u05EA\u05D7\u05D5\u05DE\u05D9 \u05D0\u05D7\u05E8\u05D9\u05D5\u05EA \u05DE\u05D2\u05D5\u05D1\u05E9\u05D9\u05DD \u05DC\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05DE\u05DE\u05D5\u05E7\u05D3\u05D9\u05DD \u05E9\u05E2\u05D5\u05D1\u05D3\u05D9\u05DD \u05D9\u05D7\u05D3.",
+        whyItMatters: "\u05E8\u05D9\u05DB\u05D5\u05D6 \u05E9\u05DC \u05D9\u05D5\u05EA\u05E8 \u05DE\u05D3\u05D9 \u05EA\u05D7\u05D5\u05DE\u05D9 \u05D0\u05D7\u05E8\u05D9\u05D5\u05EA \u05D1\u05E8\u05DB\u05D9\u05D1 \u05D0\u05D7\u05D3 \u05DE\u05D2\u05D3\u05D9\u05DC \u05D0\u05EA \u05D4\u05E1\u05D9\u05DB\u05D5\u05D9 \u05DC\u05E7\u05D5\u05E0\u05E4\u05DC\u05D9\u05E7\u05D8\u05D9\u05DD \u05D1-merge, \u05D0\u05EA \u05D4\u05E2\u05D5\u05DE\u05E1 \u05D1-code review \u05D5\u05D0\u05EA \u05E8\u05D3\u05D9\u05D5\u05E1 \u05D4\u05D4\u05E9\u05E4\u05E2\u05D4 \u05E9\u05DC \u05DB\u05DC \u05E9\u05D9\u05E0\u05D5\u05D9."
+      },
+      tests: {
+        title: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05D4\u05EA\u05E0\u05D4\u05D2\u05D5\u05EA \u05DC-{names} \u05E9\u05E9\u05D5\u05E0\u05D5",
+        whatToChange: "\u05DC\u05DB\u05EA\u05D5\u05D1 \u05D1\u05D3\u05D9\u05E7\u05D5\u05EA \u05D0\u05D5\u05D8\u05D5\u05DE\u05D8\u05D9\u05D5\u05EA \u05DE\u05DE\u05D5\u05E7\u05D3\u05D5\u05EA \u05DC\u05EA\u05E8\u05D7\u05D9\u05E9\u05D9\u05DD \u05D4\u05E2\u05D9\u05E7\u05E8\u05D9\u05D9\u05DD \u05D5\u05DC\u05DE\u05E7\u05E8\u05D9 \u05D4\u05E7\u05E6\u05D4 \u05E9\u05DC \u05DB\u05E9\u05DC \u05D1-{names}.",
+        whyItMatters: "\u05D7\u05D5\u05D6\u05D9\u05DD \u05D4\u05EA\u05E0\u05D4\u05D2\u05D5\u05EA\u05D9\u05D9\u05DD \u05D0\u05D5\u05D8\u05D5\u05DE\u05D8\u05D9\u05D9\u05DD \u05EA\u05D5\u05E4\u05E1\u05D9\u05DD \u05E8\u05D2\u05E8\u05E1\u05D9\u05D5\u05EA \u05DE\u05D9\u05D3, \u05DB\u05E9\u05E1\u05D5\u05DB\u05E0\u05D9 \u05E7\u05D5\u05D3 \u05DE\u05D1\u05D5\u05E1\u05E1\u05D9 AI \u05E2\u05D5\u05D1\u05D3\u05D9\u05DD \u05E2\u05DC \u05D4\u05E8\u05DB\u05D9\u05D1\u05D9\u05DD \u05D4\u05D0\u05DC\u05D4."
+      }
+    },
+    ask: {
+      steps: "\u05E9\u05DC\u05D1\u05D9\u05DD ({count})",
+      codeEvidence: "\u05E8\u05D0\u05D9\u05D5\u05EA \u05DE\u05D4\u05E7\u05D5\u05D3",
+      calls: "\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA",
+      callsLayer: "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D0\u05DC {name}: {why}",
+      calledByLayer: "\u05E0\u05E7\u05E8\u05D0\u05EA \u05E2\u05DC \u05D9\u05D3\u05D9 {name}: {why}",
+      modules: "\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD ({count})",
+      systemOverview: "{repo} \u2014 \u05E1\u05E7\u05D9\u05E8\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA",
+      primaryFlows: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05D4\u05E2\u05D9\u05E7\u05E8\u05D9\u05D5\u05EA \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4",
+      keyComponents: "\u05E8\u05DB\u05D9\u05D1\u05D9\u05DD \u05DE\u05E8\u05DB\u05D6\u05D9\u05D9\u05DD ({count})",
+      status: "\u05E1\u05D8\u05D8\u05D5\u05E1",
+      diffImpact: "\u05D4\u05D4\u05E9\u05E4\u05E2\u05D4 \u05E9\u05DC \u05D4-diff",
+      diffImpactCounts: "+{added} \u05E0\u05D5\u05E1\u05E4\u05D5, ~{modified} \u05E9\u05D5\u05E0\u05D5, -{removed} \u05D4\u05D5\u05E1\u05E8\u05D5.",
+      whatToChange: "\u05DE\u05D4 \u05DC\u05E9\u05E0\u05D5\u05EA",
+      whyItMatters: "\u05DC\u05DE\u05D4 \u05D6\u05D4 \u05D7\u05E9\u05D5\u05D1",
+      affectedFiles: "\u05E7\u05D1\u05E6\u05D9\u05DD \u05DE\u05D5\u05E9\u05E4\u05E2\u05D9\u05DD",
+      flowConnection: "\u05D7\u05D9\u05D1\u05D5\u05E8 \u05D1\u05D6\u05E8\u05D9\u05DE\u05D4",
+      kind: "\u05E1\u05D5\u05D2",
+      resolvedViaInterface: "\u05D3\u05E8\u05DA \u05DE\u05DE\u05E9\u05E7 \u05D4-DI {name}",
+      callOrTrigger: "\u05E7\u05E8\u05D9\u05D0\u05D4 / \u05D8\u05E8\u05D9\u05D2\u05E8",
+      dependency: "\u05EA\u05DC\u05D5\u05EA",
+      diffStatus: "\u05E1\u05D8\u05D8\u05D5\u05E1 \u05D1-diff",
+      source: "\u05DE\u05E7\u05D5\u05E8",
+      target: "\u05D9\u05E2\u05D3",
+      layerName: "\u05E9\u05DB\u05D1\u05EA {layer}",
+      location: "\u05DE\u05D9\u05E7\u05D5\u05DD",
+      inboundCallers: "\u05E7\u05D5\u05E8\u05D0\u05D9\u05DD \u05E0\u05DB\u05E0\u05E1\u05D9\u05DD ({count})",
+      topLevelEntrypoint: "\u05E0\u05E7\u05D5\u05D3\u05EA \u05DB\u05E0\u05D9\u05E1\u05D4 \u05D1\u05E8\u05DE\u05D4 \u05D4\u05E2\u05DC\u05D9\u05D5\u05E0\u05D4",
+      outboundDependencies: "\u05EA\u05DC\u05D5\u05D9\u05D5\u05EA \u05D9\u05D5\u05E6\u05D0\u05D5\u05EA ({count})",
+      noneLeaf: "\u05D0\u05D9\u05DF (\u05E8\u05DB\u05D9\u05D1 \u05E2\u05DC\u05D4)",
+      methods: "\u05DE\u05EA\u05D5\u05D3\u05D5\u05EA ({count})",
+      structuralContext: "\u05D4\u05D4\u05E7\u05E9\u05E8 \u05D4\u05DE\u05D1\u05E0\u05D9 \u05E9\u05DC {id} \u05D1-{repo}, \u05DC\u05E4\u05D9 MoleCode.",
+      question: "\u05D4\u05E9\u05D0\u05DC\u05D4",
+      synthesizedNote: "\u05E0\u05D1\u05E0\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05DE\u05D4\u05E0\u05D9\u05EA\u05D5\u05D7 \u05D4\u05E1\u05D8\u05D8\u05D9 \u05E9\u05DC MoleCode: \u05D4-AST, \u05D2\u05E8\u05E3 \u05D4\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05D5\u05D4-DI, \u05D5\u05D4-diff \u05D1-Git."
+    }
+  }
 };
 
 // src/i18n/languages.ts
@@ -2193,16 +3318,18 @@ var LANGUAGES = {
     nativeName: "English",
     locale: "en-US",
     dir: "ltr",
+    script: "Latin",
     aliases: [],
-    catalog: en2
+    catalog: en
   },
   he: {
     englishName: "Hebrew",
     nativeName: "\u05E2\u05D1\u05E8\u05D9\u05EA",
     locale: "he-IL",
     dir: "rtl",
+    script: "Hebrew",
     aliases: ["iw"],
-    catalog: he2
+    catalog: he
   }
 };
 var DEFAULT_LANGUAGE = "en";
@@ -2212,6 +3339,9 @@ function isLanguageCode(value) {
 }
 function isLanguagePreference(value) {
   return value === "auto" || isLanguageCode(value);
+}
+function getLanguage(code) {
+  return LANGUAGES[code];
 }
 function matchLanguage(locale) {
   if (!locale) {
@@ -2230,6 +3360,26 @@ function detectLanguage(locales) {
     }
   }
   return DEFAULT_LANGUAGE;
+}
+function resolveLanguage(preference, systemLocales2) {
+  if (preference && preference !== "auto") {
+    return preference;
+  }
+  return detectLanguage(systemLocales2);
+}
+var WORD_PATTERN = new RegExp("\\p{L}+", "gu");
+var scriptPatterns = /* @__PURE__ */ new Map();
+function isWrittenIn(text, code) {
+  const script = LANGUAGES[code].script;
+  let pattern = scriptPatterns.get(script);
+  if (!pattern) {
+    pattern = new RegExp(`^\\p{Script=${script}}`, "u");
+    scriptPatterns.set(script, pattern);
+  }
+  const words = text.match(WORD_PATTERN) ?? [];
+  if (words.length === 0) return false;
+  const inScript = words.filter((word) => pattern.test(word)).length;
+  return inScript * 2 >= words.length;
 }
 
 // src/providers/settings-store.ts
@@ -6362,6 +7512,63 @@ function startForgeWebLogin(params) {
 // src/core/architecture-model.ts
 import crypto5 from "node:crypto";
 import path7 from "node:path";
+
+// src/i18n/index.ts
+var translatorCache = /* @__PURE__ */ new Map();
+var RELATIVE_TIME_STEPS = [
+  ["second", 60],
+  ["minute", 60],
+  ["hour", 24],
+  ["day", 7],
+  ["week", 4.345],
+  ["month", 12],
+  ["year", Number.POSITIVE_INFINITY]
+];
+function buildTranslator(language) {
+  const definition = getLanguage(language);
+  const source = {
+    language,
+    locale: definition.locale,
+    dir: definition.dir,
+    catalog: definition.catalog,
+    fallbackCatalog: language === "en" ? void 0 : LANGUAGES.en.catalog
+  };
+  const translate = ((key, params) => translateWith(source, key, params));
+  return Object.assign(translate, {
+    language,
+    locale: definition.locale,
+    dir: definition.dir,
+    template: (key, count) => resolveTemplate(source, key, count),
+    formatNumber: (value, options) => new Intl.NumberFormat(definition.locale, options).format(value),
+    formatList: (items, type = "conjunction") => new Intl.ListFormat(definition.locale, { style: "long", type }).format(items),
+    formatDateTime: (value, options) => new Intl.DateTimeFormat(definition.locale, options).format(
+      value instanceof Date ? value : new Date(value)
+    ),
+    formatTimeAgo: (elapsedMs) => {
+      const formatter = new Intl.RelativeTimeFormat(definition.locale, {
+        numeric: "auto"
+      });
+      let amount = Math.max(0, elapsedMs) / 1e3;
+      for (const [unit, unitsInNext] of RELATIVE_TIME_STEPS) {
+        if (amount < unitsInNext) {
+          return formatter.format(-Math.round(amount), unit);
+        }
+        amount /= unitsInNext;
+      }
+      return formatter.format(-Math.round(amount), "year");
+    }
+  });
+}
+function createTranslator(language) {
+  let translator = translatorCache.get(language);
+  if (!translator) {
+    translator = buildTranslator(language);
+    translatorCache.set(language, translator);
+  }
+  return translator;
+}
+
+// src/core/architecture-model.ts
 var TOOLING_LAYER_ID = "tooling";
 var EXTERNAL_SYSTEM_LABELS = {
   "azure-eventhub": "Event Hubs",
@@ -6533,8 +7740,9 @@ function collectArchitectureEvidence(snapshot) {
     }
     mod.nodeIds.push(node.id);
     if (node.kind !== "module" && !mod.symbols.includes(node.name)) mod.symbols.push(node.name);
-    if (node.summarySource === "doc" && node.summary && (!mod.doc || node.kind === "module")) {
-      mod.doc = firstSentence(node.summary, 240);
+    const authorDoc = node.authorDoc ?? (node.summarySource === "doc" ? node.summary : void 0);
+    if (authorDoc && (!mod.doc || node.kind === "module")) {
+      mod.doc = firstSentence(authorDoc, 240);
     }
     if (node.kind === "component") mod.drawsScreen = true;
     if (node.isBarrel) mod.reExportsOnly = true;
@@ -6603,6 +7811,7 @@ function collectArchitectureEvidence(snapshot) {
     dependencies,
     flows,
     subsystems,
+    ...isLanguageCode(snapshot.language) ? { language: snapshot.language } : {},
     signature: computeArchitectureSignature(snapshot.target.repoName, modules)
   };
 }
@@ -6615,12 +7824,13 @@ function countDependencies(dependencies, fromFiles, toFiles) {
   }
   return usedTargets;
 }
-function joinNames(names, maxNamed = 2) {
-  if (names.length === 0) return "";
-  if (names.length === 1) return names[0];
-  if (names.length <= maxNamed) return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  const rest = names.length - maxNamed;
-  return `${names.slice(0, maxNamed).join(", ")} and ${rest} more`;
+function joinNames(names, t, maxNamed = 2) {
+  if (names.length <= maxNamed) return t.formatList(names);
+  return t("fallback.common.namesAndMore", { names: names.slice(0, maxNamed).join(", "), count: names.length - maxNamed });
+}
+function joinTerms(names, t, maxNamed = 2) {
+  if (names.length <= maxNamed) return names.join(", ");
+  return t("fallback.common.namesAndMore", { names: names.slice(0, maxNamed).join(", "), count: names.length - maxNamed });
 }
 function splitWords(text) {
   return text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 2);
@@ -6662,27 +7872,31 @@ var GroundingVocabulary = class {
     return false;
   }
 };
-function describeCall(evidence, usedTargets) {
+function describeCall(evidence, usedTargets, t) {
   const titleByPath = new Map(evidence.modules.map((m) => [m.path, m.title]));
   const names = Array.from(usedTargets.entries()).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([p]) => inSentence(titleByPath.get(p) ?? p));
-  return `Uses its ${joinNames(names)}.`;
+  return t("fallback.architecture.usesIts", { names: joinNames(names, t), terms: joinTerms(names, t) });
 }
-function toolingDraft(evidence) {
+function toolingDraft(evidence, t) {
   const tooling = evidence.modules.filter((m) => m.tooling);
   if (tooling.length === 0) return null;
   return {
     id: TOOLING_LAYER_ID,
-    name: "Tooling",
-    purpose: `Support files outside the product that nothing in it depends on: ${joinNames(
-      tooling.map((m) => path7.posix.basename(m.path)),
-      3
-    )}.`,
+    name: t("fallback.architecture.toolingName"),
+    purpose: t("fallback.architecture.toolingPurpose", {
+      files: joinNames(
+        tooling.map((m) => path7.posix.basename(m.path)),
+        t,
+        3
+      )
+    }),
     kind: "tooling",
     units: tooling.map((m) => m.path)
   };
 }
 function finalizeArchitecture(productDraft, evidence, productUnitFiles, source) {
-  const tooling = toolingDraft(evidence);
+  const t = createTranslator(evidence.language ?? DEFAULT_LANGUAGE);
+  const tooling = toolingDraft(evidence, t);
   const draft = productDraft;
   const unitFiles = new Map(productUnitFiles);
   for (const u of tooling?.units ?? []) unitFiles.set(u, [u]);
@@ -6710,7 +7924,7 @@ function finalizeArchitecture(productDraft, evidence, productUnitFiles, source) 
         for (const n of used.values()) weight += n;
         calls.push({
           toLayerId: other.id,
-          why: draftedWhy.get(other.id) || describeCall(evidence, used),
+          why: draftedWhy.get(other.id) || describeCall(evidence, used, t),
           weight
         });
       });
@@ -6739,6 +7953,7 @@ function finalizeArchitecture(productDraft, evidence, productUnitFiles, source) 
   return {
     source,
     signature: evidence.signature,
+    language: t.language,
     layers: build(draft, 0, void 0),
     ...toolingNode ? { tooling: toolingNode } : {}
   };
@@ -6821,6 +8036,39 @@ function buildArchitectureLayerDetail(snapshot, layerId, overlays) {
     modules,
     overlays
   };
+}
+
+// src/core/language.ts
+function systemLocales(env = process.env) {
+  const posixLocales = [env.LC_ALL, env.LC_MESSAGES, env.LANG, env.LANGUAGE?.split(":")[0]];
+  let icuLocale;
+  try {
+    icuLocale = Intl.DateTimeFormat().resolvedOptions().locale;
+  } catch {
+    icuLocale = void 0;
+  }
+  return [...posixLocales, icuLocale].filter(
+    (locale) => typeof locale === "string" && locale.trim().length > 0 && !/^(c|posix)([._@]|$)/i.test(locale.trim())
+  );
+}
+function detectSystemLanguage(env) {
+  return detectLanguage(systemLocales(env));
+}
+function resolvePreferredLanguage(preference, env) {
+  return resolveLanguage(preference, systemLocales(env));
+}
+function languageDisplayName(code) {
+  const { englishName, nativeName } = getLanguage(code);
+  return englishName === nativeName ? englishName : `${englishName} (${nativeName})`;
+}
+function renderLanguageInstruction(code) {
+  const name = languageDisplayName(code);
+  return [
+    `Write every explanation (names, titles, purposes, stories, reasons and answers) in ${name}.`,
+    `Write natural, native-quality ${getLanguage(code).englishName}, the way a native senior engineer would write it, not a translation from English.`,
+    "Keep code identifiers, file paths, API names and quoted code exactly as written, left to right, and keep the technical terms engineers normally say in English (such as PR, API, cache) in English. Apart from those terms, never mix languages within a sentence.",
+    "JSON keys, ids and other structured values stay exactly as specified."
+  ].join(" ");
 }
 
 // src/core/agent-bridge.ts
@@ -6931,7 +8179,7 @@ function firstLines(text, maxLines) {
 function codeFenceLanguage(filePath) {
   return path8.extname(filePath).replace(/^\./, "") || "text";
 }
-function buildScenarioContext(snapshot, scenario) {
+function buildScenarioContext(snapshot, scenario, t) {
   const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
   const steps = scenario.steps.map((step) => {
     const node = nodeById.get(step.nodeId);
@@ -6977,17 +8225,17 @@ ${firstLines(
   const deterministicSummary = [
     `### ${scenario.title}`,
     `${scenario.story} ${scenario.outcome}`.trim(),
-    `**Steps (${steps.length}):**
+    `**${t("fallback.ask.steps", { count: steps.length })}:**
 ` + steps.map(
       ({ step, location }) => `${step.order}. **${step.title}** (\`${location}\`) \u2014 ${step.story}`
     ).join("\n"),
-    evidence.length > 0 ? `**Code evidence:**
+    evidence.length > 0 ? `**${t("fallback.ask.codeEvidence")}:**
 
 ${evidence.join("\n\n")}` : ""
   ].filter(Boolean).join("\n\n");
   return { contextMarkdown, referencedFiles, deterministicSummary };
 }
-function buildElementContext(snapshot, req) {
+function buildElementContext(snapshot, req, t) {
   const referencedFiles = /* @__PURE__ */ new Set();
   const sections = [
     `Repository: ${snapshot.target.repoName} (${snapshot.target.displayLabel})`,
@@ -6997,7 +8245,7 @@ function buildElementContext(snapshot, req) {
   const scenario = (snapshot.scenarios ?? []).find((sc) => sc.id === req.elementId);
   const archLayer = scenario ? void 0 : findArchitectureLayer(snapshot.architecture, req.elementId);
   if (scenario) {
-    const flowContext = buildScenarioContext(snapshot, scenario);
+    const flowContext = buildScenarioContext(snapshot, scenario, t);
     flowContext.referencedFiles.forEach((f) => referencedFiles.add(f));
     sections.push(flowContext.contextMarkdown);
     deterministicSummary = flowContext.deterministicSummary;
@@ -7009,6 +8257,12 @@ function buildElementContext(snapshot, req) {
     const callsOut = archLayer.calls.map((c) => `- calls ${nameOf(c.toLayerId)}: ${c.why}`);
     const callsIn = siblings.flatMap(
       (s) => s.calls.filter((c) => c.toLayerId === archLayer.id).map((c) => `- called by ${s.name}: ${c.why}`)
+    );
+    const callsOutText = archLayer.calls.map(
+      (c) => `- ${t("fallback.ask.callsLayer", { name: nameOf(c.toLayerId), why: c.why })}`
+    );
+    const callsInText = siblings.flatMap(
+      (s) => s.calls.filter((c) => c.toLayerId === archLayer.id).map((c) => `- ${t("fallback.ask.calledByLayer", { name: s.name, why: c.why })}`)
     );
     const flows = (snapshot.scenarios ?? []).filter((sc) => archLayer.flows.includes(sc.id));
     sections.push(
@@ -7024,10 +8278,10 @@ ${[...callsOut, ...callsIn].join("\n") || "- none"}`,
 
 ${archLayer.purpose}
 
-` + (callsOut.length + callsIn.length > 0 ? `**Calls:**
-${[...callsOut, ...callsIn].join("\n")}
+` + (callsOutText.length + callsInText.length > 0 ? `**${t("fallback.ask.calls")}:**
+${[...callsOutText, ...callsInText].join("\n")}
 
-` : "") + `**Modules (${files.length}):** ${files.slice(0, 12).map((f) => `\`${f}\``).join(", ")}`;
+` : "") + `**${t("fallback.ask.modules", { count: files.length })}:** ${files.slice(0, 12).map((f) => `\`${f}\``).join(", ")}`;
   } else if (req.elementId === "system") {
     const scenarios = snapshot.scenarios ?? [];
     for (const sc of scenarios.slice(0, 5)) {
@@ -7045,11 +8299,11 @@ ${[...callsOut, ...callsIn].join("\n")}
       `Active Improvements (${snapshot.improvements.length}):
 ` + snapshot.improvements.slice(0, 5).map((imp) => `- [${imp.severity}] ${imp.title}: ${imp.whatToChange}`).join("\n")
     );
-    deterministicSummary = `### ${snapshot.target.repoName} \u2014 System Overview
+    deterministicSummary = `### ${t("fallback.ask.systemOverview", { repo: snapshot.target.repoName })}
 
 ${snapshot.mainFlow.narrative}
 
-` + (scenarios.length > 0 ? `**Primary End-to-End Flows:**
+` + (scenarios.length > 0 ? `**${t("fallback.ask.primaryFlows")}:**
 ` + scenarios.slice(0, 4).map((sc) => `- **${sc.title}** \u2014 ${sc.story}`).join("\n") : "");
   } else if (req.elementType === "stage") {
     const stage = snapshot.mainFlow.stages.find((s) => s.id === req.elementId);
@@ -7067,12 +8321,16 @@ ${snapshot.mainFlow.narrative}
 
 ${stage.description}
 
-**Key Components (${stageNodes.length}):**
+**${t("fallback.ask.keyComponents", { count: stageNodes.length })}:**
 ` + stageNodes.slice(0, 8).map(
-        (n) => `- **\`${n.name}\`** (\`${n.filePath}:${n.startLine}\`, status: \`${n.diffStatus}\`) \u2014 ${n.summary}`
+        (n) => `- **\`${n.name}\`** (\`${n.filePath}:${n.startLine}\`, ${t("fallback.ask.status")}: \`${n.diffStatus}\`) \u2014 ${n.summary}`
       ).join("\n") + (stage.diffCounts.added + stage.diffCounts.modified + stage.diffCounts.removed > 0 ? `
 
-**Active Diff Impact:** +${stage.diffCounts.added} added, ~${stage.diffCounts.modified} modified, -${stage.diffCounts.removed} removed.` : "");
+**${t("fallback.ask.diffImpact")}:** ${t("fallback.ask.diffImpactCounts", {
+        added: stage.diffCounts.added,
+        modified: stage.diffCounts.modified,
+        removed: stage.diffCounts.removed
+      })}` : "");
     }
   } else if (req.elementType === "improvement") {
     const imp = snapshot.improvements.find((i) => i.id === req.elementId);
@@ -7086,9 +8344,9 @@ ${stage.description}
       );
       deterministicSummary = `### \u2728 ${imp.title}
 
-- **What to change:** ${imp.whatToChange}
-- **Why it matters:** ${imp.whyItMatters}
-- **Affected files:** ${imp.affectedFiles.map((f) => `\`${f}\``).join(", ")}`;
+- **${t("fallback.ask.whatToChange")}:** ${imp.whatToChange}
+- **${t("fallback.ask.whyItMatters")}:** ${imp.whyItMatters}
+- **${t("fallback.ask.affectedFiles")}:** ${imp.affectedFiles.map((f) => `\`${f}\``).join(", ")}`;
     }
   } else if (req.elementType === "edge") {
     const edge = snapshot.edges.find((e) => e.id === req.elementId) ?? (() => {
@@ -7108,13 +8366,14 @@ ${src.codeSnippet}` : "",
         dst?.codeSnippet ? `Target Snippet (${dst.filePath}):
 ${dst.codeSnippet}` : ""
       );
-      deterministicSummary = `### Flow Connection: \`${src?.name ?? edge.source}\` \u2192 \`${dst?.name ?? edge.target}\`
+      const layerName = (layer) => t("fallback.improvements.layerName", { layer: t(`labels.layers.${layer}`) });
+      deterministicSummary = `### ${t("fallback.ask.flowConnection")}: \`${src?.name ?? edge.source}\` \u2192 \`${dst?.name ?? edge.target}\`
 
-- **Kind:** \`${edge.kind}\`${edge.viaInterface ? ` (resolved via DI interface \`${edge.viaInterface}\`)` : ""}
-- **Call / Trigger:** \`${edge.label ?? "dependency"}\`
-- **Diff Status:** \`${edge.diffStatus}\`
-` + (src ? `- **Source:** \`${src.filePath}:${src.startLine}\` (${src.layer} layer)
-` : "") + (dst ? `- **Target:** \`${dst.filePath}:${dst.startLine}\` (${dst.layer} layer)` : "");
+- **${t("fallback.ask.kind")}:** \`${edge.kind}\`${edge.viaInterface ? ` (${t("fallback.ask.resolvedViaInterface", { name: `\`${edge.viaInterface}\`` })})` : ""}
+- **${t("fallback.ask.callOrTrigger")}:** \`${edge.label ?? t("fallback.ask.dependency")}\`
+- **${t("fallback.ask.diffStatus")}:** \`${edge.diffStatus}\`
+` + (src ? `- **${t("fallback.ask.source")}:** \`${src.filePath}:${src.startLine}\` (${layerName(src.layer)})
+` : "") + (dst ? `- **${t("fallback.ask.target")}:** \`${dst.filePath}:${dst.startLine}\` (${layerName(dst.layer)})` : "");
     }
   } else {
     const node = snapshot.nodes.find((n) => n.id === req.elementId) ?? snapshot.nodes.find((n) => n.methods.some((m) => m.id === req.elementId));
@@ -7125,8 +8384,8 @@ ${dst.codeSnippet}` : ""
         return `${s?.name ?? e.source} (${e.label ?? e.kind})`;
       });
       const outbound = snapshot.edges.filter((e) => e.source === node.id).map((e) => {
-        const t = snapshot.nodes.find((n) => n.id === e.target);
-        return `${t?.name ?? e.target} (${e.label ?? e.kind})`;
+        const t2 = snapshot.nodes.find((n) => n.id === e.target);
+        return `${t2?.name ?? e.target} (${e.label ?? e.kind})`;
       });
       sections.push(
         `Selected Component: ${node.name} (${node.kind}, layer: ${node.layer}, diff: ${node.diffStatus})`,
@@ -7141,29 +8400,30 @@ ${node.codeSnippet}` : "",
         node.diffHunk ? `Git Diff Hunk:
 ${node.diffHunk}` : ""
       );
-      deterministicSummary = `### \`${node.name}\` (${node.layer} layer)
+      deterministicSummary = `### \`${node.name}\` (${t("fallback.improvements.layerName", { layer: t(`labels.layers.${node.layer}`) })})
 
 ${node.summary}
 
-- **Location:** \`${node.filePath}:${node.startLine}-${node.endLine}\`
-- **Diff Status:** \`${node.diffStatus}\`${node.diffSummary ? ` \u2014 ${node.diffSummary}` : ""}
-- **Inbound Callers (${inbound.length}):** ${inbound.slice(0, 6).join(", ") || "Top-level entrypoint"}
-- **Outbound Dependencies (${outbound.length}):** ${outbound.slice(0, 6).join(", ") || "None (leaf component)"}
-` + (node.methods.length > 0 ? `- **Methods (${node.methods.length}):** ${node.methods.slice(0, 6).map((m) => `\`${m.signature}\` (${m.diffStatus})`).join(", ")}` : "");
+- **${t("fallback.ask.location")}:** \`${node.filePath}:${node.startLine}-${node.endLine}\`
+- **${t("fallback.ask.diffStatus")}:** \`${node.diffStatus}\`${node.diffSummary ? ` \u2014 ${node.diffSummary}` : ""}
+- **${t("fallback.ask.inboundCallers", { count: inbound.length })}:** ${inbound.slice(0, 6).join(", ") || t("fallback.ask.topLevelEntrypoint")}
+- **${t("fallback.ask.outboundDependencies", { count: outbound.length })}:** ${outbound.slice(0, 6).join(", ") || t("fallback.ask.noneLeaf")}
+` + (node.methods.length > 0 ? `- **${t("fallback.ask.methods", { count: node.methods.length })}:** ${node.methods.slice(0, 6).map((m) => `\`${m.signature}\` (${m.diffStatus})`).join(", ")}` : "");
     }
   }
   return {
     contextMarkdown: sections.filter(Boolean).join("\n\n"),
     referencedFiles: Array.from(referencedFiles),
-    deterministicFallback: deterministicSummary || `MoleCode structural context for \`${req.elementId}\` in ${snapshot.target.repoName}.`
+    deterministicFallback: deterministicSummary || t("fallback.ask.structuralContext", { id: `\`${req.elementId}\``, repo: snapshot.target.repoName })
   };
 }
 async function answerDeepQuestion(snapshot, req, customRunner) {
-  const { contextMarkdown, referencedFiles, deterministicFallback } = buildElementContext(snapshot, req);
+  const t = createTranslator(req.language);
+  const { contextMarkdown, referencedFiles, deterministicFallback } = buildElementContext(snapshot, req, t);
   const fullPrompt = [
     "You are MoleCode, an architectural intelligence assistant.",
     "Answer the developer's question concisely and accurately using ONLY the grounded repository code, call graph, and Git diff context below.",
-    "Reply in the same language as the developer's question (e.g., Hebrew if asked in Hebrew, English if asked in English).",
+    renderLanguageInstruction(req.language),
     "Cite exact symbol names and file:line locations where relevant.",
     "",
     "=== GROUNDED GRAPH CONTEXT ===",
@@ -7195,8 +8455,8 @@ async function answerDeepQuestion(snapshot, req, customRunner) {
   return {
     answer: `${deterministicFallback}
 
-> **Question:** ${req.question}
-> *Synthesized directly from MoleCode static AST, DI call graph, and Git diff.*`,
+> **${t("fallback.ask.question")}:** ${req.question}
+> *${t("fallback.ask.synthesizedNote")}*`,
     provider: "deterministic-structural",
     referencedFiles
   };
@@ -7497,7 +8757,7 @@ var MAX_ROLE_LENGTH = 40;
 var MAX_ROLE_WORDS = 5;
 var MAX_TITLE_LENGTH = 72;
 function normalizeForComparison(text) {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 function splitIdentifierWords(identifier) {
   return identifier.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase().trim();
@@ -7786,7 +9046,7 @@ function validateComprehensionSubmission(input, raw) {
           category: typeof c.category === "string" ? c.category.trim() : "Architecture",
           shortTip,
           detailedExplanation,
-          concreteExample: concreteExample || `Used in ${input.repoName} workflows.`
+          concreteExample: concreteExample || createTranslator(input.language)("fallback.concepts.usedIn", { repo: input.repoName })
         });
       }
     }
@@ -7855,7 +9115,7 @@ function parseJsonObjectFromText(rawText) {
 function renderOperationPrompt(input, skillMarkdown, attempt, priorIssues) {
   const hasScenarios = Boolean(input.scenarios && input.scenarios.length > 0);
   const scenarioSchemaNote = hasScenarios ? ', "scenarios": { [scenarioId]: { "title"?: string, "story": string, "outcome"?: string, "diffSummary"?: string, "changeRationale"?: string } }, "scenarioSteps": { [stepId]: { "title"?: string, "role"?: string, "story": string, "diffSummary"?: string, "changeRationale"?: string } }' : "";
-  const mission = input.phase === "journeys" ? "Write the title, story and outcome of every journey (flow) for someone deciding whether it matters to them: what it does for a person and why they would care. Also write the one-line system narrative." : input.phase === "reduce" ? "Synthesize shard summaries into one clear end-to-end system narrative, unified stage descriptions, and crystal-clear end-to-end scenario & step stories." : "Produce clear plain-English explanations of what each part does, what changed, why it changed, and helpful concept definitions.";
+  const mission = input.phase === "journeys" ? "Write the title, story and outcome of every journey (flow) for someone deciding whether it matters to them: what it does for a person and why they would care. Also write the one-line system narrative." : input.phase === "reduce" ? "Synthesize shard summaries into one clear end-to-end system narrative, unified stage descriptions, and crystal-clear end-to-end scenario & step stories." : "Produce clear plain-language explanations of what each part does, what changed, why it changed, and helpful concept definitions.";
   const journeysSchema = '3. Submit ONLY valid JSON: { "narrative": string, "scenarios": { [scenarioId]: { "title": string, "story": string, "outcome": string, "diffSummary"?: string, "changeRationale"?: string } } } with an entry for EVERY input scenario id. Use entryAuthorDoc, entryCodeExcerpt, triggerLabel, externalSystems and the steps to learn what each journey does; never name internal components in the story.';
   const headerLines = [
     "# Mission",
@@ -7864,9 +9124,12 @@ function renderOperationPrompt(input, skillMarkdown, attempt, priorIssues) {
     "# Skill: molecode-comprehension",
     skillMarkdown,
     "",
+    "# Language",
+    renderLanguageInstruction(input.language),
+    "",
     "# Instructions",
     `1. Read the structured JSON input at the end of this prompt (Attempt ${attempt} of ${MAX_ATTEMPTS}).`,
-    "2. Apply the molecode-comprehension principles to write concrete, everyday whiteboard English. Ground every claim in the evidence fields (authorDoc, codeExcerpt, calledBy, calls, externalSystems, decisions, diffExcerpt, commitNotes, prContext, shardHighlights). Fields named current* are machine drafts: use them only to know what exists, never copy their wording. You may read files in the repository (paths are given) when the excerpt is not enough to tell what a part does.",
+    "2. Apply the molecode-comprehension principles to write concrete, everyday whiteboard language, following the language rule above. Ground every claim in the evidence fields (authorDoc, codeExcerpt, calledBy, calls, externalSystems, decisions, diffExcerpt, commitNotes, prContext, shardHighlights). Fields named current* are machine drafts: use them only to know what exists, never copy their wording. You may read files in the repository (paths are given) when the excerpt is not enough to tell what a part does.",
     input.phase === "journeys" ? journeysSchema : input.phase === "reduce" ? `3. Submit ONLY valid JSON matching exact IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }${scenarioSchemaNote} }.` : '3. For changed items (diffStatus !== "unchanged"), include both "diffSummary" (what changed behaviorally) and "changeRationale" (why it changed, grounded in commitNotes, prContext, and diffExcerpt). Also include up to 4 domain/technical "concepts" worth hover-defining.',
     input.phase !== "shard" ? "4. Do not wrap JSON in commentary." : `4. Submit ONLY valid JSON matching exact input IDs: { "narrative": string, "stages": { [stageId]: { "title": string, "subtitle": string, "description": string } }, "subFlows": { [subFlowId]: { "title": string, "role": string, "description": string } }, "nodes": { [nodeId]: { "title": string, "role": string, "summary": string, "diffSummary"?: string, "changeRationale"?: string } }${scenarioSchemaNote}, "concepts"?: [{ "term": string, "fullName": string, "category": string, "shortTip": string, "detailedExplanation": string, "concreteExample": string }] }.`
   ];
@@ -7971,6 +9234,9 @@ async function runSemanticComprehensionOperation(input, runner, options) {
 }
 
 // src/core/ai-enricher.ts
+function snapshotLanguage(snapshot) {
+  return isLanguageCode(snapshot.language) ? snapshot.language : DEFAULT_LANGUAGE;
+}
 var DEFAULT_SHARD_SIZE = 14;
 var MAX_SHARD_EVIDENCE_CHARS = 12e3;
 var DEFAULT_SHARD_CONCURRENCY = 3;
@@ -8018,6 +9284,8 @@ async function mapWithConcurrency(items, concurrency, worker) {
 function computeSemanticSignature(snapshot) {
   const hash = crypto6.createHash("sha256");
   hash.update("v7-evidence-grounded:");
+  hash.update(snapshotLanguage(snapshot));
+  hash.update("|");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   hash.update(snapshot.target.baseRef ?? "");
@@ -8043,6 +9311,8 @@ function computeSemanticSignature(snapshot) {
 function computeShardSignature(snapshot, shardNodes) {
   const hash = crypto6.createHash("sha256");
   hash.update("v6-evidence-shard:");
+  hash.update(snapshotLanguage(snapshot));
+  hash.update("|");
   hash.update(snapshot.target.repoName);
   hash.update("|");
   const sorted = [...shardNodes].sort(
@@ -8152,6 +9422,8 @@ function logAi(message) {
 function computeJourneysSignature(snapshot) {
   const hash = crypto6.createHash("sha256");
   hash.update("v1-journeys:");
+  hash.update(snapshotLanguage(snapshot));
+  hash.update("|");
   hash.update(snapshot.target.repoName);
   for (const sc of snapshot.scenarios ?? []) {
     hash.update(`${sc.id}:${sc.title}:${sc.diffStatus}:${sc.steps.map((st) => st.nodeId).join(",")};`);
@@ -8168,7 +9440,7 @@ function buildJourneysOperationInput(snapshot) {
     const entryNode = full ? graph.nodeById.get(full.steps[0]?.nodeId ?? "") : void 0;
     return {
       ...sc,
-      ...entryNode?.summarySource === "doc" ? { entryAuthorDoc: entryNode.summary } : {},
+      ...entryNode && authorDocOf(entryNode) ? { entryAuthorDoc: authorDocOf(entryNode) } : {},
       ...entryNode ? { entryCodeExcerpt: buildCodeExcerpt(entryNode) } : {},
       ...full && full.externalDependencies.length > 0 ? { externalSystems: full.externalDependencies.map((d) => d.label) } : {},
       steps: sc.steps.map((st) => ({ ...st, currentStory: st.currentStory.slice(0, 220) }))
@@ -8176,6 +9448,7 @@ function buildJourneysOperationInput(snapshot) {
   });
   return {
     phase: "journeys",
+    language: snapshotLanguage(snapshot),
     repoName: snapshot.target.repoName,
     prContext: snapshot.target.prMetadata ? {
       number: snapshot.target.prMetadata.number,
@@ -8513,6 +9786,9 @@ function buildEvidenceGraph(snapshot) {
   }
   return { nodeById, callersById, calleesById };
 }
+function authorDocOf(node) {
+  return node.authorDoc ?? (node.summarySource === "doc" ? node.summary : void 0);
+}
 function titleOf(node) {
   return node.displayName || node.name;
 }
@@ -8536,7 +9812,7 @@ function describeNodeEvidence(node, graph) {
   const externalSystems = neighbourTitles(graph.calleesById.get(node.id), true);
   const decisions = (node.decisions ?? []).map((d) => d.plainLanguage).filter(Boolean).slice(0, MAX_DECISIONS_IN_EVIDENCE);
   return {
-    ...node.summarySource === "doc" ? { authorDoc: node.summary } : {},
+    ...authorDocOf(node) ? { authorDoc: authorDocOf(node) } : {},
     ...calledBy.length > 0 ? { calledBy } : {},
     ...calls.length > 0 ? { calls } : {},
     ...externalSystems.length > 0 ? { externalSystems } : {},
@@ -8550,6 +9826,7 @@ function buildShardOperationInput(snapshot, shard, totalShards) {
   const graph = buildEvidenceGraph(snapshot);
   return {
     phase: "shard",
+    language: snapshotLanguage(snapshot),
     shardIndex: shard.shardIndex,
     totalShards,
     groupKey: shard.groupKey,
@@ -8597,6 +9874,7 @@ function buildShardOperationInput(snapshot, shard, totalShards) {
 function buildReduceOperationInput(snapshot, shardNarratives, mergedStages, mergedNodes) {
   return {
     phase: "reduce",
+    language: snapshotLanguage(snapshot),
     repoName: snapshot.target.repoName,
     prContext: snapshot.target.prMetadata ? {
       number: snapshot.target.prMetadata.number,
@@ -8903,33 +10181,15 @@ function formatArchitecturalTitle(symbolName, kind, layer) {
   }
   return words.join(" ");
 }
-var TRIGGER_ROLE = {
-  http_route: "HTTP entry point",
-  cli_command: "Command-line entry point",
-  mcp_tool: "Agent tool entry point",
-  ui_action: "UI entry point",
-  event_consumer: "Event handler",
-  scheduled_job: "Scheduled job",
-  orchestrator: "Workflow coordinator"
-};
-var LAYER_ROLE = {
-  presentation: "Screen component",
-  api: "Request handler",
-  application: "Workflow coordinator",
-  domain: "Business rules",
-  infrastructure: "Infrastructure adapter",
-  shared: "Shared types & helpers",
-  external: "External system"
-};
-function describeStructuralRole(facts) {
-  if (facts.triggerKind) return TRIGGER_ROLE[facts.triggerKind];
-  if (facts.kind === "interface") return "Contract";
-  if (facts.kind === "repository") return "Data store";
-  if (facts.kind === "record") return "Data shape";
+function describeStructuralRole(facts, t = createTranslator(DEFAULT_LANGUAGE)) {
+  if (facts.triggerKind) return t(`fallback.structure.roles.trigger.${facts.triggerKind}`);
+  if (facts.kind === "interface") return t("fallback.structure.roles.contract");
+  if (facts.kind === "repository") return t("fallback.structure.roles.dataStore");
+  if (facts.kind === "record") return t("fallback.structure.roles.dataShape");
   if (facts.layer === "infrastructure" && facts.touchesExternalSystems) {
-    return "I/O adapter";
+    return t("fallback.structure.roles.ioAdapter");
   }
-  return LAYER_ROLE[facts.layer] ?? "Building block";
+  return facts.layer ? t(`fallback.structure.roles.layer.${facts.layer}`) : t("fallback.structure.roles.buildingBlock");
 }
 function synthesizeRolePhrase(_symbolName, kind, layer) {
   return describeStructuralRole({ kind, layer });
@@ -8965,33 +10225,14 @@ function describeNodePurpose(params) {
     summarySource: "structural"
   };
 }
-var TRIGGER_PURPOSE = {
-  http_route: "Entry point for HTTP requests: it takes each request and passes it to the code that does the work.",
-  cli_command: "Entry point for command-line runs: it reads what was asked for and starts the work.",
-  mcp_tool: "Entry point for AI agent tool calls: it takes each call and passes it to the code that answers it.",
-  ui_action: "Entry point for what the user does on screen.",
-  event_consumer: "Picks up incoming events or messages and processes them.",
-  scheduled_job: "Runs on a schedule, without anyone asking.",
-  orchestrator: "Coordinates a workflow that other parts of the system start."
-};
-function describeStructuralPurpose(facts) {
-  if (facts.triggerKind) return TRIGGER_PURPOSE[facts.triggerKind];
-  if (facts.kind === "interface") {
-    return "A contract that implementations follow, so callers depend on its shape rather than on one implementation.";
+function describeStructuralPurpose(facts, t = createTranslator(DEFAULT_LANGUAGE)) {
+  if (facts.triggerKind) return t(`fallback.structure.purposes.trigger.${facts.triggerKind}`);
+  if (facts.kind === "interface") return t("fallback.structure.purposes.contract");
+  if (facts.kind === "record") return t("fallback.structure.purposes.dataShape");
+  if (facts.layer === "infrastructure" && facts.touchesExternalSystems) {
+    return t("fallback.structure.purposes.infrastructureIo");
   }
-  if (facts.kind === "record") {
-    return "A data shape passed between parts of the system.";
-  }
-  const byLayer = {
-    presentation: "Part of the user interface.",
-    api: "Takes requests from outside and passes them to the code that does the work.",
-    application: "Coordinates work across other parts of the code.",
-    domain: "Holds logic that other parts of the code depend on.",
-    infrastructure: facts.touchesExternalSystems ? "Reads from and writes to systems outside the code, such as files, Git or remote services." : "Low-level plumbing that other parts build on.",
-    shared: "Types and helpers shared across modules.",
-    external: "A system outside this codebase that the code talks to."
-  };
-  return byLayer[facts.layer] ?? "A building block used by other parts of the code.";
+  return facts.layer ? t(`fallback.structure.purposes.layer.${facts.layer}`) : t("fallback.structure.purposes.buildingBlock");
 }
 var CODE_SYMBOL_EXTERNAL_PATTERNS = [
   {
@@ -11408,7 +12649,7 @@ function resolveImportToFilePath(fromFile, importSpec, knownFiles, language) {
   }
   return null;
 }
-function buildGraphFromParsedFiles(parsedFiles) {
+function buildGraphFromParsedFiles(parsedFiles, t = createTranslator(DEFAULT_LANGUAGE)) {
   const nodes = [];
   const nodeById = /* @__PURE__ */ new Map();
   const nodesByName = /* @__PURE__ */ new Map();
@@ -11647,7 +12888,7 @@ function buildGraphFromParsedFiles(parsedFiles) {
           endLine: 1,
           diffStatus: "unchanged",
           inBlastRadius: false,
-          summary: `External integration boundary connecting the system to ${ext.externalLabel}.`,
+          summary: t("fallback.changes.node.externalBoundary", { system: ext.externalLabel }),
           implementsInterfaces: [],
           fields: [],
           methods: [],
@@ -11801,7 +13042,7 @@ function humanizeNodeLabel(node) {
   const phrase = humanizePhrase(node.name);
   return phrase.split(" ").map((w) => DIFF_ACRONYMS.has(w.toLowerCase()) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
-function joinNaturalList(items, maxItems = 3) {
+function joinNaturalList(items, t, maxItems = 3) {
   const unique = [];
   const seen = /* @__PURE__ */ new Set();
   for (const item of items) {
@@ -11818,16 +13059,7 @@ function joinNaturalList(items, maxItems = 3) {
       break;
     }
   }
-  if (unique.length === 0) {
-    return "";
-  }
-  if (unique.length === 1) {
-    return unique[0];
-  }
-  if (unique.length === 2) {
-    return `${unique[0]} and ${unique[1]}`;
-  }
-  return `${unique.slice(0, -1).join(", ")}, and ${unique[unique.length - 1]}`;
+  return t.formatList(unique);
 }
 function extractConcreteHunkSignals(hunks) {
   const routes = [];
@@ -11882,27 +13114,27 @@ function extractConcreteHunkSignals(hunks) {
   }
   return { routes, errorMessages, uiLabels, statusCodes, configKeys };
 }
-function summarizeChangedDecisions(node) {
+function summarizeChangedDecisions(node, t) {
   const changed = (node.decisions ?? []).filter((d) => d.diffStatus !== "unchanged");
   const phrases = [];
   if (changed.some((d) => d.kind === "guard")) {
-    phrases.push("input validation guards");
+    phrases.push(t("fallback.changes.decisions.guard"));
   }
   if (changed.some((d) => d.kind === "retry")) {
-    phrases.push("automatic retry checks");
+    phrases.push(t("fallback.changes.decisions.retry"));
   }
   if (changed.some((d) => d.kind === "try_catch" || d.kind === "throw")) {
-    phrases.push("error handling checks");
+    phrases.push(t("fallback.changes.decisions.errors"));
   }
   if (changed.some((d) => d.kind === "branch")) {
-    phrases.push("conditional routing rules");
+    phrases.push(t("fallback.changes.decisions.branch"));
   }
   if (changed.some((d) => d.kind === "loop")) {
-    phrases.push("batch loop processing");
+    phrases.push(t("fallback.changes.decisions.loop"));
   }
   return phrases;
 }
-function synthesizeConcreteNodeDiffSummary(node, allEdges, nodeById) {
+function synthesizeConcreteNodeDiffSummary(node, allEdges, nodeById, t) {
   if (node.kind === "external" || node.diffStatus === "unchanged") {
     return void 0;
   }
@@ -11916,123 +13148,132 @@ function synthesizeConcreteNodeDiffSummary(node, allEdges, nodeById) {
   const hunkSignals = extractConcreteHunkSignals(node.diffHunk);
   if (node.diffStatus === "added") {
     const methodPhrases = node.methods.map((m) => humanizePhrase(m.name));
-    const activeTargetLabels = outboundEdges.filter((e) => e.diffStatus !== "removed").map((e) => nodeById.get(e.target)).filter((t) => t !== void 0 && t.kind !== "interface").map((t) => humanizeNodeLabel(t));
-    const decisionPhrases2 = summarizeChangedDecisions(node);
+    const activeTargetLabels = outboundEdges.filter((e) => e.diffStatus !== "removed").map((e) => nodeById.get(e.target)).filter((t2) => t2 !== void 0 && t2.kind !== "interface").map((t2) => humanizeNodeLabel(t2));
+    const decisionPhrases2 = summarizeChangedDecisions(node, t);
     if (node.layer === "presentation" || node.kind === "component") {
-      const uiTarget = hunkSignals.uiLabels.length > 0 ? ` for ${joinNaturalList(hunkSignals.uiLabels, 2)}` : "";
-      const actionClause = methodPhrases.length > 0 ? ` to ${joinNaturalList(methodPhrases, 2)}` : "";
-      const collabClause = activeTargetLabels.length > 0 ? ` and send actions to ${joinNaturalList(activeTargetLabels, 2)}` : "";
-      return `Adds the ${title} interface view${uiTarget}${actionClause}${collabClause}.`;
+      const details = [
+        hunkSignals.uiLabels.length > 0 ? t("fallback.changes.node.viewFor", { labels: joinNaturalList(hunkSignals.uiLabels, t, 2) }) : "",
+        methodPhrases.length > 0 ? t("fallback.changes.node.viewTo", { actions: joinNaturalList(methodPhrases, t, 2) }) : "",
+        activeTargetLabels.length > 0 ? t("fallback.changes.node.viewSendsTo", { targets: joinNaturalList(activeTargetLabels, t, 2) }) : ""
+      ].join("");
+      return t("fallback.changes.node.addsView", { title, details });
     }
     if (node.triggerKind === "http_route" || hunkSignals.routes.length > 0) {
-      const routeLabel = hunkSignals.routes[0] ?? "incoming HTTP";
-      const actionClause = methodPhrases.length > 0 ? ` to ${joinNaturalList(methodPhrases, 2)}` : "";
-      const collabClause = activeTargetLabels.length > 0 ? ` through ${joinNaturalList(activeTargetLabels, 2)}` : "";
-      return `Adds ${title} handling ${routeLabel} requests${actionClause}${collabClause}.`;
+      const routeLabel = hunkSignals.routes[0] ?? t("fallback.changes.node.incomingHttp");
+      const details = [
+        methodPhrases.length > 0 ? t("fallback.changes.node.routeTo", { actions: joinNaturalList(methodPhrases, t, 2) }) : "",
+        activeTargetLabels.length > 0 ? t("fallback.changes.node.routeThrough", { targets: joinNaturalList(activeTargetLabels, t, 2) }) : ""
+      ].join("");
+      return t("fallback.changes.node.addsRoute", { title, route: routeLabel, details });
     }
     if (methodPhrases.length > 0) {
-      const collabClause = activeTargetLabels.length > 0 ? ` using ${joinNaturalList(activeTargetLabels, 2)}` : "";
-      const decisionClause = decisionPhrases2.length > 0 ? ` while enforcing ${joinNaturalList(decisionPhrases2, 2)}` : "";
-      return `Introduces ${title} to ${joinNaturalList(methodPhrases, 2)}${collabClause}${decisionClause}.`;
+      const details = [
+        activeTargetLabels.length > 0 ? t("fallback.changes.node.using", { targets: joinNaturalList(activeTargetLabels, t, 2) }) : "",
+        decisionPhrases2.length > 0 ? t("fallback.changes.node.enforcing", { rules: joinNaturalList(decisionPhrases2, t, 2) }) : ""
+      ].join("");
+      return t("fallback.changes.node.introducesActions", {
+        title,
+        actions: joinNaturalList(methodPhrases, t, 2),
+        details
+      });
     }
     if (node.fields.length > 0) {
       const fieldList = joinNaturalList(
         node.fields.map((f) => humanizePhrase(f.name)),
+        t,
         3
       );
-      return `Introduces ${title} data contract tracking ${fieldList}.`;
+      return t("fallback.changes.node.introducesContract", { title, fields: fieldList });
     }
     if (activeTargetLabels.length > 0) {
-      return `Introduces ${title} connecting workflow steps with ${joinNaturalList(activeTargetLabels, 2)}.`;
+      return t("fallback.changes.node.introducesConnecting", {
+        title,
+        targets: joinNaturalList(activeTargetLabels, t, 2)
+      });
     }
-    return `Introduces ${title} to handle ${humanizePhrase(node.name)} operations in the workflow.`;
+    return t("fallback.changes.node.introducesHandling", { title, what: humanizePhrase(node.name) });
   }
   if (node.diffStatus === "removed") {
     const retiredActions = node.methods.map((m) => humanizePhrase(m.name));
     const formerCallers = inboundEdges.filter((e) => e.diffStatus === "removed").map((e) => nodeById.get(e.source)).filter((s) => s !== void 0).map((s) => humanizeNodeLabel(s));
     if (formerCallers.length > 0 && retiredActions.length > 0) {
-      return `Removes ${title} so ${joinNaturalList(formerCallers, 2)} no longer runs ${joinNaturalList(retiredActions, 2)}.`;
+      return t("fallback.changes.node.removesSoNoLonger", {
+        title,
+        callers: joinNaturalList(formerCallers, t, 2),
+        actions: joinNaturalList(retiredActions, t, 2)
+      });
     }
     if (formerCallers.length > 0) {
-      return `Removes ${title} and disconnects it from ${joinNaturalList(formerCallers, 2)}.`;
+      return t("fallback.changes.node.removesDisconnects", { title, callers: joinNaturalList(formerCallers, t, 2) });
     }
     if (retiredActions.length > 0) {
-      return `Removes ${title} and retires its ${joinNaturalList(retiredActions, 2)} logic.`;
+      return t("fallback.changes.node.removesRetires", { title, actions: joinNaturalList(retiredActions, t, 2) });
     }
-    return `Removes ${title} from the active system workflow.`;
+    return t("fallback.changes.node.removes", { title });
   }
   const clauses = [];
-  const addedBypassTargets = outboundEdges.filter((e) => e.diffStatus === "added" && e.kind === "layer_bypass").map((e) => nodeById.get(e.target)).filter((t) => t !== void 0).map((t) => humanizeNodeLabel(t));
-  const addedRegularTargets = outboundEdges.filter((e) => e.diffStatus === "added" && e.kind !== "layer_bypass").map((e) => nodeById.get(e.target)).filter((t) => t !== void 0 && t.kind !== "interface").map((t) => humanizeNodeLabel(t));
-  const removedTargets = outboundEdges.filter((e) => e.diffStatus === "removed").map((e) => nodeById.get(e.target)).filter((t) => t !== void 0 && t.kind !== "interface").map((t) => humanizeNodeLabel(t));
+  const addedBypassTargets = outboundEdges.filter((e) => e.diffStatus === "added" && e.kind === "layer_bypass").map((e) => nodeById.get(e.target)).filter((t2) => t2 !== void 0).map((t2) => humanizeNodeLabel(t2));
+  const addedRegularTargets = outboundEdges.filter((e) => e.diffStatus === "added" && e.kind !== "layer_bypass").map((e) => nodeById.get(e.target)).filter((t2) => t2 !== void 0 && t2.kind !== "interface").map((t2) => humanizeNodeLabel(t2));
+  const removedTargets = outboundEdges.filter((e) => e.diffStatus === "removed").map((e) => nodeById.get(e.target)).filter((t2) => t2 !== void 0 && t2.kind !== "interface").map((t2) => humanizeNodeLabel(t2));
   if (addedBypassTargets.length > 0) {
     clauses.push(
-      `now calls ${joinNaturalList(addedBypassTargets, 2)} directly across layers`
+      t("fallback.changes.clauses.callsDirectly", { targets: joinNaturalList(addedBypassTargets, t, 2) })
     );
   }
   if (addedRegularTargets.length > 0) {
-    clauses.push(`now connects to ${joinNaturalList(addedRegularTargets, 2)}`);
+    clauses.push(t("fallback.changes.clauses.nowConnectsTo", { targets: joinNaturalList(addedRegularTargets, t, 2) }));
   }
   const addedMethods = node.methods.filter((m) => m.diffStatus === "added").map((m) => humanizePhrase(m.name));
   const removedMethods = node.methods.filter((m) => m.diffStatus === "removed").map((m) => humanizePhrase(m.name));
   const modifiedMethods = node.methods.filter((m) => m.diffStatus === "modified").map((m) => humanizePhrase(m.name));
   if (addedMethods.length > 0) {
-    clauses.push(`adds support to ${joinNaturalList(addedMethods, 2)}`);
+    clauses.push(t("fallback.changes.clauses.addsSupport", { actions: joinNaturalList(addedMethods, t, 2) }));
   }
   if (removedMethods.length > 0) {
-    clauses.push(`removes ${joinNaturalList(removedMethods, 2)}`);
+    clauses.push(t("fallback.changes.clauses.removes", { items: joinNaturalList(removedMethods, t, 2) }));
   }
-  const decisionPhrases = summarizeChangedDecisions(node);
+  const decisionPhrases = summarizeChangedDecisions(node, t);
   if (decisionPhrases.length > 0) {
-    clauses.push(`adds ${joinNaturalList(decisionPhrases, 2)}`);
+    clauses.push(t("fallback.changes.clauses.adds", { items: joinNaturalList(decisionPhrases, t, 2) }));
   }
   if (hunkSignals.routes.length > 0) {
-    clauses.push(
-      `adds handling for ${joinNaturalList(hunkSignals.routes, 2)}`
-    );
+    clauses.push(t("fallback.changes.clauses.handlesRoutes", { routes: joinNaturalList(hunkSignals.routes, t, 2) }));
   }
   if (hunkSignals.errorMessages.length > 0 && clauses.length < 3) {
-    clauses.push(
-      `reports "${hunkSignals.errorMessages[0]}" when validation fails`
-    );
+    clauses.push(t("fallback.changes.clauses.reportsError", { message: hunkSignals.errorMessages[0] }));
   }
   if (hunkSignals.uiLabels.length > 0 && clauses.length < 3) {
-    clauses.push(
-      `updates "${hunkSignals.uiLabels[0]}" interface controls`
-    );
+    clauses.push(t("fallback.changes.clauses.updatesControls", { label: hunkSignals.uiLabels[0] }));
   }
   if (hunkSignals.statusCodes.length > 0 && clauses.length < 3) {
     clauses.push(
-      `updates HTTP ${joinNaturalList(hunkSignals.statusCodes, 2)} response handling`
+      t("fallback.changes.clauses.updatesStatus", { codes: joinNaturalList(hunkSignals.statusCodes, t, 2) })
     );
   }
   if (hunkSignals.configKeys.length > 0 && clauses.length < 3) {
-    clauses.push(
-      `reads ${joinNaturalList(hunkSignals.configKeys, 2)} settings`
-    );
+    clauses.push(t("fallback.changes.clauses.readsSettings", { keys: joinNaturalList(hunkSignals.configKeys, t, 2) }));
   }
   const coveredTargetWords = new Set(
-    [...addedBypassTargets, ...addedRegularTargets].map((t) => t.toLowerCase())
+    [...addedBypassTargets, ...addedRegularTargets].map((t2) => t2.toLowerCase())
   );
   const addedFields = node.fields.filter((f) => f.diffStatus === "added").map((f) => ({
     namePhrase: humanizePhrase(f.name),
     typePhrase: humanizePhrase(f.typeName)
   })).filter((f) => !coveredTargetWords.has(f.typePhrase.toLowerCase())).map((f) => f.namePhrase);
   if (addedFields.length > 0 && clauses.length < 2) {
-    clauses.push(`tracks ${joinNaturalList(addedFields, 2)}`);
+    clauses.push(t("fallback.changes.clauses.tracks", { fields: joinNaturalList(addedFields, t, 2) }));
   }
   if (modifiedMethods.length > 0 && clauses.length < 2) {
-    clauses.push(`updates ${joinNaturalList(modifiedMethods, 2)}`);
+    clauses.push(t("fallback.changes.clauses.updates", { actions: joinNaturalList(modifiedMethods, t, 2) }));
   }
   if (removedTargets.length > 0) {
-    clauses.push(`retires calls to ${joinNaturalList(removedTargets, 2)}`);
+    clauses.push(t("fallback.changes.clauses.retiresCalls", { targets: joinNaturalList(removedTargets, t, 2) }));
   }
   if (clauses.length === 0) {
     const primaryAction = node.methods.length > 0 ? humanizePhrase(node.methods[0].name) : humanizePhrase(node.name);
-    return `Updates ${title} logic for ${primaryAction}.`;
+    return t("fallback.changes.node.updatesLogic", { title, action: primaryAction });
   }
-  const topClauses = clauses.slice(0, 3);
-  const body = topClauses.length === 1 ? topClauses[0] : topClauses.length === 2 ? `${topClauses[0]} and ${topClauses[1]}` : `${topClauses[0]}, ${topClauses[1]}, and ${topClauses[2]}`;
+  const body = t.formatList(clauses.slice(0, 3));
   return `${body.charAt(0).toUpperCase()}${body.slice(1)}.`;
 }
 function cleanCommitOrPrSentence(raw) {
@@ -12059,7 +13300,7 @@ function extractAddedCommentRationale(hunks) {
   return null;
 }
 function synthesizeNodeChangeRationale(params) {
-  const { node, target, commitNotes, allEdges } = params;
+  const { node, target, commitNotes, allEdges, t } = params;
   if (target.kind === "pr" && target.prMetadata) {
     const bodyLines = (target.prMetadata.body ?? "").replace(/<!--[\s\S]*?-->/g, "").split(/\r?\n/).map((l) => l.trim()).filter(
       (l) => l.length >= 20 && !l.startsWith("#") && !l.startsWith("|") && !l.startsWith("- [")
@@ -12084,7 +13325,7 @@ function synthesizeNodeChangeRationale(params) {
   }
   if (node.diffStatus === "removed") {
     return {
-      rationale: "Retires unused legacy code so callers follow one clear active path.",
+      rationale: t("fallback.changes.rationale.retired"),
       source: "inferred"
     };
   }
@@ -12093,13 +13334,13 @@ function synthesizeNodeChangeRationale(params) {
   );
   if (changedDecisions.some((d) => d.kind === "retry" || d.kind === "try_catch")) {
     return {
-      rationale: "Keeps temporary network or service failures from crashing the request.",
+      rationale: t("fallback.changes.rationale.resilience"),
       source: "inferred"
     };
   }
   if (changedDecisions.some((d) => d.kind === "guard" || d.kind === "throw")) {
     return {
-      rationale: "Catches invalid or risky inputs early before downstream state changes.",
+      rationale: t("fallback.changes.rationale.validation"),
       source: "inferred"
     };
   }
@@ -12108,22 +13349,56 @@ function synthesizeNodeChangeRationale(params) {
   );
   if (hasAddedExt) {
     return {
-      rationale: "Connects this step to live external storage or APIs needed by the feature.",
+      rationale: t("fallback.changes.rationale.external"),
       source: "inferred"
     };
   }
   if (node.layer === "presentation" || node.kind === "component") {
     return {
-      rationale: "Gives the user clearer visibility and direct controls right from the screen.",
+      rationale: t("fallback.changes.rationale.screen"),
       source: "inferred"
     };
   }
   return {
-    rationale: "Supports the updated end-to-end behavior on this branch.",
+    rationale: t("fallback.changes.rationale.general"),
     source: "inferred"
   };
 }
+function localizeGraphProse(graph, context, language) {
+  const t = createTranslator(language);
+  const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
+  for (const node of graph.nodes) {
+    if (node.kind === "external") {
+      node.summary = t("fallback.changes.node.externalBoundary", { system: node.name });
+      continue;
+    }
+    const facts = {
+      kind: node.kind,
+      layer: node.layer,
+      triggerKind: node.triggerKind,
+      touchesExternalSystems: node.methods.some((m) => (m.callsExternal?.length ?? 0) > 0)
+    };
+    node.role = describeStructuralRole(facts, t);
+    if (node.summarySource === "doc" && !isWrittenIn(node.summary, language)) {
+      node.authorDoc = node.summary;
+      node.summarySource = "structural";
+    }
+    if (node.summarySource === "structural") node.summary = describeStructuralPurpose(facts, t);
+    if (node.diffStatus === "unchanged") continue;
+    node.diffSummary = synthesizeConcreteNodeDiffSummary(node, graph.edges, nodeById, t);
+    const why = synthesizeNodeChangeRationale({
+      node,
+      target: context.target,
+      commitNotes: context.commitNotesByFile.get(node.filePath) ?? [],
+      allEdges: graph.edges,
+      t
+    });
+    node.changeRationale = why.rationale;
+    node.changeRationaleSource = why.source;
+  }
+}
 async function analyzeRepositoryGraph(target, options) {
+  const t = createTranslator(options?.language ?? DEFAULT_LANGUAGE);
   const manifestPaths = [];
   const [headEntries, diffRecords, commitNotesByFile] = await Promise.all([
     readIndexedSourceTree(target.repoPath, target.headRef, {
@@ -12139,7 +13414,7 @@ async function analyzeRepositoryGraph(target, options) {
     options
   );
   const parsedHeadFiles = headParsedOutcome.results;
-  const headGraph = buildGraphFromParsedFiles(parsedHeadFiles);
+  const headGraph = buildGraphFromParsedFiles(parsedHeadFiles, t);
   const baseChangedPaths = /* @__PURE__ */ new Set();
   const diffByBasePath = /* @__PURE__ */ new Map();
   for (const d of diffRecords.values()) {
@@ -12179,7 +13454,7 @@ async function analyzeRepositoryGraph(target, options) {
     ].sort(
       (a, b) => a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0
     );
-    const baseGraph = buildGraphFromParsedFiles(reconstructedBaseFiles);
+    const baseGraph = buildGraphFromParsedFiles(reconstructedBaseFiles, t);
     for (const bn of baseGraph.nodes) {
       baseNodesById.set(bn.id, bn);
     }
@@ -12361,23 +13636,8 @@ async function analyzeRepositoryGraph(target, options) {
       });
     }
   }
-  for (const node of headGraph.nodes) {
-    if (node.kind !== "external" && node.diffStatus !== "unchanged") {
-      node.diffSummary = synthesizeConcreteNodeDiffSummary(
-        node,
-        headGraph.edges,
-        finalNodeMap
-      );
-      const why = synthesizeNodeChangeRationale({
-        node,
-        target,
-        commitNotes: commitNotesByFile.get(node.filePath) ?? [],
-        allEdges: headGraph.edges
-      });
-      node.changeRationale = why.rationale;
-      node.changeRationaleSource = why.source;
-    }
-  }
+  const proseContext = { target, commitNotesByFile };
+  localizeGraphProse(headGraph, proseContext, options?.language ?? DEFAULT_LANGUAGE);
   const directChangedIds = new Set(
     headGraph.nodes.filter((n) => n.diffStatus !== "unchanged").map((n) => n.id)
   );
@@ -12409,7 +13669,8 @@ async function analyzeRepositoryGraph(target, options) {
       subsystems
     },
     parsedHeadFiles,
-    diffRecords
+    diffRecords,
+    proseContext
   };
 }
 
@@ -12651,10 +13912,6 @@ function rankByCentrality(files, dependencies) {
   }
   return [...files].sort((a, b) => score.get(b) - score.get(a) || (a < b ? -1 : 1));
 }
-function joinPlain(items) {
-  if (items.length <= 1) return items[0] ?? "";
-  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
-}
 function capitalize(text) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -12686,12 +13943,10 @@ var INTEGRATION_ENTRY_KINDS = /* @__PURE__ */ new Set([
   "scheduled_job"
 ]);
 var GENERIC_TRANSPORTS = /* @__PURE__ */ new Set(["http-api", "filesystem"]);
-function systemNoun(kind) {
-  return EXTERNAL_SYSTEM_LABELS[kind].replace(/s$/, "");
-}
 var ResponsibilityNamer = class {
   constructor(evidence) {
     this.evidence = evidence;
+    this.t = createTranslator(evidence.language ?? DEFAULT_LANGUAGE);
     this.moduleByPath = new Map(evidence.modules.map((m) => [m.path, m]));
     this.properNames = new Set(
       [evidence.repoName, ...Object.values(EXTERNAL_SYSTEM_LABELS)].flatMap((n) => n.toLowerCase().split(/\s+/))
@@ -12740,6 +13995,8 @@ var ResponsibilityNamer = class {
   codeNames = /* @__PURE__ */ new Set();
   /** Names of the project and of the outside systems: proper nouns, not code. */
   properNames;
+  /** Speaks the language the evidence asks for; names and purposes come from the "fallback" catalog. */
+  t;
   familyKey(word) {
     return word.length > 5 ? word.slice(0, 5) : word;
   }
@@ -12783,15 +14040,15 @@ var ResponsibilityNamer = class {
       const entryLabels = /* @__PURE__ */ new Map();
       for (const m of ms) {
         if (m.triggerKind && INTEGRATION_ENTRY_KINDS.has(m.triggerKind)) {
-          const label = ENTRY_KIND_LABELS[m.triggerKind];
+          const label = this.t(`fallback.entryKinds.${m.triggerKind}`);
           entryLabels.set(label, (entryLabels.get(label) ?? 0) + 1);
         }
       }
       const entryCount = Array.from(entryLabels.values()).reduce((a, b) => a + b, 0);
       if (entryLabels.size >= 2 && entryCount / ms.length >= 0.4) {
         const labels = Array.from(entryLabels.entries()).sort((a, b) => b[1] - a[1]).map(([l]) => l);
-        const full = `Integrations (${labels.join(", ")})`;
-        return full.length <= 40 ? full : "Integrations";
+        const full = this.t("fallback.architecture.integrationsNameWithKinds", { kinds: labels.join(", ") });
+        return full.length <= 40 ? full : this.t("fallback.architecture.integrationsName");
       }
       const [best, runnerUp] = scoredTerms[i];
       const first = best ? this.surfaceOf(best[0]) : void 0;
@@ -12799,8 +14056,8 @@ var ResponsibilityNamer = class {
       const phrase = first && second ? this.phraseFromTitle(ms, first, second) : void 0;
       if (presentationShare[i] >= 0.6 && !allPresentation) {
         const mainScreen = rankByCentrality(ms.filter((m) => m.drawsScreen).map((m) => m.path), dependencies).map((p) => this.moduleByPath.get(p).title.split(" ")).find((words) => words.length >= 2);
-        if (mainScreen) return `${capitalize(mainScreen.slice(0, 2).join(" ").toLowerCase())} UI`;
-        return phrase ? `${capitalize(phrase.span)} UI` : first ? `${capitalize(first)} UI` : "User interface";
+        const screenName = mainScreen ? capitalize(mainScreen.slice(0, 2).join(" ").toLowerCase()) : phrase ? capitalize(phrase.span) : first ? capitalize(first) : void 0;
+        return screenName ? this.t("fallback.architecture.uiName", { name: screenName }) : this.t("fallback.architecture.userInterfaceName");
       }
       const systems = /* @__PURE__ */ new Map();
       for (const m of ms) {
@@ -12810,8 +14067,8 @@ var ResponsibilityNamer = class {
       if (systems.size > 0 && touching / ms.length >= 0.5) {
         const specific = Array.from(systems.entries()).filter(([k]) => !GENERIC_TRANSPORTS.has(k));
         const ranked = (specific.length > 0 ? specific : Array.from(systems.entries())).sort((a, b) => b[1] - a[1]);
-        const top = ranked.filter(([, n]) => n * 2 >= ranked[0][1]).slice(0, 2).map(([k]) => systemNoun(k));
-        return `${capitalize(top.join(" & "))} access`;
+        const top = ranked.filter(([, n]) => n * 2 >= ranked[0][1]).slice(0, 2).map(([k]) => this.t(`fallback.externalSystemNouns.${k}`));
+        return this.t("fallback.architecture.accessName", { systems: capitalize(top.join(" & ")) });
       }
       if (ms.length === 1) return ms[0].title;
       const orchestrator = ms.find((m) => m.triggerKind === "orchestrator");
@@ -12820,7 +14077,7 @@ var ResponsibilityNamer = class {
         return own.split(" ").some((w) => sameWordFamily(w, first)) ? capitalize(own) : `${capitalize(first)} ${own}`;
       }
       if (phrase) return capitalize(ms.length <= 3 && phrase.title.split(" ").length <= 3 ? phrase.title : phrase.span);
-      if (!first) return "Shared parts";
+      if (!first) return this.t("fallback.architecture.sharedPartsName");
       return second ? `${capitalize(first)} & ${second}` : capitalize(first);
     });
     for (let i = 0; i < names.length; i += 1) {
@@ -12977,27 +14234,37 @@ var ResponsibilityNamer = class {
     const repo = this.evidence.repoName;
     const ownDoc = (m) => m && m.nodeIds.length === 1 && m.doc && this.readsAsProse(m.doc) ? m.doc : void 0;
     if (ms.length === 1 && ownDoc(ms[0])) return ownDoc(ms[0]);
-    const audiences = integrationAudiences(ms);
-    if (audiences.length > 0) return `Lets you use ${repo} from ${joinPlain(audiences)}.`;
-    const topic = joinPlain(topics);
+    const t = this.t;
+    const audiences = integrationAudiences(ms).map((k) => t(`fallback.entryAudiences.${k}`));
+    if (audiences.length > 0) return t("fallback.architecture.integrations", { repo, audiences: t.formatList(audiences) });
+    const topic = t.formatList(topics);
+    const terms = topics.join(", ");
     const screens = ms.filter((m) => m.drawsScreen).length;
     const presentation = ms.filter((m) => m.presentation || m.drawsScreen).length;
     if (screens / ms.length >= 0.5 || screens > 0 && presentation / ms.length >= 0.6) {
-      return topic ? `Draws the ${topic} on screen.` : "Draws what you see on screen.";
+      return topic ? t("fallback.architecture.drawsTopic", { topic, terms }) : t("fallback.architecture.drawsScreen");
     }
     const systemPurpose = this.systemPurpose();
     if (depth === 0 && systemPurpose && ms.some((m) => m.triggerKind === "orchestrator")) return systemPurpose;
-    const systems = accessedSystems(ms);
-    if (systems.length > 0) {
-      const talks = `Talks to ${joinPlain(systems)} for the rest of ${repo}.`;
-      return this.grounded(talks, ms) || !topic ? talks : `Talks to ${joinPlain(systems)} to work with the ${topic}.`;
+    const systemKinds = accessedSystems(ms);
+    if (systemKinds.length > 0) {
+      const systems = t.formatList(systemKinds.map((k) => t(`fallback.externalSystems.${k}`)));
+      const talks = t("fallback.architecture.talks", { systems, repo });
+      const english = createTranslator(DEFAULT_LANGUAGE);
+      const talksInEnglish = english("fallback.architecture.talks", {
+        systems: english.formatList(systemKinds.map((k) => english(`fallback.externalSystems.${k}`))),
+        repo
+      });
+      return this.grounded(talksInEnglish, ms) || !topic ? talks : t("fallback.architecture.talksAbout", { systems, topic, terms });
     }
     const centralDoc = ownDoc(this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? ""));
     if (centralDoc) return centralDoc;
-    if (topic) return `Handles the ${topic}.`;
+    if (topic) return t("fallback.architecture.handles", { topic, terms });
     const central = this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? "");
-    const word = central ? splitWords(central.title).pop() : void 0;
-    return word ? `Holds the ${word} code.` : `Supports the rest of ${repo}.`;
+    const titleWords = central ? splitWords(central.title) : [];
+    const longEnough = (words) => [...words].reverse().find((w) => w.length >= MIN_GROUNDING_WORD);
+    const word = longEnough(titleWords) ?? (central ? longEnough(splitWords(path14.posix.dirname(central.path))) : void 0) ?? titleWords.pop();
+    return word ? t("fallback.architecture.holdsCode", { word }) : t("fallback.architecture.supports", { repo });
   }
   /** The project's own one-line description, without the leading project name, when it is short prose. */
   systemPurpose() {
@@ -13008,10 +14275,12 @@ var ResponsibilityNamer = class {
     return sentence.length >= 12 && this.readsAsProse(sentence) ? sentence : void 0;
   }
   /**
-   * Prose a newcomer can read: short, and free of code names (a camelCase or PascalCase word, a
+   * Prose a newcomer can read: written in the explanation language (an author's English doc is not
+   * shown as a Hebrew purpose), short, and free of code names (a camelCase or PascalCase word, a
    * snake_case or dotted name, or any of this repository's own module or function names).
    */
   readsAsProse(text) {
+    if (!isWrittenIn(text, this.t.language)) return false;
     if (text.length > MAX_PURPOSE_CHARS || /[`_(){}<>]|\w\.\w/.test(text)) return false;
     return !text.split(/[^A-Za-z0-9-]+/).some((token) => this.isCodeToken(token));
   }
@@ -13050,7 +14319,7 @@ function integrationAudiences(modules) {
   }
   const entries = Array.from(kinds.values()).reduce((a, b) => a + b, 0);
   if (kinds.size === 0 || entries / Math.max(1, modules.length) < 0.4) return [];
-  return Array.from(kinds.entries()).sort((a, b) => b[1] - a[1]).map(([k]) => ENTRY_KIND_AUDIENCE[k]);
+  return Array.from(kinds.entries()).sort((a, b) => b[1] - a[1]).map(([k]) => k);
 }
 function accessedSystems(modules) {
   const systems = /* @__PURE__ */ new Map();
@@ -13061,17 +14330,8 @@ function accessedSystems(modules) {
   if (systems.size === 0 || touching / Math.max(1, modules.length) < 0.5) return [];
   const specific = Array.from(systems.entries()).filter(([k]) => !GENERIC_TRANSPORTS.has(k));
   const ranked = (specific.length > 0 ? specific : Array.from(systems.entries())).sort((a, b) => b[1] - a[1]);
-  return ranked.filter(([, n]) => n * 2 >= ranked[0][1]).slice(0, 3).map(([k]) => EXTERNAL_SYSTEM_LABELS[k]);
+  return ranked.filter(([, n]) => n * 2 >= ranked[0][1]).slice(0, 3).map(([k]) => k);
 }
-var ENTRY_KIND_AUDIENCE = {
-  cli_command: "the terminal",
-  http_route: "a browser or any HTTP client",
-  mcp_tool: "AI agents over MCP",
-  event_consumer: "background workers",
-  scheduled_job: "a schedule",
-  ui_action: "the screen",
-  orchestrator: "other code"
-};
 var DeterministicArchitectureBuilder = class {
   constructor(evidence) {
     this.evidence = evidence;
@@ -13265,6 +14525,7 @@ function buildArchitectureOperationInput(evidence, deterministicDraft) {
     };
   });
   const input = {
+    language: evidence.language ?? DEFAULT_LANGUAGE,
     repoName: evidence.repoName,
     ...evidence.projectPurpose ? { projectPurpose: evidence.projectPurpose } : {},
     units,
@@ -13305,7 +14566,9 @@ function unitVocabulary(unit) {
   );
 }
 var MIN_SIGNIFICANT_WORD_LENGTH = 4;
+var CODE_VOCABULARY_LANGUAGE = "en";
 function findUngroundedProse(input, layers) {
+  if (input.language !== CODE_VOCABULARY_LANGUAGE) return [];
   const issues = [];
   const vocabularyByUnit = new Map(input.units.map((u) => [u.id, unitVocabulary(u)]));
   const unitsUnder = (layer) => layer.children && layer.children.length > 0 ? layer.children.flatMap(unitsUnder) : layer.units ?? [];
@@ -13539,6 +14802,7 @@ function validateArchitectureSubmission(input, raw) {
 function renderPrompt(input, skillMarkdown, attempt, priorIssues, priorSubmission) {
   const [topMin, topMax] = input.limits.topLevelLayers;
   const [childMin, childMax] = input.limits.childrenPerLayer;
+  const grounding = input.language === CODE_VOCABULARY_LANGUAGE ? "A name or purpose that shares no word with what the layer's own units do (their files, types, functions, docs, entry kinds or outside systems) is rejected as not grounded in this code." : "Each name and purpose must still say what the layer's own units do (their files, types, functions, docs, entry kinds or outside systems), never something that would fit any codebase.";
   const lines = [
     "# Mission",
     "Cut this codebase into its real architecture layers the way an engineer explains a design: the big picture first, then each layer split into the sub-layers it is made of, down to small cohesive groups of modules. Success: a newcomer reading only the layer names, purposes and calls understands how the code is structured and which part calls which.",
@@ -13546,11 +14810,14 @@ function renderPrompt(input, skillMarkdown, attempt, priorIssues, priorSubmissio
     "# Skill: molecode-architecture",
     skillMarkdown,
     "",
+    "# Language",
+    renderLanguageInstruction(input.language),
+    "",
     "# Instructions",
     `1. Read the JSON input on the last line (attempt ${attempt} of ${MAX_ATTEMPTS2}). \`units\` are the product's modules with what the code says about them (files, types, functions, docs, entry kinds, outside systems), \`uses\` is the real import and call graph, \`flows\` are the user journeys and \`draft\` is a machine grouping from folders and the graph: use it to see what exists, then regroup and rename freely. Tooling outside the product is already set aside. You may open the files in the repository when a unit's evidence is not enough.`,
     `2. Decide the top level first: ${topMin} to ${topMax} layers that together are the whole product.`,
     `3. Split every layer that holds more than ${input.limits.maxFilesPerLeaf} files into ${childMin} to ${childMax} sub-layers, and keep going until each leaf is a small cohesive group. Let the code decide the depth of each branch. Units marked \`sharedKernel\` are shared types: put each in a leaf of the layer whose modules use it most, never in a layer of their own.`,
-    "4. Give each layer a short name for its responsibility and a one-sentence purpose, following the skill, in plain words rather than identifiers. A name or purpose that shares no word with what the layer's own units do (their files, types, functions, docs, entry kinds or outside systems) is rejected as not grounded in this code.",
+    `4. Give each layer a short name for its responsibility and a one-sentence purpose, following the skill and the language rule, in plain words rather than identifiers. ${grounding}`,
     "5. For each layer list `calls` to the sibling layers it really depends on (one of its units uses one of theirs), each with a short plain `why`. Siblings are the layers with the same parent (for top-level layers, the other top-level layers): a sub-layer never lists a call to a layer outside its parent, because that dependency is already drawn one level up between their ancestors. Calls the graph does not back are dropped, and real ones you leave out are added for you, so spend your care on the why.",
     `6. Submit ONLY valid JSON: { "layers": [Layer] } where Layer = { "id": unique kebab-case string, "name": string, "purpose": string, "calls": [{ "toLayerId": sibling id, "why": string }], and either "children": [Layer] or "units": [unit id] }. Every unit id goes in exactly one leaf. The host repairs mechanical slips itself (a missing or repeated unit, an invalid id, a call that is not between siblings, a leaf that is too large), so spend your attempts on the structure and the words. It then either accepts the tree or rejects it with reasons. On a rejection you get your previous tree back: fix every reason in it, keep everything the reasons do not mention exactly as it was, and submit the whole tree again. You have ${MAX_ATTEMPTS2} attempts in total.`,
     "7. Reply with the JSON itself as your answer, written once. Do not save it to a file, run scripts or tools to check it, or print it again after checking: the host does all the checking, faster, and sends back any reasons."
@@ -13606,24 +14873,28 @@ function splitOversizedLeaves(layers, evidence, unitFiles) {
     return children.length >= 2 ? { id: l.id, name: l.name, purpose: l.purpose, calls: l.calls, children } : l;
   });
 }
-function cacheFileFor(signature) {
-  return path15.join(getCacheDir(), `architecture-${signature}.json`);
+function architectureCacheKey(signature, language) {
+  return `${signature}-${language}`;
+}
+function cacheFileFor(cacheKey) {
+  return path15.join(getCacheDir(), `architecture-${cacheKey}.json`);
 }
 var acceptedInMemory = /* @__PURE__ */ new Map();
-function readCachedArchitecture(signature) {
-  const inMemory = acceptedInMemory.get(signature);
+function readCachedArchitecture(signature, language) {
+  const cacheKey = architectureCacheKey(signature, language);
+  const inMemory = acceptedInMemory.get(cacheKey);
   if (inMemory) return inMemory;
   try {
-    const file = cacheFileFor(signature);
+    const file = cacheFileFor(cacheKey);
     if (!fs10.existsSync(file)) return null;
     const cached = JSON.parse(fs10.readFileSync(file, "utf8"));
-    return cached.signature === signature && Array.isArray(cached.layers) ? cached : null;
+    return cached.signature === signature && (cached.language ?? DEFAULT_LANGUAGE) === language && Array.isArray(cached.layers) ? cached : null;
   } catch {
     return null;
   }
 }
 function loadCachedArchitecture(evidence) {
-  const cached = readCachedArchitecture(evidence.signature);
+  const cached = readCachedArchitecture(evidence.signature, evidence.language ?? DEFAULT_LANGUAGE);
   return cached ? finalizeArchitecture(cached.layers, evidence, new Map(cached.unitFiles), "ai") : null;
 }
 async function refineArchitectureWithAi(evidence, runner, options) {
@@ -13644,65 +14915,25 @@ async function refineArchitectureWithAi(evidence, runner, options) {
   const layers = splitOversizedLeaves(result.output.layers, evidence, unitFiles);
   const payload = {
     signature: evidence.signature,
+    language: input.language,
     unitFiles: Array.from(unitFiles.entries()),
     layers
   };
-  acceptedInMemory.set(evidence.signature, payload);
-  writeJsonCacheAtomic(cacheFileFor(evidence.signature), payload);
+  const cacheKey = architectureCacheKey(evidence.signature, input.language);
+  acceptedInMemory.set(cacheKey, payload);
+  writeJsonCacheAtomic(cacheFileFor(cacheKey), payload);
   return finalizeArchitecture(layers, evidence, unitFiles, "ai");
 }
 
 // src/core/flow-synthesizer.ts
 var STAGE_BLUEPRINTS = [
-  {
-    layer: "presentation",
-    order: 1,
-    subtitle: "User Interface & Interactive Views",
-    triggerClause: "Captures user navigation, filtering, and interactive inspection across the visual workspace",
-    outcomeClause: "translating user intent into live state updates and backend requests"
-  },
-  {
-    layer: "api",
-    order: 2,
-    subtitle: "Request Ingress & Host Entrypoints",
-    triggerClause: "Receives incoming requests from clients, command-line invocations, and connected agent hosts",
-    outcomeClause: "validating parameters and routing commands into core application workflows"
-  },
-  {
-    layer: "application",
-    order: 3,
-    subtitle: "Core Workflows & Orchestration",
-    triggerClause: "Coordinates the primary business and analysis workflows end to end",
-    outcomeClause: "enforcing rules, transforming data, and orchestrating downstream services"
-  },
-  {
-    layer: "domain",
-    order: 4,
-    subtitle: "Domain Rules & Service Contracts",
-    triggerClause: "Encapsulates core domain entities, provider policies, and business invariants",
-    outcomeClause: "keeping core rules consistent and independent of external transport details"
-  },
-  {
-    layer: "infrastructure",
-    order: 5,
-    subtitle: "Persistence & System Adapters",
-    triggerClause: "Executes data storage, repository queries, and low-level system operations",
-    outcomeClause: "bridging internal domain operations with concrete storage and runtime adapters"
-  },
-  {
-    layer: "shared",
-    order: 6,
-    subtitle: "Shared Schemas & Utilities",
-    triggerClause: "Defines shared data models and cross-cutting contracts",
-    outcomeClause: "ensuring type-safe communication across every system layer"
-  },
-  {
-    layer: "external",
-    order: 7,
-    subtitle: "External Services & Runtime Boundaries",
-    triggerClause: "Integrates with external network APIs, databases, and host runtimes",
-    outcomeClause: "completing end-to-end I/O across external system boundaries"
-  }
+  { layer: "presentation", order: 1 },
+  { layer: "api", order: 2 },
+  { layer: "application", order: 3 },
+  { layer: "domain", order: 4 },
+  { layer: "infrastructure", order: 5 },
+  { layer: "shared", order: 6 },
+  { layer: "external", order: 7 }
 ];
 var ACRONYM_MAP = {
   ui: "UI",
@@ -13756,7 +14987,7 @@ function cleanConceptStem(rawName) {
     return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
   }).join(" ");
 }
-function buildDynamicStageTitle(layer, layerNodes) {
+function buildDynamicStageTitle(layer, layerNodes, t) {
   if (layer === "external") {
     const extStems = Array.from(
       new Set(
@@ -13765,11 +14996,11 @@ function buildDynamicStageTitle(layer, layerNodes) {
         )
       )
     ).filter(Boolean);
-    if (extStems.length === 1) return `${extStems[0]} Boundary`;
+    if (extStems.length === 1) return t("fallback.stages.titles.externalOne", { name: extStems[0] });
     if (extStems.length >= 2) {
-      return `${extStems.slice(0, 2).join(" & ")} Systems`;
+      return t("fallback.stages.titles.externalMany", { names: extStems.slice(0, 2).join(" & ") });
     }
-    return "External Systems & Services";
+    return t("fallback.stages.titles.externalDefault");
   }
   const nonInterfaces = layerNodes.filter((n) => n.kind !== "interface");
   const sourceList = nonInterfaces.length > 0 ? nonInterfaces : layerNodes;
@@ -13784,230 +15015,159 @@ function buildDynamicStageTitle(layer, layerNodes) {
   const conceptPrefix = stems.length === 0 ? "" : stems.length === 1 ? stems[0] : `${stems[0]} & ${stems[1]}`;
   switch (layer) {
     case "presentation":
-      return conceptPrefix ? `${conceptPrefix} Visual Experience` : "Interactive Visual Workspace";
     case "api":
-      return conceptPrefix ? `${conceptPrefix} Request Entrypoints` : "Request & Host Entrypoints";
     case "application":
-      return conceptPrefix ? `${conceptPrefix} Workflow Pipeline` : "Core Workflow Orchestration";
     case "domain":
-      return conceptPrefix ? `${conceptPrefix} Domain Logic` : "Core Domain Rules & Providers";
     case "infrastructure":
-      return conceptPrefix ? `${conceptPrefix} Data & System Adapters` : "Data Persistence & System Adapters";
+      return conceptPrefix ? t(`fallback.stages.titles.${layer}`, { concept: conceptPrefix }) : t(`fallback.stages.titles.${layer}Default`);
     case "shared":
-      return "Shared Contracts & Schemas";
+      return t("fallback.stages.titles.shared");
     default:
-      return conceptPrefix || "System Flow Stage";
+      return conceptPrefix || t("fallback.stages.titles.default");
   }
 }
-function inferCapabilityThemes(layerNodes) {
+function inferCapabilityThemes(layerNodes, t) {
   const themes = /* @__PURE__ */ new Set();
+  const add = (theme) => {
+    themes.add(t(`fallback.stages.themes.${theme}`));
+  };
   for (const n of layerNodes) {
     const lower = `${n.name} ${n.filePath}`.toLowerCase();
     if (lower.includes("canvas") || lower.includes("node") || lower.includes("layout")) {
-      themes.add("interactive graph visualization");
+      add("graphVisualization");
     } else if (lower.includes("drawer") || lower.includes("inspector") || lower.includes("queue")) {
-      themes.add("contextual inspection and review controls");
+      add("inspectionControls");
     } else if (lower.includes("setting")) {
-      themes.add("provider configuration and health checks");
+      add("providerConfiguration");
     } else if (lower.includes("http") || lower.includes("server")) {
-      themes.add("local HTTP and live event streaming");
+      add("httpStreaming");
     } else if (lower.includes("mcp")) {
-      themes.add("Model Context Protocol agent tools");
+      add("mcpTools");
     } else if (lower.includes("cli") || lower.includes("extension")) {
-      themes.add("command-line and IDE host integration");
+      add("hostIntegration");
     } else if (lower.includes("target") || lower.includes("resolver")) {
-      themes.add("repository, branch, and pull request resolution");
+      add("targetResolution");
     } else if (lower.includes("parser") || lower.includes("diff") || lower.includes("analyzer")) {
-      themes.add("multi-language code structure and semantic diff analysis");
+      add("codeAnalysis");
     } else if (lower.includes("improvement") || lower.includes("hotspot")) {
-      themes.add("proactive architectural hotspot detection");
+      add("hotspotDetection");
     } else if (lower.includes("agent") || lower.includes("ai-provider")) {
-      themes.add("AI question answering and isolated worktree pull requests");
+      add("aiAutomation");
     } else if (lower.includes("forge") || lower.includes("github") || lower.includes("azdo")) {
-      themes.add("GitHub and Azure DevOps pull request integration");
+      add("forgeIntegration");
     } else if (lower.includes("fraud") || lower.includes("risk")) {
-      themes.add("real-time fraud and risk validation");
+      add("riskValidation");
     } else if (lower.includes("checkout") || lower.includes("payment") || lower.includes("billing")) {
-      themes.add("checkout and payment processing");
+      add("payments");
     } else if (lower.includes("order") || lower.includes("invoice")) {
-      themes.add("order lifecycle and invoice calculation");
+      add("orders");
     } else if (lower.includes("ledger") || lower.includes("sql") || lower.includes("repo")) {
-      themes.add("durable ledger and database persistence");
+      add("ledger");
     } else if (lower.includes("git")) {
-      themes.add("non-destructive Git object and diff inspection");
+      add("gitInspection");
     } else {
       const stem = cleanConceptStem(n.name);
       if (stem) {
-        themes.add(`${stem.toLowerCase()} processing`);
+        themes.add(t("fallback.stages.themes.stemProcessing", { stem: stem.toLowerCase() }));
       }
     }
   }
   return Array.from(themes).slice(0, 3);
 }
-function buildPlainEnglishStageDescription(bp, layerNodes) {
+function buildPlainEnglishStageDescription(bp, layerNodes, t) {
   if (bp.layer === "external") {
     const extLabels = layerNodes.map((n) => n.name.toLowerCase()).slice(0, 3);
     if (extLabels.length > 0) {
-      return `Connects the application to ${extLabels.join(
-        ", "
-      )}, handling external network requests, persistence stores, and host runtime operations.`;
+      return t("fallback.stages.externalDescription", { systems: extLabels.join(", ") });
     }
   }
-  const themes = inferCapabilityThemes(layerNodes);
+  const trigger = t(`fallback.stages.blueprints.${bp.layer}.trigger`);
+  const outcome = t(`fallback.stages.blueprints.${bp.layer}.outcome`);
+  const themes = inferCapabilityThemes(layerNodes, t);
   if (themes.length > 0) {
-    const joinedThemes = themes.length === 1 ? themes[0] : `${themes.slice(0, -1).join(", ")} and ${themes[themes.length - 1]}`;
-    return `${bp.triggerClause}, focusing on ${joinedThemes} and ${bp.outcomeClause}.`;
+    return t("fallback.stages.description", { trigger, themes: t.formatList(themes), outcome });
   }
-  return `${bp.triggerClause}, ${bp.outcomeClause}.`;
+  return t("fallback.stages.descriptionPlain", { trigger, outcome });
 }
-function classifyNodeSubFlowBucket(stage, node) {
+function classifyNodeSubFlowBucket(stage, node, t) {
   const lower = `${node.name} ${node.filePath}`.toLowerCase();
+  const bucket = (key, entry, stem) => {
+    const params = stem ? { stem, stemLower: stem.toLowerCase() } : void 0;
+    return {
+      key,
+      title: t(`fallback.stages.subFlows.${entry}.title`, params),
+      role: t(`fallback.stages.subFlows.${entry}.role`, params),
+      description: t(`fallback.stages.subFlows.${entry}.description`, params)
+    };
+  };
+  const stemOf = (fallbackKey, keyFallback) => {
+    const stem = cleanConceptStem(node.name);
+    return {
+      key: (stem || keyFallback).toLowerCase(),
+      display: stem || t(`fallback.stages.defaultStems.${fallbackKey}`)
+    };
+  };
   if (stage.layer === "presentation") {
     if (lower.includes("canvas") || lower.includes("node") || lower.includes("layout")) {
-      return {
-        key: "visual-canvas",
-        title: "Interactive Flow & Graph Canvas",
-        role: "Spatial Rendering & Semantic Zoom",
-        description: "Computes non-overlapping layouts, routes directional flow arrows, and renders interactive cards across zoom levels."
-      };
+      return bucket("visual-canvas", "visualCanvas");
     }
     if (lower.includes("drawer") || lower.includes("inspector") || lower.includes("modal") || lower.includes("sidebar") || lower.includes("banner") || lower.includes("bar")) {
-      return {
-        key: "controls-drawers",
-        title: "Navigation, Inspection & Review Panels",
-        role: "Sidebar, Q&A & Change Controls",
-        description: "Provides target switching, deep architectural Q&A, improvement review cards, and queued agent change controls."
-      };
+      return bucket("controls-drawers", "controlsDrawers");
     }
-    return {
-      key: "client-state",
-      title: "Workspace State & Live Event Sync",
-      role: "Application Shell & Server Sync",
-      description: "Coordinates application state, theme preferences, API calls, and live Server-Sent Events synchronization."
-    };
+    return bucket("client-state", "clientState");
   }
   if (stage.layer === "api") {
     if (lower.includes("http") || lower.includes("server")) {
-      return {
-        key: "http-sse",
-        title: "HTTP API & Live Event Stream",
-        role: "REST Endpoints & SSE Broadcast",
-        description: "Serves the web interface, handles target and review API requests, and streams real-time graph updates to clients."
-      };
+      return bucket("http-sse", "httpSse");
     }
     if (lower.includes("mcp") || lower.includes("extension") || lower.includes("cli") || lower.includes("integration")) {
-      return {
-        key: "host-entrypoints",
-        title: "CLI, Copilot Canvas & MCP Entrypoints",
-        role: "Developer & Agent Host Bridges",
-        description: "Connects command-line invocations, GitHub Copilot side-panel canvases, and MCP coding agents to the live engine."
-      };
+      return bucket("host-entrypoints", "hostEntrypoints");
     }
-    const stem = cleanConceptStem(node.name) || "Request";
-    return {
-      key: `api-${stem.toLowerCase()}`,
-      title: `${stem} Request Handling`,
-      role: "Endpoint Validation & Dispatch",
-      description: `Accepts incoming ${stem.toLowerCase()} requests, validates inputs, and dispatches execution to application services.`
-    };
+    const stem = stemOf("request", "Request");
+    return bucket(`api-${stem.key}`, "apiStem", stem.display);
   }
   if (stage.layer === "application") {
     if (lower.includes("parser") || lower.includes("diff") || lower.includes("analyzer")) {
-      return {
-        key: "code-diff-analysis",
-        title: "Code Structure & Git Diff Analysis",
-        role: "AST Extraction & Blast Radius",
-        description: "Extracts classes, interfaces, and call edges across languages while mapping added, modified, and removed code changes."
-      };
+      return bucket("code-diff-analysis", "codeDiffAnalysis");
     }
     if (lower.includes("target") || lower.includes("resolver")) {
-      return {
-        key: "target-resolution",
-        title: "Repository, Branch & PR Resolution",
-        role: "Non-Destructive Ref Loader",
-        description: "Resolves local checkouts, branch comparisons, and remote GitHub or Azure DevOps pull requests without altering working files."
-      };
+      return bucket("target-resolution", "targetResolution");
     }
     if (lower.includes("agent") || lower.includes("enricher")) {
-      return {
-        key: "agent-execution",
-        title: "AI Insights & Worktree PR Automation",
-        role: "Grounded Q&A & Autonomous Edits",
-        description: "Answers deep architectural questions and applies queued code changes inside isolated Git worktrees to open pull requests."
-      };
+      return bucket("agent-execution", "agentExecution");
     }
     if (lower.includes("flow") || lower.includes("improvement") || lower.includes("engine")) {
-      return {
-        key: "flow-synthesis",
-        title: "System Flow & Hotspot Orchestration",
-        role: "Pipeline Synthesis & Quality Checks",
-        description: "Synthesizes end-to-end system flows, detects architectural improvement hotspots, and coordinates live workspace refreshes."
-      };
+      return bucket("flow-synthesis", "flowSynthesis");
     }
     if (lower.includes("fraud") || lower.includes("risk") || lower.includes("valid")) {
-      return {
-        key: "risk-validation",
-        title: "Risk & Policy Validation",
-        role: "Pre-Execution Safety Checks",
-        description: "Evaluates business rules and real-time risk signals before allowing downstream state mutations."
-      };
+      return bucket("risk-validation", "riskValidation");
     }
-    const stem = cleanConceptStem(node.name) || "Core";
-    return {
-      key: `app-${stem.toLowerCase()}`,
-      title: `${stem} Workflow Coordination`,
-      role: "Business Process Orchestration",
-      description: `Orchestrates ${stem.toLowerCase()} operations across domain policies and persistence boundaries.`
-    };
+    const stem = stemOf("core", "Core");
+    return bucket(`app-${stem.key}`, "appStem", stem.display);
   }
   if (stage.layer === "domain") {
     if (lower.includes("forge")) {
-      return {
-        key: "forge-clients",
-        title: "GitHub & Azure DevOps Forge Clients",
-        role: "Multi-Forge Auth & PR Operations",
-        description: "Authenticates via environment tokens or Git credentials to inspect and create pull requests across GitHub and Azure DevOps."
-      };
+      return bucket("forge-clients", "forgeClients");
     }
     if (lower.includes("ai-provider") || lower.includes("setting") || lower.includes("provider")) {
-      return {
-        key: "ai-settings",
-        title: "Pluggable AI Providers & Settings",
-        role: "Model Routing & Configuration",
-        description: "Manages pluggable AI backends, encrypted local settings, and structured multi-file edit plans."
-      };
+      return bucket("ai-settings", "aiSettings");
     }
-    const stem = cleanConceptStem(node.name) || "Domain";
-    return {
-      key: `dom-${stem.toLowerCase()}`,
-      title: `${stem} Domain Rules`,
-      role: "Core Entities & Contracts",
-      description: `Defines ${stem.toLowerCase()} domain rules, calculations, and shared service contracts.`
-    };
+    const stem = stemOf("domain", "Domain");
+    return bucket(`dom-${stem.key}`, "domainStem", stem.display);
   }
   if (stage.layer === "infrastructure") {
     if (lower.includes("git")) {
-      return {
-        key: "git-vcs",
-        title: "Git Object & Diff Inspection",
-        role: "Version Control Adapter",
-        description: "Reads source trees directly from Git commits, branches, and pull request refs while parsing unified diffs."
-      };
+      return bucket("git-vcs", "gitVcs");
     }
-    const stem = cleanConceptStem(node.name) || "Storage";
-    return {
-      key: `infra-${stem.toLowerCase()}`,
-      title: `${stem} Persistence & Gateways`,
-      role: "Repository & Storage Adapter",
-      description: `Persists and retrieves ${stem.toLowerCase()} records across underlying database and storage systems.`
-    };
+    const stem = stemOf("storage", "Storage");
+    return bucket(`infra-${stem.key}`, "infraStem", stem.display);
   }
   if (stage.layer === "external") {
     return {
       key: `ext-${node.id}`,
       title: node.name,
-      role: "External System Boundary",
-      description: `External integration boundary for ${node.name.toLowerCase()} operations.`
+      role: t("fallback.stages.subFlows.external.role"),
+      description: t("fallback.stages.subFlows.external.description", { nameLower: node.name.toLowerCase() })
     };
   }
   return {
@@ -14017,22 +15177,23 @@ function classifyNodeSubFlowBucket(stage, node) {
     description: stage.description
   };
 }
-function buildPlainEnglishEdgeVerb(bucketEdges) {
+function buildPlainEnglishEdgeVerb(bucketEdges, t) {
   if (bucketEdges.some((e) => e.kind === "layer_bypass")) {
-    return "direct bypass";
+    return t("fallback.stages.edges.directBypass");
   }
   if (bucketEdges.some((e) => e.kind === "external_io")) {
-    return "external I/O";
+    return t("fallback.stages.edges.externalIo");
   }
   if (bucketEdges.some((e) => e.isResolvedFromInterface)) {
-    return "service call";
+    return t("fallback.stages.edges.serviceCall");
   }
   if (bucketEdges.some((e) => e.kind === "calls")) {
-    return "invokes";
+    return t("fallback.stages.edges.invokes");
   }
-  return "flows to";
+  return t("fallback.stages.edges.flowsTo");
 }
-function synthesizeMainSystemFlow(repoName, nodes, edges) {
+function synthesizeMainSystemFlow(repoName, nodes, edges, language = DEFAULT_LANGUAGE) {
+  const t = createTranslator(language);
   const nodesByLayer = /* @__PURE__ */ new Map();
   for (const node of nodes) {
     const list = nodesByLayer.get(node.layer) ?? [];
@@ -14087,13 +15248,13 @@ function synthesizeMainSystemFlow(repoName, nodes, edges) {
       n.stageId = stageId;
       nodeToStageId.set(n.id, stageId);
     }
-    const dynamicTitle = buildDynamicStageTitle(bp.layer, concreteFirst);
-    const description = buildPlainEnglishStageDescription(bp, concreteFirst);
+    const dynamicTitle = buildDynamicStageTitle(bp.layer, concreteFirst, t);
+    const description = buildPlainEnglishStageDescription(bp, concreteFirst, t);
     stages.push({
       id: stageId,
       order: seq++,
       title: dynamicTitle,
-      subtitle: bp.subtitle,
+      subtitle: t(`fallback.stages.blueprints.${bp.layer}.subtitle`),
       description,
       layer: bp.layer,
       nodeIds: layerNodes.map((n) => n.id),
@@ -14110,7 +15271,7 @@ function synthesizeMainSystemFlow(repoName, nodes, edges) {
     const stageNodes = stage.nodeIds.map((id) => nodeById.get(id)).filter((n) => Boolean(n));
     const bucketMap = /* @__PURE__ */ new Map();
     for (const node of stageNodes) {
-      const spec = classifyNodeSubFlowBucket(stage, node);
+      const spec = classifyNodeSubFlowBucket(stage, node, t);
       const existing = bucketMap.get(spec.key);
       if (existing) {
         existing.members.push(node);
@@ -14173,7 +15334,7 @@ function synthesizeMainSystemFlow(repoName, nodes, edges) {
       id: `subedge:${key}`,
       sourceSubFlowId: b.src,
       targetSubFlowId: b.dst,
-      label: buildPlainEnglishEdgeVerb(b.underlying),
+      label: buildPlainEnglishEdgeVerb(b.underlying, t),
       diffStatus
     });
   }
@@ -14207,7 +15368,7 @@ function synthesizeMainSystemFlow(repoName, nodes, edges) {
       id: `flowedge:${key}`,
       sourceStageId: bucket.sourceStageId,
       targetStageId: bucket.targetStageId,
-      label: buildPlainEnglishEdgeVerb(bucket.underlying),
+      label: buildPlainEnglishEdgeVerb(bucket.underlying, t),
       diffStatus,
       underlyingEdgeIds: bucket.underlying.map((e) => e.id)
     });
@@ -14218,7 +15379,7 @@ function synthesizeMainSystemFlow(repoName, nodes, edges) {
         id: `flowedge:${stages[i].id}=>${stages[i + 1].id}`,
         sourceStageId: stages[i].id,
         targetStageId: stages[i + 1].id,
-        label: "flows to",
+        label: t("fallback.stages.edges.flowsTo"),
         diffStatus: "unchanged",
         underlyingEdgeIds: []
       });
@@ -14227,9 +15388,14 @@ function synthesizeMainSystemFlow(repoName, nodes, edges) {
   const changedStages = stages.filter(
     (s) => s.diffCounts.added + s.diffCounts.modified + s.diffCounts.removed > 0
   );
-  const cleanStageSample = stages.slice(0, 2).map((s) => s.subtitle.toLowerCase()).join(" and ");
-  const diffNote = changedStages.length > 0 ? ` (${changedStages.length} area${changedStages.length === 1 ? "" : "s"} modified in this diff)` : "";
-  const narrative = `${repoName} \u2014 Coordinates ${cleanStageSample || "core application workflows"} end to end${diffNote}.`;
+  const cleanStageSample = t.formatList(
+    stages.slice(0, 2).map((s) => s.subtitle.toLowerCase())
+  );
+  const narrativeParams = {
+    repo: repoName,
+    stages: cleanStageSample || t("fallback.system.coreWorkflows")
+  };
+  const narrative = changedStages.length > 0 ? t("fallback.system.narrativeChanged", { ...narrativeParams, count: changedStages.length }) : t("fallback.system.narrative", narrativeParams);
   const collectExtBadgesForNodeIds = (memberIds) => {
     const memberSet = new Set(memberIds);
     const seenKinds = /* @__PURE__ */ new Set();
@@ -14272,7 +15438,9 @@ function synthesizeMainSystemFlow(repoName, nodes, edges) {
 }
 
 // src/core/improvements.ts
-function detectImprovements(nodes, edges, stages, parsedFiles, allFilePaths) {
+function detectImprovements(nodes, edges, stages, parsedFiles, allFilePaths, language = DEFAULT_LANGUAGE) {
+  const t = createTranslator(language);
+  const layerName = (layer) => t("fallback.improvements.layerName", { layer: t(`labels.layers.${layer}`) });
   const recommendations = [];
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
   const attachImprovement = (rec) => {
@@ -14311,11 +15479,17 @@ function detectImprovements(nodes, edges, stages, parsedFiles, allFilePaths) {
     if (recommendations.some((r) => r.id === id)) continue;
     attachImprovement({
       id,
-      title: `Decouple ${src.name} from direct ${dst.name} access`,
+      title: t("fallback.improvements.bypass.title", { source: src.name, target: dst.name }),
       severity: "high",
       category: "layer_bypass",
-      whatToChange: `Route ${src.name} (${src.layer} layer) through an application service or interface instead of calling ${dst.name} (${dst.layer} layer) directly via ${edge.label ?? "direct call"}.`,
-      whyItMatters: "Direct entrypoint-to-infrastructure coupling bypasses domain validation, duplicates orchestration rules across entrypoints, and makes unit testing harder.",
+      whatToChange: t("fallback.improvements.bypass.whatToChange", {
+        source: src.name,
+        sourceLayer: layerName(src.layer),
+        target: dst.name,
+        targetLayer: layerName(dst.layer),
+        via: edge.label ?? t("fallback.improvements.directCall")
+      }),
+      whyItMatters: t("fallback.improvements.bypass.whyItMatters"),
       affectedNodeIds: [src.id, dst.id],
       affectedStageIds: [],
       affectedFiles: Array.from(/* @__PURE__ */ new Set([src.filePath, dst.filePath])),
@@ -14345,11 +15519,11 @@ function detectImprovements(nodes, edges, stages, parsedFiles, allFilePaths) {
       const nodeB = nodeById.get(bId);
       attachImprovement({
         id: `imp:cycle:${nodeA.name}-${nodeB.name}`,
-        title: `Break circular dependency between ${nodeA.name} and ${nodeB.name}`,
+        title: t("fallback.improvements.cycle.title", { first: nodeA.name, second: nodeB.name }),
         severity: "high",
         category: "circular_dependency",
-        whatToChange: `Extract the shared contract or callback shared by ${nodeA.name} and ${nodeB.name} into a dedicated interface or domain event so dependency flow becomes one-way.`,
-        whyItMatters: "Mutual dependencies create tight ripple effects during AI-assisted edits, complicate initialization order, and prevent isolated module testing.",
+        whatToChange: t("fallback.improvements.cycle.whatToChange", { first: nodeA.name, second: nodeB.name }),
+        whyItMatters: t("fallback.improvements.cycle.whyItMatters"),
         affectedNodeIds: [nodeA.id, nodeB.id],
         affectedStageIds: [],
         affectedFiles: Array.from(/* @__PURE__ */ new Set([nodeA.filePath, nodeB.filePath])),
@@ -14374,11 +15548,11 @@ function detectImprovements(nodes, edges, stages, parsedFiles, allFilePaths) {
     if (!node || node.diffStatus === "removed") continue;
     attachImprovement({
       id: `imp:io:${node.name}`,
-      title: `Guard external I/O boundary in ${node.name}`,
+      title: t("fallback.improvements.io.title", { name: node.name }),
       severity: "medium",
       category: "unhandled_external_io",
-      whatToChange: `Add structured error handling, timeout/cancellation awareness, and actionable failure context around ${info.label} calls${info.method ? ` in ${info.method}()` : ""}.`,
-      whyItMatters: "Unguarded external I/O boundaries propagate raw network, CLI, or storage exceptions up the call stack without diagnostic context.",
+      whatToChange: info.method ? t("fallback.improvements.io.whatToChangeInMethod", { system: info.label, method: info.method }) : t("fallback.improvements.io.whatToChange", { system: info.label }),
+      whyItMatters: t("fallback.improvements.io.whyItMatters"),
       affectedNodeIds: [node.id],
       affectedStageIds: [],
       affectedFiles: [node.filePath],
@@ -14404,11 +15578,18 @@ function detectImprovements(nodes, edges, stages, parsedFiles, allFilePaths) {
   for (const { node, fanOut, lineSpan } of complexityCandidates) {
     attachImprovement({
       id: `imp:complexity:${node.name}`,
-      title: `Split responsibilities in hotspot ${node.name}`,
+      title: t("fallback.improvements.complexity.title", { name: node.name }),
       severity: fanOut >= 8 || lineSpan >= 950 ? "high" : "medium",
       category: "god_component",
-      whatToChange: `Extract cohesive sub-responsibilities from ${node.name} (${lineSpan} lines, ${node.methods.length} methods, ${fanOut} outbound dependencies) into focused collaborator modules.`,
-      whyItMatters: "Concentrating too many responsibilities in one component increases merge conflicts, cognitive load during code review, and blast radius on every change.",
+      whatToChange: t("fallback.improvements.complexity.whatToChange", {
+        name: node.name,
+        stats: [
+          t("fallback.improvements.complexity.lines", { count: lineSpan }),
+          t("fallback.improvements.complexity.methods", { count: node.methods.length }),
+          t("fallback.improvements.complexity.dependencies", { count: fanOut })
+        ].join(", ")
+      }),
+      whyItMatters: t("fallback.improvements.complexity.whyItMatters"),
       affectedNodeIds: [node.id],
       affectedStageIds: [],
       affectedFiles: [node.filePath],
@@ -14426,11 +15607,13 @@ function detectImprovements(nodes, edges, stages, parsedFiles, allFilePaths) {
     const topChanged = changedCoreNodes.slice(0, 3);
     attachImprovement({
       id: "imp:tests:changed-flow",
-      title: `Add behavioral tests covering modified ${topChanged.map((n) => n.name).join(", ")}`,
+      title: t("fallback.improvements.tests.title", { names: topChanged.map((n) => n.name).join(", ") }),
       severity: "opportunity",
       category: "missing_tests",
-      whatToChange: `Create focused automated tests exercising the primary scenarios and failure edge cases of ${topChanged.map((n) => n.name).join(", ")}.`,
-      whyItMatters: "Automated behavioral contracts catch regressions immediately when AI coding agents iterate on these components.",
+      whatToChange: t("fallback.improvements.tests.whatToChange", {
+        names: topChanged.map((n) => n.name).join(", ")
+      }),
+      whyItMatters: t("fallback.improvements.tests.whyItMatters"),
       affectedNodeIds: topChanged.map((n) => n.id),
       affectedStageIds: [],
       affectedFiles: Array.from(new Set(topChanged.map((n) => n.filePath))),
@@ -15643,12 +16826,8 @@ function readProductNames(repoPath) {
   }
   return names;
 }
-function joinHumanList(items) {
-  const unique = Array.from(new Set(items.filter(Boolean)));
-  if (unique.length === 0) return "";
-  if (unique.length === 1) return unique[0];
-  if (unique.length === 2) return `${unique[0]} and ${unique[1]}`;
-  return `${unique.slice(0, -1).join(", ")}, and ${unique[unique.length - 1]}`;
+function joinHumanList(items, t) {
+  return t.formatList(Array.from(new Set(items.filter(Boolean))));
 }
 function slugifyId2(raw) {
   return raw.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
@@ -15660,13 +16839,13 @@ function isMeaningfulEntryMethod(methodName) {
   }
   return !LOW_SIGNAL_METHOD_PATTERN.test(methodName);
 }
-function humanizeMethodAction(methodName) {
+function humanizeMethodAction(methodName, t) {
   const words = toTitleCaseWords(methodName).split(/\s+/).filter(Boolean);
   if (words.length === 0) {
     return "";
   }
   if (words.length === 1) {
-    return `Execute ${words[0]}`;
+    return t("fallback.journeys.executeMethod", { name: words[0] });
   }
   return words.slice(0, 4).join(" ");
 }
@@ -15678,27 +16857,27 @@ function extractDomainSubjectTitle(node) {
   return toTitleCaseWords(stripped || node.name);
 }
 function buildScenarioTitle(params) {
-  const { repoName, triggerLabel, triggerNode, triggerKind, focusMethod, activeSteps, externalDeps } = params;
-  const product = repoName.trim() || "the app";
+  const { repoName, triggerLabel, triggerNode, triggerKind, focusMethod, activeSteps, externalDeps, t } = params;
+  const product = repoName.trim() || t("fallback.journeys.theApp");
   const channel = triggerLabel.split("\xB7")[0]?.trim() ?? "";
   const domainSubject = extractDomainSubjectTitle(triggerNode);
   let leadPhrase = "";
   if (focusMethod && isMeaningfulEntryMethod(focusMethod.name)) {
-    leadPhrase = humanizeMethodAction(focusMethod.name);
+    leadPhrase = humanizeMethodAction(focusMethod.name, t);
   } else if (triggerKind === "http_route") {
-    leadPhrase = `Use ${product} over HTTP`;
+    leadPhrase = t("fallback.journeys.titles.http", { product });
   } else if (triggerKind === "cli_command") {
-    leadPhrase = `Use ${product} from the terminal`;
+    leadPhrase = t("fallback.journeys.titles.cli", { product });
   } else if (triggerKind === "mcp_tool") {
-    leadPhrase = channel ? `Let AI agents use ${product} via ${channel}` : `Let AI agents use ${product}`;
+    leadPhrase = channel ? t("fallback.journeys.titles.mcpVia", { product, channel }) : t("fallback.journeys.titles.mcp", { product });
   } else if (triggerKind === "event_consumer") {
-    leadPhrase = `Process ${domainSubject} work in the background`;
+    leadPhrase = t("fallback.journeys.titles.event", { subject: domainSubject });
   } else if (triggerKind === "scheduled_job") {
-    leadPhrase = `Run scheduled ${domainSubject} work`;
+    leadPhrase = t("fallback.journeys.titles.scheduled", { subject: domainSubject });
   } else if (triggerKind === "ui_action") {
-    leadPhrase = `Use ${product} on screen`;
+    leadPhrase = t("fallback.journeys.titles.ui", { product });
   } else {
-    leadPhrase = `Run the core ${domainSubject} work`;
+    leadPhrase = t("fallback.journeys.titles.core", { subject: domainSubject });
   }
   const lastStep = activeSteps[activeSteps.length - 1];
   const lastSubject = lastStep ? extractDomainSubjectTitle(lastStep) : "";
@@ -15707,8 +16886,8 @@ function buildScenarioTitle(params) {
   );
   let tailPhrase = "";
   if (triggerKind === "http_route" && hasSql && !focusMethod) {
-    const noun = lastSubject && !leadPhrase.toLowerCase().includes(lastSubject.toLowerCase()) ? `${lastSubject} State` : "Order & Ledger State";
-    tailPhrase = `Persist SQL ${noun}`;
+    const noun = lastSubject && !leadPhrase.toLowerCase().includes(lastSubject.toLowerCase()) ? t("fallback.journeys.titles.stateNoun", { subject: lastSubject }) : t("fallback.journeys.titles.orderLedgerState");
+    tailPhrase = t("fallback.journeys.titles.persistTail", { noun });
   }
   const rawTitle = tailPhrase ? `${leadPhrase} & ${tailPhrase}` : leadPhrase;
   return rawTitle.replace(/\b([A-Za-z0-9]+)\s+\1\b/gi, "$1");
@@ -15760,24 +16939,26 @@ function extractFirstCleanSentence(rawSummary) {
   const first = (match ? match[1] : trimmed).trim();
   return first.endsWith(".") ? first : `${first}.`;
 }
-function summarizeNames(names, max = 2) {
+function summarizeNames(names, t, max = 2) {
   const unique = Array.from(new Set(names.filter(Boolean)));
-  if (unique.length <= max) return joinHumanList(unique);
-  const rest = unique.length - max;
-  return `${unique.slice(0, max).join(", ")} and ${rest} other part${rest === 1 ? "" : "s"}`;
+  if (unique.length <= max) return joinHumanList(unique, t);
+  return t("fallback.common.namesAndOtherParts", {
+    names: unique.slice(0, max).join(", "),
+    count: unique.length - max
+  });
 }
-function describeDecisionHabit(decisions, hasBypassOut) {
+function describeDecisionHabit(decisions, hasBypassOut, t) {
   if (hasBypassOut) {
-    return "It writes straight to storage, skipping the layer that normally sits in between.";
+    return t("fallback.journeys.habits.bypass");
   }
   if (decisions.some((d) => d.kind === "retry")) {
-    return "It retries calls that fail instead of giving up at once.";
+    return t("fallback.journeys.habits.retry");
   }
   if (decisions.some((d) => d.kind === "guard")) {
-    return "It stops early when the input is not usable.";
+    return t("fallback.journeys.habits.guard");
   }
   if (decisions.some((d) => d.kind === "try_catch")) {
-    return "It catches failures so one error does not stop the whole run.";
+    return t("fallback.journeys.habits.tryCatch");
   }
   return "";
 }
@@ -15790,44 +16971,45 @@ function buildStepStory(params) {
     calleeTitles,
     decisions,
     externalDeps,
-    hasBypassOut
+    hasBypassOut,
+    t
   } = params;
   const title = getCleanNodeTitle(node);
   if (node.diffStatus === "removed") {
-    return `${title} used to take part in this journey; this change removes it.`;
+    return t("fallback.journeys.steps.removed", { title });
   }
   const parts = [];
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === totalSteps - 1;
-  const extNames = joinHumanList(externalDeps.slice(0, 3).map((e) => e.label));
+  const extNames = joinHumanList(externalDeps.slice(0, 3).map((e) => e.label), t);
   const purpose = extractFirstCleanSentence(node.summary);
-  const callers = summarizeNames(callerTitles);
-  const callees = summarizeNames(calleeTitles);
+  const callers = summarizeNames(callerTitles, t);
+  const callees = summarizeNames(calleeTitles, t);
   if (node.summarySource === "doc" && purpose) {
     parts.push(purpose);
     if (isFirst && callees) {
-      parts.push(`The journey starts here and moves on to ${callees}.`);
+      parts.push(t("fallback.journeys.steps.startsAndMovesOn", { callees }));
     } else if (isLast && extNames) {
-      parts.push(`The journey ends here, where it reaches ${extNames}.`);
+      parts.push(t("fallback.journeys.steps.endsReaching", { systems: extNames }));
     }
   } else {
     if (isFirst) {
-      parts.push(purpose || "The journey starts here.");
-      if (callees) parts.push(`It hands the work to ${callees}.`);
+      parts.push(purpose || t("fallback.journeys.steps.startsHere"));
+      if (callees) parts.push(t("fallback.journeys.steps.handsWorkTo", { callees }));
     } else if (callers && callees) {
-      parts.push(`Used by ${callers}, it calls on ${callees}.`);
+      parts.push(t("fallback.journeys.steps.usedByAndCalls", { callers, callees }));
     } else if (callers) {
-      parts.push(`Used by ${callers}.`);
+      parts.push(t("fallback.journeys.steps.usedBy", { callers }));
     } else if (callees) {
-      parts.push(`It calls on ${callees}.`);
+      parts.push(t("fallback.journeys.steps.callsOn", { callees }));
     }
     if (extNames) {
-      parts.push(`It works with ${extNames}.`);
+      parts.push(t("fallback.journeys.steps.worksWith", { systems: extNames }));
     } else if (!isFirst && purpose) {
       parts.push(purpose);
     }
   }
-  const habit = describeDecisionHabit(decisions, hasBypassOut);
+  const habit = describeDecisionHabit(decisions, hasBypassOut, t);
   if (habit && parts.length < 3) {
     parts.push(habit);
   }
@@ -15837,38 +17019,37 @@ function humanizeCamelWords(name) {
   return name.replace(/^_+/, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase().trim();
 }
 function buildStepBehavioralChange(params) {
-  const { node, bypassTargetTitles, addedCalleeTitles } = params;
+  const { node, bypassTargetTitles, addedCalleeTitles, t } = params;
   if (node.diffStatus === "unchanged" && bypassTargetTitles.length === 0) {
     return void 0;
   }
   if (node.diffStatus === "removed") {
-    return "Retired legacy step removed in this change";
+    return t("fallback.changes.retiredStep");
   }
   if (node.diffStatus === "added") {
     const purpose = (node.diffSummary || node.summary || "").replace(/\.$/, "").trim();
     if (purpose) {
-      return `New step (${getCleanNodeTitle(node)}): ${purpose.charAt(0).toLowerCase()}${purpose.slice(1)}`;
+      return t("fallback.changes.newStep", {
+        title: getCleanNodeTitle(node),
+        purpose: `${purpose.charAt(0).toLowerCase()}${purpose.slice(1)}`
+      });
     }
-    return `Adds ${getCleanNodeTitle(node)} to handle ${humanizeCamelWords(node.name)}`;
+    return t("fallback.changes.addsToHandle", { title: getCleanNodeTitle(node), what: humanizeCamelWords(node.name) });
   }
   const details = [];
   if (bypassTargetTitles.length > 0) {
-    details.push(
-      `adds a direct Layer Bypass call straight to ${joinHumanList(bypassTargetTitles)}`
-    );
+    details.push(t("fallback.changes.clauses.bypassCall", { targets: joinHumanList(bypassTargetTitles, t) }));
   }
   if (addedCalleeTitles.length > 0) {
-    details.push(
-      `connects to ${joinHumanList(addedCalleeTitles)}`
-    );
+    details.push(t("fallback.changes.clauses.connectsTo", { targets: joinHumanList(addedCalleeTitles, t) }));
   }
   const addedMethods = node.methods.filter((m) => m.diffStatus === "added" && isMeaningfulEntryMethod(m.name)).slice(0, 2).map((m) => humanizeCamelWords(m.name));
   if (addedMethods.length > 0) {
-    details.push(`adds ${joinHumanList(addedMethods)}`);
+    details.push(t("fallback.changes.clauses.adds", { items: joinHumanList(addedMethods, t) }));
   }
   const removedMethods = node.methods.filter((m) => m.diffStatus === "removed" && isMeaningfulEntryMethod(m.name)).slice(0, 2).map((m) => humanizeCamelWords(m.name));
   if (removedMethods.length > 0) {
-    details.push(`removes ${joinHumanList(removedMethods)}`);
+    details.push(t("fallback.changes.clauses.removes", { items: joinHumanList(removedMethods, t) }));
   }
   const addedOrChangedRule = (node.decisions ?? []).find(
     (d) => d.diffStatus === "added" || d.diffStatus === "modified"
@@ -15877,12 +17058,14 @@ function buildStepBehavioralChange(params) {
     const plainRule = addedOrChangedRule.plainLanguage.replace(/\.$/, "").trim();
     if (plainRule) {
       details.push(
-        `adds a safety check (${plainRule.charAt(0).toLowerCase()}${plainRule.slice(1)})`
+        t("fallback.changes.clauses.safetyCheck", {
+          rule: `${plainRule.charAt(0).toLowerCase()}${plainRule.slice(1)}`
+        })
       );
     }
   }
   if (details.length > 0) {
-    const joined = details.slice(0, 3).join(", and ");
+    const joined = t.formatList(details.slice(0, 3));
     return joined.charAt(0).toUpperCase() + joined.slice(1);
   }
   if (node.diffSummary) {
@@ -15890,70 +17073,40 @@ function buildStepBehavioralChange(params) {
   }
   const modifiedMethods = node.methods.filter((m) => m.diffStatus === "modified" && isMeaningfulEntryMethod(m.name)).slice(0, 2).map((m) => humanizeCamelWords(m.name));
   if (modifiedMethods.length > 0) {
-    return `Updates how ${getCleanNodeTitle(node)} handles ${joinHumanList(modifiedMethods)}`;
+    return t("fallback.changes.updatesHow", {
+      title: getCleanNodeTitle(node),
+      methods: joinHumanList(modifiedMethods, t)
+    });
   }
-  return `Refines the request and data handling inside ${getCleanNodeTitle(node)}`;
+  return t("fallback.changes.refines", { title: getCleanNodeTitle(node) });
 }
-var TRIGGER_MOMENT = {
-  ui_action: "Starts when you click or type in the app.",
-  http_route: "Starts when a request arrives over HTTP.",
-  cli_command: "Starts when you run a command in the terminal.",
-  mcp_tool: "Starts when an AI agent calls one of its tools.",
-  event_consumer: "Starts when new work arrives in the background.",
-  scheduled_job: "Starts on a schedule, without anyone asking.",
-  orchestrator: "Starts when another part of the app asks for this work."
-};
-var TRIGGER_OUTCOME = {
-  ui_action: "The screen updates to show you the result.",
-  http_route: "The caller gets the answer back.",
-  cli_command: "You get the result in the terminal or in your browser.",
-  mcp_tool: "The agent gets the answer back to use in its work.",
-  event_consumer: "The result is handed back to the part that sent the work.",
-  scheduled_job: "The work is done and saved for later.",
-  orchestrator: "The result goes back to the part that asked for it."
-};
-var EXTERNAL_EFFECT = {
-  filesystem: "reads and saves files on this computer",
-  "git-vcs": "reads your Git history",
-  github: "talks to GitHub",
-  "azure-devops": "talks to Azure DevOps",
-  "ai-provider": "asks an AI model",
-  "http-api": "calls web services",
-  "sql-database": "reads and writes the database",
-  "cosmos-nosql": "reads and writes the document store",
-  "redis-cache": "uses a fast cache",
-  "blob-storage": "stores and fetches files in cloud storage",
-  "service-bus": "sends and receives queue messages",
-  "azure-eventhub": "streams events",
-  kusto: "queries the analytics store",
-  "key-vault": "fetches secrets"
-};
 function buildScenarioStoryAndOutcome(params) {
-  const { triggerKind, triggerLabel, orderedNodes, externalDeps } = params;
+  const { triggerKind, triggerLabel, orderedNodes, externalDeps, t } = params;
   const routeDetail = triggerLabel.includes("\xB7") ? triggerLabel.split("\xB7").slice(1).join("\xB7").trim() : "";
   const routeLooksLikePath = /^(?:GET|POST|PUT|PATCH|DELETE)?\s*\//i.test(routeDetail);
+  const outcome = t(`fallback.journeys.outcomes.${triggerKind}`);
   const sentences = [
-    triggerKind === "http_route" && routeLooksLikePath ? `Starts when a request arrives at ${routeDetail}.` : TRIGGER_MOMENT[triggerKind]
+    triggerKind === "http_route" && routeLooksLikePath ? t("fallback.journeys.startsAtRoute", { route: routeDetail }) : t(`fallback.journeys.triggers.${triggerKind}`)
   ];
   const entryNode = orderedNodes[0];
   if (entryNode?.summarySource === "doc") {
     sentences.push(extractFirstCleanSentence(entryNode.summary));
   }
   const effects = Array.from(
-    new Set(externalDeps.map((d) => EXTERNAL_EFFECT[d.kind]).filter((e) => Boolean(e)))
+    new Set(externalDeps.map((d) => t(`fallback.journeys.effects.${d.kind}`)))
   ).slice(0, 3);
   if (effects.length > 0) {
-    sentences.push(`Along the way it ${joinHumanList(effects)}.`);
+    sentences.push(t("fallback.journeys.alongTheWay", { effects: joinHumanList(effects, t) }));
   }
   if (sentences.length === 1) {
-    sentences.push(TRIGGER_OUTCOME[triggerKind]);
+    sentences.push(outcome);
   }
   return {
     story: sentences.join(" "),
-    outcome: TRIGGER_OUTCOME[triggerKind]
+    outcome
   };
 }
-function buildScenarioBehavioralDiffSummary(steps, scenarioEdges, nodeById) {
+function buildScenarioBehavioralDiffSummary(steps, scenarioEdges, nodeById, t) {
   const addedSteps = steps.filter((s) => s.diffStatus === "added");
   const modifiedSteps = steps.filter((s) => s.diffStatus === "modified");
   const removedSteps = steps.filter((s) => s.diffStatus === "removed");
@@ -15968,9 +17121,10 @@ function buildScenarioBehavioralDiffSummary(steps, scenarioEdges, nodeById) {
     const firstAdded = addedSteps[0];
     const addedNode = nodeById.get(firstAdded.nodeId);
     const firstAddedMethods = (addedNode?.methods ?? []).filter((m) => isMeaningfulEntryMethod(m.name)).slice(0, 2).map((m) => humanizeCamelWords(m.name)).filter(Boolean);
-    const purposeClause = firstAddedMethods.length > 0 ? ` to ${firstAddedMethods.join(" and ")}` : "";
+    const purposeMethods = firstAddedMethods.length > 0 ? t.formatList(firstAddedMethods) : "";
+    const addedTitles = joinHumanList(addedSteps.map((s) => s.title), t);
     activeClauses.push(
-      `Introduces ${joinHumanList(addedSteps.map((s) => s.title))}${addedSteps.length === 1 ? purposeClause : ""}`
+      addedSteps.length === 1 && purposeMethods ? t("fallback.changes.introducesTo", { steps: addedTitles, methods: purposeMethods }) : t("fallback.changes.introduces", { steps: addedTitles })
     );
   }
   const bypassCoveredNodeIds = /* @__PURE__ */ new Set();
@@ -15980,9 +17134,12 @@ function buildScenarioBehavioralDiffSummary(steps, scenarioEdges, nodeById) {
     const dstNode = nodeById.get(firstBypass.target);
     if (srcNode && dstNode) {
       bypassCoveredNodeIds.add(srcNode.id);
-      const verb = activeClauses.length === 0 ? "Adds" : "adds";
+      const clause = t("fallback.changes.bypassFromTo", {
+        source: getCleanNodeTitle(srcNode),
+        target: getCleanNodeTitle(dstNode)
+      });
       activeClauses.push(
-        `${verb} a direct bypass call from ${getCleanNodeTitle(srcNode)} straight to ${getCleanNodeTitle(dstNode)}`
+        activeClauses.length === 0 ? `${clause.charAt(0).toUpperCase()}${clause.slice(1)}` : clause
       );
     }
   }
@@ -15999,14 +17156,15 @@ function buildScenarioBehavioralDiffSummary(steps, scenarioEdges, nodeById) {
       );
     }
   }
-  let summary = activeClauses.join(" and ");
+  let summary = t.formatList(activeClauses);
   if (removedSteps.length > 0) {
-    const retiredText = joinHumanList(removedSteps.map((s) => s.title));
-    summary = summary ? `${summary}; retires ${retiredText}` : `Retires ${retiredText}`;
+    const retiredText = joinHumanList(removedSteps.map((s) => s.title), t);
+    summary = summary ? t("fallback.changes.retiresAfter", { summary, steps: retiredText }) : t("fallback.changes.retires", { steps: retiredText });
   }
   return summary || void 0;
 }
 function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
+  const t = createTranslator(options?.language ?? DEFAULT_LANGUAGE);
   const codeNodes = nodes.filter((n) => n.kind !== "external");
   if (codeNodes.length === 0) {
     return {
@@ -16536,7 +17694,8 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
         node: stepNode,
         bypassTargetTitles,
         addedCalleeTitles,
-        changedDecisionsCount
+        changedDecisionsCount,
+        t
       });
       return {
         id: `${scenarioId}:step:${idx + 1}`,
@@ -16551,7 +17710,8 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
           calleeTitles: titlesOfStepNeighbours(stepNode.id, "callees"),
           decisions: stepDecisions,
           externalDeps: externalBadgesByNode.get(stepNode.id) ?? [],
-          hasBypassOut: bypassTargetTitles.length > 0
+          hasBypassOut: bypassTargetTitles.length > 0,
+          t
         }),
         diffStatus: stepNode.diffStatus,
         behavioralChange: stepDiffChange,
@@ -16594,7 +17754,8 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
       triggerKind,
       focusMethod,
       activeSteps: orderedActiveNodes,
-      externalDeps: scenarioExternals
+      externalDeps: scenarioExternals,
+      t
     }), [repoName, ...options?.productNames ?? []]);
     const { story, outcome } = buildScenarioStoryAndOutcome({
       triggerKind,
@@ -16602,12 +17763,14 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
       steps,
       orderedNodes: orderedActiveNodes,
       externalDeps: scenarioExternals,
-      decisionsCount
+      decisionsCount,
+      t
     });
     const behavioralDiffSummary = buildScenarioBehavioralDiffSummary(
       steps,
       scenarioEdges,
-      nodeById
+      nodeById,
+      t
     );
     const rationaleSourcePriority = {
       pr: 0,
@@ -16664,7 +17827,7 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
       const parent = nodePrimaryByTriggerId.get(cand.seed.triggerNode.id);
       if (parent && parent.scenario.id !== cand.scenario.id) {
         cand.scenario.parentFlowId = parent.scenario.id;
-        cand.scenario.variantLabel = humanizeMethodAction(cand.seed.focusMethod.name);
+        cand.scenario.variantLabel = humanizeMethodAction(cand.seed.focusMethod.name, t);
         parent.scenario.variantIds = parent.scenario.variantIds ?? [];
         if (!parent.scenario.variantIds.includes(cand.scenario.id)) {
           parent.scenario.variantIds.push(cand.scenario.id);
@@ -16911,7 +18074,7 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
       const inboundCallers = activeInboundFromMap.get(mod.id) ?? [];
       const hasAnyEdge = inboundCallers.length > 0 || (activeOutEdges.get(mod.id)?.length ?? 0) > 0;
       const reason = mod.layer === "shared" ? "utility_or_config" : hasAnyEdge ? "unwired_component" : "isolated_module";
-      const evidence = inboundCallers.length === 0 ? "0 callers and 0 imports from any module in the repository" : `Referenced only by unreached code (${inboundCallers.slice(0, 2).join(", ")}) \u2014 0 paths from any entrypoint`;
+      const evidence = inboundCallers.length === 0 ? t("fallback.journeys.unreached.noCallers") : t("fallback.journeys.unreached.referencedOnly", { callers: inboundCallers.slice(0, 2).join(", ") });
       unreachedModules.push({
         nodeId: mod.id,
         name: mod.name,
@@ -17348,7 +18511,7 @@ function cleanHumanSentence(raw) {
   const firstSentence2 = stripped.match(/^(.{18,165}?[.!?])(?:\s|$)/)?.[1] ?? stripped.slice(0, 160);
   return firstSentence2.endsWith(".") || firstSentence2.endsWith("!") || firstSentence2.endsWith("?") ? firstSentence2 : `${firstSentence2}.`;
 }
-function extractHumanProjectPurpose(repoPath, repoName, scenarios) {
+function readProjectDescription(repoPath, repoName) {
   try {
     const pkgPath = path19.join(repoPath, "package.json");
     if (fs14.existsSync(pkgPath)) {
@@ -17378,12 +18541,17 @@ function extractHumanProjectPurpose(repoPath, repoName, scenarios) {
     }
   } catch {
   }
-  const primaryTitles = scenarios.filter((s) => !s.parentFlowId).slice(0, 3).map((s) => s.title.replace(/\s+/g, " ").trim().toLowerCase());
+  return "";
+}
+function extractHumanProjectPurpose(description, repoName, scenarios, t) {
+  if (description && isWrittenIn(description, t.language)) return description;
+  const inSentence2 = (title) => title.charAt(0).toLowerCase() !== title.charAt(0).toUpperCase() ? title.toLowerCase() : title;
+  const primaryTitles = scenarios.filter((s) => !s.parentFlowId).slice(0, 3).map((s) => inSentence2(s.title.replace(/\s+/g, " ").trim()));
   if (primaryTitles.length >= 2) {
-    return `${repoName} \u2014 Handles ${primaryTitles[0]} and ${primaryTitles[1]} end to end.`;
+    return t("fallback.system.handlesTwo", { repo: repoName, first: primaryTitles[0], second: primaryTitles[1] });
   }
   if (primaryTitles.length === 1) {
-    return `${repoName} \u2014 Runs ${primaryTitles[0]} end to end.`;
+    return t("fallback.system.runsOne", { repo: repoName, first: primaryTitles[0] });
   }
   return "";
 }
@@ -17402,10 +18570,17 @@ var MoleCodeEngine = class extends EventEmitter {
   questionRunner;
   changeApplier;
   aiCompleteFn;
+  fixedLanguage;
+  prefetchOption;
+  analysis;
   architecture;
   latestArchitectureEvidence;
-  architectureRuns = /* @__PURE__ */ new Set();
+  /** Signature (with language) of the semantic explanations the snapshot on screen should carry. */
+  currentSemanticSignature = "";
+  architectureRuns = /* @__PURE__ */ new Map();
   architectureFailures = /* @__PURE__ */ new Set();
+  semanticRuns = /* @__PURE__ */ new Map();
+  disposed = false;
   constructor(options = {}) {
     super();
     this.currentTargetOpts = options.initialTarget ?? { cwd: process.cwd() };
@@ -17414,6 +18589,12 @@ var MoleCodeEngine = class extends EventEmitter {
     this.questionRunner = options.questionRunner;
     this.changeApplier = options.changeApplier;
     this.aiCompleteFn = options.aiCompleteFn;
+    this.fixedLanguage = options.language;
+    this.prefetchOption = options.prefetchLanguages;
+  }
+  /** The language explanations are written in now: the fixed option, else the settings. */
+  getLanguage() {
+    return this.fixedLanguage ?? resolvePreferredLanguage(loadSettings().preferences.language);
   }
   async initialize() {
     const snap = await this.refresh();
@@ -17440,6 +18621,25 @@ var MoleCodeEngine = class extends EventEmitter {
     return this.snapshot;
   }
   async refresh() {
+    const analysis = await this.analyze();
+    const view = this.buildView(analysis, this.getLanguage());
+    return this.present(view, { skipIfUnchanged: true });
+  }
+  /**
+   * Shows the explanations in another language without analysing the code again: the prose is
+   * re-derived from the current analysis, taken from that language's caches when it was explained
+   * before, else written by the localized fallback and published at once while the AI text in
+   * that language streams in over later snapshots. Without a language it follows the settings.
+   */
+  async switchLanguage(language) {
+    if (language && this.fixedLanguage) this.fixedLanguage = language;
+    const target = language ?? this.getLanguage();
+    if (!this.analysis) return this.refresh();
+    if (this.snapshot && this.snapshot.language === target) return this.snapshot;
+    return this.present(this.buildView(this.analysis, target), { skipIfUnchanged: false });
+  }
+  /** Reads the code: resolves the target, parses and builds the graph. Language-free. */
+  async analyze() {
     const resolvedTarget = await resolveTarget(this.currentTargetOpts);
     const [analysis, capabilities] = await Promise.all([
       analyzeRepositoryGraph(resolvedTarget, {
@@ -17447,18 +18647,42 @@ var MoleCodeEngine = class extends EventEmitter {
       }),
       detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge)
     ]);
-    const { graph, parsedHeadFiles } = analysis;
+    this.analysis = {
+      target: resolvedTarget,
+      capabilities,
+      graph: analysis.graph,
+      parsedHeadFiles: analysis.parsedHeadFiles,
+      proseContext: analysis.proseContext,
+      productNames: readProductNames(resolvedTarget.repoPath),
+      projectDescription: readProjectDescription(resolvedTarget.repoPath, resolvedTarget.repoName),
+      prefetchScheduled: false
+    };
+    this.emit("analysis", { target: resolvedTarget });
+    return this.analysis;
+  }
+  /**
+   * Everything the map says, in one language, derived from an analysis without touching it: the
+   * graph is copied, its prose written in that language, and the flows, improvements, architecture
+   * and cached AI explanations for that language are laid over it. Nothing is published here.
+   */
+  buildView(analysis, language) {
+    const t = createTranslator(language);
+    const resolvedTarget = analysis.target;
+    const graph = structuredClone(analysis.graph);
+    localizeGraphProse(graph, analysis.proseContext, language);
     const mainFlow = synthesizeMainSystemFlow(
       resolvedTarget.repoName,
       graph.nodes,
-      graph.edges
+      graph.edges,
+      language
     );
     const improvements = detectImprovements(
       graph.nodes,
       graph.edges,
       mainFlow.stages,
-      parsedHeadFiles,
-      graph.allFilePaths
+      analysis.parsedHeadFiles,
+      graph.allFilePaths,
+      language
     );
     const nodeImpMap = new Map(graph.nodes.map((n) => [n.id, n.improvementIds]));
     for (const sf of mainFlow.subFlows) {
@@ -17474,12 +18698,13 @@ var MoleCodeEngine = class extends EventEmitter {
       resolvedTarget.repoName,
       graph.nodes,
       graph.edges,
-      { productNames: readProductNames(resolvedTarget.repoPath) }
+      { productNames: analysis.productNames, language }
     );
     const groundedPurpose = extractHumanProjectPurpose(
-      resolvedTarget.repoPath,
+      analysis.projectDescription,
       resolvedTarget.repoName,
-      scenarios
+      scenarios,
+      t
     );
     if (groundedPurpose) {
       mainFlow.narrative = groundedPurpose;
@@ -17488,10 +18713,11 @@ var MoleCodeEngine = class extends EventEmitter {
     const modifiedNodes = graph.nodes.filter((n) => n.diffStatus === "modified").length;
     const removedNodes = graph.nodes.filter((n) => n.diffStatus === "removed").length;
     const blastRadiusNodes = graph.nodes.filter((n) => n.inBlastRadius).length;
-    let nextSnapshot = {
+    let snapshot = {
       generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      language,
       target: resolvedTarget,
-      capabilities,
+      capabilities: analysis.capabilities,
       stats: {
         totalFiles: graph.totalFiles,
         totalNodes: graph.nodes.length,
@@ -17512,37 +18738,34 @@ var MoleCodeEngine = class extends EventEmitter {
       pinnedChanges: [...this.pinnedChanges],
       activeAgentRun: this.activeAgentRun
     };
-    const evidence = collectArchitectureEvidence(nextSnapshot);
-    this.latestArchitectureEvidence = evidence;
-    this.architecture = loadCachedArchitecture(evidence) ?? buildDeterministicArchitecture(evidence);
-    const aiAvailable = Boolean(this.aiCompleteFn) || this.watchEnabled && capabilities.agents.preferredProvider !== "deterministic-structural";
-    if (this.architecture.source === "deterministic" && aiAvailable) {
-      this.refineArchitectureInBackground(evidence, resolvedTarget.repoPath);
+    const evidence = collectArchitectureEvidence(snapshot);
+    if (analysis.projectDescription) evidence.projectPurpose = analysis.projectDescription;
+    const architecture = loadCachedArchitecture(evidence) ?? buildDeterministicArchitecture(evidence);
+    const semanticSignature = computeSemanticSignature(snapshot);
+    const enrichment = loadCachedSemanticEnrichment(semanticSignature);
+    const plain = snapshot;
+    if (enrichment) snapshot = applySemanticEnrichmentToSnapshot(snapshot, enrichment);
+    return { analysis, language, plain, snapshot, evidence, architecture, semanticSignature, enriched: Boolean(enrichment) };
+  }
+  /**
+   * Makes a view the one on screen: its architecture and snapshot are published at once, and the
+   * AI explanations it does not have yet start in the background and stream in when they land.
+   */
+  present(view, options) {
+    this.latestArchitectureEvidence = view.evidence;
+    this.architecture = view.architecture;
+    this.currentSemanticSignature = view.semanticSignature;
+    const primary = [];
+    if (this.aiAvailable(view.analysis)) {
+      if (view.architecture.source === "deterministic") {
+        primary.push(this.refineArchitectureInBackground(view.evidence, view.analysis.target.repoPath));
+      }
+      if (!view.enriched) primary.push(this.enrichInBackground(view.plain, view.semanticSignature));
     }
-    const sig = computeSemanticSignature(nextSnapshot);
-    const cachedAi = loadCachedSemanticEnrichment(sig);
-    if (cachedAi) {
-      nextSnapshot = applySemanticEnrichmentToSnapshot(nextSnapshot, cachedAi);
-    } else if (aiAvailable) {
-      void runBackgroundSemanticEnrichment(nextSnapshot, sig, {
-        completeFn: this.aiCompleteFn,
-        onPartialSnapshot: (partialSnap) => {
-          if (this.snapshot && computeSemanticSignature(this.snapshot) === sig) {
-            this.publish(partialSnap);
-          }
-        }
-      }).then((enriched) => {
-        if (enriched && this.snapshot) {
-          const curSig = computeSemanticSignature(this.snapshot);
-          if (curSig === sig) {
-            this.publish(applySemanticEnrichmentToSnapshot(this.snapshot, enriched));
-          }
-        }
-      });
-    }
-    const composed = this.compose(nextSnapshot);
+    this.schedulePrefetch(view.analysis, primary);
+    const composed = this.compose(view.snapshot);
     const contentKey = JSON.stringify({ ...composed, generatedAt: void 0 });
-    if (this.snapshot !== null && this.snapshot === this.lastRefreshSnapshot && contentKey === this.lastRefreshContentKey) {
+    if (options.skipIfUnchanged && this.snapshot !== null && this.snapshot === this.lastRefreshSnapshot && contentKey === this.lastRefreshContentKey) {
       return this.snapshot;
     }
     this.snapshot = composed;
@@ -17550,6 +18773,59 @@ var MoleCodeEngine = class extends EventEmitter {
     this.lastRefreshContentKey = contentKey;
     this.emit("snapshot", composed);
     return composed;
+  }
+  aiAvailable(analysis) {
+    return Boolean(this.aiCompleteFn) || this.watchEnabled && analysis.capabilities.agents.preferredProvider !== "deterministic-structural";
+  }
+  /**
+   * One semantic enrichment per snapshot signature (which includes the language), shared by
+   * whoever asks for it: what it writes is published only while that signature is on screen.
+   */
+  enrichInBackground(snapshot, signature, concurrency) {
+    const running = this.semanticRuns.get(signature);
+    if (running) return running;
+    const run = runBackgroundSemanticEnrichment(snapshot, signature, {
+      completeFn: this.aiCompleteFn,
+      concurrency,
+      onPartialSnapshot: (partialSnap) => {
+        if (this.currentSemanticSignature === signature) this.publish(partialSnap);
+      }
+    }).catch(() => null).then((enriched) => {
+      this.semanticRuns.delete(signature);
+      if (enriched && this.snapshot && this.currentSemanticSignature === signature) {
+        this.publish(applySemanticEnrichmentToSnapshot(this.snapshot, enriched));
+      }
+    });
+    this.semanticRuns.set(signature, run);
+    return run;
+  }
+  /**
+   * Explains the other languages in advance, once the language on screen is done: one language at
+   * a time with a single AI call in flight, each result cached for its language, so switching later
+   * is a cache swap. Skipped when no AI is available or prefetching is turned off.
+   */
+  schedulePrefetch(analysis, primary) {
+    if (analysis.prefetchScheduled || !this.prefetchEnabled(analysis)) return;
+    analysis.prefetchScheduled = true;
+    void Promise.allSettled(primary).then(() => this.prefetchOtherLanguages(analysis));
+  }
+  prefetchEnabled(analysis) {
+    if (!this.aiAvailable(analysis)) return false;
+    if (process.env.MOLECODE_DISABLE_BG_AI === "1" && !this.aiCompleteFn) return false;
+    return this.prefetchOption ?? process.env.MOLECODE_DISABLE_LANGUAGE_PREFETCH !== "1";
+  }
+  async prefetchOtherLanguages(analysis) {
+    for (const language of LANGUAGE_CODES) {
+      if (this.disposed || this.analysis !== analysis) return;
+      if (language === this.snapshot?.language) continue;
+      const view = this.buildView(analysis, language);
+      const work = [];
+      if (view.architecture.source === "deterministic") {
+        work.push(this.refineArchitectureInBackground(view.evidence, analysis.target.repoPath));
+      }
+      if (!view.enriched) work.push(this.enrichInBackground(view.plain, view.semanticSignature, 1));
+      await Promise.allSettled(work);
+    }
   }
   /** Stores and broadcasts a snapshot carrying the engine's live state (pins, agent run, architecture). */
   publish(base) {
@@ -17568,31 +18844,38 @@ var MoleCodeEngine = class extends EventEmitter {
     return composed;
   }
   /**
-   * Runs the AI architecture operation once per module set and swaps the refined tree in when it
-   * lands, as long as the repository still has the same modules.
+   * Runs the AI architecture operation once per module set and language, and swaps the refined
+   * tree in when it lands, as long as the repository still has the same modules and that language
+   * is the one on screen.
    */
   refineArchitectureInBackground(evidence, repoPath) {
-    if (process.env.MOLECODE_DISABLE_BG_AI === "1" && !this.aiCompleteFn || this.architectureRuns.has(evidence.signature) || this.architectureFailures.has(evidence.signature)) {
-      return;
+    const runKey = `${evidence.signature}:${evidence.language ?? ""}`;
+    const running = this.architectureRuns.get(runKey);
+    if (running) return running;
+    if (process.env.MOLECODE_DISABLE_BG_AI === "1" && !this.aiCompleteFn || this.architectureFailures.has(runKey)) {
+      return Promise.resolve();
     }
-    this.architectureRuns.add(evidence.signature);
-    void refineArchitectureWithAi(evidence, this.aiCompleteFn ?? completePrompt, {
+    const run = refineArchitectureWithAi(evidence, this.aiCompleteFn ?? completePrompt, {
       cwd: repoPath,
       log: (message) => {
         if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode:ai] ${message}
 `);
       }
     }).catch(() => null).then((model) => {
-      this.architectureRuns.delete(evidence.signature);
+      this.architectureRuns.delete(runKey);
       if (!model) {
-        this.architectureFailures.add(evidence.signature);
+        this.architectureFailures.add(runKey);
         return;
       }
       const latest = this.latestArchitectureEvidence;
-      if (!latest || latest.signature !== model.signature || !this.snapshot) return;
+      if (!latest || latest.signature !== model.signature || latest.language !== evidence.language || !this.snapshot) {
+        return;
+      }
       this.architecture = loadCachedArchitecture(latest) ?? model;
       this.publish(this.snapshot);
     });
+    this.architectureRuns.set(runKey, run);
+    return run;
   }
   addPinnedChange(input) {
     const item = {
@@ -17622,7 +18905,8 @@ var MoleCodeEngine = class extends EventEmitter {
   }
   async askQuestion(req) {
     const snap = await this.getSnapshot();
-    return answerDeepQuestion(snap, req, this.questionRunner);
+    const language = isLanguageCode(req.language) ? req.language : this.getLanguage();
+    return answerDeepQuestion(snap, { ...req, language }, this.questionRunner);
   }
   async applyChanges(req) {
     const snap = await this.getSnapshot();
@@ -17703,6 +18987,7 @@ var MoleCodeEngine = class extends EventEmitter {
     }
   }
   dispose() {
+    this.disposed = true;
     this.stopWatcher();
     this.removeAllListeners();
   }
@@ -18880,34 +20165,6 @@ async function testForgeConnection(kind, targetUrlOrOrg, options) {
   }
 }
 
-// src/i18n/index.ts
-var RELATIVE_TIME_STEPS = [
-  ["second", 60],
-  ["minute", 60],
-  ["hour", 24],
-  ["day", 7],
-  ["week", 4.345],
-  ["month", 12],
-  ["year", Number.POSITIVE_INFINITY]
-];
-
-// src/core/language.ts
-function systemLocales(env = process.env) {
-  const posixLocales = [env.LC_ALL, env.LC_MESSAGES, env.LANG, env.LANGUAGE?.split(":")[0]];
-  let icuLocale;
-  try {
-    icuLocale = Intl.DateTimeFormat().resolvedOptions().locale;
-  } catch {
-    icuLocale = void 0;
-  }
-  return [...posixLocales, icuLocale].filter(
-    (locale) => typeof locale === "string" && locale.trim().length > 0 && !/^(c|posix)([._@]|$)/i.test(locale.trim())
-  );
-}
-function detectSystemLanguage(env) {
-  return detectLanguage(systemLocales(env));
-}
-
 // src/core/settings.ts
 var DEFAULT_MCP_SNIPPET = JSON.stringify(
   {
@@ -19008,9 +20265,29 @@ function toProviderPartial(input) {
 function findTool(tools, id) {
   return tools.some((tool) => tool.id === id && tool.installed);
 }
+var SETTINGS_PROBE_TTL_MS = 3e4;
+var integrationProbe = null;
+var forgeProbes = /* @__PURE__ */ new Map();
+function probeIntegrationTools() {
+  if (!integrationProbe || Date.now() - integrationProbe.at > SETTINGS_PROBE_TTL_MS) {
+    integrationProbe = { at: Date.now(), tools: listIntegrationTools() };
+  }
+  return integrationProbe.tools;
+}
+async function probeRepoForge(cwd) {
+  const cached = forgeProbes.get(cwd);
+  if (cached && Date.now() - cached.at <= SETTINGS_PROBE_TTL_MS) return cached.forge;
+  const forge = await detectRepoForge(cwd);
+  forgeProbes.set(cwd, { at: Date.now(), forge });
+  return forge;
+}
+function invalidateSettingsProbes() {
+  integrationProbe = null;
+  forgeProbes.clear();
+}
 function toUiSettings(raw, maskSecrets) {
   const activeKey = raw.ai.openai.apiKey || raw.ai.anthropic.apiKey || raw.ai.gemini.apiKey;
-  const tools = listIntegrationTools();
+  const tools = probeIntegrationTools();
   return {
     ai: {
       provider: raw.ai.understandingProvider,
@@ -19059,13 +20336,15 @@ function toUiPreferences(raw) {
 }
 function updateSettings(patch) {
   const providerPartial = toProviderPartial(patch);
+  const previous = loadSettings();
   const next = saveSettings(providerPartial);
-  if (Object.keys(patch).some((key) => key !== "preferences")) {
+  if (JSON.stringify(previous.ai) !== JSON.stringify(next.ai) || JSON.stringify(previous.forges) !== JSON.stringify(next.forges)) {
     saveStoredTokens({
       githubToken: next.forges.githubToken,
       azdoToken: next.forges.azureDevOpsPat
     });
     invalidateCapabilitiesCache();
+    invalidateSettingsProbes();
   }
   if (next.forges.enableAzureDevOpsMcp) {
     process.env.MOLECODE_ENABLE_AZDO_MCP = "1";
@@ -19073,7 +20352,7 @@ function updateSettings(patch) {
 }
 async function buildSettingsResponse(cwd) {
   const raw = loadSettings();
-  const forge = await detectRepoForge(cwd);
+  const forge = await probeRepoForge(cwd);
   const envCaps = await detectEnvironmentCapabilities(cwd, forge);
   const response = composeSettingsResponse(raw, envCaps);
   lastSettingsResponse = { cwd, response };
@@ -19270,6 +20549,10 @@ function sendJson(res, statusCode, payload) {
 var SNAPSHOT_ARCHITECTURE_LEVELS = 2;
 function toClientSnapshot(snap) {
   return snap.architecture ? { ...snap, architecture: trimArchitecture(snap.architecture, SNAPSHOT_ARCHITECTURE_LEVELS) } : snap;
+}
+function sameApartFromLanguage(a, b) {
+  const withoutLanguage = (s) => JSON.stringify({ ...s, preferences: { ...s.preferences, language: void 0 } });
+  return withoutLanguage(a) === withoutLanguage(b);
 }
 function fallbackHtml(repoName) {
   return `<!doctype html>
@@ -19480,7 +20763,10 @@ data: ${JSON.stringify(toClientSnapshot(currentSnap))}
           sendJson(res, 400, { error: "Question is required." });
           return;
         }
-        const answer = await engine.askQuestion(body);
+        const answer = await engine.askQuestion({
+          ...body,
+          language: isLanguageCode(body.language) ? body.language : void 0
+        });
         sendJson(res, 200, answer);
         return;
       }
@@ -19667,13 +20953,17 @@ data: ${JSON.stringify(toClientSnapshot(currentSnap))}
       }
       if (req.method === "PUT" && pathname === "/api/settings") {
         const patch = await readJsonBody(req);
+        const before = loadSettings();
         updateSettings(patch);
         const preferencesOnly = Object.keys(patch).every((key) => key === "preferences");
         if (!preferencesOnly) invalidateConnectedAccountsCache();
+        const languageOnly = sameApartFromLanguage(before, loadSettings());
         const snap = await engine.getSnapshot();
         const resp = preferencesOnly ? await buildPreferencesSettingsResponse(snap.target.repoPath) : await buildSettingsResponse(snap.target.repoPath);
         sendJson(res, 200, resp);
-        if (!preferencesOnly) {
+        if (languageOnly) {
+          setImmediate(() => void engine.switchLanguage().catch(() => void 0));
+        } else if (!preferencesOnly) {
           void engine.refresh().catch(() => {
           });
         }
@@ -19715,6 +21005,8 @@ data: ${JSON.stringify(toClientSnapshot(currentSnap))}
           const message = err instanceof Error ? err.message : String(err);
           sendJson(res, 400, { ok: false, message, error: message });
           return;
+        } finally {
+          invalidateSettingsProbes();
         }
         sendJson(res, 200, {
           ok: result.ok,

@@ -1,4 +1,6 @@
 import type { CompletePromptOptions } from "../providers/types.js";
+import { createTranslator, type LanguageCode } from "../i18n/index.js";
+import { renderLanguageInstruction } from "./language.js";
 import { loadSkillMarkdown } from "./skill-loader.js";
 import type { DiscoveredConcept } from "./types.js";
 
@@ -18,6 +20,8 @@ export interface ComprehensionOperationInput {
    * `"reduce"` merges shard highlights.
    */
   phase: "journeys" | "shard" | "reduce";
+  /** Language every explanation is written in. */
+  language: LanguageCode;
   /** Repository display name. */
   repoName: string;
   /** Optional Pull Request title & description providing author intent ("Why"). */
@@ -192,7 +196,7 @@ const MAX_ROLE_WORDS = 5;
 const MAX_TITLE_LENGTH = 72;
 
 function normalizeForComparison(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
 function splitIdentifierWords(identifier: string): string {
@@ -562,7 +566,8 @@ export function validateComprehensionSubmission(
           shortTip,
           detailedExplanation,
           concreteExample:
-            concreteExample || `Used in ${input.repoName} workflows.`
+            concreteExample ||
+            createTranslator(input.language)("fallback.concepts.usedIn", { repo: input.repoName })
         });
       }
     }
@@ -654,7 +659,7 @@ function renderOperationPrompt(
       ? "Write the title, story and outcome of every journey (flow) for someone deciding whether it matters to them: what it does for a person and why they would care. Also write the one-line system narrative."
       : input.phase === "reduce"
         ? "Synthesize shard summaries into one clear end-to-end system narrative, unified stage descriptions, and crystal-clear end-to-end scenario & step stories."
-        : "Produce clear plain-English explanations of what each part does, what changed, why it changed, and helpful concept definitions.";
+        : "Produce clear plain-language explanations of what each part does, what changed, why it changed, and helpful concept definitions.";
   const journeysSchema =
     '3. Submit ONLY valid JSON: { "narrative": string, "scenarios": { [scenarioId]: { "title": string, "story": string, "outcome": string, "diffSummary"?: string, "changeRationale"?: string } } } with an entry for EVERY input scenario id. Use entryAuthorDoc, entryCodeExcerpt, triggerLabel, externalSystems and the steps to learn what each journey does; never name internal components in the story.';
   const headerLines = [
@@ -664,9 +669,12 @@ function renderOperationPrompt(
     "# Skill: molecode-comprehension",
     skillMarkdown,
     "",
+    "# Language",
+    renderLanguageInstruction(input.language),
+    "",
     "# Instructions",
     `1. Read the structured JSON input at the end of this prompt (Attempt ${attempt} of ${MAX_ATTEMPTS}).`,
-    "2. Apply the molecode-comprehension principles to write concrete, everyday whiteboard English. Ground every claim in the evidence fields (authorDoc, codeExcerpt, calledBy, calls, externalSystems, decisions, diffExcerpt, commitNotes, prContext, shardHighlights). Fields named current* are machine drafts: use them only to know what exists, never copy their wording. You may read files in the repository (paths are given) when the excerpt is not enough to tell what a part does.",
+    "2. Apply the molecode-comprehension principles to write concrete, everyday whiteboard language, following the language rule above. Ground every claim in the evidence fields (authorDoc, codeExcerpt, calledBy, calls, externalSystems, decisions, diffExcerpt, commitNotes, prContext, shardHighlights). Fields named current* are machine drafts: use them only to know what exists, never copy their wording. You may read files in the repository (paths are given) when the excerpt is not enough to tell what a part does.",
     input.phase === "journeys"
       ? journeysSchema
       : input.phase === "reduce"

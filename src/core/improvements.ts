@@ -1,3 +1,4 @@
+import { createTranslator, DEFAULT_LANGUAGE, type LanguageCode } from "../i18n/index.js";
 import type { ParsedFileResult } from "./analyzer/polyglot-parser.js";
 import type {
   ArchEdge,
@@ -11,8 +12,12 @@ export function detectImprovements(
   edges: ArchEdge[],
   stages: MainFlowStage[],
   parsedFiles: ParsedFileResult[],
-  allFilePaths: string[]
+  allFilePaths: string[],
+  language: LanguageCode = DEFAULT_LANGUAGE
 ): ImprovementRecommendation[] {
+  const t = createTranslator(language);
+  const layerName = (layer: ArchNode["layer"]): string =>
+    t("fallback.improvements.layerName", { layer: t(`labels.layers.${layer}`) });
   const recommendations: ImprovementRecommendation[] = [];
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
 
@@ -57,12 +62,17 @@ export function detectImprovements(
 
     attachImprovement({
       id,
-      title: `Decouple ${src.name} from direct ${dst.name} access`,
+      title: t("fallback.improvements.bypass.title", { source: src.name, target: dst.name }),
       severity: "high",
       category: "layer_bypass",
-      whatToChange: `Route ${src.name} (${src.layer} layer) through an application service or interface instead of calling ${dst.name} (${dst.layer} layer) directly via ${edge.label ?? "direct call"}.`,
-      whyItMatters:
-        "Direct entrypoint-to-infrastructure coupling bypasses domain validation, duplicates orchestration rules across entrypoints, and makes unit testing harder.",
+      whatToChange: t("fallback.improvements.bypass.whatToChange", {
+        source: src.name,
+        sourceLayer: layerName(src.layer),
+        target: dst.name,
+        targetLayer: layerName(dst.layer),
+        via: edge.label ?? t("fallback.improvements.directCall")
+      }),
+      whyItMatters: t("fallback.improvements.bypass.whyItMatters"),
       affectedNodeIds: [src.id, dst.id],
       affectedStageIds: [],
       affectedFiles: Array.from(new Set([src.filePath, dst.filePath])),
@@ -98,12 +108,11 @@ export function detectImprovements(
       const nodeB = nodeById.get(bId)!;
       attachImprovement({
         id: `imp:cycle:${nodeA.name}-${nodeB.name}`,
-        title: `Break circular dependency between ${nodeA.name} and ${nodeB.name}`,
+        title: t("fallback.improvements.cycle.title", { first: nodeA.name, second: nodeB.name }),
         severity: "high",
         category: "circular_dependency",
-        whatToChange: `Extract the shared contract or callback shared by ${nodeA.name} and ${nodeB.name} into a dedicated interface or domain event so dependency flow becomes one-way.`,
-        whyItMatters:
-          "Mutual dependencies create tight ripple effects during AI-assisted edits, complicate initialization order, and prevent isolated module testing.",
+        whatToChange: t("fallback.improvements.cycle.whatToChange", { first: nodeA.name, second: nodeB.name }),
+        whyItMatters: t("fallback.improvements.cycle.whyItMatters"),
         affectedNodeIds: [nodeA.id, nodeB.id],
         affectedStageIds: [],
         affectedFiles: Array.from(new Set([nodeA.filePath, nodeB.filePath])),
@@ -130,14 +139,13 @@ export function detectImprovements(
     if (!node || node.diffStatus === "removed") continue;
     attachImprovement({
       id: `imp:io:${node.name}`,
-      title: `Guard external I/O boundary in ${node.name}`,
+      title: t("fallback.improvements.io.title", { name: node.name }),
       severity: "medium",
       category: "unhandled_external_io",
-      whatToChange: `Add structured error handling, timeout/cancellation awareness, and actionable failure context around ${info.label} calls${
-        info.method ? ` in ${info.method}()` : ""
-      }.`,
-      whyItMatters:
-        "Unguarded external I/O boundaries propagate raw network, CLI, or storage exceptions up the call stack without diagnostic context.",
+      whatToChange: info.method
+        ? t("fallback.improvements.io.whatToChangeInMethod", { system: info.label, method: info.method })
+        : t("fallback.improvements.io.whatToChange", { system: info.label }),
+      whyItMatters: t("fallback.improvements.io.whyItMatters"),
       affectedNodeIds: [node.id],
       affectedStageIds: [],
       affectedFiles: [node.filePath],
@@ -173,12 +181,18 @@ export function detectImprovements(
   for (const { node, fanOut, lineSpan } of complexityCandidates) {
     attachImprovement({
       id: `imp:complexity:${node.name}`,
-      title: `Split responsibilities in hotspot ${node.name}`,
+      title: t("fallback.improvements.complexity.title", { name: node.name }),
       severity: fanOut >= 8 || lineSpan >= 950 ? "high" : "medium",
       category: "god_component",
-      whatToChange: `Extract cohesive sub-responsibilities from ${node.name} (${lineSpan} lines, ${node.methods.length} methods, ${fanOut} outbound dependencies) into focused collaborator modules.`,
-      whyItMatters:
-        "Concentrating too many responsibilities in one component increases merge conflicts, cognitive load during code review, and blast radius on every change.",
+      whatToChange: t("fallback.improvements.complexity.whatToChange", {
+        name: node.name,
+        stats: [
+          t("fallback.improvements.complexity.lines", { count: lineSpan }),
+          t("fallback.improvements.complexity.methods", { count: node.methods.length }),
+          t("fallback.improvements.complexity.dependencies", { count: fanOut })
+        ].join(", ")
+      }),
+      whyItMatters: t("fallback.improvements.complexity.whyItMatters"),
       affectedNodeIds: [node.id],
       affectedStageIds: [],
       affectedFiles: [node.filePath],
@@ -201,14 +215,13 @@ export function detectImprovements(
     const topChanged = changedCoreNodes.slice(0, 3);
     attachImprovement({
       id: "imp:tests:changed-flow",
-      title: `Add behavioral tests covering modified ${topChanged.map((n) => n.name).join(", ")}`,
+      title: t("fallback.improvements.tests.title", { names: topChanged.map((n) => n.name).join(", ") }),
       severity: "opportunity",
       category: "missing_tests",
-      whatToChange: `Create focused automated tests exercising the primary scenarios and failure edge cases of ${topChanged
-        .map((n) => n.name)
-        .join(", ")}.`,
-      whyItMatters:
-        "Automated behavioral contracts catch regressions immediately when AI coding agents iterate on these components.",
+      whatToChange: t("fallback.improvements.tests.whatToChange", {
+        names: topChanged.map((n) => n.name).join(", ")
+      }),
+      whyItMatters: t("fallback.improvements.tests.whyItMatters"),
       affectedNodeIds: topChanged.map((n) => n.id),
       affectedStageIds: [],
       affectedFiles: Array.from(new Set(topChanged.map((n) => n.filePath))),
