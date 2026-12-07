@@ -1008,8 +1008,61 @@ test("Glass layer sheets: one sheet per level and scope, floating over its exten
   await expect(sheets).toHaveCount(2);
   await expect(sheets.nth(1)).toHaveAttribute("data-layer-kind", "improvements");
   await closeNavigator();
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(700);
+
+  // With two layers down, callouts, badges and labels sit only in free space: zero intersections
+  // with each other, any card, the system banner or the chrome; and no sheet covers the banner.
+  const layout = await page.evaluate(() => {
+    type R = { name: string; left: number; top: number; right: number; bottom: number };
+    const shown = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return getComputedStyle(el).visibility === "visible" && r.width > 0 && r.height > 0;
+    };
+    const boxes = (selector: string, name: (el: Element) => string): R[] =>
+      Array.from(document.querySelectorAll(selector))
+        .filter(shown)
+        .map((el) => {
+          const r = el.getBoundingClientRect();
+          return { name: name(el), left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        });
+    const overlap = (a: R, b: R) =>
+      Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 &&
+      Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+    const floaters = boxes(
+      "[data-testid='layer-sheet-callout'], [data-testid='layer-sheet-callout-badge'], [data-testid='layer-sheet-label']",
+      (el) =>
+        `${el.getAttribute("data-testid")}:${
+          el.getAttribute("data-anchor-id") ?? el.closest("[data-layer-key]")?.getAttribute("data-layer-key")
+        }`
+    );
+    const solids = boxes(
+      "[data-flow-region-id]:not([data-expanded-container-id]), [data-step-card-id], [data-testid='system-banner'], [data-testid^='chrome-'], [data-testid='strata-navigator']",
+      (el) =>
+        el.getAttribute("data-flow-region-id") ??
+        el.getAttribute("data-step-card-id") ??
+        el.getAttribute("data-testid") ??
+        "solid"
+    );
+    const banner = boxes("[data-testid='system-banner']", () => "system-banner");
+    const glass = boxes("[data-testid='layer-sheet']", (el) => `sheet:${el.getAttribute("data-layer-key")}`);
+    const hits: string[] = [];
+    floaters.forEach((f, i) => {
+      floaters.slice(i + 1).forEach((g) => overlap(f, g) && hits.push(`${f.name} x ${g.name}`));
+      solids.forEach((s) => overlap(f, s) && hits.push(`${f.name} x ${s.name}`));
+    });
+    glass.forEach((g) => banner.forEach((b) => overlap(g, b) && hits.push(`${g.name} x ${b.name}`)));
+    return {
+      hits,
+      labels: floaters.filter((f) => f.name.startsWith("layer-sheet-label")).length,
+      notes: floaters.filter((f) => !f.name.startsWith("layer-sheet-label")).length,
+      banners: banner.length
+    };
+  });
   await page.screenshot({ path: path.join(ARTIFACT_DIR, "12-glass-layer-sheets-stacked.png") });
+  expect(layout.hits).toEqual([]);
+  expect(layout.banners).toBe(1);
+  expect(layout.labels).toBe(2);
+  expect(layout.notes).toBeGreaterThan(0);
   await openNavigator();
   await page.getByTestId("layer-toggle-improvements").click();
   await expect(sheets).toHaveCount(1);

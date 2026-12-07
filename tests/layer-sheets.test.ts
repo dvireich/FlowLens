@@ -4,6 +4,12 @@ import {
   type LayerVisibility,
   type ScopedMapLayer
 } from "../src/ui/layerSheetModel";
+import {
+  findSpotAroundAnchor,
+  findSpotOnSheetEdge,
+  intersects,
+  paddingClearOf
+} from "../src/ui/sheetPlacement";
 import type { LayerNodeAnnotationItem } from "../src/ui/types";
 import type { WorldMapLayoutResult } from "../src/ui/worldLayoutEngine";
 
@@ -154,5 +160,39 @@ describe("glass layer sheets", () => {
       layout
     });
     expect(allOff).toEqual([]);
+  });
+});
+
+describe("free-space placement for sheet callouts and labels", () => {
+  const anchor = { left: 100, top: 100, right: 400, bottom: 220 };
+
+  it("puts a callout above its card when free, and moves it off anything in the way", () => {
+    const above = findSpotAroundAnchor(anchor, 200, 40, []);
+    expect(above!.top + 40).toBeLessThanOrEqual(anchor.top);
+
+    const banner = { left: 0, top: 0, right: 800, bottom: 90 };
+    const spot = findSpotAroundAnchor(anchor, 200, 40, [banner, anchor]);
+    const placed = { left: spot!.left, top: spot!.top, right: spot!.left + 200, bottom: spot!.top + 40 };
+    expect(intersects(placed, banner)).toBe(false);
+    expect(intersects(placed, anchor)).toBe(false);
+  });
+
+  it("finds no spot when the card is boxed in, so the callout collapses", () => {
+    const wall = { left: -1000, top: -1000, right: 1500, bottom: 1500 };
+    expect(findSpotAroundAnchor(anchor, 200, 40, [wall])).toBeNull();
+  });
+
+  it("puts a label on the sheet's edge clear of a neighbouring card", () => {
+    const sheet = { left: 80, top: 80, right: 420, bottom: 240 };
+    const below = { left: 0, top: 246, right: 800, bottom: 400 };
+    const spot = findSpotOnSheetEdge(sheet, 90, 22, [below]);
+    const placed = { left: spot!.left, top: spot!.top, right: spot!.left + 90, bottom: spot!.top + 22 };
+    expect(intersects(placed, below)).toBe(false);
+  });
+
+  it("shrinks a sheet's padding so it stops short of the banner above it", () => {
+    const pads = paddingClearOf(anchor, 22, 4, [{ left: 80, top: 20, right: 900, bottom: 88 }]);
+    expect(anchor.top - pads.top - 4).toBeGreaterThanOrEqual(88);
+    expect(pads.bottom).toBe(22);
   });
 });
