@@ -1,0 +1,187 @@
+/*
+ * The map's right-click menu: a compact glass panel fixed over the map (never inside the moving
+ * plane), so its blur costs nothing while the camera is still and it closes as soon as it moves.
+ */
+.fl-map-menu {
+  position: fixed;
+  z-index: 140;
+  box-sizing: border-box;
+  padding: 6px;
+  border-radius: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--fl-text-primary);
+  font-size: 13px;
+  line-height: 18px;
+  outline: none;
+  user-select: none;
+  transform-origin: top left;
+  animation: flMapMenuIn 110ms ease-out;
+}
+.fl-map-menu[data-side="start"] {
+  transform-origin: top right;
+}
+[dir="rtl"] .fl-map-menu {
+  transform-origin: top right;
+}
+[dir="rtl"] .fl-map-menu[data-side="start"] {
+  transform-origin: top left;
+}
+@keyframes flMapMenuIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fl-map-menu {
+    animation: none;
+  }
+}
+
+.fl-map-menu-head {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 10px 8px;
+  min-width: 0;
+}
+.fl-map-menu-kind {
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fl-text-muted);
+}
+.fl-map-menu-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: start;
+}
+
+.fl-map-menu-group {
+  display: flex;
+  flex-direction: column;
+  padding-top: 4px;
+  margin-top: 4px;
+  border-top: 1px solid var(--fl-border-subtle);
+}
+.fl-map-menu-group-label {
+  padding: 2px 10px 3px;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  color: var(--fl-text-muted);
+}
+
+.fl-map-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.fl-map-menu-item:focus,
+.fl-map-menu-item:focus-visible {
+  outline: none;
+  background: var(--fl-violet-bg);
+  box-shadow: inset 0 0 0 1px var(--fl-violet-border);
+}
+.fl-map-menu-item:disabled {
+  cursor: default;
+  color: var(--fl-text-muted);
+}
+.fl-map-menu-item:disabled .fl-map-menu-icon {
+  color: var(--fl-text-muted);
+}
+
+.fl-map-menu-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  flex: none;
+  color: var(--fl-text-secondary);
+}
+.fl-map-menu-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: start;
+}
+.fl-map-menu-badge {
+  flex: none;
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  color: var(--fl-text-secondary);
+  background: var(--fl-bg-hover);
+}
+
+/* Show/hide items: a small check box tinted like the overlay it toggles. */
+.fl-map-menu-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border-radius: 4px;
+  border: 1.5px solid currentColor;
+}
+.fl-map-menu-check.is-on {
+  color: #fff;
+}
+.fl-map-menu-item.is-change .fl-map-menu-icon { color: var(--fl-cyan); }
+.fl-map-menu-item.is-improvements .fl-map-menu-icon { color: var(--fl-violet-bright); }
+.fl-map-menu-item.is-coverage .fl-map-menu-icon { color: var(--fl-rose); }
+.fl-map-menu-item.is-change .fl-map-menu-check.is-on { background: var(--fl-cyan); border-color: var(--fl-cyan); }
+.fl-map-menu-item.is-improvements .fl-map-menu-check.is-on { background: var(--fl-violet-bright); border-color: var(--fl-violet-bright); }
+.fl-map-menu-item.is-coverage .fl-map-menu-check.is-on { background: var(--fl-rose); border-color: var(--fl-rose); }
+.fl-map-menu-item:disabled .fl-map-menu-check { color: var(--fl-text-muted); }
+
+/* The card or call a menu is open for keeps a quiet ring while it is open. */
+.fl-arch-layer-card.is-menu-target .fl-arch-card-face {
+  border-color: var(--fl-violet-bright);
+  box-shadow: 0 0 0 2px var(--fl-violet-halo), var(--fl-shadow-card);
+}
+.fl-arch-layer-card:focus {
+  outline: none;
+}
+.fl-arch-layer-card:focus-visible .fl-arch-card-face {
+  border-color: var(--fl-violet-bright);
+  box-shadow: 0 0 0 3px var(--fl-violet-halo), var(--fl-shadow-card);
+}
+
+.fl-toast-info {
+  position: fixed;
+  bottom: 18px;
+  inset-inline-end: 18px;
+  z-index: 130;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: var(--fl-bg-surface);
+  border: 1px solid var(--fl-violet-border);
+  color: var(--fl-text-primary);
+  box-shadow: var(--fl-shadow-popover);
+  font-size: 12.5px;
+}

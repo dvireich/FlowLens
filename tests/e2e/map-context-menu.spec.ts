@@ -1,0 +1,213 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createTranslator, stripBidiIsolates } from "../../src/i18n/index.js";
+import { runCmd } from "../../src/core/git-utils.js";
+import {
+  startMoleCodeServer,
+  type RunningMoleCodeServer
+} from "../../src/server/http-server.js";
+import { layerCards, settle, waitForArchMap } from "./archMapHelpers.js";
+
+/**
+ * The map's right-click menu, in both reading directions and at a wide and a narrow window:
+ * it opens at the pointer inside the window, closes on Esc, and works from the keyboard alone.
+ */
+
+const ARTIFACT_DIR = path.join(os.tmpdir(), "molecode-visual-audit");
+const VIEWPORTS = [
+  { width: 1520, height: 920 },
+  { width: 820, height: 900 }
+] as const;
+const LANGUAGES = ["en", "he"] as const;
+
+let server: RunningMoleCodeServer | null = null;
+const tempDirs: string[] = [];
+const originalSettingsPath = process.env.MOLECODE_SETTINGS_PATH;
+
+function tempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `molecode-menu-${prefix}-`));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function write(repo: string, rel: string, text: string): void {
+  fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+  fs.writeFileSync(path.join(repo, rel), text);
+}
+
+/** A small shop: an HTTP API over an orders domain over a data layer. */
+function writeSampleRepo(repo: string): void {
+  write(repo, "src/api/server.ts", `import { createOrderRoute } from "./routes";\nexport function startServer() {\n  return createOrderRoute();\n}\n`);
+  write(repo, "src/api/routes.ts", `import { placeOrder } from "../domain/orders";\nimport { refundOrder } from "../domain/refunds";\nexport function createOrderRoute() {\n  return { post: (sku: string) => placeOrder(sku), refund: (id: string) => refundOrder(id) };\n}\n`);
+  write(repo, "src/domain/orders.ts", `import { priceOf } from "./pricing";\nimport { saveOrder } from "../data/orderRepository";\nexport function placeOrder(sku: string) {\n  if (!sku) throw new Error("sku required");\n  return saveOrder({ sku, total: priceOf(sku) });\n}\n`);
+  write(repo, "src/domain/pricing.ts", `export function priceOf(sku: string): number {\n  return sku.length * 10;\n}\n`);
+  write(repo, "src/domain/refunds.ts", `import { loadOrder, saveOrder } from "../data/orderRepository";\nexport function refundOrder(id: string) {\n  const order = loadOrder(id);\n  return saveOrder({ ...order, total: 0 });\n}\n`);
+  write(repo, "src/data/orderRepository.ts", `import { db } from "./db";\nexport function saveOrder(order: { sku: string; total: number }) {\n  return db.insert("orders", order);\n}\nexport function loadOrder(id: string) {\n  return db.find("orders", id) as { sku: string; total: number };\n}\n`);
+  write(repo, "src/data/db.ts", `export const db = {\n  insert: (table: string, row: unknown) => ({ table, row }),\n  find: (table: string, id: string) => ({ table, id, sku: "x", total: 1 })\n};\n`);
+}
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(async () => {
+  fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
+  process.env.MOLECODE_SETTINGS_PATH = path.join(tempDir("settings"), "settings.json");
+  const repo = tempDir("repo");
+  await runCmd("git", ["init", "-b", "main"], repo);
+  await runCmd("git", ["config", "user.name", "MoleCode E2E"], repo);
+  await runCmd("git", ["config", "user.email", "e2e@molecode.dev"], repo);
+  writeSampleRepo(repo);
+  await runCmd("git", ["add", "-A"], repo);
+  await runCmd("git", ["commit", "-m", "Initial shop"], repo);
+  server = await startMoleCodeServer({ port: 0, watch: false, initialTarget: { cwd: repo } });
+});
+
+test.afterAll(async () => {
+  await server?.close();
+  if (originalSettingsPath === undefined) delete process.env.MOLECODE_SETTINGS_PATH;
+  else process.env.MOLECODE_SETTINGS_PATH = originalSettingsPath;
+  for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+async function useLanguage(language: "en" | "he"): Promise<void> {
+  const res = await fetch(`${server!.url}api/settings`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ preferences: { language } })
+  });
+  expect(res.ok).toBe(true);
+}
+
+async function openMap(page: Page, viewport: { width: number; height: number }): Promise<void> {
+  await page.setViewportSize(viewport);
+  await page.addInitScript(() => window.localStorage.setItem("molecode.coach.dismissed.v1", "1"));
+  await page.goto(server!.url, { waitUntil: "networkidle" });
+  await waitForArchMap(page);
+}
+
+function menu(page: Page): Locator {
+  return page.getByTestId("map-context-menu");
+}
+
+/** The menu item with this catalog label (bidi isolates removed). */
+function item(page: Page, label: string): Locator {
+  return menu(page).locator(`[data-menu-item][data-label="${stripBidiIsolates(label)}"]`);
+}
+
+/** A point on a card away from its buttons. */
+async function cardPoint(card: Locator): Promise<{ x: number; y: number }> {
+  const box = (await card.boundingBox())!;
+  return { x: Math.round(box.x + box.width * 0.4), y: Math.round(box.y + box.height * 0.7) };
+}
+
+async function expectInsideWindow(page: Page, box: { x: number; y: number; width: number; height: number }) {
+  const vp = page.viewportSize()!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(vp.width);
+  expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
+}
+
+for (const language of LANGUAGES) {
+  const t = createTranslator(language);
+  const rtl = language === "he";
+  test.describe(`map context menu (${language})`, () => {
+    test.beforeAll(async () => useLanguage(language));
+
+    for (const viewport of VIEWPORTS) {
+      test(`right-click opens at the pointer inside the window and Esc closes it @${viewport.width}`, async ({ page }) => {
+        await openMap(page, viewport);
+        const card = layerCards(page).first();
+        const at = await cardPoint(card);
+        await page.mouse.click(at.x, at.y, { button: "right" });
+        await expect(menu(page)).toBeVisible();
+        await expect(menu(page)).toHaveAttribute("aria-label", t("mapMenu.ariaLabel", { name: (await card.getAttribute("aria-label"))! }));
+        await expect(card).toHaveClass(/is-menu-target/);
+
+        const box = (await menu(page).boundingBox())!;
+        await expectInsideWindow(page, box);
+        // It opens from the pointer toward the reading direction (or flips to stay inside).
+        const side = await menu(page).getAttribute("data-side");
+        const edgeAtPointer = (rtl ? side === "end" : side === "start") ? box.x + box.width : box.x;
+        expect(Math.abs(edgeAtPointer - at.x)).toBeLessThanOrEqual(2);
+        expect(box.y <= at.y + 1 && box.y + box.height >= at.y - 1).toBe(true);
+        for (const label of ["mapMenu.items.diveIn", "mapMenu.items.viewCode", "mapMenu.items.ask", "mapMenu.items.changes", "mapMenu.items.copyLink"] as const) {
+          await expect(item(page, t(label))).toHaveCount(1);
+        }
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, `menu-layer-${language}-${viewport.width}.png`) });
+
+        await page.keyboard.press("Escape");
+        await expect(menu(page)).toHaveCount(0);
+        await expect(card).not.toHaveClass(/is-menu-target/);
+        // Esc closed only the menu: nothing else on the map reacted to it.
+        await expect(page.getByTestId("world-map")).toHaveAttribute("data-focus-layer", "root");
+      });
+    }
+
+    test("the menu is keyboard navigable: Shift+F10 on a focused card, arrows, Enter", async ({ page }) => {
+      await openMap(page, VIEWPORTS[0]);
+      const card = layerCards(page).first();
+      const layerId = (await card.getAttribute("data-layer-id"))!;
+      await card.focus();
+      await page.keyboard.press("Shift+F10");
+      await expect(menu(page)).toBeVisible();
+      const focusedLabel = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.label ?? "");
+      await expect.poll(focusedLabel).toBe(stripBidiIsolates(t("mapMenu.items.diveIn")));
+      await page.keyboard.press("ArrowDown");
+      await expect.poll(focusedLabel).toBe(stripBidiIsolates(t("mapMenu.items.viewCode")));
+      await page.keyboard.press("End");
+      await expect.poll(focusedLabel).toBe(stripBidiIsolates(t("mapMenu.items.copyLink")));
+      await page.keyboard.press("ArrowDown");
+      await expect.poll(focusedLabel).toBe(stripBidiIsolates(t("mapMenu.items.diveIn")));
+      // Esc returns focus to the card; the menu key opens it again.
+      await page.keyboard.press("Escape");
+      await expect(menu(page)).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.layerId)).toBe(layerId);
+      await page.keyboard.press("ContextMenu");
+      await expect(menu(page)).toBeVisible();
+      await page.keyboard.press("Enter");
+      await expect(menu(page)).toHaveCount(0);
+      await expect(page.getByTestId("world-map")).toHaveAttribute("data-focus-layer", layerId);
+    });
+
+    test("empty space offers the map's own actions, and a copied link opens that place", async ({ page, context }) => {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await openMap(page, VIEWPORTS[0]);
+      const vp = page.viewportSize()!;
+      // A spot on the map clear of every card and call.
+      const free = await page.evaluate(({ w, h }) => {
+        for (let y = 120; y < h - 120; y += 24) {
+          for (let x = 40; x < w - 40; x += 24) {
+            const el = document.elementFromPoint(x, y);
+            if (el && el.closest("[data-testid='world-map']") && !el.closest("[data-testid='arch-layer'], [data-testid='arch-call'], button, [data-testid^='chrome-']")) {
+              return { x, y };
+            }
+          }
+        }
+        return null;
+      }, { w: vp.width, h: vp.height });
+      expect(free).not.toBeNull();
+      await page.mouse.click(free!.x, free!.y, { button: "right" });
+      await expect(item(page, t("mapMenu.items.fitToView"))).toBeVisible();
+      await item(page, t("mapMenu.items.settings")).click();
+      await expect(menu(page)).toHaveCount(0);
+      await expect(page.locator("[role='dialog']").first()).toBeVisible();
+      await page.keyboard.press("Escape");
+
+      const card = layerCards(page).nth(1);
+      const layerId = (await card.getAttribute("data-layer-id"))!;
+      const at = await cardPoint(card);
+      await page.mouse.click(at.x, at.y, { button: "right" });
+      await item(page, t("mapMenu.items.copyLink")).click();
+      await expect(page.getByTestId("toast-info")).toBeVisible();
+      const link = await page.evaluate(() => navigator.clipboard.readText());
+      expect(link).toContain("#focus=");
+      await page.goto(link, { waitUntil: "networkidle" });
+      await waitForArchMap(page);
+      await expect(page.getByTestId("context-card")).toBeVisible();
+      await expect(page.locator(`[data-testid='arch-layer'][data-layer-id="${layerId}"]`)).toHaveClass(/is-selected/);
+      await settle(page);
+    });
+  });
+}

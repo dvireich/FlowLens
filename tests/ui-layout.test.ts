@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeSettings, normalizeSnapshot } from "../src/ui/api";
 import { placeContextCard, resolveContextCard } from "../src/ui/contextCard";
+import { formatPlaceHash, parsePlaceHash, placeContextMenu } from "../src/ui/mapContextMenu";
 import { computeRevealDelta } from "../src/ui/springCamera";
 import { createDemoSnapshot } from "../src/ui/demoData";
 import {
@@ -1156,5 +1157,38 @@ describe("Single contextual card", () => {
     })!;
     expect(model.kindLabel).toBe("Rule");
     expect(model.scope).toMatchObject({ filePath: step.filePath, line: rule.line || step.startLine });
+  });
+});
+
+describe("map context menu placement", () => {
+  const viewport = { width: 1520, height: 920 };
+  const insets = { top: 76, right: 16, bottom: 76, left: 16 };
+  const menu = { width: 248, height: 300 };
+
+  it("opens at the pointer toward the reading direction", () => {
+    expect(placeContextMenu({ pointer: { x: 600, y: 300 }, menu, viewport, insets, dir: "ltr" })).toMatchObject({ left: 600, top: 300, side: "end" });
+    expect(placeContextMenu({ pointer: { x: 600, y: 300 }, menu, viewport, insets, dir: "rtl" })).toMatchObject({ left: 352, top: 300, side: "end" });
+  });
+
+  it("flips sideways and upwards instead of leaving the safe zone", () => {
+    const ltr = placeContextMenu({ pointer: { x: 1450, y: 800 }, menu, viewport, insets, dir: "ltr" });
+    expect(ltr).toMatchObject({ left: 1450 - 248, top: 500, side: "start" });
+    const rtl = placeContextMenu({ pointer: { x: 60, y: 300 }, menu, viewport, insets, dir: "rtl" });
+    expect(rtl).toMatchObject({ left: 60, side: "start" });
+  });
+
+  it("clamps a menu taller than the safe zone and caps its height", () => {
+    const p = placeContextMenu({ pointer: { x: 400, y: 500 }, menu: { width: 248, height: 2000 }, viewport, insets, dir: "ltr" });
+    expect(p.top).toBe(insets.top + 4);
+    expect(p.maxHeight).toBe(viewport.height - insets.top - insets.bottom - 8);
+  });
+});
+
+describe("links to a place on the map", () => {
+  it("round-trips the dive path and the selected layer, and ignores other hashes", () => {
+    const hash = formatPlaceHash({ focus: ["layer:core", "layer:core/a b"], select: "layer:x" });
+    expect(parsePlaceHash(hash)).toEqual({ focus: ["layer:core", "layer:core/a b"], select: "layer:x" });
+    expect(parsePlaceHash("#focus=")).toEqual({ focus: [] });
+    expect(parsePlaceHash("#section-2")).toBeNull();
   });
 });

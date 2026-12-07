@@ -1077,6 +1077,42 @@ var init_en = __esm({
           moreItems: "+{count} more"
         }
       },
+      mapMenu: {
+        ariaLabel: "Actions for {name}",
+        callTitle: "{from} \u2192 {to}",
+        kinds: {
+          layer: "Layer",
+          module: "Module",
+          call: "Call",
+          map: "Map"
+        },
+        groups: {
+          navigate: "Navigate",
+          layers: "Layers",
+          copy: "Copy",
+          map: "Map"
+        },
+        items: {
+          diveIn: "Dive in",
+          goUp: "Go up a level",
+          viewCode: "View code",
+          ask: "Ask about this",
+          askCall: "Ask about this call",
+          goTo: "Go to {name}",
+          changes: "Changes",
+          improvements: "Improvements",
+          deadCode: "Dead code",
+          copyName: "Copy name",
+          copyPath: "Copy path",
+          copyFilePath: "Copy file path",
+          copyCall: "Copy call",
+          copyLink: "Copy link to this place",
+          fitToView: "Fit to view",
+          settings: "Settings\u2026"
+        },
+        copied: "Copied to the clipboard",
+        copyFailed: "Could not copy to the clipboard"
+      },
       navigator: {
         overlayShort: {
           change: "Changes",
@@ -3150,6 +3186,42 @@ var init_he = __esm({
           why: "\u05DC\u05DE\u05D4",
           moreItems: "\u05D5\u05E2\u05D5\u05D3 {count}"
         }
+      },
+      mapMenu: {
+        ariaLabel: "\u05E4\u05E2\u05D5\u05DC\u05D5\u05EA \u05E2\u05D1\u05D5\u05E8 {name}",
+        callTitle: "{from} \u2190 {to}",
+        kinds: {
+          layer: "\u05E9\u05DB\u05D1\u05D4",
+          module: "\u05DE\u05D5\u05D3\u05D5\u05DC",
+          call: "\u05E7\u05E8\u05D9\u05D0\u05D4",
+          map: "\u05DE\u05E4\u05D4"
+        },
+        groups: {
+          navigate: "\u05E0\u05D9\u05D5\u05D5\u05D8",
+          layers: "\u05E9\u05DB\u05D1\u05D5\u05EA \u05EA\u05E6\u05D5\u05D2\u05D4",
+          copy: "\u05D4\u05E2\u05EA\u05E7\u05D4",
+          map: "\u05DE\u05E4\u05D4"
+        },
+        items: {
+          diveIn: "\u05E6\u05DC\u05D9\u05DC\u05D4 \u05E4\u05E0\u05D9\u05DE\u05D4",
+          goUp: "\u05E2\u05DC\u05D9\u05D9\u05D4 \u05E8\u05DE\u05D4 \u05D0\u05D7\u05EA",
+          viewCode: "\u05D4\u05E6\u05D2\u05EA \u05D4\u05E7\u05D5\u05D3",
+          ask: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC \u05D6\u05D4",
+          askCall: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D4\u05D6\u05D5",
+          goTo: "\u05DE\u05E2\u05D1\u05E8 \u05D0\u05DC {name}",
+          changes: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD",
+          improvements: "\u05E9\u05D9\u05E4\u05D5\u05E8\u05D9\u05DD",
+          deadCode: "\u05E7\u05D5\u05D3 \u05DE\u05EA",
+          copyName: "\u05D4\u05E2\u05EA\u05E7\u05EA \u05D4\u05E9\u05DD",
+          copyPath: "\u05D4\u05E2\u05EA\u05E7\u05EA \u05D4\u05E0\u05EA\u05D9\u05D1",
+          copyFilePath: "\u05D4\u05E2\u05EA\u05E7\u05EA \u05E0\u05EA\u05D9\u05D1 \u05D4\u05E7\u05D5\u05D1\u05E5",
+          copyCall: "\u05D4\u05E2\u05EA\u05E7\u05EA \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4",
+          copyLink: "\u05D4\u05E2\u05EA\u05E7\u05EA \u05E7\u05D9\u05E9\u05D5\u05E8 \u05DC\u05DE\u05E7\u05D5\u05DD \u05D4\u05D6\u05D4",
+          fitToView: "\u05D4\u05EA\u05D0\u05DE\u05D4 \u05DC\u05EA\u05E6\u05D5\u05D2\u05D4",
+          settings: "\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA\u2026"
+        },
+        copied: "\u05D4\u05D5\u05E2\u05EA\u05E7 \u05DC\u05DC\u05D5\u05D7",
+        copyFailed: "\u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05E0\u05D5 \u05DC\u05D4\u05E2\u05EA\u05D9\u05E7 \u05DC\u05DC\u05D5\u05D7"
       },
       navigator: {
         overlayShort: {

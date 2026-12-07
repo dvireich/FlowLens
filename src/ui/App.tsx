@@ -44,6 +44,8 @@ import {
   type ComposerModeTrigger
 } from "./components/CommandComposer";
 import { ContextCard } from "./components/ContextCard";
+import { MapMenuHost } from "./components/MapMenuHost";
+import { menuTargetKey, parsePlaceHash, type MapContextMenuRequest } from "./mapContextMenu";
 import {
   closeConceptPopup,
   ConceptOverlayHost,
@@ -125,6 +127,8 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toastError, setToastError] = useState<string | null>(null);
+  const [toastInfo, setToastInfo] = useState<string | null>(null);
+  const [mapMenu, setMapMenu] = useState<MapContextMenuRequest | null>(null);
 
   // Two Orthogonal Axes:
   // 1. Depth: the architecture layers you dived through (or, without an architecture, the flow map's levels)
@@ -184,6 +188,13 @@ export function App() {
     window.setTimeout(() => {
       setToastError((curr) => (curr === msg ? null : curr));
     }, 4500);
+  }, []);
+
+  const showTransientInfo = useCallback((msg: string) => {
+    setToastInfo(msg);
+    window.setTimeout(() => {
+      setToastInfo((curr) => (curr === msg ? null : curr));
+    }, 2200);
   }, []);
 
   const loadInitial = useCallback(async () => {
@@ -364,6 +375,38 @@ export function App() {
       setSelected(null);
       setNavigationSeq((s) => s + 1);
     });
+  }, []);
+
+  // A shared link to a place (`#focus=a,b&select=c`) opens the map there once the tree is known;
+  // the dive path check above loads the deeper levels it names.
+  const appliedPlaceHashRef = useRef<string | null>(null);
+  const hasArchIndex = Boolean(archIndex);
+  useEffect(() => {
+    if (!hasArchIndex) return;
+    const applyPlace = () => {
+      const hash = window.location.hash;
+      if (hash === appliedPlaceHashRef.current) return;
+      appliedPlaceHashRef.current = hash;
+      const place = parsePlaceHash(hash);
+      if (!place) return;
+      startTransition(() => {
+        setFocusPath(place.focus);
+        setSelected(place.select ? { kind: "layer", id: place.select } : null);
+        setCodeSheet(null);
+        setNavigationSeq((s) => s + 1);
+      });
+    };
+    applyPlace();
+    window.addEventListener("hashchange", applyPlace);
+    return () => window.removeEventListener("hashchange", applyPlace);
+  }, [hasArchIndex]);
+
+  const mapMenuRef = useRef(mapMenu);
+  mapMenuRef.current = mapMenu;
+  const closeMapMenu = useCallback((restoreFocus: boolean) => {
+    const invoker = mapMenuRef.current?.invoker;
+    setMapMenu(null);
+    if (restoreFocus && invoker?.isConnected) invoker.focus({ preventScroll: true });
   }, []);
 
   useEffect(() => {
@@ -1118,6 +1161,11 @@ export function App() {
           <span dir="auto">{toastError}</span>
         </div>
       )}
+      {toastInfo && !toastError && (
+        <div className="fl-toast-info" role="status" data-testid="toast-info">
+          <span dir="auto">{toastInfo}</span>
+        </div>
+      )}
 
       {agentRun && (
         <AgentRunBanner
@@ -1150,6 +1198,8 @@ export function App() {
             onOpenNodeCode={handleOpenNodeCode}
             overlays={archOverlays}
             layerState={layerState}
+            onContextMenu={setMapMenu}
+            menuTargetKey={mapMenu ? menuTargetKey(mapMenu.target) : null}
           />
         ) : (
         <WorldMapCanvas
@@ -1308,6 +1358,30 @@ export function App() {
             onChange={(scope) => openScopedComposer("build", scope)}
             onOpenImprovement={(impId) =>
               handleSelectElement({ kind: "improvement", id: impId })
+            }
+          />
+        )}
+
+        {mapMenu && archModel && (
+          <MapMenuHost
+            request={mapMenu}
+            snapshot={viewSnapshot ?? snapshot}
+            model={archModel}
+            scenarios={scenarios}
+            focusPath={focusPath}
+            overlays={archOverlays}
+            layerState={layerState}
+            onClose={closeMapMenu}
+            onDive={goToLayer}
+            onGoUp={goUpLayer}
+            onViewCode={handleOpenCodeFromElement}
+            onSelect={handleSelectElement}
+            onAsk={(scope) => openScopedComposer("ask", scope)}
+            onToggleOverlay={handleToggleLayerKind}
+            onFit={() => setNavigationSeq((s) => s + 1)}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onNotify={(message, isError) =>
+              isError ? showTransientError(message) : showTransientInfo(message)
             }
           />
         )}
