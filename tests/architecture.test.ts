@@ -869,7 +869,8 @@ describe("Explanations in the chosen language", () => {
     const flowId = (await engine.getSnapshot()).scenarios![0]!.id;
     await engine.askQuestion({ question: "מה קורה כאן?", elementType: "stage", elementId: flowId, language: "he" });
     await engine.askQuestion({ question: "What happens here?", elementType: "stage", elementId: flowId });
-    await engine.askQuestion({ question: "What happens here?", elementType: "stage", elementId: flowId, language: "xx" });
+    // An unknown language from an untrusted request falls back to the engine's language.
+    await engine.askQuestion({ question: "What happens here?", elementType: "stage", elementId: flowId, language: "xx" as never });
     engine.dispose();
     expect(asked.map((a) => a.language)).toEqual(["he", "en", "en"]);
     expect(asked[0]!.prompt).toContain("in Hebrew (עברית).");
