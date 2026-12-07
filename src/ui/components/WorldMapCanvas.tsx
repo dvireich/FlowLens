@@ -68,17 +68,13 @@ import type {
 } from "../types";
 import {
   computeWorldMapLayout,
-  type ContainedSubFlowSummary,
   type PositionedFlowRegion,
   type PositionedStepItem,
   type RectBox,
   type WorldLayoutInput,
   type WorldMapLayoutResult
 } from "../worldLayoutEngine";
-import type {
-  CompactWorkerLayoutResponse,
-  LayoutWorkerMessage
-} from "../layoutWorker";
+import { useWorkerLayout } from "../useWorkerLayout";
 
 const EMPTY_PLAN_ITEMS: LayerNodeAnnotationItem[] = [];
 const EMPTY_CUSTOM_ITEMS: Array<{
@@ -866,12 +862,7 @@ export function WorldMapCanvas({
     };
   }, [expandedFlowIds, expandedDesignStepIds]);
 
-  // Compute layout synchronously for <= 36 flows (< 0.8ms); use Resident Web Worker (delta-only postMessage!) for > 36 flows!
-  const [workerGeometry, setWorkerGeometry] =
-    useState<CompactWorkerLayoutResponse | null>(null);
-  const workerRef = useRef<Worker | null>(null);
-  const workerInitSigRef = useRef<string>("");
-  const reqSeqRef = useRef(0);
+  // <= 36 flows lay out synchronously (< 0.8ms); larger maps use the resident layout worker.
   const viewportDimsRef = useRef<{
     left: number;
     top: number;
@@ -910,123 +901,15 @@ export function WorldMapCanvas({
     return computeWorldMapLayout(layoutInput);
   }, [scenarios.length, layoutInput]);
 
-  const targetLayoutSig = `${snapshot.target.rawInput}:${scenarios.length}:${
-    scenarios[0]?.id ?? ""
-  }:${snapshot.stats.totalNodes}`;
-
-  useEffect(() => {
-    if (scenarios.length <= 36) {
-      setWorkerGeometry(null);
-      workerInitSigRef.current = "";
-      return;
-    }
-    if (!workerRef.current && typeof Worker !== "undefined") {
-      try {
-        workerRef.current = new Worker(
-          new URL("../layoutWorker.ts", import.meta.url),
-          { type: "module" }
-        );
-        workerRef.current.onmessage = (
-          evt: MessageEvent<CompactWorkerLayoutResponse>
-        ) => {
-          if (evt.data.seq === reqSeqRef.current) {
-            startTransition(() => {
-              setWorkerGeometry(evt.data);
-            });
-          }
-        };
-      } catch {
-        // Fallback if Worker unavailable
-      }
-    }
-
-    if (workerRef.current) {
-      reqSeqRef.current += 1;
-      const needsInit = workerInitSigRef.current !== targetLayoutSig;
-      if (needsInit) {
-        workerInitSigRef.current = targetLayoutSig;
-        const lightBase = {
-          scenarios: scenarios.map((sc) => ({
-            ...sc,
-            steps: sc.steps.map((st) => ({
-              ...st,
-              codeSnippet: undefined,
-              diffHunk: undefined
-            }))
-          })),
-          nodes: snapshot.nodes.map((n) => ({
-            ...n,
-            codeSnippet: undefined,
-            diffHunk: undefined,
-            methods: [],
-            fields: []
-          })),
-          edges: snapshot.edges,
-          coverageItemCount: coverage.unreachedModules.length
-        };
-        const initMsg: LayoutWorkerMessage = {
-          kind: "init",
-          seq: reqSeqRef.current,
-          base: lightBase,
-          delta: l0LayoutDelta
-        };
-        workerRef.current.postMessage(initMsg);
-      } else {
-        const deltaMsg: LayoutWorkerMessage = {
-          kind: "relayout",
-          seq: reqSeqRef.current,
-          delta: l0LayoutDelta
-        };
-        workerRef.current.postMessage(deltaMsg);
-      }
-    }
-  }, [targetLayoutSig, l0LayoutDelta]);
-
-  useEffect(() => {
-    return () => {
-      workerRef.current?.terminate();
-      workerRef.current = null;
-    };
-  }, []);
-
-  const workerLayout = useMemo<WorldMapLayoutResult | null>(() => {
-    if (!workerGeometry) return null;
-    const regions: PositionedFlowRegion[] = [];
-    for (const rg of workerGeometry.regions) {
-      const sc = scenarioById.get(rg.scenarioId);
-      if (!sc) continue;
-      const stepById = new Map(sc.steps.map((s) => [s.id, s]));
-      const steps: PositionedStepItem[] = [];
-      for (const sg of rg.steps) {
-        const st = stepById.get(sg.stepId);
-        if (!st) continue;
-        steps.push({
-          step: st,
-          scenarioId: sc.id,
-          bounds: sg.bounds,
-          designExpanded: sg.designExpanded,
-          collaborators: sg.collaborators,
-          continuesInto: sg.continuesInto
-        });
-      }
-      regions.push({
-        scenario: sc,
-        tier: rg.tier,
-        expanded: rg.expanded,
-        bounds: rg.bounds,
-        collisionBounds: rg.collisionBounds,
-        stackDepthCount: rg.stackDepthCount,
-        containedSubFlows: rg.containedSubFlows,
-        steps
-      });
-    }
-    return {
-      regions,
-      edges: workerGeometry.edges,
-      coverageBounds: workerGeometry.coverageBounds,
-      worldBounds: workerGeometry.worldBounds
-    };
-  }, [workerGeometry, scenarioById]);
+  const workerLayout = useWorkerLayout({
+    enabled: scenarios.length > 36,
+    scenarios,
+    scenarioById,
+    nodes: snapshot.nodes,
+    edges: snapshot.edges,
+    coverageItemCount: coverage.unreachedModules.length,
+    delta: l0LayoutDelta
+  });
 
   // Fast coarse grid placeholder while Worker computes 200+ flows on first frame (< 0.2ms),
   // plus instant 0.04ms synchronous 1-flow Dive splice & 0.00ms Exit restore on >36 flows!

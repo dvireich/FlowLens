@@ -450,6 +450,34 @@ const SORTED_ALIASES: AliasEntry[] = CONCEPT_CATALOG.flatMap((concept) =>
 
 let dynamicAliases: AliasEntry[] = [];
 
+/** Built-in + dynamic aliases, longest first, bucketed by lower-cased first character. */
+let aliasesByFirstChar = indexAliases(SORTED_ALIASES);
+/** Map tiles re-render the same titles over and over (e.g. every dive-out remount). */
+const segmentCache = new Map<string, ConceptTextSegment[]>();
+const SEGMENT_CACHE_LIMIT = 4000;
+
+function indexAliases(sorted: AliasEntry[]): Map<string, AliasEntry[]> {
+  const index = new Map<string, AliasEntry[]>();
+  for (const entry of sorted) {
+    const key = entry.alias[0]!.toLowerCase();
+    const bucket = index.get(key);
+    if (bucket) bucket.push(entry);
+    else index.set(key, [entry]);
+  }
+  return index;
+}
+
+function rebuildAliasIndex(): void {
+  aliasesByFirstChar = indexAliases(
+    dynamicAliases.length > 0
+      ? [...SORTED_ALIASES, ...dynamicAliases].sort(
+          (a, b) => b.alias.length - a.alias.length
+        )
+      : SORTED_ALIASES
+  );
+  segmentCache.clear();
+}
+
 export function registerDynamicConcepts(
   discovered?: Array<{
     term: string;
@@ -462,6 +490,7 @@ export function registerDynamicConcepts(
 ): void {
   if (!discovered || discovered.length === 0) {
     dynamicAliases = [];
+    rebuildAliasIndex();
     return;
   }
   const builtInLower = new Set(SORTED_ALIASES.map((a) => a.aliasLower));
@@ -486,6 +515,7 @@ export function registerDynamicConcepts(
         concept
       };
     });
+  rebuildAliasIndex();
 }
 
 function isWordChar(ch: string | undefined): boolean {
@@ -505,25 +535,26 @@ export function segmentTextWithConcepts(text: string): ConceptTextSegment[] {
   if (!text || text.length < 2) {
     return [{ kind: "text", text }];
   }
+  const cached = segmentCache.get(text);
+  if (cached) return cached;
+  const segments = segmentUncached(text);
+  if (segmentCache.size >= SEGMENT_CACHE_LIMIT) segmentCache.clear();
+  segmentCache.set(text, segments);
+  return segments;
+}
 
+function segmentUncached(text: string): ConceptTextSegment[] {
   const segments: ConceptTextSegment[] = [];
   let cursor = 0;
   let plainStart = 0;
   const len = text.length;
-
-  const allAliases =
-    dynamicAliases.length > 0
-      ? [...SORTED_ALIASES, ...dynamicAliases].sort(
-          (a, b) => b.alias.length - a.alias.length
-        )
-      : SORTED_ALIASES;
 
   while (cursor < len) {
     const prevChar = cursor > 0 ? text[cursor - 1] : undefined;
     if (!isWordChar(prevChar)) {
       let matchedEntry: AliasEntry | null = null;
 
-      for (const entry of allAliases) {
+      for (const entry of aliasesByFirstChar.get(text[cursor]!.toLowerCase()) ?? []) {
         const endIdx = cursor + entry.alias.length;
         if (endIdx > len) continue;
         const afterChar = endIdx < len ? text[endIdx] : undefined;

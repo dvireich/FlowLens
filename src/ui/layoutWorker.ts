@@ -8,26 +8,35 @@ import {
   type WorldLayoutInput
 } from "./worldLayoutEngine";
 
+type LayoutBase = Pick<
+  WorldLayoutInput,
+  "scenarios" | "nodes" | "edges" | "coverageItemCount"
+>;
+export type LayoutDelta = Omit<WorldLayoutInput, keyof LayoutBase>;
+type ScenarioItem = LayoutBase["scenarios"][number];
+type NodeItem = LayoutBase["nodes"][number];
+
+/** Identity-diffed update of a keyed list: the full id order only when it changed, plus changed items. */
+export interface ListPatch<T> {
+  order?: string[];
+  upserts: T[];
+}
+
+/**
+ * Main thread -> worker. The base (flows, nodes, edges) stays resident in the worker; after
+ * `init` the main thread sends only what changed, so a hover prefetch that hydrates one flow
+ * costs one flow's structured clone instead of the whole map's.
+ */
 export type LayoutWorkerMessage =
+  | { kind: "init"; seq: number; base: LayoutBase; delta: LayoutDelta }
   | {
-      kind: "init";
+      kind: "patch";
       seq: number;
-      base: Pick<
-        WorldLayoutInput,
-        "scenarios" | "nodes" | "edges" | "coverageItemCount"
-      >;
-      delta: Omit<
-        WorldLayoutInput,
-        "scenarios" | "nodes" | "edges" | "coverageItemCount"
-      >;
-    }
-  | {
-      kind: "relayout";
-      seq: number;
-      delta: Omit<
-        WorldLayoutInput,
-        "scenarios" | "nodes" | "edges" | "coverageItemCount"
-      >;
+      scenarios?: ListPatch<ScenarioItem>;
+      nodes?: ListPatch<NodeItem>;
+      edges?: LayoutBase["edges"];
+      coverageItemCount?: number;
+      delta: LayoutDelta;
     };
 
 export interface CompactRegionGeometry {
@@ -47,53 +56,129 @@ export interface CompactRegionGeometry {
   }>;
 }
 
+/**
+ * Worker -> main thread. Only regions whose geometry changed since the previous response are
+ * sent, and edges only when any route changed, so the main thread can keep every untouched
+ * region object (and the memoized tile that renders it) as is.
+ */
 export interface CompactWorkerLayoutResponse {
   seq: number;
-  regions: CompactRegionGeometry[];
-  edges: RoutedMapEdge[];
+  /** All region ids in layout order. */
+  order: string[];
+  changedRegions: CompactRegionGeometry[];
+  /** Absent when no routed edge changed since the previous response. */
+  edges?: RoutedMapEdge[];
   coverageBounds: RectBox;
   worldBounds: RectBox;
 }
 
-let residentBase: Pick<
-  WorldLayoutInput,
-  "scenarios" | "nodes" | "edges" | "coverageItemCount"
-> | null = null;
+interface ResidentList<T> {
+  byId: Map<string, T>;
+  order: string[];
+  items: T[];
+}
+
+function residentList<T extends { id: string }>(items: T[]): ResidentList<T> {
+  return {
+    byId: new Map(items.map((item) => [item.id, item])),
+    order: items.map((item) => item.id),
+    items
+  };
+}
+
+function applyListPatch<T extends { id: string }>(
+  list: ResidentList<T>,
+  patch: ListPatch<T>
+): ResidentList<T> {
+  for (const item of patch.upserts) list.byId.set(item.id, item);
+  const order = patch.order ?? list.order;
+  if (patch.order) {
+    const keep = new Set(order);
+    for (const id of list.byId.keys()) if (!keep.has(id)) list.byId.delete(id);
+  }
+  const items: T[] = [];
+  for (const id of order) {
+    const item = list.byId.get(id);
+    if (item) items.push(item);
+  }
+  return { byId: list.byId, order, items };
+}
+
+function toCompactRegion(region: PositionedFlowRegion): CompactRegionGeometry {
+  return {
+    scenarioId: region.scenario.id,
+    tier: region.tier,
+    expanded: region.expanded,
+    bounds: region.bounds,
+    collisionBounds: region.collisionBounds,
+    stackDepthCount: region.stackDepthCount,
+    containedSubFlows: region.containedSubFlows,
+    steps: region.steps.map((s) => ({
+      stepId: s.step.id,
+      bounds: s.bounds,
+      designExpanded: s.designExpanded,
+      collaborators: s.collaborators,
+      continuesInto: s.continuesInto
+    }))
+  };
+}
+
+let scenarios: ResidentList<ScenarioItem> | null = null;
+let nodes: ResidentList<NodeItem> | null = null;
+let edges: LayoutBase["edges"] = [];
+let coverageItemCount = 0;
+/** Serialized geometry last sent per region, to send only regions that changed. */
+let sentRegionJson = new Map<string, string>();
+let sentEdgesJson = "";
 
 self.onmessage = (event: MessageEvent<LayoutWorkerMessage>) => {
   const msg = event.data;
   if (msg.kind === "init") {
-    residentBase = msg.base;
+    scenarios = residentList(msg.base.scenarios);
+    nodes = residentList(msg.base.nodes);
+    edges = msg.base.edges;
+    coverageItemCount = msg.base.coverageItemCount;
+    sentRegionJson = new Map();
+    sentEdgesJson = "";
+  } else {
+    if (!scenarios || !nodes) return;
+    if (msg.scenarios) scenarios = applyListPatch(scenarios, msg.scenarios);
+    if (msg.nodes) nodes = applyListPatch(nodes, msg.nodes);
+    if (msg.edges) edges = msg.edges;
+    if (msg.coverageItemCount !== undefined) coverageItemCount = msg.coverageItemCount;
   }
-  if (!residentBase) return;
 
-  const fullResult = computeWorldMapLayout({
-    ...residentBase,
+  const result = computeWorldMapLayout({
+    scenarios: scenarios.items,
+    nodes: nodes.items,
+    edges,
+    coverageItemCount,
     ...msg.delta
   });
 
-  const compact: CompactWorkerLayoutResponse = {
-    seq: msg.seq,
-    regions: fullResult.regions.map((r) => ({
-      scenarioId: r.scenario.id,
-      tier: r.tier,
-      expanded: r.expanded,
-      bounds: r.bounds,
-      collisionBounds: r.collisionBounds,
-      stackDepthCount: r.stackDepthCount,
-      containedSubFlows: r.containedSubFlows,
-      steps: r.steps.map((s) => ({
-        stepId: s.step.id,
-        bounds: s.bounds,
-        designExpanded: s.designExpanded,
-        collaborators: s.collaborators,
-        continuesInto: s.continuesInto
-      }))
-    })),
-    edges: fullResult.edges,
-    coverageBounds: fullResult.coverageBounds,
-    worldBounds: fullResult.worldBounds
-  };
+  const order: string[] = [];
+  const changedRegions: CompactRegionGeometry[] = [];
+  const nextSent = new Map<string, string>();
+  for (const region of result.regions) {
+    const compact = toCompactRegion(region);
+    const json = JSON.stringify(compact);
+    order.push(compact.scenarioId);
+    nextSent.set(compact.scenarioId, json);
+    if (sentRegionJson.get(compact.scenarioId) !== json) changedRegions.push(compact);
+  }
+  sentRegionJson = nextSent;
 
-  self.postMessage(compact);
+  const edgesJson = JSON.stringify(result.edges);
+  const edgesChanged = edgesJson !== sentEdgesJson;
+  sentEdgesJson = edgesJson;
+
+  const response: CompactWorkerLayoutResponse = {
+    seq: msg.seq,
+    order,
+    changedRegions,
+    edges: edgesChanged ? result.edges : undefined,
+    coverageBounds: result.coverageBounds,
+    worldBounds: result.worldBounds
+  };
+  self.postMessage(response);
 };

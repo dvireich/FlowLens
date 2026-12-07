@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
  *
  * Env:
  *  PERF_RUNS, PERF_FRAME_TOLERANCE_MS, PERF_TRACE=always (attach traces even on pass),
+ *  PERF_ONLY=dive-in-out,layer-toggle (measure only these phases; for local profiling, never in CI),
  *  PERF_REPO_DIR (reuse a generated repo), PERF_SERVER_URL (measure an already running server).
  */
 
@@ -38,6 +39,9 @@ const FRAME_TOLERANCE_MS = Number(
 );
 const RUNS = Math.max(1, Number(process.env.PERF_RUNS ?? 2));
 const TRACE_ALWAYS = process.env.PERF_TRACE === "always";
+const ONLY_PHASES = process.env.PERF_ONLY
+  ? new Set(process.env.PERF_ONLY.split(",").map((p) => p.trim()).filter(Boolean))
+  : null;
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CLI_PATH = path.join(REPO_ROOT, "dist", "cli.mjs");
@@ -517,6 +521,10 @@ const INTERACTIONS: Interaction[] = [
 async function runInteractions(page: Page): Promise<{ skipped: Map<string, string> }> {
   const skipped = new Map<string, string>();
   for (const interaction of INTERACTIONS) {
+    if (ONLY_PHASES && !ONLY_PHASES.has(interaction.phase)) {
+      skipped.set(interaction.phase, "excluded by PERF_ONLY");
+      continue;
+    }
     const startedAt = Date.now();
     const measure: Measure = async (body) => {
       await setPhase(page, interaction.phase);
