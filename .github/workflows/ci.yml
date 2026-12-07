@@ -16,6 +16,41 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  docs-reminder:
+    name: Docs and media reminder
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    # Never blocks a merge: it only warns when user-facing code changed without any README,
+    # docs or media change, so the change is a conscious one (see CONTRIBUTING.md).
+    continue-on-error: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Warn when user-facing code changed without docs
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE_SHA"...HEAD)
+          user_facing=$(echo "$changed" | grep -E '^(src/ui/|src/i18n/locales/|src/server/|src/mcp/|src/cli\.ts$)' || true)
+          docs=$(echo "$changed" | grep -E '^(README\.md$|docs/)' || true)
+          if [ -n "$user_facing" ] && [ -z "$docs" ]; then
+            echo "::warning title=Docs and media not updated::This PR changes user-facing code but not README.md, docs/ or docs/media/. If users will notice the change, update docs/ and re-capture the media (node scripts/capture-readme-media.mjs); touch the README only for a headline capability. See CONTRIBUTING.md."
+            {
+              echo "### ⚠️ Docs and media not updated"
+              echo "User-facing files changed without any change under README.md, docs/ or docs/media/:"
+              echo '```'
+              echo "$user_facing"
+              echo '```'
+              echo "See \"User-facing changes\" in CONTRIBUTING.md."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Docs check: nothing to flag."
+          fi
+
   verify:
     name: Verify (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

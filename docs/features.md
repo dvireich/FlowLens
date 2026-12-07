@@ -1,0 +1,79 @@
+# MoleCode features
+
+The README shows the headline features. This page covers the rest of what you can do on the map.
+
+## How the map works
+
+The [README](../README.md) draws it in 3D. In words:
+
+| Concept | What it means for you |
+|---|---|
+| **Layer** | A part of the system with one job, named from what its code does. |
+| **Call arrow** | This layer calls that one. Hover it to see why. |
+| **Dive** | Zoom (or pinch), double-click or press *Dive in* to open a layer in place. Esc goes back up. |
+| **Flow** | A journey that runs through a layer, told as a short story, step by step down to the code. |
+| **Glass layer** | A sheet over the map: changes, plans, improvements or possibly dead code. |
+| **Card** | Select anything to see what it does and calls, then ask about it or change it. |
+
+## Where you are
+
+The compact navigator in the top corner shows the path you dived through as glass stairs, one slab per level.
+
+| You see | What it does |
+|---|---|
+| **Your path** | Levels above you fold to one row. The count chevron lists their other layers. |
+| **Next layers** | The lowest slab lists where you can go next (up to 6, then *All N*). Any row flies there. |
+| **Glass pills** | The glass layers that exist at this level, with their counts. A click turns one on. |
+
+## Right-click menu
+
+Right-click a layer, module, call arrow or empty space (or press Shift+F10 on a focused card) for a small glass menu:
+
+| Group | Items |
+|---|---|
+| **Navigate** | Dive in or go up, View code, Ask about this. On a call: ask about it, or go to either end. |
+| **Layers** | Show or hide Changes, Improvements and Dead code here, with their counts. |
+| **Copy** | The name, the path, or a link that opens the map at this place. |
+| **Empty space** | Fit to view, Settings. |
+
+The menu works from the keyboard (arrows, first letter, Enter, Esc).
+
+## Glass layers
+
+| Glass layer | What it shows |
+|---|---|
+| **Changes** | What a branch, pull request or working tree changed, and why, on the layers it touched. |
+| **Planned** | Proposals and running agent changes, anchored where they will land. |
+| **Improvements** | Where the design could be better, what to change and why it matters. |
+| **Possibly dead code** | Modules no flow reaches, with the evidence. |
+
+A glass layer that is on gets a small chip beside its label on the map: an opacity slider, *Compare* with the base, and *Run planned → PR*. Hold the chip to peek under the glass.
+
+## Ask and change
+
+- **Ask** from the bottom bar or a card's *Ask about this*. The answer is grounded in the flow or layer you are looking at and cites the code.
+- **Build** (or a card's change button) describes a change. An agent makes it in an isolated copy of the repository and opens a pull request, which comes back as a Planned, then Changes, glass layer.
+
+## Languages
+
+MoleCode speaks **English** and **Hebrew (עברית)**. Pick one in **Settings → Explanation language**; *Match my system* follows your OS.
+
+| | |
+|---|---|
+| **The whole interface** | Switches at once, with no re-analysis. |
+| **Right to left** | In Hebrew the chrome is mirrored. Code, diffs, file paths and identifiers stay left to right. |
+| **Every explanation** | Layer names and purposes, call reasons, flow stories, what changed and why, improvements and answers, from the AI or from the built-in text when no AI is set up. |
+| **Ready in advance** | Once your language is explained, the others are prepared in the background, so a later switch is instant. Set `MOLECODE_DISABLE_LANGUAGE_PREFETCH=1` to turn this off. |
+
+Code names and paths always stay as written. Adding a language takes its code in `src/i18n/types.ts`, one `LANGUAGES` entry in `src/i18n/languages.ts` and a strings file in `src/i18n/locales/`; the compiler checks all three.
+
+## Settings
+
+Open **Settings** (the gear) for the AI engine (*Auto* uses the first signed-in coding agent or API key on the machine), Git accounts for GitHub and Azure DevOps, editor plugins, theme and language. The map itself needs no AI.
+
+## More
+
+- [Integrations](integrations.md): each AI tool, its config, and how it can run as MoleCode's coding agent.
+- [Architecture](architecture.md): the layer model, API, overlays and custom layers.
+- [Motion](motion.md): the camera and transitions.
+- [Layer-Driven Design](layer-driven-design.md): the idea behind MoleCode.
