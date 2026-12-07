@@ -108,9 +108,9 @@ export function collectArchViolations(): string[] {
     }
     const c = cards[i]!;
     if (c.parent !== "root") {
+      // While dived the outer levels are not drawn; a drawn parent must still contain its children.
       const p = cards.find((x) => x.id === c.parent);
-      if (!p) bad.push(`${c.id}: parent ${c.parent} not drawn`);
-      else if (c.x < p.x || c.y < p.y || c.x + c.w > p.x + p.w || c.y + c.h > p.y + p.h) {
+      if (p && (c.x < p.x || c.y < p.y || c.x + c.w > p.x + p.w || c.y + c.h > p.y + p.h)) {
         bad.push(`${c.id} sticks out of ${c.parent}`);
       }
     }
@@ -314,4 +314,107 @@ export async function diveToModules(page: Page): Promise<string[]> {
     await settle(page);
   }
   return path;
+}
+
+/** At the default fit, every top-level card's title and purpose are readable on screen. */
+export async function expectLegibleCards(page: Page, parentId: string, label: string): Promise<void> {
+  const sizes = await page.evaluate((parent) => {
+    const zoom = Number(document.querySelector<HTMLElement>("[data-testid='world-map']")!.dataset.camZoom);
+    const px = (el: Element | null) => (el ? Number.parseFloat(getComputedStyle(el).fontSize) * zoom : 0);
+    return Array.from(
+      document.querySelectorAll(`[data-testid='arch-layer'][data-parent-id="${parent}"][data-open='false']`)
+    ).map((card) => ({
+      id: card.getAttribute("data-layer-id"),
+      title: px(card.querySelector(".fl-arch-layer-name")),
+      purpose: px(card.querySelector(".fl-arch-layer-purpose"))
+    }));
+  }, parentId);
+  expect(sizes.length, `${label}: cards drawn`).toBeGreaterThan(0);
+  for (const s of sizes) {
+    expect(s.title, `${label}: ${s.id} title px`).toBeGreaterThanOrEqual(14);
+    expect(s.purpose, `${label}: ${s.id} purpose px`).toBeGreaterThanOrEqual(12);
+  }
+}
+
+/**
+ * While dived: only the layer you are in and its sub-layers are drawn sharp, every call drawn
+ * belongs to that level, the outer level is the blurred backdrop, and every neighbour pill shown
+ * sits in free space (clear of cards and chrome) and names a sibling layer.
+ */
+export async function expectDivedFocus(
+  page: Page,
+  focusId: string,
+  siblingIds: string[],
+  label: string
+): Promise<void> {
+  const report = await page.evaluate((focus) => {
+    const cards = Array.from(document.querySelectorAll<HTMLElement>("[data-testid='arch-layer']"));
+    const strayCards = cards
+      .filter((c) => c.dataset.layerId !== focus && c.dataset.parentId !== focus)
+      .map((c) => c.dataset.layerId);
+    const strayCalls = Array.from(document.querySelectorAll("[data-testid='arch-call']"))
+      .filter((c) => c.getAttribute("data-parent-id") !== focus)
+      .map((c) => `${c.getAttribute("data-from")}->${c.getAttribute("data-to")}`);
+    const backdrop = document.querySelector("[data-testid='outer-world-backdrop']");
+    const pills = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-testid='peripheral-neighbor']")
+    ).filter((p) => p.dataset.placed === "1");
+    const obstacles = [
+      ...cards.filter((c) => c.dataset.open === "false"),
+      ...Array.from(document.querySelectorAll("[data-testid='arch-flow-chip'], [data-testid='arch-module']")),
+      ...Array.from(
+        document.querySelectorAll(
+          "[data-testid^='chrome-'], [data-testid='strata-navigator'], [data-testid='context-card']"
+        )
+      )
+    ].map((el) => el.getBoundingClientRect());
+    const hit = (a: DOMRect, b: DOMRect) =>
+      b.width > 0 && b.height > 0 && a.left < b.right - 1 && a.right - 1 > b.left && a.top < b.bottom - 1 && a.bottom - 1 > b.top;
+    const pillOverlaps = pills.flatMap((p) => {
+      const r = p.getBoundingClientRect();
+      return obstacles.some((o) => hit(r, o)) ? [p.textContent ?? ""] : [];
+    });
+    return {
+      strayCards,
+      strayCalls,
+      hasBackdrop: Boolean(backdrop),
+      pillIds: pills.map((p) => p.dataset.neighbourId ?? ""),
+      pillOverlaps
+    };
+  }, focusId);
+  expect(report.strayCards, `${label}: outer cards drawn sharp`).toEqual([]);
+  expect(report.strayCalls, `${label}: outer calls drawn`).toEqual([]);
+  expect(report.hasBackdrop, `${label}: blurred outer level`).toBe(true);
+  expect(report.pillOverlaps, `${label}: pills over cards or chrome`).toEqual([]);
+  for (const id of report.pillIds) {
+    expect(siblingIds, `${label}: pill ${id} is a sibling`).toContain(id);
+  }
+}
+
+/** Hovers a call and checks its why: at most two lines, and clear of every card when placed. */
+export async function expectCallLabelClear(page: Page, from: string, to: string, label: string): Promise<void> {
+  const mid = await callMidpoint(page, from, to);
+  await page.mouse.move(mid.x, mid.y);
+  const why = page.getByTestId("arch-call-why");
+  await expect(why).toBeVisible();
+  const report = await page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>("[data-testid='arch-call-why']")!;
+    const r = el.getBoundingClientRect();
+    const lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight);
+    const zoom = Number(document.querySelector<HTMLElement>("[data-testid='world-map']")!.dataset.camZoom);
+    const lines = Math.round((el.clientHeight - 12) / lineHeight);
+    const covered = Array.from(
+      document.querySelectorAll(
+        "[data-testid='arch-layer'][data-open='false'], [data-testid='arch-flow-chip'], [data-testid='arch-module']"
+      )
+    )
+      .filter((c) => {
+        const b = c.getBoundingClientRect();
+        return r.left < b.right - 1 && r.right - 1 > b.left && r.top < b.bottom - 1 && r.bottom - 1 > b.top;
+      })
+      .map((c) => c.getAttribute("data-layer-id") ?? c.getAttribute("data-flow-id") ?? "item");
+    return { lines, covered, placed: el.dataset.placed === "1", zoom, clipped: el.scrollHeight > el.clientHeight + 1 };
+  });
+  expect(report.lines, `${label}: label lines`).toBeLessThanOrEqual(2);
+  if (report.placed) expect(report.covered, `${label}: label covers`).toEqual([]);
 }

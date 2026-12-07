@@ -17,7 +17,12 @@ const MAP_NODE_SELECTOR = [
   "[data-unreached-group]",
   "[data-testid='map-improvement-marker']",
   "[data-testid='inside-container-banner']",
-  "[data-testid='change-layer-callout']"
+  "[data-testid='change-layer-callout']",
+  "[data-testid='arch-layer'][data-open='false']",
+  ".fl-arch-open-head",
+  "[data-testid='arch-flow-chip']",
+  "[data-testid='arch-module']",
+  "[data-testid='arch-call-why']"
 ].join(", ");
 
 /** Floating chrome, which lives outside the map element. */
@@ -44,24 +49,64 @@ interface NeighbourPillsProps {
   onDiveIntoFlow: (flowId: string) => void;
 }
 
-/**
- * "Neighbouring" journeys shown at the edge of the screen while dived into a flow.
- * Each pill is placed only in free space: inside the chrome safe zone and clear of every
- * card, the current level's bounds and the chrome. A pill with no free spot is hidden.
- * Placement is re-run (throttled) whenever the map or chrome moves.
- */
+/** One place next to the one you are in, shown as a pill at the edge of the screen. */
+export interface NeighbourPillItem {
+  id: string;
+  title: string;
+  /** Short word above the title, e.g. how the neighbour relates to where you are. */
+  eyebrow: string;
+  tooltip: string;
+}
+
+/** Neighbouring journeys while dived into a flow on the flow map. */
 export function NeighbourPills({
   scenarios,
   expandedFlowIds,
   viewportRef,
   onDiveIntoFlow
 }: NeighbourPillsProps) {
+  const items = scenarios
+    .filter((s) => !s.parentFlowId && !expandedFlowIds.has(s.id))
+    .slice(0, MAX_NEIGHBOURS)
+    .map((s) => {
+      const title = sanitizePlainTextLabel(s.title);
+      return {
+        id: s.id,
+        title,
+        eyebrow: "Neighbouring",
+        tooltip: `Fly to neighbouring journey: ${title}`
+      };
+    });
+  return (
+    <NeighbourPillList
+      items={items}
+      viewportRef={viewportRef}
+      onPick={onDiveIntoFlow}
+      ariaLabel="Neighbouring journeys"
+    />
+  );
+}
+
+/**
+ * Pills for the places next to where you are, at the edge of the screen while dived.
+ * Each pill is placed only in free space: inside the chrome safe zone and clear of every
+ * card, the current level's bounds and the chrome. A pill with no free spot is hidden.
+ * Placement is re-run (throttled) whenever the map or chrome moves.
+ */
+export function NeighbourPillList({
+  items,
+  viewportRef,
+  onPick,
+  ariaLabel
+}: {
+  items: NeighbourPillItem[];
+  viewportRef: RefObject<HTMLElement | null>;
+  onPick: (id: string) => void;
+  ariaLabel: string;
+}) {
   const layerRef = useRef<HTMLDivElement | null>(null);
   const insets = useChromeSafeInsets();
-  const neighbours = scenarios
-    .filter((s) => !s.parentFlowId && !expandedFlowIds.has(s.id))
-    .slice(0, MAX_NEIGHBOURS);
-  const neighbourKey = neighbours.map((n) => n.id).join("|");
+  const neighbourKey = items.map((n) => n.id).join("|");
 
   useEffect(() => {
     const layer = layerRef.current;
@@ -110,20 +155,21 @@ export function NeighbourPills({
     <div
       ref={layerRef}
       className="fl-peripheral-neighbors"
-      aria-label="Neighbouring journeys"
+      aria-label={ariaLabel}
     >
-      {neighbours.map((nb) => (
+      {items.map((nb) => (
         <button
           key={nb.id}
           type="button"
           data-testid="peripheral-neighbor"
+          data-neighbour-id={nb.id}
           data-placed="0"
           className="fl-peripheral-neighbor-pill"
-          onClick={() => onDiveIntoFlow(nb.id)}
-          title={`Fly to neighbouring journey: ${sanitizePlainTextLabel(nb.title)}`}
+          onClick={() => onPick(nb.id)}
+          title={nb.tooltip}
         >
-          <span className="fl-neighbor-eyebrow">Neighbouring</span>
-          <span className="fl-neighbor-title">{sanitizePlainTextLabel(nb.title)}</span>
+          <span className="fl-neighbor-eyebrow">{nb.eyebrow}</span>
+          <span className="fl-neighbor-title">{nb.title}</span>
         </button>
       ))}
     </div>
