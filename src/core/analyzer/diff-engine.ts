@@ -544,12 +544,25 @@ function buildGraphFromParsedFiles(
   for (const node of nodes) {
     const isOrchestratorCandidate =
       !node.triggerKind &&
+      !node.isBarrel &&
       node.kind !== "interface" &&
       node.kind !== "external" &&
+      node.kind !== "module" &&
       node.layer !== "shared" &&
-      (node.kind === "service" || /(?:Engine|Orchestrator|Service)$/i.test(node.name));
+      node.layer !== "presentation" &&
+      /(?:Engine|Orchestrator)$/i.test(node.name);
 
     if (!isOrchestratorCandidate) {
+      continue;
+    }
+
+    const outboundCausalEdges = collapsedEdges.filter(
+      (e) =>
+        e.source === node.id &&
+        e.target !== node.id &&
+        (e.kind === "calls" || e.kind === "injects" || e.kind === "layer_bypass")
+    );
+    if (outboundCausalEdges.length === 0) {
       continue;
     }
 

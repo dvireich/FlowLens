@@ -817,10 +817,10 @@ public class OrdersController
     const scenarios = snap.scenarios ?? [];
     const coverage = snap.flowCoverage!;
     expect(coverage).toBeDefined();
-    expect(scenarios.length).toBeGreaterThan(8); // >8 flows synthesized without truncation!
     expect(scenarios.length).toBeGreaterThanOrEqual(
       coverage.detectedEntrypointCount
     );
+    expect(scenarios.length).toBeGreaterThanOrEqual(7);
 
     // Every detected node-level entrypoint is represented by a flow (zero missing entrypoints!)
     const triggerNodes = snap.nodes.filter(
@@ -835,6 +835,50 @@ public class OrdersController
     for (const tn of triggerNodes) {
       expect(scenarioEntryIds.has(tn.id)).toBe(true);
     }
+
+    // Verify Defect 3 fix: `src/ui/concepts.ts` is NEVER misclassified as an MCP tool or flow entrypoint!
+    const conceptsNode = snap.nodes.find(
+      (n) => n.filePath === "src/ui/concepts.ts"
+    );
+    expect(conceptsNode).toBeDefined();
+    expect(conceptsNode!.triggerKind).toBeUndefined();
+    expect(
+      scenarios.some((s) => s.entrypointId?.startsWith("src/ui/concepts.ts"))
+    ).toBe(false);
+
+    // Verify Defect 2 fix: internal module helper functions are NOT promoted to flows!
+    const flowEntryIds = scenarios.map((s) => s.entrypointId ?? "");
+    expect(
+      flowEntryIds.some((id) =>
+        /getSharedServer|resolveDefaultStaticDir|resolveExtensionDefaultCwd|formatSnapshotSummaryMarkdown|initialize$/i.test(
+          id
+        )
+      )
+    ).toBe(false);
+
+    // Verify Defect 1 fix: `src/ui/main.tsx` bootstrap root IS covered, and `index.ts` re-export barrels are NOT unreached!
+    const unreachedPaths = coverage.unreachedModules.map((u) => u.filePath);
+    expect(unreachedPaths).not.toContain("src/ui/main.tsx");
+    expect(unreachedPaths).not.toContain("src/index.ts");
+    expect(unreachedPaths).not.toContain("src/providers/index.ts");
+    expect(
+      coverage.coveredModuleIds.some((id) => id.startsWith("src/ui/main.tsx::"))
+    ).toBe(true);
+    for (const dead of coverage.unreachedModules) {
+      expect(dead.evidence).toBeDefined();
+    }
+
+    // Verify `snapshot.layers` exposes all first-class thematic MapLayers
+    expect(snap.layers).toBeDefined();
+    const layerKinds = (snap.layers ?? []).map((l) => l.kind);
+    expect(layerKinds).toEqual([
+      "change",
+      "planned",
+      "improvements",
+      "journeys",
+      "external-services",
+      "coverage"
+    ]);
 
     // UI App flow step links directly into the HTTP server flow via `continuesInto`, and HTTP server records `calledFrom`
     const uiAppFlow = scenarios.find((s) => s.entrypointId === appNode!.id);

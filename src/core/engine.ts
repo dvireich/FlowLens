@@ -19,6 +19,7 @@ import {
 import { analyzeRepositoryGraph } from "./analyzer/diff-engine.js";
 import { synthesizeMainSystemFlow } from "./flow-synthesizer.js";
 import { detectImprovements } from "./improvements.js";
+import { produceAllMapLayers } from "./map-layers.js";
 import { synthesizeScenariosWithCoverage } from "./scenario-synthesizer.js";
 import { type ResolveTargetOptions, resolveTarget } from "./target-resolver.js";
 import type {
@@ -173,11 +174,13 @@ export class FlowLensEngine extends EventEmitter {
         completeFn: this.aiCompleteFn,
         onPartialSnapshot: (partialSnap) => {
           if (this.snapshot && computeSemanticSignature(this.snapshot) === sig) {
-            this.snapshot = {
+            const withState: FlowLensSnapshot = {
               ...partialSnap,
               pinnedChanges: [...this.pinnedChanges],
               activeAgentRun: this.activeAgentRun
             };
+            withState.layers = produceAllMapLayers(withState);
+            this.snapshot = withState;
             this.emit("snapshot", this.snapshot);
           }
         }
@@ -185,17 +188,20 @@ export class FlowLensEngine extends EventEmitter {
         if (enriched && this.snapshot) {
           const curSig = computeSemanticSignature(this.snapshot);
           if (curSig === sig) {
-            this.snapshot = {
+            const withState: FlowLensSnapshot = {
               ...applySemanticEnrichmentToSnapshot(this.snapshot, enriched),
               pinnedChanges: [...this.pinnedChanges],
               activeAgentRun: this.activeAgentRun
             };
+            withState.layers = produceAllMapLayers(withState);
+            this.snapshot = withState;
             this.emit("snapshot", this.snapshot);
           }
         }
       });
     }
 
+    nextSnapshot.layers = produceAllMapLayers(nextSnapshot);
     this.snapshot = nextSnapshot;
     this.emit("snapshot", nextSnapshot);
     return nextSnapshot;
@@ -211,10 +217,12 @@ export class FlowLensEngine extends EventEmitter {
     };
     this.pinnedChanges.push(item);
     if (this.snapshot) {
-      this.snapshot = {
+      const updated: FlowLensSnapshot = {
         ...this.snapshot,
         pinnedChanges: [...this.pinnedChanges]
       };
+      updated.layers = produceAllMapLayers(updated);
+      this.snapshot = updated;
       this.emit("snapshot", this.snapshot);
     }
     return item;
@@ -223,10 +231,12 @@ export class FlowLensEngine extends EventEmitter {
   removePinnedChange(id: string): void {
     this.pinnedChanges = this.pinnedChanges.filter((p) => p.id !== id);
     if (this.snapshot) {
-      this.snapshot = {
+      const updated: FlowLensSnapshot = {
         ...this.snapshot,
         pinnedChanges: [...this.pinnedChanges]
       };
+      updated.layers = produceAllMapLayers(updated);
+      this.snapshot = updated;
       this.emit("snapshot", this.snapshot);
     }
   }
@@ -234,10 +244,12 @@ export class FlowLensEngine extends EventEmitter {
   clearPinnedChanges(): void {
     this.pinnedChanges = [];
     if (this.snapshot) {
-      this.snapshot = {
+      const updated: FlowLensSnapshot = {
         ...this.snapshot,
         pinnedChanges: []
       };
+      updated.layers = produceAllMapLayers(updated);
+      this.snapshot = updated;
       this.emit("snapshot", this.snapshot);
     }
   }
@@ -269,10 +281,12 @@ export class FlowLensEngine extends EventEmitter {
       (progress) => {
         this.activeAgentRun = progress;
         if (this.snapshot) {
-          this.snapshot = {
+          const updated: FlowLensSnapshot = {
             ...this.snapshot,
             activeAgentRun: progress
           };
+          updated.layers = produceAllMapLayers(updated);
+          this.snapshot = updated;
         }
         this.emit("agent-progress", progress);
       },

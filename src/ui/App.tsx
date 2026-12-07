@@ -1,18 +1,27 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import {
+  lazy,
+  startTransition,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from "react";
 import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
 import {
   addPinnedChange,
   applyChanges,
   askDeepQuestion,
-  clearAllPinnedChanges,
+  clearClientFlowDetailCache,
   connectAccount,
   disconnectAccount,
   fetchAuthStatus,
+  fetchFlowDetail,
   fetchSettings,
   fetchSnapshot,
   mergePullRequest,
   refreshSnapshot,
-  removePinnedChange,
   saveSettings,
   subscribeToLiveEvents,
   switchTarget
@@ -25,28 +34,38 @@ import {
   ConceptOverlayHost,
   isConceptPopupOpen
 } from "./components/ConceptText";
+import { MapOmnibar } from "./components/MapOmnibar";
+import {
+  StrataNavigator,
+  type LayerVisibilityState,
+  type StrataDepthLevel
+} from "./components/StrataNavigator";
+import { WorldMapCanvas } from "./components/WorldMapCanvas";
 import { registerDynamicConcepts } from "./concepts";
-import { LeftSidebar } from "./components/LeftSidebar";
 import { createDemoSnapshot, DEFAULT_SETTINGS } from "./demoData";
+import {
+  computeEffectiveFlowCoverage,
+  resolveSnapshotScenarios
+} from "./layout";
+import type {
+  AgentRunState,
+  ApplyChangesRequest,
+  AuthStatusPayload,
+  CodeSheetState,
+  DeepQuestionRequest,
+  FlowLensSettings,
+  FlowLensSnapshot,
+  PinnedChangeItem,
+  QuestionThreadItem,
+  SelectedElement,
+  TriggerKind,
+  UiTheme
+} from "./types";
+import { resolveFallbackLayersFromSnapshot } from "./worldLayoutEngine";
 
-const UnifiedFlowCanvas = lazy(() =>
-  import("./components/UnifiedFlowCanvas").then((m) => ({
-    default: m.UnifiedFlowCanvas
-  }))
-);
 const InspectorDrawer = lazy(() =>
   import("./components/InspectorDrawer").then((m) => ({
     default: m.InspectorDrawer
-  }))
-);
-const ImprovementsDrawer = lazy(() =>
-  import("./components/ImprovementsDrawer").then((m) => ({
-    default: m.ImprovementsDrawer
-  }))
-);
-const ChangeQueueDrawer = lazy(() =>
-  import("./components/ChangeQueueDrawer").then((m) => ({
-    default: m.ChangeQueueDrawer
   }))
 );
 const SettingsModal = lazy(() =>
@@ -54,23 +73,6 @@ const SettingsModal = lazy(() =>
     default: m.SettingsModal
   }))
 );
-import type {
-  AgentRunState,
-  ApplyChangesRequest,
-  AuthStatusPayload,
-  CodeSheetState,
-  DeepQuestionRequest,
-  ExplorerView,
-  FlowLensSettings,
-  FlowLensSnapshot,
-  PinnedChangeItem,
-  QuestionThreadItem,
-  SelectedElement,
-  UiTheme
-} from "./types";
-import { resolveSnapshotScenarios } from "./layout";
-
-type RightPanelKind = "inspector" | "improvements" | "queue" | null;
 
 function applyDocumentTheme(theme: UiTheme): void {
   if (typeof document === "undefined") {
@@ -98,38 +100,37 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toastError, setToastError] = useState<string | null>(null);
 
-  // Clean Self-Evident Explorer State (`overview` = Complete World Map with in-place flow expansion | `components`)
-  const [view, setView] = useState<ExplorerView>("overview");
+  // Two Orthogonal Axes:
+  // 1. Progressive Zoom / Depth (`L0` System -> `L1` Flow -> `L2` Design -> `L3` Code)
+  const [currentDepth, setCurrentDepth] = useState<StrataDepthLevel>(0);
   const [expandedFlowIds, setExpandedFlowIds] = useState<Set<string>>(
     () => new Set()
   );
-  const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
+  const [expandedDesignStepIds, setExpandedDesignStepIds] = useState<
+    Set<string>
+  >(() => new Set());
+  const [activeFlowId, setActiveFlowId] = useState<string | null>(null);
   const [activeStepId, setActiveStepId] = useState<string | null>(null);
-  const [selectedSubsystemId, setSelectedSubsystemId] = useState<string | null>(
-    null
-  );
   const [navigationSeq, setNavigationSeq] = useState<number>(0);
-  const [unreachedFocusSeq, setUnreachedFocusSeq] = useState<number>(0);
-  const [walkthroughTriggerSeq, setWalkthroughTriggerSeq] = useState<number>(0);
   const [codeSheet, setCodeSheet] = useState<CodeSheetState | null>(null);
 
+  // 2. Thematic MapLayer Stack (`change`, `planned`, `improvements`, `journeys`, `external-services`, `coverage`, custom)
+  const [layerState, setLayerState] = useState<LayerVisibilityState>({
+    visibleById: {},
+    opacityById: {},
+    peekingBase: false
+  });
+
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [activeTriggerFilter, setActiveTriggerFilter] = useState<
+    TriggerKind | "all"
+  >("all");
+  const [selected, setSelected] = useState<SelectedElement | null>(null);
   const [inspectorAction, setInspectorAction] = useState<{
     seq: number;
     tab?: "overview" | "connections" | "ask";
     focusChangeBox?: boolean;
   } | null>(null);
-
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
-    typeof window !== "undefined" ? window.innerWidth < 740 : false
-  );
-  const [onlyChanged, setOnlyChanged] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [selected, setSelected] = useState<SelectedElement | null>(null);
-  const [focusedImprovementId, setFocusedImprovementId] = useState<
-    string | null
-  >(null);
-  const [rightPanel, setRightPanel] = useState<RightPanelKind>(null);
-  const [highlightHotspots, setHighlightHotspots] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [sseConnected, setSseConnected] = useState(false);
@@ -197,6 +198,7 @@ export function App() {
   useEffect(() => {
     const unsubscribe = subscribeToLiveEvents({
       onSnapshot: (nextSnap) => {
+        clearClientFlowDetailCache();
         setSnapshot(nextSnap);
         if (nextSnap.activeAgentRun) {
           setAgentRun(nextSnap.activeAgentRun);
@@ -216,114 +218,150 @@ export function App() {
     applyDocumentTheme(settings.preferences.theme);
   }, [settings.preferences.theme]);
 
-  // Synchronize activeScenarioId & dynamic concepts when snapshot loads or changes
-  useEffect(() => {
-    if (!snapshot) return;
-    registerDynamicConcepts(snapshot.concepts);
-    const ranked = resolveSnapshotScenarios(snapshot);
-    if (ranked.length === 0) return;
-    setActiveScenarioId((curr) => {
-      if (curr && ranked.some((s) => s.id === curr)) {
-        return curr;
-      }
-      return ranked[0].id;
-    });
-  }, [snapshot]);
-
-  const getReturnLabel = useCallback(
-    (v: ExplorerView): string => {
-      if (v === "components") return "Back to Components";
-      if (expandedFlowIds.size > 0) return "Back to Flow";
-      return "Back to All Flows";
-    },
-    [expandedFlowIds.size]
-  );
-
-  const handleChangeView = useCallback((nextView: ExplorerView) => {
-    if (nextView === "overview") {
-      setExpandedFlowIds(new Set());
-    }
-    setView(nextView);
-    setCodeSheet(null);
-    setNavigationSeq((s) => s + 1);
-  }, []);
-
-  const handleSelectScenario = useCallback(
-    (scenarioId: string) => {
-      setActiveScenarioId(scenarioId);
-      setExpandedFlowIds((prev) => {
-        const next = new Set(prev);
-        next.add(scenarioId);
-        return next;
-      });
-      if (snapshot) {
-        const scen = resolveSnapshotScenarios(snapshot).find(
-          (s) => s.id === scenarioId
-        );
-        const firstStep =
-          scen?.steps.find((st) => st.diffStatus !== "unchanged") ??
-          scen?.steps[0];
-        if (firstStep) {
-          setActiveStepId(firstStep.id);
-        }
-      }
-      if (typeof window !== "undefined" && window.innerWidth < 920) {
-        setSidebarCollapsed(true);
-      }
-      setView("overview");
-      setCodeSheet(null);
-      setNavigationSeq((s) => s + 1);
-    },
+  const scenarios = useMemo(
+    () => (snapshot ? resolveSnapshotScenarios(snapshot) : []),
     [snapshot]
   );
 
-  const handleCollapseFlowRegion = useCallback((scenarioId: string) => {
+  const coverage = useMemo(
+    () =>
+      snapshot
+        ? computeEffectiveFlowCoverage(snapshot)
+        : {
+            totalNonTrivialModules: 0,
+            coveredModuleIds: [],
+            coveredCount: 0,
+            unreachedModules: [],
+            detectedEntrypointCount: 0,
+            synthesizedFlowCount: 0
+          },
+    [snapshot]
+  );
+
+  const layers = useMemo(
+    () =>
+      snapshot ? resolveFallbackLayersFromSnapshot(snapshot, coverage) : [],
+    [snapshot, coverage]
+  );
+
+  const scenariosRef = useRef(scenarios);
+  scenariosRef.current = scenarios;
+
+  useEffect(() => {
+    if (!snapshot?.concepts) return;
+    registerDynamicConcepts(snapshot.concepts);
+  }, [snapshot?.concepts]);
+
+  useEffect(() => {
+    if (scenarios.length === 0) return;
+    setActiveFlowId((curr) => {
+      if (curr && scenarios.some((s) => s.id === curr)) {
+        return curr;
+      }
+      return scenarios[0]!.id;
+    });
+  }, [scenarios]);
+
+  const hydrateFlowDetail = useCallback(async (flowId: string) => {
+    const existing = scenariosRef.current.find((s) => s.id === flowId);
+    if (
+      existing &&
+      existing.steps.length > 0 &&
+      existing.steps.every((st) => Boolean(st.codeSnippet))
+    ) {
+      return;
+    }
+    const detail = await fetchFlowDetail(flowId);
+    if (!detail) return;
+    startTransition(() => {
+      setSnapshot((prev) => {
+        if (!prev) return prev;
+        const nextScenarios = (prev.scenarios ?? []).map((sc) =>
+          sc.id === detail.flow.id ? detail.flow : sc
+        );
+        const detailNodeById = new Map(detail.nodes.map((n) => [n.id, n]));
+        const nextNodes = prev.nodes.map((n) => detailNodeById.get(n.id) ?? n);
+        return {
+          ...prev,
+          scenarios: nextScenarios,
+          nodes: nextNodes
+        };
+      });
+    });
+  }, []);
+
+  const handleDiveIntoFlow = useCallback(
+    (flowId: string) => {
+      setActiveFlowId(flowId);
+      setExpandedFlowIds((prev) => {
+        const next = new Set(prev);
+        next.add(flowId);
+        return next;
+      });
+      const scen = scenarios.find((s) => s.id === flowId);
+      const firstStep =
+        scen?.steps.find((st) => st.diffStatus !== "unchanged") ??
+        scen?.steps[0];
+      if (firstStep) {
+        setActiveStepId(firstStep.id);
+      }
+      if (scen && scen.steps[0] && !scen.steps[0].codeSnippet) {
+        void hydrateFlowDetail(flowId);
+      }
+      setCurrentDepth(1);
+      setCodeSheet(null);
+      setNavigationSeq((s) => s + 1);
+    },
+    [scenarios, hydrateFlowDetail]
+  );
+
+  const handleCollapseFlow = useCallback((flowId: string) => {
     setExpandedFlowIds((prev) => {
       const next = new Set(prev);
-      next.delete(scenarioId);
+      next.delete(flowId);
+      if (next.size === 0) {
+        setCurrentDepth(0);
+      }
       return next;
     });
     setNavigationSeq((s) => s + 1);
   }, []);
 
-  const handleSelectStepFromSidebar = useCallback(
-    (scenarioId: string, stepId: string) => {
-      setActiveScenarioId(scenarioId);
+  const handleToggleStepDesign = useCallback(
+    (flowId: string, stepId: string) => {
+      setActiveFlowId(flowId);
       setActiveStepId(stepId);
-      setExpandedFlowIds((prev) => {
+      setExpandedDesignStepIds((prev) => {
         const next = new Set(prev);
-        next.add(scenarioId);
+        if (next.has(stepId)) {
+          next.delete(stepId);
+          setCurrentDepth(1);
+        } else {
+          next.add(stepId);
+          setCurrentDepth(2);
+        }
         return next;
       });
-      if (view !== "overview") {
-        setView("overview");
-      }
+      void hydrateFlowDetail(flowId);
       setNavigationSeq((s) => s + 1);
     },
-    [view]
+    [hydrateFlowDetail]
   );
 
-  const handleFocusUnreached = useCallback(() => {
-    if (view !== "overview") {
-      setView("overview");
-    }
-    setCodeSheet(null);
-    setUnreachedFocusSeq((s) => s + 1);
-  }, [view]);
-
   const handleOpenStepCode = useCallback(
-    (scenarioId: string, stepId: string, line?: number | null) => {
-      setActiveScenarioId(scenarioId);
+    (flowId: string, stepId: string, line?: number | null) => {
+      setActiveFlowId(flowId);
       setActiveStepId(stepId);
+      void hydrateFlowDetail(flowId);
       setCodeSheet({
         lens: "scenarios",
-        scenarioId,
+        scenarioId: flowId,
         stepId,
         line: line ?? null,
-        returnLabel: getReturnLabel(view === "overview" ? "overview" : "flow")
+        returnLabel: expandedFlowIds.size > 0 ? "Back to Flow" : "Back to Map"
       });
     },
-    [getReturnLabel, view]
+    [expandedFlowIds.size, hydrateFlowDetail]
   );
 
   const handleOpenNodeCode = useCallback(
@@ -333,10 +371,10 @@ export function App() {
         nodeId,
         methodId: methodId ?? null,
         line: null,
-        returnLabel: getReturnLabel(view)
+        returnLabel: expandedFlowIds.size > 0 ? "Back to Flow" : "Back to Map"
       });
     },
-    [getReturnLabel, view]
+    [expandedFlowIds.size]
   );
 
   const handleOpenCodeFromElement = useCallback(
@@ -344,9 +382,7 @@ export function App() {
       if (el.kind === "step") {
         handleOpenStepCode(el.scenarioId, el.stepId);
       } else if (el.kind === "scenario") {
-        const scen = snapshot
-          ? resolveSnapshotScenarios(snapshot).find((s) => s.id === el.id)
-          : null;
+        const scen = scenarios.find((s) => s.id === el.id);
         if (scen && scen.steps[0]) {
           handleOpenStepCode(scen.id, scen.steps[0].id);
         }
@@ -361,22 +397,59 @@ export function App() {
         }
       }
     },
-    [handleOpenNodeCode, handleOpenStepCode, snapshot]
+    [handleOpenNodeCode, handleOpenStepCode, scenarios, snapshot]
   );
 
-  // Auto-collapse LeftSidebar into sleek 54px Icon Rail on narrow screens (<960px) when a right drawer opens
-  const openRightPanel = useCallback((panel: RightPanelKind) => {
-    setRightPanel(panel);
-    if (
-      panel !== null &&
-      typeof window !== "undefined" &&
-      window.innerWidth < 960
-    ) {
-      setSidebarCollapsed(true);
-    }
-  }, []);
+  const handleJumpToDepth = useCallback(
+    (depth: StrataDepthLevel) => {
+      if (depth === 0) {
+        setCodeSheet(null);
+        setExpandedDesignStepIds(new Set());
+        setExpandedFlowIds(new Set());
+        setCurrentDepth(0);
+        setNavigationSeq((s) => s + 1);
+        return;
+      }
+      if (depth === 1) {
+        setCodeSheet(null);
+        setExpandedDesignStepIds(new Set());
+        const targetFlowId = activeFlowId ?? scenarios[0]?.id;
+        if (targetFlowId) {
+          handleDiveIntoFlow(targetFlowId);
+        }
+        return;
+      }
+      if (depth === 2) {
+        setCodeSheet(null);
+        const targetFlow =
+          scenarios.find((s) => s.id === activeFlowId) ?? scenarios[0];
+        if (!targetFlow) return;
+        const targetStep =
+          targetFlow.steps.find((st) => st.id === activeStepId) ??
+          targetFlow.steps[0];
+        setExpandedFlowIds((prev) => new Set(prev).add(targetFlow.id));
+        if (targetStep) {
+          setActiveStepId(targetStep.id);
+          setExpandedDesignStepIds((prev) => new Set(prev).add(targetStep.id));
+        }
+        setCurrentDepth(2);
+        setNavigationSeq((s) => s + 1);
+        return;
+      }
+      // depth === 3 (Code)
+      const targetFlow =
+        scenarios.find((s) => s.id === activeFlowId) ?? scenarios[0];
+      const targetStep =
+        targetFlow?.steps.find((st) => st.id === activeStepId) ??
+        targetFlow?.steps[0];
+      if (targetFlow && targetStep) {
+        handleOpenStepCode(targetFlow.id, targetStep.id);
+      }
+    },
+    [activeFlowId, activeStepId, handleDiveIntoFlow, handleOpenStepCode, scenarios]
+  );
 
-  // Priority Escape Handler: Concept Popup -> CodeSheet (0ms instant back!) -> Settings -> Right Drawer
+  // Escape priority: Concept popup -> CodeSheet -> Settings -> Place Card
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -393,7 +466,6 @@ export function App() {
       if (settingsOpen) {
         return;
       }
-      setRightPanel(null);
       setSelected(null);
     };
     window.addEventListener("keydown", onKeyDown);
@@ -409,44 +481,51 @@ export function App() {
       }
     ) => {
       setSelected(el);
-      if (el) {
-        if (options?.tab || options?.focusChangeBox) {
-          setInspectorAction((prev) => ({
-            seq: (prev?.seq ?? 0) + 1,
-            tab: options.tab,
-            focusChangeBox: options.focusChangeBox
-          }));
-        }
-        openRightPanel("inspector");
-      } else {
-        setRightPanel((prev) => (prev === "inspector" ? null : prev));
+      if (el?.kind === "scenario") {
+        setActiveFlowId(el.id);
+      } else if (el?.kind === "step") {
+        setActiveFlowId(el.scenarioId);
+        setActiveStepId(el.stepId);
+      }
+      if (el && (options?.tab || options?.focusChangeBox)) {
+        setInspectorAction((prev) => ({
+          seq: (prev?.seq ?? 0) + 1,
+          tab: options.tab,
+          focusChangeBox: options.focusChangeBox
+        }));
       }
     },
-    [openRightPanel]
+    []
   );
 
-  const handleDrillDownStage = useCallback((_stageId: string) => {
-    setView("components");
-    setNavigationSeq((s) => s + 1);
-  }, []);
-
-  const handleOpenImprovement = useCallback(
-    (improvementId: string) => {
-      setFocusedImprovementId(improvementId);
-      setHighlightHotspots(true);
-      openRightPanel("improvements");
+  const handleToggleLayer = useCallback(
+    (layerId: string) => {
+      setLayerState((prev) => {
+        const layerObj = layers.find((l) => l.id === layerId);
+        const cur = prev.visibleById[layerId] ?? layerObj?.defaultVisible ?? false;
+        return {
+          ...prev,
+          visibleById: {
+            ...prev.visibleById,
+            [layerId]: !cur
+          }
+        };
+      });
     },
-    [openRightPanel]
+    [layers]
   );
 
-  const handleFocusNodeOnGraph = useCallback(
-    (nodeId: string) => {
-      setView("components");
-      setNavigationSeq((s) => s + 1);
-      setSelected({ kind: "node", id: nodeId });
-      openRightPanel("inspector");
+  const handleChangeLayerOpacity = useCallback(
+    (layerId: string, opacity: number) => {
+      setLayerState((prev) => ({
+        ...prev,
+        opacityById: {
+          ...prev.opacityById,
+          [layerId]: Math.max(0.1, Math.min(1, opacity))
+        }
+      }));
     },
-    [openRightPanel]
+    []
   );
 
   const handleSwitchTarget = useCallback(
@@ -459,14 +538,15 @@ export function App() {
     }) => {
       setSwitchingTarget(true);
       try {
+        clearClientFlowDetailCache();
         const nextSnap = await switchTarget(payload);
         setSnapshot(nextSnap);
         setSelected(null);
         setCodeSheet(null);
-        setActiveScenarioId(null);
-        setActiveStepId(null);
-        setSelectedSubsystemId(null);
-        setView("overview");
+        setExpandedFlowIds(new Set());
+        setExpandedDesignStepIds(new Set());
+        setCurrentDepth(0);
+        setActiveTriggerFilter("all");
         setNavigationSeq((s) => s + 1);
       } catch (err) {
         showTransientError(
@@ -482,6 +562,7 @@ export function App() {
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
+      clearClientFlowDetailCache();
       const [nextSnap, nextAuth] = await Promise.all([
         refreshSnapshot(),
         fetchAuthStatus()
@@ -544,10 +625,10 @@ export function App() {
   }, []);
 
   const handlePinChange = useCallback(
-    async (input: Omit<PinnedChangeItem, "id" | "createdAt">) => {
+    async (draft: Omit<PinnedChangeItem, "id" | "createdAt">) => {
       setSubmittingPin(true);
       try {
-        const { item, snapshot: nextSnap } = await addPinnedChange(input);
+        const { item, snapshot: nextSnap } = await addPinnedChange(draft);
         if (nextSnap) {
           setSnapshot(nextSnap);
         } else if (item) {
@@ -560,6 +641,14 @@ export function App() {
               : prev
           );
         }
+        // Automatically make the Planned Changes layer visible so the user sees their proposal sheet on the map!
+        setLayerState((prev) => ({
+          ...prev,
+          visibleById: {
+            ...prev.visibleById,
+            "layer-planned": true
+          }
+        }));
       } catch (err) {
         showTransientError(
           err instanceof Error ? err.message : "Failed to pin change."
@@ -571,91 +660,48 @@ export function App() {
     [showTransientError]
   );
 
-  const handleRemovePinned = useCallback(
-    async (id: string) => {
-      try {
-        const { snapshot: nextSnap } = await removePinnedChange(id);
-        if (nextSnap) {
-          setSnapshot(nextSnap);
-        } else {
-          setSnapshot((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  pinnedChanges: prev.pinnedChanges.filter((p) => p.id !== id)
-                }
-              : prev
-          );
-        }
-      } catch (err) {
-        showTransientError(
-          err instanceof Error ? err.message : "Failed to remove item."
-        );
-      }
-    },
-    [showTransientError]
-  );
+  const handleApplyAgent = useCallback(async (req: ApplyChangesRequest) => {
+    setApplyingAgent(true);
+    setAgentRun({
+      runId: `pending-${Date.now()}`,
+      status: "running",
+      mode: req.mode,
+      startedAt: new Date().toISOString(),
+      step:
+        req.mode === "pr"
+          ? "Preparing worktree branch and invoking coding agent..."
+          : "Applying requested changes to working tree...",
+      logs: []
+    });
 
-  const handleClearQueue = useCallback(async () => {
     try {
-      await clearAllPinnedChanges();
-      setSnapshot((prev) =>
-        prev ? { ...prev, pinnedChanges: [] } : prev
-      );
-    } catch (err) {
-      showTransientError(
-        err instanceof Error ? err.message : "Failed to clear queue."
-      );
-    }
-  }, [showTransientError]);
-
-  const handleApplyAgent = useCallback(
-    async (req: ApplyChangesRequest) => {
-      setApplyingAgent(true);
-      setAgentRun({
-        runId: `pending-${Date.now()}`,
-        status: "running",
-        mode: req.mode,
-        startedAt: new Date().toISOString(),
-        step:
-          req.mode === "pr"
-            ? "Preparing worktree branch and invoking coding agent..."
-            : "Applying requested changes to working tree...",
-        logs: []
-      });
-
-      try {
-        const { run, snapshot: nextSnap } = await applyChanges(req);
-        if (run) {
-          setAgentRun(run);
-        }
-        if (nextSnap) {
-          setSnapshot(nextSnap);
-        } else {
-          const refreshed = await refreshSnapshot().catch(() => null);
-          if (refreshed) {
-            setSnapshot(refreshed);
-          }
-        }
-      } catch (err) {
-        setAgentRun((prev) =>
-          prev
-            ? {
-                ...prev,
-                status: "failed",
-                error:
-                  err instanceof Error
-                    ? err.message
-                    : "Agent execution failed."
-              }
-            : null
-        );
-      } finally {
-        setApplyingAgent(false);
+      const { run, snapshot: nextSnap } = await applyChanges(req);
+      if (run) {
+        setAgentRun(run);
       }
-    },
-    []
-  );
+      if (nextSnap) {
+        setSnapshot(nextSnap);
+      } else {
+        const refreshed = await refreshSnapshot().catch(() => null);
+        if (refreshed) {
+          setSnapshot(refreshed);
+        }
+      }
+    } catch (err) {
+      setAgentRun((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: "failed",
+              error:
+                err instanceof Error ? err.message : "Agent execution failed."
+            }
+          : null
+      );
+    } finally {
+      setApplyingAgent(false);
+    }
+  }, []);
 
   const handleSaveSettings = useCallback(
     async (next: FlowLensSettings) => {
@@ -733,30 +779,12 @@ export function App() {
     [snapshot?.target.prMetadata?.number, showTransientError]
   );
 
-  const handleFocusMatchedScenario = useCallback(
-    (scenarioId: string, stepId?: string) => {
-      setActiveScenarioId(scenarioId);
-      setExpandedFlowIds((prev) => {
-        const next = new Set(prev);
-        next.add(scenarioId);
-        return next;
-      });
-      if (stepId) {
-        setActiveStepId(stepId);
-      }
-      setView("overview");
-      setCodeSheet(null);
-      setNavigationSeq((s) => s + 1);
-    },
-    []
-  );
-
   if (loading && !snapshot) {
     return (
       <div className="fl-fullscreen-state">
         <div className="fl-loader-card">
           <Loader2 size={24} className="fl-spin is-violet-icon" />
-          <h2>Synthesizing System Flow &amp; Architecture Graph</h2>
+          <h2>Synthesizing System Map &amp; Layers</h2>
           <p>Analyzing symbols, call chains, and diff blast radius...</p>
         </div>
       </div>
@@ -796,6 +824,12 @@ export function App() {
   }
 
   const language = settings.preferences.language;
+  const activeFlowObj =
+    scenarios.find((s) => s.id === activeFlowId) ?? scenarios[0] ?? null;
+  const activeStepObj =
+    activeFlowObj?.steps.find((st) => st.id === activeStepId) ??
+    activeFlowObj?.steps[0] ??
+    null;
 
   return (
     <div
@@ -824,94 +858,84 @@ export function App() {
         />
       )}
 
-      <main className="fl-workspace">
-        <LeftSidebar
+      <main className="fl-workspace is-fullbleed-map">
+        {/* 100%-Width GPU World Map */}
+        <WorldMapCanvas
           snapshot={snapshot}
-          authStatus={authStatus}
-          collapsed={sidebarCollapsed}
-          onToggleCollapsed={() => setSidebarCollapsed((v) => !v)}
-          view={view}
+          scenarios={scenarios}
+          coverage={coverage}
+          layers={layers}
+          layerState={layerState}
           expandedFlowIds={expandedFlowIds}
-          onChangeView={handleChangeView}
-          activeScenarioId={activeScenarioId}
+          expandedDesignStepIds={expandedDesignStepIds}
+          activeFlowId={activeFlowId}
           activeStepId={activeStepId}
-          onSelectScenario={handleSelectScenario}
-          onSelectStep={handleSelectStepFromSidebar}
+          selected={selected}
+          searchQuery={searchQuery}
+          activeTriggerFilter={activeTriggerFilter}
+          navigationSeq={navigationSeq}
+          currentDepth={currentDepth}
+          onDepthChange={setCurrentDepth}
+          onDiveIntoFlow={handleDiveIntoFlow}
+          onCollapseFlow={handleCollapseFlow}
+          onToggleStepDesign={handleToggleStepDesign}
+          onSelectElement={handleSelectElement}
           onOpenStepCode={handleOpenStepCode}
-          onFocusUnreached={handleFocusUnreached}
-          onSelectNode={(nodeId) =>
-            handleSelectElement({ kind: "node", id: nodeId })
-          }
           onOpenNodeCode={handleOpenNodeCode}
-          selectedSubsystemId={selectedSubsystemId}
-          onSelectSubsystem={setSelectedSubsystemId}
-          onlyChanged={onlyChanged}
-          onToggleOnlyChanged={(v) => setOnlyChanged(v)}
+          onPrefetchFlowDetail={(flowId) => void hydrateFlowDetail(flowId)}
+        />
+
+        {/* Floating Surface 1: Top-Left Google-Maps Search & Target Omnibar + Filter Strip */}
+        <MapOmnibar
+          snapshot={snapshot}
+          scenarios={scenarios}
+          authStatus={authStatus}
           searchQuery={searchQuery}
           onChangeSearchQuery={setSearchQuery}
+          activeTriggerFilter={activeTriggerFilter}
+          onChangeTriggerFilter={setActiveTriggerFilter}
           sseConnected={sseConnected}
           refreshing={refreshing}
           switchingTarget={switchingTarget}
-          improvementsOpen={rightPanel === "improvements"}
-          queueOpen={rightPanel === "queue"}
-          language={language}
+          onSelectFlow={handleDiveIntoFlow}
+          onSelectStep={(fid, sid) => {
+            handleDiveIntoFlow(fid);
+            setActiveStepId(sid);
+          }}
           onSwitchTarget={handleSwitchTarget}
-          onStartChangeWalkthrough={() =>
-            setWalkthroughTriggerSeq((s) => s + 1)
-          }
-          onRefresh={() => void handleRefresh()}
-          onToggleImprovements={() =>
-            openRightPanel(
-              rightPanel === "improvements" ? null : "improvements"
-            )
-          }
-          onToggleQueue={() =>
-            openRightPanel(rightPanel === "queue" ? null : "queue")
-          }
-          onOpenSettings={() => setSettingsOpen(true)}
-          onOpenBuildComposer={() =>
-            setComposerTrigger((prev) => ({
-              seq: (prev?.seq ?? 0) + 1,
-              mode: "build"
-            }))
-          }
           onMergePullRequest={handleMergePullRequest}
+          onRefresh={() => void handleRefresh()}
+          onOpenSettings={() => setSettingsOpen(true)}
           onConnectAccount={handleConnectAccount}
           onDisconnectAccount={handleDisconnectAccount}
         />
 
-        <div className="fl-canvas-area">
-          <Suspense fallback={null}>
-            <UnifiedFlowCanvas
-              snapshot={snapshot}
-              view={view}
-              expandedFlowIds={expandedFlowIds}
-              activeScenarioId={activeScenarioId}
-              activeStepId={activeStepId}
-              selectedSubsystemId={selectedSubsystemId}
-              selected={selected}
-              navigationSeq={navigationSeq}
-              unreachedFocusSeq={unreachedFocusSeq}
-              walkthroughTriggerSeq={walkthroughTriggerSeq}
-              onlyChanged={onlyChanged}
-              searchQuery={searchQuery}
-              highlightHotspots={highlightHotspots}
-              onChangeView={handleChangeView}
-              onSelectScenario={handleSelectScenario}
-              onCollapseFlowRegion={handleCollapseFlowRegion}
-              onPlayheadStepChange={(stepId) => setActiveStepId(stepId)}
-              onOpenStepCode={handleOpenStepCode}
-              onOpenNodeCode={handleOpenNodeCode}
-              onResetFilters={() => {
-                setOnlyChanged(false);
-                setSearchQuery("");
-                setSelectedSubsystemId(null);
-              }}
-              onSelectElement={handleSelectElement}
-              onOpenImprovement={handleOpenImprovement}
-            />
-          </Suspense>
+        {/* Floating Surface 2: Bottom-Left 3D Geological Strata Depth Navigator + Thematic Layer Stack */}
+        <StrataNavigator
+          repoName={snapshot.target.repoName}
+          currentDepth={currentDepth}
+          activeFlow={activeFlowObj}
+          activeStep={activeStepObj}
+          codeOpen={Boolean(codeSheet)}
+          layers={layers}
+          layerState={layerState}
+          applyingAgent={applyingAgent}
+          onJumpToDepth={handleJumpToDepth}
+          onToggleLayer={handleToggleLayer}
+          onChangeLayerOpacity={handleChangeLayerOpacity}
+          onSetPeekingBase={(peeking) =>
+            setLayerState((prev) => ({ ...prev, peekingBase: peeking }))
+          }
+          onExecutePlannedChanges={(mode) =>
+            void handleApplyAgent({
+              mode,
+              items: snapshot.pinnedChanges
+            })
+          }
+        />
 
+        {/* Floating Surface 3 (Contextual): Place Card when an item is selected, else compact Ask/Build pill */}
+        {!selected && !codeSheet && (
           <CommandComposer
             snapshot={snapshot}
             codeSheetOpen={Boolean(codeSheet)}
@@ -919,10 +943,13 @@ export function App() {
             applyingAgent={applyingAgent}
             externalModeTrigger={composerTrigger}
             onAskSystem={askDeepQuestion}
-            onFocusMatchedScenario={handleFocusMatchedScenario}
+            onFocusMatchedScenario={(fid, sid) => {
+              handleDiveIntoFlow(fid);
+              if (sid) setActiveStepId(sid);
+            }}
             onBuildFeature={handleApplyAgent}
           />
-        </div>
+        )}
 
         {codeSheet && (
           <CodeSheet
@@ -944,12 +971,14 @@ export function App() {
             onSelectCollaborator={(nodeId) =>
               handleSelectElement({ kind: "node", id: nodeId })
             }
-            onOpenImprovement={handleOpenImprovement}
+            onOpenImprovement={(impId) =>
+              handleSelectElement({ kind: "improvement", id: impId })
+            }
           />
         )}
 
         <Suspense fallback={null}>
-          {rightPanel === "inspector" && selected && (
+          {selected && (
             <InspectorDrawer
               snapshot={snapshot}
               selected={selected}
@@ -958,63 +987,17 @@ export function App() {
               submittingPin={submittingPin}
               applyingAgent={applyingAgent}
               requestedAction={inspectorAction}
-              onClose={() => {
-                setRightPanel(null);
-                setSelected(null);
-              }}
-              onSelectElement={(el) => {
-                setSelected(el);
-                openRightPanel("inspector");
-              }}
-              onDrillDownStage={handleDrillDownStage}
-              onOpenImprovement={handleOpenImprovement}
+              onClose={() => setSelected(null)}
+              onSelectElement={(el) => setSelected(el)}
+              onDrillDownStage={(id) => handleDiveIntoFlow(id)}
+              onOpenImprovement={(impId) =>
+                setSelected({ kind: "improvement", id: impId })
+              }
               onAskQuestion={handleAskQuestion}
               onPinChange={handlePinChange}
               onApplyNow={handleApplyAgent}
               onOpenCodeSheet={handleOpenCodeFromElement}
-            />
-          )}
-
-          {rightPanel === "improvements" && (
-            <ImprovementsDrawer
-              snapshot={snapshot}
-              focusedImprovementId={focusedImprovementId}
-              highlightHotspots={highlightHotspots}
-              language={language}
-              applyingAgent={applyingAgent}
-              onToggleHighlightHotspots={() => setHighlightHotspots((v) => !v)}
-              onClose={() => setRightPanel(null)}
-              onFocusNodeOnGraph={handleFocusNodeOnGraph}
-              onAskAboutImprovement={(el) => {
-                setSelected(el);
-                openRightPanel("inspector");
-              }}
-              onPinImprovement={handlePinChange}
-              onApplyImprovementPr={handleApplyAgent}
-            />
-          )}
-
-          {rightPanel === "queue" && (
-            <ChangeQueueDrawer
-              pinnedChanges={snapshot.pinnedChanges}
-              language={language}
-              applyingAgent={applyingAgent}
-              onClose={() => setRightPanel(null)}
-              onRemoveItem={handleRemovePinned}
-              onClearAll={handleClearQueue}
-              onFocusPinnedItem={(item) => {
-                if (item.targetType === "stage") {
-                  setView("components");
-                  setNavigationSeq((s) => s + 1);
-                  setSelected({ kind: "stage", id: item.targetId });
-                  openRightPanel("inspector");
-                } else if (item.targetType === "node") {
-                  handleFocusNodeOnGraph(item.targetId);
-                } else if (item.targetType === "improvement") {
-                  handleOpenImprovement(item.targetId);
-                }
-              }}
-              onExecuteBatch={handleApplyAgent}
+              onDiveIntoScenario={handleDiveIntoFlow}
             />
           )}
         </Suspense>
@@ -1030,16 +1013,16 @@ export function App() {
         }
       />
 
-      {settingsOpen && (
-        <Suspense fallback={null}>
+      <Suspense fallback={null}>
+        {settingsOpen && (
           <SettingsModal
             snapshot={snapshot}
             initialSettings={settings}
-            onSaveSettings={handleSaveSettings}
             onClose={() => setSettingsOpen(false)}
+            onSaveSettings={handleSaveSettings}
           />
-        </Suspense>
-      )}
+        )}
+      </Suspense>
     </div>
   );
 }

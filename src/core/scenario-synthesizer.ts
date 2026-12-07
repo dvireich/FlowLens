@@ -186,6 +186,9 @@ function buildScenarioTitle(params: {
     if (lowerName === "flowlensengine" && lowerMethod === "refresh") {
       return "Analyze Repository Diff & Synthesize Architecture Snapshot";
     }
+    if (lowerName === "flowlensengine" && lowerMethod === "loadtarget") {
+      return "Switch Repository, Branch, or Pull Request Target";
+    }
   }
 
   let leadPhrase = "";
@@ -193,7 +196,11 @@ function buildScenarioTitle(params: {
     leadPhrase = humanizeMethodAction(focusMethod.name);
   } else {
     const primaryMethod = triggerNode.methods.find(
-      (m) => m.diffStatus !== "removed" && isMeaningfulEntryMethod(m.name)
+      (m) =>
+        m.diffStatus !== "removed" &&
+        m.visibility !== "private" &&
+        m.visibility !== "protected" &&
+        isMeaningfulEntryMethod(m.name)
     );
     const domainSubject = extractDomainSubjectTitle(triggerNode);
 
@@ -207,6 +214,8 @@ function buildScenarioTitle(params: {
       leadPhrase = `Handle ${domainSubject} Tool Request`;
     } else if (triggerKind === "event_consumer") {
       leadPhrase = `Consume ${domainSubject} Events`;
+    } else if (triggerKind === "scheduled_job") {
+      leadPhrase = `Run Scheduled ${domainSubject}`;
     } else if (triggerKind === "ui_action") {
       leadPhrase = `Handle ${domainSubject} Interaction`;
     } else {
@@ -219,36 +228,17 @@ function buildScenarioTitle(params: {
   const hasSql = externalDeps.some(
     (d) => d.kind === "sql-database" || d.kind === "cosmos-nosql"
   );
-  const hasQueue = externalDeps.some(
-    (d) => d.kind === "azure-eventhub" || d.kind === "service-bus"
-  );
-  const hasForge = externalDeps.some(
-    (d) => d.kind === "github" || d.kind === "azure-devops"
-  );
-  const hasAi = externalDeps.some((d) => d.kind === "ai-provider");
 
+  // Only append a concise persistence outcome when an HTTP/API flow directly commits SQL state;
+  // never glue mechanical `& Persist Settings Store` or `& Complete X` tails onto unrelated flows!
   let tailPhrase = "";
-  if (hasSql || lastStep?.kind === "repository") {
+  if (triggerKind === "http_route" && hasSql && !focusMethod) {
     const noun =
-      lastSubject && !leadPhrase.toLowerCase().includes(lastSubject.toLowerCase())
-        ? `${lastSubject} Records`
-        : "Order & Ledger State";
-    const cleanNoun =
-      lastSubject && leadPhrase.toLowerCase().includes(lastSubject.toLowerCase())
+      lastSubject &&
+      !leadPhrase.toLowerCase().includes(lastSubject.toLowerCase())
         ? `${lastSubject} State`
-        : noun;
-    tailPhrase = hasSql ? `Persist SQL ${cleanNoun}` : `Persist ${cleanNoun}`;
-  } else if (hasQueue) {
-    tailPhrase = "Publish Stream Events";
-  } else if (hasForge) {
-    tailPhrase = "Sync Pull Request State";
-  } else if (hasAi) {
-    tailPhrase = "Run AI Semantic Analysis";
-  } else if (lastStep && lastStep.id !== triggerNode.id) {
-    const cleanLast = getCleanNodeTitle(lastStep);
-    if (!leadPhrase.toLowerCase().includes(cleanLast.toLowerCase())) {
-      tailPhrase = `Complete ${cleanLast}`;
-    }
+        : "Order & Ledger State";
+    tailPhrase = `Persist SQL ${noun}`;
   }
 
   const rawTitle = tailPhrase ? `${leadPhrase} & ${tailPhrase}` : leadPhrase;
@@ -889,17 +879,41 @@ export function synthesizeScenariosWithCoverage(
     return nonSharedOut.length === 0;
   };
 
-  // 1. Collect EVERY detected entrypoint seed — zero cap, zero silent drop!
+  // 1. Collect EVERY real entrypoint seed — zero cap, zero internal helper promotion!
   const nonTrivialCodeNodes = codeNodes.filter(
     (n) =>
       n.diffStatus !== "removed" &&
       n.kind !== "interface" &&
+      !n.isBarrel &&
       !isPureContractOrFixtureModule(n)
   );
 
   const activeConcreteNodes = nonTrivialCodeNodes.filter(
     (n) => !isTrivialUtilityLeaf(n)
   );
+
+  // If a bootstrap root (e.g. Program.cs / main.py / standalone main.tsx) mounts components that have no trigger yet,
+  // promote the bootstrap root itself as an entrypoint; if it mounts an existing trigger (e.g. main.tsx -> App.tsx),
+  // fold the bootstrap root into that target flow below!
+  const triggerNodeIdSet = new Set(
+    nonTrivialCodeNodes.filter((n) => Boolean(n.triggerKind)).map((n) => n.id)
+  );
+  for (const node of nonTrivialCodeNodes) {
+    if (!node.isBootstrapRoot || node.triggerKind) continue;
+    const outTargets = (activeOutEdges.get(node.id) ?? []).map((e) => e.target);
+    const mountsExistingTrigger = outTargets.some((tid) =>
+      triggerNodeIdSet.has(tid)
+    );
+    if (!mountsExistingTrigger) {
+      node.triggerKind =
+        node.layer === "presentation" ? "ui_action" : "orchestrator";
+      node.triggerLabel =
+        node.layer === "presentation"
+          ? "Application Bootstrap · UI Entry"
+          : "Application Bootstrap · Entry";
+      triggerNodeIdSet.add(node.id);
+    }
+  }
 
   const seeds: CandidateSeed[] = [];
   for (const node of nonTrivialCodeNodes) {
@@ -915,35 +929,58 @@ export function synthesizeScenariosWithCoverage(
     }
   }
 
-  // Add method-scoped sub-workflow seeds on multi-capability entrypoints as explicit variants
+  // Promote public operations on class/controller/service entrypoints ONLY when externally invoked
+  // across module boundaries (or decorated as routes) — never promote internal module helper functions!
+  const externallyInvokedMethods = new Set<string>();
+  for (const e of edges) {
+    if (
+      e.diffStatus !== "removed" &&
+      e.source !== e.target &&
+      e.targetMethod
+    ) {
+      externallyInvokedMethods.add(`${e.target}::${e.targetMethod}`);
+    }
+  }
+
   for (const node of nonTrivialCodeNodes) {
-    const isMultiCapabilityEntry =
+    const isClassOrControllerEntry =
       Boolean(node.triggerKind) &&
-      (node.triggerKind === "orchestrator" ||
-        node.triggerKind === "http_route" ||
-        node.triggerKind === "mcp_tool" ||
-        node.triggerKind === "cli_command");
-    if (!isMultiCapabilityEntry || node.methods.length < 2) {
+      (node.kind === "class" ||
+        node.kind === "controller" ||
+        node.kind === "service");
+    if (!isClassOrControllerEntry || node.methods.length < 2) {
       continue;
     }
-    const nodeEdges = activeOutEdges.get(node.id) ?? [];
-    const distinctMeaningfulMethods = node.methods.filter((method) => {
+    const publicOperations = node.methods.filter((method) => {
       if (
         method.diffStatus === "removed" ||
+        method.visibility === "private" ||
+        method.visibility === "protected" ||
+        method.visibility === "internal" ||
         !isMeaningfulEntryMethod(method.name)
       ) {
         return false;
       }
-      return (
-        nodeEdges.some((e) => e.sourceMethod === method.name) ||
-        method.callsInternal.length > 0 ||
-        method.callsExternal.length > 0
-      );
+      // Exclude thin lifecycle wrappers (`initialize`) that only delegate to `this.<otherPublicMethod>()`
+      const onlyDelegatesToSelf =
+        method.callsInternal.length > 0 &&
+        method.callsExternal.length === 0 &&
+        method.callsInternal.every((c) =>
+          node.methods.some(
+            (other) =>
+              other.name !== method.name &&
+              (c === other.name || c.endsWith(`.${other.name}`))
+          )
+        );
+      if (onlyDelegatesToSelf) {
+        return false;
+      }
+      return externallyInvokedMethods.has(`${node.id}::${method.name}`);
     });
-    if (distinctMeaningfulMethods.length < 2) {
+    if (publicOperations.length < 2) {
       continue;
     }
-    for (const method of distinctMeaningfulMethods) {
+    for (const method of publicOperations) {
       seeds.push({
         triggerNode: node,
         triggerKind: node.triggerKind!,
@@ -1825,12 +1862,84 @@ export function synthesizeScenariosWithCoverage(
     cand.scenario.journeyRootId = resolveJourneyRoot(cand.scenario.id);
   }
 
-  // 5. Compute Provable Module Coverage (`FlowCoverageSummary`)
+  // Fold UI / App Bootstrap Roots (e.g. `src/ui/main.tsx` mounting `<App />`) into the entry step of the flow they boot!
+  for (const bootNode of nonTrivialCodeNodes) {
+    if (!bootNode.isBootstrapRoot) continue;
+    for (const outEdge of activeOutEdges.get(bootNode.id) ?? []) {
+      const mountedFlow = primaryByTriggerNode.get(outEdge.target);
+      if (mountedFlow && mountedFlow.scenario.steps[0]) {
+        const entryStep = mountedFlow.scenario.steps[0];
+        if (
+          entryStep.nodeId !== bootNode.id &&
+          !entryStep.collaboratorNodeIds.includes(bootNode.id)
+        ) {
+          entryStep.collaboratorNodeIds.unshift(bootNode.id);
+        }
+        mountedFlow.allCoveredNodeIds.add(bootNode.id);
+      }
+    }
+  }
+
+  // Expand coverage transitively across `imports`/`calls` from each step's collaborators, recording on the owning step!
+  for (const cand of accepted) {
+    for (const step of cand.scenario.steps) {
+      let stepExpanded = true;
+      const stepNodes = new Set<string>([
+        step.nodeId,
+        ...step.collaboratorNodeIds
+      ]);
+      while (stepExpanded) {
+        stepExpanded = false;
+        for (const ownerId of Array.from(stepNodes)) {
+          for (const outEdge of activeOutEdges.get(ownerId) ?? []) {
+            const dst = nodeById.get(outEdge.target);
+            if (
+              dst &&
+              dst.diffStatus !== "removed" &&
+              dst.kind !== "external" &&
+              dst.kind !== "interface" &&
+              !dst.isBarrel &&
+              !dst.triggerKind &&
+              !isPureContractOrFixtureModule(dst) &&
+              !stepNodes.has(dst.id) &&
+              !cand.activeNodeIds.has(dst.id)
+            ) {
+              stepNodes.add(dst.id);
+              step.collaboratorNodeIds.push(dst.id);
+              cand.allCoveredNodeIds.add(dst.id);
+              stepExpanded = true;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 5. Compute Provable Module Coverage (`FlowCoverageSummary`) with structural dead-code evidence
   const globallyCoveredSet = new Set<string>();
   for (const cand of accepted) {
     for (const nid of cand.allCoveredNodeIds) {
       globallyCoveredSet.add(nid);
     }
+  }
+
+  const activeInboundFromMap = new Map<string, string[]>();
+  for (const e of edges) {
+    if (
+      e.diffStatus === "removed" ||
+      e.kind === "implements" ||
+      e.kind === "external_io" ||
+      e.source === e.target
+    ) {
+      continue;
+    }
+    const src = nodeById.get(e.source);
+    if (!src || src.diffStatus === "removed" || src.isBarrel) continue;
+    const list = activeInboundFromMap.get(e.target) ?? [];
+    if (!list.includes(src.name)) {
+      list.push(src.name);
+    }
+    activeInboundFromMap.set(e.target, list);
   }
 
   const coveredModuleIds: string[] = [];
@@ -1840,8 +1949,9 @@ export function synthesizeScenariosWithCoverage(
     if (globallyCoveredSet.has(mod.id)) {
       coveredModuleIds.push(mod.id);
     } else {
+      const inboundCallers = activeInboundFromMap.get(mod.id) ?? [];
       const hasAnyEdge =
-        (activeInCount.get(mod.id) ?? 0) > 0 ||
+        inboundCallers.length > 0 ||
         (activeOutEdges.get(mod.id)?.length ?? 0) > 0;
       const reason: UnreachedModuleItem["reason"] =
         mod.layer === "shared"
@@ -1849,6 +1959,11 @@ export function synthesizeScenariosWithCoverage(
           : hasAnyEdge
             ? "unwired_component"
             : "isolated_module";
+      const evidence =
+        inboundCallers.length === 0
+          ? "0 callers and 0 imports from any module in the repository"
+          : `Referenced only by unreached code (${inboundCallers.slice(0, 2).join(", ")}) — 0 paths from any entrypoint`;
+
       unreachedModules.push({
         nodeId: mod.id,
         name: mod.name,
@@ -1857,7 +1972,8 @@ export function synthesizeScenariosWithCoverage(
         layer: mod.layer,
         kind: mod.kind,
         diffStatus: mod.diffStatus,
-        reason
+        reason,
+        evidence
       });
     }
   }

@@ -82,6 +82,24 @@ claude mcp add flowlens -- npx -y github:dvireich/FlowLens mcp
 
 ---
 
+## 🗺️ Spatial Architecture, Pluggable Layers & Motion Spec
+
+FlowLens separates **Zoom Depth (LOD)** from **Thematic Map Layers** over a single GPU-accelerated coordinate space:
+
+- **Progressive Depth Strata (`L0` → `L1` → `L2` → `L3`):**
+  - `L0` **System Map**: Landmark and standard flow containers (title + one-line purpose + 2.5D sub-flow depth stack).
+  - `L1` **Flow Steps**: Staggered causal step cards inside the parent container shell, routed via obstacle-avoiding orthogonal paths.
+  - `L2` **Design**: Guard rules, data contracts, and DI collaborator bindings.
+  - `L3` **Code**: Syntax-highlighted source & unified diff (`GET /api/flow/:id/detail` loaded on demand and cached client-side).
+- **Extensible Thematic `MapLayer` Stack (`snapshot.layers`):**
+  - Built-in layers: `change` (PR/branch diff tracing-paper sheet with opacity & base-map peek), `planned` (pending proposals & live agent runs anchored to target nodes), `improvements` (violet hotspot insights), `journeys` (bundled cross-flow routes), `external-services`, and `coverage` (`Possibly dead code` with structural reachability evidence).
+  - **Custom & Pattern Layers (Planned Extension Point):** `MapLayer` is a plain serializable JSON spec (`kind`, `style`, `nodeAnnotations`, `edgeOverlays`, `regionOverlays`, `proposedNodes` with `fit`/`conflict`/`proposed` status). Custom layers can be registered via `registerMapLayerProducer` (`src/core/map-layers.ts`) or dropped into `.flowlens/layers/*.json` and render automatically without UI changes.
+- **Unified Motion System:**
+  - **Camera:** Critically damped 2nd-order spring (`ω₀ = 15.5 rad/s`, `ζ = 1.0`) carrying live wheel/trackpad velocity across pan, focal-point `Ctrl/⌘`+scroll zoom, and `flyTo` transitions (`0` React state re-renders per frame).
+  - **Transitions:** Container dive morph (`340ms cubic-bezier(0.22, 1, 0.36, 1)`), inner step rise stagger (`24ms` per step), orthogonal edge path draw-in (`320ms`), micro-interactions (`140ms`), and full `prefers-reduced-motion: reduce` support.
+
+---
+
 ## 🛠️ Development & Testing
 
 ```bash

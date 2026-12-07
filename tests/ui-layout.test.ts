@@ -39,6 +39,7 @@ import {
   tokenizeUnifiedDiffRows
 } from "../src/ui/syntaxHighlight";
 import type { ArchNode, FlowLensSnapshot } from "../src/ui/types";
+import { computeWorldMapLayout } from "../src/ui/worldLayoutEngine";
 import { resolveLodTierFromZoom } from "../src/ui/zoomContext";
 
 describe("FlowLens UI Layout, Filtering & Badge Contracts", () => {
@@ -872,5 +873,84 @@ describe("FlowLens UI Layout, Filtering & Badge Contracts", () => {
     expect(resolveLodTierFromZoom(1.24, "standard")).toBe("deep");
     expect(resolveLodTierFromZoom(1.15, "deep")).toBe("deep");
     expect(resolveLodTierFromZoom(1.08, "deep")).toBe("standard");
+  });
+
+  it("computes non-overlapping worldLayoutEngine regions and routes orthogonal edges around intermediate obstacles", () => {
+    const snap = createDemoSnapshot();
+    const scenarios = snap.scenarios ?? [];
+    // Link scenario 0 -> scenario 2 across columns to test obstacle-avoiding orthogonal routing
+    if (scenarios.length >= 3) {
+      scenarios[0]!.continuesInto = [scenarios[2]!.id];
+      scenarios[2]!.calledFrom = [scenarios[0]!.id];
+    }
+
+    const overviewLayout = computeWorldMapLayout({
+      scenarios,
+      nodes: snap.nodes,
+      edges: snap.edges,
+      coverageItemCount: 2,
+      expandedFlowIds: [],
+      expandedDesignStepIds: []
+    });
+
+    expect(overviewLayout.regions).toHaveLength(scenarios.length);
+
+    // Zero collision-box intersections in overview (including 2.5D stack overhang!)
+    for (let i = 0; i < overviewLayout.regions.length; i += 1) {
+      for (let j = i + 1; j < overviewLayout.regions.length; j += 1) {
+        const a = overviewLayout.regions[i]!.collisionBounds;
+        const b = overviewLayout.regions[j]!.collisionBounds;
+        const ox = a.x < b.x + b.width && a.x + a.width > b.x;
+        const oy = a.y < b.y + b.height && a.y + b.height > b.y;
+        expect(ox && oy).toBe(false);
+      }
+    }
+
+    // Zero collision-box intersections after diving into a flow + expanding step design
+    const divedLayout = computeWorldMapLayout({
+      scenarios,
+      nodes: snap.nodes,
+      edges: snap.edges,
+      coverageItemCount: 2,
+      expandedFlowIds: [scenarios[0]!.id],
+      expandedDesignStepIds: [scenarios[0]!.steps[0]!.id]
+    });
+
+    for (let i = 0; i < divedLayout.regions.length; i += 1) {
+      for (let j = i + 1; j < divedLayout.regions.length; j += 1) {
+        const a = divedLayout.regions[i]!.collisionBounds;
+        const b = divedLayout.regions[j]!.collisionBounds;
+        const ox = a.x < b.x + b.width && a.x + a.width > b.x;
+        const oy = a.y < b.y + b.height && a.y + b.height > b.y;
+        expect(ox && oy).toBe(false);
+      }
+    }
+
+    // Every routed journey edge avoids all non-endpoint region boxes!
+    for (const edge of divedLayout.edges.filter((e) => e.kind === "journey")) {
+      for (const reg of divedLayout.regions) {
+        if (
+          reg.scenario.id === edge.sourceId ||
+          reg.scenario.id === edge.targetId
+        ) {
+          continue;
+        }
+        const box = reg.bounds;
+        for (let k = 0; k < edge.points.length - 1; k += 1) {
+          const p1 = edge.points[k]!;
+          const p2 = edge.points[k + 1]!;
+          const minX = Math.min(p1.x, p2.x);
+          const maxX = Math.max(p1.x, p2.x);
+          const minY = Math.min(p1.y, p2.y);
+          const maxY = Math.max(p1.y, p2.y);
+          const hit =
+            maxX > box.x + 1 &&
+            minX < box.x + box.width - 1 &&
+            maxY > box.y + 1 &&
+            minY < box.y + box.height - 1;
+          expect(hit).toBe(false);
+        }
+      }
+    }
   });
 });

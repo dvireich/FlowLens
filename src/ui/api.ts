@@ -1079,7 +1079,8 @@ export function normalizeSnapshot(payload: unknown): FlowLensSnapshot {
                     "isolated_module"
                   ) as NonNullable<
                     FlowLensSnapshot["flowCoverage"]
-                  >["unreachedModules"][number]["reason"])
+                  >["unreachedModules"][number]["reason"]),
+                  evidence: item.evidence ? asString(item.evidence) : undefined
                 };
               })
             : [],
@@ -1092,6 +1093,9 @@ export function normalizeSnapshot(payload: unknown): FlowLensSnapshot {
             scenarios.length
           )
         }
+      : undefined,
+    layers: Array.isArray(root.layers)
+      ? (root.layers as FlowLensSnapshot["layers"])
       : undefined,
     improvements,
     pinnedChanges,
@@ -1261,7 +1265,57 @@ async function requestJson<T>(
   return { status: response.status, data: parsed as T };
 }
 
-export async function fetchSnapshot(): Promise<{
+const flowDetailCache = new Map<
+  string,
+  { flow: FlowScenario; nodes: ArchNode[] }
+>();
+const inFlightFlowDetail = new Map<
+  string,
+  Promise<{ flow: FlowScenario; nodes: ArchNode[] } | null>
+>();
+
+export function clearClientFlowDetailCache(): void {
+  flowDetailCache.clear();
+  inFlightFlowDetail.clear();
+}
+
+export async function fetchFlowDetail(
+  flowId: string
+): Promise<{ flow: FlowScenario; nodes: ArchNode[] } | null> {
+  if (!flowId || isDemoModeRequested()) {
+    return null;
+  }
+  const cached = flowDetailCache.get(flowId);
+  if (cached) {
+    return cached;
+  }
+  const inflight = inFlightFlowDetail.get(flowId);
+  if (inflight) {
+    return inflight;
+  }
+  const req = requestJson<{ flow?: unknown; nodes?: unknown[] }>(
+    `/api/flow/${encodeURIComponent(flowId)}/detail`
+  )
+    .then(({ data }) => {
+      if (!data?.flow) return null;
+      const normalized = {
+        flow: normalizeScenario(data.flow, 0),
+        nodes: Array.isArray(data.nodes) ? data.nodes.map(normalizeNode) : []
+      };
+      flowDetailCache.set(flowId, normalized);
+      return normalized;
+    })
+    .catch(() => null)
+    .finally(() => {
+      inFlightFlowDetail.delete(flowId);
+    });
+  inFlightFlowDetail.set(flowId, req);
+  return req;
+}
+
+export async function fetchSnapshot(options?: {
+  lod?: 0 | "full";
+}): Promise<{
   snapshot: FlowLensSnapshot;
   isDemo: boolean;
 }> {
@@ -1269,7 +1323,8 @@ export async function fetchSnapshot(): Promise<{
     return { snapshot: createDemoSnapshot(), isDemo: true };
   }
   try {
-    const { data } = await requestJson<unknown>("/api/snapshot");
+    const query = options?.lod === 0 ? "?lod=0" : "";
+    const { data } = await requestJson<unknown>(`/api/snapshot${query}`);
     return { snapshot: normalizeSnapshot(data), isDemo: false };
   } catch (err) {
     if (isDemoModeRequested()) {

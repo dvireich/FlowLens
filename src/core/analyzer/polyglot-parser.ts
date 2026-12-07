@@ -1764,12 +1764,14 @@ function formatTitleCaseSubject(rawName: string): string {
 
 function detectNodeTrigger(
   node: ArchNode,
-  allLines: string[]
+  strippedLines: string[],
+  imports: string[] = []
 ): { triggerKind: TriggerKind; triggerLabel: string } | null {
   if (
     node.kind === "interface" ||
     node.kind === "external" ||
-    node.layer === "shared"
+    node.layer === "shared" ||
+    node.isBarrel
   ) {
     return null;
   }
@@ -1786,8 +1788,28 @@ function detectNodeTrigger(
   }
 
   const contextStart = Math.max(0, node.startLine - 4);
-  const nodeSource = allLines.slice(contextStart, node.endLine).join("\n");
+  const nodeSource = strippedLines.slice(contextStart, node.endLine).join("\n");
   const subject = formatTitleCaseSubject(node.name);
+  const isPresentationUiModule =
+    node.layer === "presentation" || lowerPath.includes("/ui/");
+
+  if (isPresentationUiModule) {
+    const isReactViewFile =
+      lowerPath.endsWith(".tsx") || lowerPath.endsWith(".jsx");
+    const isChildComponentDir = lowerPath.includes("/components/");
+    if (
+      isReactViewFile &&
+      !isChildComponentDir &&
+      (/(?:Page|App|Workspace|Dashboard)$/i.test(node.name) ||
+        lowerName === "app")
+    ) {
+      return {
+        triggerKind: "ui_action",
+        triggerLabel: "User Action · Interactive UI"
+      };
+    }
+    return null;
+  }
 
   if (
     lowerPath.endsWith("mcp-server.ts") ||
@@ -1832,9 +1854,7 @@ function detectNodeTrigger(
     /^\s*@(?:app|router)\.(?:get|post|put|delete|patch|route)\b/m.test(nodeSource);
   const hasApiRouteCheck =
     node.layer === "api" &&
-    /\bpathname\s*===\s*["']\/api\/|\bpathname\.startsWith\(\s*["']\/api\//.test(
-      nodeSource
-    );
+    /\bpathname\s*===\s*|\bpathname\.startsWith\s*\(/.test(nodeSource);
   const hasHttpRoute =
     hasHttpServer ||
     node.kind === "controller" ||
@@ -1845,7 +1865,7 @@ function detectNodeTrigger(
 
   if (hasHttpRoute) {
     if (hasHttpServer) {
-      const hasSse = /text\/event-stream|\bsse\b/i.test(nodeSource);
+      const hasSse = /\bwriteHead\b|\bsseClients\b|\bsse\b/i.test(nodeSource);
       return {
         triggerKind: "http_route",
         triggerLabel: hasSse
@@ -1895,28 +1915,20 @@ function detectNodeTrigger(
     };
   }
 
+  const hasCopilotOrExtImport = imports.some((imp) =>
+    /(?:@microsoft\/copilot-sdk|^vscode$)/.test(imp.toLowerCase())
+  );
   if (
-    lowerPath.endsWith("/extension.ts") ||
-    lowerPath === "extension.ts" ||
-    lowerPath.endsWith("/extension.js") ||
-    /\bjoinSession\s*\(|\bcreateCanvas\s*\(/.test(nodeSource)
+    hasCopilotOrExtImport ||
+    ((lowerPath.endsWith("/extension.ts") ||
+      lowerPath === "extension.ts" ||
+      lowerPath.endsWith("/extension.js") ||
+      lowerPath.includes(".github/extensions/")) &&
+      /\b(?:joinSession|createCanvas|activate)\s*\(/.test(nodeSource))
   ) {
     return {
       triggerKind: "mcp_tool",
       triggerLabel: "Copilot Extension · Canvas & Tools"
-    };
-  }
-
-  const isReactViewFile = lowerPath.endsWith(".tsx") || lowerPath.endsWith(".jsx");
-  const isChildComponentDir = lowerPath.includes("/components/");
-  if (
-    isReactViewFile &&
-    !isChildComponentDir &&
-    (/(?:Page|App|Workspace|Dashboard)$/i.test(node.name) || lowerName === "app")
-  ) {
-    return {
-      triggerKind: "ui_action",
-      triggerLabel: "User Action · Interactive UI"
     };
   }
 
@@ -2079,6 +2091,23 @@ function scanMethodCallsAndExternals(
           targetName: fnName,
           line: startLine + idx
         });
+        methodInternalOut.push(fnName);
+      }
+    }
+
+    // JSX component mounts (`<App />`, `<LeftSidebar />`) for imported React/UI components
+    const jsxMountRegex = /<([A-Z][A-Za-z0-9_]*)\b/g;
+    while ((m = jsxMountRegex.exec(line)) !== null) {
+      const compName = m[1];
+      if (fieldTypeMap.has(compName) && !seenCalls.has(compName)) {
+        seenCalls.add(compName);
+        callsOut.push({
+          sourceNodeId: nodeId,
+          sourceMethodName: methodName,
+          targetName: compName,
+          line: startLine + idx
+        });
+        methodInternalOut.push(compName);
       }
     }
   }
@@ -2267,10 +2296,20 @@ function parseCSharpFile(filePath: string, content: string): ParsedFileResult {
           kind === "interface"
             ? []
             : extractDecisionsFromBody(nodeId, mBody, mStart, "csharp", true);
+        const rawCsVis = (mMatch[1] ?? "").trim().toLowerCase();
+        const csVisibility =
+          kind === "interface" || rawCsVis === "public"
+            ? "public"
+            : rawCsVis === "protected"
+              ? "protected"
+              : rawCsVis === "internal"
+                ? "internal"
+                : "private";
         methods.push({
           id: `${nodeId}#${mMatch[3]}`,
           name: mMatch[3],
           signature: `${mMatch[3]}(${mMatch[4].trim()})`,
+          visibility: csVisibility,
           returnType: mMatch[2],
           startLine: mStart,
           endLine: mEnd,
@@ -2501,10 +2540,17 @@ function parseTsJsFile(
           kind === "interface" || line.trim().endsWith(";")
             ? []
             : extractDecisionsFromBody(nodeId, mBody, mStart, language, true);
+        const tsMethodVis =
+          /\bprivate\b/.test(line) || methodMatch[1].startsWith("#")
+            ? "private"
+            : /\bprotected\b/.test(line)
+              ? "protected"
+              : "public";
         methods.push({
           id: `${nodeId}#${methodMatch[1]}`,
           name: methodMatch[1],
           signature: `${methodMatch[1]}(${methodMatch[2].trim()})`,
+          visibility: tsMethodVis,
           returnType: methodMatch[3]?.trim(),
           startLine: mStart,
           endLine: mEnd,
@@ -2634,10 +2680,12 @@ function parseTsJsFile(
         language,
         true
       );
+      const isExportedFn = /^\s*export\b/.test(line);
       moduleMethods.push({
         id: `${moduleNodeId}#${fnName}`,
         name: fnName,
         signature: `${fnName}(${fnParams.trim()})`,
+        visibility: isExportedFn ? "export" : "private",
         returnType: fnRet,
         startLine: mStart,
         endLine: mEnd,
@@ -2711,29 +2759,46 @@ function parseTsJsFile(
       improvementIds: []
     });
   } else if (nodes.length === 0 && lines.length > 0) {
-    // Top-level entrypoint script (e.g.cli/extension wiring)
+    // Distinguish pure re-export barrels (`export * from ...`) from top-level entrypoint scripts
+    const strippedWhole = stripCommentsAndLiterals(content);
+    const nonBlankStatements = strippedWhole
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const isReExportBarrel =
+      nonBlankStatements.length > 0 &&
+      nonBlankStatements.every((l) =>
+        /^(?:export\s+(?:\*|type\b|\{)|import\s+(?:type\b|\{|\*|[A-Za-z_])|[A-Za-z0-9_,\s]+\s*\}\s*from\b)/.test(
+          l
+        )
+      );
+
     const kind = inferNodeKind("module", moduleDisplayName, filePath);
     const layer = classifyLayer(filePath, moduleDisplayName, kind, content);
     const callsInternal: string[] = [];
     const callsExternal: string[] = [];
-    scanMethodCallsAndExternals(
-      moduleNodeId,
-      "main",
-      lines,
-      1,
-      importedSymbolMap,
-      calls,
-      externalCalls,
-      callsInternal,
-      callsExternal
-    );
-    const entryDecisions = extractDecisionsFromBody(
-      moduleNodeId,
-      lines,
-      1,
-      language,
-      false
-    );
+    if (!isReExportBarrel) {
+      scanMethodCallsAndExternals(
+        moduleNodeId,
+        "main",
+        lines,
+        1,
+        importedSymbolMap,
+        calls,
+        externalCalls,
+        callsInternal,
+        callsExternal
+      );
+    }
+    const entryDecisions = isReExportBarrel
+      ? []
+      : extractDecisionsFromBody(
+          moduleNodeId,
+          lines,
+          1,
+          language,
+          false
+        );
     nodes.push({
       id: moduleNodeId,
       name: moduleDisplayName,
@@ -2745,25 +2810,31 @@ function parseTsJsFile(
       endLine: lines.length,
       diffStatus: "unchanged",
       inBlastRadius: false,
-      summary: `${humanizeIdentifier(moduleDisplayName)} entrypoint module`,
+      isBarrel: isReExportBarrel ? true : undefined,
+      summary: isReExportBarrel
+        ? `Re-exports public ${humanizeIdentifier(moduleDisplayName)} contracts and modules.`
+        : `${humanizeIdentifier(moduleDisplayName)} entrypoint module`,
       codeSnippet: lines.slice(0, 140).join("\n"),
       implementsInterfaces: [],
       fields: [],
-      methods: [
-        {
-          id: `${moduleNodeId}#entrypoint`,
-          name: "entrypoint",
-          signature: "entrypoint()",
-          startLine: 1,
-          endLine: lines.length,
-          diffStatus: "unchanged",
-          summary: "Module top-level execution",
-          codeSnippet: lines.slice(0, 120).join("\n"),
-          callsInternal,
-          callsExternal,
-          decisions: entryDecisions
-        }
-      ],
+      methods: isReExportBarrel
+        ? []
+        : [
+            {
+              id: `${moduleNodeId}#entrypoint`,
+              name: "entrypoint",
+              signature: "entrypoint()",
+              visibility: "private",
+              startLine: 1,
+              endLine: lines.length,
+              diffStatus: "unchanged",
+              summary: "Module top-level execution",
+              codeSnippet: lines.slice(0, 120).join("\n"),
+              callsInternal,
+              callsExternal,
+              decisions: entryDecisions
+            }
+          ],
       decisions: entryDecisions,
       improvementIds: []
     });
@@ -3138,7 +3209,22 @@ export function parseSourceFile(filePath: string, content: string): ParsedFileRe
   res.httpClientPaths = routes.clientPaths;
   res.httpServerRoutes = routes.serverRoutes;
 
+  const strippedWholeContent = stripCommentsAndLiterals(content);
+  const strippedLines = strippedWholeContent.split(/\r?\n/);
+  const isBootstrapFile =
+    !isMockOrDemoFile &&
+    (/\b(?:createRoot|hydrateRoot|ReactDOM\.render|createApp|bootstrapApplication)\s*\(/.test(
+      strippedWholeContent
+    ) ||
+      /\b(?:WebApplication\.CreateBuilder|Host\.CreateDefaultBuilder)\s*\(/.test(
+        strippedWholeContent
+      ) ||
+      /\bif\s+__name__\s*==\s*['"]__main__['"]/.test(content));
+
   for (const node of res.nodes) {
+    if (isBootstrapFile) {
+      node.isBootstrapRoot = true;
+    }
     if (!node.displayName) {
       node.displayName = formatArchitecturalTitle(
         node.name,
@@ -3146,7 +3232,7 @@ export function parseSourceFile(filePath: string, content: string): ParsedFileRe
         node.layer
       );
     }
-    const trigger = detectNodeTrigger(node, allLines);
+    const trigger = detectNodeTrigger(node, strippedLines, res.imports);
     if (trigger) {
       node.triggerKind = trigger.triggerKind;
       node.triggerLabel = trigger.triggerLabel;

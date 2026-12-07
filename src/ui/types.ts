@@ -444,6 +444,7 @@ export interface UnreachedModuleItem {
   kind: ArchNodeKind;
   diffStatus: DiffStatus;
   reason: "isolated_module" | "utility_or_config" | "unwired_component";
+  evidence?: string;
 }
 
 export interface FlowCoverageSummary {
@@ -453,6 +454,113 @@ export interface FlowCoverageSummary {
   unreachedModules: UnreachedModuleItem[];
   detectedEntrypointCount: number;
   synthesizedFlowCount: number;
+}
+
+export type BuiltInMapLayerKind =
+  | "change"
+  | "planned"
+  | "improvements"
+  | "journeys"
+  | "external-services"
+  | "coverage"
+  | "proposed-design";
+
+export type MapLayerKind = BuiltInMapLayerKind | (string & {});
+
+export type LayerAnnotationState =
+  | "added"
+  | "modified"
+  | "removed"
+  | "planned"
+  | "in_progress"
+  | "pr_open"
+  | "merged"
+  | "hotspot"
+  | "unreached"
+  | "external"
+  | "journey"
+  | "proposed"
+  | "fit"
+  | "conflict";
+
+export type MapLayerTint =
+  | "amber"
+  | "emerald"
+  | "violet"
+  | "sky"
+  | "indigo"
+  | "rose"
+  | "teal"
+  | "slate";
+
+export interface MapLayerStyle {
+  tint: MapLayerTint;
+  borderStyle: "solid" | "dashed";
+  badgeLabel?: string;
+}
+
+export interface LayerNodeAnnotationItem {
+  id: string;
+  state: LayerAnnotationState;
+  badge?: string;
+  headline: string;
+  rationale?: string;
+  severity?: "high" | "medium" | "opportunity";
+  prUrl?: string;
+  prNumber?: number;
+  linkedId?: string;
+  tags?: Array<{ id: string; label: string; kind?: string }>;
+}
+
+export interface LayerEdgeOverlay {
+  id: string;
+  sourceId: string;
+  targetId: string;
+  state: LayerAnnotationState;
+  label?: string;
+  count?: number;
+  rationale?: string;
+}
+
+export interface LayerRegionOverlay {
+  id: string;
+  title: string;
+  subtitle: string;
+  state: LayerAnnotationState;
+  items: Array<{
+    id: string;
+    title: string;
+    subtitle: string;
+    evidence?: string;
+    filePath?: string;
+    diffStatus?: DiffStatus;
+  }>;
+}
+
+export interface ProposedLayerNode {
+  id: string;
+  title: string;
+  role: string;
+  summary: string;
+  nearTargetId?: string;
+  fitStatus: "fit" | "conflict" | "proposed";
+  rationale?: string;
+}
+
+export interface MapLayer {
+  id: string;
+  kind: MapLayerKind;
+  title: string;
+  subtitle: string;
+  source: "builtin" | "ai" | "file" | "user";
+  defaultVisible: boolean;
+  defaultOpacity: number;
+  style: MapLayerStyle;
+  count: number;
+  nodeAnnotations: Record<string, LayerNodeAnnotationItem[]>;
+  edgeOverlays: LayerEdgeOverlay[];
+  regionOverlays: LayerRegionOverlay[];
+  proposedNodes?: ProposedLayerNode[];
 }
 
 export interface FlowLensSnapshot {
@@ -481,6 +589,7 @@ export interface FlowLensSnapshot {
   edges: ArchEdge[];
   scenarios?: FlowScenario[];
   flowCoverage?: FlowCoverageSummary;
+  layers?: MapLayer[];
   subsystems?: SubsystemInfo[];
   concepts?: DiscoveredConcept[];
   improvements: ImprovementRecommendation[];

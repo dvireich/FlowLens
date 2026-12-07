@@ -209,7 +209,81 @@ export async function startFlowLensServer(
 
       if (req.method === "GET" && pathname === "/api/snapshot") {
         const snap = await engine.getSnapshot();
+        const lodParam = reqUrl.searchParams.get("lod");
+        if (lodParam === "0") {
+          const compactSnap = {
+            ...snap,
+            nodes: snap.nodes.map((n) => ({
+              ...n,
+              codeSnippet: undefined,
+              diffHunk: undefined,
+              decisions: undefined,
+              fields: [],
+              methods: []
+            })),
+            scenarios: (snap.scenarios ?? []).map((sc) => ({
+              ...sc,
+              steps: sc.steps.map((st) => ({
+                ...st,
+                codeSnippet: undefined,
+                diffHunk: undefined,
+                decisions: [],
+                contracts: []
+              }))
+            }))
+          };
+          sendJson(res, 200, compactSnap);
+          return;
+        }
         sendJson(res, 200, snap);
+        return;
+      }
+
+      if (
+        req.method === "GET" &&
+        pathname.startsWith("/api/flow/") &&
+        pathname.endsWith("/detail")
+      ) {
+        const rawId = pathname.slice(
+          "/api/flow/".length,
+          pathname.length - "/detail".length
+        );
+        const flowId = decodeURIComponent(rawId);
+        const snap = await engine.getSnapshot();
+        const flow = (snap.scenarios ?? []).find((s) => s.id === flowId);
+        if (!flow) {
+          sendJson(res, 404, { error: `Flow '${flowId}' not found.` });
+          return;
+        }
+        const refNodeIds = new Set<string>();
+        for (const st of flow.steps) {
+          refNodeIds.add(st.nodeId);
+          for (const cid of st.collaboratorNodeIds) {
+            refNodeIds.add(cid);
+          }
+        }
+        const nodes = snap.nodes.filter((n) => refNodeIds.has(n.id));
+        sendJson(res, 200, { flow, nodes });
+        return;
+      }
+
+      if (
+        req.method === "GET" &&
+        pathname.startsWith("/api/node/") &&
+        pathname.endsWith("/detail")
+      ) {
+        const rawId = pathname.slice(
+          "/api/node/".length,
+          pathname.length - "/detail".length
+        );
+        const nodeId = decodeURIComponent(rawId);
+        const snap = await engine.getSnapshot();
+        const node = snap.nodes.find((n) => n.id === nodeId);
+        if (!node) {
+          sendJson(res, 404, { error: `Node '${nodeId}' not found.` });
+          return;
+        }
+        sendJson(res, 200, { node });
         return;
       }
 

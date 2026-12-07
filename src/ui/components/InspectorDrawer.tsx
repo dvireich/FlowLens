@@ -67,6 +67,7 @@ interface InspectorDrawerProps {
   ) => Promise<void>;
   onApplyNow: (req: ApplyChangesRequest) => Promise<void>;
   onOpenCodeSheet?: (el: SelectedElement) => void;
+  onDiveIntoScenario?: (scenarioId: string) => void;
 }
 
 type InspectorTab = "overview" | "connections" | "ask";
@@ -144,7 +145,8 @@ export function InspectorDrawer({
   onAskQuestion,
   onPinChange,
   onApplyNow,
-  onOpenCodeSheet
+  onOpenCodeSheet,
+  onDiveIntoScenario
 }: InspectorDrawerProps) {
   const [activeTab, setActiveTab] = useState<InspectorTab>("overview");
   const [showCode, setShowCode] = useState(false);
@@ -661,6 +663,17 @@ export function InspectorDrawer({
         </div>
 
         <div className="fl-drawer-header-actions">
+          {selected.kind === "scenario" && onDiveIntoScenario && (
+            <button
+              type="button"
+              className="fl-drawer-code-btn"
+              onClick={() => onDiveIntoScenario(selected.id)}
+              title="Dive into flow steps"
+            >
+              <ArrowRight size={13} />
+              <span>Dive In</span>
+            </button>
+          )}
           {canOpenCode && onOpenCodeSheet && (
             <button
               type="button"
