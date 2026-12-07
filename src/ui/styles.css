@@ -8692,12 +8692,13 @@ button.fl-crumb-btn:hover {
   animation: flEdgeDrawIn 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Calm 1-Line System Banner Anchored on World Plane (Zero per-frame font reflow!) */
+/* Calm System Banner Anchored on World Plane: at most 2 lines, cut only at word boundaries (SystemBanner.tsx) */
 .fl-world-system-banner {
   position: absolute;
+  width: max-content;
   max-width: 960px;
-  padding: 10px 18px;
-  border-radius: 999px;
+  padding: 8px 18px;
+  border-radius: 20px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: linear-gradient(
     135deg,
@@ -8720,14 +8721,20 @@ button.fl-crumb-btn:hover {
   margin: 0;
   font-size: 15px;
   font-weight: 530;
+  line-height: 1.32;
   color: var(--fl-text-primary);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
   max-width: 680px;
 }
 .fl-world-system-narrative.is-open {
-  white-space: normal;
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
 }
 .fl-world-coverage-chip {
   padding: 3px 10px;
@@ -8903,6 +8910,8 @@ button.fl-crumb-btn:hover {
 }
 .fl-peripheral-neighbor-pill {
   position: absolute;
+  left: 0;
+  top: 0;
   max-width: 196px;
   padding: 6px 11px;
   border-radius: 12px;
@@ -8927,17 +8936,9 @@ button.fl-crumb-btn:hover {
   background: rgba(18, 25, 44, 0.92);
   color: var(--fl-text-primary);
 }
-.fl-peripheral-neighbor-pill.is-pos-0 {
-  right: 20px;
-  top: 42%;
-}
-.fl-peripheral-neighbor-pill.is-pos-1 {
-  left: 20px;
-  bottom: 84px;
-}
-.fl-peripheral-neighbor-pill.is-pos-2 {
-  right: 20px;
-  bottom: 84px;
+/* Placed in free space by NeighbourPills.tsx; hidden while there is none */
+.fl-peripheral-neighbor-pill[data-placed="0"] {
+  visibility: hidden;
 }
 .fl-neighbor-eyebrow {
   font-size: 9px;

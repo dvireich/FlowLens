@@ -35,6 +35,8 @@ import { parseTrueDiffLines } from "./PrecisionMicroscopeView";
 import { ConceptText } from "./ConceptText";
 import { ExternalServiceBadge } from "./ExternalServiceIcon";
 import { SyntaxTokenSpanList } from "./HighlightedCode";
+import { NeighbourPills } from "./NeighbourPills";
+import { SystemBanner } from "./SystemBanner";
 import type {
   LayerVisibilityState,
   StrataDepthLevel
@@ -569,7 +571,6 @@ export function WorldMapCanvas({
   const cameraRef = useRef<SpringCameraController | null>(null);
 
   const [hoveredFlowId, setHoveredFlowId] = useState<string | null>(null);
-  const [narrativeExpanded, setNarrativeExpanded] = useState(false);
   const [settledViewport, setSettledViewport] = useState<{
     cam: CameraState;
     width: number;
@@ -2288,31 +2289,12 @@ export function WorldMapCanvas({
             aria-hidden="true"
           />
           <div className="fl-dive-vignette" aria-hidden="true" />
-          <div
-            className="fl-peripheral-neighbors"
-            aria-label="Neighbouring journeys"
-          >
-            {scenarios
-              .filter((s) => !s.parentFlowId && !expandedFlowIds.has(s.id))
-              .slice(0, 3)
-              .map((nb, idx) => (
-                <button
-                  key={nb.id}
-                  type="button"
-                  data-testid="peripheral-neighbor"
-                  className={`fl-peripheral-neighbor-pill is-pos-${idx}`}
-                  onClick={() => onDiveIntoFlow(nb.id)}
-                  title={`Fly to neighbouring journey: ${sanitizePlainTextLabel(
-                    nb.title
-                  )}`}
-                >
-                  <span className="fl-neighbor-eyebrow">Neighbouring</span>
-                  <span className="fl-neighbor-title">
-                    {sanitizePlainTextLabel(nb.title)}
-                  </span>
-                </button>
-              ))}
-          </div>
+          <NeighbourPills
+            scenarios={scenarios}
+            expandedFlowIds={expandedFlowIds}
+            viewportRef={viewportRef}
+            onDiveIntoFlow={onDiveIntoFlow}
+          />
         </>
       )}
 
@@ -2330,29 +2312,11 @@ export function WorldMapCanvas({
       <div ref={planeRef} className="fl-world-plane">
         {/* Calm 1-Line System Title Card Anchored Above the Map */}
         {snapshot.mainFlow?.narrative && (
-          <div
-            className="fl-world-system-banner"
-            style={{
-              left: "80px",
-              top: "26px"
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
-              setNarrativeExpanded((v) => !v);
-            }}
-          >
-            <Compass size={13} className="is-violet-icon" />
-            <p
-              className={`fl-world-system-narrative ${
-                narrativeExpanded ? "is-open" : ""
-              }`}
-            >
-              <ConceptText text={snapshot.mainFlow.narrative} />
-            </p>
-            <span className="fl-world-coverage-chip" data-testid="flow-coverage-summary">
-              {coverage.coveredCount}/{coverage.totalNonTrivialModules} modules covered
-            </span>
-          </div>
+          <SystemBanner
+            narrative={snapshot.mainFlow.narrative}
+            coveredCount={coverage.coveredCount}
+            totalModules={coverage.totalNonTrivialModules}
+          />
         )}
 
         {/* Obstacle-Avoiding Orthogonal SVG Edges Layer */}
