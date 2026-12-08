@@ -1,4 +1,4 @@
-import type { ArchitectureLayerNode, MoleCodeSnapshot } from "./types";
+import type { ArchitectureLayerNode, ArchNode, MoleCodeSnapshot } from "./types";
 
 /** A name in an answer that is also on the map: a layer to show, or a module to open. */
 export interface AnswerLink {
@@ -8,6 +8,8 @@ export interface AnswerLink {
   label: string;
   /** The line an answer cited (`src/a.ts:12`), where the code opens. */
   line?: number;
+  /** The method holding that line, which the code view opens on. */
+  methodId?: string;
 }
 
 /** `src/a.ts:12`, `src/a.ts:12-40` and `src/a.ts#L12` all name the file `src/a.ts` at line 12. */
@@ -36,17 +38,34 @@ export function indexAnswerLinks(snapshot: MoleCodeSnapshot): AnswerLinkLookup {
     else if (known && (known.kind !== link.kind || known.id !== link.id)) into.set(key, null);
   };
 
-  const fileLinks = new Map<string, AnswerLink>();
+  const linkTo = (node: ArchNode): AnswerLink => ({ kind: "node", id: node.id, label: node.displayName || node.name });
+  /** The parts each file holds, so a cited line opens the one it is in. */
+  const nodesByFile = new Map<string, ArchNode[]>();
+  const files = new Map<string, string | null>();
   for (const node of snapshot.nodes ?? []) {
     if (!node.filePath || node.filePath === "external") continue;
     const path = node.filePath.replace(/\\/g, "/");
-    if (!fileLinks.has(path)) fileLinks.set(path, { kind: "node", id: node.id, label: node.displayName || node.name });
-    add(code, node.name, { kind: "node", id: node.id, label: node.displayName || node.name });
+    nodesByFile.set(path, [...(nodesByFile.get(path) ?? []), node]);
+    add(code, node.name, linkTo(node));
   }
-  for (const [path, link] of fileLinks) {
-    add(code, path, link);
-    add(code, baseName(path), link);
+  for (const path of nodesByFile.keys()) {
+    for (const key of [path, baseName(path)]) {
+      if (key.length < MIN_NAME_LENGTH) continue;
+      const known = files.get(key);
+      files.set(key, known === undefined || known === path ? path : null);
+    }
   }
+  const inFile = (path: string, line?: number): AnswerLink => {
+    const nodes = nodesByFile.get(path)!;
+    const holding = line
+      ? nodes
+          .filter((n) => n.startLine <= line && line <= n.endLine)
+          .sort((a, b) => a.endLine - a.startLine - (b.endLine - b.startLine))[0]
+      : undefined;
+    const node = holding ?? nodes[0]!;
+    const method = line ? node.methods?.find((m) => m.startLine <= line && line <= m.endLine) : undefined;
+    return { ...linkTo(node), ...(line ? { line } : {}), ...(method ? { methodId: method.id } : {}) };
+  };
   const walk = (level: ArchitectureLayerNode[]): void => {
     for (const layer of level) {
       add(layers, layer.name.toLowerCase(), { kind: "layer", id: layer.id, label: layer.name });
@@ -60,9 +79,11 @@ export function indexAnswerLinks(snapshot: MoleCodeSnapshot): AnswerLinkLookup {
     const trimmed = name.trim().replace(/\\/g, "/").replace(/^\.\//, "");
     if (writtenAs === "bold") return layers.get(trimmed.toLowerCase()) ?? undefined;
     const cited = LINE_SUFFIX.exec(trimmed);
-    const link = code.get(cited ? trimmed.slice(0, cited.index) : trimmed) ?? undefined;
+    const written = cited ? trimmed.slice(0, cited.index) : trimmed;
     const line = cited ? Number(cited[1] ?? cited[2]) : undefined;
-    return link && line ? { ...link, line } : link;
+    const file = files.get(written);
+    if (file) return inFile(file, line);
+    return code.get(written) ?? undefined;
   };
 }
 /** The same lookup, built the first time an answer asks for a name rather than on every new map. */

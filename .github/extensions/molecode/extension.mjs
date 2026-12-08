@@ -648,7 +648,8 @@ var en = {
       noAnswer: "No answer this time",
       failures: {
         offline: "MoleCode can't be reached. Check that it's still running, then try again.",
-        server: "Something went wrong while answering. Try again."
+        server: "Something went wrong while answering. Try again.",
+        moved: "The map changed while you asked. Ask again to get an answer about this one."
       },
       stopped: "Stopped",
       stoppedHint: "Ask again whenever you like",
@@ -1984,7 +1985,7 @@ var en = {
       calls: "Calls",
       callsLayer: "calls {name}: {why}",
       calledByLayer: "called by {name}: {why}",
-      modules: "Modules ({count})",
+      modules: plural({ one: "It is made of one module.", other: "It is made of {count} modules." }),
       systemOverview: "{repo} \u2014 System Overview",
       primaryFlows: "Primary End-to-End Flows",
       keyComponents: "Key Components ({count})",
@@ -3028,7 +3029,8 @@ var he = {
       noAnswer: "\u05D4\u05E4\u05E2\u05DD \u05DC\u05D0 \u05D4\u05EA\u05E7\u05D1\u05DC\u05D4 \u05EA\u05E9\u05D5\u05D1\u05D4",
       failures: {
         offline: "\u05D0\u05D9\u05DF \u05D7\u05D9\u05D1\u05D5\u05E8 \u05DC-MoleCode. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05E9\u05D4\u05D5\u05D0 \u05E2\u05D3\u05D9\u05D9\u05DF \u05E4\u05D5\u05E2\u05DC \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
-        server: "\u05DE\u05E9\u05D4\u05D5 \u05D4\u05E9\u05EA\u05D1\u05E9 \u05D1\u05D6\u05DE\u05DF \u05D4\u05DB\u05EA\u05D9\u05D1\u05D4 \u05E9\u05DC \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1."
+        server: "\u05DE\u05E9\u05D4\u05D5 \u05D4\u05E9\u05EA\u05D1\u05E9 \u05D1\u05D6\u05DE\u05DF \u05D4\u05DB\u05EA\u05D9\u05D1\u05D4 \u05E9\u05DC \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
+        moved: "\u05D4\u05DE\u05E4\u05D4 \u05D4\u05E9\u05EA\u05E0\u05EA\u05D4 \u05D1\u05D6\u05DE\u05DF \u05D4\u05E9\u05D0\u05DC\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D5\u05D1 \u05DB\u05D3\u05D9 \u05DC\u05E7\u05D1\u05DC \u05EA\u05E9\u05D5\u05D1\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4 \u05D4\u05D6\u05D5."
       },
       stopped: "\u05E0\u05E2\u05E6\u05E8",
       stoppedHint: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D5\u05D1 \u05DE\u05EA\u05D9 \u05E9\u05E8\u05D5\u05E6\u05D9\u05DD",
@@ -4376,7 +4378,7 @@ var he = {
       calls: "\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA",
       callsLayer: "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D0\u05DC {name}: {why}",
       calledByLayer: "\u05E0\u05E7\u05E8\u05D0\u05EA \u05E2\u05DC \u05D9\u05D3\u05D9 {name}: {why}",
-      modules: "\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD ({count})",
+      modules: plural({ one: "\u05D9\u05E9 \u05D1\u05D4 \u05DE\u05D5\u05D3\u05D5\u05DC \u05D0\u05D7\u05D3.", two: "\u05D9\u05E9 \u05D1\u05D4 \u05E9\u05E0\u05D9 \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD.", other: "\u05D9\u05E9 \u05D1\u05D4 {count} \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD." }),
       systemOverview: "{repo} \u2014 \u05E1\u05E7\u05D9\u05E8\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA",
       primaryFlows: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05D4\u05E2\u05D9\u05E7\u05E8\u05D9\u05D5\u05EA \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4",
       keyComponents: "\u05E8\u05DB\u05D9\u05D1\u05D9\u05DD \u05DE\u05E8\u05DB\u05D6\u05D9\u05D9\u05DD ({count})",
@@ -23514,8 +23516,9 @@ var MoleCodeEngine = class extends EventEmitter {
       improvements: this.snapshot?.improvements ?? []
     };
   }
+  /** Answers from `options.snapshot` (the map that asked) when given, else the map on screen. */
   async askQuestion(req, options = {}) {
-    const snap = await this.getSnapshot();
+    const snap = options.snapshot ?? await this.getSnapshot();
     const language = isLanguageCode(req.language) ? req.language : this.getLanguage();
     return answerDeepQuestion(snap, { ...req, language }, this.questionRunner, options);
   }
@@ -25461,7 +25464,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "9ce79386c2ad" : "dev";
+var BUILD_ID = true ? "95a57c2d530e" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {
@@ -25598,6 +25601,7 @@ async function startMoleCodeServer(options = {}) {
   const engine = new MoleCodeEngine(options);
   await engine.initialize();
   const sseClients = /* @__PURE__ */ new Set();
+  const activeAsks = /* @__PURE__ */ new Set();
   const broadcastFrame = (frame) => {
     for (const client of sseClients) {
       try {
@@ -25867,16 +25871,22 @@ data: ${JSON.stringify({ connected: true })}
           sendJson(res, 400, { error: "Question is required." });
           return;
         }
+        const read = await detailSnapshot(reqUrl, res);
+        if (!read) return;
         const question = { ...body, language: isLanguageCode(body.language) ? body.language : void 0 };
+        const stop = new AbortController();
+        activeAsks.add(stop);
+        res.on("close", () => {
+          activeAsks.delete(stop);
+          if (!res.writableEnded) stop.abort();
+        });
         if ((req.headers.accept ?? "").includes(ASK_STREAM_TYPE)) {
-          const stop = new AbortController();
-          res.on("close", () => {
-            if (!res.writableEnded) stop.abort();
-          });
           res.writeHead(200, {
             "Content-Type": `${ASK_STREAM_TYPE}; charset=utf-8`,
             "Cache-Control": "no-store, no-transform",
-            "Access-Control-Allow-Origin": "*"
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Expose-Headers": ANALYSIS_ID_HEADER,
+            [ANALYSIS_ID_HEADER]: read.analysis
           });
           const line = (value) => {
             if (!res.writableEnded && !stop.signal.aborted) res.write(`${JSON.stringify(value)}
@@ -25884,6 +25894,7 @@ data: ${JSON.stringify({ connected: true })}
           };
           try {
             const answer2 = await engine.askQuestion(question, {
+              snapshot: read.snap,
               signal: stop.signal,
               onStage: (stage) => line({ type: "stage", ...stage })
             });
@@ -25894,8 +25905,8 @@ data: ${JSON.stringify({ connected: true })}
           res.end();
           return;
         }
-        const answer = await engine.askQuestion(question);
-        sendJson(res, 200, answer);
+        const answer = await engine.askQuestion(question, { snapshot: read.snap, signal: stop.signal });
+        sendJson(res, 200, answer, { headers: { [ANALYSIS_ID_HEADER]: read.analysis } });
         return;
       }
       if (req.method === "POST" && pathname === "/api/walkthrough/starts") {
@@ -26277,6 +26288,8 @@ data: ${JSON.stringify({ connected: true })}
     port: actualPort,
     url,
     close: async () => {
+      for (const ask of activeAsks) ask.abort();
+      activeAsks.clear();
       for (const client of sseClients) {
         try {
           client.end();
@@ -26285,7 +26298,9 @@ data: ${JSON.stringify({ connected: true })}
       }
       sseClients.clear();
       engine.dispose();
-      await new Promise((resolve2) => server.close(() => resolve2()));
+      const closed = new Promise((resolve2) => server.close(() => resolve2()));
+      server.closeAllConnections();
+      await closed;
     }
   };
 }

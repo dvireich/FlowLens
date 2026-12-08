@@ -790,7 +790,7 @@ export function App() {
   const handleAnswerLink = useCallback(
     (link: AnswerLink) => {
       if (link.kind === "node") {
-        handleOpenNodeCode(link.id, null, link.line);
+        handleOpenNodeCode(link.id, link.methodId ?? null, link.line);
         return;
       }
       if (!archIndex) return;

@@ -1974,7 +1974,7 @@ export async function retryArchitectureRead(): Promise<void> {
 }
 
 /** Why a question got no answer, said on screen in plain words (`composer.answer.failures.*`). */
-export type AskFailure = "offline" | "server";
+export type AskFailure = "offline" | "server" | "moved";
 
 /** A question that could not be answered; `kind` picks the sentence shown. */
 export class AskFailed extends Error {
@@ -2035,9 +2035,11 @@ export async function askDeepQuestion(
       ]
     };
   }
+  // The question names the map that asked it; an answer for another reading of the code is dropped.
+  const scope = detailScope;
   let response: Response;
   try {
-    response = await fetch("/api/ask", {
+    response = await fetch(detailUrl("/api/ask"), {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: ASK_STREAM_TYPE },
       // Answer in the language the interface is showing, unless the caller asked for another one.
@@ -2048,6 +2050,7 @@ export async function askDeepQuestion(
     if (signal?.aborted) throw signal.reason;
     throw new AskFailed("offline", err instanceof Error ? err.message : String(err));
   }
+  if (response.status === 409) throw new AskFailed("moved", translate("api.ask.noResponse"));
   if (!response.ok || !response.body) {
     throw new AskFailed("server", translate("api.errors.requestFailed", { status: String(response.status) }));
   }
@@ -2065,6 +2068,7 @@ export async function askDeepQuestion(
         const line = JSON.parse(raw) as AskStreamLine;
         if (line.type === "stage") onStage?.(line);
         else if (line.type === "error") throw new AskFailed("server", line.message);
+        else if (!answersShownMap(scope, response.headers)) throw new AskFailed("moved", translate("api.ask.noResponse"));
         else
           return {
             answer: asString(line.answer, translate("api.ask.noResponse")),

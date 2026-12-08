@@ -59,6 +59,9 @@ describe("An answer's markdown", () => {
     expect(parseInline("**a `b**` c**")).toEqual([
       { kind: "strong", children: [{ kind: "text", text: "a " }, { kind: "code", text: "b**" }, { kind: "text", text: " c" }] }
     ]);
+    expect(parseInline("**a `` b**c `` d**")).toEqual([
+      { kind: "strong", children: [{ kind: "text", text: "a " }, { kind: "code", text: "b**c" }, { kind: "text", text: " d" }] }
+    ]);
     expect(parseInline("*a **b** c*")).toEqual([
       { kind: "em", children: [{ kind: "text", text: "a " }, { kind: "strong", children: [{ kind: "text", text: "b" }] }, { kind: "text", text: " c" }] }
     ]);
@@ -75,7 +78,16 @@ describe("Names in an answer that are on the map", () => {
   const layer = (id: string, name: string, children: unknown[] = []) => ({ id, name, children });
   const snapshot = {
     nodes: [
-      { id: "n-orders", name: "placeOrder", displayName: "Place an order", filePath: "src/domain/orders.ts" },
+      { id: "n-orders", name: "placeOrder", displayName: "Place an order", filePath: "src/domain/orders.ts", startLine: 1, endLine: 10, methods: [] },
+      {
+        id: "n-refund",
+        name: "refundOrder",
+        displayName: "Refund an order",
+        filePath: "src/domain/orders.ts",
+        startLine: 11,
+        endLine: 40,
+        methods: [{ id: "m-refund", name: "refund", startLine: 12, endLine: 20 }]
+      },
       { id: "n-a", name: "Shared", filePath: "src/a/shared.ts" },
       { id: "n-b", name: "Shared", filePath: "src/b/shared.ts" }
     ],
@@ -87,8 +99,14 @@ describe("Names in an answer that are on the map", () => {
     expect(linkFor("Orders", "bold")).toEqual({ kind: "layer", id: "l-orders", label: "Orders" });
     expect(linkFor("pricing", "bold")).toEqual({ kind: "layer", id: "l-pricing", label: "Pricing" });
     expect(linkFor("placeOrder", "code")).toEqual({ kind: "node", id: "n-orders", label: "Place an order" });
-    // A file is shown by the map's name for its part, and opens at the line the answer cited.
-    expect(linkFor("src/domain/orders.ts:12-40", "code")).toEqual({ kind: "node", id: "n-orders", label: "Place an order", line: 12 });
+    // A cited line opens the part and method it is in, shown by the map's name for that part.
+    expect(linkFor("src/domain/orders.ts:12-40", "code")).toEqual({
+      kind: "node",
+      id: "n-refund",
+      label: "Refund an order",
+      line: 12,
+      methodId: "m-refund"
+    });
     expect(linkFor("orders.ts", "code")?.id).toBe("n-orders");
   });
 

@@ -23,6 +23,7 @@ import type {
   WalkthroughAnswer,
   WalkthroughStart
 } from "../types";
+import { openEscapeSurface, type EscapeSurface } from "../escapeOrder";
 import { WorkingLine } from "./WorkingLine";
 import "./Walkthrough.css";
 
@@ -367,7 +368,14 @@ export function Walkthrough({
     if (phase.kind !== "walk") setAutoPlay(false);
   }, [phase.kind]);
 
-  // Keyboard: arrows move along the walk (mirrored right to left); Esc leaves it.
+  // Keyboard: arrows move along the walk (mirrored right to left); Esc leaves it, unless something
+  // opened after it (an answer asked about a step) is on top: that one closes first.
+  const escapeRef = useRef<EscapeSurface | null>(null);
+  useEffect(() => {
+    const surface = openEscapeSurface();
+    escapeRef.current = surface;
+    return () => surface.close();
+  }, []);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       // A menu or dialog open over the map keeps its own keys, Esc included (the first-visit coach
@@ -380,6 +388,7 @@ export function Walkthrough({
         return;
       }
       if (e.key === "Escape") {
+        if (escapeRef.current && !escapeRef.current.isTop()) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         onExit();

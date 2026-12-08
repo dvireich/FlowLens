@@ -549,7 +549,8 @@ export const en = {
       noAnswer: "No answer this time",
       failures: {
         offline: "MoleCode can't be reached. Check that it's still running, then try again.",
-        server: "Something went wrong while answering. Try again."
+        server: "Something went wrong while answering. Try again.",
+        moved: "The map changed while you asked. Ask again to get an answer about this one."
       },
       stopped: "Stopped",
       stoppedHint: "Ask again whenever you like",
@@ -2011,7 +2012,7 @@ export const en = {
       calls: "Calls",
       callsLayer: "calls {name}: {why}",
       calledByLayer: "called by {name}: {why}",
-      modules: "Modules ({count})",
+      modules: plural({ one: "It is made of one module.", other: "It is made of {count} modules." }),
       systemOverview: "{repo} — System Overview",
       primaryFlows: "Primary End-to-End Flows",
       keyComponents: "Key Components ({count})",

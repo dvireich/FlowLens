@@ -240,6 +240,8 @@ export async function startMoleCodeServer(
   await engine.initialize();
 
   const sseClients = new Set<http.ServerResponse>();
+  /** Questions being answered: closing the server stops their model calls. */
+  const activeAsks = new Set<AbortController>();
 
   const broadcastFrame = (frame: string): void => {
     for (const client of sseClients) {
@@ -569,25 +571,35 @@ export async function startMoleCodeServer(
           sendJson(res, 400, { error: "Question is required." });
           return;
         }
+        // The question is answered from the map that asked it, or refused (409) when this server now
+        // shows another reading of the code (a switch from another window, a refresh).
+        const read = await detailSnapshot(reqUrl, res);
+        if (!read) return;
         // A language sent with the question wins over the settings; anything else falls back to them.
         const question = { ...body, language: isLanguageCode(body.language) ? body.language : undefined };
         // The canvas follows the answer as it is written: one JSON line per stage, then the answer.
         // Closing the request (Stop) stops the model call.
+        // Closing the request (or the server shutting down) stops the model call.
+        const stop = new AbortController();
+        activeAsks.add(stop);
+        res.on("close", () => {
+          activeAsks.delete(stop);
+          if (!res.writableEnded) stop.abort();
+        });
         if ((req.headers.accept ?? "").includes(ASK_STREAM_TYPE)) {
-          const stop = new AbortController();
-          res.on("close", () => {
-            if (!res.writableEnded) stop.abort();
-          });
           res.writeHead(200, {
             "Content-Type": `${ASK_STREAM_TYPE}; charset=utf-8`,
             "Cache-Control": "no-store, no-transform",
-            "Access-Control-Allow-Origin": "*"
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Expose-Headers": ANALYSIS_ID_HEADER,
+            [ANALYSIS_ID_HEADER]: read.analysis
           });
           const line = (value: AskStreamLine): void => {
             if (!res.writableEnded && !stop.signal.aborted) res.write(`${JSON.stringify(value)}\n`);
           };
           try {
             const answer = await engine.askQuestion(question, {
+              snapshot: read.snap,
               signal: stop.signal,
               onStage: (stage) => line({ type: "stage", ...stage })
             });
@@ -598,8 +610,8 @@ export async function startMoleCodeServer(
           res.end();
           return;
         }
-        const answer = await engine.askQuestion(question);
-        sendJson(res, 200, answer);
+        const answer = await engine.askQuestion(question, { snapshot: read.snap, signal: stop.signal });
+        sendJson(res, 200, answer, { headers: { [ANALYSIS_ID_HEADER]: read.analysis } });
         return;
       }
 
@@ -1089,6 +1101,9 @@ export async function startMoleCodeServer(
     port: actualPort,
     url,
     close: async () => {
+      // Answers being written would hold the server open until their model's time limit.
+      for (const ask of activeAsks) ask.abort();
+      activeAsks.clear();
       for (const client of sseClients) {
         try {
           client.end();
@@ -1098,7 +1113,10 @@ export async function startMoleCodeServer(
       }
       sseClients.clear();
       engine.dispose();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+      // Requests still open (an answer stream ending, a keep-alive socket) never hold shutdown up.
+      server.closeAllConnections();
+      await closed;
     }
   };
 }

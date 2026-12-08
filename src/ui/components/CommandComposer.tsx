@@ -280,6 +280,8 @@ export function CommandComposer({
     controllerRef.current = null;
     lastAskRef.current = null;
     setAsk(null);
+    // What a question was pointed at belongs to the map it was on.
+    setScope(null);
   }, [shownTarget]);
 
   const retryAsk = useCallback(() => {

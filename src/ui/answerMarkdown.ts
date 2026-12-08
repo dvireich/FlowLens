@@ -92,39 +92,59 @@ export function parseAnswerMarkdown(text: string): AnswerBlock[] {
 }
 
 /**
- * `code` (a longer run of backticks may hold a backtick), **bold** or __bold__, *italic* or
- * _italic_ (not inside snake_case), and [words](link). Emphasis never ends inside a code span, and
- * italics may hold bold. Each span is one line of at most a few hundred characters, so an
- * unclosed marker costs a short look ahead rather than a scan to the end of the answer.
+ * `code` (a longer run of backticks may hold a backtick) is read first and set aside, so emphasis
+ * never starts or ends inside it. Then **bold** or __bold__, *italic* or _italic_ (not inside
+ * snake_case; italics may hold bold), and [words](link). Each span is one line of at most a few
+ * hundred characters, so an unclosed marker costs a short look ahead, not a scan of the answer.
  */
-const CODE_IN = "`[^`\\n]{0,200}`";
-const STRONG_STARS = `\\*\\*(?=\\S)((?:[^*\`\\n]|\\*(?!\\*)|${CODE_IN}){1,300}?)(?<=\\S)\\*\\*`;
-const STRONG_UNDERS = `__(?=\\S)((?:[^_\`\\n]|_(?!_)|${CODE_IN}){1,300}?)(?<=\\S)__`;
-const EM_STAR = `\\*(?![*\\s])((?:[^*\`\\n]|\\*\\*(?:[^*\`\\n]|${CODE_IN}){1,300}?\\*\\*|${CODE_IN}){1,300}?)(?<=\\S)\\*(?!\\*)`;
-const EM_UNDER = `(?<![\\p{L}\\p{N}_])_(?![_\\s])((?:[^_\`\\n]|${CODE_IN}){1,300}?)(?<=\\S)_(?![\\p{L}\\p{N}_])`;
-const CODE_SPAN = "(`{1,3})(?!`)([^\\n]{0,300}?[^`\\n])\\1(?!`)";
+const CODE_SPAN = /(`{1,3})(?!`)([^\n]{0,300}?[^`\n])\1(?!`)/g;
+/** Where a code span was set aside: a private-use mark around its index. */
+const CODE_MARK = /\uE000(\d+)\uE001/g;
+const STRONG_STARS = "\\*\\*(?=\\S)((?:[^*\\n]|\\*(?!\\*)){1,300}?)(?<=\\S)\\*\\*";
+const STRONG_UNDERS = "__(?=\\S)((?:[^_\\n]|_(?!_)){1,300}?)(?<=\\S)__";
+const EM_STAR = "\\*(?![*\\s])((?:[^*\\n]|\\*\\*[^*\\n]{1,300}?\\*\\*){1,300}?)(?<=\\S)\\*(?!\\*)";
+const EM_UNDER = "(?<![\\p{L}\\p{N}_])_(?![_\\s])([^_\\n]{1,300}?)(?<=\\S)_(?![\\p{L}\\p{N}_])";
 const LINK = "\\[([^\\]\\n]{1,300})\\]\\((?:[^()\\s]|\\([^()\\s]*\\)){0,500}\\)";
-const INLINE = new RegExp([CODE_SPAN, STRONG_STARS, STRONG_UNDERS, EM_STAR, EM_UNDER, LINK].join("|"), "gu");
+const EMPHASIS = new RegExp([STRONG_STARS, STRONG_UNDERS, EM_STAR, EM_UNDER, LINK].join("|"), "gu");
+
 export function parseInline(text: string): AnswerInline[] {
+  const codes: string[] = [];
+  const masked = text.replace(CODE_SPAN, (_all, _ticks: string, code: string) => {
+    codes.push(code.trim() || code);
+    return `\uE000${codes.length - 1}\uE001`;
+  });
+  return parseMasked(masked, codes);
+}
+
+function parseMasked(text: string, codes: string[]): AnswerInline[] {
   const out: AnswerInline[] = [];
-  let last = 0;
   const pushText = (value: string): void => {
+    let last = 0;
+    for (const mark of value.matchAll(CODE_MARK)) {
+      pushPlain(value.slice(last, mark.index));
+      out.push({ kind: "code", text: codes[Number(mark[1])]! });
+      last = (mark.index ?? 0) + mark[0].length;
+    }
+    pushPlain(value.slice(last));
+  };
+  const pushPlain = (value: string): void => {
     if (!value) return;
     const prev = out[out.length - 1];
     if (prev?.kind === "text") prev.text += value;
     else out.push({ kind: "text", text: value });
   };
-  for (const match of text.matchAll(INLINE)) {
+  let last = 0;
+  for (const match of text.matchAll(EMPHASIS)) {
     const at = match.index ?? 0;
     pushText(text.slice(last, at));
-    const [, , code, strongStars, strongUnders, emStar, emUnder, linkText] = match;
-    if (code !== undefined) out.push({ kind: "code", text: code.trim() || code });
-    else if (strongStars !== undefined || strongUnders !== undefined)
-      out.push({ kind: "strong", children: parseInline((strongStars ?? strongUnders)!) });
-    else if (emStar !== undefined || emUnder !== undefined) out.push({ kind: "em", children: parseInline((emStar ?? emUnder)!) });
+    const [, strongStars, strongUnders, emStar, emUnder, linkText] = match;
+    if (strongStars !== undefined || strongUnders !== undefined)
+      out.push({ kind: "strong", children: parseMasked((strongStars ?? strongUnders)!, codes) });
+    else if (emStar !== undefined || emUnder !== undefined)
+      out.push({ kind: "em", children: parseMasked((emStar ?? emUnder)!, codes) });
     else if (linkText !== undefined)
-      for (const part of parseInline(linkText)) {
-        if (part.kind === "text") pushText(part.text);
+      for (const part of parseMasked(linkText, codes)) {
+        if (part.kind === "text") pushPlain(part.text);
         else out.push(part);
       }
     last = at + match[0].length;
@@ -132,7 +152,6 @@ export function parseInline(text: string): AnswerInline[] {
   pushText(text.slice(last));
   return out;
 }
-
 /** The plain words of some inline content, as read aloud. */
 export function inlineText(inline: AnswerInline[]): string {
   return inline

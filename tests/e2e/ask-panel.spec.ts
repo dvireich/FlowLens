@@ -310,6 +310,10 @@ test("the answer panel shares the bar's edges at 1380 too, in both directions", 
 test("switching to another branch drops a pending answer and stops its model", async ({ page }) => {
   await useLanguage("en");
   await openMap(page, { width: 1520, height: 920 });
+  // Asked about one card of this map.
+  await page.locator("[data-testid='arch-layer'] .fl-arch-layer-purpose").first().click();
+  await page.getByTestId("context-card").getByRole("button", { name: createTranslator("en")("contextCard.actions.ask") }).click();
+  await expect(page.getByTestId("composer-scope-chip")).toBeVisible();
   await ask(page, "A waiting question");
   await expect(page.getByTestId("answer-working-phase")).toBeVisible();
 
@@ -322,6 +326,8 @@ test("switching to another branch drops a pending answer and stops its model", a
   // The new map is not the one the question was about: the answer goes, and so does its model call.
   await expect(panel(page)).toHaveCount(0, { timeout: 30_000 });
   await expect.poll(() => stopped.includes("A waiting question")).toBe(true);
+  // What it was pointed at was on the old map: the next question is about the new one.
+  await expect(page.getByTestId("composer-scope-chip")).toHaveCount(0);
 
   await fetch(`${server!.url}api/target`, {
     method: "POST",

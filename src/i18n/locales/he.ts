@@ -553,7 +553,8 @@ export const he: typeof en = {
       noAnswer: "הפעם לא התקבלה תשובה",
       failures: {
         offline: "אין חיבור ל-MoleCode. כדאי לבדוק שהוא עדיין פועל ולנסות שוב.",
-        server: "משהו השתבש בזמן הכתיבה של התשובה. אפשר לנסות שוב."
+        server: "משהו השתבש בזמן הכתיבה של התשובה. אפשר לנסות שוב.",
+        moved: "המפה השתנתה בזמן השאלה. אפשר לשאול שוב כדי לקבל תשובה על המפה הזו."
       },
       stopped: "נעצר",
       stoppedHint: "אפשר לשאול שוב מתי שרוצים",
@@ -2012,7 +2013,7 @@ export const he: typeof en = {
       calls: "קריאות",
       callsLayer: "קוראת אל {name}: {why}",
       calledByLayer: "נקראת על ידי {name}: {why}",
-      modules: "מודולים ({count})",
+      modules: plural({ one: "יש בה מודול אחד.", two: "יש בה שני מודולים.", other: "יש בה {count} מודולים." }),
       systemOverview: "{repo} — סקירת המערכת",
       primaryFlows: "הזרימות העיקריות מקצה לקצה",
       keyComponents: "רכיבים מרכזיים ({count})",
