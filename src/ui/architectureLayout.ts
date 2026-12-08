@@ -1018,7 +1018,7 @@ function groupEdgesOf(
   const links: GroupEdge[] = sources.flatMap((s) =>
     s.targets.filter((t) => ids.has(t)).map((t) => ({ id: `${s.id}=>${t}`, from: s.id, to: t, weight: s.weight }))
   );
-  return [...links, ...calls, ...ranking];
+  return [...links, ...calls];
 }
 
 function gridRows(count: number, perRow: number): number {
