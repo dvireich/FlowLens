@@ -870,7 +870,10 @@ test("Context card for a layer: name, purpose, calls in and out, Dive / View cod
     await expect(page.getByTestId("composer-input")).toBeFocused();
     await page.getByTestId("composer-input").fill("What does this layer depend on?");
     await page.keyboard.press("Enter");
-    await expect(page.locator(".fl-composer-answer-card")).toContainText(layer.id);
+    // The stub answer names the layer by its id in backticks: shown as a link with the layer's own name.
+    await expect(
+      page.locator(".fl-composer-answer-card [data-testid='answer-map-link'][data-link-kind='layer']").first()
+    ).toHaveText(layer.name);
     await settle(page, 300);
     await assertContextCardClear(page, (await cardEl.boundingBox())!, `${size} with answer`);
 
@@ -880,8 +883,11 @@ test("Context card for a layer: name, purpose, calls in and out, Dive / View cod
     await expect(page.getByTestId("composer-scope-chip")).toHaveAttribute("title", layer.name);
     await page.getByRole("tab", { name: "Ask" }).click();
 
-    // Esc closes the card and releases the band; the camera flies back to where it was before
-    // the card opened.
+    // Esc closes the newest surface first: the answer, then the card, which releases its band; the
+    // camera flies back to where it was before the card opened.
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("composer-answer")).toHaveCount(0);
+    await expect(card).toHaveCount(1);
     await page.keyboard.press("Escape");
     await expect(card).toHaveCount(0);
     expect(await safeRight(), `${size}: band released`).toBe(16);

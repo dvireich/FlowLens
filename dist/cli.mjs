@@ -613,8 +613,6 @@ var init_en = __esm({
           describeChange: "Describe how this level should change"
         },
         submit: {
-          thinking: "Thinking",
-          thinkingProgress: "Thinking...",
           draft: "Draft change",
           updateDraft: "Update draft",
           drafting: "Drafting\u2026",
@@ -622,11 +620,42 @@ var init_en = __esm({
           stopHint: "Stop drawing this draft"
         },
         answer: {
-          dismiss: "Dismiss answer",
+          region: "Answer",
+          dismiss: "Close the answer",
+          dismissHint: "Close (Esc)",
           via: "via {provider}",
+          fromTheMap: "Written from the map, without AI",
           about: "About: {label}",
           focusedFlow: "Focused flow: {title}",
-          failed: "Failed to answer question."
+          thinking: "Thinking about your question",
+          stages: {
+            sending: "Sending your question",
+            map: "Reading what the map knows",
+            mapAbout: "Reading what the map knows about {label}",
+            asking: "Asking {provider}",
+            fallback: "Writing the answer from the map"
+          },
+          ready: "The answer is ready",
+          noAnswer: "No answer this time",
+          failures: {
+            offline: "MoleCode can't be reached. Check that it's still running, then try again.",
+            server: "Something went wrong while answering. Try again."
+          },
+          stopped: "Stopped",
+          stoppedHint: "Ask again whenever you like",
+          showLayer: "Show {name} on the map",
+          openModule: "Open {name}",
+          providers: {
+            copilot: "Copilot",
+            claude: "Claude",
+            codex: "Codex",
+            gemini: "Gemini",
+            cursor: "Cursor",
+            aider: "Aider",
+            openai: "OpenAI",
+            ollama: "Ollama",
+            custom: "your own agent"
+          }
         }
       },
       contextCard: {
@@ -2984,8 +3013,6 @@ var init_he = __esm({
           describeChange: "\u05D0\u05D9\u05DA \u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05DC\u05D4\u05E9\u05EA\u05E0\u05D5\u05EA"
         },
         submit: {
-          thinking: "\u05D7\u05D5\u05E9\u05D1",
-          thinkingProgress: "\u05D7\u05D5\u05E9\u05D1\u2026",
           draft: "\u05E9\u05E8\u05D8\u05D5\u05D8 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9",
           updateDraft: "\u05E2\u05D3\u05DB\u05D5\u05DF \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4",
           drafting: "\u05DE\u05E9\u05E8\u05D8\u05D8\u05D9\u05DD\u2026",
@@ -2993,11 +3020,42 @@ var init_he = __esm({
           stopHint: "\u05DC\u05E2\u05E6\u05D5\u05E8 \u05D0\u05EA \u05E9\u05E8\u05D8\u05D5\u05D8 \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4"
         },
         answer: {
+          region: "\u05EA\u05E9\u05D5\u05D1\u05D4",
           dismiss: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4",
+          dismissHint: "\u05E1\u05D2\u05D9\u05E8\u05D4 (Esc)",
           via: "\u05D3\u05E8\u05DA {provider}",
+          fromTheMap: "\u05E0\u05DB\u05EA\u05D1 \u05DE\u05D4\u05DE\u05E4\u05D4, \u05D1\u05DC\u05D9 AI",
           about: "\u05D1\u05E0\u05D5\u05E9\u05D0: {label}",
           focusedFlow: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D1\u05DE\u05D5\u05E7\u05D3: {title}",
-          failed: "\u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05E0\u05D5 \u05DC\u05E2\u05E0\u05D5\u05EA \u05E2\u05DC \u05D4\u05E9\u05D0\u05DC\u05D4."
+          thinking: "\u05D7\u05D5\u05E9\u05D1 \u05E2\u05DC \u05D4\u05E9\u05D0\u05DC\u05D4 \u05E9\u05DC\u05DA",
+          stages: {
+            sending: "\u05E9\u05D5\u05DC\u05D7 \u05D0\u05EA \u05D4\u05E9\u05D0\u05DC\u05D4",
+            map: "\u05E7\u05D5\u05E8\u05D0 \u05DE\u05D4 \u05D4\u05DE\u05E4\u05D4 \u05D9\u05D5\u05D3\u05E2\u05EA",
+            mapAbout: "\u05E7\u05D5\u05E8\u05D0 \u05DE\u05D4 \u05D4\u05DE\u05E4\u05D4 \u05D9\u05D5\u05D3\u05E2\u05EA \u05E2\u05DC {label}",
+            asking: "\u05E9\u05D5\u05D0\u05DC \u05D0\u05EA {provider}",
+            fallback: "\u05DB\u05D5\u05EA\u05D1 \u05D0\u05EA \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4 \u05DE\u05D4\u05DE\u05E4\u05D4"
+          },
+          ready: "\u05D4\u05EA\u05E9\u05D5\u05D1\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4",
+          noAnswer: "\u05D4\u05E4\u05E2\u05DD \u05DC\u05D0 \u05D4\u05EA\u05E7\u05D1\u05DC\u05D4 \u05EA\u05E9\u05D5\u05D1\u05D4",
+          failures: {
+            offline: "\u05D0\u05D9\u05DF \u05D7\u05D9\u05D1\u05D5\u05E8 \u05DC-MoleCode. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05E9\u05D4\u05D5\u05D0 \u05E2\u05D3\u05D9\u05D9\u05DF \u05E4\u05D5\u05E2\u05DC \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
+            server: "\u05DE\u05E9\u05D4\u05D5 \u05D4\u05E9\u05EA\u05D1\u05E9 \u05D1\u05D6\u05DE\u05DF \u05D4\u05DB\u05EA\u05D9\u05D1\u05D4 \u05E9\u05DC \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1."
+          },
+          stopped: "\u05E0\u05E2\u05E6\u05E8",
+          stoppedHint: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D5\u05D1 \u05DE\u05EA\u05D9 \u05E9\u05E8\u05D5\u05E6\u05D9\u05DD",
+          showLayer: "\u05D4\u05E6\u05D2\u05EA {name} \u05D1\u05DE\u05E4\u05D4",
+          openModule: "\u05E4\u05EA\u05D9\u05D7\u05EA {name}",
+          providers: {
+            copilot: "Copilot",
+            claude: "Claude",
+            codex: "Codex",
+            gemini: "Gemini",
+            cursor: "Cursor",
+            aider: "Aider",
+            openai: "OpenAI",
+            ollama: "Ollama",
+            custom: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05E9\u05DC\u05DA"
+          }
         }
       },
       contextCard: {
@@ -5480,6 +5538,17 @@ function escapeWinCmdArgument(arg) {
   escaped = `"${escaped}"`;
   return escaped.replace(/[()%!^"<>&|]/g, "^$&");
 }
+function killProcessTree(child) {
+  if (process.platform === "win32" && child.pid !== void 0) {
+    const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    killer.on("error", () => child.kill());
+    return;
+  }
+  child.kill();
+}
+function withStop(timeout, stop) {
+  return stop ? AbortSignal.any([timeout, stop]) : timeout;
+}
 async function runSafeSubprocess(executable, args, options) {
   const env = { ...process.env, ...options?.env };
   const timeoutMs = options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS;
@@ -5498,6 +5567,7 @@ async function runSafeSubprocess(executable, args, options) {
     spawnArgs = ["/d", "/s", "/c", `"${quotedParts.join(" ")}"`];
     windowsVerbatimArguments = true;
   }
+  options?.signal?.throwIfAborted();
   return new Promise((resolve2, reject) => {
     const child = spawn(spawnFile, spawnArgs, {
       cwd: options?.cwd,
@@ -5515,7 +5585,7 @@ async function runSafeSubprocess(executable, args, options) {
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
-        child.kill();
+        killProcessTree(child);
         reject(
           new Error(
             `Command "${executable}" timed out after ${timeoutMs}ms.`
@@ -5523,6 +5593,14 @@ async function runSafeSubprocess(executable, args, options) {
         );
       }
     }, timeoutMs);
+    const onAbort = () => {
+      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
+      killProcessTree(child);
+      reject(options.signal.reason instanceof Error ? options.signal.reason : new Error("Stopped."));
+    };
+    options?.signal?.addEventListener("abort", onAbort, { once: true });
     const flushLines = (chunkStr, isStderr) => {
       if (!options?.onLine) {
         return;
@@ -5560,6 +5638,7 @@ async function runSafeSubprocess(executable, args, options) {
     });
     child.on("close", (code) => {
       clearTimeout(timer);
+      options?.signal?.removeEventListener("abort", onAbort);
       if (settled) {
         return;
       }
@@ -5692,7 +5771,7 @@ async function completeWithOpenAiCompatible(providerKind, prompt, settings, opti
     method: "POST",
     headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs)
+    signal: withStop(AbortSignal.timeout(timeoutMs), options?.signal)
   });
   const rawBody = await response.text();
   if (!response.ok) {
@@ -5741,7 +5820,7 @@ ${jsonInstruction}` : jsonInstruction;
       "anthropic-version": "2023-06-01"
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs)
+    signal: withStop(AbortSignal.timeout(timeoutMs), options?.signal)
   });
   const rawBody = await response.text();
   if (!response.ok) {
@@ -5794,7 +5873,7 @@ async function completeWithGemini(prompt, settings, options) {
       "x-goog-api-key": apiKey
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs)
+    signal: withStop(AbortSignal.timeout(timeoutMs), options?.signal)
   });
   const rawBody = await response.text();
   if (!response.ok) {
@@ -5860,7 +5939,8 @@ async function executeCustomCliTemplate(commandTemplate, fullPrompt, options) {
       stdinText,
       timeoutMs: options?.timeoutMs,
       onLine: options?.onLine,
-      env: options?.env
+      env: options?.env,
+      signal: options?.signal
     });
     if (result.exitCode !== 0) {
       throw new Error(
@@ -5936,7 +6016,8 @@ async function runAgentCli(kind, mode, prompt, options) {
       stdinText: invocation.stdinText,
       timeoutMs: options.timeoutMs,
       onLine: options.onLine,
-      env: options.env
+      env: options.env,
+      signal: options.signal
     });
     if (res.exitCode !== 0) {
       throw new Error(
@@ -5973,7 +6054,8 @@ async function completeWithSingleProvider(provider, prompt, settings, options) {
     return runAgentCli(provider, "ask", combinePromptsForCli(prompt, options), {
       cwd: options?.cwd,
       timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
-      env: options?.env
+      env: options?.env,
+      signal: options?.signal
     });
   }
   switch (provider) {
@@ -5995,7 +6077,8 @@ async function completeWithSingleProvider(provider, prompt, settings, options) {
         const res = await runSafeSubprocess("copilot", args, {
           cwd: options?.cwd,
           timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
-          env: options?.env
+          env: options?.env,
+          signal: options?.signal
         });
         if (res.exitCode !== 0) {
           throw new Error(
@@ -6015,7 +6098,8 @@ async function completeWithSingleProvider(provider, prompt, settings, options) {
       const res = await runSafeSubprocess("claude", args, {
         cwd: options?.cwd,
         timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
-        env: options?.env
+        env: options?.env,
+        signal: options?.signal
       });
       if (res.exitCode !== 0) {
         throw new Error(
@@ -6032,7 +6116,8 @@ async function completeWithSingleProvider(provider, prompt, settings, options) {
         {
           cwd: options?.cwd,
           timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
-          env: options?.env
+          env: options?.env,
+          signal: options?.signal
         }
       );
     }
@@ -6042,6 +6127,8 @@ async function completePrompt(prompt, options) {
   const settings = options?.settings ?? loadSettings();
   const configured = options?.providerOverride ?? settings.ai.understandingProvider ?? "auto";
   if (configured !== "auto") {
+    options?.signal?.throwIfAborted();
+    options?.onAttempt?.(configured);
     const text = await completeWithSingleProvider(
       configured,
       prompt,
@@ -6057,6 +6144,8 @@ async function completePrompt(prompt, options) {
   );
   const errors = [];
   for (const candidate of candidates) {
+    options?.signal?.throwIfAborted();
+    options?.onAttempt?.(candidate);
     try {
       const text = await completeWithSingleProvider(
         candidate,
@@ -9757,11 +9846,52 @@ var init_language = __esm({
   }
 });
 
+// src/core/skill-loader.ts
+import fs8 from "node:fs";
+import path10 from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+function loadSkillMarkdown(skillName, fallback) {
+  const cached = cache.get(skillName);
+  if (cached !== void 0) return cached;
+  const here = path10.dirname(fileURLToPath2(import.meta.url));
+  const candidates = [
+    path10.resolve(here, "skills", skillName, "SKILL.md"),
+    path10.resolve(here, "..", "skills", skillName, "SKILL.md"),
+    path10.resolve(here, "..", "..", "skills", skillName, "SKILL.md"),
+    path10.resolve(process.cwd(), "skills", skillName, "SKILL.md")
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs8.existsSync(candidate)) {
+        const text = fs8.readFileSync(candidate, "utf8").trim();
+        cache.set(skillName, text);
+        return text;
+      }
+    } catch {
+    }
+  }
+  cache.set(skillName, fallback);
+  return fallback;
+}
+var cache;
+var init_skill_loader = __esm({
+  "src/core/skill-loader.ts"() {
+    "use strict";
+    cache = /* @__PURE__ */ new Map();
+  }
+});
+
 // src/core/agent-bridge.ts
 import { randomUUID as randomUUID3 } from "node:crypto";
-import fs8 from "node:fs";
+import fs9 from "node:fs";
 import os5 from "node:os";
-import path10 from "node:path";
+import path11 from "node:path";
+function loadAnswerSkillMarkdown() {
+  return loadSkillMarkdown(
+    "molecode-answer",
+    "Answer the question in the first sentence, in short everyday words. Name parts the way the map names them, layers in bold and code in backticks, and never invent what the evidence does not show."
+  );
+}
 function invalidateCapabilitiesCache() {
   authProbeCache = null;
 }
@@ -9861,7 +9991,7 @@ function firstLines(text, maxLines) {
 \u2026` : text;
 }
 function codeFenceLanguage(filePath) {
-  return path10.extname(filePath).replace(/^\./, "") || "text";
+  return path11.extname(filePath).replace(/^\./, "") || "text";
 }
 function buildScenarioContext(snapshot, scenario, t) {
   const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
@@ -10101,30 +10231,38 @@ ${node.summary}
     deterministicFallback: deterministicSummary || t("fallback.ask.structuralContext", { id: `\`${req.elementId}\``, repo: snapshot.target.repoName })
   };
 }
-async function answerDeepQuestion(snapshot, req, customRunner) {
+async function answerDeepQuestion(snapshot, req, customRunner, options = {}) {
+  const { signal, onStage } = options;
   const t = createTranslator(req.language);
+  onStage?.({ stage: "map" });
   const { contextMarkdown, referencedFiles, deterministicFallback } = buildElementContext(snapshot, req, t);
   const fullPrompt = [
-    "You are MoleCode, an architectural intelligence assistant.",
-    "Answer the developer's question concisely and accurately using ONLY the grounded repository code, call graph, and Git diff context below.",
-    renderLanguageInstruction(req.language),
-    "Cite exact symbol names and file:line locations where relevant.",
+    "You are MoleCode. Answer the person's question about this repository using ONLY the grounded map, code and Git diff context below.",
     "",
-    "=== GROUNDED GRAPH CONTEXT ===",
+    loadAnswerSkillMarkdown(),
+    "",
+    renderLanguageInstruction(req.language),
+    "",
+    "=== GROUNDED MAP CONTEXT ===",
     contextMarkdown,
     "",
-    "=== DEVELOPER QUESTION ===",
+    "=== QUESTION ===",
     req.question
   ].join("\n");
   if (customRunner) {
-    const answer = await customRunner(fullPrompt, snapshot, req);
+    signal?.throwIfAborted();
+    onStage?.({ stage: "asking", provider: "custom-agent" });
+    const answer = await customRunner(fullPrompt, snapshot, req, { signal });
+    signal?.throwIfAborted();
     return { answer, provider: "custom-agent", referencedFiles };
   }
   if (process.env.MOLECODE_DISABLE_CLI_AGENT !== "1") {
     try {
       const result = await completePrompt(fullPrompt, {
         cwd: snapshot.target.repoPath,
-        timeoutMs: DEEP_QUESTION_TIMEOUT_MS
+        timeoutMs: DEEP_QUESTION_TIMEOUT_MS,
+        signal,
+        onAttempt: (provider) => onStage?.({ stage: "asking", provider })
       });
       if (result.text.trim()) {
         return {
@@ -10133,9 +10271,12 @@ async function answerDeepQuestion(snapshot, req, customRunner) {
           referencedFiles
         };
       }
-    } catch {
+    } catch (error) {
+      if (signal?.aborted) throw error;
     }
   }
+  signal?.throwIfAborted();
+  onStage?.({ stage: "fallback" });
   return {
     answer: `${deterministicFallback}
 
@@ -10297,8 +10438,8 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
   const branchName = `molecode/${slugifyBranchSegment(
     req.title ?? items[0].targetLabel
   )}-${runId}`;
-  const worktreeDir = path10.join(os5.tmpdir(), "molecode-worktrees", `wt-${runId}`);
-  fs8.mkdirSync(path10.dirname(worktreeDir), { recursive: true });
+  const worktreeDir = path11.join(os5.tmpdir(), "molecode-worktrees", `wt-${runId}`);
+  fs9.mkdirSync(path11.dirname(worktreeDir), { recursive: true });
   let failure = "git";
   try {
     emit(
@@ -10433,7 +10574,7 @@ Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
   } finally {
     await runCmd("git", ["worktree", "remove", "--force", worktreeDir], repoPath, 15e3);
     try {
-      fs8.rmSync(worktreeDir, { recursive: true, force: true });
+      fs9.rmSync(worktreeDir, { recursive: true, force: true });
     } catch {
     }
   }
@@ -10448,6 +10589,7 @@ var init_agent_bridge = __esm({
     init_architecture_model();
     init_git_utils();
     init_language();
+    init_skill_loader();
     init_i18n();
     cliProbeCache = /* @__PURE__ */ new Map();
     authProbeCache = null;
@@ -10455,41 +10597,6 @@ var init_agent_bridge = __esm({
     DEEP_QUESTION_TIMEOUT_MS = 12e4;
     MAX_FALLBACK_SNIPPET_LINES = 12;
     MAX_FALLBACK_EVIDENCE_STEPS = 3;
-  }
-});
-
-// src/core/skill-loader.ts
-import fs9 from "node:fs";
-import path11 from "node:path";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
-function loadSkillMarkdown(skillName, fallback) {
-  const cached = cache.get(skillName);
-  if (cached !== void 0) return cached;
-  const here = path11.dirname(fileURLToPath2(import.meta.url));
-  const candidates = [
-    path11.resolve(here, "skills", skillName, "SKILL.md"),
-    path11.resolve(here, "..", "skills", skillName, "SKILL.md"),
-    path11.resolve(here, "..", "..", "skills", skillName, "SKILL.md"),
-    path11.resolve(process.cwd(), "skills", skillName, "SKILL.md")
-  ];
-  for (const candidate of candidates) {
-    try {
-      if (fs9.existsSync(candidate)) {
-        const text = fs9.readFileSync(candidate, "utf8").trim();
-        cache.set(skillName, text);
-        return text;
-      }
-    } catch {
-    }
-  }
-  cache.set(skillName, fallback);
-  return fallback;
-}
-var cache;
-var init_skill_loader = __esm({
-  "src/core/skill-loader.ts"() {
-    "use strict";
-    cache = /* @__PURE__ */ new Map();
   }
 });
 
@@ -23747,10 +23854,10 @@ var init_engine = __esm({
           improvements: this.snapshot?.improvements ?? []
         };
       }
-      async askQuestion(req) {
+      async askQuestion(req, options = {}) {
         const snap = await this.getSnapshot();
         const language = isLanguageCode(req.language) ? req.language : this.getLanguage();
-        return answerDeepQuestion(snap, { ...req, language }, this.questionRunner);
+        return answerDeepQuestion(snap, { ...req, language }, this.questionRunner, options);
       }
       /**
        * What one walkthrough request works on, taken together in one go so a target switch can't mix
@@ -24534,15 +24641,20 @@ function uninstallIntegrationTool(id, options) {
 
 // src/server/http-server.ts
 init_agent_bridge();
+import fs20 from "node:fs";
+import http from "node:http";
+import path26 from "node:path";
+import { fileURLToPath as fileURLToPath5 } from "node:url";
+
+// src/core/ask-stream.ts
+var ASK_STREAM_TYPE = "application/x-ndjson";
+
+// src/server/http-server.ts
 init_engine();
 init_architecture_model();
 init_map_layers();
 init_design_draft();
 init_forge();
-import fs20 from "node:fs";
-import http from "node:http";
-import path26 from "node:path";
-import { fileURLToPath as fileURLToPath5 } from "node:url";
 
 // src/core/settings.ts
 init_ai_provider();
@@ -25681,7 +25793,7 @@ init_recent_targets();
 init_target_errors();
 
 // src/build-id.ts
-var BUILD_ID = true ? "fae2e76e0251" : "dev";
+var BUILD_ID = true ? "1102021c4184" : "dev";
 
 // src/server/http-server.ts
 init_i18n();
@@ -26088,10 +26200,34 @@ data: ${JSON.stringify({ connected: true })}
           sendJson(res, 400, { error: "Question is required." });
           return;
         }
-        const answer = await engine.askQuestion({
-          ...body,
-          language: isLanguageCode(body.language) ? body.language : void 0
-        });
+        const question = { ...body, language: isLanguageCode(body.language) ? body.language : void 0 };
+        if ((req.headers.accept ?? "").includes(ASK_STREAM_TYPE)) {
+          const stop = new AbortController();
+          res.on("close", () => {
+            if (!res.writableEnded) stop.abort();
+          });
+          res.writeHead(200, {
+            "Content-Type": `${ASK_STREAM_TYPE}; charset=utf-8`,
+            "Cache-Control": "no-store, no-transform",
+            "Access-Control-Allow-Origin": "*"
+          });
+          const line = (value) => {
+            if (!res.writableEnded && !stop.signal.aborted) res.write(`${JSON.stringify(value)}
+`);
+          };
+          try {
+            const answer2 = await engine.askQuestion(question, {
+              signal: stop.signal,
+              onStage: (stage) => line({ type: "stage", ...stage })
+            });
+            line({ type: "answer", ...answer2 });
+          } catch (err) {
+            line({ type: "error", message: err instanceof Error ? err.message : String(err) });
+          }
+          res.end();
+          return;
+        }
+        const answer = await engine.askQuestion(question);
         sendJson(res, 200, answer);
         return;
       }

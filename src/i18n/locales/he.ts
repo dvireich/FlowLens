@@ -526,8 +526,7 @@ export const he: typeof en = {
       describeChange: "איך הרמה הזו צריכה להשתנות"
     },
     submit: {
-      thinking: "חושב",
-      thinkingProgress: "חושב…",
+
       draft: "שרטוט השינוי",
       updateDraft: "עדכון הטיוטה",
       drafting: "משרטטים…",
@@ -535,11 +534,42 @@ export const he: typeof en = {
       stopHint: "לעצור את שרטוט הטיוטה"
     },
     answer: {
+      region: "תשובה",
       dismiss: "סגירת התשובה",
+      dismissHint: "סגירה (Esc)",
       via: "דרך {provider}",
+      fromTheMap: "נכתב מהמפה, בלי AI",
       about: "בנושא: {label}",
       focusedFlow: "הזרימה במוקד: {title}",
-      failed: "לא הצלחנו לענות על השאלה."
+      thinking: "חושב על השאלה שלך",
+      stages: {
+        sending: "שולח את השאלה",
+        map: "קורא מה המפה יודעת",
+        mapAbout: "קורא מה המפה יודעת על {label}",
+        asking: "שואל את {provider}",
+        fallback: "כותב את התשובה מהמפה"
+      },
+      ready: "התשובה מוכנה",
+      noAnswer: "הפעם לא התקבלה תשובה",
+      failures: {
+        offline: "אין חיבור ל-MoleCode. כדאי לבדוק שהוא עדיין פועל ולנסות שוב.",
+        server: "משהו השתבש בזמן הכתיבה של התשובה. אפשר לנסות שוב."
+      },
+      stopped: "נעצר",
+      stoppedHint: "אפשר לשאול שוב מתי שרוצים",
+      showLayer: "הצגת {name} במפה",
+      openModule: "פתיחת {name}",
+      providers: {
+        copilot: "Copilot",
+        claude: "Claude",
+        codex: "Codex",
+        gemini: "Gemini",
+        cursor: "Cursor",
+        aider: "Aider",
+        openai: "OpenAI",
+        ollama: "Ollama",
+        custom: "הסוכן שלך"
+      }
     }
   },
   contextCard: {

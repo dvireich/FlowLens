@@ -796,6 +796,35 @@ const INTERACTIONS: Interaction[] = [
     }
   },
   {
+    // Ask: the answer rises from the bottom bar over the map; the map is panned underneath it.
+    // Without an AI (as in CI) the answer is written from the map.
+    phase: "ask-panel",
+    run: async (page, measure) => {
+      const input = page.locator('[data-testid="composer-input"]');
+      if (!(await input.isVisible())) return "no composer";
+      await input.fill("How does this fit together?");
+      try {
+        await measure(async () => {
+          await input.press("Enter");
+          await page.locator('[data-testid="composer-answer"]').waitFor({ timeout: 5_000 });
+          await page.locator('[data-testid="composer-answer"][data-status="answered"]').waitFor({ timeout: 60_000 });
+          await page.waitForTimeout(500);
+        });
+        const start = await emptyPanePoint(page);
+        await page.mouse.move(start.x, start.y);
+        await measure(async () => {
+          await page.mouse.down();
+          await page.mouse.move(start.x - 240, start.y - 80, { steps: 40 });
+          await page.mouse.move(start.x, start.y, { steps: 40 });
+          await page.mouse.up();
+        });
+      } finally {
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(500);
+      }
+    }
+  },
+  {
     // The walkthrough: the mole's bubble docked beside the map while the camera follows a journey
     // step by step, diving into a layer and back out as the journey moves between layers.
     phase: "walkthrough",

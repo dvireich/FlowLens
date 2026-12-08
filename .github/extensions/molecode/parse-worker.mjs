@@ -594,8 +594,6 @@ var en = {
       describeChange: "Describe how this level should change"
     },
     submit: {
-      thinking: "Thinking",
-      thinkingProgress: "Thinking...",
       draft: "Draft change",
       updateDraft: "Update draft",
       drafting: "Drafting\u2026",
@@ -603,11 +601,42 @@ var en = {
       stopHint: "Stop drawing this draft"
     },
     answer: {
-      dismiss: "Dismiss answer",
+      region: "Answer",
+      dismiss: "Close the answer",
+      dismissHint: "Close (Esc)",
       via: "via {provider}",
+      fromTheMap: "Written from the map, without AI",
       about: "About: {label}",
       focusedFlow: "Focused flow: {title}",
-      failed: "Failed to answer question."
+      thinking: "Thinking about your question",
+      stages: {
+        sending: "Sending your question",
+        map: "Reading what the map knows",
+        mapAbout: "Reading what the map knows about {label}",
+        asking: "Asking {provider}",
+        fallback: "Writing the answer from the map"
+      },
+      ready: "The answer is ready",
+      noAnswer: "No answer this time",
+      failures: {
+        offline: "MoleCode can't be reached. Check that it's still running, then try again.",
+        server: "Something went wrong while answering. Try again."
+      },
+      stopped: "Stopped",
+      stoppedHint: "Ask again whenever you like",
+      showLayer: "Show {name} on the map",
+      openModule: "Open {name}",
+      providers: {
+        copilot: "Copilot",
+        claude: "Claude",
+        codex: "Codex",
+        gemini: "Gemini",
+        cursor: "Cursor",
+        aider: "Aider",
+        openai: "OpenAI",
+        ollama: "Ollama",
+        custom: "your own agent"
+      }
     }
   },
   contextCard: {
@@ -2958,8 +2987,6 @@ var he = {
       describeChange: "\u05D0\u05D9\u05DA \u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05DC\u05D4\u05E9\u05EA\u05E0\u05D5\u05EA"
     },
     submit: {
-      thinking: "\u05D7\u05D5\u05E9\u05D1",
-      thinkingProgress: "\u05D7\u05D5\u05E9\u05D1\u2026",
       draft: "\u05E9\u05E8\u05D8\u05D5\u05D8 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9",
       updateDraft: "\u05E2\u05D3\u05DB\u05D5\u05DF \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4",
       drafting: "\u05DE\u05E9\u05E8\u05D8\u05D8\u05D9\u05DD\u2026",
@@ -2967,11 +2994,42 @@ var he = {
       stopHint: "\u05DC\u05E2\u05E6\u05D5\u05E8 \u05D0\u05EA \u05E9\u05E8\u05D8\u05D5\u05D8 \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4"
     },
     answer: {
+      region: "\u05EA\u05E9\u05D5\u05D1\u05D4",
       dismiss: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4",
+      dismissHint: "\u05E1\u05D2\u05D9\u05E8\u05D4 (Esc)",
       via: "\u05D3\u05E8\u05DA {provider}",
+      fromTheMap: "\u05E0\u05DB\u05EA\u05D1 \u05DE\u05D4\u05DE\u05E4\u05D4, \u05D1\u05DC\u05D9 AI",
       about: "\u05D1\u05E0\u05D5\u05E9\u05D0: {label}",
       focusedFlow: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D1\u05DE\u05D5\u05E7\u05D3: {title}",
-      failed: "\u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05E0\u05D5 \u05DC\u05E2\u05E0\u05D5\u05EA \u05E2\u05DC \u05D4\u05E9\u05D0\u05DC\u05D4."
+      thinking: "\u05D7\u05D5\u05E9\u05D1 \u05E2\u05DC \u05D4\u05E9\u05D0\u05DC\u05D4 \u05E9\u05DC\u05DA",
+      stages: {
+        sending: "\u05E9\u05D5\u05DC\u05D7 \u05D0\u05EA \u05D4\u05E9\u05D0\u05DC\u05D4",
+        map: "\u05E7\u05D5\u05E8\u05D0 \u05DE\u05D4 \u05D4\u05DE\u05E4\u05D4 \u05D9\u05D5\u05D3\u05E2\u05EA",
+        mapAbout: "\u05E7\u05D5\u05E8\u05D0 \u05DE\u05D4 \u05D4\u05DE\u05E4\u05D4 \u05D9\u05D5\u05D3\u05E2\u05EA \u05E2\u05DC {label}",
+        asking: "\u05E9\u05D5\u05D0\u05DC \u05D0\u05EA {provider}",
+        fallback: "\u05DB\u05D5\u05EA\u05D1 \u05D0\u05EA \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4 \u05DE\u05D4\u05DE\u05E4\u05D4"
+      },
+      ready: "\u05D4\u05EA\u05E9\u05D5\u05D1\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4",
+      noAnswer: "\u05D4\u05E4\u05E2\u05DD \u05DC\u05D0 \u05D4\u05EA\u05E7\u05D1\u05DC\u05D4 \u05EA\u05E9\u05D5\u05D1\u05D4",
+      failures: {
+        offline: "\u05D0\u05D9\u05DF \u05D7\u05D9\u05D1\u05D5\u05E8 \u05DC-MoleCode. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05E9\u05D4\u05D5\u05D0 \u05E2\u05D3\u05D9\u05D9\u05DF \u05E4\u05D5\u05E2\u05DC \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
+        server: "\u05DE\u05E9\u05D4\u05D5 \u05D4\u05E9\u05EA\u05D1\u05E9 \u05D1\u05D6\u05DE\u05DF \u05D4\u05DB\u05EA\u05D9\u05D1\u05D4 \u05E9\u05DC \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1."
+      },
+      stopped: "\u05E0\u05E2\u05E6\u05E8",
+      stoppedHint: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D5\u05D1 \u05DE\u05EA\u05D9 \u05E9\u05E8\u05D5\u05E6\u05D9\u05DD",
+      showLayer: "\u05D4\u05E6\u05D2\u05EA {name} \u05D1\u05DE\u05E4\u05D4",
+      openModule: "\u05E4\u05EA\u05D9\u05D7\u05EA {name}",
+      providers: {
+        copilot: "Copilot",
+        claude: "Claude",
+        codex: "Codex",
+        gemini: "Gemini",
+        cursor: "Cursor",
+        aider: "Aider",
+        openai: "OpenAI",
+        ollama: "Ollama",
+        custom: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05E9\u05DC\u05DA"
+      }
     }
   },
   contextCard: {

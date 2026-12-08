@@ -747,7 +747,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   const hintPillRef = useRef<HTMLDivElement | null>(null);
   const zoomReadoutRef = useRef<HTMLSpanElement | null>(null);
   const cameraRef = useRef<SpringCameraController | null>(null);
-  const { insets, insetsWithoutPanel, viewportWidth, viewportHeight, zoomSlot, rightPanelInset } =
+  const { insets, insetsWithoutPanel, viewportWidth, viewportHeight, zoomSlot, rightPanelInset, bottomPanelInset } =
     useChromeSafeZone();
   const insetsRef = useRef(insets);
   insetsRef.current = insets;
@@ -952,8 +952,9 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   }, [selected, rightPanelInset]);
 
   // Keep the selected item and the layers it calls or is called by clear of the contextual
-  // card: the smallest pan that brings them into the free area, once per selection.
-  const revealKey = selected ? `${JSON.stringify(selected)}|${rightPanelInset}` : "";
+  // card and of a panel above the bottom bar (an answer growing over it): the smallest pan that
+  // brings them into the free area, once per selection and panel size.
+  const revealKey = selected ? `${JSON.stringify(selected)}|${rightPanelInset}|${bottomPanelInset}` : "";
   const lastRevealKeyRef = useRef("");
   useEffect(() => {
     if (!revealKey || revealKey === lastRevealKeyRef.current) {

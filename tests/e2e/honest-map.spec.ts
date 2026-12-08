@@ -267,7 +267,7 @@ for (const language of LANGUAGES) {
       expect(flow, "the shop has a journey to ask about").toBeTruthy();
       await page.locator(".fl-composer-input").fill(flow!.title);
       await page.locator(".fl-composer-bar button[type=submit]").click();
-      await expect(page.getByTestId("composer-answer")).toHaveCount(1, { timeout: 60_000 });
+      await expect(page.getByTestId("composer-answer")).toHaveAttribute("data-status", "answered", { timeout: 60_000 });
       // The answer names its journey; the card the user closed stays closed.
       const chip = page.getByTestId("composer-answer-flow");
       await expect(chip).toHaveCount(1);

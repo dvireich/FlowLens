@@ -3,6 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { invalidateCapabilitiesCache } from "../core/agent-bridge.js";
+import { ASK_STREAM_TYPE, type AskStreamLine } from "../core/ask-stream.js";
 import { MoleCodeEngine, type MoleCodeEngineOptions } from "../core/engine.js";
 import { buildArchitectureLayerDetail, trimArchitecture } from "../core/architecture-model.js";
 import {
@@ -569,10 +570,35 @@ export async function startMoleCodeServer(
           return;
         }
         // A language sent with the question wins over the settings; anything else falls back to them.
-        const answer = await engine.askQuestion({
-          ...body,
-          language: isLanguageCode(body.language) ? body.language : undefined
-        });
+        const question = { ...body, language: isLanguageCode(body.language) ? body.language : undefined };
+        // The canvas follows the answer as it is written: one JSON line per stage, then the answer.
+        // Closing the request (Stop) stops the model call.
+        if ((req.headers.accept ?? "").includes(ASK_STREAM_TYPE)) {
+          const stop = new AbortController();
+          res.on("close", () => {
+            if (!res.writableEnded) stop.abort();
+          });
+          res.writeHead(200, {
+            "Content-Type": `${ASK_STREAM_TYPE}; charset=utf-8`,
+            "Cache-Control": "no-store, no-transform",
+            "Access-Control-Allow-Origin": "*"
+          });
+          const line = (value: AskStreamLine): void => {
+            if (!res.writableEnded && !stop.signal.aborted) res.write(`${JSON.stringify(value)}\n`);
+          };
+          try {
+            const answer = await engine.askQuestion(question, {
+              signal: stop.signal,
+              onStage: (stage) => line({ type: "stage", ...stage })
+            });
+            line({ type: "answer", ...answer });
+          } catch (err) {
+            line({ type: "error", message: err instanceof Error ? err.message : String(err) });
+          }
+          res.end();
+          return;
+        }
+        const answer = await engine.askQuestion(question);
         sendJson(res, 200, answer);
         return;
       }

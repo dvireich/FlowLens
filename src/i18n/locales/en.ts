@@ -523,8 +523,6 @@ export const en = {
       describeChange: "Describe how this level should change"
     },
     submit: {
-      thinking: "Thinking",
-      thinkingProgress: "Thinking...",
       draft: "Draft change",
       updateDraft: "Update draft",
       drafting: "Drafting…",
@@ -532,11 +530,42 @@ export const en = {
       stopHint: "Stop drawing this draft"
     },
     answer: {
-      dismiss: "Dismiss answer",
+      region: "Answer",
+      dismiss: "Close the answer",
+      dismissHint: "Close (Esc)",
       via: "via {provider}",
+      fromTheMap: "Written from the map, without AI",
       about: "About: {label}",
       focusedFlow: "Focused flow: {title}",
-      failed: "Failed to answer question."
+      thinking: "Thinking about your question",
+      stages: {
+        sending: "Sending your question",
+        map: "Reading what the map knows",
+        mapAbout: "Reading what the map knows about {label}",
+        asking: "Asking {provider}",
+        fallback: "Writing the answer from the map"
+      },
+      ready: "The answer is ready",
+      noAnswer: "No answer this time",
+      failures: {
+        offline: "MoleCode can't be reached. Check that it's still running, then try again.",
+        server: "Something went wrong while answering. Try again."
+      },
+      stopped: "Stopped",
+      stoppedHint: "Ask again whenever you like",
+      showLayer: "Show {name} on the map",
+      openModule: "Open {name}",
+      providers: {
+        copilot: "Copilot",
+        claude: "Claude",
+        codex: "Codex",
+        gemini: "Gemini",
+        cursor: "Cursor",
+        aider: "Aider",
+        openai: "OpenAI",
+        ollama: "Ollama",
+        custom: "your own agent"
+      }
     }
   },
   contextCard: {

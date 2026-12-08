@@ -14,10 +14,12 @@ import { createForgePullRequest, resolveAzdoAuth, resolveGitHubAuth } from "./fo
 import { filesInLayer, findArchitectureLayer } from "./architecture-model.js";
 import { runCmd } from "./git-utils.js";
 import { renderLanguageInstruction } from "./language.js";
+import { loadSkillMarkdown } from "./skill-loader.js";
 import { createTranslator, type LanguageCode, type Translator } from "../i18n/index.js";
 import type {
   AgentRunState,
   ApplyChangesRequest,
+  AskStage,
   DeepQuestionRequest,
   DeepQuestionResponse,
   EnvironmentCapabilities,
@@ -30,8 +32,23 @@ import type {
 export type CustomQuestionRunner = (
   prompt: string,
   snapshot: MoleCodeSnapshot,
-  req: DeepQuestionInput
+  req: DeepQuestionInput,
+  options: { signal?: AbortSignal }
 ) => Promise<string>;
+
+/** How an answer is followed while it is written, and stopped. */
+export interface DeepQuestionOptions {
+  /** Stops the model call; the answer then rejects instead of falling back to the map. */
+  signal?: AbortSignal;
+  onStage?: (stage: AskStage) => void;
+}
+
+export function loadAnswerSkillMarkdown(): string {
+  return loadSkillMarkdown(
+    "molecode-answer",
+    "Answer the question in the first sentence, in short everyday words. Name parts the way the map names them, layers in bold and code in backticks, and never invent what the evidence does not show."
+  );
+}
 
 /** Typed input of the Ask operation: the question and the language the answer is written in. */
 export interface DeepQuestionInput extends DeepQuestionRequest {
@@ -574,27 +591,34 @@ async function queryDirectLlmApi(prompt: string): Promise<{ text: string; provid
 export async function answerDeepQuestion(
   snapshot: MoleCodeSnapshot,
   req: DeepQuestionInput,
-  customRunner?: CustomQuestionRunner
+  customRunner?: CustomQuestionRunner,
+  options: DeepQuestionOptions = {}
 ): Promise<DeepQuestionResponse> {
+  const { signal, onStage } = options;
   const t = createTranslator(req.language);
+  onStage?.({ stage: "map" });
   const { contextMarkdown, referencedFiles, deterministicFallback } =
     buildElementContext(snapshot, req, t);
 
   const fullPrompt = [
-    "You are MoleCode, an architectural intelligence assistant.",
-    "Answer the developer's question concisely and accurately using ONLY the grounded repository code, call graph, and Git diff context below.",
-    renderLanguageInstruction(req.language),
-    "Cite exact symbol names and file:line locations where relevant.",
+    "You are MoleCode. Answer the person's question about this repository using ONLY the grounded map, code and Git diff context below.",
     "",
-    "=== GROUNDED GRAPH CONTEXT ===",
+    loadAnswerSkillMarkdown(),
+    "",
+    renderLanguageInstruction(req.language),
+    "",
+    "=== GROUNDED MAP CONTEXT ===",
     contextMarkdown,
     "",
-    "=== DEVELOPER QUESTION ===",
+    "=== QUESTION ===",
     req.question
   ].join("\n");
 
   if (customRunner) {
-    const answer = await customRunner(fullPrompt, snapshot, req);
+    signal?.throwIfAborted();
+    onStage?.({ stage: "asking", provider: "custom-agent" });
+    const answer = await customRunner(fullPrompt, snapshot, req, { signal });
+    signal?.throwIfAborted();
     return { answer, provider: "custom-agent", referencedFiles };
   }
 
@@ -603,7 +627,9 @@ export async function answerDeepQuestion(
     try {
       const result = await completePrompt(fullPrompt, {
         cwd: snapshot.target.repoPath,
-        timeoutMs: DEEP_QUESTION_TIMEOUT_MS
+        timeoutMs: DEEP_QUESTION_TIMEOUT_MS,
+        signal,
+        onAttempt: (provider) => onStage?.({ stage: "asking", provider })
       });
       if (result.text.trim()) {
         return {
@@ -612,19 +638,22 @@ export async function answerDeepQuestion(
           referencedFiles
         };
       }
-    } catch {
-      // Fall through to deterministic structural synthesis below
+    } catch (error) {
+      // Stopped by the person asking: no answer at all, not one written from the map instead.
+      if (signal?.aborted) throw error;
+      // Otherwise fall through to deterministic structural synthesis below
     }
   }
 
   // Deterministic structural fallback (zero-setup / offline guarantee)
+  signal?.throwIfAborted();
+  onStage?.({ stage: "fallback" });
   return {
     answer: `${deterministicFallback}\n\n> **${t("fallback.ask.question")}:** ${req.question}\n> *${t("fallback.ask.synthesizedNote")}*`,
     provider: "deterministic-structural",
     referencedFiles
   };
 }
-
 /** Items made from the edits of a design draft, as opposed to pins and typed instructions. */
 function isDesignItem(item: PinnedChangeItem): boolean {
   return item.id.startsWith("design-");

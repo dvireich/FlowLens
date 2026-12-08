@@ -11,6 +11,7 @@ import {
 } from "../src/core/map-layers.js";
 import type {
   ArchNode,
+  AskStage,
   DiffStatus,
   MoleCodeSnapshot,
   FlowScenario,
@@ -1430,6 +1431,41 @@ describe("Deep questions about a selected flow", () => {
     );
     expect(prompt).toContain("in Hebrew (עברית).");
     expect(prompt).not.toContain("same language as the developer's question");
+  });
+
+  it("says how far the answer is, asks with the answer skill, and stops without falling back to the map", async () => {
+    const stages: AskStage[] = [];
+    let prompt = "";
+    await answerDeepQuestion(
+      fixtureWithCode(),
+      { question: "Where is the entry written?", elementType: "stage", elementId: "flow-a", language: "en" },
+      async (p) => {
+        prompt = p;
+        return "ok";
+      },
+      { onStage: (s) => stages.push(s) }
+    );
+    expect(stages).toEqual([{ stage: "map" }, { stage: "asking", provider: "custom-agent" }]);
+    expect(prompt).toContain("Answer the question in the first sentence");
+
+    // Stopped while the model writes: the call is told, and nothing is answered instead.
+    const stop = new AbortController();
+    let toldToStop = false;
+    const stopped = answerDeepQuestion(
+      fixtureWithCode(),
+      { question: "Where is the entry written?", elementType: "stage", elementId: "flow-a", language: "en" },
+      (_p, _s, _r, { signal }) =>
+        new Promise<string>((_resolve, reject) => {
+          signal?.addEventListener("abort", () => {
+            toldToStop = true;
+            reject(new Error("stopped"));
+          });
+        }),
+      { signal: stop.signal }
+    );
+    stop.abort();
+    await expect(stopped).rejects.toThrow();
+    expect(toldToStop).toBe(true);
   });
 
   it("answers offline in Hebrew when Hebrew is requested, keeping code and paths as written", async () => {

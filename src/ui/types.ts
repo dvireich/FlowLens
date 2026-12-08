@@ -17,7 +17,8 @@ export type {
   WalkthroughAnswer,
   WalkthroughQuestion,
   WalkthroughStart,
-  WalkthroughStartsResponse
+  WalkthroughStartsResponse,
+  AskStage
 } from "../core/types";
 
 export type DiffStatus = "added" | "modified" | "removed" | "unchanged";

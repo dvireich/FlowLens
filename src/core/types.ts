@@ -1009,6 +1009,14 @@ export interface RunSimulationResponse {
   /** True while the AI is still writing the narration; ask again with `wait` to get it. */
   pending: boolean;
 }
+/**
+ * How far an answer is: reading what the map knows about the place asked about, asking a model
+ * (the one being tried, by its provider id), or writing the answer from the map without one.
+ */
+export type AskStage =
+  | { stage: "map" }
+  | { stage: "asking"; provider: string }
+  | { stage: "fallback" };
 
 export interface ApplyChangesRequest {
   mode: "pr" | "local";

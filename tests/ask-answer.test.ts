@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import { indexAnswerLinks } from "../src/ui/answerLinks.js";
+import { parseAnswerMarkdown, parseInline } from "../src/ui/answerMarkdown.js";
+import type { MoleCodeSnapshot } from "../src/ui/types.js";
+
+describe("An answer's markdown", () => {
+  it("reads paragraphs, lists, quotes, headings and code into blocks", () => {
+    const blocks = parseAnswerMarkdown(
+      [
+        "### Orders",
+        "It saves the order",
+        "and then charges the card.",
+        "",
+        "- first **Orders** checks it",
+        "  and keeps going",
+        "- then `placeOrder` saves it",
+        "",
+        "3. three",
+        "4. four",
+        "",
+        "> **Question:** where?",
+        "",
+        "```ts",
+        "export const a = 1;",
+        "```"
+      ].join("\n")
+    );
+    expect(blocks.map((b) => b.kind)).toEqual(["heading", "paragraph", "list", "list", "quote", "code"]);
+    expect(blocks[1]).toEqual({ kind: "paragraph", inline: [{ kind: "text", text: "It saves the order and then charges the card." }] });
+    const bullets = blocks[2] as Extract<(typeof blocks)[number], { kind: "list" }>;
+    expect(bullets.ordered).toBe(false);
+    expect(bullets.items[0]).toEqual([
+      { kind: "text", text: "first " },
+      { kind: "strong", children: [{ kind: "text", text: "Orders" }] },
+      { kind: "text", text: " checks it and keeps going" }
+    ]);
+    expect(bullets.items[1]![1]).toEqual({ kind: "code", text: "placeOrder" });
+    expect(blocks[3]).toMatchObject({ kind: "list", ordered: true, start: 3 });
+    expect(blocks[5]).toEqual({ kind: "code", language: "ts", text: "export const a = 1;" });
+  });
+
+  it("never makes HTML: tags stay words, links keep only their text, snake_case stays whole", () => {
+    expect(parseInline('<img src=x onerror="alert(1)"> and <b>bold</b>')).toEqual([
+      { kind: "text", text: '<img src=x onerror="alert(1)"> and <b>bold</b>' }
+    ]);
+    expect(parseInline("see [the docs](javascript:alert(1)) now")).toEqual([{ kind: "text", text: "see the docs now" }]);
+    expect(parseInline("calls save_order_now and _stays_")).toEqual([
+      { kind: "text", text: "calls save_order_now and " },
+      { kind: "em", children: [{ kind: "text", text: "stays" }] }
+    ]);
+  });
+
+  it("reads a long answer full of unclosed markers at once, not in time that grows with its square", () => {
+    const started = performance.now();
+    for (const marker of ["__a ", "**a ", "*a ", "`a "]) parseAnswerMarkdown(marker.repeat(6000));
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+});
+
+describe("Names in an answer that are on the map", () => {
+  const layer = (id: string, name: string, children: unknown[] = []) => ({ id, name, children });
+  const snapshot = {
+    nodes: [
+      { id: "n-orders", name: "placeOrder", displayName: "Place an order", filePath: "src/domain/orders.ts" },
+      { id: "n-a", name: "Shared", filePath: "src/a/shared.ts" },
+      { id: "n-b", name: "Shared", filePath: "src/b/shared.ts" }
+    ],
+    architecture: { layers: [layer("l-orders", "Orders", [layer("l-pricing", "Pricing")]), layer("l-data", "Data")] }
+  } as unknown as MoleCodeSnapshot;
+  const linkFor = indexAnswerLinks(snapshot);
+
+  it("links layers by name and modules by code name, path (with lines) or file name", () => {
+    expect(linkFor("Orders", "bold")).toEqual({ kind: "layer", id: "l-orders", label: "Orders" });
+    expect(linkFor("pricing", "bold")).toEqual({ kind: "layer", id: "l-pricing", label: "Pricing" });
+    expect(linkFor("placeOrder", "code")).toEqual({ kind: "node", id: "n-orders", label: "Place an order" });
+    expect(linkFor("src/domain/orders.ts:12-40", "code")).toEqual({ kind: "node", id: "n-orders", label: "orders.ts" });
+    expect(linkFor("orders.ts", "code")?.id).toBe("n-orders");
+  });
+
+  it("links nothing for a name two different things share, or a word that isn't on the map", () => {
+    expect(linkFor("Shared", "code")).toBeUndefined();
+    expect(linkFor("shared.ts", "code")).toBeUndefined();
+    expect(linkFor("Billing", "bold")).toBeUndefined();
+  });
+});

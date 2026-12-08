@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -166,6 +166,27 @@ interface SubprocessOptions {
   timeoutMs?: number;
   env?: NodeJS.ProcessEnv;
   onLine?: (line: string) => void;
+  /** Kills the process and rejects at once. */
+  signal?: AbortSignal;
+}
+
+/**
+ * Ends a CLI and everything it started. On Windows an npm-installed CLI is a `.cmd` shim run by
+ * cmd.exe, and killing cmd.exe leaves the CLI itself running, so the whole tree is ended; elsewhere
+ * the CLI is the child itself.
+ */
+function killProcessTree(child: ChildProcess): void {
+  if (process.platform === "win32" && child.pid !== undefined) {
+    const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    killer.on("error", () => child.kill());
+    return;
+  }
+  child.kill();
+}
+
+/** A request's own time limit, joined with the caller's Stop when there is one. */
+function withStop(timeout: AbortSignal, stop?: AbortSignal): AbortSignal {
+  return stop ? AbortSignal.any([timeout, stop]) : timeout;
 }
 
 interface SubprocessResult {
@@ -205,6 +226,7 @@ export async function runSafeSubprocess(
     windowsVerbatimArguments = true;
   }
 
+  options?.signal?.throwIfAborted();
   return new Promise<SubprocessResult>((resolve, reject) => {
     const child = spawn(spawnFile, spawnArgs, {
       cwd: options?.cwd,
@@ -224,7 +246,7 @@ export async function runSafeSubprocess(
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
-        child.kill();
+        killProcessTree(child);
         reject(
           new Error(
             `Command "${executable}" timed out after ${timeoutMs}ms.`
@@ -232,6 +254,14 @@ export async function runSafeSubprocess(
         );
       }
     }, timeoutMs);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
+      killProcessTree(child);
+      reject(options!.signal!.reason instanceof Error ? options!.signal!.reason : new Error("Stopped."));
+    };
+    options?.signal?.addEventListener("abort", onAbort, { once: true });
 
     const flushLines = (chunkStr: string, isStderr: boolean): void => {
       if (!options?.onLine) {
@@ -274,6 +304,7 @@ export async function runSafeSubprocess(
 
     child.on("close", (code) => {
       clearTimeout(timer);
+      options?.signal?.removeEventListener("abort", onAbort);
       if (settled) {
         return;
       }
@@ -465,7 +496,7 @@ async function completeWithOpenAiCompatible(
     method: "POST",
     headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: withStop(AbortSignal.timeout(timeoutMs), options?.signal),
   });
 
   const rawBody = await response.text();
@@ -530,7 +561,7 @@ async function completeWithAnthropic(
       "anthropic-version": "2023-06-01",
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: withStop(AbortSignal.timeout(timeoutMs), options?.signal),
   });
 
   const rawBody = await response.text();
@@ -605,7 +636,7 @@ async function completeWithGemini(
       "x-goog-api-key": apiKey,
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: withStop(AbortSignal.timeout(timeoutMs), options?.signal),
   });
 
   const rawBody = await response.text();
@@ -657,6 +688,7 @@ async function executeCustomCliTemplate(
     timeoutMs?: number;
     onLine?: (line: string) => void;
     env?: NodeJS.ProcessEnv;
+    signal?: AbortSignal;
   }
 ): Promise<string> {
   const trimmedTemplate = commandTemplate.trim();
@@ -706,6 +738,7 @@ async function executeCustomCliTemplate(
       timeoutMs: options?.timeoutMs,
       onLine: options?.onLine,
       env: options?.env,
+      signal: options?.signal,
     });
 
     if (result.exitCode !== 0) {
@@ -814,6 +847,7 @@ async function runAgentCli(
     timeoutMs: number;
     env?: NodeJS.ProcessEnv;
     onLine?: (line: string) => void;
+    signal?: AbortSignal;
   }
 ): Promise<string> {
   const spec = AGENT_CLI_SPECS[kind];
@@ -825,6 +859,7 @@ async function runAgentCli(
       timeoutMs: options.timeoutMs,
       onLine: options.onLine,
       env: options.env,
+      signal: options.signal,
     });
     if (res.exitCode !== 0) {
       throw new Error(
@@ -876,6 +911,7 @@ async function completeWithSingleProvider(
       cwd: options?.cwd,
       timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
       env: options?.env,
+      signal: options?.signal,
     });
   }
   switch (provider) {
@@ -898,6 +934,7 @@ async function completeWithSingleProvider(
           cwd: options?.cwd,
           timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
           env: options?.env,
+          signal: options?.signal,
         });
         if (res.exitCode !== 0) {
           throw new Error(
@@ -918,6 +955,7 @@ async function completeWithSingleProvider(
         cwd: options?.cwd,
         timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
         env: options?.env,
+        signal: options?.signal,
       });
       if (res.exitCode !== 0) {
         throw new Error(
@@ -935,6 +973,7 @@ async function completeWithSingleProvider(
           cwd: options?.cwd,
           timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
           env: options?.env,
+          signal: options?.signal,
         }
       );
     }
@@ -950,6 +989,8 @@ export async function completePrompt(
     options?.providerOverride ?? settings.ai.understandingProvider ?? "auto";
 
   if (configured !== "auto") {
+    options?.signal?.throwIfAborted();
+    options?.onAttempt?.(configured);
     const text = await completeWithSingleProvider(
       configured,
       prompt,
@@ -967,6 +1008,9 @@ export async function completePrompt(
   const errors: string[] = [];
 
   for (const candidate of candidates) {
+    // Stopped: no other provider is asked.
+    options?.signal?.throwIfAborted();
+    options?.onAttempt?.(candidate);
     try {
       const text = await completeWithSingleProvider(
         candidate,

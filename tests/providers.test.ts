@@ -22,6 +22,7 @@ import {
   parseForgeTarget,
   resolveForgeCredential,
   resolveSafeWorktreePath,
+  runSafeSubprocess,
   saveSettings,
   testAiConnection,
   testForgeConnection,
@@ -1452,4 +1453,42 @@ describe("Track A — Pluggable AI Providers, Safe Custom CLI & Structured Workt
       completePrompt("What calls the ledger?", { settings, providerOverride: "aider", env })
     ).rejects.toThrow(/Aider only makes changes/);
   });
+});
+
+describe("Stopping a model call", () => {
+  it("ends the CLI itself, not only the shell that started it (a .cmd shim on Windows)", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "molecode-stop-"));
+    const pidFile = path.join(dir, "cli.pid");
+    const sleeper = path.join(dir, "cli.mjs");
+    fs.writeFileSync(sleeper, `import fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetTimeout(() => {}, 60000);\n`);
+    const isWindows = process.platform === "win32";
+    const shim = path.join(dir, isWindows ? "fake-cli.cmd" : "fake-cli.sh");
+    fs.writeFileSync(
+      shim,
+      isWindows ? `@echo off\r\n"${process.execPath}" "${sleeper}"\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${sleeper}"\n`,
+      { mode: 0o755 }
+    );
+    const stop = new AbortController();
+    const running = runSafeSubprocess(shim, [], { signal: stop.signal, timeoutMs: 60_000 });
+    running.catch(() => undefined);
+    const started = Date.now();
+    while (!fs.existsSync(pidFile) && Date.now() - started < 15_000) await new Promise((r) => setTimeout(r, 100));
+    const pid = Number(fs.readFileSync(pidFile, "utf8"));
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(alive()).toBe(true);
+
+    stop.abort();
+    await expect(running).rejects.toThrow();
+    const stopped = Date.now();
+    while (alive() && Date.now() - stopped < 10_000) await new Promise((r) => setTimeout(r, 100));
+    expect(alive()).toBe(false);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }, 40_000);
 });

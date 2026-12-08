@@ -65,6 +65,7 @@ import {
   type ComposerModeTrigger
 } from "./components/CommandComposer";
 import { ContextCard, type LayerCallRef } from "./components/ContextCard";
+import { lazyAnswerLinks, type AnswerLink } from "./answerLinks";
 import { MapMenuHost } from "./components/MapMenuHost";
 import { DraftBar, type DraftView } from "./components/DraftBar";
 import { DraftEditPopover } from "./components/DraftEditPopover";
@@ -88,7 +89,7 @@ import { WorldMapCanvas } from "./components/WorldMapCanvas";
 import { WorkingLine } from "./components/WorkingLine";
 import { useTargetLoad } from "./useTargetLoad";
 import { keepLoadedStepCode, mergeFlowCode } from "./keepLoadedStepCode";
-import { useChromeSafeZone } from "./chromeSafeZone";
+import { getBottomPanelInset, useChromeSafeZone } from "./chromeSafeZone";
 import type { MapWalkMarks, WalkStepPlace } from "./walkthrough";
 import { registerDynamicConcepts } from "./concepts";
 import {
@@ -456,6 +457,7 @@ export function App() {
     () => (snapshot && archModel ? { ...snapshot, architecture: archModel } : snapshot),
     [snapshot, archModel]
   );
+  const answerLinks = useMemo(() => (viewSnapshot ? lazyAnswerLinks(viewSnapshot) : undefined), [viewSnapshot]);
 
   // When the AI's map arrives in place of the wait or the rough map (or of an AI map being
   // updated) in the same view, it fades in and a short note says what happened. An open card
@@ -784,6 +786,25 @@ export function App() {
     [expandedFlowIds.size]
   );
 
+  /** A name in an answer: a layer is shown where it sits (its level, selected); a module opens. */
+  const handleAnswerLink = useCallback(
+    (link: AnswerLink) => {
+      if (link.kind === "node") {
+        handleOpenNodeCode(link.id);
+        return;
+      }
+      if (!archIndex) return;
+      const path = layerPathIds(archIndex, link.id);
+      startTransition(() => {
+        setFocusPath(path.slice(0, -1));
+        setSelected({ kind: "layer", id: link.id });
+        setCodeSheet(null);
+        setNavigationSeq((s) => s + 1);
+      });
+    },
+    [archIndex, handleOpenNodeCode]
+  );
+
   const handleOpenCodeFromElement = useCallback(
     (el: SelectedElement) => {
       if (el.kind === "layer") {
@@ -1001,7 +1022,7 @@ export function App() {
 
   // Walkthrough: the mole walks a journey with an example input while the camera follows it. It
   // owns the level on screen while it runs and puts the map back where it was when it ends.
-  const { rightPanelInset, bottomPanelInset } = useChromeSafeZone();
+  const { rightPanelInset, bottomPanelHeight } = useChromeSafeZone();
   const [walkRequest, setWalkRequest] = useState<WalkthroughRequest | null>(null);
   const [walkMarks, setWalkMarks] = useState<MapWalkMarks | null>(null);
   const walkReturnRef = useRef<string[] | null>(null);
@@ -1103,7 +1124,8 @@ export function App() {
   }, []);
   // Once the bubble has reserved its band, the level on screen fits beside it.
   const walkOpen = walkRequest !== null;
-  const walkBand = rightPanelInset + bottomPanelInset;
+  // Only the walk's own band: an answer opening over the bar never moves the camera.
+  const walkBand = rightPanelInset + getBottomPanelInset(bottomPanelHeight);
   useEffect(() => {
     if (walkOpen && walkBand > 0) setNavigationSeq((s) => s + 1);
   }, [walkOpen, walkBand]);
@@ -1930,6 +1952,8 @@ export function App() {
           applyingAgent={applyingAgent}
           externalModeTrigger={composerTrigger}
           onAskSystem={askDeepQuestion}
+          answerLinks={answerLinks}
+          onAnswerLink={handleAnswerLink}
           onFocusMatchedScenario={(fid, sid) => {
             if (archModel) {
               handleSelectElement({ kind: "scenario", id: fid });

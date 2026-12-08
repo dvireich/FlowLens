@@ -6,7 +6,7 @@ import { ConceptText } from "./ConceptText";
 import { HighlightedCodeBlock, HighlightedInlineCode } from "./HighlightedCode";
 
 // Matches `backticked code`, file paths (foo/bar.cs), or TechnicalIdentifiers (OrderOrchestrator, m-submit-checkout)
-const TECH_TOKEN_REGEX =
+export const TECH_TOKEN_REGEX =
   /(`[^`]+`|[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\(\))+|[A-Z]+[a-z0-9]+(?:[A-Z]+[A-Za-z0-9]*)*|[A-Za-z]+-[A-Za-z0-9-]+)/g;
 
 interface BilingualTextProps {
