@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Crosshair,
   Footprints,
@@ -204,12 +204,14 @@ export function CommandComposer({
     return best;
   };
 
-  // The matcher reads the journeys on screen now, not the ones when the question was sent.
+  // The map this composer has on screen (committed, never a render still in progress): a question
+  // is asked from it, its answer must still be about it, and the matcher reads its journeys.
   const findMatchRef = useRef(findMatchingScenarioForAnswer);
-  findMatchRef.current = findMatchingScenarioForAnswer;
-  // The map this composer shows: a question is asked from it, whatever was put on screen since.
   const shownSnapshotRef = useRef(snapshot);
-  shownSnapshotRef.current = snapshot;
+  useLayoutEffect(() => {
+    findMatchRef.current = findMatchingScenarioForAnswer;
+    shownSnapshotRef.current = snapshot;
+  });
 
   /**
    * Asks a question and shows it at once, with its answer's stages as the server reports them.
@@ -228,7 +230,12 @@ export function CommandComposer({
       try {
         const shown = shownSnapshotRef.current;
         const res = await onAskSystem(req, {
-          from: { snapshotId: snapshotIdOf(shown), analysis: snapshotAnalysisOf(shown) },
+          from: {
+            snapshotId: snapshotIdOf(shown),
+            analysis: snapshotAnalysisOf(shown),
+            // A refresh while it was written (same target, new reading) makes the answer out of date.
+            shownAnalysis: () => snapshotAnalysisOf(shownSnapshotRef.current)
+          },
           signal: controller.signal,
           onStage: (stage) => {
             if (current()) setAsk((prev) => (prev ? { ...prev, stage } : prev));

@@ -5516,17 +5516,10 @@ function escapeWinCmdArgument(arg) {
 }
 function trackProcessGroup(child) {
   if (IS_WINDOWS || child.pid === void 0) return;
-  liveProcessGroups.add(child.pid);
+  processGroups.track(child.pid);
   if (!processGroupsHooked) {
     processGroupsHooked = true;
-    process.on("exit", () => {
-      for (const group of liveProcessGroups) {
-        try {
-          process.kill(-group, "SIGKILL");
-        } catch {
-        }
-      }
-    });
+    process.on("exit", () => processGroups.killAll());
   }
 }
 function killProcessTree(child) {
@@ -5539,22 +5532,7 @@ function killProcessTree(child) {
     killer.on("error", () => child.kill());
     return;
   }
-  const group = child.pid;
-  stoppingProcessGroups.add(group);
-  try {
-    process.kill(-group, "SIGTERM");
-  } catch {
-    child.kill();
-    return;
-  }
-  setTimeout(() => {
-    try {
-      process.kill(-group, "SIGKILL");
-    } catch {
-    }
-    stoppingProcessGroups.delete(group);
-    liveProcessGroups.delete(group);
-  }, KILL_GRACE_MS).unref();
+  if (!processGroups.stop(child.pid)) child.kill();
 }
 function withStop(timeout, stop) {
   if (!stop) return timeout;
@@ -5654,7 +5632,7 @@ async function runSafeSubprocess(executable, args, options) {
     child.on("error", (err) => {
       clearTimeout(timer);
       options?.signal?.removeEventListener("abort", onAbort);
-      if (child.pid !== void 0 && !stoppingProcessGroups.has(child.pid)) liveProcessGroups.delete(child.pid);
+      if (child.pid !== void 0) processGroups.exited(child.pid);
       if (!settled) {
         settled = true;
         reject(err);
@@ -5662,7 +5640,7 @@ async function runSafeSubprocess(executable, args, options) {
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (child.pid !== void 0 && !stoppingProcessGroups.has(child.pid)) liveProcessGroups.delete(child.pid);
+      if (child.pid !== void 0) processGroups.exited(child.pid);
       options?.signal?.removeEventListener("abort", onAbort);
       if (settled) {
         return;
@@ -6730,7 +6708,7 @@ async function testAiConnection(overrideSettings, options) {
     };
   }
 }
-var DEFAULT_PROMPT_TIMEOUT_MS, DEFAULT_AGENT_TIMEOUT_MS, CONNECTION_TEST_TIMEOUT_MS, MAX_WORKTREE_CONTEXT_BYTES, MAX_SINGLE_FILE_BYTES, IGNORED_WORKTREE_DIRS, BINARY_EXTENSIONS, IS_WINDOWS, KILL_GRACE_MS, liveProcessGroups, stoppingProcessGroups, processGroupsHooked, MAX_INLINE_CLI_PROMPT_CHARS, MAX_PROMPT_FILE_LINE_CHARS, COPILOT_TOOL_FREE_ARGS, CLAUDE_TOOL_FREE_ARGS;
+var DEFAULT_PROMPT_TIMEOUT_MS, DEFAULT_AGENT_TIMEOUT_MS, CONNECTION_TEST_TIMEOUT_MS, MAX_WORKTREE_CONTEXT_BYTES, MAX_SINGLE_FILE_BYTES, IGNORED_WORKTREE_DIRS, BINARY_EXTENSIONS, IS_WINDOWS, KILL_GRACE_MS, ProcessGroups, processGroups, processGroupsHooked, MAX_INLINE_CLI_PROMPT_CHARS, MAX_PROMPT_FILE_LINE_CHARS, COPILOT_TOOL_FREE_ARGS, CLAUDE_TOOL_FREE_ARGS;
 var init_ai_provider = __esm({
   "src/providers/ai-provider.ts"() {
     "use strict";
@@ -6791,8 +6769,51 @@ var init_ai_provider = __esm({
     ]);
     IS_WINDOWS = process.platform === "win32";
     KILL_GRACE_MS = 2e3;
-    liveProcessGroups = /* @__PURE__ */ new Set();
-    stoppingProcessGroups = /* @__PURE__ */ new Set();
+    ProcessGroups = class {
+      constructor(kill = (pid, signal) => process.kill(pid, signal), later = (run, ms) => setTimeout(run, ms).unref()) {
+        this.kill = kill;
+        this.later = later;
+      }
+      live = /* @__PURE__ */ new Set();
+      stopping = /* @__PURE__ */ new Set();
+      track(group) {
+        this.live.add(group);
+      }
+      /** The CLI exited by itself: forget its group, unless it is being stopped (its helpers may live on). */
+      exited(group) {
+        if (!this.stopping.has(group)) this.live.delete(group);
+      }
+      /** SIGTERM to the whole group, then SIGKILL a moment later; false when the group was already gone. */
+      stop(group) {
+        this.stopping.add(group);
+        if (!this.signal(group, "SIGTERM")) return false;
+        this.later(() => {
+          this.signal(group, "SIGKILL");
+          this.forget(group);
+        }, KILL_GRACE_MS);
+        return true;
+      }
+      killAll() {
+        for (const group of [...this.live]) this.signal(group, "SIGKILL");
+      }
+      has(group) {
+        return this.live.has(group) || this.stopping.has(group);
+      }
+      signal(group, signal) {
+        try {
+          this.kill(-group, signal);
+          return true;
+        } catch {
+          this.forget(group);
+          return false;
+        }
+      }
+      forget(group) {
+        this.live.delete(group);
+        this.stopping.delete(group);
+      }
+    };
+    processGroups = new ProcessGroups();
     processGroupsHooked = false;
     MAX_INLINE_CLI_PROMPT_CHARS = 24e3;
     MAX_PROMPT_FILE_LINE_CHARS = 1500;
@@ -10079,15 +10100,22 @@ ${evidence.join("\n\n")}` : ""
   ].filter(Boolean).join("\n\n");
   return { contextMarkdown, referencedFiles, deterministicSummary };
 }
+function questionScenario(snapshot, id) {
+  return (snapshot.scenarios ?? []).find((sc) => sc.id === id || sc.steps.some((st) => st.id === id));
+}
+function questionStage(snapshot, id) {
+  const stages = snapshot.mainFlow.stages;
+  const subFlow = (snapshot.mainFlow.subFlows ?? []).find((sf) => sf.id === id);
+  return stages.find((s) => s.id === id) ?? (subFlow ? stages.find((s) => s.id === subFlow.stageId) : void 0);
+}
 function knowsQuestionElement(snapshot, req) {
   const id = req.elementId;
   if (id === "system") return true;
-  if ((snapshot.scenarios ?? []).some((sc) => sc.id === id || sc.steps.some((st) => st.id === id))) return true;
-  if ((snapshot.mainFlow.subFlows ?? []).some((sf) => sf.id === id)) return true;
+  if (questionScenario(snapshot, id)) return true;
   if (findArchitectureLayer(snapshot.architecture, id)) return true;
   switch (req.elementType) {
     case "stage":
-      return snapshot.mainFlow.stages.some((s) => s.id === id);
+      return Boolean(questionStage(snapshot, id));
     case "improvement":
       return snapshot.improvements.some((i) => i.id === id);
     case "edge":
@@ -10103,7 +10131,7 @@ function buildElementContext(snapshot, req, t) {
     `System overview: ${snapshot.mainFlow.narrative}`
   ];
   let deterministicSummary = "";
-  const scenario = (snapshot.scenarios ?? []).find((sc) => sc.id === req.elementId);
+  const scenario = questionScenario(snapshot, req.elementId);
   const archLayer = scenario ? void 0 : findArchitectureLayer(snapshot.architecture, req.elementId);
   if (scenario) {
     const flowContext = buildScenarioContext(snapshot, scenario, t);
@@ -10167,7 +10195,7 @@ ${snapshot.mainFlow.narrative}
 ` + (scenarios.length > 0 ? `**${t("fallback.ask.primaryFlows")}:**
 ` + scenarios.slice(0, 4).map((sc) => `- **${sc.title}** \u2014 ${sc.story}`).join("\n") : "");
   } else if (req.elementType === "stage") {
-    const stage = snapshot.mainFlow.stages.find((s) => s.id === req.elementId);
+    const stage = questionStage(snapshot, req.elementId);
     if (stage) {
       stage.primaryFiles.forEach((f) => referencedFiles.add(f));
       const stageNodes = snapshot.nodes.filter((n) => stage.nodeIds.includes(n.id));
@@ -25839,7 +25867,7 @@ init_recent_targets();
 init_target_errors();
 
 // src/build-id.ts
-var BUILD_ID = true ? "974f171b7cc9" : "dev";
+var BUILD_ID = true ? "fd33f3354371" : "dev";
 
 // src/server/http-server.ts
 init_i18n();

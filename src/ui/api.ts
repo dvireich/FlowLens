@@ -1982,7 +1982,8 @@ export async function retryArchitectureRead(): Promise<void> {
 function answersMap(scope: string, from: AskFollow["from"], headers: Headers): boolean {
   if (!from?.analysis) return answersShownMap(scope, headers);
   const analysis = headers.get(ANALYSIS_ID_HEADER) ?? "";
-  return !analysis || analysis === from.analysis;
+  const shown = from.shownAnalysis?.();
+  return (!analysis || analysis === from.analysis) && (!shown || shown === from.analysis);
 }
 
 /** Why a question got no answer, said on screen in plain words (`composer.answer.failures.*`). */
@@ -2007,7 +2008,12 @@ export interface AskFollow {
    * The map that asked, as it was on screen: the server answers from it or refuses, and an answer
    * from another reading of the code is dropped. Without it, the map last put on screen.
    */
-  from?: { snapshotId: string; analysis: string };
+  from?: {
+    snapshotId: string;
+    analysis: string;
+    /** The reading of the map on screen when the answer lands; another one drops the answer. */
+    shownAnalysis?: () => string;
+  };
 }
 
 const DEMO_STAGE_MS = 450;

@@ -173,28 +173,72 @@ interface SubprocessOptions {
 const IS_WINDOWS = process.platform === "win32";
 const KILL_GRACE_MS = 2_000;
 /**
- * Process groups of CLIs that may still be running (macOS and Linux): those working, and those
+ * The process groups of CLIs that may still be running (macOS and Linux): those working, and those
  * told to stop until they are killed for good. Whatever is left when the server exits is killed.
+ * A group found already gone is forgotten at once, so its id, once reused, is never signalled.
  */
-const liveProcessGroups = new Set<number>();
-/** Groups told to stop: they stay tracked after the CLI itself exits, until the final kill. */
-const stoppingProcessGroups = new Set<number>();
+export class ProcessGroups {
+  private readonly live = new Set<number>();
+  private readonly stopping = new Set<number>();
+
+  constructor(
+    private readonly kill: (pid: number, signal: NodeJS.Signals) => void = (pid, signal) => process.kill(pid, signal),
+    private readonly later: (run: () => void, ms: number) => void = (run, ms) => setTimeout(run, ms).unref()
+  ) {}
+
+  track(group: number): void {
+    this.live.add(group);
+  }
+
+  /** The CLI exited by itself: forget its group, unless it is being stopped (its helpers may live on). */
+  exited(group: number): void {
+    if (!this.stopping.has(group)) this.live.delete(group);
+  }
+
+  /** SIGTERM to the whole group, then SIGKILL a moment later; false when the group was already gone. */
+  stop(group: number): boolean {
+    this.stopping.add(group);
+    if (!this.signal(group, "SIGTERM")) return false;
+    this.later(() => {
+      this.signal(group, "SIGKILL");
+      this.forget(group);
+    }, KILL_GRACE_MS);
+    return true;
+  }
+
+  killAll(): void {
+    for (const group of [...this.live]) this.signal(group, "SIGKILL");
+  }
+
+  has(group: number): boolean {
+    return this.live.has(group) || this.stopping.has(group);
+  }
+
+  private signal(group: number, signal: NodeJS.Signals): boolean {
+    try {
+      this.kill(-group, signal);
+      return true;
+    } catch {
+      this.forget(group);
+      return false;
+    }
+  }
+
+  private forget(group: number): void {
+    this.live.delete(group);
+    this.stopping.delete(group);
+  }
+}
+
+const processGroups = new ProcessGroups();
 let processGroupsHooked = false;
 
 function trackProcessGroup(child: ChildProcess): void {
   if (IS_WINDOWS || child.pid === undefined) return;
-  liveProcessGroups.add(child.pid);
+  processGroups.track(child.pid);
   if (!processGroupsHooked) {
     processGroupsHooked = true;
-    process.on("exit", () => {
-      for (const group of liveProcessGroups) {
-        try {
-          process.kill(-group, "SIGKILL");
-        } catch {
-          // Already gone.
-        }
-      }
-    });
+    process.on("exit", () => processGroups.killAll());
   }
 }
 
@@ -214,26 +258,8 @@ function killProcessTree(child: ChildProcess): void {
     killer.on("error", () => child.kill());
     return;
   }
-  const group = child.pid;
-  stoppingProcessGroups.add(group);
-  try {
-    process.kill(-group, "SIGTERM");
-  } catch {
-    child.kill();
-    return;
-  }
-  // A CLI that ignores SIGTERM is ended for good a moment later.
-  setTimeout(() => {
-    try {
-      process.kill(-group, "SIGKILL");
-    } catch {
-      // Already gone.
-    }
-    stoppingProcessGroups.delete(group);
-    liveProcessGroups.delete(group);
-  }, KILL_GRACE_MS).unref();
+  if (!processGroups.stop(child.pid)) child.kill();
 }
-
 /** A request's own time limit, joined with the caller's Stop when there is one (Node 20.0 has no `AbortSignal.any`). */
 function withStop(timeout: AbortSignal, stop?: AbortSignal): AbortSignal {
   if (!stop) return timeout;
@@ -359,7 +385,7 @@ export async function runSafeSubprocess(
     child.on("error", (err) => {
       clearTimeout(timer);
       options?.signal?.removeEventListener("abort", onAbort);
-      if (child.pid !== undefined && !stoppingProcessGroups.has(child.pid)) liveProcessGroups.delete(child.pid);
+      if (child.pid !== undefined) processGroups.exited(child.pid);
       if (!settled) {
         settled = true;
         reject(err);
@@ -368,7 +394,7 @@ export async function runSafeSubprocess(
 
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (child.pid !== undefined && !stoppingProcessGroups.has(child.pid)) liveProcessGroups.delete(child.pid);
+      if (child.pid !== undefined) processGroups.exited(child.pid);
       options?.signal?.removeEventListener("abort", onAbort);
       if (settled) {
         return;

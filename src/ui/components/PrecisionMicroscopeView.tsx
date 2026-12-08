@@ -86,8 +86,8 @@ export function PrecisionMicroscopeView({
 }: PrecisionMicroscopeViewProps) {
   const t = useT();
   // The line a part was opened at (an answer's citation), kept while the same part is open.
-  const openedAtRef = useRef<{ node: unknown; line: number | null }>({ node: undefined, line: null });
-  if (openedAtRef.current.node !== selectedNode) openedAtRef.current = { node: selectedNode, line: activeLine };
+  const [openedAt, setOpenedAt] = useState<{ node: unknown; line: number | null }>({ node: selectedNode, line: activeLine });
+  if (openedAt.node !== selectedNode) setOpenedAt({ node: selectedNode, line: activeLine });
   const targetData = useMemo(() => {
     if (lens === "scenarios" && activeScenario && activeStep) {
       const collaborators = resolveStepCollaborators(activeStep, snapshot);
@@ -127,13 +127,13 @@ export function PrecisionMicroscopeView({
     }
 
     // Opened at a line outside every method (a field, the head of a class): the whole part shows.
-    const openedAt = openedAtRef.current.line;
+    const openedLine = openedAt.node === selectedNode ? openedAt.line : activeLine;
     const lineOutsideMethods =
       !selectedMethod &&
-      openedAt !== null &&
-      openedAt >= fallbackNode.startLine &&
-      openedAt <= fallbackNode.endLine &&
-      !fallbackNode.methods.some((m) => m.startLine <= openedAt && openedAt <= m.endLine);
+      openedLine !== null &&
+      openedLine >= fallbackNode.startLine &&
+      openedLine <= fallbackNode.endLine &&
+      !fallbackNode.methods.some((m) => m.startLine <= openedLine && openedLine <= m.endLine);
     const method = selectedMethod ?? (lineOutsideMethods ? null : fallbackNode.methods[0] ?? null);
     const decisions: DecisionFact[] =
       method?.decisions && method.decisions.length > 0
@@ -222,7 +222,8 @@ export function PrecisionMicroscopeView({
       codeSnippet: method?.codeSnippet ?? fallbackNode.codeSnippet,
       diffHunk: method?.diffHunk ?? fallbackNode.diffHunk,
       collaborators,
-      selectedTarget
+      selectedTarget,
+      citedOutsideMethods: lineOutsideMethods
     };
   }, [
     lens,
@@ -230,6 +231,7 @@ export function PrecisionMicroscopeView({
     activeStep,
     selectedNode,
     selectedMethod,
+    openedAt,
     snapshot,
     t
   ]);
@@ -240,9 +242,11 @@ export function PrecisionMicroscopeView({
     hasDiffHunk ? "diff" : "source"
   );
 
+  // A part opened at a cited line outside its methods shows its source, where that line is.
+  const citedOutsideMethods = Boolean((targetData as { citedOutsideMethods?: boolean } | null)?.citedOutsideMethods);
   useEffect(() => {
-    setSourceMode(hasDiffHunk ? "diff" : "source");
-  }, [targetData?.filePath, targetData?.startLine, hasDiffHunk]);
+    setSourceMode(hasDiffHunk && !citedOutsideMethods ? "diff" : "source");
+  }, [targetData?.filePath, targetData?.startLine, hasDiffHunk, citedOutsideMethods]);
 
   const parsedDiff = useMemo(
     () =>

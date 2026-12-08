@@ -22,6 +22,7 @@ import {
   parseForgeTarget,
   resolveForgeCredential,
   resolveSafeWorktreePath,
+  ProcessGroups,
   runSafeSubprocess,
   saveSettings,
   testAiConnection,
@@ -1456,6 +1457,39 @@ describe("Track A — Pluggable AI Providers, Safe Custom CLI & Structured Workt
 });
 
 describe("Stopping a model call", () => {
+  it("forgets a process group that is already gone, so a reused id is never signalled", () => {
+    const signals: string[] = [];
+    const gone = new Set([42]);
+    const groups = new ProcessGroups(
+      (pid, signal) => {
+        if (gone.has(-pid)) throw Object.assign(new Error("kill ESRCH"), { code: "ESRCH" });
+        signals.push(`${pid}:${signal}`);
+      },
+      () => undefined
+    );
+    groups.track(42);
+    expect(groups.stop(42)).toBe(false);
+    expect(groups.has(42)).toBe(false);
+    // The id comes back for another process: exiting kills only what is tracked, and it isn't.
+    gone.clear();
+    groups.killAll();
+    expect(signals).toEqual([]);
+
+    // A group that ignores SIGTERM stays tracked, even once the CLI itself has exited, until SIGKILL.
+    let finalKill: (() => void) | undefined;
+    const stubborn = new ProcessGroups(
+      (pid, signal) => void signals.push(`${pid}:${signal}`),
+      (run) => (finalKill = run)
+    );
+    stubborn.track(7);
+    expect(stubborn.stop(7)).toBe(true);
+    stubborn.exited(7);
+    expect(stubborn.has(7)).toBe(true);
+    finalKill!();
+    expect(signals).toEqual(["-7:SIGTERM", "-7:SIGKILL"]);
+    expect(stubborn.has(7)).toBe(false);
+  });
+
   it("ends the CLI itself, not only the shell that started it (a .cmd shim on Windows, a wrapper script elsewhere)", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "molecode-stop-"));
     const pidFile = path.join(dir, "cli.pid");

@@ -149,6 +149,10 @@ describe("A question asked from a map", () => {
       await expect(askDeepQuestion(req, { from: { snapshotId: "map-2", analysis: "reading-2" } })).resolves.toMatchObject({
         answer: "ok"
       });
+      // The map was read again (same target) while the answer was written: it is no longer about it.
+      await expect(
+        askDeepQuestion(req, { from: { snapshotId: "map-2", analysis: "reading-2", shownAnalysis: () => "reading-3" } })
+      ).rejects.toMatchObject({ kind: "moved" });
     } finally {
       globalThis.fetch = realFetch;
     }

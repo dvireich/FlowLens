@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { MoleCodeEngine } from "../src/core/engine.js";
-import { answerDeepQuestion } from "../src/core/agent-bridge.js";
+import { answerDeepQuestion, knowsQuestionElement } from "../src/core/agent-bridge.js";
 import {
   produceAllMapLayers,
   produceScopedFlowLayers,
@@ -1400,6 +1400,17 @@ describe("Deep questions about a selected flow", () => {
     expect(res.referencedFiles).toEqual(["checkout.ts", "ledger.ts"]);
   });
 
+  it("answers a question about a step with no part of its own from its journey, and knows it is there", async () => {
+    let prompt = "";
+    const req = { question: "What happens here?", elementType: "node" as const, elementId: "flow-a:step:2", language: "en" as const };
+    expect(knowsQuestionElement(fixtureWithCode(), req)).toBe(true);
+    await answerDeepQuestion(fixtureWithCode(), req, async (p) => {
+      prompt = p;
+      return "ok";
+    });
+    expect(prompt).toContain("Selected Flow: flow-a");
+    expect(knowsQuestionElement(fixtureWithCode(), { ...req, elementId: "flow-z:step:9" })).toBe(false);
+  });
   it("answers offline with the flow's steps and code evidence instead of an empty stub", async () => {
     const prev = process.env.MOLECODE_DISABLE_CLI_AGENT;
     process.env.MOLECODE_DISABLE_CLI_AGENT = "1";

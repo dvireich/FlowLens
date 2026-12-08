@@ -283,6 +283,18 @@ function buildScenarioContext(
   return { contextMarkdown, referencedFiles, deterministicSummary };
 }
 
+/** The journey a question is about: by its id, or by one of its steps (a step with no part of its own). */
+function questionScenario(snapshot: MoleCodeSnapshot, id: string): FlowScenario | undefined {
+  return (snapshot.scenarios ?? []).find((sc) => sc.id === id || sc.steps.some((st) => st.id === id));
+}
+
+/** The stage a question is about: by its id, or the stage a sub-flow of it belongs to. */
+function questionStage(snapshot: MoleCodeSnapshot, id: string) {
+  const stages = snapshot.mainFlow.stages;
+  const subFlow = (snapshot.mainFlow.subFlows ?? []).find((sf) => sf.id === id);
+  return stages.find((s) => s.id === id) ?? (subFlow ? stages.find((s) => s.id === subFlow.stageId) : undefined);
+}
+
 /**
  * Whether the map a question is answered from holds what it was asked about: the whole system, a
  * journey, a layer of this tree, a stage, an improvement, a call or a part. A question about
@@ -292,12 +304,11 @@ function buildScenarioContext(
 export function knowsQuestionElement(snapshot: MoleCodeSnapshot, req: DeepQuestionRequest): boolean {
   const id = req.elementId;
   if (id === "system") return true;
-  if ((snapshot.scenarios ?? []).some((sc) => sc.id === id || sc.steps.some((st) => st.id === id))) return true;
-  if ((snapshot.mainFlow.subFlows ?? []).some((sf) => sf.id === id)) return true;
+  if (questionScenario(snapshot, id)) return true;
   if (findArchitectureLayer(snapshot.architecture, id)) return true;
   switch (req.elementType) {
     case "stage":
-      return snapshot.mainFlow.stages.some((s) => s.id === id);
+      return Boolean(questionStage(snapshot, id));
     case "improvement":
       return snapshot.improvements.some((i) => i.id === id);
     case "edge":
@@ -322,7 +333,7 @@ function buildElementContext(
   ];
 
   let deterministicSummary = "";
-  const scenario = (snapshot.scenarios ?? []).find((sc) => sc.id === req.elementId);
+  const scenario = questionScenario(snapshot, req.elementId);
   const archLayer = scenario ? undefined : findArchitectureLayer(snapshot.architecture, req.elementId);
 
   if (scenario) {
@@ -405,7 +416,7 @@ function buildElementContext(
             .join("\n")
         : "");
   } else if (req.elementType === "stage") {
-    const stage = snapshot.mainFlow.stages.find((s) => s.id === req.elementId);
+    const stage = questionStage(snapshot, req.elementId);
     if (stage) {
       stage.primaryFiles.forEach((f) => referencedFiles.add(f));
       const stageNodes = snapshot.nodes.filter((n) => stage.nodeIds.includes(n.id));

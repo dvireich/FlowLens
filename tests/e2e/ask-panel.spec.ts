@@ -184,12 +184,17 @@ async function expectFlushWithBar(page: Page, label: string): Promise<void> {
     return parts.length === 4 ? parts[3]! : parts.length === 3 ? 1 : 0;
   });
   expect(alpha, `${label}: the panel is solid glass`).toBeGreaterThanOrEqual(0.85);
-  // The band it covers is reserved: everything the map places keeps clear of it.
-  const safeBottom = await page.evaluate(() =>
-    parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fl-safe-bottom"))
-  );
+  // The band it covers is reserved (measured as it grows, a frame later): the map keeps clear of it.
   const viewportHeight = page.viewportSize()!.height;
-  expect(viewportHeight - safeBottom, `${label}: the safe area ends above the panel`).toBeLessThanOrEqual(card.y + 1);
+  await expect
+    .poll(
+      async () =>
+        viewportHeight -
+        (await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--fl-safe-bottom")))) -
+        ((await panel(page).boundingBox())?.y ?? 0),
+      { message: `${label}: the safe area ends above the panel` }
+    )
+    .toBeLessThanOrEqual(1);
 }
 
 for (const viewport of [
