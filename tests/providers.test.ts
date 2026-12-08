@@ -1329,6 +1329,29 @@ describe("Track A — Pluggable AI Providers, Safe Custom CLI & Structured Workt
     expect(recorded.pat).toBe("ado-pat-for-mcp");
   });
 
+  it("asks Copilot with no tools but its file viewer when the answer must come from the prompt alone", async () => {
+    const fakeBinDir = path.join(tempDir, "toolfree-bin");
+    fs.mkdirSync(fakeBinDir, { recursive: true });
+    const impl = path.join(fakeBinDir, "copilot-impl.mjs");
+    fs.writeFileSync(impl, "console.log(JSON.stringify(process.argv.slice(2)));", "utf8");
+    if (process.platform === "win32") {
+      fs.writeFileSync(path.join(fakeBinDir, "copilot.cmd"), `@echo off\r\n"${process.execPath}" "${impl}" %*\r\n`, "utf8");
+    } else {
+      const shPath = path.join(fakeBinDir, "copilot");
+      fs.writeFileSync(shPath, `#!/bin/sh\nexec "${process.execPath}" "${impl}" "$@"\n`, { mode: 0o755 });
+      fs.chmodSync(shPath, 0o755);
+    }
+    const env = { PATH: fakeBinDir, PATHEXT: ".COM;.EXE;.BAT;.CMD", ComSpec: process.env.ComSpec };
+    const settings = createDefaultSettings();
+    const argsOf = async (toolFree: boolean) =>
+      JSON.parse((await completePrompt("Say hi", { settings, providerOverride: "copilot", env, toolFree })).text) as string[];
+
+    const toolFree = await argsOf(true);
+    expect(toolFree[toolFree.indexOf("--available-tools") + 1]).toBe("view");
+    expect(toolFree).not.toContain("--allow-all-tools");
+    expect(await argsOf(false)).not.toContain("--available-tools");
+  });
+
   it("drives Codex, Gemini, Cursor and Aider headlessly with the prompt on stdin, as an argument or in a file", async () => {
     const fakeBinDir = path.join(tempDir, "agent-bin");
     fs.mkdirSync(fakeBinDir, { recursive: true });

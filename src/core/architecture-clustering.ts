@@ -766,8 +766,8 @@ class ResponsibilityNamer {
     return perGroup.map((nouns, i) => {
       const ms = groups[i]!;
       const central = rankByCentrality(ms.map((m) => m.path), dependencies)[0];
-      const rank = (keep: "all" | "recurring" | "central"): Array<{ text: string; head: string; score: number; described: boolean }> => {
-        const scored: Array<{ text: string; head: string; score: number; described: boolean }> = [];
+      const rank = (keep: "all" | "recurring" | "central"): Array<{ text: string; head: string; score: number; described: boolean; modifier?: string }> => {
+        const scored: Array<{ text: string; head: string; score: number; described: boolean; modifier?: string }> = [];
         for (const [key, entry] of nouns) {
           const spread = entry.modules.size;
           // A word that only ever describes another ("chrome" in chrome layout mode) names no thing.
@@ -779,7 +779,12 @@ class ResponsibilityNamer {
           // At the big picture, the project's own description says which things matter to its users.
           const described = depth === 0 && Array.from(entry.forms.keys()).some((w) => this.describedAs(w));
           const head = Array.from(entry.forms.entries()).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]![0];
-          scored.push({ text: this.sayTopic(entry), head, described, score: spread * (1 + Math.log(1 + entry.uses)) * repoWide * amongSiblings });
+          // The word the code most often puts right before it, when that word is a fuller one.
+          const modifier = Array.from(entry.tails.entries())
+            .map(([tail, n]) => [tail.split(" ").at(-2) ?? "", n] as const)
+            .filter(([w]) => w.length >= MIN_GROUNDING_WORD)
+            .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]?.[0];
+          scored.push({ text: this.sayTopic(entry), head, described, modifier, score: spread * (1 + Math.log(1 + entry.uses)) * repoWide * amongSiblings });
         }
         return scored.sort(
           (a, b) => Number(b.described) - Number(a.described) || b.score - a.score || (a.text < b.text ? -1 : 1)
@@ -794,12 +799,14 @@ class ResponsibilityNamer {
         !t.text.split(" ").some((w) => bestWords.some((b) => sameWordFamily(w, b)));
       // A second thing is named only when it matters nearly as much; otherwise one says it better.
       // A short word alone ("map") is too thin to tie the sentence to the code, so then the next
-      // thing whose name is a fuller word joins it, from any of the group's modules if none recurs.
+      // thing whose name is a fuller word joins it, from any of the group's modules if none recurs;
+      // with no such thing, the fuller word the code puts before it ("draft" bar) names it instead.
       const fuller = (list: typeof scored) =>
         list.find((t) => t.head.length >= MIN_GROUNDING_WORD && distinct(t));
       const runnerUp =
         rest.find((t) => t.described === best.described && t.score >= 0.8 * best.score && distinct(t)) ??
         (best.head.length < MIN_GROUNDING_WORD ? fuller(rest) ?? fuller(rank("all")) : undefined);
+      if (!runnerUp && best.head.length < MIN_GROUNDING_WORD && best.modifier) return [best.modifier];
       return runnerUp ? [best.text, runnerUp.text] : [best.text];
     });
   }
@@ -891,9 +898,18 @@ class ResponsibilityNamer {
     const presentation = ms.filter((m) => m.presentation || m.drawsScreen).length;
     // An entry file that offers nothing (`main.tsx` only mounts the app) has no topic of its own:
     // say it is where the app starts, in its own file's word, rather than a sentence about nothing.
-    const entryStem = ms.length === 1 && topics.length === 0 ? entryFileStem(ms[0]!.path) : undefined;
+    // The same holds for an entry file beside the one screen it mounts (not a barrel beside a module).
+    const mountsApp = (m: ArchitectureModuleEvidence) =>
+      Boolean(entryFileStem(m.path)) && m.operations.length === 0 && m.actions.length === 0;
+    const entry =
+      ms.length === 1 && topics.length === 0
+        ? ms[0]
+        : ms.length === 2 && ms.filter(mountsApp).length === 1 && ms.some((m) => !mountsApp(m) && m.drawsScreen)
+          ? ms.find(mountsApp)
+          : undefined;
+    const entryStem = entry ? entryFileStem(entry.path) : undefined;
     if (entryStem) {
-      return ms[0]!.drawsScreen
+      return ms.some((m) => m.drawsScreen)
         ? t("fallback.architecture.startsScreen", { file: entryStem })
         : t("fallback.architecture.starts", { file: entryStem, repo });
     }

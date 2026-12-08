@@ -35,6 +35,7 @@ import type {
   ApplyChangesRequest,
   DeepQuestionRequest,
   PinnedChangeItem,
+  RunSimulationRequest,
   TargetKind
 } from "../core/types.js";
 import {
@@ -567,6 +568,56 @@ export async function startMoleCodeServer(
           language: isLanguageCode(body.language) ? body.language : undefined
         });
         sendJson(res, 200, answer);
+        return;
+      }
+
+      // 4b. Walkthrough: where the app starts, and a simulated run along one journey
+      if (req.method === "POST" && pathname === "/api/walkthrough/starts") {
+        const raw = await readJsonBody<unknown>(req);
+        const body = (raw && typeof raw === "object" ? raw : {}) as {
+          language?: unknown;
+          wait?: unknown;
+          flowId?: unknown;
+        };
+        sendJson(
+          res,
+          200,
+          await engine.walkthroughStarts({
+            language: isLanguageCode(body.language) ? body.language : undefined,
+            wait: body.wait === true,
+            flowId: typeof body.flowId === "string" ? body.flowId : undefined
+          })
+        );
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/walkthrough/run") {
+        const raw = await readJsonBody<unknown>(req);
+        const body = (raw && typeof raw === "object" ? raw : {}) as { flowId?: unknown; answers?: unknown; language?: unknown; wait?: unknown };
+        if (typeof body.flowId !== "string" || !body.flowId) {
+          sendJson(res, 400, { error: "flowId is required." });
+          return;
+        }
+        const answers = body.answers ?? [];
+        const answerShaped = (a: unknown) =>
+          Boolean(a) && typeof a === "object" && typeof (a as { answer?: unknown }).answer === "string";
+        if (!Array.isArray(answers) || !answers.every(answerShaped)) {
+          sendJson(res, 400, { error: "answers must be a list of { questionId, question, answer } strings." });
+          return;
+        }
+        const result = await engine.simulateRun(
+          {
+            flowId: body.flowId,
+            answers: answers as RunSimulationRequest["answers"],
+            language: isLanguageCode(body.language) ? body.language : undefined
+          },
+          { wait: body.wait === true }
+        );
+        if (!result) {
+          sendJson(res, 404, { error: `Unknown journey: ${body.flowId}` });
+          return;
+        }
+        sendJson(res, 200, result);
         return;
       }
 

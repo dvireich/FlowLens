@@ -50,7 +50,10 @@ import type {
   TargetLoadProgress,
   TargetSwitchPayload,
   TriggerKind,
-  DirectoryListing
+  DirectoryListing,
+  RunSimulationResponse,
+  WalkthroughAnswer,
+  WalkthroughStartsResponse
 } from "./types";
 import { BUILD_ID, isStaleServer } from "../build-id";
 
@@ -1962,6 +1965,40 @@ export async function askDeepQuestion(
     provider: asString(obj.provider, "molecode"),
     referencedFiles: asStringArray(obj.referencedFiles)
   };
+}
+
+/** Where a walkthrough can start; `wait` returns the AI's starts once they are written. */
+export async function fetchWalkthroughStarts(
+  options: { wait?: boolean; signal?: AbortSignal; flowId?: string } = {}
+): Promise<WalkthroughStartsResponse> {
+  const { data } = await requestJson<WalkthroughStartsResponse>("/api/walkthrough/starts", {
+    method: "POST",
+    signal: options.signal,
+    body: JSON.stringify({
+      language: getActiveTranslator().language,
+      wait: options.wait === true,
+      flowId: options.flowId
+    })
+  });
+  return {
+    starts: Array.isArray(data.starts) ? data.starts : [],
+    source: data.source === "ai" ? "ai" : "fallback",
+    pending: data.pending === true,
+    ai: data.ai === true
+  };
+}
+
+/** A simulated run along one journey; `wait` returns the AI's narration once it is written. */
+export async function fetchRunSimulation(
+  req: { flowId: string; answers: WalkthroughAnswer[] },
+  options: { wait?: boolean; signal?: AbortSignal } = {}
+): Promise<RunSimulationResponse> {
+  const { data } = await requestJson<RunSimulationResponse>("/api/walkthrough/run", {
+    method: "POST",
+    signal: options.signal,
+    body: JSON.stringify({ ...req, language: getActiveTranslator().language, wait: options.wait === true })
+  });
+  return { simulation: data.simulation, pending: data.pending === true };
 }
 
 /** A draft request the server refused, with every reason (translated on screen from `code`). */

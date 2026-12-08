@@ -78,10 +78,13 @@ import {
   type StrataDepthLevel
 } from "./components/StrataNavigator";
 import { SheetControlChips } from "./components/SheetControlChips";
+import { Walkthrough, type WalkthroughRequest } from "./components/Walkthrough";
 import { WorldMapCanvas } from "./components/WorldMapCanvas";
 import { WorkingLine } from "./components/WorkingLine";
 import { useTargetLoad } from "./useTargetLoad";
 import { keepLoadedStepCode, mergeFlowCode } from "./keepLoadedStepCode";
+import { useChromeSafeZone } from "./chromeSafeZone";
+import type { MapWalkMarks, WalkStepPlace } from "./walkthrough";
 import { registerDynamicConcepts } from "./concepts";
 import {
   findNodeForFile,
@@ -926,6 +929,136 @@ export function App() {
     [goToLayer, handleDiveIntoFlow, handleToggleStepDesign]
   );
 
+  // Walkthrough: the mole walks a journey with an example input while the camera follows it. It
+  // owns the level on screen while it runs and puts the map back where it was when it ends.
+  const { rightPanelInset, bottomPanelInset } = useChromeSafeZone();
+  const [walkRequest, setWalkRequest] = useState<WalkthroughRequest | null>(null);
+  const [walkMarks, setWalkMarks] = useState<MapWalkMarks | null>(null);
+  const walkReturnRef = useRef<string[] | null>(null);
+  /**
+   * Where focus goes back to when the walk ends: the journey chip it was started from (by journey
+   * and the layer it sits on), else the control that opened it. Restored once the level it was
+   * opened on is back on screen.
+   */
+  type WalkFocusReturn = { flowId?: string; chipLayerId?: string; element: HTMLElement | null; level: string[] };
+  const walkFocusReturnRef = useRef<WalkFocusReturn | null>(null);
+  const [walkFocusReturn, setWalkFocusReturn] = useState<WalkFocusReturn | null>(null);
+  const openWalkthrough = useCallback((flowId?: string, fromLayerId?: string) => {
+    if (walkReturnRef.current === null) {
+      walkReturnRef.current = focusPathRef.current;
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      walkFocusReturnRef.current = {
+        flowId,
+        chipLayerId: fromLayerId,
+        element: active,
+        level: focusPathRef.current
+      };
+    }
+    setWalkFocusReturn(null);
+    setSelected(null);
+    setCodeSheet(null);
+    setWalkRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, flowId }));
+  }, []);
+  const closeWalkthrough = useCallback(() => {
+    const back = walkReturnRef.current;
+    walkReturnRef.current = null;
+    setWalkRequest(null);
+    setWalkMarks(null);
+    setWalkFocusReturn(walkFocusReturnRef.current);
+    walkFocusReturnRef.current = null;
+    startTransition(() => {
+      if (back) setFocusPath(back);
+      setNavigationSeq((s) => s + 1);
+    });
+  }, []);
+  useEffect(() => {
+    const ret = walkFocusReturn;
+    if (!ret) return;
+    const onLevel = focusPath.length === ret.level.length && focusPath.every((id, i) => id === ret.level[i]);
+    if (!onLevel) return;
+    // The level has committed; its chips are drawn with it, a frame or two later at most.
+    let frame = 0;
+    let tries = 0;
+    const tryFocus = () => {
+      const chip = ret.flowId
+        ? document.querySelector<HTMLElement>(
+            `[data-testid='arch-flow-chip'][data-flow-id="${CSS.escape(ret.flowId)}"]` +
+              (ret.chipLayerId ? `[data-layer-id="${CSS.escape(ret.chipLayerId)}"]` : "")
+          )
+        : null;
+      if (!chip && ret.flowId && tries++ < 20) {
+        frame = requestAnimationFrame(tryFocus);
+        return;
+      }
+      const target =
+        chip ??
+        (ret.element?.isConnected ? ret.element : document.querySelector<HTMLElement>("[data-testid='composer-walkthrough']"));
+      target?.focus({ preventScroll: true });
+      setWalkFocusReturn(null);
+    };
+    frame = requestAnimationFrame(tryFocus);
+    return () => cancelAnimationFrame(frame);
+  }, [walkFocusReturn, focusPath]);
+  useEffect(() => {
+    if (!walkFocusReturn) return;
+    // A level that never comes back (the map moved on) must not pull focus later.
+    const timer = window.setTimeout(() => setWalkFocusReturn(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [walkFocusReturn]);
+  const showWalkStep = useCallback((place: WalkStepPlace | null, marks: MapWalkMarks | null) => {
+    // One render per step: the marks, the level and the fit change together. The camera moves only
+    // when the step is on another level or its card is out of view: a fit that changes nothing
+    // would still toggle every glass surface's blur.
+    const card = place
+      ? document.querySelector(`[data-testid='arch-layer'][data-layer-id="${CSS.escape(place.layerId)}"]`)
+      : null;
+    const r = card?.getBoundingClientRect();
+    const bubble = document.querySelector("[data-testid='walkthrough']")?.getBoundingClientRect();
+    const underBubble = Boolean(
+      r && bubble && r.left < bubble.right && r.right > bubble.left && r.top < bubble.bottom && r.bottom > bubble.top
+    );
+    const inView =
+      !underBubble &&
+      Boolean(r && r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight);
+    startTransition(() => {
+      setWalkMarks(marks);
+      if (!place) return;
+      const sameLevel =
+        focusPathRef.current.length === place.focusPath.length &&
+        focusPathRef.current.every((id, i) => id === place.focusPath[i]);
+      if (sameLevel && inView) return;
+      setFocusPath(sameLevel ? focusPathRef.current : place.focusPath);
+      setNavigationSeq((s) => s + 1);
+    });
+  }, []);
+  // Once the bubble has reserved its band, the level on screen fits beside it.
+  const walkOpen = walkRequest !== null;
+  const walkBand = rightPanelInset + bottomPanelInset;
+  useEffect(() => {
+    if (walkOpen && walkBand > 0) setNavigationSeq((s) => s + 1);
+  }, [walkOpen, walkBand]);
+  const knownWalkLayer = useCallback((id: string) => Boolean(archIndex?.byId.has(id)), [archIndex]);
+  const walkLayerName = useCallback((id: string) => archIndex?.byId.get(id)?.name, [archIndex]);
+  const canWalk =
+    Boolean(archModel) &&
+    !isDemoModeRequested() &&
+    scenarios.some((s) => !s.parentFlowId && s.steps.length > 0);
+  // Opening another target (or reopening this one) ends the walk: its journeys and requests are gone.
+  const endWalkForNewTarget = useCallback(() => {
+    walkReturnRef.current = null;
+    walkFocusReturnRef.current = null;
+    setWalkFocusReturn(null);
+    setWalkRequest(null);
+    setWalkMarks(null);
+  }, []);
+  // A target changed from elsewhere (another window's switch reaching this one) ends it too.
+  const walkTargetKey = snapshot
+    ? [snapshot.target.repoPath, snapshot.target.kind, snapshot.target.headRef, snapshot.target.baseRef ?? ""].join("|")
+    : "";
+  useEffect(() => {
+    if (walkReturnRef.current !== null) endWalkForNewTarget();
+  }, [walkTargetKey, endWalkForNewTarget]);
+
   const handleToggleLayerKind = useCallback(
     (kindOrId: string) => {
       setLayerState((prev) => {
@@ -987,6 +1120,7 @@ export function App() {
         const nextSnap = await switchTarget(payload, requestId);
         // Rendered as a transition: React draws the new map in slices and the page stays responsive.
         await drawTargetLoad(() => startTransition(() => {
+          endWalkForNewTarget();
           showSnapshot(nextSnap);
           // One click takes you back to where you were, unless that was an empty map.
           const leftSomewhere =
@@ -1018,7 +1152,7 @@ export function App() {
         setSwitchingTarget(false);
       }
     },
-    [showTransientError, beginTargetLoad, drawTargetLoad, clearTargetLoad, showSnapshot]
+    [showTransientError, beginTargetLoad, drawTargetLoad, clearTargetLoad, showSnapshot, endWalkForNewTarget]
   );
 
   const handleSwitchTargetInline = useCallback(
@@ -1599,6 +1733,7 @@ export function App() {
             showDraft={showDraft}
             activeEditId={openEdit?.id ?? null}
             onDraftMark={handleDraftMark}
+            walk={walkMarks}
           />
         ) : (
         <WorldMapCanvas
@@ -1754,6 +1889,7 @@ export function App() {
               />
             ) : undefined
           }
+          onWalkthrough={canWalk ? () => openWalkthrough() : undefined}
         />
 
         {openEdit && openMark && (
@@ -1792,7 +1928,7 @@ export function App() {
           />
         )}
 
-        {selected && !codeSheet && (
+        {selected && !codeSheet && !walkRequest && (
           <ContextCard
             key={JSON.stringify(selected)}
             snapshot={viewSnapshot ?? snapshot}
@@ -1807,6 +1943,20 @@ export function App() {
             onOpenImprovement={(impId) =>
               handleSelectElement({ kind: "improvement", id: impId })
             }
+            onWalk={canWalk ? openWalkthrough : undefined}
+          />
+        )}
+
+        {walkRequest && archModel && (
+          <Walkthrough
+            request={walkRequest}
+            repoName={snapshot.target.repoName}
+            scenarios={scenarios}
+            knownLayer={knownWalkLayer}
+            layerName={walkLayerName}
+            onShowStep={showWalkStep}
+            onAsk={(scope) => openScopedComposer("ask", scope)}
+            onExit={closeWalkthrough}
           />
         )}
 

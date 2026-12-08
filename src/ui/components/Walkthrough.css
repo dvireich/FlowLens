@@ -1,0 +1,407 @@
+/* ---------------------------------------------------------------------------
+   Walkthrough: the mole's glass bubble. Docked at the inline end of the map in
+   the band it reserves (like the contextual card), it slides along that band to
+   stay level with the active layer once the camera has settled. Screen space,
+   outside the moving world plane; only transform and opacity animate. It glides
+   and its text changes at every step, so it is near-opaque glass with no
+   backdrop blur: a blur under a moving or changing surface is re-rendered every
+   frame.
+   --------------------------------------------------------------------------- */
+.fl-walk-bubble {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  color: var(--fl-text-primary);
+  --fl-walk-edge: rgba(255, 255, 255, 0.16);
+  background: linear-gradient(145deg, rgba(24, 32, 54, 0.97) 0%, rgba(12, 17, 30, 0.98) 100%);
+  border: 1px solid var(--fl-walk-edge);
+  box-shadow: 0 18px 42px -12px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  animation: fl-walk-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* Placed once, it glides to stay level with the active layer. */
+.fl-walk-bubble.is-gliding {
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-theme="light"] .fl-walk-bubble {
+  --fl-walk-edge: rgba(15, 23, 42, 0.12);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.97) 0%, rgba(241, 245, 249, 0.98) 100%);
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 16px 36px -10px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+@keyframes fl-walk-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* The tail points from the bubble's map side at the active layer. */
+.fl-walk-tail {
+  position: absolute;
+  inset-inline-start: -6px;
+  width: 11px;
+  height: 11px;
+  margin-top: -5.5px;
+  transform: rotate(45deg);
+  background: rgb(20, 27, 46);
+  border-inline-start: 1px solid var(--fl-walk-edge);
+  border-bottom: 1px solid var(--fl-walk-edge);
+  transition: top 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+[dir="rtl"] .fl-walk-tail {
+  border-bottom: 0;
+  border-top: 1px solid var(--fl-walk-edge);
+}
+/* Docked above the bottom bar, the tail points up at the active layer. */
+.fl-walk-bubble[data-dock="bottom"] .fl-walk-tail {
+  top: -6px;
+  inset-inline-start: auto;
+  margin-top: 0;
+  margin-left: -5.5px;
+  border: 0;
+  border-top: 1px solid var(--fl-walk-edge);
+  border-left: 1px solid var(--fl-walk-edge);
+  transition: left 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fl-walk-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 12px 2px;
+  padding-inline: 14px 10px;
+}
+.fl-mole-guide {
+  flex-shrink: 0;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 6px 16px -6px rgba(6, 182, 212, 0.45);
+}
+.fl-walk-eyebrow {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fl-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-walk-close {
+  flex-shrink: 0;
+}
+
+.fl-walk-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 16px 14px;
+}
+.fl-walk-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.fl-walk-lead,
+.fl-walk-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--fl-text-secondary);
+}
+
+.fl-walk-starts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fl-walk-start {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--fl-text-primary);
+  text-align: start;
+  cursor: pointer;
+}
+.fl-walk-start:hover,
+.fl-walk-start:focus-visible {
+  border-color: var(--fl-cyan-border);
+  background: var(--fl-cyan-bg);
+}
+.fl-walk-start-kind {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #67e8f9;
+}
+.fl-walk-start-label {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.fl-walk-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.fl-walk-question {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.fl-walk-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--fl-text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+.fl-walk-input:focus {
+  outline: none;
+  border-color: var(--fl-cyan-border);
+  box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.18);
+}
+
+.fl-walk-step {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.fl-walk-where {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: #67e8f9;
+  overflow-wrap: anywhere;
+}
+.fl-walk-narration {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.fl-walk-data {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.fl-walk-data-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fl-text-muted);
+}
+.fl-walk-data-trail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--fl-text-secondary);
+}
+.fl-walk-data-item + .fl-walk-data-item::before {
+  content: "→";
+  margin-inline-end: 6px;
+  color: var(--fl-text-muted);
+}
+[dir="rtl"] .fl-walk-data-item + .fl-walk-data-item::before {
+  content: "←";
+}
+.fl-walk-data-item.is-fresh {
+  color: #a5f3fc;
+}
+.fl-walk-branch {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 4px 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px dashed rgba(251, 191, 36, 0.42);
+  background: rgba(251, 191, 36, 0.07);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.fl-walk-branch svg {
+  color: #fbbf24;
+  margin-top: 3px;
+}
+.fl-walk-branch > span {
+  min-width: 0;
+}
+.fl-walk-branch .fl-walk-link {
+  grid-column: 2;
+  justify-self: start;
+}
+.fl-walk-link.is-retry {
+  color: #67e8f9;
+}
+.fl-walk-link {
+  all: unset;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 650;
+  color: #fbbf24;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.fl-walk-link:hover,
+.fl-walk-link:focus-visible {
+  text-decoration: underline;
+}
+
+.fl-walk-summary {
+  margin: 0;
+  padding-inline-start: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.fl-walk-actions,
+.fl-walk-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fl-walk-actions {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+.fl-walk-controls {
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.fl-walk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--fl-text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fl-walk-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+}
+.fl-walk-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.fl-walk-btn.is-icon {
+  width: 32px;
+  padding: 0;
+}
+.fl-walk-btn.is-icon[aria-pressed="true"] {
+  border-color: var(--fl-cyan-border);
+  background: var(--fl-cyan-bg);
+  color: #a5f3fc;
+}
+.fl-walk-btn.is-primary {
+  border-color: rgba(34, 211, 238, 0.55);
+  background: rgba(6, 182, 212, 0.2);
+  color: #cffafe;
+}
+.fl-walk-btn.is-primary:hover:not(:disabled) {
+  background: rgba(6, 182, 212, 0.3);
+}
+.fl-walk-controls .fl-walk-btn.is-primary {
+  margin-inline-start: auto;
+}
+
+[data-theme="light"] .fl-walk-tail {
+  background: rgb(248, 250, 252);
+}
+[data-theme="light"] .fl-walk-start,
+[data-theme="light"] .fl-walk-btn {
+  border-color: rgba(15, 23, 42, 0.12);
+  background: rgba(15, 23, 42, 0.03);
+}
+[data-theme="light"] .fl-walk-start-kind,
+[data-theme="light"] .fl-walk-where {
+  color: #0e7490;
+}
+[data-theme="light"] .fl-walk-input,
+[data-theme="light"] .fl-walk-data {
+  border-color: rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.7);
+}
+[data-theme="light"] .fl-walk-data-item.is-fresh {
+  color: #0e7490;
+}
+[data-theme="light"] .fl-walk-btn.is-primary {
+  background: #0891b2;
+  border-color: #0891b2;
+  color: #fff;
+}
+[data-theme="light"] .fl-walk-controls {
+  border-top-color: rgba(15, 23, 42, 0.08);
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  .fl-walk-bubble,
+  .fl-walk-bubble.is-gliding,
+  .fl-walk-tail,
+  .fl-walk-bubble[data-dock="bottom"] .fl-walk-tail,
+  .fl-walk-step {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* Read out by screen readers only: the step (or the end) the walk is on. */
+.fl-walk-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

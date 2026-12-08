@@ -598,7 +598,8 @@ export const en = {
       viewCode: "View code",
       noSourceFile: "No source file for this item",
       ask: "Ask about this",
-      change: "Change this"
+      change: "Change this",
+      walk: "Walk me through it"
     }
   },
   worldMap: {
@@ -1345,6 +1346,58 @@ export const en = {
     peekHint: "Hold to peek at the base; click to keep it",
     compare: "Compare",
     peekShort: "Base"
+  },
+  walkthrough: {
+    entry: "Walk me through it",
+    entryTitle: "Watch a simulated run, step by step, with the mole as your guide",
+    label: "Walkthrough",
+    exit: "Leave the walkthrough (Esc)",
+    starts: {
+      title: "Where should we start?",
+      lead: "Pick where a run begins, and I'll walk you through what happens, step by step.",
+      finding: "Finding where it really starts…",
+      none: "I couldn't find a place where this app starts yet.",
+      failed: "I couldn't prepare the walkthrough. Try again in a moment."
+    },
+    kinds: {
+      ui_action: "Someone uses the screen",
+      http_route: "A request arrives",
+      cli_command: "A command is run",
+      mcp_tool: "An AI agent asks",
+      event_consumer: "Work arrives",
+      scheduled_job: "On a schedule",
+      orchestrator: "Another part asks"
+    },
+    inputs: {
+      lead: "Give me an example and I'll follow it all the way. Press Enter to use mine.",
+      start: "Start the walk",
+      back: "Other starting points"
+    },
+    walk: {
+      stepOf: "Step {number} of {total}",
+      inLayer: "In {name}",
+      dataNow: "Data now",
+      preparing: "Writing a closer look with your example…",
+      dontWait: "Walk now without waiting",
+      next: "Next",
+      nextKey: "Next (→)",
+      back: "Back",
+      backKey: "Back (←)",
+      finish: "Finish",
+      play: "Auto-play",
+      pause: "Pause",
+      ask: "Ask about this step",
+      turn: "Take this turn",
+      turnTitle: "See how the run ends if it turns here"
+    },
+    end: {
+      title: "That's the whole run",
+      turnTitle: "If the run took that turn",
+      backTo: "Back to step {number}",
+      turnedAt: "At step {number} the run took the other turn:",
+      again: "Try another starting point",
+      done: "Done"
+    }
   },
   api: {
     errors: {
@@ -2275,6 +2328,40 @@ export const en = {
       "git-vcs": "Git",
       filesystem: "local files",
       "http-api": "web services"
+    },
+    walkthrough: {
+      questions: {
+        ui_action: "What does the person do on screen?",
+        http_route: "What does the request ask for?",
+        cli_command: "Which command is run?",
+        mcp_tool: "What does the AI agent ask for?",
+        event_consumer: "What work arrives?",
+        scheduled_job: "What is waiting when it runs?",
+        orchestrator: "What is it asked to do?"
+      },
+      examples: {
+        ui_action: "Opens {repo} and picks the first thing on screen",
+        http_route: "A typical request from the {repo} screen",
+        cli_command: "The main {repo} command, run in this folder",
+        mcp_tool: "Show me how {repo} is built",
+        event_consumer: "One new piece of work to handle",
+        scheduled_job: "A normal day's worth of work",
+        orchestrator: "Its usual job, with typical input"
+      },
+      firstStep: "It starts here with “{answer}”. {story}",
+      firstStepBare: "It starts here with “{answer}”.",
+      stepBare: "Next, {name} does its part.",
+      branch: "Another way out: {rule}.",
+      dataInput: "your example",
+      dataChecked: "checked",
+      dataReached: "{system} used",
+      summaryStart: "It began with “{answer}”.",
+      summaryStartBare: "The run: {title}.",
+      summaryPath: plural({
+        one: "It went through {count} step, in {layers}.",
+        other: "It went through {count} steps, across {layers}."
+      }),
+      summarySteps: plural({ one: "It went through {count} step.", other: "It went through {count} steps." })
     }
   },
   mapLayers: {

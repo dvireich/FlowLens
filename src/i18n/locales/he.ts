@@ -602,7 +602,8 @@ export const he: typeof en = {
       viewCode: "לראות את הקוד",
       noSourceFile: "אין קובץ מקור לפריט הזה",
       ask: "לשאול על זה",
-      change: "לשנות את זה"
+      change: "לשנות את זה",
+      walk: "סיור מודרך"
     }
   },
   worldMap: {
@@ -1350,6 +1351,58 @@ export const he: typeof en = {
     peekHint: "לחיצה ממושכת להצצה בבסיס; לחיצה קצרה להשארתו",
     compare: "השוואה",
     peekShort: "בסיס"
+  },
+  walkthrough: {
+    entry: "סיור מודרך",
+    entryTitle: "צפייה בריצה מדומה, צעד אחר צעד, עם החפרפרת כמדריכה",
+    label: "סיור מודרך",
+    exit: "יציאה מהסיור (Esc)",
+    starts: {
+      title: "מאיפה נתחיל?",
+      lead: "בחרו איפה ריצה מתחילה, ואראה לכם מה קורה בה, צעד אחר צעד.",
+      finding: "מאתרים איפה הכול באמת מתחיל…",
+      none: "עוד לא מצאתי מקום שבו האפליקציה הזו מתחילה.",
+      failed: "לא הצלחתי להכין את הסיור. נסו שוב בעוד רגע."
+    },
+    kinds: {
+      ui_action: "מישהו משתמש במסך",
+      http_route: "מגיעה בקשה",
+      cli_command: "מריצים פקודה",
+      mcp_tool: "סוכן AI מבקש",
+      event_consumer: "מגיעה עבודה",
+      scheduled_job: "לפי לוח זמנים",
+      orchestrator: "חלק אחר מבקש"
+    },
+    inputs: {
+      lead: "תנו לי דוגמה ואעקוב אחריה עד הסוף. לחיצה על Enter תשתמש בדוגמה שלי.",
+      start: "יוצאים לדרך",
+      back: "נקודות התחלה אחרות"
+    },
+    walk: {
+      stepOf: "צעד {number} מתוך {total}",
+      inLayer: "ב-{name}",
+      dataNow: "הנתונים עכשיו",
+      preparing: "מכינים הסבר מפורט עם הדוגמה שלכם…",
+      dontWait: "להתחיל עכשיו בלי לחכות",
+      next: "הבא",
+      nextKey: "הבא (←)",
+      back: "הקודם",
+      backKey: "הקודם (→)",
+      finish: "לסיום",
+      play: "ניגון אוטומטי",
+      pause: "השהיה",
+      ask: "לשאול על הצעד הזה",
+      turn: "לפנות לכאן",
+      turnTitle: "לראות איך הריצה מסתיימת אם היא פונה כאן"
+    },
+    end: {
+      title: "זו כל הריצה",
+      turnTitle: "אם הריצה הייתה פונה לשם",
+      backTo: "חזרה לצעד {number}",
+      turnedAt: "בצעד {number} הריצה פנתה לדרך האחרת:",
+      again: "לנסות נקודת התחלה אחרת",
+      done: "סיום"
+    }
   },
   api: {
     errors: {
@@ -2276,6 +2329,41 @@ export const he: typeof en = {
       "git-vcs": "ל-Git",
       filesystem: "לקבצים מקומיים",
       "http-api": "לשירותי web"
+    },
+    walkthrough: {
+      questions: {
+        ui_action: "מה האדם עושה במסך?",
+        http_route: "מה הבקשה מבקשת?",
+        cli_command: "איזו פקודה מריצים?",
+        mcp_tool: "מה סוכן ה-AI מבקש?",
+        event_consumer: "איזו עבודה מגיעה?",
+        scheduled_job: "מה מחכה לטיפול כשהתזמון מופעל?",
+        orchestrator: "מה מבקשים ממנו לעשות?"
+      },
+      examples: {
+        ui_action: "פותח את {repo} ובוחר בדבר הראשון שעל המסך",
+        http_route: "בקשה רגילה מהמסך של {repo}",
+        cli_command: "הפקודה הראשית של {repo}, בתיקייה הזו",
+        mcp_tool: "תראה לי איך {repo} בנוי",
+        event_consumer: "עבודה חדשה אחת לטפל בה",
+        scheduled_job: "כמות עבודה של יום רגיל",
+        orchestrator: "העבודה הרגילה שלו, עם קלט רגיל"
+      },
+      firstStep: "הכול מתחיל כאן עם \"{answer}\". {story}",
+      firstStepBare: "הכול מתחיל כאן עם \"{answer}\".",
+      stepBare: "עכשיו {name} עושה את החלק שלו.",
+      branch: "דרך יציאה נוספת: {rule}.",
+      dataInput: "הדוגמה שלכם",
+      dataChecked: "נבדק",
+      dataReached: "שימוש ב-{system}",
+      summaryStart: "הריצה התחילה עם \"{answer}\".",
+      summaryStartBare: "הריצה: {title}.",
+      summaryPath: plural({
+        one: "היא עברה צעד אחד, דרך {layers}.",
+        two: "היא עברה שני צעדים, דרך {layers}.",
+        other: "היא עברה {count} צעדים, דרך {layers}."
+      }),
+      summarySteps: plural({ one: "היא עברה צעד אחד.", two: "היא עברה שני צעדים.", other: "היא עברה {count} צעדים." })
     }
   },
   mapLayers: {

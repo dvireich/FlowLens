@@ -83,6 +83,22 @@ Describe the change; see it drawn as a draft layer; one click builds the pull re
 - **When the map changes under it** (the AI's layer names arrive, or you open another branch) and the draft no longer fits, the draft bar says so and *Draw again* draws it from what you asked for.
 - **While it builds**, one calm line under the top bar shows where the build is (preparing a copy, the agent changing the code, checking, PR ready), or one plain sentence and *Try again* if it stopped. The agent's own log is behind *Details*.
 
+## Walk me through it
+
+Watch one run of the app, step by step, with the MoleCode mole as your guide. Open it from **Walk me through it** in the bottom bar, or from a journey's card (click a journey under a layer's *Flows*).
+
+| Step | What happens |
+|---|---|
+| **Pick a start** | The mole offers 2 to 4 real places where the app starts, in plain words ("A request arrives over the local API", "A command runs in the terminal"). |
+| **Give an example** | It asks for one or two inputs that matter, with a realistic example ready. Press Enter to use it, or type your own. |
+| **Walk** | The camera follows the journey over the map, diving into a layer when the journey goes inside. Each layer it passes shows its step numbers, and the step you are on is outlined. The bubble says what this step does with your example, what the data gains (*Data now*), and where the run could take another turn. |
+| **The end** | Three lines on what happened end to end, and *Try another starting point*. |
+
+- **Keys:** ← → move along the walk (mirrored in Hebrew), Esc leaves it and puts the map back where it was. *Auto-play* moves on by itself once a step has had time to be read.
+- **Ask about this step** opens Ask scoped to the step you are on. At a decision, **Take this turn** shows how the run ends if it goes the other way; the back arrow returns to that step.
+- **With or without AI.** The walk starts at once from what the map already knows. With an AI set up, the mole then writes a closer look told with your example, checked so it names no files or classes, and keeps it for next time.
+- On a wide window the bubble sits beside the map, level with the layer it talks about; on a narrow one (the Copilot canvas) it sits above the bottom bar, so the map keeps its full width.
+
 ## Glass layers
 
 | Glass layer | What it shows |

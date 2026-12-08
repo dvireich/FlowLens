@@ -794,7 +794,48 @@ const INTERACTIONS: Interaction[] = [
         await page.waitForTimeout(800);
       }
     }
-  }];
+  },
+  {
+    // The walkthrough: the mole's bubble docked beside the map while the camera follows a journey
+    // step by step, diving into a layer and back out as the journey moves between layers.
+    phase: "walkthrough",
+    run: async (page, measure) => {
+      const entry = await controlCenter(page, ['[data-testid="composer-walkthrough"]']);
+      if (!entry) return "no walkthrough on this map";
+      await page.mouse.click(entry.x, entry.y);
+      const start = page.locator('[data-testid="walkthrough-start"]').first();
+      try {
+        await start.waitFor({ timeout: 10_000 });
+        await start.click();
+        const go = page.locator('[data-testid="walkthrough-go"]');
+        const firstStep = page.locator('[data-testid="walkthrough-step"]');
+        // Without an AI there is no example to give: the walk starts at once.
+        await Promise.race([go.waitFor({ timeout: 10_000 }), firstStep.waitFor({ timeout: 10_000 })]);
+        if (await go.isVisible()) await go.click();
+        await firstStep.waitFor({ timeout: 10_000 });
+      } catch {
+        await page.keyboard.press("Escape");
+        return "no journey to walk";
+      }
+      await waitForCameraIdle(page);
+      try {
+        await measure(async () => {
+          for (let i = 0; i < 5; i++) {
+            await page.keyboard.press("ArrowRight");
+            await page.waitForTimeout(900);
+          }
+          for (let i = 0; i < 2; i++) {
+            await page.keyboard.press("ArrowLeft");
+            await page.waitForTimeout(900);
+          }
+        });
+      } finally {
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(1000);
+      }
+    }
+  }
+];
 
 async function runInteractions(page: Page): Promise<{ skipped: Map<string, string> }> {
   const skipped = new Map<string, string>();
