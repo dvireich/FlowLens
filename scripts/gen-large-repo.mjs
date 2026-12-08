@@ -3,7 +3,8 @@
 // performance harness: ~200 entrypoint flows, ~1500 modules, cross-flow calls,
 // nested service chains and a git history with a feature-branch diff.
 //
-// Usage: node scripts/gen-large-repo.mjs [outDir] [--seed <n>]
+// Usage: node scripts/gen-large-repo.mjs [outDir] [--seed <n>] [--domains <n>]
+// `--domains 8` makes a ~600-file repository (the perf gate's target-switch fixture).
 // Prints the generated repository path on stdout.
 
 import { execFileSync } from "node:child_process";
@@ -72,7 +73,10 @@ function relImport(fromFile, toFile) {
   return rel;
 }
 
-function buildModel(seed) {
+function buildModel(seed, domainCount = DOMAINS.length) {
+  const domains = DOMAINS.slice(0, Math.max(1, Math.min(DOMAINS.length, domainCount)));
+  // Fewer domains, proportionally fewer flows: every flow still gets its own domain and action.
+  const entryMix = ENTRY_MIX.map((e) => ({ ...e, count: Math.round((e.count * domains.length) / DOMAINS.length) }));
   const rnd = mulberry32(seed);
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   const pickN = (arr, n) => {
@@ -93,7 +97,7 @@ function buildModel(seed) {
     return mod;
   };
 
-  for (const domain of DOMAINS) {
+  for (const domain of domains) {
     const lower = domain.toLowerCase();
     for (let i = 0; i < PER_DOMAIN.shared; i++) {
       const name = `${domain}${NOUNS[i]}Format`;
@@ -141,10 +145,10 @@ function buildModel(seed) {
   }
 
   const combos = [];
-  for (const action of ACTIONS) for (const domain of DOMAINS) combos.push({ domain, action });
+  for (const action of ACTIONS) for (const domain of domains) combos.push({ domain, action });
   const ordered = pickN(combos, combos.length);
   let cursor = 0;
-  for (const { kind, count } of ENTRY_MIX) {
+  for (const { kind, count } of entryMix) {
     for (let i = 0; i < count; i++) {
       const { domain, action } = ordered[cursor++];
       const lower = domain.toLowerCase();
@@ -191,7 +195,7 @@ function buildModel(seed) {
     if (earlier.length > 0) entry.deps.push(pick(earlier));
   });
 
-  return { modules, byKind, rnd, pick, pickN };
+  return { modules, byKind, rnd, pick, pickN, domains };
 }
 
 const ENTRY_HANDLERS = { http: "handleRequest", cli: "execute", mcp: "invokeTool", event: "consumeMessage", ui: "render" };
@@ -336,7 +340,7 @@ function git(root, args) {
 
 /**
  * Generates the synthetic repository.
- * @param {{ outDir?: string, seed?: number }} [options]
+ * @param {{ outDir?: string, seed?: number, domains?: number }} [options]
  * @returns {{ repoDir: string, baseBranch: string, featureBranch: string, stats: Record<string, number> }}
  */
 export function generateLargeRepo(options = {}) {
@@ -344,7 +348,7 @@ export function generateLargeRepo(options = {}) {
   const repoDir = options.outDir ?? fs.mkdtempSync(path.join(os.tmpdir(), "molecode-perf-repo-"));
   fs.mkdirSync(repoDir, { recursive: true });
 
-  const { modules, byKind, pickN } = buildModel(seed);
+  const { modules, byKind, pickN, domains } = buildModel(seed, options.domains);
 
   git(repoDir, ["init", "-q", "-b", BASE_BRANCH]);
   git(repoDir, ["config", "user.name", "MoleCode Perf"]);
@@ -379,7 +383,7 @@ export function generateLargeRepo(options = {}) {
   modified.forEach((mod, index) => writeModule(repoDir, mod, (index % 7) + 2));
 
   const added = [];
-  DOMAINS.slice(0, 10).forEach((domain, index) => {
+  domains.slice(0, 10).forEach((domain, index) => {
     const lower = domain.toLowerCase();
     const repo = byKind.repository.find((r) => r.domain === domain);
     const model = byKind.model.find((m) => m.domain === domain && !deletedNames.has(m.name));
@@ -419,8 +423,10 @@ if (isMain) {
   const args = process.argv.slice(2);
   const seedIndex = args.indexOf("--seed");
   const seed = seedIndex >= 0 ? Number.parseInt(args[seedIndex + 1], 10) : undefined;
-  const outDir = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--seed");
-  const result = generateLargeRepo({ outDir: outDir ? path.resolve(outDir) : undefined, seed });
+  const domainsIndex = args.indexOf("--domains");
+  const domains = domainsIndex >= 0 ? Number.parseInt(args[domainsIndex + 1], 10) : undefined;
+  const outDir = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--seed" && args[i - 1] !== "--domains");
+  const result = generateLargeRepo({ outDir: outDir ? path.resolve(outDir) : undefined, seed, domains });
   process.stderr.write(`Generated ${JSON.stringify(result.stats)} (${result.baseBranch}...${result.featureBranch})\n`);
   process.stdout.write(`${result.repoDir}\n`);
 }

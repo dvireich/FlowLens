@@ -342,7 +342,18 @@ async function resolveGitRef(repoPath: string, refName: string): Promise<string>
   throw new Error(`Git ref '${refName}' not found in ${repoPath}`);
 }
 
-export async function resolveTarget(options: ResolveTargetOptions): Promise<ResolvedTarget> {
+export interface ResolveTargetBehaviour {
+  /**
+   * List the forge's open pull requests (a network call that can take seconds). Callers that read
+   * the code next pass false and list them alongside the read (`listForgeOpenPullRequests`).
+   */
+  listOpenPullRequests?: boolean;
+}
+
+export async function resolveTarget(
+  options: ResolveTargetOptions,
+  behaviour: ResolveTargetBehaviour = {}
+): Promise<ResolvedTarget> {
   const cwd = path.resolve(options.cwd ?? process.cwd());
   const cacheDir =
     options.cacheDir ?? path.join(os.homedir(), ".molecode", "repos");
@@ -421,7 +432,8 @@ export async function resolveTarget(options: ResolveTargetOptions): Promise<Reso
   const defaultBranch = await detectDefaultBranch(repoPath);
   const currentBranch = await getCurrentBranch(repoPath);
   const availableBranches = await listBranches(repoPath, defaultBranch, currentBranch);
-  const openPullRequests = await listForgeOpenPullRequests(repoPath, forge);
+  const openPullRequests =
+    behaviour.listOpenPullRequests === false ? [] : await listForgeOpenPullRequests(repoPath, forge);
 
   if (parsed.kind === "pr" && parsed.prNumber !== undefined) {
     const prData = await fetchPrDetailsAndRefs(repoPath, forge, parsed.prNumber);

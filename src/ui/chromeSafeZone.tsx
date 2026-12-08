@@ -18,6 +18,9 @@ import { useI18n } from "./i18n";
  *   top row    = [ "Where you are" pill ] [ ——— top bar ——— ]
  *   bottom row = [ ——————— composer ——————— │ zoom ]   (full width, CHROME_EDGE from each side)
  *
+ * A working line (`WorkingLine`: a target opening, an answer being written) is a full-width strip
+ * under the top row while it shows; everything below it (the coach, the open outline, the map) moves
+ * down by its band.
  * The first-run coach is a strip under the top row. Opening the outline (a click,
  * never hover) drops it under the pill and reserves a left band; while it is open
  * the coach moves into that band too. An open contextual card docks at the inline-end edge
@@ -27,7 +30,6 @@ import { useI18n } from "./i18n";
 export const CHROME_EDGE = 16;
 export const CHROME_GAP = 12;
 export const CHROME_ROW_HEIGHT = 48;
-export const CHROME_BAR_MAX_WIDTH = 1080;
 export const CHROME_WIDE_MIN_WIDTH = 1120;
 export const NAVIGATOR_WIDTH_WIDE = 296;
 export const NAVIGATOR_WIDTH_NARROW = 256;
@@ -36,6 +38,7 @@ export const NAVIGATOR_PANEL_WIDTH_NARROW = 300;
 export const COACH_STRIP_HEIGHT = 64;
 export const COACH_STRIP_HEIGHT_COMPACT = 112;
 export const COACH_STRIP_COMPACT_MAX_WIDTH = 760;
+export const WORKING_LINE_HEIGHT = 40;
 
 const COACH_STORAGE_KEY = "molecode.coach.dismissed.v1";
 
@@ -51,6 +54,8 @@ export interface ChromeSafeInsets {
 export interface ChromeSafeZoneState {
   coachOpen: boolean;
   navigatorExpanded: boolean;
+  /** A `WorkingLine` shows under the top bar and reserves its band. */
+  workingLineOpen?: boolean;
   /** Width of a panel docked at the inline-end edge (the contextual card); 0 when none is open. */
   rightPanelWidth: number;
   /**
@@ -90,19 +95,24 @@ export function getNavigatorPanelWidth(viewportWidth: number): number {
 
 const ROW_BAND = CHROME_EDGE + CHROME_ROW_HEIGHT + CHROME_GAP;
 
+function workingLineBand(state: Partial<ChromeSafeZoneState>): number {
+  return state.workingLineOpen ? WORKING_LINE_HEIGHT + CHROME_GAP : 0;
+}
+
 function navigatorBand(viewportWidth: number): number {
   return CHROME_EDGE + getNavigatorWidth(viewportWidth) + CHROME_GAP;
 }
 
-/** The top bar: the space right of the pill, capped and centered. */
+/**
+ * The top bar: everything after the pill and one gap, to the same outer margin as the bottom bar,
+ * so the top row, the working line under it and the bottom row share their outer edges.
+ */
 export function getChromeBarGeometry(viewportWidth: number): {
   left: number;
   width: number;
 } {
   const start = navigatorBand(viewportWidth);
-  const available = Math.max(0, viewportWidth - start - CHROME_EDGE);
-  const width = Math.min(CHROME_BAR_MAX_WIDTH, available);
-  return { left: start + Math.round((available - width) / 2), width };
+  return { left: start, width: Math.max(0, viewportWidth - start - CHROME_EDGE) };
 }
 
 /** Extra right inset a docked right panel reserves: its width plus the usual gap. */
@@ -142,9 +152,10 @@ function getLeftToRightInsets(
   state: Partial<ChromeSafeZoneState>
 ): ChromeSafeInsets {
   const right = CHROME_EDGE + getRightPanelInset(state.rightPanelWidth);
+  const topBand = ROW_BAND + workingLineBand(state);
   if (state.navigatorExpanded) {
     return {
-      top: ROW_BAND,
+      top: topBand,
       right,
       bottom: ROW_BAND,
       left: CHROME_EDGE + getNavigatorPanelWidth(viewportWidth) + CHROME_GAP
@@ -154,7 +165,7 @@ function getLeftToRightInsets(
     ? getCoachStripHeight(viewportWidth) + CHROME_GAP
     : 0;
   return {
-    top: ROW_BAND + coachBand,
+    top: topBand + coachBand,
     right,
     bottom: ROW_BAND,
     left: CHROME_EDGE
@@ -177,7 +188,10 @@ export function getChromeSafeZoneCssVars(
     "--fl-chrome-panel-width": px(getNavigatorPanelWidth(viewportWidth)),
     "--fl-chrome-bar-left": px(bar.left),
     "--fl-chrome-bar-width": px(bar.width),
-    "--fl-chrome-coach-top": px(ROW_BAND),
+    "--fl-chrome-working-top": px(ROW_BAND),
+    "--fl-chrome-working-height": px(WORKING_LINE_HEIGHT),
+    "--fl-chrome-working-band": px(workingLineBand(state)),
+    "--fl-chrome-coach-top": px(ROW_BAND + workingLineBand(state)),
     "--fl-chrome-coach-height": px(getCoachStripHeight(viewportWidth)),
     "--fl-safe-top": px(insets.top),
     "--fl-safe-right": px(insets.right),
@@ -203,6 +217,8 @@ export interface ChromeSafeZone extends ChromeSafeZoneState {
   setCoachOpen: (open: boolean) => void;
   dismissCoach: () => void;
   setNavigatorExpanded: (expanded: boolean) => void;
+  /** Reserves the working-line band while the returned release has not been called. */
+  reserveWorkingLine: () => () => void;
 }
 
 function readViewport(): { width: number; height: number } {
@@ -238,7 +254,8 @@ function createStaticSafeZone(): ChromeSafeZone {
     setZoomSlot: () => {},
     setCoachOpen: () => {},
     dismissCoach: () => {},
-    setNavigatorExpanded: () => {}
+    setNavigatorExpanded: () => {},
+    reserveWorkingLine: () => () => {}
   };
 }
 
@@ -251,6 +268,17 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
   const [navigatorExpanded, setNavigatorExpanded] = useState(false);
   const [rightPanelWidth, setRightPanelWidth] = useState(0);
   const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null);
+  const [workingLineCount, setWorkingLineCount] = useState(0);
+  const workingLineOpen = workingLineCount > 0;
+  const reserveWorkingLine = useCallback(() => {
+    setWorkingLineCount((n) => n + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      setWorkingLineCount((n) => Math.max(0, n - 1));
+    };
+  }, []);
 
   useEffect(() => {
     const onResize = () => setViewport(readViewport());
@@ -271,6 +299,7 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
     coachOpen,
     navigatorExpanded,
     rightPanelWidth,
+    workingLineOpen,
     dir
   });
   const insets = useMemo<ChromeSafeInsets>(
@@ -287,6 +316,7 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
     () => ({
       coachOpen,
       navigatorExpanded,
+      workingLineOpen,
       rightPanelWidth,
       rightPanelInset,
       insetsWithoutPanel,
@@ -300,7 +330,8 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
       setZoomSlot,
       setCoachOpen,
       dismissCoach,
-      setNavigatorExpanded
+      setNavigatorExpanded,
+      reserveWorkingLine
     }),
     [
       viewport,
@@ -312,7 +343,9 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
       insetsWithoutPanel,
       dir,
       zoomSlot,
-      dismissCoach
+      dismissCoach,
+      workingLineOpen,
+      reserveWorkingLine
     ]
   );
 
@@ -321,13 +354,14 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
       coachOpen,
       navigatorExpanded,
       rightPanelWidth,
+      workingLineOpen,
       dir
     });
     const rootStyle = document.documentElement.style;
     for (const [name, v] of Object.entries(vars)) {
       rootStyle.setProperty(name, v);
     }
-  }, [viewport, coachOpen, navigatorExpanded, rightPanelWidth, dir]);
+  }, [viewport, coachOpen, navigatorExpanded, rightPanelWidth, workingLineOpen, dir]);
 
   return (
     <ChromeSafeZoneContext.Provider value={value}>

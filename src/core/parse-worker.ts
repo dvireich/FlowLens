@@ -8,19 +8,29 @@ export interface ParseWorkerBatchItem {
 
 export interface ParseWorkerPayload {
   batch: ParseWorkerBatchItem[];
+  /** Post `{ parsed }` (files done so far) every this many files, so the caller can show progress. */
+  progressEvery?: number;
 }
 
-function executeBatch(batch: ParseWorkerBatchItem[]): ParsedFileResult[] {
+/** A progress message from the worker; the results arrive as a plain array. */
+export interface ParseWorkerProgress {
+  parsed: number;
+}
+
+function executeBatch(batch: ParseWorkerBatchItem[], progressEvery = 0): ParsedFileResult[] {
   const results: ParsedFileResult[] = [];
   for (const item of batch) {
     results.push(parseSourceFile(item.filePath, item.content));
+    if (progressEvery > 0 && results.length % progressEvery === 0 && results.length < batch.length) {
+      parentPort?.postMessage({ parsed: results.length } satisfies ParseWorkerProgress);
+    }
   }
   return results;
 }
 
 const initialPayload = workerData as ParseWorkerPayload | undefined;
 if (initialPayload && Array.isArray(initialPayload.batch)) {
-  const results = executeBatch(initialPayload.batch);
+  const results = executeBatch(initialPayload.batch, initialPayload.progressEvery);
   parentPort?.postMessage(results);
 } else if (parentPort) {
   parentPort.on("message", (payload: ParseWorkerPayload) => {
