@@ -85,7 +85,10 @@ export function WorkingLine({
     seconds < MINUTE
       ? t(`workingLine.${key}`, { seconds })
       : key === "elapsed"
-        ? t("workingLine.elapsedMinutes", { minutes: Math.floor(seconds / MINUTE), seconds: seconds % MINUTE })
+        ? t("workingLine.elapsedMinutes", {
+            minutes: Math.floor(seconds / MINUTE),
+            seconds: String(seconds % MINUTE).padStart(2, "0")
+          })
         : t("workingLine.remainingMinutes", { minutes: Math.ceil(seconds / MINUTE) });
   const sentence = detail ? `${title} · ${detail}` : title;
 

@@ -1,9 +1,9 @@
-/* The working line: a thin glass strip in the band right under the top bar (chromeSafeZone.tsx). */
+/* The working line: a glass strip across the whole band under the top row, from edge to edge
+   (chromeSafeZone.tsx reserves the band; the open outline drops below it). */
 .fl-working-line {
   position: fixed;
   top: var(--fl-chrome-working-top, 76px);
-  inset-inline-start: var(--fl-chrome-bar-left, 324px);
-  width: var(--fl-chrome-bar-width, 1080px);
+  inset-inline: var(--fl-chrome-edge, 16px);
   height: var(--fl-chrome-working-height, 40px);
   box-sizing: border-box;
   z-index: 45;
@@ -15,7 +15,7 @@
   overflow: hidden;
   color: var(--fl-text-primary, #e2e8f0);
   font-size: 12.5px;
-  line-height: 1;
+  line-height: 1.35;
   white-space: nowrap;
 }
 
@@ -33,16 +33,26 @@
   color: #fb7185;
 }
 
+/* Title and phase each shorten with an ellipsis; neither ever runs past the strip. */
 .fl-working-line-text {
   flex: 1 1 auto;
   min-width: 0;
+  display: flex;
+  overflow: hidden;
+}
+.fl-working-line-title,
+.fl-working-line-phase {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .fl-working-line-title {
+  flex: 0 1 auto;
   font-weight: 650;
 }
 .fl-working-line-phase {
+  flex: 1 1 0;
   color: var(--fl-text-secondary, #a5b4cf);
 }
 .fl-working-line-phase::before {

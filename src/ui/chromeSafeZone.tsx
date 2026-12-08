@@ -18,8 +18,9 @@ import { useI18n } from "./i18n";
  *   top row    = [ "Where you are" pill ] [ ——— top bar ——— ]
  *   bottom row = [ ——————— composer ——————— │ zoom ]   (full width, CHROME_EDGE from each side)
  *
- * A working line (`WorkingLine`: a target opening, an answer being written) is a thin strip right
- * under the top bar while it shows; everything below it, the coach included, moves down by its band.
+ * A working line (`WorkingLine`: a target opening, an answer being written) is a full-width strip
+ * under the top row while it shows; everything below it (the coach, the open outline, the map) moves
+ * down by its band.
  * The first-run coach is a strip under the top row. Opening the outline (a click,
  * never hover) drops it under the pill and reserves a left band; while it is open
  * the coach moves into that band too. An open contextual card docks at the inline-end edge
@@ -29,7 +30,6 @@ import { useI18n } from "./i18n";
 export const CHROME_EDGE = 16;
 export const CHROME_GAP = 12;
 export const CHROME_ROW_HEIGHT = 48;
-export const CHROME_BAR_MAX_WIDTH = 1080;
 export const CHROME_WIDE_MIN_WIDTH = 1120;
 export const NAVIGATOR_WIDTH_WIDE = 296;
 export const NAVIGATOR_WIDTH_NARROW = 256;
@@ -103,15 +103,16 @@ function navigatorBand(viewportWidth: number): number {
   return CHROME_EDGE + getNavigatorWidth(viewportWidth) + CHROME_GAP;
 }
 
-/** The top bar: the space right of the pill, capped and centered. */
+/**
+ * The top bar: everything after the pill and one gap, to the same outer margin as the bottom bar,
+ * so the top row, the working line under it and the bottom row share their outer edges.
+ */
 export function getChromeBarGeometry(viewportWidth: number): {
   left: number;
   width: number;
 } {
   const start = navigatorBand(viewportWidth);
-  const available = Math.max(0, viewportWidth - start - CHROME_EDGE);
-  const width = Math.min(CHROME_BAR_MAX_WIDTH, available);
-  return { left: start + Math.round((available - width) / 2), width };
+  return { left: start, width: Math.max(0, viewportWidth - start - CHROME_EDGE) };
 }
 
 /** Extra right inset a docked right panel reserves: its width plus the usual gap. */
@@ -189,6 +190,7 @@ export function getChromeSafeZoneCssVars(
     "--fl-chrome-bar-width": px(bar.width),
     "--fl-chrome-working-top": px(ROW_BAND),
     "--fl-chrome-working-height": px(WORKING_LINE_HEIGHT),
+    "--fl-chrome-working-band": px(workingLineBand(state)),
     "--fl-chrome-coach-top": px(ROW_BAND + workingLineBand(state)),
     "--fl-chrome-coach-height": px(getCoachStripHeight(viewportWidth)),
     "--fl-safe-top": px(insets.top),
