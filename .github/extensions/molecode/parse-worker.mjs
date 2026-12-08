@@ -1116,6 +1116,29 @@ var en = {
       beside: "Beside"
     },
     flyTo: "Fly to {name}",
+    entry: {
+      startsHere: "Starts here",
+      from: "From {name}",
+      more: plural({ one: "{count} more way in", other: "{count} more ways in" }),
+      moreTitle: "Also starts from: {names}",
+      outsideTitle: "Nothing in the code says how this level starts, so it starts where nothing on it calls in",
+      sources: {
+        http_route: "API request",
+        ui_action: "Person on screen",
+        cli_command: "Command line",
+        mcp_tool: "AI assistant",
+        event_consumer: "Incoming message",
+        scheduled_job: "Timer",
+        orchestrator: "App start",
+        outside: "From outside"
+      },
+      sourceTitle: plural({
+        one: "This level starts here: {label}, {count} journey. Show it",
+        other: "This level starts here: {label}, {count} journeys. Show the main one"
+      }),
+      callerTitle: "{name} calls into this level here. Select {name}",
+      step: "Step {count} of this journey"
+    },
     callUses: "{from} uses {to}",
     reading: {
       title: "Reading {repo} with AI",
@@ -1185,6 +1208,7 @@ var en = {
       viewCode: "View code",
       ask: "Ask about this",
       askCall: "Ask about this call",
+      askCallFrom: "Ask how {from} calls {to}",
       goTo: "Go to {name}",
       changes: "Changes",
       improvements: "Improvements",
@@ -3502,6 +3526,30 @@ var he = {
       beside: "\u05E9\u05DB\u05E0\u05D4"
     },
     flyTo: "\u05DE\u05E2\u05D1\u05E8 \u05D0\u05DC {name}",
+    entry: {
+      startsHere: "\u05DE\u05EA\u05D7\u05D9\u05DC \u05DB\u05D0\u05DF",
+      from: "\u05DE\u05EA\u05D5\u05DA {name}",
+      more: plural({ one: "\u05E2\u05D5\u05D3 \u05DB\u05E0\u05D9\u05E1\u05D4 \u05D0\u05D7\u05EA", two: "\u05E2\u05D5\u05D3 \u05E9\u05EA\u05D9 \u05DB\u05E0\u05D9\u05E1\u05D5\u05EA", other: "\u05E2\u05D5\u05D3 {count} \u05DB\u05E0\u05D9\u05E1\u05D5\u05EA" }),
+      moreTitle: "\u05DE\u05EA\u05D7\u05D9\u05DC \u05D2\u05DD \u05DE: {names}",
+      outsideTitle: "\u05E9\u05D5\u05DD \u05D3\u05D1\u05E8 \u05D1\u05E7\u05D5\u05D3 \u05DC\u05D0 \u05D0\u05D5\u05DE\u05E8 \u05D0\u05D9\u05DA \u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5 \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4, \u05D5\u05DC\u05DB\u05DF \u05D4\u05D9\u05D0 \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05D1\u05DE\u05E7\u05D5\u05DD \u05E9\u05D0\u05E3 \u05E9\u05DB\u05D1\u05D4 \u05D1\u05D4 \u05DC\u05D0 \u05E7\u05D5\u05E8\u05D0\u05EA \u05D0\u05DC\u05D9\u05D5",
+      sources: {
+        http_route: "\u05D1\u05E7\u05E9\u05EA API",
+        ui_action: "\u05DE\u05E9\u05EA\u05DE\u05E9 \u05D1\u05DE\u05E1\u05DA",
+        cli_command: "\u05E4\u05E7\u05D5\u05D3\u05D4 \u05D1\u05D8\u05E8\u05DE\u05D9\u05E0\u05DC",
+        mcp_tool: "\u05E2\u05D5\u05D6\u05E8 AI",
+        event_consumer: "\u05D4\u05D5\u05D3\u05E2\u05D4 \u05E0\u05DB\u05E0\u05E1\u05EA",
+        scheduled_job: "\u05EA\u05D6\u05DE\u05D5\u05DF",
+        orchestrator: "\u05D4\u05E4\u05E2\u05DC\u05EA \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4",
+        outside: "\u05DE\u05D1\u05D7\u05D5\u05E5"
+      },
+      sourceTitle: plural({
+        one: "\u05DB\u05D0\u05DF \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5: {label}, \u05DE\u05E1\u05E2 \u05D0\u05D7\u05D3. \u05D4\u05E6\u05D2\u05EA\u05D5",
+        two: "\u05DB\u05D0\u05DF \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5: {label}, \u05E9\u05E0\u05D9 \u05DE\u05E1\u05E2\u05D5\u05EA. \u05D4\u05E6\u05D2\u05EA \u05D4\u05E2\u05D9\u05E7\u05E8\u05D9",
+        other: "\u05DB\u05D0\u05DF \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5: {label}, {count} \u05DE\u05E1\u05E2\u05D5\u05EA. \u05D4\u05E6\u05D2\u05EA \u05D4\u05E2\u05D9\u05E7\u05E8\u05D9"
+      }),
+      callerTitle: "{name} \u05E7\u05D5\u05E8\u05D0\u05EA \u05DC\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5 \u05DE\u05DB\u05D0\u05DF. \u05D1\u05D7\u05D9\u05E8\u05EA {name}",
+      step: "\u05E9\u05DC\u05D1 {count} \u05D1\u05DE\u05E1\u05E2"
+    },
     callUses: "{from} \u05DE\u05E9\u05EA\u05DE\u05E9\u05EA \u05D1-{to}",
     reading: {
       title: "\u05E7\u05D5\u05E8\u05D0\u05D9\u05DD \u05D0\u05EA {repo} \u05D1\u05E2\u05D6\u05E8\u05EA AI",
@@ -3572,6 +3620,7 @@ var he = {
       viewCode: "\u05D4\u05E6\u05D2\u05EA \u05D4\u05E7\u05D5\u05D3",
       ask: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC \u05D6\u05D4",
       askCall: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D4\u05D6\u05D5",
+      askCallFrom: "\u05E9\u05D0\u05DC\u05D4 \u05D0\u05D9\u05DA {from} \u05E7\u05D5\u05E8\u05D0\u05EA \u05DC{to}",
       goTo: "\u05DE\u05E2\u05D1\u05E8 \u05D0\u05DC {name}",
       changes: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD",
       improvements: "\u05E9\u05D9\u05E4\u05D5\u05E8\u05D9\u05DD",

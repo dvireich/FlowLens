@@ -1144,6 +1144,29 @@ var en = {
       beside: "Beside"
     },
     flyTo: "Fly to {name}",
+    entry: {
+      startsHere: "Starts here",
+      from: "From {name}",
+      more: plural({ one: "{count} more way in", other: "{count} more ways in" }),
+      moreTitle: "Also starts from: {names}",
+      outsideTitle: "Nothing in the code says how this level starts, so it starts where nothing on it calls in",
+      sources: {
+        http_route: "API request",
+        ui_action: "Person on screen",
+        cli_command: "Command line",
+        mcp_tool: "AI assistant",
+        event_consumer: "Incoming message",
+        scheduled_job: "Timer",
+        orchestrator: "App start",
+        outside: "From outside"
+      },
+      sourceTitle: plural({
+        one: "This level starts here: {label}, {count} journey. Show it",
+        other: "This level starts here: {label}, {count} journeys. Show the main one"
+      }),
+      callerTitle: "{name} calls into this level here. Select {name}",
+      step: "Step {count} of this journey"
+    },
     callUses: "{from} uses {to}",
     reading: {
       title: "Reading {repo} with AI",
@@ -1213,6 +1236,7 @@ var en = {
       viewCode: "View code",
       ask: "Ask about this",
       askCall: "Ask about this call",
+      askCallFrom: "Ask how {from} calls {to}",
       goTo: "Go to {name}",
       changes: "Changes",
       improvements: "Improvements",
@@ -3530,6 +3554,30 @@ var he = {
       beside: "\u05E9\u05DB\u05E0\u05D4"
     },
     flyTo: "\u05DE\u05E2\u05D1\u05E8 \u05D0\u05DC {name}",
+    entry: {
+      startsHere: "\u05DE\u05EA\u05D7\u05D9\u05DC \u05DB\u05D0\u05DF",
+      from: "\u05DE\u05EA\u05D5\u05DA {name}",
+      more: plural({ one: "\u05E2\u05D5\u05D3 \u05DB\u05E0\u05D9\u05E1\u05D4 \u05D0\u05D7\u05EA", two: "\u05E2\u05D5\u05D3 \u05E9\u05EA\u05D9 \u05DB\u05E0\u05D9\u05E1\u05D5\u05EA", other: "\u05E2\u05D5\u05D3 {count} \u05DB\u05E0\u05D9\u05E1\u05D5\u05EA" }),
+      moreTitle: "\u05DE\u05EA\u05D7\u05D9\u05DC \u05D2\u05DD \u05DE: {names}",
+      outsideTitle: "\u05E9\u05D5\u05DD \u05D3\u05D1\u05E8 \u05D1\u05E7\u05D5\u05D3 \u05DC\u05D0 \u05D0\u05D5\u05DE\u05E8 \u05D0\u05D9\u05DA \u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5 \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4, \u05D5\u05DC\u05DB\u05DF \u05D4\u05D9\u05D0 \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05D1\u05DE\u05E7\u05D5\u05DD \u05E9\u05D0\u05E3 \u05E9\u05DB\u05D1\u05D4 \u05D1\u05D4 \u05DC\u05D0 \u05E7\u05D5\u05E8\u05D0\u05EA \u05D0\u05DC\u05D9\u05D5",
+      sources: {
+        http_route: "\u05D1\u05E7\u05E9\u05EA API",
+        ui_action: "\u05DE\u05E9\u05EA\u05DE\u05E9 \u05D1\u05DE\u05E1\u05DA",
+        cli_command: "\u05E4\u05E7\u05D5\u05D3\u05D4 \u05D1\u05D8\u05E8\u05DE\u05D9\u05E0\u05DC",
+        mcp_tool: "\u05E2\u05D5\u05D6\u05E8 AI",
+        event_consumer: "\u05D4\u05D5\u05D3\u05E2\u05D4 \u05E0\u05DB\u05E0\u05E1\u05EA",
+        scheduled_job: "\u05EA\u05D6\u05DE\u05D5\u05DF",
+        orchestrator: "\u05D4\u05E4\u05E2\u05DC\u05EA \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4",
+        outside: "\u05DE\u05D1\u05D7\u05D5\u05E5"
+      },
+      sourceTitle: plural({
+        one: "\u05DB\u05D0\u05DF \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5: {label}, \u05DE\u05E1\u05E2 \u05D0\u05D7\u05D3. \u05D4\u05E6\u05D2\u05EA\u05D5",
+        two: "\u05DB\u05D0\u05DF \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5: {label}, \u05E9\u05E0\u05D9 \u05DE\u05E1\u05E2\u05D5\u05EA. \u05D4\u05E6\u05D2\u05EA \u05D4\u05E2\u05D9\u05E7\u05E8\u05D9",
+        other: "\u05DB\u05D0\u05DF \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5: {label}, {count} \u05DE\u05E1\u05E2\u05D5\u05EA. \u05D4\u05E6\u05D2\u05EA \u05D4\u05E2\u05D9\u05E7\u05E8\u05D9"
+      }),
+      callerTitle: "{name} \u05E7\u05D5\u05E8\u05D0\u05EA \u05DC\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5 \u05DE\u05DB\u05D0\u05DF. \u05D1\u05D7\u05D9\u05E8\u05EA {name}",
+      step: "\u05E9\u05DC\u05D1 {count} \u05D1\u05DE\u05E1\u05E2"
+    },
     callUses: "{from} \u05DE\u05E9\u05EA\u05DE\u05E9\u05EA \u05D1-{to}",
     reading: {
       title: "\u05E7\u05D5\u05E8\u05D0\u05D9\u05DD \u05D0\u05EA {repo} \u05D1\u05E2\u05D6\u05E8\u05EA AI",
@@ -3600,6 +3648,7 @@ var he = {
       viewCode: "\u05D4\u05E6\u05D2\u05EA \u05D4\u05E7\u05D5\u05D3",
       ask: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC \u05D6\u05D4",
       askCall: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D4\u05D6\u05D5",
+      askCallFrom: "\u05E9\u05D0\u05DC\u05D4 \u05D0\u05D9\u05DA {from} \u05E7\u05D5\u05E8\u05D0\u05EA \u05DC{to}",
       goTo: "\u05DE\u05E2\u05D1\u05E8 \u05D0\u05DC {name}",
       changes: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD",
       improvements: "\u05E9\u05D9\u05E4\u05D5\u05E8\u05D9\u05DD",
@@ -9495,6 +9544,10 @@ function collectArchitectureEvidence(snapshot) {
     presentationVotes.set(filePath, (presentationVotes.get(filePath) ?? 0) + (node.layer === "presentation" ? 1 : -1));
   }
   const dependencies = /* @__PURE__ */ new Map();
+  const calls = /* @__PURE__ */ new Map();
+  const calledByName = new Set(
+    snapshot.edges.filter((c) => (c.kind === "calls" || c.kind === "layer_bypass") && c.diffStatus !== "removed").map((c) => `${c.source}|${nodeById.get(c.target)?.name ?? ""}`)
+  );
   for (const edge of snapshot.edges) {
     if (edge.diffStatus === "removed") continue;
     if (edge.kind === "external_io") {
@@ -9514,16 +9567,26 @@ function collectArchitectureEvidence(snapshot) {
     const set = dependencies.get(from) ?? /* @__PURE__ */ new Set();
     set.add(to);
     dependencies.set(from, set);
+    const injectedOnly = edge.id.startsWith("di::") && !edge.alsoCalledDirectly && !calledByName.has(`${edge.source}|${edge.viaInterface ?? ""}`);
+    if ((edge.kind === "calls" || edge.kind === "layer_bypass") && !injectedOnly) {
+      const called = calls.get(from) ?? /* @__PURE__ */ new Set();
+      called.add(to);
+      calls.set(from, called);
+    }
   }
   const flows = (snapshot.scenarios ?? []).map((sc) => {
     const files = /* @__PURE__ */ new Set();
-    for (const st of sc.steps) {
+    const stepFiles = [];
+    for (const st of [...sc.steps].sort((a, b) => a.order - b.order)) {
+      const main = fileOfNode.get(st.nodeId) ?? (st.filePath ? normalizePath(st.filePath) : void 0);
+      stepFiles.push(main ?? "");
+      if (main) files.add(main);
       for (const nodeId of [st.nodeId, ...st.collaboratorNodeIds]) {
         const f = fileOfNode.get(nodeId);
         if (f) files.add(f);
       }
     }
-    return { id: sc.id, title: sc.title, story: sc.story, modules: Array.from(files) };
+    return { id: sc.id, title: sc.title, story: sc.story, modules: Array.from(files), stepFiles };
   });
   const kernel = findSharedKernel(
     new Set(Array.from(typeOnlyByPath.entries()).filter(([, only]) => only).map(([p]) => p)),
@@ -9543,6 +9606,7 @@ function collectArchitectureEvidence(snapshot) {
     projectPurpose: snapshot.mainFlow.narrative || void 0,
     modules,
     dependencies,
+    calls,
     flows,
     subsystems,
     ...isLanguageCode(snapshot.language) ? { language: snapshot.language } : {},
@@ -9650,7 +9714,14 @@ function finalizeArchitecture(productDraft, evidence, productUnitFiles, source, 
     return files;
   };
   draft.forEach(collect);
-  const build = (siblings, depth, parentId) => {
+  const callsInto = (fromFiles, toFiles) => {
+    let weight = 0;
+    for (const n of countDependencies(evidence.calls ?? evidence.dependencies, fromFiles, callTargets(toFiles)).values()) {
+      weight += n;
+    }
+    return weight;
+  };
+  const build = (siblings, depth, parentId, outer) => {
     const siblingFiles = siblings.map((s) => new Set(filesOf.get(s) ?? []));
     return siblings.map((layer, i) => {
       const files = filesOf.get(layer) ?? [];
@@ -9669,7 +9740,17 @@ function finalizeArchitecture(productDraft, evidence, productUnitFiles, source, 
           weight
         });
       });
-      const children = layer.children && layer.children.length > 0 ? build(layer.children, depth + 1, layer.id) : [];
+      const enteredFrom = outer.map((o) => ({ fromLayerId: o.id, weight: callsInto(o.files, fileSet) })).filter((e) => e.weight > 0);
+      const flowSteps = {};
+      for (const f of evidence.flows) {
+        const at = (f.stepFiles ?? []).flatMap((file, k) => fileSet.has(file) ? [k] : []);
+        if (at.length > 0) flowSteps[f.id] = at;
+      }
+      const childOuter = [
+        ...outer,
+        ...siblings.map((s, j) => ({ id: s.id, files: siblingFiles[j] })).filter((s) => s.id !== layer.id)
+      ];
+      const children = layer.children && layer.children.length > 0 ? build(layer.children, depth + 1, layer.id, childOuter) : [];
       const leafModules = children.length > 0 ? [] : [...files].sort();
       const sharedKernel = leafModules.filter((f) => kernel.has(f));
       return {
@@ -9685,17 +9766,19 @@ function finalizeArchitecture(productDraft, evidence, productUnitFiles, source, 
         ...sharedKernel.length > 0 ? { sharedKernel } : {},
         moduleCount: files.length,
         flows: evidence.flows.filter((f) => f.modules.some((m) => fileSet.has(m))).map((f) => f.id),
+        ...Object.keys(flowSteps).length > 0 ? { flowSteps } : {},
+        ...enteredFrom.length > 0 ? { enteredFrom } : {},
         calls
       };
     });
   };
   if (tooling) collect(tooling);
-  const toolingNode = tooling ? build([tooling], 0, void 0)[0] : void 0;
+  const toolingNode = tooling ? build([tooling], 0, void 0, [])[0] : void 0;
   return {
     source,
     signature: evidence.signature,
     language: t.language,
-    layers: build(draft, 0, void 0),
+    layers: build(draft, 0, void 0, []),
     ...toolingNode ? { tooling: toolingNode } : {}
   };
 }
@@ -10012,6 +10095,11 @@ ${evidence.join("\n\n")}` : ""
   ].filter(Boolean).join("\n\n");
   return { contextMarkdown, referencedFiles, deterministicSummary };
 }
+function waysIn(snapshot, layer) {
+  const starts = (snapshot.scenarios ?? []).filter((sc) => !sc.parentFlowId && !sc.inferred && layer.flowSteps?.[sc.id]?.[0] === 0).slice(0, 6).map((sc) => `- starts here: ${sc.title} (${sc.triggerLabel})`);
+  const callers = (layer.enteredFrom ?? []).slice(0, 6).map((e) => `- called from ${findArchitectureLayer(snapshot.architecture, e.fromLayerId)?.name ?? e.fromLayerId}`);
+  return [...starts, ...callers];
+}
 function questionScenario(snapshot, id) {
   return (snapshot.scenarios ?? []).find((sc) => sc.id === id || sc.steps.some((st) => st.id === id));
 }
@@ -10069,6 +10157,8 @@ function buildElementContext(snapshot, req, t) {
     sections.push(
       `Selected Architecture Layer: ${archLayer.name}`,
       `Purpose: ${archLayer.purpose}`,
+      `Where control comes in:
+${waysIn(snapshot, archLayer).join("\n") || "- only from the layers beside it"}`,
       `Calls:
 ${[...callsOut, ...callsIn].join("\n") || "- none"}`,
       `Modules (${files.length}): ${files.slice(0, 40).join(", ")}`,
@@ -14908,8 +14998,12 @@ function buildGraphFromParsedFiles(parsedFiles, t = createTranslator(DEFAULT_LAN
     imports: 5
   };
   const bestByPair = /* @__PURE__ */ new Map();
+  const calledDirectly = /* @__PURE__ */ new Set();
   for (const edge of edgeMap.values()) {
     const pairKey = `${edge.source}=>${edge.target}`;
+    if ((edge.kind === "calls" || edge.kind === "layer_bypass") && !edge.id.startsWith("di::")) {
+      calledDirectly.add(pairKey);
+    }
     const existing = bestByPair.get(pairKey);
     if (!existing) {
       bestByPair.set(pairKey, { ...edge });
@@ -14932,6 +15026,11 @@ function buildGraphFromParsedFiles(parsedFiles, t = createTranslator(DEFAULT_LAN
     }
   }
   const collapsedEdges = Array.from(bestByPair.values());
+  for (const edge of collapsedEdges) {
+    if (edge.id.startsWith("di::") && calledDirectly.has(`${edge.source}=>${edge.target}`)) {
+      edge.alsoCalledDirectly = true;
+    }
+  }
   for (const node of nodes) {
     const isOrchestratorCandidate = !node.triggerKind && !node.isBarrel && node.kind !== "interface" && node.kind !== "external" && node.kind !== "module" && node.layer !== "shared" && node.layer !== "presentation" && /(?:Engine|Orchestrator)$/i.test(node.name);
     if (!isOrchestratorCandidate) {
@@ -25512,7 +25611,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "fd33f3354371" : "dev";
+var BUILD_ID = true ? "60fea2fd5230" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {
