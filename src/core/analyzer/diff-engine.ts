@@ -1184,13 +1184,19 @@ export async function analyzeRepositoryGraph(
 }> {
   const t = createTranslator(options?.language ?? DEFAULT_LANGUAGE);
   const manifestPaths: string[] = [];
-  const [headEntries, diffRecords, commitNotesByFile] = await Promise.all([
-    readIndexedSourceTree(target.repoPath, target.headRef, {
-      manifestPathsOut: manifestPaths
-    }),
+  const history = Promise.all([
     computeGitDiffRecords(target.repoPath, target.baseRef, target.headRef),
     extractCommitNotesByFile(target.repoPath, target.baseRef, target.headRef)
   ]);
+  let historyRead = false;
+  void history.then(() => (historyRead = true), () => undefined);
+  const headEntries = await readIndexedSourceTree(target.repoPath, target.headRef, {
+    manifestPathsOut: manifestPaths,
+    onFound: options?.onProgress ? (found) => options.onProgress?.(found) : undefined
+  });
+  // The files are read; git may still be working out what changed (slow on a large tree).
+  if (!historyRead) options?.onComparing?.();
+  const [diffRecords, commitNotesByFile] = await history;
 
   const headParsedOutcome = await analyzeIndexedFiles(
     target.repoPath,
@@ -1199,6 +1205,8 @@ export async function analyzeRepositoryGraph(
     options
   );
   const parsedHeadFiles = headParsedOutcome.results;
+  // What follows runs in one go; the caller can say so (and let that reach the screen) first.
+  await options?.onBuilding?.();
   const headGraph = buildGraphFromParsedFiles(parsedHeadFiles, t);
 
   // Surgical baseRef diffing: collect ONLY modified, removed, or renamed paths from diffRecords
@@ -1232,7 +1240,8 @@ export async function analyzeRepositoryGraph(
       target.repoPath,
       target.baseRef,
       baseChangedEntries,
-      options
+      // Progress counts the files on screen (the head); the base's changed files are extra.
+      { ...options, onProgress: undefined }
     );
     const baseParsedChangedFiles = baseChangedParsedOutcome.results;
 

@@ -534,6 +534,16 @@ var en = {
     }
   },
   targets: {
+    loading: {
+      title: "Opening {target}",
+      phases: {
+        resolving: "Finding the repository",
+        reading: "Reading its files",
+        comparing: "Checking what changed since the last commit",
+        analysing: "Working out how the parts fit together",
+        drawing: "Drawing the map"
+      }
+    },
     errors: {
       pathNotFound: "Can't find {path}. Check the path and try again.",
       notADirectory: "{path} is a file. Choose a folder.",
@@ -541,6 +551,16 @@ var en = {
       notReadable: "MoleCode isn't allowed to read {path}.",
       emptyTarget: "No code MoleCode can read was found in {path}. The current map stays."
     }
+  },
+  workingLine: {
+    count: "{done} of {total}",
+    countOpen: "{done} so far",
+    elapsed: "{seconds}s",
+    remaining: "about {seconds}s left",
+    remainingMinutes: "about {minutes} min left",
+    retry: "Try again",
+    stop: "Stop",
+    dismiss: "Dismiss"
   },
   composer: {
     placeholders: {
@@ -2779,6 +2799,16 @@ var he = {
     }
   },
   targets: {
+    loading: {
+      title: "\u05E4\u05D5\u05EA\u05D7\u05D9\u05DD \u05D0\u05EA {target}",
+      phases: {
+        resolving: "\u05DE\u05D0\u05EA\u05E8\u05D9\u05DD \u05D0\u05EA \u05D4\u05DE\u05D0\u05D2\u05E8",
+        reading: "\u05E7\u05D5\u05E8\u05D0\u05D9\u05DD \u05D0\u05EA \u05D4\u05E7\u05D1\u05E6\u05D9\u05DD",
+        comparing: "\u05D1\u05D5\u05D3\u05E7\u05D9\u05DD \u05DE\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4 \u05DE\u05D0\u05D6 \u05D4-commit \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF",
+        analysing: "\u05DE\u05D1\u05D9\u05E0\u05D9\u05DD \u05D0\u05D9\u05DA \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05DE\u05EA\u05D7\u05D1\u05E8\u05D9\u05DD",
+        drawing: "\u05DE\u05E6\u05D9\u05D9\u05E8\u05D9\u05DD \u05D0\u05EA \u05D4\u05DE\u05E4\u05D4"
+      }
+    },
     errors: {
       pathNotFound: "\u05DC\u05D0 \u05DE\u05E6\u05D0\u05E0\u05D5 \u05D0\u05EA {path}. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05D4\u05E0\u05EA\u05D9\u05D1 \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
       notADirectory: "{path} \u05D4\u05D5\u05D0 \u05E7\u05D5\u05D1\u05E5. \u05E6\u05E8\u05D9\u05DA \u05DC\u05D1\u05D7\u05D5\u05E8 \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4.",
@@ -2786,6 +2816,16 @@ var he = {
       notReadable: "\u05DC-MoleCode \u05D0\u05D9\u05DF \u05D4\u05E8\u05E9\u05D0\u05D4 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05D0\u05EA {path}.",
       emptyTarget: "\u05DC\u05D0 \u05E0\u05DE\u05E6\u05D0 \u05D1-{path} \u05E7\u05D5\u05D3 \u05E9-MoleCode \u05D9\u05D5\u05D3\u05E2 \u05DC\u05E7\u05E8\u05D5\u05D0. \u05D4\u05DE\u05E4\u05D4 \u05D4\u05E0\u05D5\u05DB\u05D7\u05D9\u05EA \u05E0\u05E9\u05D0\u05E8\u05EA."
     }
+  },
+  workingLine: {
+    count: "{done} \u05DE\u05EA\u05D5\u05DA {total}",
+    countOpen: "{done} \u05E2\u05D3 \u05E2\u05DB\u05E9\u05D9\u05D5",
+    elapsed: "{seconds} \u05E9\u05E0\u05D9\u05D5\u05EA",
+    remaining: "\u05E2\u05D5\u05D3 \u05DB-{seconds} \u05E9\u05E0\u05D9\u05D5\u05EA",
+    remainingMinutes: "\u05E2\u05D5\u05D3 \u05DB-{minutes} \u05D3\u05E7\u05D5\u05EA",
+    retry: "\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1",
+    stop: "\u05DC\u05E2\u05E6\u05D5\u05E8",
+    dismiss: "\u05E1\u05D2\u05D9\u05E8\u05D4"
   },
   composer: {
     placeholders: {
@@ -5440,6 +5480,7 @@ function detectSubsystems(nodes, allFilePaths, manifestPaths = []) {
 // src/core/git-utils.ts
 var execFileAsync = promisify(execFile);
 var MAX_SOURCE_FILE_BYTES = 512 * 1024;
+var WALK_SLICE_MS = 8;
 async function runCmd(cmd, args, cwd, timeoutMs = 3e4) {
   try {
     const { stdout, stderr } = await execFileAsync(cmd, args, {
@@ -5890,13 +5931,21 @@ async function readIndexedSourceTree(repoPath, ref, options) {
       } catch {
       }
     };
+    let sliceStart = Date.now();
+    const yieldNow = async () => {
+      if (Date.now() - sliceStart < WALK_SLICE_MS) return;
+      options?.onFound?.(entries.length);
+      await new Promise((resolve2) => setImmediate(resolve2));
+      sliceStart = Date.now();
+    };
     if (normalizedOnlyPaths) {
       for (const relPath of normalizedOnlyPaths) {
         const absPath = path4.join(repoPath, ...relPath.split("/"));
         inspectWorkingFile(relPath, absPath);
+        await yieldNow();
       }
     } else {
-      const walk = (dir, relPrefix = "") => {
+      const walk = async (dir, relPrefix = "") => {
         let dirEntries;
         try {
           dirEntries = fs3.readdirSync(dir, { withFileTypes: true });
@@ -5908,7 +5957,7 @@ async function readIndexedSourceTree(repoPath, ref, options) {
             if (IGNORED_DIRS.has(entry.name.toLowerCase()) || IGNORED_DIRS.has(entry.name)) {
               continue;
             }
-            walk(
+            await walk(
               path4.join(dir, entry.name),
               relPrefix ? `${relPrefix}/${entry.name}` : entry.name
             );
@@ -5918,10 +5967,11 @@ async function readIndexedSourceTree(repoPath, ref, options) {
               options.manifestPathsOut.push(relPath);
             }
             inspectWorkingFile(relPath, path4.join(dir, entry.name));
+            await yieldNow();
           }
         }
       };
-      walk(repoPath);
+      await walk(repoPath);
     }
     entries.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
     return entries;
@@ -7895,7 +7945,7 @@ async function resolveGitRef(repoPath, refName) {
   }
   throw new Error(`Git ref '${refName}' not found in ${repoPath}`);
 }
-async function resolveTarget(options) {
+async function resolveTarget(options, behaviour = {}) {
   const cwd = path6.resolve(options.cwd ?? process.cwd());
   const cacheDir = options.cacheDir ?? path6.join(os3.homedir(), ".molecode", "repos");
   let rawInput = options.input?.trim() ?? "";
@@ -7965,7 +8015,7 @@ async function resolveTarget(options) {
   const defaultBranch = await detectDefaultBranch(repoPath);
   const currentBranch = await getCurrentBranch(repoPath);
   const availableBranches = await listBranches(repoPath, defaultBranch, currentBranch);
-  const openPullRequests = await listForgeOpenPullRequests(repoPath, forge);
+  const openPullRequests = behaviour.listOpenPullRequests === false ? [] : await listForgeOpenPullRequests(repoPath, forge);
   if (parsed.kind === "pr" && parsed.prNumber !== void 0) {
     const prData = await fetchPrDetailsAndRefs(repoPath, forge, parsed.prNumber);
     return {
@@ -10397,6 +10447,8 @@ import path8 from "node:path";
 import { fileURLToPath as fileURLToPath2, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 var WORKER_FILE_THRESHOLD = 24;
+var LOOKUP_SLICE_MS = 8;
+var WORKER_PROGRESS_EVERY = 8;
 function resolveWorkerScriptPath() {
   try {
     const adjacentUrl = new URL("./parse-worker.mjs", import.meta.url);
@@ -10427,16 +10479,26 @@ function resolveWorkerScriptPath() {
   }
   return null;
 }
-function runWorkerBatch(workerScriptPath, batch) {
+function runWorkerBatch(workerScriptPath, batch, onParsed) {
   return new Promise((resolve2, reject) => {
     let settled = false;
+    let reported = 0;
+    const report = (parsed) => {
+      if (onParsed && parsed > reported) onParsed(parsed - reported);
+      reported = Math.max(reported, parsed);
+    };
     const worker = new Worker(pathToFileURL(workerScriptPath), {
-      workerData: { batch }
+      workerData: { batch, progressEvery: onParsed ? WORKER_PROGRESS_EVERY : 0 }
     });
-    worker.once("message", (msg) => {
+    worker.on("message", (msg) => {
+      if (!Array.isArray(msg)) {
+        if (typeof msg?.parsed === "number") report(msg.parsed);
+        return;
+      }
       if (!settled) {
         settled = true;
-        resolve2(Array.isArray(msg) ? msg : []);
+        report(msg.length);
+        resolve2(msg);
       }
     });
     worker.once("error", (err) => {
@@ -10457,7 +10519,7 @@ function runWorkerBatch(workerScriptPath, batch) {
     });
   });
 }
-async function parseInlineChunked(items) {
+async function parseInlineChunked(items, onParsed) {
   const results = [];
   const chunkSize = 16;
   for (let i = 0; i < items.length; i += chunkSize) {
@@ -10467,20 +10529,21 @@ async function parseInlineChunked(items) {
       setCachedParsedFile(item.filePath, item.blobSha, parsed);
       results.push(parsed);
     }
+    onParsed?.(slice.length);
     if (i + chunkSize < items.length) {
       await new Promise((resolve2) => setImmediate(resolve2));
     }
   }
   return results;
 }
-async function parseUncachedFiles(uncached, options) {
+async function parseUncachedFiles(uncached, options, onParsed) {
   if (uncached.length === 0) {
     return { results: [], usedWorkers: false, workerCount: 0 };
   }
   const shouldTryWorkers = options?.forceWorkers === true || uncached.length >= WORKER_FILE_THRESHOLD;
   const workerScriptPath = shouldTryWorkers ? resolveWorkerScriptPath() : null;
   if (!shouldTryWorkers || !workerScriptPath) {
-    const results = await parseInlineChunked(uncached);
+    const results = await parseInlineChunked(uncached, onParsed);
     results.sort(
       (a, b) => a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0
     );
@@ -10512,7 +10575,8 @@ async function parseUncachedFiles(uncached, options) {
           part.map((item) => ({
             filePath: item.filePath,
             content: item.content
-          }))
+          })),
+          onParsed
         )
       )
     );
@@ -10535,7 +10599,7 @@ async function parseUncachedFiles(uncached, options) {
       workerCount: nonEmptyPartitions.length
     };
   } catch {
-    const results = await parseInlineChunked(uncached);
+    const results = await parseInlineChunked(uncached, onParsed);
     results.sort(
       (a, b) => a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0
     );
@@ -10546,8 +10610,10 @@ async function analyzeIndexedFiles(repoPath, ref, entries, options) {
   if (entries.length === 0) {
     return { results: [], usedWorkers: false, workerCount: 0 };
   }
+  const total = entries.length;
   const cachedResults = [];
   const missingEntries = [];
+  let sliceStart = Date.now();
   for (const entry of entries) {
     const cached = getCachedParsedFile(entry.path, entry.blobSha);
     if (cached) {
@@ -10555,7 +10621,14 @@ async function analyzeIndexedFiles(repoPath, ref, entries, options) {
     } else {
       missingEntries.push(entry);
     }
+    if (Date.now() - sliceStart >= LOOKUP_SLICE_MS) {
+      options?.onProgress?.(cachedResults.length, total);
+      await new Promise((resolve2) => setImmediate(resolve2));
+      sliceStart = Date.now();
+    }
   }
+  let done = cachedResults.length;
+  options?.onProgress?.(done, total);
   if (missingEntries.length === 0) {
     cachedResults.sort(
       (a, b) => a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0
@@ -10594,7 +10667,12 @@ async function analyzeIndexedFiles(repoPath, ref, entries, options) {
       }
     }
   }
-  const parsedOutcome = await parseUncachedFiles(uncachedInputs, options);
+  done += missingEntries.length - uncachedInputs.length;
+  const onParsed = options?.onProgress ? (newlyParsed) => {
+    done = Math.min(total, done + newlyParsed);
+    options.onProgress?.(done, total);
+  } : void 0;
+  const parsedOutcome = await parseUncachedFiles(uncachedInputs, options, onParsed);
   const allResults = [...cachedResults, ...parsedOutcome.results];
   allResults.sort(
     (a, b) => a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0
@@ -11437,13 +11515,18 @@ function localizeDecision(decision, t) {
 async function analyzeRepositoryGraph(target, options) {
   const t = createTranslator(options?.language ?? DEFAULT_LANGUAGE);
   const manifestPaths = [];
-  const [headEntries, diffRecords, commitNotesByFile] = await Promise.all([
-    readIndexedSourceTree(target.repoPath, target.headRef, {
-      manifestPathsOut: manifestPaths
-    }),
+  const history = Promise.all([
     computeGitDiffRecords(target.repoPath, target.baseRef, target.headRef),
     extractCommitNotesByFile(target.repoPath, target.baseRef, target.headRef)
   ]);
+  let historyRead = false;
+  void history.then(() => historyRead = true, () => void 0);
+  const headEntries = await readIndexedSourceTree(target.repoPath, target.headRef, {
+    manifestPathsOut: manifestPaths,
+    onFound: options?.onProgress ? (found) => options.onProgress?.(found) : void 0
+  });
+  if (!historyRead) options?.onComparing?.();
+  const [diffRecords, commitNotesByFile] = await history;
   const headParsedOutcome = await analyzeIndexedFiles(
     target.repoPath,
     target.headRef,
@@ -11451,6 +11534,7 @@ async function analyzeRepositoryGraph(target, options) {
     options
   );
   const parsedHeadFiles = headParsedOutcome.results;
+  await options?.onBuilding?.();
   const headGraph = buildGraphFromParsedFiles(parsedHeadFiles, t);
   const baseChangedPaths = /* @__PURE__ */ new Set();
   const diffByBasePath = /* @__PURE__ */ new Map();
@@ -11476,7 +11560,8 @@ async function analyzeRepositoryGraph(target, options) {
       target.repoPath,
       target.baseRef,
       baseChangedEntries,
-      options
+      // Progress counts the files on screen (the head); the base's changed files are extra.
+      { ...options, onProgress: void 0 }
     );
     const baseParsedChangedFiles = baseChangedParsedOutcome.results;
     const unchangedBaseClones = [];
@@ -22567,6 +22652,7 @@ function recordRecentTarget(target, options) {
 }
 
 // src/core/engine.ts
+var PROGRESS_INTERVAL_MS = 100;
 function cleanHumanSentence(raw) {
   const stripped = raw.replace(/!\[[^\]]*]\([^)]*\)/g, "").replace(/\[([^\]]+)]\([^)]*\)/g, "$1").replace(/<[^>]+>/g, "").replace(/`+/g, "").replace(/\*\*|__/g, "").replace(/\s+/g, " ").trim();
   if (!stripped) return "";
@@ -22684,23 +22770,61 @@ var MoleCodeEngine = class extends EventEmitter {
       cwd: opts.cwd ?? this.snapshot?.target.repoPath ?? previous.cwd
     };
     const generation = ++this.readGeneration;
-    const analysis = await this.readCode(next);
-    if (generation !== this.readGeneration && this.snapshot) {
-      return this.snapshot;
+    const progress = this.createLoadProgress(opts);
+    try {
+      const analysis = await this.readCode(next, progress);
+      if (generation !== this.readGeneration && this.snapshot) {
+        return this.snapshot;
+      }
+      if (analysis.graph.nodes.length === 0 && (this.snapshot?.nodes.length ?? 0) > 0) {
+        throw emptyTarget(analysis.target.repoPath);
+      }
+      progress.report({ phase: "analysing", done: void 0, total: void 0 });
+      this.currentTargetOpts = next;
+      this.commitAnalysis(analysis);
+      const snap = this.present(this.buildView(analysis, this.getLanguage()), {
+        skipIfUnchanged: true
+      });
+      if (this.watchEnabled) {
+        this.setupWatcher(snap.target.repoPath);
+      }
+      this.rememberTarget(snap);
+      return snap;
+    } finally {
+      progress.finish();
     }
-    if (analysis.graph.nodes.length === 0 && (this.snapshot?.nodes.length ?? 0) > 0) {
-      throw emptyTarget(analysis.target.repoPath);
-    }
-    this.currentTargetOpts = next;
-    this.commitAnalysis(analysis);
-    const snap = this.present(this.buildView(analysis, this.getLanguage()), {
-      skipIfUnchanged: true
-    });
-    if (this.watchEnabled) {
-      this.setupWatcher(snap.target.repoPath);
-    }
-    this.rememberTarget(snap);
-    return snap;
+  }
+  /**
+   * Says how far a switch is (`load-progress`): every step as it starts, and the file count at
+   * most every PROGRESS_INTERVAL_MS, so a large repository does not flood the open maps.
+   */
+  createLoadProgress(opts) {
+    const base = {
+      startedAt: Date.now(),
+      input: opts.input?.trim() || opts.branch || (opts.pr !== void 0 ? `#${opts.pr}` : "")
+    };
+    let current = { ...base, phase: "resolving" };
+    let lastCountAt = 0;
+    const emit = () => {
+      this.emit("load-progress", current);
+    };
+    emit();
+    return {
+      report: (update) => {
+        const phaseChanged = update.phase !== void 0 && update.phase !== current.phase;
+        current = { ...current, ...update };
+        const now = Date.now();
+        const complete = current.total !== void 0 && current.done === current.total;
+        if (phaseChanged || complete || now - lastCountAt >= PROGRESS_INTERVAL_MS) {
+          lastCountAt = now;
+          emit();
+        }
+      },
+      finish: () => {
+        current = { ...current, phase: "finished" };
+        emit();
+      }
+    };
   }
   /** Adds a target with code to the recently opened list; a failed write never fails a load. */
   rememberTarget(snap) {
@@ -22718,8 +22842,9 @@ var MoleCodeEngine = class extends EventEmitter {
   }
   async refresh() {
     const generation = this.readGeneration;
-    const analysis = await this.readCode(this.currentTargetOpts);
-    if (generation !== this.readGeneration && this.snapshot) {
+    const targetOpts = this.currentTargetOpts;
+    const analysis = await this.readCode(targetOpts);
+    if ((generation !== this.readGeneration || targetOpts !== this.currentTargetOpts) && this.snapshot) {
       return this.snapshot;
     }
     this.commitAnalysis(analysis);
@@ -22745,14 +22870,30 @@ var MoleCodeEngine = class extends EventEmitter {
     this.emit("analysis", { target: analysis.target });
   }
   /** Resolves a target and reads its code without changing what the engine shows. */
-  async readCode(targetOpts) {
-    const resolvedTarget = await resolveTarget(targetOpts);
+  async readCode(targetOpts, progress) {
+    const resolvedTarget = await resolveTarget(targetOpts, { listOpenPullRequests: false });
+    progress?.report({ phase: "reading", repoName: resolvedTarget.repoName });
+    const openPullRequests = listForgeOpenPullRequests(resolvedTarget.repoPath, resolvedTarget.forge).catch(
+      () => []
+    );
     const [analysis, capabilities] = await Promise.all([
       analyzeRepositoryGraph(resolvedTarget, {
-        forceWorkers: this.forceWorkers
+        forceWorkers: this.forceWorkers,
+        onProgress: progress ? (done, total) => progress.report({ phase: "reading", done, total }) : void 0,
+        onComparing: progress ? () => progress.report({ phase: "comparing", done: void 0, total: void 0 }) : void 0,
+        onBuilding: progress ? async () => {
+          progress.report({ phase: "analysing", done: void 0, total: void 0 });
+          await new Promise((resolve2) => setImmediate(resolve2));
+        } : void 0
       }),
       detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge)
     ]);
+    const listed = await Promise.race([openPullRequests, Promise.resolve(null)]);
+    if (listed) {
+      resolvedTarget.openPullRequests = listed;
+    } else {
+      void openPullRequests.then((prs) => this.addOpenPullRequests(resolvedTarget, prs));
+    }
     return {
       target: resolvedTarget,
       capabilities,
@@ -22930,6 +23071,12 @@ var MoleCodeEngine = class extends EventEmitter {
       if (!view.enriched) work.push(this.enrichInBackground(view.plain, view.semanticSignature, 1));
       await Promise.allSettled(work);
     }
+  }
+  /** Adds pull requests listed after the map went on screen, while that target is still shown. */
+  addOpenPullRequests(target, prs) {
+    target.openPullRequests = prs;
+    if (prs.length === 0 || this.disposed || !this.snapshot || this.analysis?.target !== target) return;
+    this.publish({ ...this.snapshot, target: { ...this.snapshot.target, openPullRequests: prs } });
   }
   /** Stores and broadcasts a snapshot carrying the engine's live state (pins, agent run, architecture). */
   publish(base) {
@@ -23327,7 +23474,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "47b60cffd1b1" : "dev";
+var BUILD_ID = true ? "9195a4cd792c" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {
@@ -23385,10 +23532,12 @@ function sendJson(res, statusCode, payload, options = {}) {
   res.writeHead(statusCode, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
+    ...options.headers,
     ...options.cors === false ? {} : {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type"
+      "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Expose-Headers": SNAPSHOT_ID_HEADER
     }
   });
   res.end(body);
@@ -23397,6 +23546,33 @@ var SNAPSHOT_ARCHITECTURE_LEVELS = 2;
 function toClientSnapshot(snap) {
   return snap.architecture ? { ...snap, architecture: trimArchitecture(snap.architecture, SNAPSHOT_ARCHITECTURE_LEVELS) } : snap;
 }
+var LEAN_SNAPSHOT_MIN_NODES = 120;
+function toLeanClientSnapshot(snap) {
+  const client = toClientSnapshot(snap);
+  if (client.nodes.length <= LEAN_SNAPSHOT_MIN_NODES) return client;
+  return {
+    ...client,
+    nodes: client.nodes.map((n) => ({
+      ...n,
+      codeSnippet: void 0,
+      diffHunk: void 0,
+      decisions: void 0,
+      fields: [],
+      methods: []
+    })),
+    scenarios: (client.scenarios ?? []).map((sc) => ({
+      ...sc,
+      steps: sc.steps.map((st) => ({
+        ...st,
+        codeSnippet: void 0,
+        diffHunk: void 0,
+        decisions: [],
+        contracts: []
+      }))
+    }))
+  };
+}
+var SNAPSHOT_ID_HEADER = "X-MoleCode-Snapshot-Id";
 function sameApartFromLanguage(a, b) {
   const withoutLanguage = (s) => JSON.stringify({ ...s, preferences: { ...s.preferences, language: void 0 } });
   return withoutLanguage(a) === withoutLanguage(b);
@@ -23425,11 +23601,7 @@ async function startMoleCodeServer(options = {}) {
   const engine = new MoleCodeEngine(options);
   await engine.initialize();
   const sseClients = /* @__PURE__ */ new Set();
-  const broadcastSse = (eventName, data) => {
-    const frame = `event: ${eventName}
-data: ${JSON.stringify(data)}
-
-`;
+  const broadcastFrame = (frame) => {
     for (const client of sseClients) {
       try {
         client.write(frame);
@@ -23438,8 +23610,36 @@ data: ${JSON.stringify(data)}
       }
     }
   };
+  const snapshotIds = /* @__PURE__ */ new WeakMap();
+  const serverStart = Date.now().toString(36);
+  let snapshotSeq = 0;
+  const snapshotIdOf = (snap) => {
+    let id = snapshotIds.get(snap);
+    if (!id) {
+      id = `${serverStart}.${(++snapshotSeq).toString(36)}`;
+      snapshotIds.set(snap, id);
+    }
+    return id;
+  };
+  const snapshotSseFrame = (snap) => {
+    const id = snapshotIdOf(snap);
+    return `event: snapshot
+id: ${id}
+data: ${JSON.stringify({ type: "snapshot", id })}
+
+`;
+  };
+  const broadcastSse = (eventName, data) => {
+    broadcastFrame(`event: ${eventName}
+data: ${JSON.stringify(data)}
+
+`);
+  };
   engine.on("snapshot", (snap) => {
-    broadcastSse("snapshot", toClientSnapshot(snap));
+    if (sseClients.size > 0) broadcastFrame(snapshotSseFrame(snap));
+  });
+  engine.on("load-progress", (progress) => {
+    broadcastSse("progress", progress);
   });
   engine.on("plans", (plans) => {
     broadcastSse("plans", { plans });
@@ -23472,12 +23672,7 @@ data: ${JSON.stringify(data)}
 data: ${JSON.stringify({ connected: true })}
 
 `);
-        if (reqUrl.searchParams.get("initial") !== "0") {
-          res.write(`event: snapshot
-data: ${JSON.stringify(toClientSnapshot(currentSnap))}
-
-`);
-        }
+        res.write(snapshotSseFrame(currentSnap));
         sseClients.add(res);
         req.on("close", () => {
           sseClients.delete(res);
@@ -23495,34 +23690,11 @@ data: ${JSON.stringify(toClientSnapshot(currentSnap))}
         return;
       }
       if (req.method === "GET" && pathname === "/api/snapshot") {
-        const snap = toClientSnapshot(await engine.getSnapshot());
-        const lodParam = reqUrl.searchParams.get("lod");
-        if (lodParam === "0" && snap.nodes.length > 120) {
-          const compactSnap = {
-            ...snap,
-            nodes: snap.nodes.map((n) => ({
-              ...n,
-              codeSnippet: void 0,
-              diffHunk: void 0,
-              decisions: void 0,
-              fields: [],
-              methods: []
-            })),
-            scenarios: (snap.scenarios ?? []).map((sc) => ({
-              ...sc,
-              steps: sc.steps.map((st) => ({
-                ...st,
-                codeSnippet: void 0,
-                diffHunk: void 0,
-                decisions: [],
-                contracts: []
-              }))
-            }))
-          };
-          sendJson(res, 200, compactSnap);
-          return;
-        }
-        sendJson(res, 200, snap);
+        const snap = await engine.getSnapshot();
+        const lean = reqUrl.searchParams.get("lod") === "0";
+        sendJson(res, 200, lean ? toLeanClientSnapshot(snap) : toClientSnapshot(snap), {
+          headers: { [SNAPSHOT_ID_HEADER]: snapshotIdOf(snap) }
+        });
         return;
       }
       if (req.method === "GET" && pathname === "/api/layers") {
@@ -23603,7 +23775,9 @@ data: ${JSON.stringify(toClientSnapshot(currentSnap))}
             // Read in the loaded repository unless the request names one; never the server's folder.
             cwd: body.repoPath?.trim() ? body.repoPath : void 0
           });
-          sendJson(res, 200, snap);
+          sendJson(res, 200, toLeanClientSnapshot(snap), {
+            headers: { [SNAPSHOT_ID_HEADER]: snapshotIdOf(snap) }
+          });
         } catch (err) {
           if (!(err instanceof TargetResolutionError)) throw err;
           sendJson(res, 422, { error: err.message, code: err.code, path: err.targetPath });
@@ -24347,6 +24521,7 @@ export {
   INTEGRATION_TOOL_IDS,
   MCP_SERVER_NAME,
   MoleCodeEngine,
+  SNAPSHOT_ID_HEADER,
   analyzeRepositoryGraph,
   answerDeepQuestion,
   buildLocalForgeRef,

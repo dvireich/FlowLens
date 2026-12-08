@@ -4850,7 +4850,35 @@ textarea {
   text-overflow: ellipsis;
 }
 
+/* While a target opens, the map on screen stays visible under a dim, still veil (no input reaches
+   the old map, the chrome above stays usable). */
+.fl-map-switch-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: rgba(8, 12, 24, 0.5);
+  cursor: progress;
+  animation: fl-map-switch-scrim-in 180ms ease-out;
+}
+[data-theme="light"] .fl-map-switch-scrim {
+  background: rgba(248, 250, 252, 0.55);
+}
+@keyframes fl-map-switch-scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fl-map-switch-scrim {
+    animation: none;
+  }
+}
+
 /* Target switcher: why a switch failed, the Local tab, the folder browser and "Back to …". */
+/* Notices under the top bar sit below the working line's band when it shows. */
+.fl-map-omnibar-zone > .fl-target-inline-error {
+  margin-top: var(--fl-chrome-working-band, 0px);
+}
 .fl-target-inline-error {
   margin: 0;
   padding: 7px 9px;
@@ -5103,6 +5131,8 @@ textarea {
 /* Collapsed pill: mini stairs + "Where you are · role" + place name */
 .fl-strata-mini-pill {
   flex-shrink: 0;
+  /* The working line spans the band under the top row; the open outline starts below it. */
+  margin-block-end: var(--fl-chrome-working-band, 0px);
   width: 100%;
   height: var(--fl-chrome-row-height, 48px);
   padding-block: 4px;

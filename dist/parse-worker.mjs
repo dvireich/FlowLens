@@ -525,6 +525,16 @@ var en = {
     }
   },
   targets: {
+    loading: {
+      title: "Opening {target}",
+      phases: {
+        resolving: "Finding the repository",
+        reading: "Reading its files",
+        comparing: "Checking what changed since the last commit",
+        analysing: "Working out how the parts fit together",
+        drawing: "Drawing the map"
+      }
+    },
     errors: {
       pathNotFound: "Can't find {path}. Check the path and try again.",
       notADirectory: "{path} is a file. Choose a folder.",
@@ -532,6 +542,16 @@ var en = {
       notReadable: "MoleCode isn't allowed to read {path}.",
       emptyTarget: "No code MoleCode can read was found in {path}. The current map stays."
     }
+  },
+  workingLine: {
+    count: "{done} of {total}",
+    countOpen: "{done} so far",
+    elapsed: "{seconds}s",
+    remaining: "about {seconds}s left",
+    remainingMinutes: "about {minutes} min left",
+    retry: "Try again",
+    stop: "Stop",
+    dismiss: "Dismiss"
   },
   composer: {
     placeholders: {
@@ -2770,6 +2790,16 @@ var he = {
     }
   },
   targets: {
+    loading: {
+      title: "\u05E4\u05D5\u05EA\u05D7\u05D9\u05DD \u05D0\u05EA {target}",
+      phases: {
+        resolving: "\u05DE\u05D0\u05EA\u05E8\u05D9\u05DD \u05D0\u05EA \u05D4\u05DE\u05D0\u05D2\u05E8",
+        reading: "\u05E7\u05D5\u05E8\u05D0\u05D9\u05DD \u05D0\u05EA \u05D4\u05E7\u05D1\u05E6\u05D9\u05DD",
+        comparing: "\u05D1\u05D5\u05D3\u05E7\u05D9\u05DD \u05DE\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4 \u05DE\u05D0\u05D6 \u05D4-commit \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF",
+        analysing: "\u05DE\u05D1\u05D9\u05E0\u05D9\u05DD \u05D0\u05D9\u05DA \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05DE\u05EA\u05D7\u05D1\u05E8\u05D9\u05DD",
+        drawing: "\u05DE\u05E6\u05D9\u05D9\u05E8\u05D9\u05DD \u05D0\u05EA \u05D4\u05DE\u05E4\u05D4"
+      }
+    },
     errors: {
       pathNotFound: "\u05DC\u05D0 \u05DE\u05E6\u05D0\u05E0\u05D5 \u05D0\u05EA {path}. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05D4\u05E0\u05EA\u05D9\u05D1 \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
       notADirectory: "{path} \u05D4\u05D5\u05D0 \u05E7\u05D5\u05D1\u05E5. \u05E6\u05E8\u05D9\u05DA \u05DC\u05D1\u05D7\u05D5\u05E8 \u05EA\u05D9\u05E7\u05D9\u05D9\u05D4.",
@@ -2777,6 +2807,16 @@ var he = {
       notReadable: "\u05DC-MoleCode \u05D0\u05D9\u05DF \u05D4\u05E8\u05E9\u05D0\u05D4 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05D0\u05EA {path}.",
       emptyTarget: "\u05DC\u05D0 \u05E0\u05DE\u05E6\u05D0 \u05D1-{path} \u05E7\u05D5\u05D3 \u05E9-MoleCode \u05D9\u05D5\u05D3\u05E2 \u05DC\u05E7\u05E8\u05D5\u05D0. \u05D4\u05DE\u05E4\u05D4 \u05D4\u05E0\u05D5\u05DB\u05D7\u05D9\u05EA \u05E0\u05E9\u05D0\u05E8\u05EA."
     }
+  },
+  workingLine: {
+    count: "{done} \u05DE\u05EA\u05D5\u05DA {total}",
+    countOpen: "{done} \u05E2\u05D3 \u05E2\u05DB\u05E9\u05D9\u05D5",
+    elapsed: "{seconds} \u05E9\u05E0\u05D9\u05D5\u05EA",
+    remaining: "\u05E2\u05D5\u05D3 \u05DB-{seconds} \u05E9\u05E0\u05D9\u05D5\u05EA",
+    remainingMinutes: "\u05E2\u05D5\u05D3 \u05DB-{minutes} \u05D3\u05E7\u05D5\u05EA",
+    retry: "\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1",
+    stop: "\u05DC\u05E2\u05E6\u05D5\u05E8",
+    dismiss: "\u05E1\u05D2\u05D9\u05E8\u05D4"
   },
   composer: {
     placeholders: {
@@ -6936,16 +6976,19 @@ function findDocEvidenceForNode(node, fileHeaderDoc) {
 }
 
 // src/core/parse-worker.ts
-function executeBatch(batch) {
+function executeBatch(batch, progressEvery = 0) {
   const results = [];
   for (const item of batch) {
     results.push(parseSourceFile(item.filePath, item.content));
+    if (progressEvery > 0 && results.length % progressEvery === 0 && results.length < batch.length) {
+      parentPort?.postMessage({ parsed: results.length });
+    }
   }
   return results;
 }
 var initialPayload = workerData;
 if (initialPayload && Array.isArray(initialPayload.batch)) {
-  const results = executeBatch(initialPayload.batch);
+  const results = executeBatch(initialPayload.batch, initialPayload.progressEvery);
   parentPort?.postMessage(results);
 } else if (parentPort) {
   parentPort.on("message", (payload) => {

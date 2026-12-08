@@ -1,0 +1,175 @@
+/* The working line: a glass strip across the whole band under the top row, from edge to edge
+   (chromeSafeZone.tsx reserves the band; the open outline drops below it). */
+.fl-working-line {
+  position: fixed;
+  top: var(--fl-chrome-working-top, 76px);
+  inset-inline: var(--fl-chrome-edge, 16px);
+  height: var(--fl-chrome-working-height, 40px);
+  box-sizing: border-box;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-inline: 14px 8px;
+  border-radius: 12px;
+  overflow: hidden;
+  color: var(--fl-text-primary, #e2e8f0);
+  font-size: 12.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.fl-working-line-pulse {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #818cf8;
+  box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.22);
+}
+
+.fl-working-line-icon {
+  flex: none;
+  color: #fb7185;
+}
+
+/* Title and phase each shorten with an ellipsis; neither ever runs past the strip. */
+.fl-working-line-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+}
+.fl-working-line-title,
+.fl-working-line-phase {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fl-working-line-title {
+  flex: 0 1 auto;
+  font-weight: 650;
+}
+.fl-working-line-phase {
+  flex: 1 1 0;
+  color: var(--fl-text-secondary, #a5b4cf);
+}
+.fl-working-line-phase::before {
+  content: "·";
+  margin-inline: 6px;
+  color: var(--fl-text-tertiary, #64748b);
+}
+.fl-working-line.is-error .fl-working-line-phase {
+  color: #fecdd3;
+}
+
+.fl-working-line-meta {
+  flex: none;
+  color: var(--fl-text-secondary, #a5b4cf);
+  font-variant-numeric: tabular-nums;
+}
+
+.fl-working-line-actions {
+  flex: none;
+  display: inline-flex;
+  gap: 4px;
+}
+.fl-working-line-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding-inline: 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.fl-working-line-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.fl-working-line-btn.is-icon {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* A hairline along the bottom edge: it fills with the count, or a short segment drifts while the
+   amount of work is not known. Only `transform` moves, so it never repaints the map. */
+.fl-working-line-track {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.fl-working-line-bar {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #6366f1, #a5b4fc);
+  transform-origin: left center;
+  transition: transform 240ms ease-out;
+}
+[dir="rtl"] .fl-working-line-bar {
+  transform-origin: right center;
+}
+.fl-working-line-bar.is-indeterminate {
+  width: 28%;
+  inset-inline-end: auto;
+  animation: fl-working-line-drift 1.6s ease-in-out infinite;
+}
+[dir="rtl"] .fl-working-line-bar.is-indeterminate {
+  animation-name: fl-working-line-drift-rtl;
+}
+@keyframes fl-working-line-drift {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(360%);
+  }
+}
+@keyframes fl-working-line-drift-rtl {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(-360%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fl-working-line-bar.is-indeterminate {
+    animation: none;
+    width: 100%;
+    opacity: 0.45;
+  }
+}
+
+.fl-working-line.is-error {
+  border-color: rgba(244, 63, 94, 0.45) !important;
+}
+
+[data-theme="light"] .fl-working-line {
+  color: #0f172a;
+}
+[data-theme="light"] .fl-working-line-phase,
+[data-theme="light"] .fl-working-line-meta {
+  color: #475569;
+}
+[data-theme="light"] .fl-working-line.is-error .fl-working-line-phase {
+  color: #9f1239;
+}
+[data-theme="light"] .fl-working-line-btn {
+  border-color: rgba(15, 23, 42, 0.14);
+  background: rgba(15, 23, 42, 0.04);
+}
+
+.fl-working-line-icon.is-info {
+  color: #a5b4fc;
+}
+

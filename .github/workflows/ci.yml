@@ -148,7 +148,7 @@ jobs:
       - name: Publish perf report to job summary
         if: always()
         run: |
-          for report in $(find test-results -name perf-report.md 2>/dev/null); do
+          for report in $(find test-results \( -name perf-report.md -o -name target-switch-report.md \) 2>/dev/null); do
             { echo '```'; cat "$report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           done
 

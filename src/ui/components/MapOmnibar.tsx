@@ -167,7 +167,13 @@ export function MapOmnibar({
 
   const isGitRepository = snapshot.target.isGitRepository;
 
+  // Reopened to say why a switch failed: it keeps the tab and the input the user was on.
+  const reopenWithErrorRef = useRef(false);
   useEffect(() => {
+    if (targetOpen && reopenWithErrorRef.current) {
+      reopenWithErrorRef.current = false;
+      return;
+    }
     if (targetOpen) {
       const hasPrs = (snapshot.target.openPullRequests?.length ?? 0) > 0;
       setPopoverTab(!isGitRepository ? "local" : hasPrs ? "prs" : "branches");
@@ -193,17 +199,22 @@ export function MapOmnibar({
     [otherRecentTargets]
   );
 
-  /** Switches; on success the switcher closes, on failure it stays open and says why. */
+  /**
+   * Switches. The switcher closes at once (the working line under the bar shows the progress);
+   * on failure it opens again where the user was and says why.
+   */
   const runSwitch = async (payload: TargetSwitchPayload): Promise<boolean> => {
     setSwitchError(null);
+    const wasOpen = targetOpen;
+    setTargetOpen(false);
     const error = await onSwitchTarget(payload);
     if (error) {
       setSwitchError(error);
-      // A failure from outside the switcher (going back) opens it, so the reason is seen.
+      // A failure from outside the switcher (going back) opens it too, so the reason is seen.
+      reopenWithErrorRef.current = wasOpen;
       setTargetOpen(true);
       return false;
     }
-    setTargetOpen(false);
     setBrowsing(false);
     return true;
   };

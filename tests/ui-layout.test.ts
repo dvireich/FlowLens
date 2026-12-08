@@ -1031,9 +1031,15 @@ describe("Chrome safe zones & the Where-you-are outline", () => {
     expect(getChromeSafeInsets(820, 900, { navigatorExpanded: true }).left).toBe(328);
   });
 
-  it("gives the top bar the span right of the navigator pill", () => {
-    expect(getChromeBarGeometry(1520)).toEqual({ left: 374, width: 1080 });
+  it("gives the top bar everything right of the navigator pill, to the bottom bar's margin", () => {
+    expect(getChromeBarGeometry(1520)).toEqual({ left: 324, width: 1180 });
     expect(getChromeBarGeometry(820)).toEqual({ left: 284, width: 520 });
+  });
+
+  it("reserves the working line's band under the top row, above the coach and the open outline", () => {
+    expect(getChromeSafeInsets(1520, 920, { workingLineOpen: true }).top).toBe(128);
+    expect(getChromeSafeInsets(1520, 920, { workingLineOpen: true, coachOpen: true }).top).toBe(204);
+    expect(getChromeSafeInsets(1520, 920, { workingLineOpen: true, navigatorExpanded: true }).top).toBe(128);
   });
 
   it("groups top-level flows into entry points and background work", () => {

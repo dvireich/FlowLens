@@ -453,6 +453,16 @@ export const en = {
     }
   },
   targets: {
+    loading: {
+      title: "Opening {target}",
+      phases: {
+        resolving: "Finding the repository",
+        reading: "Reading its files",
+        comparing: "Checking what changed since the last commit",
+        analysing: "Working out how the parts fit together",
+        drawing: "Drawing the map"
+      }
+    },
     errors: {
       pathNotFound: "Can't find {path}. Check the path and try again.",
       notADirectory: "{path} is a file. Choose a folder.",
@@ -461,6 +471,16 @@ export const en = {
       notReadable: "MoleCode isn't allowed to read {path}.",
       emptyTarget: "No code MoleCode can read was found in {path}. The current map stays."
     }
+  },
+  workingLine: {
+    count: "{done} of {total}",
+    countOpen: "{done} so far",
+    elapsed: "{seconds}s",
+    remaining: "about {seconds}s left",
+    remainingMinutes: "about {minutes} min left",
+    retry: "Try again",
+    stop: "Stop",
+    dismiss: "Dismiss"
   },
   composer: {
     placeholders: {
