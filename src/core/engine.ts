@@ -393,6 +393,11 @@ export class MoleCodeEngine extends EventEmitter {
     }
   }
 
+  /** The snapshot on screen now, if one was made; never starts a read. */
+  get currentSnapshot(): MoleCodeSnapshot | null {
+    return this.snapshot;
+  }
+
   async getSnapshot(): Promise<MoleCodeSnapshot> {
     if (!this.snapshot) {
       return this.initialize();

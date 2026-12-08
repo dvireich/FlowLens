@@ -14,6 +14,7 @@ import { startMoleCodeServer, type RunningMoleCodeServer } from "../src/server/h
 import type { TargetLoadProgress } from "../src/core/types.js";
 import { targetLoadLabel } from "../src/ui/useTargetLoad.js";
 import { isNewerSnapshotId } from "../src/ui/api.js";
+import { targetKey } from "../src/core/target-key.js";
 
 process.env.MOLECODE_DISABLE_BG_AI = "1";
 
@@ -216,6 +217,15 @@ describe("Switching what the map shows", () => {
     engine.dispose();
   });
 
+  it("knows a target by its place, not by the commit it is at", () => {
+    const at = (headRef: string) => ({ repoPath: "/r", kind: "branch", branchName: "feat", baseRef: "main", headRef });
+    expect(targetKey(at("abc123"))).toBe(targetKey(at("def456")));
+    expect(targetKey({ ...at("x"), branchName: "other" })).not.toBe(targetKey(at("x")));
+    expect(targetKey({ repoPath: "/r", kind: "pr", prMetadata: { number: 7 } })).not.toBe(
+      targetKey({ repoPath: "/r", kind: "pr", prMetadata: { number: 8 } })
+    );
+  });
+
   it("names a target in a few words before the server knows it", () => {
     expect(targetLoadLabel({ kind: "working", input: "C:\\Repositories\\miq" })).toBe("miq");
     expect(targetLoadLabel({ input: "/home/me/code/shop/" })).toBe("shop");
@@ -299,6 +309,9 @@ describe("Target and folder endpoints", () => {
       for (let i = 0; i < 200 && !seen(frames.join("")); i++) await new Promise((r) => setTimeout(r, 25));
     };
     await until((text) => text.includes("event: status"));
+    const before = await fetch(`${srv.url}api/snapshot?lod=0`);
+    const idA = before.headers.get("x-molecode-snapshot-id")!;
+    const nodeA = ((await before.json()) as { nodes: Array<{ id: string }> }).nodes[0]!.id;
 
     const res = await fetch(`${srv.url}api/target`, {
       method: "POST",
@@ -309,7 +322,7 @@ describe("Target and folder endpoints", () => {
     const id = res.headers.get("x-molecode-snapshot-id");
     expect(id).toBeTruthy();
     const snap = (await res.json()) as {
-      nodes: Array<{ name: string; codeSnippet?: string; methods: Array<{ name: string; codeSnippet?: string }> }>;
+      nodes: Array<{ id: string; name: string; codeSnippet?: string; methods: Array<{ name: string; codeSnippet?: string }> }>;
     };
     expect(snap.nodes.length).toBeGreaterThan(120);
     // Names stay (search, previews and cards need them); code loads when a node is opened.
@@ -330,6 +343,13 @@ describe("Target and folder endpoints", () => {
 
     const lean = await fetch(`${srv.url}api/snapshot?lod=0`);
     expect(lean.headers.get("x-molecode-snapshot-id")).toBe(id);
+
+    // A detail asked for from the map of the repository before: refused, never B's data on A's map.
+    const stale = await fetch(`${srv.url}api/node/${encodeURIComponent(nodeA)}/detail?snapshot=${idA}`);
+    expect(stale.status).toBe(409);
+    const partId = snap.nodes.find((n) => n.name === "Part1") as unknown as { id: string };
+    const current = await fetch(`${srv.url}api/node/${encodeURIComponent(partId.id)}/detail?snapshot=${id}`);
+    expect(current.status).toBe(200);
   }, 120_000);
 
   it("lists folders only, git repositories marked, to the same origin only", async () => {

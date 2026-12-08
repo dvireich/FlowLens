@@ -91,6 +91,7 @@ import type {
   AgentRunState,
   ApplyChangesRequest,
   ArchNode,
+  FlowScenario,
   ArchitectureLayerDetail,
   AuthStatusPayload,
   CodeSheetState,
@@ -133,6 +134,32 @@ function applyDocumentTheme(theme: UiTheme): void {
   }
 }
 
+/**
+ * A snapshot of the same target read again (a live update, a refresh) arrives lean: steps whose
+ * code was already loaded keep it, so an open journey sheet never goes blank while it reloads.
+ */
+function keepLoadedStepCode(prev: MoleCodeSnapshot, next: MoleCodeSnapshot): MoleCodeSnapshot {
+  const loaded = new Map<string, FlowScenario["steps"][number]>();
+  for (const sc of prev.scenarios ?? []) {
+    for (const st of sc.steps) if (st.codeSnippet) loaded.set(st.id, st);
+  }
+  if (loaded.size === 0) return next;
+  let changed = false;
+  const scenarios = (next.scenarios ?? []).map((sc) => {
+    if (!sc.steps.some((st) => !st.codeSnippet && loaded.has(st.id))) return sc;
+    changed = true;
+    return {
+      ...sc,
+      steps: sc.steps.map((st) => {
+        const had = !st.codeSnippet ? loaded.get(st.id) : undefined;
+        return had
+          ? { ...st, codeSnippet: had.codeSnippet, diffHunk: had.diffHunk, decisions: had.decisions, contracts: had.contracts }
+          : st;
+      })
+    };
+  });
+  return changed ? { ...next, scenarios } : next;
+}
 export function App() {
   const { t, dir, language, setLanguage } = useI18n();
   const applyLanguagePreference = useCallback(
@@ -152,7 +179,6 @@ export function App() {
     onServerProgress: onTargetLoadProgress,
     drawing: drawTargetLoad,
     clear: clearTargetLoad,
-    endForeign: endForeignTargetLoad,
     abandonForeign: abandonForeignTargetLoad
   } = useTargetLoad(snapshot);
   /** Code, methods and fields of nodes opened on a lean map, beside the snapshot (never in it). */
@@ -243,10 +269,12 @@ export function App() {
    * scoped layers): the one path for the first load, a switch, a refresh and live updates. Another
    * target (a switch here or in another window) also resets the place on the map and the details.
    */
-  const showSnapshot = useCallback((next: MoleCodeSnapshot) => {
+  const showSnapshot = useCallback((incoming: MoleCodeSnapshot) => {
     const prev = snapshotRef.current;
-    const targetChanged = !prev || targetKey(prev.target) !== targetKey(next.target);
-    setDetailScope(targetKey(next.target));
+    const targetChanged = !prev || targetKey(prev.target) !== targetKey(incoming.target);
+    // The same place, read again: code already loaded for journeys stays until it loads afresh.
+    const next = targetChanged || !prev ? incoming : keepLoadedStepCode(prev, incoming);
+    setDetailScope(targetKey(next.target), incoming);
     clearClientFlowDetailCache();
     clearClientLayerDetailCache();
     setScopedLayersByFlowId({});
@@ -329,7 +357,6 @@ export function App() {
   useEffect(() => {
     const unsubscribe = subscribeToLiveEvents({
       onSnapshot: (nextSnap) => {
-        endForeignTargetLoad();
         // A live map (another window's switch, the AI's explanations) renders without freezing.
         startTransition(() => {
           showSnapshot(nextSnap);
@@ -722,6 +749,15 @@ export function App() {
     };
   }, [codeSheetNodeId, snapshot]);
 
+  // An open journey code sheet on a lean map: its flow's code loads again after a live update.
+  const codeSheetFlowId = codeSheet?.lens === "scenarios" ? codeSheet.scenarioId ?? null : null;
+  useEffect(() => {
+    if (!codeSheetFlowId || !snapshot) return;
+    const flow = (snapshot.scenarios ?? []).find((s) => s.id === codeSheetFlowId);
+    if (!flow || flow.steps.every((st) => Boolean(st.codeSnippet))) return;
+    void hydrateFlowDetail(codeSheetFlowId, true);
+  }, [codeSheetFlowId, snapshot, hydrateFlowDetail]);
+
   const handleOpenNodeCode = useCallback(
     (nodeId: string, methodId?: string | null) => {
       setCodeSheet({
@@ -1039,12 +1075,11 @@ export function App() {
     try {
       clearClientFlowDetailCache();
       clearClientLayerDetailCache();
-      const [nextSnap, nextAuth] = await Promise.all([
-        refreshSnapshot(),
-        fetchAuthStatus()
-      ]);
-      showSnapshot(nextSnap);
-      setAuthStatus(nextAuth);
+      // The map goes on screen as soon as it is read (unless a newer one overtook it); the
+      // accounts come on their own.
+      void fetchAuthStatus().then(setAuthStatus).catch(() => undefined);
+      const nextSnap = await refreshSnapshot();
+      if (nextSnap) showSnapshot(nextSnap);
     } catch (err) {
       showTransientError(
         err instanceof Error ? err.message : translate("app.errors.refresh")

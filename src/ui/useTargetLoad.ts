@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isNewerSnapshotId, snapshotIdOf } from "./api";
 import type { TargetLoadProgress, TargetSwitchPayload } from "./types";
 
 /** What the map is doing while a target opens; the browser adds `drawing` after the server is done. */
@@ -18,6 +19,8 @@ export interface TargetLoad {
   serverId?: number;
   /** The id this browser sent with its own switch: only that switch's events move it. */
   requestId?: string;
+  /** Another window's finished switch: the snapshot it left, which this map is waiting for. */
+  awaitedSnapshotId?: string;
 }
 
 function lastPathPart(input: string): string {
@@ -56,8 +59,6 @@ function safeDecode(text: string): string {
 
 /** Longest a switch waits for its new map to be painted before it lets go anyway. */
 const DRAWN_FALLBACK_MS = 15_000;
-/** Another window's switch that the server finished but whose map never came (it failed). */
-const FOREIGN_FINISH_FALLBACK_MS = 5_000;
 
 function nextPaint(): Promise<void> {
   return new Promise((resolve) => {
@@ -70,11 +71,13 @@ function nextPaint(): Promise<void> {
  * answered in the next frame), follows the server's steps for this switch only (its request id),
  * shows "drawing" once the server has answered, and ends after the first new map on screen
  * (`snapshotOnScreen`) has been painted: the switch's own, or a newer one that overtook it.
- * A switch another window started shows the same way and ends when its map arrives here. A switch
- * that ended never comes back, whatever late event arrives for it.
+ * A switch another window started shows the same way and ends once the snapshot it left (named by
+ * its `finished` event) is painted here. A switch that ended never comes back.
  */
 export function useTargetLoad(snapshotOnScreen: unknown) {
-  const [load, setLoad] = useState<TargetLoad | null>(null);
+  const [load, setLoadState] = useState<TargetLoad | null>(null);
+  // The state as of now, so every decision (and its side effects) happens outside a state updater.
+  const loadRef = useRef<TargetLoad | null>(null);
   const snapshotOnScreenRef = useRef(snapshotOnScreen);
   snapshotOnScreenRef.current = snapshotOnScreen;
   /** While drawing: the map that was on screen before, and who waits for the new one. */
@@ -83,25 +86,32 @@ export function useTargetLoad(snapshotOnScreen: unknown) {
   const endedRef = useRef(new Set<string | number>());
   const timersRef = useRef(new Set<number>());
 
-  const later = useCallback((fn: () => void, ms: number): void => {
+  const setLoad = useCallback((next: TargetLoad | null) => {
+    loadRef.current = next;
+    setLoadState(next);
+  }, []);
+
+  /** Ends the load showing and remembers it, so no late event revives it. */
+  const end = useCallback(() => {
+    const prev = loadRef.current;
+    if (prev?.serverId !== undefined) endedRef.current.add(prev.serverId);
+    if (prev?.requestId) endedRef.current.add(prev.requestId);
+    setLoad(null);
+  }, [setLoad]);
+
+  const later = useCallback((fn: () => void, ms: number): number => {
     const id = window.setTimeout(() => {
       timersRef.current.delete(id);
       fn();
     }, ms);
     timersRef.current.add(id);
-  }, []);
-
-  /** Ends whatever load is showing and remembers it, so no late event revives it. */
-  const end = useCallback((prev: TargetLoad | null): null => {
-    if (prev?.serverId !== undefined) endedRef.current.add(prev.serverId);
-    if (prev?.requestId) endedRef.current.add(prev.requestId);
-    return null;
+    return id;
   }, []);
 
   const finishDrawing = useCallback(() => {
     const drawing = drawingRef.current;
     drawingRef.current = null;
-    setLoad((prev) => (prev?.step === "drawing" ? end(prev) : prev));
+    if (loadRef.current?.step === "drawing") end();
     drawing?.done();
   }, [end]);
 
@@ -109,66 +119,69 @@ export function useTargetLoad(snapshotOnScreen: unknown) {
   const begin = useCallback((payload: TargetSwitchPayload): string => {
     drawingRef.current?.done();
     drawingRef.current = null;
+    end();
     const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    setLoad((prev) => {
-      end(prev);
-      return { startedAt: Date.now(), label: targetLoadLabel(payload), step: "resolving", own: true, requestId };
-    });
+    setLoad({ startedAt: Date.now(), label: targetLoadLabel(payload), step: "resolving", own: true, requestId });
     return requestId;
-  }, [end]);
+  }, [end, setLoad]);
 
   const onServerProgress = useCallback((progress: TargetLoadProgress) => {
-    setLoad((prev) => {
-      const ended = endedRef.current;
-      if (ended.has(progress.startedAt) || (progress.requestId && ended.has(progress.requestId))) {
-        return prev;
+    const ended = endedRef.current;
+    if (ended.has(progress.startedAt) || (progress.requestId && ended.has(progress.requestId))) return;
+    let prev = loadRef.current;
+    if (prev?.own) {
+      // Only this browser's own switch moves its line; it ends when its map is painted.
+      if (progress.requestId !== prev.requestId || progress.phase === "finished") return;
+      if (prev.step === "drawing") return;
+    } else if (prev && prev.serverId !== undefined && progress.startedAt !== prev.serverId) {
+      // Another window's newer switch replaces the one shown; an older one says nothing.
+      if (progress.startedAt < prev.serverId) return;
+      end();
+      prev = null;
+    }
+    if (!prev?.own && progress.phase === "finished") {
+      if (!prev) return;
+      const awaited = progress.snapshotId ?? "";
+      // Already on screen (or it failed and the old map stays): over now. Otherwise wait for it.
+      if (!awaited || !isNewerSnapshotId(awaited, snapshotIdOf(snapshotOnScreenRef.current))) {
+        end();
+        return;
       }
-      if (prev?.own) {
-        // Only this browser's own switch moves its line; it ends when its map is painted.
-        if (progress.requestId !== prev.requestId || progress.phase === "finished") return prev;
-        if (prev.step === "drawing") return prev;
-      } else if (prev && prev.serverId !== undefined && progress.startedAt !== prev.serverId) {
-        // Another window's newer switch replaces the one shown; an older one says nothing.
-        if (progress.startedAt < prev.serverId) return prev;
-        end(prev);
-        prev = null;
-      }
-      if (!prev?.own && progress.phase === "finished") {
-        if (!prev) return prev;
-        // Its map is on its way: stay dimmed until it arrives (or give up if it never does).
-        const serverId = prev.serverId;
-        later(() => setLoad((p) => (p && !p.own && p.serverId === serverId ? end(p) : p)), FOREIGN_FINISH_FALLBACK_MS);
-        return { ...prev, step: "drawing", done: undefined, total: undefined };
-      }
-      if (progress.phase === "finished" || prev?.step === "drawing") return prev;
-      const base: TargetLoad = prev ?? {
-        startedAt: Date.now(),
-        label: targetLoadLabel({ input: progress.input }),
-        step: "resolving",
-        own: false
-      };
-      const namesRepository = !progress.input || looksLikeLocalPath(progress.input);
-      return {
-        ...base,
-        label: progress.repoName && namesRepository ? progress.repoName : base.label,
-        serverId: progress.startedAt,
-        step: progress.phase,
-        done: progress.done,
-        total: progress.total
-      };
+      const serverId = prev.serverId;
+      later(() => {
+        if (loadRef.current && !loadRef.current.own && loadRef.current.serverId === serverId) end();
+      }, DRAWN_FALLBACK_MS);
+      setLoad({ ...prev, step: "drawing", done: undefined, total: undefined, awaitedSnapshotId: awaited });
+      return;
+    }
+    if (progress.phase === "finished" || prev?.step === "drawing") return;
+    const base: TargetLoad = prev ?? {
+      startedAt: Date.now(),
+      label: targetLoadLabel({ input: progress.input }),
+      step: "resolving",
+      own: false
+    };
+    const namesRepository = !progress.input || looksLikeLocalPath(progress.input);
+    setLoad({
+      ...base,
+      label: progress.repoName && namesRepository ? progress.repoName : base.label,
+      serverId: progress.startedAt,
+      step: progress.phase,
+      done: progress.done,
+      total: progress.total
     });
-  }, [end, later]);
+  }, [end, later, setLoad]);
 
   /**
    * The server answered: "Drawing the map" is painted, then `render` puts the new map in. Resolves
    * once a new map is on screen and painted (at the latest after DRAWN_FALLBACK_MS).
    */
   const drawing = useCallback(async (render: () => void): Promise<void> => {
-    setLoad((prev) => (prev ? { ...prev, step: "drawing", done: undefined, total: undefined } : prev));
+    const prev = loadRef.current;
+    if (prev) setLoad({ ...prev, step: "drawing", done: undefined, total: undefined });
     await nextPaint();
     const drawn = new Promise<void>((resolve) => {
-      const fallback = window.setTimeout(finishDrawing, DRAWN_FALLBACK_MS);
-      timersRef.current.add(fallback);
+      const fallback = later(finishDrawing, DRAWN_FALLBACK_MS);
       drawingRef.current = {
         before: snapshotOnScreenRef.current,
         done: () => {
@@ -180,43 +193,52 @@ export function useTargetLoad(snapshotOnScreen: unknown) {
     });
     render();
     await drawn;
-  }, [finishDrawing]);
+  }, [finishDrawing, later, setLoad]);
 
   const clear = useCallback(() => {
     drawingRef.current?.done();
     drawingRef.current = null;
-    setLoad((prev) => end(prev));
-  }, [end]);
-
-  /** A live map arrived: another window's finished switch is drawn here now. */
-  const endForeign = useCallback(() => {
-    setLoad((prev) => (prev && !prev.own && prev.step === "drawing" ? end(prev) : prev));
+    end();
   }, [end]);
 
   /** The live events stopped: another window's switch can no longer be followed. */
   const abandonForeign = useCallback(() => {
-    setLoad((prev) => (prev && !prev.own ? end(prev) : prev));
+    if (loadRef.current && !loadRef.current.own) end();
   }, [end]);
 
   useEffect(() => {
     const drawing = drawingRef.current;
-    if (!drawing || snapshotOnScreen === drawing.before) return;
-    // Any new map ends it: the switch's own, or a newer live one that overtook it.
-    const frame = requestAnimationFrame(finishDrawing);
+    const current = loadRef.current;
+    const ownDrawn = drawing && snapshotOnScreen !== drawing.before;
+    // Another window's switch is drawn once the snapshot it left (or a newer one) is on screen.
+    const foreignDrawn =
+      current &&
+      !current.own &&
+      current.awaitedSnapshotId &&
+      !isNewerSnapshotId(current.awaitedSnapshotId, snapshotIdOf(snapshotOnScreen));
+    if (!ownDrawn && !foreignDrawn) return;
+    const frame = requestAnimationFrame(() => {
+      if (ownDrawn) finishDrawing();
+      else if (loadRef.current === current) end();
+    });
     return () => {
-      // Unmounting (or a map following at once): the switch still ends, now.
+      // A map following at once (or unmounting): it still ends, now.
       cancelAnimationFrame(frame);
-      if (drawingRef.current === drawing) finishDrawing();
+      if (ownDrawn && drawingRef.current === drawing) finishDrawing();
+      else if (!ownDrawn && loadRef.current === current) end();
     };
-  }, [snapshotOnScreen, finishDrawing]);
+  }, [snapshotOnScreen, finishDrawing, end]);
 
   useEffect(() => {
     const timers = timersRef.current;
     return () => {
       for (const id of timers) window.clearTimeout(id);
       timers.clear();
+      // Whoever waits for a map (the own-load gate) is let go.
+      drawingRef.current?.done();
+      drawingRef.current = null;
     };
   }, []);
 
-  return { load, begin, onServerProgress, drawing, clear, endForeign, abandonForeign };
+  return { load, begin, onServerProgress, drawing, clear, abandonForeign };
 }
