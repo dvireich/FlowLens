@@ -27,9 +27,11 @@ The submit check (`validateArchitectureSubmission`, `validateComprehensionSubmis
 
 ## 4. Repair mechanical slips in code, don't spend retries on them
 
-Missing or repeated units, bad ids, calls between non-siblings, empty or single-child layers and oversized leaves are fixed in code (`repairSubmittedTree`, `splitOversizedLeaves`). Retries are only for the model's own decisions. Fields already accepted are kept across retries, so a later bad answer can't erase a good one.
+Missing or repeated units, bad ids, calls between non-siblings, empty, single-child or too-deep layers and oversized leaves are fixed in code (`repairSubmittedTree`, `splitOversizedLeaves`). So is the shape of text, and only the shape (`src/core/text-fit.ts`): whitespace, direction marks, wrapping quotes and trailing punctuation trimmed; a name written as its own id spelled out; an over-long name cut to its head before a separator or to the model's own id; over-long prose kept to its whole leading sentences; ids the input doesn't have dropped. Code never picks which words to keep, never cuts inside a sentence, and never renames to satisfy a check: anything more is the model's. When only some fields are still wrong, ask the model for just those fields with their evidence (`renderFieldFixPrompt`), never the whole answer again. A full retry is only for the model's structural decisions. Every call counts toward the attempt budget. Fields already accepted are kept across retries, so a later bad answer can't erase a good one.
 
-*Why:* each retry costs minutes on a real repository. Most rejections used to be slips code could fix in microseconds (#18).
+Each attempt logs its scope, duration, verdict and the *kinds* of issues and repairs (`name-length×3`), never the content, so a slow read can be diagnosed from the log alone.
+
+*Why:* each retry costs minutes on a real repository. Most rejections used to be slips code could fix in microseconds (#18); on a large repository three names a few characters too long once cost a 394-second whole-tree retry.
 
 ## 5. A humane deterministic fallback always exists
 

@@ -688,7 +688,7 @@ public class OrdersController
     engine.dispose();
   });
 
-  it("loads molecode-comprehension SKILL.md and retries rejected unknown IDs inside SemanticComprehensionOperation", async () => {
+  it("loads molecode-comprehension SKILL.md, drops an unknown id in code and retries only for the node left unexplained", async () => {
     const skillMd = loadComprehensionSkillMarkdown();
     expect(skillMd).toContain("molecode-comprehension");
     expect(skillMd).toContain("Pair every change with both What Changed and Why It Changed");
@@ -715,7 +715,7 @@ public class OrdersController
       async (prompt) => {
         callIdx += 1;
         if (callIdx === 1) {
-          // 1st attempt submits an unknown hallucinated nodeId -> rejected by structural validator!
+          // 1st attempt explains a hallucinated nodeId instead of the real one: the id is dropped, the real node is unexplained
           return {
             text: JSON.stringify({
               narrative: "Checks checkout requests before saving.",
@@ -729,8 +729,8 @@ public class OrdersController
             })
           };
         }
-        // 2nd attempt receives rejection reason in prompt and fixes ID + returns concept
-        expect(prompt).toContain("Unknown nodeId 'hallucinated-id'");
+        // 2nd attempt is asked for the node it left out, not told about the dropped id
+        expect(prompt).toContain("No usable summary for 1 node(s)");
         return {
           text: JSON.stringify({
             narrative: "Checks checkout requests and saves valid orders.",
@@ -1502,6 +1502,38 @@ describe("Comprehension and fallback text in the chosen language", () => {
       scenarios: { "flow-a": { story: "מתחילה כשמגיעה בקשה ב-HTTP." } }
     });
     expect(copied.issues.join("\n")).toMatch(/repeats the machine draft/);
+  });
+
+  it("accepts a journey whose story and title run long, kept to whole sentences and the title's head instead of a retry", () => {
+    const story = `Customers pay for the basket and the order is saved at once. ${"Every payment is checked twice before money moves. ".repeat(12)}`;
+    const verdict = validateComprehensionSubmission(journeysInput("en", "Starts when a request arrives."), {
+      narrative: "A shop that takes orders and charges customers.",
+      scenarios: { "flow-a": { title: `Paying for the basket — ${"and saving the order ".repeat(4)}`, story } }
+    });
+    expect(verdict.issues).toEqual([]);
+    const written = verdict.normalized!.scenarios["flow-a"]!;
+    expect(written.story.length).toBeLessThanOrEqual(560);
+    expect(written.story).toMatch(/^Customers pay for the basket and the order is saved at once\..*\.$/);
+    expect(written.title!.length).toBeLessThanOrEqual(72);
+    expect(written.title).toBe("Paying for the basket");
+  });
+
+  it("catches a copied draft title even when it is too long, instead of shortening it into a pass", () => {
+    const input = journeysInput("en", "Starts when a request arrives.");
+    const draftTitle = `Checkout — ${"the basket is paid and the order saved ".repeat(3)}`;
+    input.scenarios![0]!.currentTitle = draftTitle;
+    const verdict = validateComprehensionSubmission(input, {
+      scenarios: { "flow-a": { title: draftTitle, story: "Customers pay for the basket and the order is saved at once." } }
+    });
+    expect(verdict.issues.join("\n")).toMatch(/title repeats the machine draft/);
+  });
+
+  it("catches a copied draft story even when it is too long, instead of shortening it into a pass", () => {
+    const draft = `Starts when a request arrives. ${"Then it checks the basket and the card before paying. ".repeat(12)}`;
+    const verdict = validateComprehensionSubmission(journeysInput("en", draft), {
+      scenarios: { "flow-a": { title: "Paying for the basket", story: draft } }
+    });
+    expect(verdict.issues.join("\n")).toMatch(/repeats the machine draft/);
   });
 
   it("writes improvement cards in Hebrew when Hebrew is requested", () => {

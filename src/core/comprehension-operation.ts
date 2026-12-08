@@ -2,6 +2,7 @@ import type { CompletePromptOptions } from "../providers/types.js";
 import { createTranslator, type LanguageCode } from "../i18n/index.js";
 import { renderLanguageInstruction } from "./language.js";
 import { loadSkillMarkdown } from "./skill-loader.js";
+import { fitLabel, fitSentences } from "./text-fit.js";
 import type { DiscoveredConcept } from "./types.js";
 
 export type OperationPromptRunner = (
@@ -164,6 +165,17 @@ export interface ComprehensionOperationOutput {
   concepts: DiscoveredConcept[];
 }
 
+/** What a rejection is about, so the log can say why without quoting any of the content. */
+export type ComprehensionIssueKind =
+  | "response-shape"
+  | "code-names"
+  | "copied-draft"
+  | "role-repeats"
+  | "missing-summaries"
+  | "missing-stories"
+  | "wrong-ids"
+  | "length";
+
 export interface ComprehensionOperationResult {
   approved: boolean;
   attempts: number;
@@ -184,16 +196,16 @@ export function loadComprehensionSkillMarkdown(): string {
   );
 }
 
-function isWithinBounds(value: unknown, minLen: number, maxLen: number): value is string {
-  if (typeof value !== "string") return false;
-  const len = value.trim().length;
-  return len >= minLen && len <= maxLen;
-}
-
 const MAX_IDENTIFIERS_IN_PROSE = 2;
 const MAX_ROLE_LENGTH = 40;
 const MAX_ROLE_WORDS = 5;
 const MAX_TITLE_LENGTH = 72;
+const MIN_NARRATIVE_LENGTH = 10;
+const MAX_NARRATIVE_LENGTH = 560;
+const MIN_SUMMARY_LENGTH = 8;
+const MAX_SUMMARY_LENGTH = 520;
+const MIN_STORY_LENGTH = 8;
+const MAX_STORY_LENGTH = 560;
 
 function normalizeForComparison(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -250,21 +262,21 @@ function findProseProblem(
   evidence: ProseEvidence,
   text: string,
   draft: string | undefined
-): string | null {
+): { kind: ComprehensionIssueKind; text: string } | null {
   if (evidence.countNamedIdentifiers(text) > MAX_IDENTIFIERS_IN_PROSE) {
-    return "names more than two functions or code identifiers; explain the behaviour in plain words instead of listing what the code is called";
+    return {
+      kind: "code-names",
+      text: "names more than two functions or code identifiers; explain the behaviour in plain words instead of listing what the code is called"
+    };
   }
   if (draft && normalizeForComparison(text) === normalizeForComparison(draft)) {
-    return "repeats the machine draft word for word; write your own explanation from the evidence";
+    return { kind: "copied-draft", text: "repeats the machine draft word for word; write your own explanation from the evidence" };
   }
   return null;
 }
 
 function findRoleProblem(role: string, layer: string | undefined, title: string | undefined): string | null {
   const normalized = normalizeForComparison(role);
-  if (role.length > MAX_ROLE_LENGTH || role.split(/\s+/).length > MAX_ROLE_WORDS) {
-    return `must be a short label of at most ${MAX_ROLE_WORDS} words`;
-  }
   if (layer && normalized === normalizeForComparison(layer)) {
     return "only repeats the architecture layer; name the job this part does in the journey";
   }
@@ -280,25 +292,82 @@ function readTrimmed(value: unknown): string | undefined {
 
 /**
  * Objective structural validator for `SemanticComprehensionOperation`.
- * Checks ONLY objective facts: JSON object structure, length bounds, exact ID membership,
- * and prose rules measured against `input` itself (identifier enumeration, copied drafts,
- * roles that only repeat a layer or title) - zero hardcoded word blacklists in code.
+ * Mechanical slips are repaired in code rather than spent on a retry: ids not in the input are
+ * dropped, over-long prose is kept to its whole leading sentences, and labels are tidied or cut to
+ * their head before a separator. Text that can't be fitted that way is reported for the model to
+ * rewrite. What is then judged is only what the model must decide,
+ * measured against `input` itself (identifier enumeration, copied drafts, roles that only repeat a
+ * layer or title, and an explanation for every input item) - zero hardcoded word blacklists in code.
  * A field that breaks a rule is reported and left out of `normalized`, so a weak field never
  * replaces the existing text even when the operation runs out of attempts.
  */
 export function validateComprehensionSubmission(
   input: ComprehensionOperationInput,
   raw: Record<string, unknown> | null
-): { approved: boolean; issues: string[]; normalized: ComprehensionOperationOutput | null } {
+): {
+  approved: boolean;
+  issues: string[];
+  issueCounts: Record<string, number>;
+  normalized: ComprehensionOperationOutput | null;
+  repairCounts: Record<string, number>;
+} {
   if (!raw) {
     return {
       approved: false,
       issues: ["Response did not contain a valid JSON object."],
-      normalized: null
+      issueCounts: { "response-shape": 1 },
+      normalized: null,
+      repairCounts: {}
     };
   }
 
   const issues: string[] = [];
+  const issueCounts: Record<string, number> = {};
+  const addIssue = (kind: ComprehensionIssueKind, message: string): void => {
+    issues.push(message);
+    issueCounts[kind] = (issueCounts[kind] ?? 0) + 1;
+  };
+  const repairCounts: Record<string, number> = {};
+  const repaired = (kind: string): void => {
+    repairCounts[kind] = (repairCounts[kind] ?? 0) + 1;
+  };
+  const unknownIdsBySection = new Map<string, number>();
+  const unknownId = (section: string): void => {
+    repaired("unknown-id-dropped");
+    unknownIdsBySection.set(section, (unknownIdsBySection.get(section) ?? 0) + 1);
+  };
+  /** Prose kept to its whole leading sentences within bounds; when that can't be done, the model rewrites it. */
+  const fitProse = (label: string, value: string | undefined, min: number, max: number, draft?: string): string | undefined => {
+    if (!value) return undefined;
+    // A copy of the draft is judged as written, so shortening it can't hide the copy.
+    if (draft && normalizeForComparison(value) === normalizeForComparison(draft)) return value;
+    const fitted = fitSentences(value, min, max);
+    if (fitted === null) {
+      addIssue("length", `${label} must be ${min}..${max} characters of whole sentences.`);
+      return undefined;
+    }
+    if (fitted !== value) repaired("prose-fitted");
+    return fitted;
+  };
+  /** A label tidied or cut to its head; when that can't be done, the model rewrites it. */
+  const fitShortLabel = (
+    label: string,
+    value: string | undefined,
+    max: number,
+    maxWords?: number,
+    draft?: string
+  ): string | undefined => {
+    if (!value) return undefined;
+    // A copy of the draft is judged as written, so shortening it can't hide the copy.
+    if (draft && normalizeForComparison(value) === normalizeForComparison(draft)) return value;
+    const fitted = fitLabel(value, { min: 2, max, ...(maxWords ? { maxWords } : {}) });
+    if (fitted === null) {
+      addIssue("length", `${label} must be a short label of at most ${max} characters${maxWords ? ` and ${maxWords} words` : ""}.`);
+      return undefined;
+    }
+    if (fitted !== value) repaired("label-fitted");
+    return fitted;
+  };
   const evidence = new ProseEvidence(input);
   const validStageIds = new Set(input.stages.map((s) => s.id));
   const validSubFlowIds = new Set((input.subFlows ?? []).map((sf) => sf.id));
@@ -316,7 +385,7 @@ export function validateComprehensionSubmission(
     if (!value) return undefined;
     const problem = findProseProblem(evidence, value, draft);
     if (problem) {
-      issues.push(`${label} ${problem}.`);
+      addIssue(problem.kind, `${label} ${problem.text}.`);
       return undefined;
     }
     return value;
@@ -328,13 +397,14 @@ export function validateComprehensionSubmission(
     layer: string | undefined,
     title: string | undefined
   ): string | undefined => {
-    if (!value) return undefined;
-    const problem = findRoleProblem(value, layer, title);
+    const role = fitShortLabel(`${label} role`, value, MAX_ROLE_LENGTH, MAX_ROLE_WORDS);
+    if (!role) return undefined;
+    const problem = findRoleProblem(role, layer, title);
     if (problem) {
-      issues.push(`${label} role '${value}' ${problem}.`);
+      addIssue("role-repeats", `${label} role '${role}' ${problem}.`);
       return undefined;
     }
-    return acceptProse(`${label} role`, value);
+    return acceptProse(`${label} role`, role);
   };
 
   const acceptTitle = (
@@ -342,25 +412,19 @@ export function validateComprehensionSubmission(
     value: string | undefined,
     draft?: string
   ): string | undefined => {
-    if (!value) return undefined;
-    if (value.length > MAX_TITLE_LENGTH) {
-      issues.push(`${label} title must be at most ${MAX_TITLE_LENGTH} characters.`);
-      return undefined;
-    }
-    return acceptProse(`${label} title`, value, draft);
+    const title = fitShortLabel(`${label} title`, value, MAX_TITLE_LENGTH, undefined, draft);
+    if (!title) return undefined;
+    return acceptProse(`${label} title`, title, draft);
   };
 
-  let narrative = readTrimmed(raw.narrative) ?? "";
-  if (narrative.length > 0 && !isWithinBounds(narrative, 10, 560)) {
-    issues.push("Field 'narrative' must be between 10 and 560 characters.");
-  }
-  narrative = acceptProse("Field 'narrative'", narrative) ?? "";
+  const narrative =
+    acceptProse("Field 'narrative'", fitProse("Field 'narrative'", readTrimmed(raw.narrative), MIN_NARRATIVE_LENGTH, MAX_NARRATIVE_LENGTH)) ?? "";
 
   const stagesOut: ComprehensionOperationOutput["stages"] = {};
   if (raw.stages && typeof raw.stages === "object" && !Array.isArray(raw.stages)) {
     for (const [id, val] of Object.entries(raw.stages as Record<string, unknown>)) {
       if (!validStageIds.has(id)) {
-        issues.push(`Unknown stageId '${id}' not present in input.`);
+        unknownId("stages");
         continue;
       }
       if (val && typeof val === "object" && !Array.isArray(val)) {
@@ -379,7 +443,7 @@ export function validateComprehensionSubmission(
   if (raw.subFlows && typeof raw.subFlows === "object" && !Array.isArray(raw.subFlows)) {
     for (const [id, val] of Object.entries(raw.subFlows as Record<string, unknown>)) {
       if (!validSubFlowIds.has(id)) {
-        issues.push(`Unknown subFlowId '${id}' not present in input.`);
+        unknownId("subFlows");
         continue;
       }
       if (val && typeof val === "object" && !Array.isArray(val)) {
@@ -399,16 +463,12 @@ export function validateComprehensionSubmission(
     for (const [id, val] of Object.entries(raw.nodes as Record<string, unknown>)) {
       const nodeInput = nodeInputById.get(id);
       if (!nodeInput) {
-        issues.push(`Unknown nodeId '${id}' not present in input.`);
+        unknownId("nodes");
         continue;
       }
       if (val && typeof val === "object" && !Array.isArray(val)) {
         const n = val as Record<string, unknown>;
-        let summary = readTrimmed(n.summary) ?? "";
-        if (summary && !isWithinBounds(summary, 8, 520)) {
-          issues.push(`Node '${id}' summary length must be 8..520 chars.`);
-          summary = "";
-        }
+        const summary = fitProse(`Node '${id}' summary`, readTrimmed(n.summary), MIN_SUMMARY_LENGTH, MAX_SUMMARY_LENGTH) ?? "";
         const title = acceptTitle(
           `Node '${id}'`,
           readTrimmed(n.title),
@@ -444,16 +504,12 @@ export function validateComprehensionSubmission(
     )) {
       const scenarioInput = scenarioInputById.get(id);
       if (!scenarioInput) {
-        issues.push(`Unknown scenarioId '${id}' not present in input.`);
+        unknownId("scenarios");
         continue;
       }
       if (val && typeof val === "object" && !Array.isArray(val)) {
         const sc = val as Record<string, unknown>;
-        let story = readTrimmed(sc.story) ?? "";
-        if (story && !isWithinBounds(story, 8, 560)) {
-          issues.push(`Scenario '${id}' story length must be 8..560 chars.`);
-          story = "";
-        }
+        const story = fitProse(`Scenario '${id}' story`, readTrimmed(sc.story), MIN_STORY_LENGTH, MAX_STORY_LENGTH, scenarioInput.currentStory) ?? "";
         scenariosOut[id] = {
           title: acceptTitle(
             `Scenario '${id}'`,
@@ -491,16 +547,12 @@ export function validateComprehensionSubmission(
     )) {
       const stepInput = stepInputById.get(id);
       if (!stepInput) {
-        issues.push(`Unknown scenarioStepId '${id}' not present in input.`);
+        unknownId("scenarioSteps");
         continue;
       }
       if (val && typeof val === "object" && !Array.isArray(val)) {
         const st = val as Record<string, unknown>;
-        let story = readTrimmed(st.story) ?? "";
-        if (story && !isWithinBounds(story, 8, 560)) {
-          issues.push(`ScenarioStep '${id}' story length must be 8..560 chars.`);
-          story = "";
-        }
+        const story = fitProse(`ScenarioStep '${id}' story`, readTrimmed(st.story), MIN_STORY_LENGTH, MAX_STORY_LENGTH, stepInput.currentStory) ?? "";
         const title = acceptTitle(`ScenarioStep '${id}'`, readTrimmed(st.title));
         const stepLayer = nodeInputById.get(stepInput.nodeId)?.layer;
         scenarioStepsOut[id] = {
@@ -526,11 +578,26 @@ export function validateComprehensionSubmission(
     }
   }
 
+  // A stray id is dropped; a section where no id matches the input means the model keyed it wrongly.
+  const knownBySection: Record<string, number> = {
+    stages: Object.keys(stagesOut).length,
+    subFlows: Object.keys(subFlowsOut).length,
+    nodes: Object.keys(nodesOut).length,
+    scenarios: Object.keys(scenariosOut).length,
+    scenarioSteps: Object.keys(scenarioStepsOut).length
+  };
+  for (const [section, unknown] of unknownIdsBySection) {
+    if (unknown > 0 && knownBySection[section] === 0) {
+      addIssue("wrong-ids", `No id in '${section}' is one from the input; key every entry by its exact input id.`);
+    }
+  }
+
   const missingNodeIds = Array.from(nodeInputById.keys()).filter(
     (id) => !nodesOut[id]?.summary
   );
   if (input.phase === "shard" && missingNodeIds.length > 0) {
-    issues.push(
+    addIssue(
+      "missing-summaries",
       `No usable summary for ${missingNodeIds.length} node(s); explain every input node: ${missingNodeIds.slice(0, 12).join(", ")}.`
     );
   }
@@ -538,7 +605,8 @@ export function validateComprehensionSubmission(
     (id) => !scenariosOut[id]?.story
   );
   if (missingScenarioIds.length > 0) {
-    issues.push(
+    addIssue(
+      "missing-stories",
       `No usable story for ${missingScenarioIds.length} scenario(s); explain every input scenario: ${missingScenarioIds.slice(0, 12).join(", ")}.`
     );
   }
@@ -576,6 +644,8 @@ export function validateComprehensionSubmission(
   return {
     approved: issues.length === 0,
     issues,
+    issueCounts,
+    repairCounts,
     normalized: {
       narrative,
       stages: stagesOut,
@@ -587,6 +657,19 @@ export function validateComprehensionSubmission(
     }
   };
 }
+/** "name-length×3, purpose-length×1": counts by kind, with none of the content, for the AI log. */
+export function summarizeKinds(counts: Record<string, number>): string {
+  return Object.entries(counts)
+    .map(([kind, n]) => `${kind}×${n}`)
+    .join(", ");
+}
+
+/** What kind of failure a model call had, for the log; never the message, which may quote the prompt. */
+export function describeFailure(err: unknown): string {
+  if (!(err instanceof Error)) return "error";
+  return /timed?[\s-]?out/i.test(err.message) ? `${err.name}: timeout` : err.name;
+}
+
 function tryParseObject(candidate: string): Record<string, unknown> | null {
   try {
     const parsed = JSON.parse(candidate) as unknown;
@@ -764,6 +847,7 @@ export async function runSemanticComprehensionOperation(
   const accepted = emptyOutput();
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    const startedAt = Date.now();
     try {
       const prompt = renderOperationPrompt(
         input,
@@ -771,7 +855,6 @@ export async function runSemanticComprehensionOperation(
         attempt,
         lastIssues
       );
-      const startedAt = Date.now();
       log(`${label} attempt ${attempt}: sending ${prompt.length} chars`);
       const completion = await runner(prompt, {
         timeoutMs: options?.timeoutMs ?? 180_000
@@ -779,8 +862,10 @@ export async function runSemanticComprehensionOperation(
       const parsed = parseJsonObjectFromText(completion.text);
       const verdict = validateComprehensionSubmission(input, parsed);
       log(
-        `${label} attempt ${attempt}: ${verdict.approved ? "approved" : "rejected"} after ${Date.now() - startedAt}ms via ${completion.provider ?? "provider"}` +
-          (verdict.issues.length > 0 ? ` (${verdict.issues.slice(0, 3).join(" | ")})` : "")
+        `${label} attempt ${attempt}: ${verdict.approved ? "approved" : "rejected"} after ${Date.now() - startedAt}ms;` +
+          ` answer ${completion.text.length} chars via ${completion.provider ?? "provider"}` +
+          (verdict.issues.length > 0 ? `; issues: ${summarizeKinds(verdict.issueCounts)}` : "") +
+          (Object.keys(verdict.repairCounts).length > 0 ? `; repaired in code: ${summarizeKinds(verdict.repairCounts)}` : "")
       );
       if (verdict.normalized) {
         mergeAcceptedFields(accepted, verdict.normalized);
@@ -799,7 +884,7 @@ export async function runSemanticComprehensionOperation(
       lastIssues = [
         err instanceof Error ? err.message : "Model completion failed."
       ];
-      log(`${label} attempt ${attempt}: failed (${lastIssues[0]})`);
+      log(`${label} attempt ${attempt}: failed after ${Date.now() - startedAt}ms (${describeFailure(err)})`);
     }
   }
 

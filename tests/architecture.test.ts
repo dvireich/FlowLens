@@ -548,15 +548,13 @@ describe("Architecture operation with a scripted model", () => {
     expect(prompts[0]).toContain("You have 4 attempts in total");
   });
 
-  it("retries with the rejection reasons and is approved after fixing them", async () => {
+  it("asks again with the reasons when a name is not grounded, and is approved after the fix", async () => {
     const broken = validTree() as { layers: Array<Record<string, unknown>> };
     broken.layers[0]!.name = "API Gateway";
     const { runner, prompts } = scripted([`Here you go:\n${JSON.stringify(broken)}`, JSON.stringify(validTree())]);
     const result = await runArchitectureOperation(sampleInput(), runner);
     expect(result.approved).toBe(true);
     expect(result.attempts).toBe(2);
-    expect(prompts[1]).toContain("Previous submission rejected (3 attempts left)");
-    expect(prompts[1]).toContain("# Your previous tree (edit it; do not start over)");
     expect(prompts[1]).toContain('"name":"API Gateway"');
     expect(prompts[1]).toContain("(api, gateway)");
   });
@@ -569,6 +567,99 @@ describe("Architecture operation with a scripted model", () => {
     expect(result.attempts).toBe(4);
     expect(result.output?.layers[0]?.id).toBe("a");
     expect(prompts[3]).toContain("final attempt");
+  });
+
+  it("is approved on the first try when three layer names run past 40 characters, each shortened in code", async () => {
+    const tree = validTree() as { layers: Array<Record<string, unknown>> };
+    tree.layers[0]!.name = "Integrations (CLI, HTTP) that run terminal commands and serve web requests";
+    tree.layers[1]!.name = "Orders & billing — placing orders, charging customers and sending invoices";
+    tree.layers[2]!.name = "Order storage that saves and loads every order in the SQL database";
+    const { runner, prompts } = scripted([JSON.stringify(tree)]);
+    const logs: string[] = [];
+    const result = await runArchitectureOperation(sampleInput(), runner, { log: (m) => logs.push(m) });
+    expect(result.approved).toBe(true);
+    expect(result.attempts).toBe(1);
+    expect(prompts).toHaveLength(1);
+    expect(result.output!.layers.map((l) => l.name)).toEqual(["Integrations (CLI, HTTP)", "Orders & billing", "Storage"]);
+    expect(logs[0]).toMatch(/attempt 1 \(whole tree\): accepted after \d+ms; .*repaired in code: name-fitted×3/);
+  });
+
+  it("asks only for the fields it cannot repair, then accepts the tree without regenerating it", async () => {
+    const tree = validTree() as { layers: Array<Record<string, unknown>> };
+    tree.layers[2]!.name = "src/store.ts";
+    tree.layers[2]!.purpose = "Store.";
+    const fixed = { layers: [{ id: "storage", name: "Order storage", purpose: "Saves and loads orders in the SQL database." }] };
+    const { runner, prompts } = scripted([JSON.stringify(tree), JSON.stringify(fixed)]);
+    const logs: string[] = [];
+    const result = await runArchitectureOperation(sampleInput(), runner, { log: (m) => logs.push(m) });
+    expect(result.approved).toBe(true);
+    expect(result.attempts).toBe(2);
+    expect(prompts[1]).toContain("accepted except for a few layer names or purposes");
+    expect(prompts[1]).not.toContain("# Your previous tree");
+    expect(prompts[1]!.length).toBeLessThan(prompts[0]!.length);
+    expect(result.output!.layers.map((l) => l.name)).toEqual(["Integrations (CLI, HTTP)", "Orders & billing", "Order storage"]);
+    expect(result.output!.layers[0]!.children!.map((c) => c.id)).toEqual(["cli", "web"]);
+    expect(logs[0]).toMatch(/issues: name-is-path×1, purpose-length×1/);
+    expect(logs[1]).toMatch(/attempt 2 \(2 field\(s\) of 1 layer\(s\)\): accepted/);
+    expect(logs.join("\n")).not.toContain("src/store.ts");
+  });
+
+  it("tells the model when its field fix could not be read, and asks for the same fields again", async () => {
+    const tree = validTree() as { layers: Array<Record<string, unknown>> };
+    tree.layers[2]!.name = "src/store.ts";
+    const fixed = { layers: [{ id: "storage", name: "Order storage" }] };
+    const { runner, prompts } = scripted([JSON.stringify(tree), "Sure, I renamed it to Order storage.", JSON.stringify(fixed)]);
+    const logs: string[] = [];
+    const result = await runArchitectureOperation(sampleInput(), runner, { log: (m) => logs.push(m) });
+    expect(result.approved).toBe(true);
+    expect(result.attempts).toBe(3);
+    expect(prompts[1]).not.toContain("Your previous answer was not a JSON object");
+    expect(prompts[2]).toContain("Your previous answer was not a JSON object");
+    expect(prompts[2]).toContain("accepted except for a few layer names or purposes");
+    expect(logs[1]).toContain("response-shape");
+  });
+
+  it("tells the model when its field fix answers none of the asked layers", async () => {
+    const tree = validTree() as { layers: Array<Record<string, unknown>> };
+    tree.layers[2]!.name = "src/store.ts";
+    const wrongId = { layers: [{ id: "persistence", name: "Order storage" }] };
+    const fixed = { layers: [{ id: "storage", name: "Order storage" }] };
+    const { runner, prompts } = scripted([JSON.stringify(tree), JSON.stringify(wrongId), JSON.stringify(fixed)]);
+    const result = await runArchitectureOperation(sampleInput(), runner);
+    expect(result.approved).toBe(true);
+    expect(result.attempts).toBe(3);
+    expect(prompts[2]).toContain("with the listed ids");
+  });
+
+  it("asks for a new name only for a layer named the same as the one beside it", async () => {
+    const tree = validTree() as { layers: Array<Record<string, unknown>> };
+    tree.layers[2]!.name = "Orders & billing";
+    const fixed = { layers: [{ id: "storage", name: "Order storage" }] };
+    const { runner, prompts } = scripted([JSON.stringify(tree), JSON.stringify(fixed)]);
+    const result = await runArchitectureOperation(sampleInput(), runner);
+    expect(result.approved).toBe(true);
+    expect(result.attempts).toBe(2);
+    expect(prompts[1]).toContain("is the same as a layer beside it");
+    expect(result.output!.layers.map((l) => l.name)).toEqual(["Integrations (CLI, HTTP)", "Orders & billing", "Order storage"]);
+  });
+
+  it("folds layers nested past the depth limit into their ancestor instead of rejecting the tree", () => {
+    const verdict = validateArchitectureSubmission({ ...sampleInput(), limits: { ...sampleInput().limits, maxDepth: 1 } }, validTree());
+    expect(verdict.approved).toBe(true);
+    const integrations = verdict.normalized!.layers[0]!;
+    expect(integrations.children).toBeUndefined();
+    expect(integrations.units).toEqual(["src/cli.ts", "src/http.ts"]);
+    expect(verdict.repairCounts["depth-folded"]).toBe(1);
+  });
+
+  it("still retries the whole tree for a substance error, here too few top-level layers", async () => {
+    const tooFew = { layers: [{ id: "all", name: "Orders", purpose: "Places, bills and stores every order.", units: sampleInput().units.map((u) => u.id) }] };
+    const { runner, prompts } = scripted([JSON.stringify(tooFew), JSON.stringify(validTree())]);
+    const result = await runArchitectureOperation(sampleInput(), runner);
+    expect(result.approved).toBe(true);
+    expect(result.attempts).toBe(2);
+    expect(prompts[1]).toContain("# Your previous tree (edit it; do not start over)");
+    expect(prompts[1]).toContain("The top level has 1 layers; it must have 3..7.");
   });
 
   it("fails without output when the model never submits valid JSON or throws", async () => {
