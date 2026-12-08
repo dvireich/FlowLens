@@ -21719,6 +21719,8 @@ var MoleCodeEngine = class extends EventEmitter {
   designDraftRepo = "";
   /** Target switches under way; a build admitted during one never moves the map afterwards. */
   pendingSwitches = 0;
+  /** The reading of the code each published snapshot came from. */
+  readings = /* @__PURE__ */ new WeakMap();
   /** A build is running: one at a time, and the draft is frozen until it is done. */
   building = false;
   /** The draft revision whose code moved since it was drawn (found at Build): shown as stale. */
@@ -21869,6 +21871,13 @@ var MoleCodeEngine = class extends EventEmitter {
       recordRecentTarget(snap.target);
     } catch {
     }
+  }
+  /**
+   * Which reading of the code a snapshot shows (the same object for every snapshot of it), so a
+   * detail asked for from one map is answered from that reading or refused.
+   */
+  analysisOf(snapshot) {
+    return this.readings.get(snapshot);
   }
   /** The snapshot on screen now, if one was made; never starts a read. */
   get currentSnapshot() {
@@ -22168,6 +22177,8 @@ var MoleCodeEngine = class extends EventEmitter {
       architecture: this.architecture,
       designDraft: this.draftOf(base.target.repoPath)
     };
+    const reading = this.readings.get(base) ?? this.analysis;
+    if (reading) this.readings.set(composed, reading);
     if (composed.designDraft) {
       const placed = withDraftPlacement(composed.designDraft, this.architecture);
       const moved = this.codeMovedUnder(placed) || this.regrouped(placed);
@@ -24359,7 +24370,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "a9fac6985c45" : "dev";
+var BUILD_ID = true ? "8b711b963bc8" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {
@@ -24521,12 +24532,24 @@ async function startMoleCodeServer(options = {}) {
     analysisSeq++;
   });
   const latestAnalysisId = () => `${serverStart}.${analysisSeq.toString(36)}`;
+  const readingIds = /* @__PURE__ */ new WeakMap();
+  let readingSeq = 0;
+  const analysisIdOf = (snap) => {
+    const reading = engine.analysisOf(snap);
+    if (!reading) return latestAnalysisId();
+    let id = readingIds.get(reading);
+    if (!id) {
+      id = `${serverStart}.r${(++readingSeq).toString(36)}`;
+      readingIds.set(reading, id);
+    }
+    return id;
+  };
   const snapshotAnalyses = /* @__PURE__ */ new Map();
   const SNAPSHOT_IDS_KEPT = 256;
   const registerSnapshot = (snap) => {
     const id = snapshotIdOf(snap);
     if (!snapshotAnalyses.has(id)) {
-      snapshotAnalyses.set(id, latestAnalysisId());
+      snapshotAnalyses.set(id, analysisIdOf(snap));
       if (snapshotAnalyses.size > SNAPSHOT_IDS_KEPT) {
         snapshotAnalyses.delete(snapshotAnalyses.keys().next().value);
       }

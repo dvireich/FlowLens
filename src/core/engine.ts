@@ -262,6 +262,8 @@ export class MoleCodeEngine extends EventEmitter {
   private designDraftRepo = "";
   /** Target switches under way; a build admitted during one never moves the map afterwards. */
   private pendingSwitches = 0;
+  /** The reading of the code each published snapshot came from. */
+  private readonly readings = new WeakMap<MoleCodeSnapshot, object>();
   /** A build is running: one at a time, and the draft is frozen until it is done. */
   private building = false;
   /** The draft revision whose code moved since it was drawn (found at Build): shown as stale. */
@@ -436,6 +438,14 @@ export class MoleCodeEngine extends EventEmitter {
     } catch {
       // The list is a convenience; a read-only settings folder must not break the map.
     }
+  }
+
+  /**
+   * Which reading of the code a snapshot shows (the same object for every snapshot of it), so a
+   * detail asked for from one map is answered from that reading or refused.
+   */
+  analysisOf(snapshot: MoleCodeSnapshot): object | undefined {
+    return this.readings.get(snapshot);
   }
 
   /** The snapshot on screen now, if one was made; never starts a read. */
@@ -806,6 +816,10 @@ export class MoleCodeEngine extends EventEmitter {
       architecture: this.architecture,
       designDraft: this.draftOf(base.target.repoPath)
     };
+    // A snapshot re-composed from one on screen (a draft, a build's progress) belongs to the same
+    // reading of the code as it; a new view belongs to the reading it was built from.
+    const reading = this.readings.get(base) ?? this.analysis;
+    if (reading) this.readings.set(composed, reading);
     if (composed.designDraft) {
       const placed = withDraftPlacement(composed.designDraft, this.architecture);
       // Code that moved under the draft, or layers regrouped since it was drawn (the same ids holding
