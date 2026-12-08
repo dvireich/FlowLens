@@ -1204,13 +1204,13 @@ describe("links to a place on the map", () => {
 });
 
 describe("level captions", () => {
-  it("say dive in, back up, the whole system, or over, from the change of layer path", async () => {
-    const { captionKindOf } = await import("../src/ui/components/DiveHint");
+  it("say inside, back to a layer, or back to the whole system, and nothing for a jump across", async () => {
+    const { captionKindOf } = await import("../src/ui/components/LevelCaption");
     expect(captionKindOf([], ["engine"])).toBe("in");
     expect(captionKindOf(["engine"], ["engine", "parsing"])).toBe("in");
     expect(captionKindOf(["engine", "parsing"], ["engine"])).toBe("up");
     expect(captionKindOf(["engine", "parsing"], [])).toBe("top");
-    expect(captionKindOf(["engine", "parsing"], ["engine", "layout"])).toBe("over");
-    expect(captionKindOf(["engine"], ["ui", "map"])).toBe("over");
+    expect(captionKindOf(["engine", "parsing"], ["engine", "layout"])).toBeNull();
+    expect(captionKindOf(["engine"], ["ui", "map"])).toBeNull();
   });
 });

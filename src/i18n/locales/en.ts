@@ -1081,18 +1081,10 @@ export const en = {
     diveIn: "Dive in",
     hintZoomInToEnter: "Keep zooming to enter {name}",
     hintZoomOutToGoUp: "Keep zooming out to go up a layer",
-    diveHint: {
-      title: "Zoom into a layer to dive in",
-      pointer: "Over a layer, pinch or hold {key} and scroll up · zoom out to come back",
-      keyboard: "Press {enter} on {button} to dive in · {esc} to come back",
-      dismiss: "Hide this tip",
-      backTip: "Zoom out, or press {esc}, to come back up"
-    },
     levelCaption: {
-      in: "Diving into {name} — its inner parts",
-      up: "Back up to {name}",
-      over: "Over to {name}",
-      top: "Back up to the whole system"
+      in: "Inside {name}",
+      up: "Back to {name}",
+      top: "Back to the whole system"
     },
     relations: {
       calls: "Calls",
@@ -1285,7 +1277,7 @@ export const en = {
       step1Lead: "Each card is one layer",
       step1: "{lead} of your code; arrows show which layer calls which.",
       step2Lead: "Dive in:",
-      step2: "{lead} double-click a layer or zoom into it.",
+      step2: "{lead} double-click a layer, or zoom in over it (pinch, or {key} + scroll).",
       step3Lead: "Toggle glass sheets",
       step3: "{lead} like {changes} on any level.",
       gotIt: "Got it"

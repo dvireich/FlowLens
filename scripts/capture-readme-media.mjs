@@ -14,8 +14,8 @@
  * encoded with the ffmpeg binary from `ffmpeg-static`.
  *
  * The GIF is narrated: an English subtitle on every beat and a glass bubble on a few important
- * moments, in the product's glass style (see `createNarrator` for the beat API). The in-app level
- * captions ("Diving into ...", "Back up to ...") are the product's own and show up as they happen.
+ * moments, in the product's glass style (see `createNarrator` for the beat API). Subtitles say what is being done;
+ * the app's own level captions ("Inside ...", "Back to ...") name where a pinch went.
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -611,10 +611,7 @@ async function runStory(page, url, { hold, shot, narrate = false }) {
   //    layer deeper when the tree has a changed sub-layer with sub-layers of its own.
   await pointer.glide(await centerOf(layer(dive.id).locator(".fl-arch-layer-purpose")), 550);
   await say.caption("Pinch over a layer to dive into its inner parts");
-  await say.bubble(`[data-testid='arch-layer'][data-layer-id="${dive.id}"]`, "Zoom in here to dive");
   await hold(600);
-  await say.readable();
-  await say.bubble(null);
   await pinch(page, -24, focusIs(page, dive.id));
   await cameraStill(page);
   if (sub) {
@@ -682,7 +679,7 @@ async function runStory(page, url, { hold, shot, narrate = false }) {
   await pointer.click(await centerOf(card.getByRole("button", { name: "Close card" })), 350);
   await cameraStill(page);
   await pointer.glide(await centerOf(layer(here.id).locator(".fl-arch-layer-name")), 450);
-  await say.caption("Zoom out to go back up to the whole system");
+  await say.caption("Pinch out to climb back up");
   await hold(600);
   if (sub) {
     await pinch(page, 24, focusIs(page, dive.id));
@@ -891,11 +888,6 @@ async function main() {
         reducedMotion: "no-preference"
       });
       await context.addInitScript(installDemoCursor);
-      // The film narrates diving itself, so the one-time tips are marked as read.
-      await context.addInitScript(() => {
-        window.localStorage.setItem("molecode.diveHint.seen.v1", "1");
-        window.localStorage.setItem("molecode.diveHint.backTip.v1", "1");
-      });
       // The account button falls back to its monogram, so no personal avatar appears in the media.
       await context.route(/avatars\.githubusercontent\.com|github\.com\/[^/]+\.png/, (route) => route.abort());
       return context;

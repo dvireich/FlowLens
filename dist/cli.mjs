@@ -1085,18 +1085,10 @@ var init_en = __esm({
         diveIn: "Dive in",
         hintZoomInToEnter: "Keep zooming to enter {name}",
         hintZoomOutToGoUp: "Keep zooming out to go up a layer",
-        diveHint: {
-          title: "Zoom into a layer to dive in",
-          pointer: "Over a layer, pinch or hold {key} and scroll up \xB7 zoom out to come back",
-          keyboard: "Press {enter} on {button} to dive in \xB7 {esc} to come back",
-          dismiss: "Hide this tip",
-          backTip: "Zoom out, or press {esc}, to come back up"
-        },
         levelCaption: {
-          in: "Diving into {name} \u2014 its inner parts",
-          up: "Back up to {name}",
-          over: "Over to {name}",
-          top: "Back up to the whole system"
+          in: "Inside {name}",
+          up: "Back to {name}",
+          top: "Back to the whole system"
         },
         relations: {
           calls: "Calls",
@@ -1289,7 +1281,7 @@ var init_en = __esm({
           step1Lead: "Each card is one layer",
           step1: "{lead} of your code; arrows show which layer calls which.",
           step2Lead: "Dive in:",
-          step2: "{lead} double-click a layer or zoom into it.",
+          step2: "{lead} double-click a layer, or zoom in over it (pinch, or {key} + scroll).",
           step3Lead: "Toggle glass sheets",
           step3: "{lead} like {changes} on any level.",
           gotIt: "Got it"
@@ -3350,18 +3342,10 @@ var init_he = __esm({
         diveIn: "\u05E6\u05DC\u05D9\u05DC\u05D4 \u05E4\u05E0\u05D9\u05DE\u05D4",
         hintZoomInToEnter: "\u05DE\u05DE\u05E9\u05D9\u05DB\u05D9\u05DD \u05DC\u05D4\u05D2\u05D3\u05D9\u05DC \u05DB\u05D3\u05D9 \u05DC\u05D4\u05D9\u05DB\u05E0\u05E1 \u05D0\u05DC {name}",
         hintZoomOutToGoUp: "\u05DE\u05DE\u05E9\u05D9\u05DB\u05D9\u05DD \u05DC\u05D4\u05E7\u05D8\u05D9\u05DF \u05DB\u05D3\u05D9 \u05DC\u05E2\u05DC\u05D5\u05EA \u05E9\u05DB\u05D1\u05D4",
-        diveHint: {
-          title: "\u05DB\u05D3\u05D9 \u05DC\u05E6\u05DC\u05D5\u05DC \u05DC\u05EA\u05D5\u05DA \u05E9\u05DB\u05D1\u05D4, \u05DE\u05D2\u05D3\u05D9\u05DC\u05D9\u05DD \u05D0\u05EA \u05D4\u05EA\u05E6\u05D5\u05D2\u05D4 \u05DE\u05E2\u05DC\u05D9\u05D4",
-          pointer: "\u05DE\u05E2\u05DC \u05D4\u05E9\u05DB\u05D1\u05D4 \u05E6\u05D5\u05D1\u05D8\u05D9\u05DD, \u05D0\u05D5 \u05DE\u05D7\u05D6\u05D9\u05E7\u05D9\u05DD {key} \u05D5\u05D2\u05D5\u05DC\u05DC\u05D9\u05DD \u05DC\u05DE\u05E2\u05DC\u05D4 \xB7 \u05DE\u05E7\u05D8\u05D9\u05E0\u05D9\u05DD \u05DB\u05D3\u05D9 \u05DC\u05D7\u05D6\u05D5\u05E8",
-          keyboard: "\u05DC\u05D5\u05D7\u05E6\u05D9\u05DD {enter} \u05E2\u05DC {button} \u05DB\u05D3\u05D9 \u05DC\u05E6\u05DC\u05D5\u05DC \xB7 {esc} \u05DB\u05D3\u05D9 \u05DC\u05D7\u05D6\u05D5\u05E8",
-          dismiss: "\u05D4\u05E1\u05EA\u05E8\u05EA \u05D4\u05D8\u05D9\u05E4",
-          backTip: "\u05DE\u05E7\u05D8\u05D9\u05E0\u05D9\u05DD, \u05D0\u05D5 \u05DC\u05D5\u05D7\u05E6\u05D9\u05DD {esc}, \u05DB\u05D3\u05D9 \u05DC\u05E2\u05DC\u05D5\u05EA \u05D7\u05D6\u05E8\u05D4"
-        },
         levelCaption: {
-          in: "\u05E6\u05D5\u05DC\u05DC\u05D9\u05DD \u05DC\u05EA\u05D5\u05DA {name} \u2014 \u05DE\u05D4 \u05E9\u05D1\u05E4\u05E0\u05D9\u05DD",
-          up: "\u05E2\u05D5\u05DC\u05D9\u05DD \u05D7\u05D6\u05E8\u05D4 \u05D0\u05DC {name}",
-          over: "\u05E2\u05D5\u05D1\u05E8\u05D9\u05DD \u05D0\u05DC {name}",
-          top: "\u05E2\u05D5\u05DC\u05D9\u05DD \u05D7\u05D6\u05E8\u05D4 \u05D0\u05DC \u05DB\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA"
+          in: "\u05D1\u05EA\u05D5\u05DA {name}",
+          up: "\u05D7\u05D6\u05E8\u05D4 \u05D0\u05DC {name}",
+          top: "\u05D7\u05D6\u05E8\u05D4 \u05D0\u05DC \u05DB\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA"
         },
         relations: {
           calls: "\u05E0\u05E7\u05E8\u05D0\u05EA \u05DE\u05DB\u05D0\u05DF",
@@ -3554,7 +3538,7 @@ var init_he = __esm({
           step1Lead: "\u05DB\u05DC \u05DB\u05E8\u05D8\u05D9\u05E1 \u05D4\u05D5\u05D0 \u05E9\u05DB\u05D1\u05D4 \u05D0\u05D7\u05EA",
           step1: "{lead} \u05D1\u05E7\u05D5\u05D3, \u05D5\u05D4\u05D7\u05D9\u05E6\u05D9\u05DD \u05DE\u05E8\u05D0\u05D9\u05DD \u05D0\u05D9\u05D6\u05D5 \u05E9\u05DB\u05D1\u05D4 \u05E7\u05D5\u05E8\u05D0\u05EA \u05DC\u05D0\u05D9\u05D6\u05D5.",
           step2Lead: "\u05E6\u05DC\u05D9\u05DC\u05D4 \u05E4\u05E0\u05D9\u05DE\u05D4:",
-          step2: "{lead} \u05DC\u05D7\u05D9\u05E6\u05D4 \u05DB\u05E4\u05D5\u05DC\u05D4 \u05E2\u05DC \u05E9\u05DB\u05D1\u05D4, \u05D0\u05D5 \u05D4\u05D2\u05D3\u05DC\u05D4 \u05DC\u05EA\u05D5\u05DB\u05D4.",
+          step2: "{lead} \u05DC\u05D7\u05D9\u05E6\u05D4 \u05DB\u05E4\u05D5\u05DC\u05D4 \u05E2\u05DC \u05E9\u05DB\u05D1\u05D4, \u05D0\u05D5 \u05D4\u05D2\u05D3\u05DC\u05D4 \u05DE\u05E2\u05DC\u05D9\u05D4 (\u05E6\u05D1\u05D9\u05D8\u05D4, \u05D0\u05D5 {key} + \u05D2\u05DC\u05D9\u05DC\u05D4).",
           step3Lead: "\u05E9\u05DB\u05D1\u05D5\u05EA \u05D6\u05DB\u05D5\u05DB\u05D9\u05EA",
           step3: "\u05D1\u05DB\u05DC \u05E8\u05DE\u05D4 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05D3\u05DC\u05D9\u05E7 {lead} \u05DB\u05DE\u05D5 {changes}.",
           gotIt: "\u05D4\u05D1\u05E0\u05EA\u05D9"
@@ -23189,7 +23173,7 @@ init_recent_targets();
 init_target_errors();
 
 // src/build-id.ts
-var BUILD_ID = true ? "e18967d6c600" : "dev";
+var BUILD_ID = true ? "875543fbbaf2" : "dev";
 
 // src/server/http-server.ts
 init_i18n();

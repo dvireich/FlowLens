@@ -5715,6 +5715,20 @@ textarea {
 .fl-coach-steps li strong {
   color: var(--fl-text-primary);
 }
+.fl-coach-key {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid rgba(165, 180, 252, 0.45);
+  background: rgba(129, 140, 248, 0.16);
+  color: var(--fl-text-primary);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
 .fl-coach-num {
   width: 17px;
   height: 17px;
