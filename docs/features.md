@@ -10,7 +10,7 @@ The [README](../README.md) draws it in 3D. In words:
 |---|---|
 | **Layer** | A part of the system with one job, named from what its code does. |
 | **Call arrow** | This layer calls that one. Hover it to see why. |
-| **Dive** | Zoom (or pinch), double-click or press *Dive in* to open a layer in place. Esc goes back up. |
+| **Dive** | Zoom (or pinch), double-click or press *Dive in* to open a layer in place. Esc goes back up. The first few times a pinch or Ctrl/⌘ + scroll crosses a level, a short caption says where it took you (*Inside Engine*, *Back to the whole system*). |
 | **Flow** | A journey that runs through a layer, told as a short story, step by step down to the code. |
 | **Glass layer** | A sheet over the map: changes, plans, improvements or possibly dead code. |
 | **Card** | Select anything to see what it does and calls, then ask about it or change it. |

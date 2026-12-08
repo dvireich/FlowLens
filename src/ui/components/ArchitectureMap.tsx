@@ -32,6 +32,7 @@ import {
   type Box as SheetBox
 } from "../sheetPlacement";
 import { NeighbourPillList, type NeighbourPillItem } from "./NeighbourPills";
+import { LevelCaption, type ZoomGesture } from "./LevelCaption";
 import { ArchitectureLayerSheets } from "./LayerSheets";
 import type { LayerVisibilityState } from "./StrataNavigator";
 import type { AnchorBox, MapObstacle } from "../layerSheetModel";
@@ -891,6 +892,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
 
   // Wheel: pan, or ctrl/pinch zoom that dives into the sub-layer under the cursor ---------------
   const callbacksRef = useRef({ onDive, onGoUp });
+  const zoomGestureRef = useRef<ZoomGesture>(null);
   callbacksRef.current = { onDive, onGoUp };
   const updateHint = useCallback((text: string | null) => {
     const el = hintPillRef.current;
@@ -970,6 +972,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
             armed = false;
             lastFire = now;
             updateHint(null);
+            zoomGestureRef.current = { direction: "in", at: now };
             callbacksRef.current.onDive(hit.id);
           } else {
             updateHint(translate("architecture.hintZoomInToEnter", { name: hit.layer.name }));
@@ -986,6 +989,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
           armed = false;
           lastFire = now;
           updateHint(null);
+          zoomGestureRef.current = { direction: "out", at: now };
           callbacksRef.current.onGoUp();
         } else {
           updateHint(translate("architecture.hintZoomOutToGoUp"));
@@ -1322,6 +1326,12 @@ export const ArchitectureMap = memo(function ArchitectureMap({
         data-active="0"
         style={{ opacity: 0 }}
         aria-live="polite"
+      />
+      <LevelCaption
+        viewportRef={viewportRef}
+        focusPath={focusPath}
+        focusName={layout.layers.find((l) => l.id === layout.focusId)?.layer.name ?? null}
+        gestureRef={zoomGestureRef}
       />
 
       <div ref={planeRef} className="fl-world-plane fl-arch-plane">

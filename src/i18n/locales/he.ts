@@ -1106,6 +1106,11 @@ export const he: typeof en = {
     diveIn: "צלילה פנימה",
     hintZoomInToEnter: "ממשיכים להגדיל כדי להיכנס אל {name}",
     hintZoomOutToGoUp: "ממשיכים להקטין כדי לעלות שכבה",
+    levelCaption: {
+      in: "בתוך {name}",
+      up: "חזרה אל {name}",
+      top: "חזרה אל כל המערכת"
+    },
     relations: {
       calls: "נקראת מכאן",
       calledBy: "קוראת לכאן",
@@ -1297,7 +1302,7 @@ export const he: typeof en = {
       step1Lead: "כל כרטיס הוא שכבה אחת",
       step1: "{lead} בקוד, והחיצים מראים איזו שכבה קוראת לאיזו.",
       step2Lead: "צלילה פנימה:",
-      step2: "{lead} לחיצה כפולה על שכבה, או הגדלה לתוכה.",
+      step2: "{lead} לחיצה כפולה על שכבה, או הגדלה מעליה (צביטה, או {key} + גלילה).",
       step3Lead: "שכבות זכוכית",
       step3: "בכל רמה אפשר להדליק {lead} כמו {changes}.",
       gotIt: "הבנתי"

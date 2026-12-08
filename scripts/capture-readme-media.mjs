@@ -12,6 +12,10 @@
  * server runs from the built `dist/cli.mjs`; Playwright drives it at 1600x1000, device scale 2,
  * dark theme. Frames are recorded with the DevTools screencast in slow motion (`--slowmo`) and
  * encoded with the ffmpeg binary from `ffmpeg-static`.
+ *
+ * The GIF is narrated: an English subtitle on every beat and a glass bubble on a few important
+ * moments, in the product's glass style (see `createNarrator` for the beat API). Subtitles say what is being done;
+ * the app's own level captions ("Inside ...", "Back to ...") name where a pinch went.
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -298,6 +302,103 @@ function installDemoCursor() {
   window.__demoCursor = (show) => cursor.classList.toggle("is-hidden", !show);
 }
 
+/**
+ * The film's narration, in the product's glass style: a one-line subtitle strip low on the screen
+ * and one small bubble with a pointer, anchored to an element. Runs in the page.
+ */
+function installNarration() {
+  const style = document.createElement("style");
+  style.textContent = `
+    #demo-caption { position: fixed; left: 50%; bottom: 104px; z-index: 2147483640; pointer-events: none;
+      max-width: 1300px; padding: 12px 30px; border-radius: 999px; white-space: nowrap;
+      font: 650 30px/1.25 Inter, system-ui, sans-serif; color: #f8fafc; letter-spacing: .005em;
+      background: linear-gradient(145deg, rgba(24,32,54,.9), rgba(12,17,30,.94));
+      border: 1px solid rgba(255,255,255,.18); box-shadow: 0 18px 42px -12px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.22);
+      transform: translateX(-50%); opacity: 0; transition: opacity 260ms ease; }
+    #demo-caption.is-shown { opacity: 1; }
+    #demo-bubble { position: fixed; left: 0; top: 0; z-index: 2147483641; pointer-events: none; max-width: 420px;
+      padding: 10px 16px; border-radius: 14px; font: 650 24px/1.3 Inter, system-ui, sans-serif; color: #f8fafc;
+      background: linear-gradient(150deg, rgba(67,56,202,.62), rgba(30,27,75,.95) 45%, rgba(15,23,42,.97));
+      border: 1px solid rgba(129,140,248,.6); box-shadow: 0 18px 36px -14px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.28);
+      opacity: 0; transform: scale(.92); transition: opacity 220ms ease, transform 320ms cubic-bezier(.22,1,.36,1); }
+    #demo-bubble.is-shown { opacity: 1; transform: scale(1); }
+    #demo-bubble::after { content: ""; position: absolute; left: var(--tip-x, 50%); width: 14px; height: 14px; margin-left: -7px;
+      background: rgb(26,24,66); border: 1px solid rgba(129,140,248,.6); transform: rotate(45deg); }
+    #demo-bubble[data-side="above"]::after { bottom: -8px; border-top: 0; border-left: 0; }
+    #demo-bubble[data-side="below"]::after { top: -8px; border-bottom: 0; border-right: 0; }`;
+  const caption = document.createElement("div");
+  caption.id = "demo-caption";
+  const bubble = document.createElement("div");
+  bubble.id = "demo-bubble";
+  const mount = () => {
+    document.head.appendChild(style);
+    document.body.append(caption, bubble);
+  };
+  if (document.body) mount();
+  else document.addEventListener("DOMContentLoaded", mount, { once: true });
+  window.__demoCaption = (text) => {
+    if (text) caption.textContent = text;
+    caption.classList.toggle("is-shown", Boolean(text));
+  };
+  window.__demoBubble = (selector, text) => {
+    bubble.classList.remove("is-shown");
+    if (!selector) return true;
+    const target = document.querySelector(selector);
+    const r = target?.getBoundingClientRect();
+    if (!r || r.width === 0) return false;
+    bubble.textContent = text;
+    bubble.style.left = "0px";
+    bubble.style.top = "0px";
+    const w = bubble.offsetWidth;
+    const h = bubble.offsetHeight;
+    const side = r.top - h - 16 > 72 ? "above" : "below";
+    const left = Math.min(window.innerWidth - w - 16, Math.max(16, r.left + r.width / 2 - w / 2));
+    bubble.style.left = `${left}px`;
+    bubble.style.top = `${side === "above" ? r.top - h - 14 : r.bottom + 14}px`;
+    bubble.style.setProperty("--tip-x", `${Math.min(w - 18, Math.max(18, r.left + r.width / 2 - left))}px`);
+    bubble.style.transformOrigin = `${r.left + r.width / 2 - left}px ${side === "above" ? "100%" : "0"}`;
+    bubble.dataset.side = side;
+    requestAnimationFrame(() => bubble.classList.add("is-shown"));
+    return true;
+  };
+}
+
+/**
+ * The beat API every story beat narrates with (a later beat, such as the design draft, reuses it):
+ *
+ *   await say.caption("Pinch over a layer to dive into its inner parts");  // one line, ~8 words
+ *   await say.bubble("[data-testid='toast-action']", "One click builds the PR");  // important moments only
+ *   await say.bubble(null);                                                // hide the bubble
+ *
+ * A new subtitle waits until the previous one has been on screen long enough to read (2s plus
+ * 0.1s per word, story time). At most one bubble shows at a time; a new one replaces the last.
+ * Without narration (the stills) every call is a no-op.
+ */
+function createNarrator(page, enabled) {
+  let shownAt = 0;
+  let readMs = 0;
+  const readable = async () => {
+    const left = readMs - (Date.now() - shownAt) / pace;
+    if (left > 0) await wait(left);
+  };
+  return {
+    async caption(text) {
+      if (!enabled) return;
+      await readable();
+      await page.evaluate((t) => window.__demoCaption(t), text ?? "");
+      shownAt = Date.now();
+      readMs = text ? 2000 + 100 * text.split(/\s+/).length : 0;
+    },
+    async bubble(selector, text = "") {
+      if (!enabled) return;
+      const shown = await page.evaluate(({ s, t }) => window.__demoBubble(s, t), { s: selector, t: text });
+      if (!shown) log(`no bubble: ${selector} is not on screen`);
+    },
+    /** Lets the last subtitle finish being read. */
+    readable: () => (enabled ? readable() : Promise.resolve())
+  };
+}
+
 async function settle(page, minMs = 350) {
   await page.waitForTimeout(minMs * pace);
   await page.waitForFunction(
@@ -488,7 +589,8 @@ function createPointer(page, start) {
 // The story (shared by the GIF and the stills)
 // ---------------------------------------------------------------------------------------------
 
-async function runStory(page, url, { hold, shot }) {
+async function runStory(page, url, { hold, shot, narrate = false }) {
+  const say = createNarrator(page, narrate);
   const { dive, sub, select, call } = await pickStory(page, url);
   const layer = (id) => page.locator(`[data-testid='arch-layer'][data-layer-id="${id}"]`);
   const pointer = createPointer(page, { x: VIEWPORT.width * 0.62, y: VIEWPORT.height * 0.86 });
@@ -496,6 +598,7 @@ async function runStory(page, url, { hold, shot }) {
 
   // 1. The big picture.
   await shot("molecode-overview");
+  await say.caption("Your repo as a map: each box is a real layer");
   await hold(800);
 
   // 2. Hover a call: why does this layer call that one?
@@ -506,10 +609,13 @@ async function runStory(page, url, { hold, shot }) {
   // 3. Pinch-zoom into a layer: it opens in place and the world around it blurs. Keep going one
   //    layer deeper when the tree has a changed sub-layer with sub-layers of its own.
   await pointer.glide(await centerOf(layer(dive.id).locator(".fl-arch-layer-purpose")), 550);
+  await say.caption("Pinch over a layer to dive into its inner parts");
+  await hold(600);
   await pinch(page, -24, focusIs(page, dive.id));
   await cameraStill(page);
   if (sub) {
     await pointer.glide(await centerOf(layer(sub.id).locator(".fl-arch-layer-purpose")), 450);
+    await hold(600);
     await pinch(page, -24, focusIs(page, sub.id));
     await cameraStill(page);
   }
@@ -535,6 +641,7 @@ async function runStory(page, url, { hold, shot }) {
   // 6. The Changes glass layer.
   const changesToggle = page.getByTestId("layer-toggle-change");
   if (await changesToggle.isVisible()) {
+    await say.caption("The Changes layer shows what this branch touched");
     await pointer.click(await centerOf(changesToggle), 500);
     await cameraStill(page);
     await hold(1100);
@@ -550,10 +657,12 @@ async function runStory(page, url, { hold, shot }) {
   await page.getByTestId("context-card").waitFor();
   await cameraStill(page);
   await shot("molecode-context-card");
+  await say.bubble(null);
   await hold(1000);
 
   // 8. Ask about it.
   const card = page.getByTestId("context-card");
+  await say.caption("Select a layer and ask anything about it");
   await pointer.click(await centerOf(card.getByRole("button", { name: "Ask about this" })), 550);
   await page.getByTestId("composer-input").waitFor();
   await wait(200);
@@ -564,6 +673,8 @@ async function runStory(page, url, { hold, shot }) {
   await pointer.click(await centerOf(card.getByRole("button", { name: "Close card" })), 350);
   await cameraStill(page);
   await pointer.glide(await centerOf(layer(here.id).locator(".fl-arch-layer-name")), 450);
+  await say.caption("Pinch out to climb back up");
+  await hold(600);
   if (sub) {
     await pinch(page, 24, focusIs(page, dive.id));
     // The map ignores a gesture that carries on past a level change, as a trackpad lift-off would.
@@ -575,6 +686,7 @@ async function runStory(page, url, { hold, shot }) {
 
   // 10. Change the design: right-click a layer and split it. The proposal draws at once as the
   //     planned layer, with Implement with agent → PR on offer (not pressed: no pull request).
+  await say.caption("Describe a design change: it shows as an amber draft");
   await pointer.click(await centerOf(layer(dive.id).locator(".fl-arch-layer-purpose")), 300, "right");
   await page.getByTestId("map-context-menu").waitFor();
   const split = page.locator("[data-menu-item='design:split']");
@@ -585,11 +697,19 @@ async function runStory(page, url, { hold, shot }) {
     await pointer.click(await centerOf(page.getByTestId("design-submit")), 250);
     await page.locator(`[data-testid='arch-plan-split'][data-layer-id="${dive.id}"]`).waitFor();
     await pointer.glide(await centerOf(page.getByTestId("toast-action")), 300);
+    await say.bubble("[data-testid='toast-action']", "One click hands it to an agent for a PR");
     await hold(550);
+    await say.readable();
   } else {
     log(`${dive.name} has nothing to split`);
     await page.keyboard.press("Escape");
   }
+}
+
+/** Discards every design proposal, so each pass starts from the real map. */
+async function discardProposals(request, url) {
+  const { plans = [] } = await (await request.get(`${url}api/plans`)).json();
+  for (const plan of plans) await request.delete(`${url}api/plans/${plan.id}`);
 }
 
 /** Switches the explanation language and waits until the map's prose is in it (AI text when used). */
@@ -729,7 +849,12 @@ function encode(listFile, masterFile) {
     { width: 800, fps: 15, colors: 128 },
     { width: 760, fps: 15, colors: 128 },
     { width: 720, fps: 15, colors: 128 },
-    { width: 760, fps: 12, colors: 128 }
+    { width: 760, fps: 12, colors: 128 },
+    // The narrated story is longer: mostly still frames with a subtitle, so fewer frames and
+    // colours cost little in clarity.
+    { width: 800, fps: 10, colors: 96 },
+    { width: 760, fps: 10, colors: 80 },
+    { width: 720, fps: 8, colors: 72 }
   ]) {
     // Dropping near-duplicate frames (the camera's sub-pixel settle) keeps the size for real motion.
     ffmpeg([
@@ -781,6 +906,7 @@ async function main() {
 
     if (only === "all" || only === "stills") {
       const context = await newContext();
+      await discardProposals(context.request, server.url);
       const page = await openMap(context, server.url);
       await runStory(page, server.url, {
         hold: async () => {},
@@ -796,14 +922,16 @@ async function main() {
 
     if (only === "all" || only === "gif") {
       const context = await newContext(videoScale);
+      await discardProposals(context.request, server.url);
       await context.addInitScript(installTimeWarp, 1 / slowmo);
+      await context.addInitScript(installNarration);
       pace = slowmo;
       const page = await openMap(context, server.url, { rate: 1 / slowmo });
       await page.evaluate(() => window.__demoCursor(true));
       const framesDir = path.join(temp, "frames");
       fs.mkdirSync(framesDir, { recursive: true });
       const stop = await startScreencast(page, framesDir);
-      await runStory(page, server.url, { hold: wait, shot: async () => {} });
+      await runStory(page, server.url, { hold: wait, shot: async () => {}, narrate: true });
       const recording = await stop();
       pace = 1;
       await context.close();
@@ -818,6 +946,7 @@ async function main() {
     // Last, because the server stays in Hebrew afterwards.
     if (only === "all" || only === "stills") {
       const hebrew = await newContext(DEVICE_SCALE, "he-IL");
+      await discardProposals(hebrew.request, server.url);
       log("switching the map to Hebrew...");
       await switchLanguage(hebrew.request, server.url, "he");
       const page = await openMap(hebrew, server.url);

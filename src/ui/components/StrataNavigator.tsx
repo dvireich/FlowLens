@@ -143,6 +143,12 @@ function MiniGlassStairs({
   );
 }
 
+/** The key held with the wheel to zoom: ⌘ on Apple devices, Ctrl elsewhere. */
+function zoomKeyName(): string {
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  return /mac|iphone|ipad/i.test(nav.userAgentData?.platform ?? nav.userAgent) ? "⌘" : "Ctrl";
+}
+
 function CoachGuide({ onDismiss }: { onDismiss: () => void }) {
   const t = useT();
   return (
@@ -178,7 +184,7 @@ function CoachGuide({ onDismiss }: { onDismiss: () => void }) {
           <span className="fl-coach-text">
             <Trans
               k="navigator.coach.step2"
-              values={{ lead: <strong>{t("navigator.coach.step2Lead")}</strong> }}
+              values={{ lead: <strong>{t("navigator.coach.step2Lead")}</strong>, key: <kbd className="fl-coach-key">{zoomKeyName()}</kbd> }}
             />
           </span>
         </li>
