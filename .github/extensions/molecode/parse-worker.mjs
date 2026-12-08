@@ -1242,6 +1242,7 @@ var en = {
     errors: {
       unknownOp: "MoleCode does not know that design change.",
       unknownEdit: "That change is no longer in the draft.",
+      nothingToUndo: "There is nothing to undo: this is how the draft started.",
       noDraft: "There is no draft to build.",
       draftEmpty: "The draft has no changes left.",
       intentEmpty: "Describe the change first.",
@@ -1315,7 +1316,17 @@ var en = {
       discard: "Discard draft",
       discarded: "Draft discarded",
       stale: "The map was drawn again, so this draft no longer fits it.",
-      redraw: "Draw again"
+      redraw: "Draw again",
+      undo: "Undo",
+      undoHint: "Step back to the draft before your last change (Ctrl+Z)",
+      undone: "Back to the draft before your last change"
+    },
+    tweaks: {
+      removeCall: "Take away the call from {from} to {to}",
+      connect: "Draw a call from {name}",
+      connectHint: "Drag to the layer {name} should call, or press here and then choose it",
+      connecting: "Choose the layer {name} should call. Esc stops.",
+      connectTo: "Make {from} call {to}"
     },
     popover: {
       why: "Why:",
@@ -1326,6 +1337,10 @@ var en = {
       kept: "Kept",
       drop: "Drop",
       dropHint: "Drop this change (Delete)",
+      rename: "Rename",
+      renameLabel: "New name",
+      renameSave: "Save",
+      byUser: "You drew this on the map.",
       close: "Close"
     }
   },
@@ -3654,6 +3669,7 @@ var he = {
     },
     errors: {
       unknownOp: "MoleCode \u05DC\u05D0 \u05DE\u05DB\u05D9\u05E8 \u05D0\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05E2\u05D9\u05E6\u05D5\u05D1 \u05D4\u05D6\u05D4.",
+      nothingToUndo: "\u05D0\u05D9\u05DF \u05DE\u05D4 \u05DC\u05D1\u05D8\u05DC: \u05DB\u05DA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D4\u05EA\u05D7\u05D9\u05DC\u05D4.",
       unknownEdit: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05D1\u05D8\u05D9\u05D5\u05D8\u05D4.",
       noDraft: "\u05D0\u05D9\u05DF \u05D8\u05D9\u05D5\u05D8\u05D4 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4.",
       draftEmpty: "\u05DC\u05D0 \u05E0\u05E9\u05D0\u05E8\u05D5 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05D8\u05D9\u05D5\u05D8\u05D4.",
@@ -3728,7 +3744,17 @@ var he = {
       discard: "\u05DE\u05D7\u05D9\u05E7\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4",
       discarded: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E0\u05DE\u05D7\u05E7\u05D4",
       stale: "\u05D4\u05DE\u05E4\u05D4 \u05E9\u05D5\u05E8\u05D8\u05D8\u05D4 \u05DE\u05D7\u05D3\u05E9, \u05D5\u05DC\u05DB\u05DF \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05EA\u05D0\u05D9\u05DE\u05D4 \u05DC\u05D4.",
-      redraw: "\u05DC\u05E9\u05E8\u05D8\u05D8 \u05E9\u05D5\u05D1"
+      redraw: "\u05DC\u05E9\u05E8\u05D8\u05D8 \u05E9\u05D5\u05D1",
+      undo: "\u05D1\u05D9\u05D8\u05D5\u05DC",
+      undoHint: "\u05D7\u05D6\u05E8\u05D4 \u05DC\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05DC\u05E4\u05E0\u05D9 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF (Ctrl+Z)",
+      undone: "\u05D7\u05D6\u05E8\u05E0\u05D5 \u05DC\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05DC\u05E4\u05E0\u05D9 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF"
+    },
+    tweaks: {
+      removeCall: "\u05DC\u05D4\u05E4\u05E1\u05D9\u05E7 \u05D0\u05EA \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 \u05DE-{from} \u05D0\u05DC {to}",
+      connect: "\u05DC\u05E9\u05E8\u05D8\u05D8 \u05E7\u05E8\u05D9\u05D0\u05D4 \u05DE-{name}",
+      connectHint: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D2\u05E8\u05D5\u05E8 \u05D0\u05DC \u05D4\u05E9\u05DB\u05D1\u05D4 \u05E9-{name} \u05E6\u05E8\u05D9\u05DB\u05D4 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05DC\u05D4, \u05D0\u05D5 \u05DC\u05DC\u05D7\u05D5\u05E5 \u05DB\u05D0\u05DF \u05D5\u05D0\u05D6 \u05DC\u05D1\u05D7\u05D5\u05E8 \u05D0\u05D5\u05EA\u05D4",
+      connecting: "\u05D1\u05D7\u05E8\u05D5 \u05D0\u05EA \u05D4\u05E9\u05DB\u05D1\u05D4 \u05E9-{name} \u05E6\u05E8\u05D9\u05DB\u05D4 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05DC\u05D4. Esc \u05DE\u05E4\u05E1\u05D9\u05E7.",
+      connectTo: "\u05E9-{from} \u05EA\u05E7\u05E8\u05D0 \u05DC-{to}"
     },
     popover: {
       why: "\u05DC\u05DE\u05D4:",
@@ -3739,6 +3765,10 @@ var he = {
       kept: "\u05D4\u05D5\u05E9\u05D0\u05E8",
       drop: "\u05DC\u05D4\u05E1\u05D9\u05E8",
       dropHint: "\u05D4\u05E1\u05E8\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4 (Delete)",
+      rename: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E9\u05DD",
+      renameLabel: "\u05E9\u05DD \u05D7\u05D3\u05E9",
+      renameSave: "\u05E9\u05DE\u05D9\u05E8\u05D4",
+      byUser: "\u05E9\u05E8\u05D8\u05D8\u05EA \u05D0\u05EA \u05D6\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4.",
       close: "\u05E1\u05D2\u05D9\u05E8\u05D4"
     }
   },

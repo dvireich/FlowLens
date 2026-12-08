@@ -1261,6 +1261,7 @@ var init_en = __esm({
         errors: {
           unknownOp: "MoleCode does not know that design change.",
           unknownEdit: "That change is no longer in the draft.",
+          nothingToUndo: "There is nothing to undo: this is how the draft started.",
           noDraft: "There is no draft to build.",
           draftEmpty: "The draft has no changes left.",
           intentEmpty: "Describe the change first.",
@@ -1334,7 +1335,17 @@ var init_en = __esm({
           discard: "Discard draft",
           discarded: "Draft discarded",
           stale: "The map was drawn again, so this draft no longer fits it.",
-          redraw: "Draw again"
+          redraw: "Draw again",
+          undo: "Undo",
+          undoHint: "Step back to the draft before your last change (Ctrl+Z)",
+          undone: "Back to the draft before your last change"
+        },
+        tweaks: {
+          removeCall: "Take away the call from {from} to {to}",
+          connect: "Draw a call from {name}",
+          connectHint: "Drag to the layer {name} should call, or press here and then choose it",
+          connecting: "Choose the layer {name} should call. Esc stops.",
+          connectTo: "Make {from} call {to}"
         },
         popover: {
           why: "Why:",
@@ -1345,6 +1356,10 @@ var init_en = __esm({
           kept: "Kept",
           drop: "Drop",
           dropHint: "Drop this change (Delete)",
+          rename: "Rename",
+          renameLabel: "New name",
+          renameSave: "Save",
+          byUser: "You drew this on the map.",
           close: "Close"
         }
       },
@@ -3680,6 +3695,7 @@ var init_he = __esm({
         },
         errors: {
           unknownOp: "MoleCode \u05DC\u05D0 \u05DE\u05DB\u05D9\u05E8 \u05D0\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05E2\u05D9\u05E6\u05D5\u05D1 \u05D4\u05D6\u05D4.",
+          nothingToUndo: "\u05D0\u05D9\u05DF \u05DE\u05D4 \u05DC\u05D1\u05D8\u05DC: \u05DB\u05DA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D4\u05EA\u05D7\u05D9\u05DC\u05D4.",
           unknownEdit: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05D1\u05D8\u05D9\u05D5\u05D8\u05D4.",
           noDraft: "\u05D0\u05D9\u05DF \u05D8\u05D9\u05D5\u05D8\u05D4 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4.",
           draftEmpty: "\u05DC\u05D0 \u05E0\u05E9\u05D0\u05E8\u05D5 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05D8\u05D9\u05D5\u05D8\u05D4.",
@@ -3754,7 +3770,17 @@ var init_he = __esm({
           discard: "\u05DE\u05D7\u05D9\u05E7\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4",
           discarded: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E0\u05DE\u05D7\u05E7\u05D4",
           stale: "\u05D4\u05DE\u05E4\u05D4 \u05E9\u05D5\u05E8\u05D8\u05D8\u05D4 \u05DE\u05D7\u05D3\u05E9, \u05D5\u05DC\u05DB\u05DF \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05EA\u05D0\u05D9\u05DE\u05D4 \u05DC\u05D4.",
-          redraw: "\u05DC\u05E9\u05E8\u05D8\u05D8 \u05E9\u05D5\u05D1"
+          redraw: "\u05DC\u05E9\u05E8\u05D8\u05D8 \u05E9\u05D5\u05D1",
+          undo: "\u05D1\u05D9\u05D8\u05D5\u05DC",
+          undoHint: "\u05D7\u05D6\u05E8\u05D4 \u05DC\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05DC\u05E4\u05E0\u05D9 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF (Ctrl+Z)",
+          undone: "\u05D7\u05D6\u05E8\u05E0\u05D5 \u05DC\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05DC\u05E4\u05E0\u05D9 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF"
+        },
+        tweaks: {
+          removeCall: "\u05DC\u05D4\u05E4\u05E1\u05D9\u05E7 \u05D0\u05EA \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 \u05DE-{from} \u05D0\u05DC {to}",
+          connect: "\u05DC\u05E9\u05E8\u05D8\u05D8 \u05E7\u05E8\u05D9\u05D0\u05D4 \u05DE-{name}",
+          connectHint: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D2\u05E8\u05D5\u05E8 \u05D0\u05DC \u05D4\u05E9\u05DB\u05D1\u05D4 \u05E9-{name} \u05E6\u05E8\u05D9\u05DB\u05D4 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05DC\u05D4, \u05D0\u05D5 \u05DC\u05DC\u05D7\u05D5\u05E5 \u05DB\u05D0\u05DF \u05D5\u05D0\u05D6 \u05DC\u05D1\u05D7\u05D5\u05E8 \u05D0\u05D5\u05EA\u05D4",
+          connecting: "\u05D1\u05D7\u05E8\u05D5 \u05D0\u05EA \u05D4\u05E9\u05DB\u05D1\u05D4 \u05E9-{name} \u05E6\u05E8\u05D9\u05DB\u05D4 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05DC\u05D4. Esc \u05DE\u05E4\u05E1\u05D9\u05E7.",
+          connectTo: "\u05E9-{from} \u05EA\u05E7\u05E8\u05D0 \u05DC-{to}"
         },
         popover: {
           why: "\u05DC\u05DE\u05D4:",
@@ -3765,6 +3791,10 @@ var init_he = __esm({
           kept: "\u05D4\u05D5\u05E9\u05D0\u05E8",
           drop: "\u05DC\u05D4\u05E1\u05D9\u05E8",
           dropHint: "\u05D4\u05E1\u05E8\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4 (Delete)",
+          rename: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E9\u05DD",
+          renameLabel: "\u05E9\u05DD \u05D7\u05D3\u05E9",
+          renameSave: "\u05E9\u05DE\u05D9\u05E8\u05D4",
+          byUser: "\u05E9\u05E8\u05D8\u05D8\u05EA \u05D0\u05EA \u05D6\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4.",
           close: "\u05E1\u05D2\u05D9\u05E8\u05D4"
         }
       },
@@ -6821,9 +6851,11 @@ var init_ai_provider = __esm({
     IS_WINDOWS = process.platform === "win32";
     KILL_GRACE_MS = 2e3;
     ProcessGroups = class {
-      constructor(kill = (pid, signal) => process.kill(pid, signal), later = (run, ms) => setTimeout(run, ms).unref()) {
+      constructor(kill = (pid, signal) => process.kill(pid, signal), later = (run, ms) => setTimeout(run, ms).unref(), report = (message) => process.stderr.write(`[molecode:ai] ${message}
+`)) {
         this.kill = kill;
         this.later = later;
+        this.report = report;
       }
       live = /* @__PURE__ */ new Set();
       stopping = /* @__PURE__ */ new Set();
@@ -6837,7 +6869,7 @@ var init_ai_provider = __esm({
       /** SIGTERM to the whole group, then SIGKILL a moment later; false when the group was already gone. */
       stop(group) {
         this.stopping.add(group);
-        if (!this.signal(group, "SIGTERM")) return false;
+        if (this.signal(group, "SIGTERM") === "gone") return false;
         this.later(() => {
           this.signal(group, "SIGKILL");
           this.forget(group);
@@ -6850,13 +6882,22 @@ var init_ai_provider = __esm({
       has(group) {
         return this.live.has(group) || this.stopping.has(group);
       }
+      /**
+       * Only a group that no longer exists (ESRCH) is forgotten at once, so its id is never signalled
+       * again once reused. Any other refusal is reported and the group kept, so SIGKILL still follows.
+       */
       signal(group, signal) {
         try {
           this.kill(-group, signal);
-          return true;
-        } catch {
-          this.forget(group);
-          return false;
+          return "sent";
+        } catch (err) {
+          const code = err.code;
+          if (code === "ESRCH") {
+            this.forget(group);
+            return "gone";
+          }
+          this.report(`could not send ${signal} to process group ${group}: ${code ?? err.message}`);
+          return "refused";
         }
       }
       forget(group) {
@@ -10255,6 +10296,12 @@ function buildElementContext(snapshot, req, t) {
     const flowContext = buildScenarioContext(snapshot, scenario, t);
     flowContext.referencedFiles.forEach((f) => referencedFiles.add(f));
     sections.push(flowContext.contextMarkdown);
+    const askedStep = scenario.id === req.elementId ? void 0 : scenario.steps.find((st) => st.id === req.elementId);
+    if (askedStep) {
+      sections.push(
+        `Selected step: ${askedStep.title} (step ${askedStep.order}). The question is about this step; the other steps are context.`
+      );
+    }
     deterministicSummary = flowContext.deterministicSummary;
   } else if (archLayer) {
     const files = filesInLayer(archLayer);
@@ -17994,6 +18041,25 @@ function findOwningLeaf(model, module) {
   };
   return walk(model.layers);
 }
+function designLevelOf(delta, model) {
+  const view = designModelView(model);
+  switch (delta.op) {
+    case "add-layer":
+      return delta.parentId;
+    case "split-layer":
+    case "rename-layer":
+    case "remove-layer":
+    case "change-behaviour":
+      return view.parentOf(delta.layerId);
+    case "merge-layers":
+      return view.parentOf(delta.layerIds[0] ?? "");
+    case "move-module":
+      return view.parentOf(delta.toLayerId);
+    case "add-call":
+    case "remove-call":
+      return view.parentOf(delta.fromId);
+  }
+}
 function designAffectedFiles(delta, model) {
   const files = /* @__PURE__ */ new Set();
   const addLayer = (id) => {
@@ -22991,6 +23057,18 @@ import { createHash, randomUUID as randomUUID4 } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs18 from "node:fs";
 import path24 from "node:path";
+function draftForScreen(draft) {
+  if (!draft) return void 0;
+  const { history, ...rest } = draft;
+  return { ...rest, undoable: history?.length ?? 0 };
+}
+function sameCodeRead(a, b) {
+  if (targetKey(a.target) !== targetKey(b.target)) return false;
+  if (a.revision.head !== b.revision.head || a.revision.base !== b.revision.base) return false;
+  if (a.revision.files.size !== b.revision.files.size) return false;
+  for (const [file, content] of a.revision.files) if (b.revision.files.get(file) !== content) return false;
+  return true;
+}
 async function resolveCommits(target) {
   const commitOf = async (ref) => {
     if (!ref || ref === "WORKING") return ref;
@@ -23101,7 +23179,7 @@ function placedScopeOf(asked, placed) {
 function reviewedTargetOf(target) {
   return target ? `${target.repoPath}|${target.displayLabel}` : "";
 }
-var PROGRESS_INTERVAL_MS, MoleCodeEngine, fingerprints;
+var MAX_DRAFT_REVISIONS, PROGRESS_INTERVAL_MS, MoleCodeEngine, fingerprints;
 var init_engine = __esm({
   "src/core/engine.ts"() {
     "use strict";
@@ -23132,6 +23210,7 @@ var init_engine = __esm({
     init_ai_provider();
     init_settings_store();
     init_i18n();
+    MAX_DRAFT_REVISIONS = 20;
     PROGRESS_INTERVAL_MS = 100;
     MoleCodeEngine = class extends EventEmitter {
       currentTargetOpts;
@@ -23348,8 +23427,16 @@ var init_engine = __esm({
         if (this.snapshot && this.snapshot.language === target) return this.snapshot;
         return this.present(this.buildView(this.analysis, target), { skipIfUnchanged: false });
       }
-      /** Makes an analysis the current one. */
+      /**
+       * Makes an analysis the current one. A reading of exactly the same code of the same target (the
+       * watcher reading again after a save that changed nothing, with the map republished meanwhile)
+       * is the same reading: what was asked or opened from the map before still belongs to it.
+       */
       commitAnalysis(analysis) {
+        const before = this.analysis;
+        if (before && before !== analysis && sameCodeRead(before, analysis)) {
+          this.sameReading.set(analysis, this.sameReading.get(before) ?? before);
+        }
         this.analysis = analysis;
         this.emit("analysis", { target: analysis.target });
       }
@@ -23625,7 +23712,7 @@ var init_engine = __esm({
           pinnedChanges: [...this.pinnedChanges],
           activeAgentRun: this.activeAgentRun,
           architecture: this.architecture && refinement ? { ...this.architecture, refinement } : this.architecture,
-          designDraft: this.draftOf(base.target.repoPath)
+          designDraft: draftForScreen(this.draftOf(base.target.repoPath))
         };
         const reading = this.readings.get(base) ?? (this.analysis && (this.sameReading.get(this.analysis) ?? this.analysis));
         if (reading) this.readings.set(composed, reading);
@@ -23893,8 +23980,8 @@ var init_engine = __esm({
         if (!usable && !redraw && this.activeAgentRun && this.activeAgentRun.status !== "running") {
           this.activeAgentRun = void 0;
         }
-        this.storeDraft(repoPath, draft);
-        return { ok: true, draft: withDraftPlacement(draft, model) };
+        this.storeDraft(repoPath, draft, usable ?? redraw);
+        return { ok: true, draft: withDraftPlacement(draftForScreen(this.draftOf(repoPath)), model) };
       }
       /**
        * Draws a draft the map no longer fits (its layers were renamed or regrouped, for example when the
@@ -23998,7 +24085,68 @@ var init_engine = __esm({
         }
         const dropped = [...draft.dropped ?? [], { summary: gone.summary, delta: gone.delta }];
         const next = { ...draft, edits, dropped, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+        this.storeDraft(snapshot.target.repoPath, next, draft);
+        return { ok: true, draft: this.snapshot?.designDraft };
+      }
+      /** Steps the draft back to the revision before the last change (a request, a drop or a tweak). */
+      undoDraft() {
+        const snapshot = this.snapshot;
+        const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : void 0;
+        if (!snapshot || !draft) return this.draftError([{ code: "noDraft" }]);
+        if (this.drafting || this.building) return this.draftError([{ code: "draftChanged" }]);
+        const history = draft.history ?? [];
+        const before = history[history.length - 1];
+        if (!before) return this.draftError([{ code: "nothingToUndo" }]);
+        const next = { ...before, history: history.slice(0, -1), updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
         this.storeDraft(snapshot.target.repoPath, next);
+        return { ok: true, draft: this.snapshot.designDraft };
+      }
+      /**
+       * A change the user draws on the map itself: a rename, a call drawn from one card to another or
+       * taken away. It is checked like a change the AI drew (it must fit this level and the rest of the
+       * draft) and becomes a revision Undo can step back from. Taking away a call the draft adds drops
+       * that edit, and drawing a call the draft takes away drops that one, rather than stacking both.
+       */
+      tweakDraft(change) {
+        const snapshot = this.snapshot;
+        const model = this.architecture;
+        const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : void 0;
+        if (!snapshot || !model || !draft) return this.draftError([{ code: "noDraft" }]);
+        if (this.drafting || this.building) return this.draftError([{ code: "draftChanged" }]);
+        if (withDraftPlacement(draft, model).stale || this.regrouped(draft) || this.codeMovedUnder(draft)) {
+          return this.draftError([{ code: "draftStale" }]);
+        }
+        const { delta, replaceEditId } = change;
+        if (replaceEditId !== void 0 && !draft.edits.some((e) => e.id === replaceEditId)) {
+          return this.draftError([{ code: "unknownEdit", subject: replaceEditId }]);
+        }
+        if (delta.op === "add-call" || delta.op === "remove-call") {
+          const undoes = draft.edits.find(
+            (e) => e.delta.op === (delta.op === "add-call" ? "remove-call" : "add-call") && "fromId" in e.delta && e.delta.fromId === delta.fromId && e.delta.toId === delta.toId
+          );
+          if (undoes) return this.dropDraftEdit(undoes.id);
+        }
+        const replaces = replaceEditId ?? (delta.op === "rename-layer" ? draft.edits.find((e) => e.delta.op === "rename-layer" && e.delta.layerId === delta.layerId)?.id : void 0);
+        const others = draft.edits.filter((e) => e.id !== replaces);
+        const checked = validateDesignDelta(delta, model, movedAwayBy(others.map((e) => e.delta)));
+        if (!checked.ok) return this.draftError(checked.errors);
+        if (designLevelOf(checked.delta, model) !== draft.levelId) return this.draftError([{ code: "scopeOffLevel" }]);
+        const conflicts = findDraftConflicts(
+          [...others.map((e) => e.delta), checked.delta],
+          layersOnLevel(model, draft.levelId),
+          memberModules(model)
+        );
+        if (conflicts.length > 0) return this.draftError([{ code: "editsConflict", subject: conflicts[0] }]);
+        const t = createTranslator(this.getLanguage());
+        const replaced = replaces ? draft.edits.find((e) => e.id === replaces) : void 0;
+        const made = {
+          ...this.makeEdit(checked.delta, replaced?.reason ?? "", model, t),
+          ...replaces ? { id: replaces } : {},
+          kept: true,
+          byUser: true
+        };
+        const edits = replaces ? draft.edits.map((e) => e.id === replaces ? made : e) : [...draft.edits, made];
+        this.storeDraft(snapshot.target.repoPath, { ...draft, edits, updatedAt: (/* @__PURE__ */ new Date()).toISOString() }, draft);
         return { ok: true, draft: this.snapshot?.designDraft };
       }
       /** Marks an edit as looked at and kept. */
@@ -24030,7 +24178,15 @@ var init_engine = __esm({
         this.publishDraft();
         return true;
       }
-      storeDraft(repoPath, draft) {
+      /**
+       * Stores the repository's draft. Given the revision it replaces, that one is remembered (the last
+       * few), so Undo can step back to it; marking an edit as kept is no revision of its own.
+       */
+      storeDraft(repoPath, draft, replaces) {
+        if (replaces) {
+          const before = { ...replaces, history: void 0, undoable: void 0, stale: void 0 };
+          draft = { ...draft, history: [...replaces.history ?? [], before].slice(-MAX_DRAFT_REVISIONS) };
+        }
         saveDesignDraft(repoPath, draft);
         this.designDraft = draft;
         this.designDraftRepo = repoPath;
@@ -24257,7 +24413,7 @@ var init_engine = __esm({
           builtOn = draft.baseCommit ?? commit;
         }
         const place = builtDraft ? { startPoint: builtOn, targetBranch: reviewedPlace(snap.target).targetBranch } : void 0;
-        const targetKey2 = this.targetKey();
+        const targetKey2 = this.shownTargetKey();
         const publishRun = (progress) => {
           this.activeAgentRun = progress;
           if (this.snapshot) this.snapshot = this.compose(this.snapshot);
@@ -24297,7 +24453,7 @@ var init_engine = __esm({
             deleteDesignDraft(snap.target.repoPath);
             if (this.designDraftRepo === snap.target.repoPath) this.designDraft = void 0;
           }
-          if (this.targetKey() !== targetKey2 || this.readGeneration !== switches) {
+          if (this.shownTargetKey() !== targetKey2 || this.readGeneration !== switches) {
             if (this.designDraftRepo === snap.target.repoPath) this.publishDraft();
             return;
           }
@@ -24341,10 +24497,10 @@ var init_engine = __esm({
       }
       /** The map a draft is drawn on: what it shows, the layers it draws and its language. */
       mapKey() {
-        return `${this.targetKey()}|${this.architecture ? architectureFingerprint(this.architecture) : ""}|${this.getLanguage()}`;
+        return `${this.shownTargetKey()}|${this.architecture ? architectureFingerprint(this.architecture) : ""}|${this.getLanguage()}`;
       }
       /** What the map shows: the repository and the branch, comparison or pull request in it. */
-      targetKey() {
+      shownTargetKey() {
         const target = this.snapshot?.target;
         return target ? `${target.repoPath}|${target.kind}|${target.headRef}|${target.baseRef ?? ""}` : "";
       }
@@ -25997,7 +26153,7 @@ init_recent_targets();
 init_target_errors();
 
 // src/build-id.ts
-var BUILD_ID = true ? "b5b33c433cb4" : "dev";
+var BUILD_ID = true ? "1cbbea30ea4f" : "dev";
 
 // src/server/http-server.ts
 init_i18n();
@@ -26533,6 +26689,32 @@ data: ${JSON.stringify({ connected: true })}
           return;
         }
         sendJson(res, 200, { draft: engine.getDesignDraft() ?? null });
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/draft/undo") {
+        const result = engine.undoDraft();
+        if (!result.ok) {
+          sendJson(res, draftErrorStatus(result.errors), { error: result.message, errors: result.errors });
+          return;
+        }
+        sendJson(res, 200, { draft: result.draft });
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/draft/edits") {
+        const body = await readJsonBody(req);
+        if (!body || typeof body !== "object" || !body.delta || typeof body.delta !== "object" || body.replaceEditId !== void 0 && typeof body.replaceEditId !== "string") {
+          sendJson(res, 400, { error: "Send { delta, replaceEditId? } as JSON.", errors: [{ code: "badRequest" }] });
+          return;
+        }
+        const result = engine.tweakDraft({
+          delta: body.delta,
+          replaceEditId: body.replaceEditId
+        });
+        if (!result.ok) {
+          sendJson(res, draftErrorStatus(result.errors), { error: result.message, errors: result.errors });
+          return;
+        }
+        sendJson(res, 200, { draft: result.draft ?? null });
         return;
       }
       const editAction = req.method === "POST" ? /^\/api\/draft\/edits\/([^/]+)\/(keep|drop)$/.exec(pathname) : null;
