@@ -6,7 +6,8 @@ import type { ChromeSafeInsets } from "./chromeSafeZone";
 export type MapMenuTarget =
   | { kind: "layer"; layerId: string }
   | { kind: "module"; layerId: string; path: string }
-  | { kind: "call"; fromId: string; toId: string }
+  /** `both`: the two layers call each other, and one arrow on the map stands for both calls. */
+  | { kind: "call"; fromId: string; toId: string; both?: boolean }
   | { kind: "empty"; parentId: string | null };
 
 /** A request from the map to open its menu at a screen point. */
@@ -111,8 +112,12 @@ export function menuTitle(target: MapMenuTarget, ctx: MapMenuContext): string {
       return nameOf(ctx, target.layerId);
     case "module":
       return fileBase(target.path);
-    case "call":
-      return ctx.t("mapMenu.callTitle", { from: nameOf(ctx, target.fromId), to: nameOf(ctx, target.toId) });
+    case "call": {
+      const one = ctx.t("mapMenu.callTitle", { from: nameOf(ctx, target.fromId), to: nameOf(ctx, target.toId) });
+      return target.both
+        ? `${one} · ${ctx.t("mapMenu.callTitle", { from: nameOf(ctx, target.toId), to: nameOf(ctx, target.fromId) })}`
+        : one;
+    }
     case "empty":
       return nameOf(ctx, target.parentId);
   }
@@ -209,7 +214,21 @@ export function buildMapMenu(target: MapMenuTarget, ctx: MapMenuContext): MapMen
             id: "navigate",
             label: t("mapMenu.groups.navigate"),
             items: [
-              { id: "ask", label: t("mapMenu.items.askCall"), icon: "ask" },
+              // One arrow for two calls: one question for each, asked from its own caller.
+              ...(target.both
+                ? [
+                    {
+                      id: "ask",
+                      label: t("mapMenu.items.askCallFrom", { from: nameOf(ctx, target.fromId), to: nameOf(ctx, target.toId) }),
+                      icon: "ask" as const
+                    },
+                    {
+                      id: "ask:back",
+                      label: t("mapMenu.items.askCallFrom", { from: nameOf(ctx, target.toId), to: nameOf(ctx, target.fromId) }),
+                      icon: "ask" as const
+                    }
+                  ]
+                : [{ id: "ask", label: t("mapMenu.items.askCall"), icon: "ask" as const }]),
               {
                 id: `goto:${target.fromId}`,
                 label: t("mapMenu.items.goTo", { name: nameOf(ctx, target.fromId) }),
@@ -271,7 +290,9 @@ export function menuCopyText(
     case "module":
       return what === "name" ? fileBase(target.path) : target.path;
     case "call":
-      return `${name(target.fromId)} → ${name(target.toId)}`;
+      return target.both
+        ? `${name(target.fromId)} ⇄ ${name(target.toId)}`
+        : `${name(target.fromId)} → ${name(target.toId)}`;
     case "empty":
       return layerTrail(ctx, target.parentId).join(" / ");
   }

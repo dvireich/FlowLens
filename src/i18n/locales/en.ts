@@ -1131,6 +1131,29 @@ export const en = {
       beside: "Beside"
     },
     flyTo: "Fly to {name}",
+    entry: {
+      startsHere: "Starts here",
+      from: "From {name}",
+      more: plural({ one: "{count} more way in", other: "{count} more ways in" }),
+      moreTitle: "Also starts from: {names}",
+      outsideTitle: "Nothing in the code says how this level starts, so it starts where nothing on it calls in",
+      sources: {
+        http_route: "API request",
+        ui_action: "Person on screen",
+        cli_command: "Command line",
+        mcp_tool: "AI assistant",
+        event_consumer: "Incoming message",
+        scheduled_job: "Timer",
+        orchestrator: "App start",
+        outside: "From outside"
+      },
+      sourceTitle: plural({
+        one: "This level starts here: {label}, {count} journey. Show it",
+        other: "This level starts here: {label}, {count} journeys. Show the main one"
+      }),
+      callerTitle: "{name} calls into this level here. Select {name}",
+      step: "Step {count} of this journey"
+    },
     callUses: "{from} uses {to}",
     reading: {
       title: "Reading {repo} with AI",
@@ -1202,6 +1225,7 @@ export const en = {
       viewCode: "View code",
       ask: "Ask about this",
       askCall: "Ask about this call",
+      askCallFrom: "Ask how {from} calls {to}",
       goTo: "Go to {name}",
       changes: "Changes",
       improvements: "Improvements",

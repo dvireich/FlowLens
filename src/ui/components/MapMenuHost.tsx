@@ -179,7 +179,7 @@ function OpenMapMenu(props: MapMenuHostProps & { request: MapContextMenuRequest 
       () => props.onNotify(t("mapMenu.copyFailed"), true)
     );
 
-  const askScope = (): ComposerScope | null => {
+  const askScope = (back = false): ComposerScope | null => {
     if (target.kind === "layer") {
       const el: SelectedElement = { kind: "layer", id: target.layerId };
       props.onSelect(el);
@@ -194,7 +194,12 @@ function OpenMapMenu(props: MapMenuHostProps & { request: MapContextMenuRequest 
     }
     if (target.kind === "call") {
       // A call is asked about from its caller, whose context lists what it calls and why.
-      return { targetType: "stage", targetId: target.fromId, label: menuTitle(target, ctx) };
+      if (back) {
+        const reverse = { kind: "call" as const, fromId: target.toId, toId: target.fromId };
+        return { targetType: "stage", targetId: reverse.fromId, label: menuTitle(reverse, ctx) };
+      }
+      const one = { kind: "call" as const, fromId: target.fromId, toId: target.toId };
+      return { targetType: "stage", targetId: target.fromId, label: menuTitle(one, ctx) };
     }
     return null;
   };
@@ -221,8 +226,8 @@ function OpenMapMenu(props: MapMenuHostProps & { request: MapContextMenuRequest 
     else if (id === "viewCode" && target.kind === "module") {
       const node = findNodeForFile(snapshot, target.path);
       if (node) props.onViewCode({ kind: "node", id: node.id });
-    } else if (id === "ask") {
-      const scope = askScope();
+    } else if (id === "ask" || id === "ask:back") {
+      const scope = askScope(id === "ask:back");
       if (scope) props.onAsk(scope);
     } else if (id.startsWith("goto:")) props.onSelect({ kind: "layer", id: id.slice("goto:".length) });
     else if (id === "copy:name") copy(menuCopyText(target, "name", ctx));

@@ -19,6 +19,7 @@ import { createTranslator, type LanguageCode, type Translator } from "../i18n/in
 import type {
   AgentRunState,
   ApplyChangesRequest,
+  ArchitectureLayerNode,
   AskStage,
   DeepQuestionRequest,
   DeepQuestionResponse,
@@ -283,6 +284,21 @@ function buildScenarioContext(
   return { contextMarkdown, referencedFiles, deterministicSummary };
 }
 
+/**
+ * Where control enters a layer, the way the map draws it: journeys found in the code that start in
+ * it (a route, a command, a timer, a person on screen), and layers further out that call into it.
+ */
+function waysIn(snapshot: MoleCodeSnapshot, layer: ArchitectureLayerNode): string[] {
+  const starts = (snapshot.scenarios ?? [])
+    .filter((sc) => !sc.parentFlowId && !sc.inferred && layer.flowSteps?.[sc.id]?.[0] === 0)
+    .slice(0, 6)
+    .map((sc) => `- starts here: ${sc.title} (${sc.triggerLabel})`);
+  const callers = (layer.enteredFrom ?? [])
+    .slice(0, 6)
+    .map((e) => `- called from ${findArchitectureLayer(snapshot.architecture, e.fromLayerId)?.name ?? e.fromLayerId}`);
+  return [...starts, ...callers];
+}
+
 /** The journey a question is about: by its id, or by one of its steps (a step with no part of its own). */
 function questionScenario(snapshot: MoleCodeSnapshot, id: string): FlowScenario | undefined {
   return (snapshot.scenarios ?? []).find((sc) => sc.id === id || sc.steps.some((st) => st.id === id));
@@ -367,6 +383,7 @@ function buildElementContext(
     sections.push(
       `Selected Architecture Layer: ${archLayer.name}`,
       `Purpose: ${archLayer.purpose}`,
+      `Where control comes in:\n${waysIn(snapshot, archLayer).join("\n") || "- only from the layers beside it"}`,
       `Calls:\n${[...callsOut, ...callsIn].join("\n") || "- none"}`,
       `Modules (${files.length}): ${files.slice(0, 40).join(", ")}`,
       `Flows through it (${flows.length}):\n` +

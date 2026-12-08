@@ -387,6 +387,8 @@ export interface ArchEdge {
   diffStatus: DiffStatus;
   isResolvedFromInterface?: boolean;
   viaInterface?: string;
+  /** A direct call between the same two parts was folded into this edge (one edge per pair). */
+  alsoCalledDirectly?: boolean;
 }
 
 export interface MainFlowStage {
@@ -804,6 +806,13 @@ export interface ArchitectureLayerCall {
   weight: number;
 }
 
+/** A call into a layer from a layer beside its parent. */
+export interface ArchitectureLayerEntry {
+  fromLayerId: string;
+  /** Distinct module-to-module dependencies behind it. */
+  weight: number;
+}
+
 /** Overlay kinds that can be scoped to an architecture layer. */
 export type ArchitectureOverlayKind = "change" | "improvements" | "coverage";
 
@@ -838,6 +847,14 @@ export interface ArchitectureLayerNode {
   moduleCount: number;
   /** Ids of the journeys (FlowScenario ids) that run through this layer. */
   flows: string[];
+  /**
+   * For each journey whose steps pass through this layer, the indexes of its steps that run here, in
+   * order (a first index of 0 means the journey starts in this layer). Merging them across sibling
+   * layers gives the journey's path through a level, revisits included.
+   */
+  flowSteps?: Record<string, number[]>;
+  /** Layers outside this layer's parent (beside it or further out) that call into it. */
+  enteredFrom?: ArchitectureLayerEntry[];
   /** Edges to sibling layers at the same level. */
   calls: ArchitectureLayerCall[];
   /** Overlay item counts for this layer and its descendants. */

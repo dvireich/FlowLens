@@ -495,8 +495,13 @@ function buildGraphFromParsedFiles(
   };
 
   const bestByPair = new Map<string, ArchEdge>();
+  // Pairs with a direct call: an injection edge may win the pair, but the code still calls it.
+  const calledDirectly = new Set<string>();
   for (const edge of edgeMap.values()) {
     const pairKey = `${edge.source}=>${edge.target}`;
+    if ((edge.kind === "calls" || edge.kind === "layer_bypass") && !edge.id.startsWith("di::")) {
+      calledDirectly.add(pairKey);
+    }
     const existing = bestByPair.get(pairKey);
     if (!existing) {
       bestByPair.set(pairKey, { ...edge });
@@ -525,6 +530,11 @@ function buildGraphFromParsedFiles(
   }
 
   const collapsedEdges = Array.from(bestByPair.values());
+  for (const edge of collapsedEdges) {
+    if (edge.id.startsWith("di::") && calledDirectly.has(`${edge.source}=>${edge.target}`)) {
+      edge.alsoCalledDirectly = true;
+    }
+  }
 
   // Promote top-level Engine / Orchestrator / Service nodes with 0 inbound non-UI/API callers
   for (const node of nodes) {

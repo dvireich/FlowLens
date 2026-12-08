@@ -43,7 +43,7 @@ Opening a card makes the smallest pan or zoom-out that keeps the selection and i
 
 ## 5. Check both sizes, both directions
 
-Every UI change is checked at **1520×920** and at **820×900** (the Copilot canvas), in **English and Hebrew (RTL)**. RTL mirrors the chrome with logical CSS properties (`inset-inline-*`, `margin-inline-*`), never the map; code and paths stay LTR. Follow the existing pattern of looping one test over both viewports (`tests/e2e/molecode-ui.spec.ts`, `tests/e2e/i18n.spec.ts`).
+Every UI change is checked at **1520×920** and at **820×900** (the Copilot canvas), in **English and Hebrew (RTL)**. RTL mirrors the chrome with logical CSS properties (`inset-inline-*`, `margin-inline-*`); on the map only the reading order mirrors (each level starts at the right edge, the `rtl` input of `computeArchitectureLayout`), never card contents; code and paths stay LTR. Follow the existing pattern of looping one test over both viewports (`tests/e2e/molecode-ui.spec.ts`, `tests/e2e/i18n.spec.ts`).
 
 *Why:* the narrow canvas is where most users first meet MoleCode, and RTL is where hardcoded `left`/`right` hide. Both are where overlaps appear first.
 

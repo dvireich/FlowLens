@@ -9,9 +9,10 @@ The [README](../README.md) draws it in 3D. In words:
 | Concept | What it means for you |
 |---|---|
 | **Layer** | A part of the system with one job, named from what its code does. |
-| **Call arrow** | One layer uses another. Hover it to read which uses which, and why. |
+| **Starts here** | Where each level begins: a chip at the leading edge (an API request, a person on screen, a timer, a layer outside) with arrows into the layers it enters. The layers then follow in the order they are reached. |
+| **Call arrow** | One layer uses another. Hover it to read which uses which, and why. A head at both ends means they use each other; a faint arrow is a weak call or one that closes a cycle. |
 | **Dive** | Zoom (or pinch), double-click or press *Dive in* to open a layer in place. Esc goes back up. The first few times a pinch or Ctrl/⌘ + scroll crosses a level, a short caption says where it took you (*Inside Engine*, *Back to the whole system*). |
-| **Flow** | A journey that runs through a layer, told as a short story, step by step down to the code. |
+| **Flow** | A journey that runs through a layer, told as a short story, step by step down to the code. Pick one to see every layer it visits numbered 1, 2, 3, in order. |
 | **Glass layer** | A sheet over the map: changes, a draft, improvements or possibly dead code. |
 | **Card** | Select anything to see what it does, what it **uses** and what it is **used by** (each a click away, lighting its arrow), then ask about it or change it. |
 
@@ -61,7 +62,7 @@ Right-click a layer, module, call arrow or empty space (or press Shift+F10 on a 
 
 | Group | Items |
 |---|---|
-| **Navigate** | Dive in or go up, View code, Ask about this. On a call: ask about it, or go to either end. |
+| **Navigate** | Dive in or go up, View code, Ask about this. On a call: ask about it (on a two-way arrow, about each direction), or go to either end. |
 | **Layers** | Show or hide Changes, Improvements and Dead code here, with their counts. |
 | **Copy** | The name, the path, or a link that opens the map at this place. |
 | **Empty space** | Fit to view, Settings. |
@@ -124,7 +125,7 @@ The Changes layer, when on, gets a small chip beside its label on the map: an op
 
 ## Ask and change
 
-- **Ask** from the bottom bar or a card's *Ask about this*. Your question shows at once, with what MoleCode is doing (reading the map, asking your AI by name) and **Stop**. The answer rises from the bar in short plain words, grounded in the flow or layer you are looking at; a layer or module it names is a link that shows it on the map. **Esc** or × closes it. Without an AI, the answer is written from the map, and it says so.
+- **Ask** from the bottom bar or a card's *Ask about this*. Your question shows at once, with what MoleCode is doing (reading the map, asking your AI by name) and **Stop**. The answer rises from the bar in short plain words, grounded in the flow or layer you are looking at, including where control comes into it; a layer or module it names is a link that shows it on the map. **Esc** or × closes it. Without an AI, the answer is written from the map, and it says so.
 - **Change** from the bottom bar or a card's *Change this* draws a draft of the design change first; see [Change the design](#change-the-design).
 
 ## Languages

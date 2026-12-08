@@ -22,7 +22,10 @@ const MAP_NODE_SELECTOR = [
   "[data-testid='arch-layer'][data-open='false']",
   ".fl-arch-open-head",
   "[data-testid='arch-flow-chip']",
+  "[data-testid='arch-flow-more']",
   "[data-testid='arch-module']",
+  "[data-testid='arch-entry-source']",
+  "[data-testid='arch-entry-marker']",
   "[data-testid='arch-call-why']"
 ].join(", ");
 
