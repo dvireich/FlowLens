@@ -37,7 +37,7 @@ Inside a checkout of MoleCode, the checkout's own `.github/extensions/molecode` 
 
 ## 5. Tests prove behaviour, in isolation
 
-Add a few focused tests that fail without your change and pass with it, in the existing file for that area (`tests/*.test.ts` for Vitest, `tests/e2e/*.spec.ts` for Playwright). Assert what the user sees or what a contract guarantees, not the implementation. Tests never read the developer's own settings or caches: `tests/setup.ts` sets `MOLECODE_HOME` and `playwright.config.ts` sets `MOLECODE_SETTINGS_PATH` to temp folders; keep it that way. The UI e2e specs run only locally, so run the ones you touched (`npm run test:e2e -- tests/e2e/<spec>`) and say so in the PR.
+Add a few focused tests that fail without your change and pass with it, in the existing file for that area (`tests/*.test.ts` for Vitest, `tests/e2e/*.spec.ts` for Playwright). Assert what the user sees or what a contract guarantees, not the implementation. Tests never read the developer's own settings or caches: `tests/setup.ts` sets `MOLECODE_HOME` and `playwright.config.ts` sets `MOLECODE_SETTINGS_PATH` to temp folders; keep it that way. Every feature's e2e spec runs in CI: add it to the "Run feature end-to-end specs" step in `.github/workflows/ci.yml`. The broad UI specs (`molecode-ui`, `i18n`) run only locally, so run the ones you touched (`npm run test:e2e -- tests/e2e/<spec>`) and say so in the PR.
 
 *Why:* a test that passes on the author's machine because of their saved language or AI provider fails for everyone else, and a test that mirrors the implementation breaks on every refactor without catching bugs.
 

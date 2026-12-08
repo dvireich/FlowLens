@@ -87,7 +87,7 @@ jobs:
   extension:
     name: Built extension
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -111,6 +111,10 @@ jobs:
       # Installs the built extension the way users get it and drives its canvas in a browser.
       - name: Run built extension end-to-end
         run: npx playwright test tests/e2e/extension-canvas.spec.ts --reporter=list
+
+      # Feature specs: every feature's end-to-end spec runs in CI, not only on a developer's machine.
+      - name: Run feature end-to-end specs
+        run: npx playwright test tests/e2e/target-switching.spec.ts tests/e2e/level-caption.spec.ts --reporter=list
 
   perf:
     name: Performance budget

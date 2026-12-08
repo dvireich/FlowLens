@@ -24692,7 +24692,7 @@ init_recent_targets();
 init_target_errors();
 
 // src/build-id.ts
-var BUILD_ID = true ? "e980a84098a9" : "dev";
+var BUILD_ID = true ? "a9fac6985c45" : "dev";
 
 // src/server/http-server.ts
 init_i18n();

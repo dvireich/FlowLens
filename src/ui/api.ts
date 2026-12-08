@@ -1533,7 +1533,8 @@ export function fetchNodeDetail(nodeId: string): Promise<ArchNode | null> {
 }
 
 export async function fetchFlowDetail(
-  flowId: string
+  flowId: string,
+  options: { fresh?: boolean } = {}
 ): Promise<{
   flow: FlowScenario;
   nodes: ArchNode[];
@@ -1542,11 +1543,12 @@ export async function fetchFlowDetail(
   if (!flowId || isDemoModeRequested()) {
     return null;
   }
-  const cached = flowDetailCache.get(flowId);
+  // `fresh` reads it again (code carried over from an earlier map may be stale).
+  const cached = options.fresh ? undefined : flowDetailCache.get(flowId);
   if (cached) {
     return cached;
   }
-  const inflight = inFlightFlowDetail.get(flowId);
+  const inflight = options.fresh ? undefined : inFlightFlowDetail.get(flowId);
   if (inflight) {
     return inflight;
   }
@@ -1914,7 +1916,11 @@ export async function listDirectory(dirPath?: string): Promise<DirectoryListing>
   };
 }
 
-/** Reads the code again; null when a newer map (a switch meanwhile) is already on its way. */
+/**
+ * Reads the code again. The answer is not taken as seen yet: call `takeSnapshot` when it goes on
+ * screen (a switch running meanwhile may decide otherwise, and then the next announcement of the
+ * same snapshot must still be fetched).
+ */
 export async function refreshSnapshot(): Promise<MoleCodeSnapshot | null> {
   if (isDemoModeRequested()) {
     return createDemoSnapshot();
@@ -1923,9 +1929,12 @@ export async function refreshSnapshot(): Promise<MoleCodeSnapshot | null> {
     method: "POST",
     body: JSON.stringify({})
   });
-  const id = headers.get(SNAPSHOT_ID_HEADER) ?? "";
-  if (!acceptSnapshotId(id)) return null;
-  return withSnapshotId(normalizeSnapshot(data), id, headers);
+  return withSnapshotId(normalizeSnapshot(data), headers.get(SNAPSHOT_ID_HEADER) ?? "", headers);
+}
+
+/** Takes a snapshot as the one on screen; false when a newer one already is (drop it). */
+export function takeSnapshot(snapshot: MoleCodeSnapshot): boolean {
+  return acceptSnapshotId(snapshotIdOf(snapshot));
 }
 
 export async function askDeepQuestion(
