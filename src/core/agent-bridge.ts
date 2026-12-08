@@ -14,10 +14,12 @@ import { createForgePullRequest, resolveAzdoAuth, resolveGitHubAuth } from "./fo
 import { filesInLayer, findArchitectureLayer } from "./architecture-model.js";
 import { runCmd } from "./git-utils.js";
 import { renderLanguageInstruction } from "./language.js";
+import { loadSkillMarkdown } from "./skill-loader.js";
 import { createTranslator, type LanguageCode, type Translator } from "../i18n/index.js";
 import type {
   AgentRunState,
   ApplyChangesRequest,
+  AskStage,
   DeepQuestionRequest,
   DeepQuestionResponse,
   EnvironmentCapabilities,
@@ -30,8 +32,23 @@ import type {
 export type CustomQuestionRunner = (
   prompt: string,
   snapshot: MoleCodeSnapshot,
-  req: DeepQuestionInput
+  req: DeepQuestionInput,
+  options: { signal?: AbortSignal }
 ) => Promise<string>;
+
+/** How an answer is followed while it is written, and stopped. */
+export interface DeepQuestionOptions {
+  /** Stops the model call; the answer then rejects instead of falling back to the map. */
+  signal?: AbortSignal;
+  onStage?: (stage: AskStage) => void;
+}
+
+export function loadAnswerSkillMarkdown(): string {
+  return loadSkillMarkdown(
+    "molecode-answer",
+    "Answer the question in the first sentence, in short everyday words. Name the parts the way the map names them, in bold, describe the code in plain words instead of naming it, never cite files or lines, and never invent what the evidence does not show."
+  );
+}
 
 /** Typed input of the Ask operation: the question and the language the answer is written in. */
 export interface DeepQuestionInput extends DeepQuestionRequest {
@@ -241,8 +258,8 @@ function buildScenarioContext(
     .filter(({ codeSnippet }) => Boolean(codeSnippet))
     .slice(0, MAX_FALLBACK_EVIDENCE_STEPS)
     .map(
-      ({ step, location, codeSnippet }) =>
-        `\`${location}\` — ${step.title}\n\`\`\`${codeFenceLanguage(step.filePath)}\n${firstLines(
+      ({ step, codeSnippet }) =>
+        `**${step.title}**\n\`\`\`${codeFenceLanguage(step.filePath)}\n${firstLines(
           codeSnippet!,
           MAX_FALLBACK_SNIPPET_LINES
         )}\n\`\`\``
@@ -254,8 +271,8 @@ function buildScenarioContext(
     `**${t("fallback.ask.steps", { count: steps.length })}:**\n` +
       steps
         .map(
-          ({ step, location }) =>
-            `${step.order}. **${step.title}** (\`${location}\`) — ${step.story}`
+          ({ step }) =>
+            `${step.order}. **${step.title}** — ${step.story}`
         )
         .join("\n"),
     evidence.length > 0 ? `**${t("fallback.ask.codeEvidence")}:**\n\n${evidence.join("\n\n")}` : ""
@@ -266,6 +283,40 @@ function buildScenarioContext(
   return { contextMarkdown, referencedFiles, deterministicSummary };
 }
 
+/** The journey a question is about: by its id, or by one of its steps (a step with no part of its own). */
+function questionScenario(snapshot: MoleCodeSnapshot, id: string): FlowScenario | undefined {
+  return (snapshot.scenarios ?? []).find((sc) => sc.id === id || sc.steps.some((st) => st.id === id));
+}
+
+/** The stage a question is about: by its id, or the stage a sub-flow of it belongs to. */
+function questionStage(snapshot: MoleCodeSnapshot, id: string) {
+  const stages = snapshot.mainFlow.stages;
+  const subFlow = (snapshot.mainFlow.subFlows ?? []).find((sf) => sf.id === id);
+  return stages.find((s) => s.id === id) ?? (subFlow ? stages.find((s) => s.id === subFlow.stageId) : undefined);
+}
+
+/**
+ * Whether the map a question is answered from holds what it was asked about: the whole system, a
+ * journey, a layer of this tree, a stage, an improvement, a call or a part. A question about
+ * something this map doesn't have (an older layer tree, another target) is refused, never answered
+ * with unrelated context.
+ */
+export function knowsQuestionElement(snapshot: MoleCodeSnapshot, req: DeepQuestionRequest): boolean {
+  const id = req.elementId;
+  if (id === "system") return true;
+  if (questionScenario(snapshot, id)) return true;
+  if (findArchitectureLayer(snapshot.architecture, id)) return true;
+  switch (req.elementType) {
+    case "stage":
+      return Boolean(questionStage(snapshot, id));
+    case "improvement":
+      return snapshot.improvements.some((i) => i.id === id);
+    case "edge":
+      return snapshot.edges.some((e) => e.id === id) || snapshot.mainFlow.edges.some((e) => e.id === id);
+    default:
+      return snapshot.nodes.some((n) => n.id === id || n.methods.some((m) => m.id === id));
+  }
+}
 function buildElementContext(
   snapshot: MoleCodeSnapshot,
   req: DeepQuestionRequest,
@@ -282,7 +333,7 @@ function buildElementContext(
   ];
 
   let deterministicSummary = "";
-  const scenario = (snapshot.scenarios ?? []).find((sc) => sc.id === req.elementId);
+  const scenario = questionScenario(snapshot, req.elementId);
   const archLayer = scenario ? undefined : findArchitectureLayer(snapshot.architecture, req.elementId);
 
   if (scenario) {
@@ -329,10 +380,7 @@ function buildElementContext(
       (callsOutText.length + callsInText.length > 0
         ? `**${t("fallback.ask.calls")}:**\n${[...callsOutText, ...callsInText].join("\n")}\n\n`
         : "") +
-      `**${t("fallback.ask.modules", { count: files.length })}:** ${files
-        .slice(0, 12)
-        .map((f) => `\`${f}\``)
-        .join(", ")}`;
+      t("fallback.ask.modules", { count: files.length });
   } else if (req.elementId === "system") {
     const scenarios = snapshot.scenarios ?? [];
     for (const sc of scenarios.slice(0, 5)) {
@@ -368,7 +416,7 @@ function buildElementContext(
             .join("\n")
         : "");
   } else if (req.elementType === "stage") {
-    const stage = snapshot.mainFlow.stages.find((s) => s.id === req.elementId);
+    const stage = questionStage(snapshot, req.elementId);
     if (stage) {
       stage.primaryFiles.forEach((f) => referencedFiles.add(f));
       const stageNodes = snapshot.nodes.filter((n) => stage.nodeIds.includes(n.id));
@@ -574,27 +622,34 @@ async function queryDirectLlmApi(prompt: string): Promise<{ text: string; provid
 export async function answerDeepQuestion(
   snapshot: MoleCodeSnapshot,
   req: DeepQuestionInput,
-  customRunner?: CustomQuestionRunner
+  customRunner?: CustomQuestionRunner,
+  options: DeepQuestionOptions = {}
 ): Promise<DeepQuestionResponse> {
+  const { signal, onStage } = options;
   const t = createTranslator(req.language);
+  onStage?.({ stage: "map" });
   const { contextMarkdown, referencedFiles, deterministicFallback } =
     buildElementContext(snapshot, req, t);
 
   const fullPrompt = [
-    "You are MoleCode, an architectural intelligence assistant.",
-    "Answer the developer's question concisely and accurately using ONLY the grounded repository code, call graph, and Git diff context below.",
-    renderLanguageInstruction(req.language),
-    "Cite exact symbol names and file:line locations where relevant.",
+    "You are MoleCode. Answer the person's question about this repository using ONLY the grounded map, code and Git diff context below.",
     "",
-    "=== GROUNDED GRAPH CONTEXT ===",
+    loadAnswerSkillMarkdown(),
+    "",
+    renderLanguageInstruction(req.language),
+    "",
+    "=== GROUNDED MAP CONTEXT ===",
     contextMarkdown,
     "",
-    "=== DEVELOPER QUESTION ===",
+    "=== QUESTION ===",
     req.question
   ].join("\n");
 
   if (customRunner) {
-    const answer = await customRunner(fullPrompt, snapshot, req);
+    signal?.throwIfAborted();
+    onStage?.({ stage: "asking", provider: "custom-agent" });
+    const answer = await customRunner(fullPrompt, snapshot, req, { signal });
+    signal?.throwIfAborted();
     return { answer, provider: "custom-agent", referencedFiles };
   }
 
@@ -603,7 +658,9 @@ export async function answerDeepQuestion(
     try {
       const result = await completePrompt(fullPrompt, {
         cwd: snapshot.target.repoPath,
-        timeoutMs: DEEP_QUESTION_TIMEOUT_MS
+        timeoutMs: DEEP_QUESTION_TIMEOUT_MS,
+        signal,
+        onAttempt: (provider) => onStage?.({ stage: "asking", provider })
       });
       if (result.text.trim()) {
         return {
@@ -612,19 +669,23 @@ export async function answerDeepQuestion(
           referencedFiles
         };
       }
-    } catch {
-      // Fall through to deterministic structural synthesis below
+    } catch (error) {
+      // Stopped by the person asking: no answer at all, not one written from the map instead.
+      if (signal?.aborted) throw error;
+      // Otherwise fall through to deterministic structural synthesis below
     }
   }
 
   // Deterministic structural fallback (zero-setup / offline guarantee)
+  signal?.throwIfAborted();
+  onStage?.({ stage: "fallback" });
   return {
-    answer: `${deterministicFallback}\n\n> **${t("fallback.ask.question")}:** ${req.question}\n> *${t("fallback.ask.synthesizedNote")}*`,
+    // The panel says it was written from the map; the answer itself is only what the map knows.
+    answer: deterministicFallback,
     provider: "deterministic-structural",
     referencedFiles
   };
 }
-
 /** Items made from the edits of a design draft, as opposed to pins and typed instructions. */
 function isDesignItem(item: PinnedChangeItem): boolean {
   return item.id.startsWith("design-");

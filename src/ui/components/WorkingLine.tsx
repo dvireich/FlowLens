@@ -27,6 +27,8 @@ export interface WorkingLineProps {
   startedAt?: number;
   /** How long the whole work is expected to take, from `startedAt`. */
   estimateMs?: number;
+  /** The elapsed time shows once the work has run this long (seconds); quick work shows none. */
+  elapsedAfter?: number;
   /** One plain sentence saying what went wrong; it replaces the phase. */
   error?: string | null;
   onRetry?: () => void;
@@ -34,6 +36,11 @@ export interface WorkingLineProps {
   onDismiss?: () => void;
   /** Buttons of its own (open the result, show details), before Retry, Stop and close. */
   actions?: ReactNode;
+  /**
+   * `band` (default) is the strip under the top row, reserved in the chrome safe zone. `inline`
+   * sits inside the surface the work belongs to (the answer panel), so it reserves nothing.
+   */
+  placement?: "band" | "inline";
   testId?: string;
 }
 
@@ -63,16 +70,18 @@ export function WorkingLine({
   count,
   startedAt,
   estimateMs,
+  elapsedAfter = 1,
   error,
   onRetry,
   onStop,
   onDismiss,
   actions,
+  placement = "band",
   testId = "working-line"
 }: WorkingLineProps) {
   const t = useT();
   const { reserveWorkingLine } = useChromeSafeZone();
-  useLayoutEffect(() => reserveWorkingLine(), [reserveWorkingLine]);
+  useLayoutEffect(() => (placement === "band" ? reserveWorkingLine() : undefined), [placement, reserveWorkingLine]);
 
   const failed = Boolean(error);
   const working = tone === "working" && !failed;
@@ -97,7 +106,7 @@ export function WorkingLine({
 
   return (
     <div
-      className={`fl-working-line fl-glass-surface${failed ? " is-error" : ""}${working ? "" : " is-still"}`}
+      className={`fl-working-line${placement === "inline" ? " is-inline" : " fl-glass-surface"}${failed ? " is-error" : ""}${working ? "" : " is-still"}`}
       data-testid={testId}
       data-state={failed ? "error" : tone}
     >
@@ -136,7 +145,7 @@ export function WorkingLine({
         <span className="fl-working-line-meta">{remaining(remainingSeconds)}</span>
       ) : (
         working &&
-        elapsedSeconds > 0 && (
+        elapsedSeconds >= elapsedAfter && (
           <span className="fl-working-line-meta" data-testid={`${testId}-elapsed`} dir="ltr">
             {clock(elapsedSeconds)}
           </span>

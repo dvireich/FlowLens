@@ -20,6 +20,7 @@ import type {
   ArchitectureModel,
   ArchitectureRefinement,
   ArchNode,
+  AskStage,
   AuthStatusPayload,
   ConnectedAccountProfile,
   ConnectionTestResult,
@@ -57,6 +58,7 @@ import type {
   WalkthroughStartsResponse
 } from "./types";
 import { BUILD_ID, isStaleServer } from "../build-id";
+import { ASK_STREAM_TYPE, type AskStreamLine } from "../core/ask-stream";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -1475,6 +1477,11 @@ const ANALYSIS_ID_HEADER = "X-MoleCode-Analysis";
 /** The id and analysis the server gave a snapshot (from its answer). */
 const snapshotIdentity = new WeakMap<object, { id: string; analysis: string }>();
 
+/** The reading of the code a snapshot came from, as the server named it. */
+export function snapshotAnalysisOf(snapshot: unknown): string {
+  return snapshot && typeof snapshot === "object" ? snapshotIdentity.get(snapshot)?.analysis ?? "" : "";
+}
+
 export function snapshotIdOf(snapshot: unknown): string {
   return snapshot && typeof snapshot === "object" ? snapshotIdentity.get(snapshot)?.id ?? "" : "";
 }
@@ -1971,13 +1978,79 @@ export async function retryArchitectureRead(): Promise<void> {
   await requestJson<unknown>("/api/architecture/retry", { method: "POST", body: JSON.stringify({}) });
 }
 
+/** An answer belongs to the map that asked: the same reading of the code (or, unnamed, the map on screen). */
+function answersMap(scope: string, from: AskFollow["from"], headers: Headers): boolean {
+  if (!from?.analysis) return answersShownMap(scope, headers);
+  const analysis = headers.get(ANALYSIS_ID_HEADER) ?? "";
+  const shown = from.shownAnalysis?.();
+  return (!analysis || analysis === from.analysis) && (!shown || shown === from.analysis);
+}
+
+/** Why a question got no answer, said on screen in plain words (`composer.answer.failures.*`). */
+export type AskFailure = "offline" | "server" | "moved";
+
+/** A question that could not be answered; `kind` picks the sentence shown. */
+export class AskFailed extends Error {
+  constructor(
+    readonly kind: AskFailure,
+    message: string
+  ) {
+    super(message);
+  }
+}
+
+export interface AskFollow {
+  /** Told each stage as the server starts it. */
+  onStage?: (stage: AskStage) => void;
+  /** Stop: the request is closed, which stops the model call on the server. */
+  signal?: AbortSignal;
+  /**
+   * The map that asked, as it was on screen: the server answers from it or refuses, and an answer
+   * from another reading of the code is dropped. Without it, the map last put on screen.
+   */
+  from?: {
+    snapshotId: string;
+    analysis: string;
+    /** The reading of the map on screen when the answer lands; another one drops the answer. */
+    shownAnalysis?: () => string;
+  };
+}
+
+const DEMO_STAGE_MS = 450;
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const id = window.setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        window.clearTimeout(id);
+        reject(signal.reason);
+      },
+      { once: true }
+    );
+  });
+}
+
+/**
+ * Asks a question and follows its answer as it is written: the server says each stage as it
+ * starts (reading the map, asking a model, writing from the map), then sends the answer.
+ * Rejects with the abort reason when stopped, and with `AskFailed` when no answer came.
+ */
 export async function askDeepQuestion(
-  req: DeepQuestionRequest
+  req: DeepQuestionRequest,
+  follow: AskFollow = {}
 ): Promise<DeepQuestionResponse> {
+  const { onStage, signal, from } = follow;
   if (isDemoModeRequested()) {
+    onStage?.({ stage: "map" });
+    await pause(DEMO_STAGE_MS, signal);
+    onStage?.({ stage: "asking", provider: "copilot" });
+    await pause(DEMO_STAGE_MS, signal);
     return {
       answer: translate("api.ask.demoAnswer", { element: `\`${req.elementId}\`` }),
-      provider: "copilot-cli (demo)",
+      provider: "copilot",
       referencedFiles: [
         "src/Api/CheckoutController.cs",
         "src/Application/OrderOrchestrator.cs",
@@ -1985,17 +2058,58 @@ export async function askDeepQuestion(
       ]
     };
   }
-  const { data } = await requestJson<unknown>("/api/ask", {
-    method: "POST",
-    // Answer in the language the interface is showing, unless the caller asked for another one.
-    body: JSON.stringify({ ...req, language: req.language ?? getActiveTranslator().language })
-  });
-  const obj = isRecord(data) ? data : {};
-  return {
-    answer: asString(obj.answer, translate("api.ask.noResponse")),
-    provider: asString(obj.provider, "molecode"),
-    referencedFiles: asStringArray(obj.referencedFiles)
-  };
+  // The question names the map that asked it; an answer for another reading of the code is dropped.
+  const scope = detailScope;
+  let response: Response;
+  try {
+    const url = from?.snapshotId ? `/api/ask?snapshot=${encodeURIComponent(from.snapshotId)}` : detailUrl("/api/ask");
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: ASK_STREAM_TYPE },
+      // Answer in the language the interface is showing, unless the caller asked for another one.
+      body: JSON.stringify({ ...req, language: req.language ?? getActiveTranslator().language }),
+      signal
+    });
+  } catch (err) {
+    if (signal?.aborted) throw signal.reason;
+    throw new AskFailed("offline", err instanceof Error ? err.message : String(err));
+  }
+  if (response.status === 409) throw new AskFailed("moved", translate("api.ask.noResponse"));
+  if (!response.ok || !response.body) {
+    throw new AskFailed("server", translate("api.errors.requestFailed", { status: String(response.status) }));
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffered = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      buffered += decoder.decode(value, { stream: !done });
+      const lines = buffered.split("\n");
+      buffered = done ? "" : lines.pop()!;
+      for (const raw of lines) {
+        if (!raw.trim()) continue;
+        const line = JSON.parse(raw) as AskStreamLine;
+        if (line.type === "stage") onStage?.(line);
+        else if (line.type === "error") throw new AskFailed("server", line.message);
+        else if (!answersMap(scope, from, response.headers)) throw new AskFailed("moved", translate("api.ask.noResponse"));
+        else
+          return {
+            answer: asString(line.answer, translate("api.ask.noResponse")),
+            provider: asString(line.provider, "molecode"),
+            referencedFiles: asStringArray(line.referencedFiles)
+          };
+      }
+      if (done) break;
+    }
+  } catch (err) {
+    if (signal?.aborted) throw signal.reason;
+    if (err instanceof AskFailed) throw err;
+    throw new AskFailed("offline", err instanceof Error ? err.message : String(err));
+  } finally {
+    reader.releaseLock();
+  }
+  throw new AskFailed("server", translate("api.ask.noResponse"));
 }
 
 /** Where a walkthrough can start; `wait` returns the AI's starts once they are written. */

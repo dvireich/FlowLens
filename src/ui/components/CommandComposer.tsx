@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowUpRight,
   Crosshair,
   Footprints,
   Layers,
@@ -12,10 +11,21 @@ import {
 } from "lucide-react";
 import { useChromeSafeZone } from "../chromeSafeZone";
 import type { ComposerScope } from "../contextCard";
-import { resolveTextDir, useI18n, type Translator } from "../i18n";
+import { useI18n, type Translator } from "../i18n";
 import { useFittingPlaceholder } from "../useFittingPlaceholder";
-import type { DeepQuestionRequest, MoleCodeSnapshot } from "../types";
-import { BilingualText } from "./BilingualText";
+import { targetKey } from "../targets";
+import { AskFailed, snapshotAnalysisOf, snapshotIdOf, type AskFollow } from "../api";
+import type { AnswerLink, AnswerLinkLookup } from "../answerLinks";
+import type { DeepQuestionRequest, DeepQuestionResponse, MoleCodeSnapshot } from "../types";
+import { AskAnswerPanel, type AskAnswer } from "./AskAnswerPanel";
+
+/** A question as it was asked: what Try again asks again. */
+interface AskRequest {
+  question: string;
+  req: DeepQuestionRequest;
+  scopeLabel?: string;
+  matchedFlowTitle?: string;
+}
 
 type PlaceholderSet = "ask" | "change" | "scopedAsk" | "scopedChange";
 
@@ -42,11 +52,10 @@ export interface CommandComposerProps {
   codeSheetOpen?: boolean;
   applyingAgent: boolean;
   externalModeTrigger?: ComposerModeTrigger | null;
-  onAskSystem: (req: DeepQuestionRequest) => Promise<{
-    answer: string;
-    provider: string;
-    referencedFiles: string[];
-  }>;
+  onAskSystem: (req: DeepQuestionRequest, follow: AskFollow) => Promise<DeepQuestionResponse>;
+  /** Finds the map element a name in an answer stands for; such names become links to it. */
+  answerLinks?: AnswerLinkLookup;
+  onAnswerLink?: (link: AnswerLink) => void;
   onFocusMatchedScenario: (scenarioId: string, stepId?: string) => void;
   /** Flow the user is looking at; Ask questions are grounded in it instead of the whole system. */
   askScope?: { flowId: string; title: string } | null;
@@ -74,6 +83,8 @@ export function CommandComposer({
   applyingAgent,
   externalModeTrigger,
   onAskSystem,
+  answerLinks,
+  onAnswerLink,
   onFocusMatchedScenario,
   askScope,
   canChange,
@@ -91,16 +102,11 @@ export function CommandComposer({
   const mode = canChange ? modeState : "ask";
   const [scope, setScope] = useState<ComposerScope | null>(null);
   const [prompt, setPrompt] = useState("");
-  const [asking, setAsking] = useState(false);
-  const [latestAnswer, setLatestAnswer] = useState<{
-    question: string;
-    answer: string;
-    provider: string;
-    matchedFlowTitle?: string;
-    /** The journey the answer is about, opened only when the user clicks its chip. */
-    matchedFlow?: { scenarioId: string; stepId?: string };
-    scopeLabel?: string;
-  } | null>(null);
+  const [ask, setAsk] = useState<AskAnswer | null>(null);
+  /** The request being answered: Stop aborts it, and a newer question replaces it. */
+  const controllerRef = useRef<AbortController | null>(null);
+  /** The last question asked, as Try again asks it again. */
+  const lastAskRef = useRef<AskRequest | null>(null);
 
   const { t } = useI18n();
 
@@ -198,53 +204,129 @@ export function CommandComposer({
     return best;
   };
 
+  // The map this composer has on screen (committed, never a render still in progress): a question
+  // is asked from it, its answer must still be about it, and the matcher reads its journeys.
+  const findMatchRef = useRef(findMatchingScenarioForAnswer);
+  const shownSnapshotRef = useRef(snapshot);
+  useLayoutEffect(() => {
+    findMatchRef.current = findMatchingScenarioForAnswer;
+    shownSnapshotRef.current = snapshot;
+  });
+
+  /**
+   * Asks a question and shows it at once, with its answer's stages as the server reports them.
+   * A newer question, Stop, closing the panel or another target abort it; only the latest
+   * question's events land.
+   */
+  const askQuestion = useCallback(
+    async (request: AskRequest) => {
+      const { question, req, scopeLabel, matchedFlowTitle } = request;
+      lastAskRef.current = request;
+      controllerRef.current?.abort();
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      const current = () => controllerRef.current === controller;
+      setAsk({ question, status: "thinking", startedAt: Date.now(), scopeLabel, matchedFlowTitle });
+      try {
+        const shown = shownSnapshotRef.current;
+        const res = await onAskSystem(req, {
+          from: {
+            snapshotId: snapshotIdOf(shown),
+            analysis: snapshotAnalysisOf(shown),
+            // A refresh while it was written (same target, new reading) makes the answer out of date.
+            shownAnalysis: () => snapshotAnalysisOf(shownSnapshotRef.current)
+          },
+          signal: controller.signal,
+          onStage: (stage) => {
+            if (current()) setAsk((prev) => (prev ? { ...prev, stage } : prev));
+          }
+        });
+        if (!current()) return;
+        // A grounded question is already about what the user sees. The answer never opens a card by
+        // itself (a card the user closed must stay closed): its journey chip opens it when clicked.
+        const matched = req.elementId !== "system" ? null : findMatchRef.current(question, res.referencedFiles);
+        setAsk((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: "answered",
+                answer: res.answer,
+                provider: res.provider,
+                matchedFlowTitle: prev.matchedFlowTitle ?? matched?.title,
+                matchedFlow: matched ? { scenarioId: matched.scenarioId, stepId: matched.stepId } : undefined
+              }
+            : prev
+        );
+      } catch (err) {
+        if (!current() || controller.signal.aborted) return;
+        setAsk((prev) =>
+          prev ? { ...prev, status: "failed", failure: err instanceof AskFailed ? err.kind : "server" } : prev
+        );
+      } finally {
+        if (current()) controllerRef.current = null;
+      }
+    },
+    [onAskSystem]
+  );
+
+  const stopAsking = useCallback(() => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setAsk((prev) => (prev && prev.status === "thinking" ? { ...prev, status: "stopped" } : prev));
+  }, []);
+
+  const closeAnswer = useCallback(() => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    // Closing from inside the answer hands focus back to where the question was typed.
+    const focusInside = document.activeElement?.closest("[data-testid='composer-answer']");
+    setAsk(null);
+    if (focusInside || document.activeElement === document.body) inputRef.current?.focus();
+  }, []);
+
+  // Another target on screen (a repository, branch, comparison or pull request): its map is not the
+  // one the answer was about, so a pending answer is dropped and the shown one closes.
+  const shownTarget = targetKey(snapshot.target);
+  useEffect(() => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    lastAskRef.current = null;
+    setAsk(null);
+    // What a question was pointed at belongs to the map it was on.
+    setScope(null);
+  }, [shownTarget]);
+
+  const retryAsk = useCallback(() => {
+    if (lastAskRef.current) void askQuestion(lastAskRef.current);
+  }, [askQuestion]);
+
+  // Stop listening when the composer goes away.
+  useEffect(() => () => controllerRef.current?.abort(), []);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = prompt.trim();
     if (!trimmed) return;
 
     if (mode === "ask") {
-      setAsking(true);
-      try {
-        const res = await onAskSystem({
-          question: trimmed,
-          // An item picked from its card wins over the flow merely in view.
-          elementType: scope?.targetType ?? "stage",
-          elementId: scope?.targetId ?? askScope?.flowId ?? "system"
-        });
-        // A grounded question is already about what the user sees; don't move the map away from it.
-        // The answer never opens a card by itself (a card the user closed must stay closed): its
-        // journey chip opens it when clicked.
-        const matched = scope || askScope
-          ? null
-          : findMatchingScenarioForAnswer(trimmed, res.referencedFiles);
-        setLatestAnswer({
-          question: trimmed,
-          answer: res.answer,
-          provider: res.provider,
-          matchedFlowTitle: scope ? undefined : (askScope?.title ?? matched?.title),
-          matchedFlow: matched ? { scenarioId: matched.scenarioId, stepId: matched.stepId } : undefined,
-          scopeLabel: scope?.label
-        });
-        setPrompt("");
-      } catch (err) {
-        setLatestAnswer({
-          question: trimmed,
-          answer: `⚠️ ${
-            err instanceof Error ? err.message : t("composer.answer.failed")
-          }`,
-          provider: "error"
-        });
-      } finally {
-        setAsking(false);
-      }
+      const req: DeepQuestionRequest = {
+        question: trimmed,
+        // An item picked from its card wins over the flow merely in view.
+        elementType: scope?.targetType ?? "stage",
+        elementId: scope?.targetId ?? askScope?.flowId ?? "system"
+      };
+      setPrompt("");
+      void askQuestion({
+        question: trimmed,
+        req,
+        scopeLabel: scope?.label,
+        matchedFlowTitle: scope ? undefined : askScope?.title
+      });
       return;
     }
 
     // Change: draw the draft (or revise it); nothing is built until the user asks for it.
     if (await onDraftChange(trimmed)) setPrompt("");
   };
-
   if (codeSheetOpen) {
     return null;
   }
@@ -254,9 +336,7 @@ export function CommandComposer({
     : t("composer.scope.thisLevel");
   const submitText =
     mode === "ask"
-      ? asking
-        ? t("composer.submit.thinkingProgress")
-        : t("composer.modes.ask")
+      ? t("composer.modes.ask")
       : drafting
         ? t("composer.submit.drafting")
         : hasDraft
@@ -269,70 +349,19 @@ export function CommandComposer({
       data-testid="chrome-composer-dock"
       data-mode={mode}
     >
-      {latestAnswer && (
-        <div
-          className="fl-composer-answer-card fl-glass-surface"
-          data-testid="composer-answer"
-        >
-          <div className="fl-composer-answer-header">
-            <span
-              className="fl-composer-answer-q"
-              dir={resolveTextDir(latestAnswer.question)}
-            >
-              {latestAnswer.question}
-            </span>
-            <button
-              type="button"
-              className="fl-icon-ghost-btn"
-              onClick={() => setLatestAnswer(null)}
-              aria-label={t("composer.answer.dismiss")}
-            >
-              <X size={13} />
-            </button>
-          </div>
-          <div
-            className="fl-composer-answer-body"
-            dir={resolveTextDir(latestAnswer.answer)}
-          >
-            <BilingualText text={latestAnswer.answer} />
-          </div>
-          <div className="fl-composer-answer-footer">
-            <span className="fl-qa-provider">
-              {t("composer.answer.via", { provider: latestAnswer.provider })}
-            </span>
-            {latestAnswer.scopeLabel && (
-              <span className="fl-composer-spotlight-tag">
-                <ArrowUpRight size={11} className="fl-flip-rtl" />
-                {t("composer.answer.about", { label: latestAnswer.scopeLabel })}
-              </span>
-            )}
-            {latestAnswer.matchedFlowTitle && latestAnswer.matchedFlow ? (
-              <button
-                type="button"
-                className="fl-composer-spotlight-tag is-action"
-                data-testid="composer-answer-flow"
-                onClick={() =>
-                  onFocusMatchedScenario(latestAnswer.matchedFlow!.scenarioId, latestAnswer.matchedFlow!.stepId)
-                }
-              >
-                <ArrowUpRight size={11} className="fl-flip-rtl" />
-                {t("composer.answer.focusedFlow", {
-                  title: latestAnswer.matchedFlowTitle
-                })}
-              </button>
-            ) : latestAnswer.matchedFlowTitle ? (
-              <span className="fl-composer-spotlight-tag">
-                <ArrowUpRight size={11} className="fl-flip-rtl" />
-                {t("composer.answer.focusedFlow", {
-                  title: latestAnswer.matchedFlowTitle
-                })}
-              </span>
-            ) : null}
-          </div>
-        </div>
-      )}
-
       {draftBar}
+
+      {ask && (
+        <AskAnswerPanel
+          ask={ask}
+          linkFor={answerLinks}
+          onLink={onAnswerLink}
+          onStop={stopAsking}
+          onRetry={retryAsk}
+          onClose={closeAnswer}
+          onOpenFlow={(flow) => onFocusMatchedScenario(flow.scenarioId, flow.stepId)}
+        />
+      )}
 
       <form
         className={`fl-composer-bar fl-glass-surface ${
@@ -464,7 +493,7 @@ export function CommandComposer({
           }}
           placeholder={placeholder}
           className="fl-composer-input"
-          disabled={asking || applyingAgent || drafting}
+          disabled={applyingAgent || drafting}
         />
 
         {drafting && onCancelDraft ? (
@@ -486,7 +515,7 @@ export function CommandComposer({
           data-testid="composer-submit"
           aria-label={submitText}
           title={submitText}
-          disabled={!prompt.trim() || asking || applyingAgent || drafting}
+          disabled={!prompt.trim() || applyingAgent || drafting}
         >
           {mode === "ask" ? <Send size={12} /> : <PenLine size={12} />}
           <span className="fl-composer-collapsible-label">{submitText}</span>

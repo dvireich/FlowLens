@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { MoleCodeEngine } from "../src/core/engine.js";
-import { answerDeepQuestion } from "../src/core/agent-bridge.js";
+import { answerDeepQuestion, knowsQuestionElement } from "../src/core/agent-bridge.js";
 import {
   produceAllMapLayers,
   produceScopedFlowLayers,
@@ -11,6 +11,7 @@ import {
 } from "../src/core/map-layers.js";
 import type {
   ArchNode,
+  AskStage,
   DiffStatus,
   MoleCodeSnapshot,
   FlowScenario,
@@ -1399,6 +1400,17 @@ describe("Deep questions about a selected flow", () => {
     expect(res.referencedFiles).toEqual(["checkout.ts", "ledger.ts"]);
   });
 
+  it("answers a question about a step with no part of its own from its journey, and knows it is there", async () => {
+    let prompt = "";
+    const req = { question: "What happens here?", elementType: "node" as const, elementId: "flow-a:step:2", language: "en" as const };
+    expect(knowsQuestionElement(fixtureWithCode(), req)).toBe(true);
+    await answerDeepQuestion(fixtureWithCode(), req, async (p) => {
+      prompt = p;
+      return "ok";
+    });
+    expect(prompt).toContain("Selected Flow: flow-a");
+    expect(knowsQuestionElement(fixtureWithCode(), { ...req, elementId: "flow-z:step:9" })).toBe(false);
+  });
   it("answers offline with the flow's steps and code evidence instead of an empty stub", async () => {
     const prev = process.env.MOLECODE_DISABLE_CLI_AGENT;
     process.env.MOLECODE_DISABLE_CLI_AGENT = "1";
@@ -1410,7 +1422,10 @@ describe("Deep questions about a selected flow", () => {
         language: "en"
       });
       expect(res.provider).toBe("deterministic-structural");
-      expect(res.answer).toContain("**flow-a:step:2** (`ledger.ts:1-40`)");
+      // Plain words: the steps by name, no file locations, and no question repeated back.
+      expect(res.answer).toMatch(/\d\. \*\*flow-a:step:2\*\* — /);
+      expect(res.answer).not.toContain("ledger.ts:1-40");
+      expect(res.answer).not.toContain("Where is the entry written?");
       expect(res.answer).toContain("```ts\nexport function recordEntry(sku: string) {");
     } finally {
       if (prev === undefined) delete process.env.MOLECODE_DISABLE_CLI_AGENT;
@@ -1432,6 +1447,41 @@ describe("Deep questions about a selected flow", () => {
     expect(prompt).not.toContain("same language as the developer's question");
   });
 
+  it("says how far the answer is, asks with the answer skill, and stops without falling back to the map", async () => {
+    const stages: AskStage[] = [];
+    let prompt = "";
+    await answerDeepQuestion(
+      fixtureWithCode(),
+      { question: "Where is the entry written?", elementType: "stage", elementId: "flow-a", language: "en" },
+      async (p) => {
+        prompt = p;
+        return "ok";
+      },
+      { onStage: (s) => stages.push(s) }
+    );
+    expect(stages).toEqual([{ stage: "map" }, { stage: "asking", provider: "custom-agent" }]);
+    expect(prompt).toContain("Answer the question in the first sentence");
+
+    // Stopped while the model writes: the call is told, and nothing is answered instead.
+    const stop = new AbortController();
+    let toldToStop = false;
+    const stopped = answerDeepQuestion(
+      fixtureWithCode(),
+      { question: "Where is the entry written?", elementType: "stage", elementId: "flow-a", language: "en" },
+      (_p, _s, _r, { signal }) =>
+        new Promise<string>((_resolve, reject) => {
+          signal?.addEventListener("abort", () => {
+            toldToStop = true;
+            reject(new Error("stopped"));
+          });
+        }),
+      { signal: stop.signal }
+    );
+    stop.abort();
+    await expect(stopped).rejects.toThrow();
+    expect(toldToStop).toBe(true);
+  });
+
   it("answers offline in Hebrew when Hebrew is requested, keeping code and paths as written", async () => {
     const prev = process.env.MOLECODE_DISABLE_CLI_AGENT;
     process.env.MOLECODE_DISABLE_CLI_AGENT = "1";
@@ -1445,7 +1495,6 @@ describe("Deep questions about a selected flow", () => {
       const answer = stripBidiIsolates(res.answer);
       expect(answer).toContain("**שלבים (2):**");
       expect(answer).toContain("**ראיות מהקוד:**");
-      expect(answer).toContain("> **השאלה:** איפה נכתבת הרשומה?");
       expect(answer).toContain("```ts\nexport function recordEntry(sku: string) {");
       expect(answer).not.toMatch(/Steps \(|Code evidence|Question:/);
     } finally {

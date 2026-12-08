@@ -22,6 +22,8 @@ import {
   parseForgeTarget,
   resolveForgeCredential,
   resolveSafeWorktreePath,
+  ProcessGroups,
+  runSafeSubprocess,
   saveSettings,
   testAiConnection,
   testForgeConnection,
@@ -1452,4 +1454,75 @@ describe("Track A — Pluggable AI Providers, Safe Custom CLI & Structured Workt
       completePrompt("What calls the ledger?", { settings, providerOverride: "aider", env })
     ).rejects.toThrow(/Aider only makes changes/);
   });
+});
+
+describe("Stopping a model call", () => {
+  it("forgets a process group that is already gone, so a reused id is never signalled", () => {
+    const signals: string[] = [];
+    const gone = new Set([42]);
+    const groups = new ProcessGroups(
+      (pid, signal) => {
+        if (gone.has(-pid)) throw Object.assign(new Error("kill ESRCH"), { code: "ESRCH" });
+        signals.push(`${pid}:${signal}`);
+      },
+      () => undefined
+    );
+    groups.track(42);
+    expect(groups.stop(42)).toBe(false);
+    expect(groups.has(42)).toBe(false);
+    // The id comes back for another process: exiting kills only what is tracked, and it isn't.
+    gone.clear();
+    groups.killAll();
+    expect(signals).toEqual([]);
+
+    // A group that ignores SIGTERM stays tracked, even once the CLI itself has exited, until SIGKILL.
+    let finalKill: (() => void) | undefined;
+    const stubborn = new ProcessGroups(
+      (pid, signal) => void signals.push(`${pid}:${signal}`),
+      (run) => (finalKill = run)
+    );
+    stubborn.track(7);
+    expect(stubborn.stop(7)).toBe(true);
+    stubborn.exited(7);
+    expect(stubborn.has(7)).toBe(true);
+    finalKill!();
+    expect(signals).toEqual(["-7:SIGTERM", "-7:SIGKILL"]);
+    expect(stubborn.has(7)).toBe(false);
+  });
+
+  it("ends the CLI itself, not only the shell that started it (a .cmd shim on Windows, a wrapper script elsewhere)", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "molecode-stop-"));
+    const pidFile = path.join(dir, "cli.pid");
+    const sleeper = path.join(dir, "cli.mjs");
+    fs.writeFileSync(sleeper, `import fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetTimeout(() => {}, 60000);\n`);
+    const isWindows = process.platform === "win32";
+    const shim = path.join(dir, isWindows ? "fake-cli.cmd" : "fake-cli.sh");
+    fs.writeFileSync(
+      shim,
+      isWindows ? `@echo off\r\n"${process.execPath}" "${sleeper}"\r\n` : `#!/bin/sh\n"${process.execPath}" "${sleeper}" &\nwait\n`,
+      { mode: 0o755 }
+    );
+    const stop = new AbortController();
+    const running = runSafeSubprocess(shim, [], { signal: stop.signal, timeoutMs: 60_000 });
+    running.catch(() => undefined);
+    const started = Date.now();
+    while (!fs.existsSync(pidFile) && Date.now() - started < 15_000) await new Promise((r) => setTimeout(r, 100));
+    const pid = Number(fs.readFileSync(pidFile, "utf8"));
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(alive()).toBe(true);
+
+    stop.abort();
+    await expect(running).rejects.toThrow();
+    const stopped = Date.now();
+    while (alive() && Date.now() - stopped < 10_000) await new Promise((r) => setTimeout(r, 100));
+    expect(alive()).toBe(false);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }, 40_000);
 });

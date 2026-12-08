@@ -108,6 +108,10 @@ export interface CompletePromptOptions {
    * and agent CLIs already answer in their read-only ask mode.
    */
   toolFree?: boolean;
+  /** Stops the call: a CLI is killed, a request is aborted, and no further provider is tried. */
+  signal?: AbortSignal;
+  /** Told each provider just before it is asked (under Auto, each one tried in turn). */
+  onAttempt?: (provider: Exclude<AiProviderKind, "auto">) => void;
 }
 
 export interface CompletePromptResult {

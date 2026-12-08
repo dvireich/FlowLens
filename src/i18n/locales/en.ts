@@ -523,8 +523,6 @@ export const en = {
       describeChange: "Describe how this level should change"
     },
     submit: {
-      thinking: "Thinking",
-      thinkingProgress: "Thinking...",
       draft: "Draft change",
       updateDraft: "Update draft",
       drafting: "Drafting…",
@@ -532,11 +530,32 @@ export const en = {
       stopHint: "Stop drawing this draft"
     },
     answer: {
-      dismiss: "Dismiss answer",
+      region: "Answer",
+      dismiss: "Close the answer",
+      dismissHint: "Close (Esc)",
       via: "via {provider}",
+      fromTheMap: "Written from the map, without AI",
       about: "About: {label}",
       focusedFlow: "Focused flow: {title}",
-      failed: "Failed to answer question."
+      thinking: "Thinking about your question",
+      stages: {
+        sending: "Sending your question",
+        map: "Reading what the map knows",
+        mapAbout: "Reading what the map knows about {label}",
+        asking: "Asking {provider}",
+        fallback: "Answering from what the map knows"
+      },
+      ready: "The answer is ready",
+      noAnswer: "No answer this time",
+      failures: {
+        offline: "MoleCode can't be reached. Check that it's still running, then try again.",
+        server: "Something went wrong while answering. Try again.",
+        moved: "MoleCode read the code again while you asked. Ask again to get an answer about the map you see now."
+      },
+      stopped: "Stopped",
+      stoppedHint: "Ask again whenever you like",
+      showLayer: "Show {name} on the map",
+      openModule: "Open {name}"
     }
   },
   contextCard: {
@@ -1993,7 +2012,7 @@ export const en = {
       calls: "Calls",
       callsLayer: "calls {name}: {why}",
       calledByLayer: "called by {name}: {why}",
-      modules: "Modules ({count})",
+      modules: plural({ one: "It is made of one module.", other: "It is made of {count} modules." }),
       systemOverview: "{repo} — System Overview",
       primaryFlows: "Primary End-to-End Flows",
       keyComponents: "Key Components ({count})",
@@ -2018,9 +2037,7 @@ export const en = {
       outboundDependencies: "Outbound Dependencies ({count})",
       noneLeaf: "None (leaf component)",
       methods: "Methods ({count})",
-      structuralContext: "MoleCode structural context for {id} in {repo}.",
-      question: "Question",
-      synthesizedNote: "Synthesized directly from MoleCode static AST, DI call graph, and Git diff."
+      structuralContext: "MoleCode structural context for {id} in {repo}."
     },
     decisions: {
       guardEmptySubject: "Guards against invalid or empty {subject} before continuing",

@@ -92,6 +92,10 @@
 .fl-working-line-btn:hover {
   background: rgba(255, 255, 255, 0.12);
 }
+.fl-working-line-btn:focus-visible {
+  outline: 2px solid #818cf8;
+  outline-offset: 1px;
+}
 .fl-working-line-btn.is-icon {
   width: 26px;
   padding: 0;
@@ -168,11 +172,27 @@
   border-color: rgba(15, 23, 42, 0.14);
   background: rgba(15, 23, 42, 0.04);
 }
+[data-theme="light"] .fl-working-line-btn:hover {
+  background: rgba(15, 23, 42, 0.09);
+}
 
 .fl-working-line-icon.is-done {
   color: var(--fl-emerald);
 }
 .fl-working-line-icon.is-info {
   color: #a5b4fc;
+}
+
+/* Inside the surface the work belongs to (the answer panel): a row of it, not a strip of its own. */
+.fl-working-line.is-inline {
+  position: relative;
+  top: auto;
+  inset-inline: auto;
+  z-index: auto;
+  flex: none;
+  height: 36px;
+  padding-inline: 2px 0;
+  border-radius: 0;
+  background: none;
 }
 

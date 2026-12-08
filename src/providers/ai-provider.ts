@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -166,6 +166,112 @@ interface SubprocessOptions {
   timeoutMs?: number;
   env?: NodeJS.ProcessEnv;
   onLine?: (line: string) => void;
+  /** Kills the process and rejects at once. */
+  signal?: AbortSignal;
+}
+
+const IS_WINDOWS = process.platform === "win32";
+const KILL_GRACE_MS = 2_000;
+/**
+ * The process groups of CLIs that may still be running (macOS and Linux): those working, and those
+ * told to stop until they are killed for good. Whatever is left when the server exits is killed.
+ * A group found already gone is forgotten at once, so its id, once reused, is never signalled.
+ */
+export class ProcessGroups {
+  private readonly live = new Set<number>();
+  private readonly stopping = new Set<number>();
+
+  constructor(
+    private readonly kill: (pid: number, signal: NodeJS.Signals) => void = (pid, signal) => process.kill(pid, signal),
+    private readonly later: (run: () => void, ms: number) => void = (run, ms) => setTimeout(run, ms).unref()
+  ) {}
+
+  track(group: number): void {
+    this.live.add(group);
+  }
+
+  /** The CLI exited by itself: forget its group, unless it is being stopped (its helpers may live on). */
+  exited(group: number): void {
+    if (!this.stopping.has(group)) this.live.delete(group);
+  }
+
+  /** SIGTERM to the whole group, then SIGKILL a moment later; false when the group was already gone. */
+  stop(group: number): boolean {
+    this.stopping.add(group);
+    if (!this.signal(group, "SIGTERM")) return false;
+    this.later(() => {
+      this.signal(group, "SIGKILL");
+      this.forget(group);
+    }, KILL_GRACE_MS);
+    return true;
+  }
+
+  killAll(): void {
+    for (const group of [...this.live]) this.signal(group, "SIGKILL");
+  }
+
+  has(group: number): boolean {
+    return this.live.has(group) || this.stopping.has(group);
+  }
+
+  private signal(group: number, signal: NodeJS.Signals): boolean {
+    try {
+      this.kill(-group, signal);
+      return true;
+    } catch {
+      this.forget(group);
+      return false;
+    }
+  }
+
+  private forget(group: number): void {
+    this.live.delete(group);
+    this.stopping.delete(group);
+  }
+}
+
+const processGroups = new ProcessGroups();
+let processGroupsHooked = false;
+
+function trackProcessGroup(child: ChildProcess): void {
+  if (IS_WINDOWS || child.pid === undefined) return;
+  processGroups.track(child.pid);
+  if (!processGroupsHooked) {
+    processGroupsHooked = true;
+    process.on("exit", () => processGroups.killAll());
+  }
+}
+
+/**
+ * Ends a CLI and everything it started, so Stop and time limits never leave a model running. On
+ * Windows an npm-installed CLI is a `.cmd` shim run by cmd.exe, and killing cmd.exe leaves the CLI
+ * running, so the whole tree is ended; elsewhere the CLI runs in its own process group, which is
+ * ended as one (a CLI's own tools and helpers included).
+ */
+function killProcessTree(child: ChildProcess): void {
+  if (child.pid === undefined) {
+    child.kill();
+    return;
+  }
+  if (IS_WINDOWS) {
+    const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    killer.on("error", () => child.kill());
+    return;
+  }
+  if (!processGroups.stop(child.pid)) child.kill();
+}
+/** A request's own time limit, joined with the caller's Stop when there is one (Node 20.0 has no `AbortSignal.any`). */
+function withStop(timeout: AbortSignal, stop?: AbortSignal): AbortSignal {
+  if (!stop) return timeout;
+  const joined = new AbortController();
+  for (const signal of [timeout, stop]) {
+    if (signal.aborted) {
+      joined.abort(signal.reason);
+      break;
+    }
+    signal.addEventListener("abort", () => joined.abort(signal.reason), { once: true });
+  }
+  return joined.signal;
 }
 
 interface SubprocessResult {
@@ -205,6 +311,7 @@ export async function runSafeSubprocess(
     windowsVerbatimArguments = true;
   }
 
+  options?.signal?.throwIfAborted();
   return new Promise<SubprocessResult>((resolve, reject) => {
     const child = spawn(spawnFile, spawnArgs, {
       cwd: options?.cwd,
@@ -212,8 +319,11 @@ export async function runSafeSubprocess(
       shell: false,
       windowsHide: true,
       windowsVerbatimArguments,
+      // Its own process group (macOS, Linux), so everything it starts can be ended together.
+      detached: !IS_WINDOWS,
       stdio: ["pipe", "pipe", "pipe"],
     });
+    trackProcessGroup(child);
 
     let stdout = "";
     let stderr = "";
@@ -224,7 +334,7 @@ export async function runSafeSubprocess(
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
-        child.kill();
+        killProcessTree(child);
         reject(
           new Error(
             `Command "${executable}" timed out after ${timeoutMs}ms.`
@@ -232,6 +342,14 @@ export async function runSafeSubprocess(
         );
       }
     }, timeoutMs);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
+      killProcessTree(child);
+      reject(options!.signal!.reason instanceof Error ? options!.signal!.reason : new Error("Stopped."));
+    };
+    options?.signal?.addEventListener("abort", onAbort, { once: true });
 
     const flushLines = (chunkStr: string, isStderr: boolean): void => {
       if (!options?.onLine) {
@@ -266,6 +384,8 @@ export async function runSafeSubprocess(
 
     child.on("error", (err) => {
       clearTimeout(timer);
+      options?.signal?.removeEventListener("abort", onAbort);
+      if (child.pid !== undefined) processGroups.exited(child.pid);
       if (!settled) {
         settled = true;
         reject(err);
@@ -274,6 +394,8 @@ export async function runSafeSubprocess(
 
     child.on("close", (code) => {
       clearTimeout(timer);
+      if (child.pid !== undefined) processGroups.exited(child.pid);
+      options?.signal?.removeEventListener("abort", onAbort);
       if (settled) {
         return;
       }
@@ -465,7 +587,7 @@ async function completeWithOpenAiCompatible(
     method: "POST",
     headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: withStop(AbortSignal.timeout(timeoutMs), options?.signal),
   });
 
   const rawBody = await response.text();
@@ -530,7 +652,7 @@ async function completeWithAnthropic(
       "anthropic-version": "2023-06-01",
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: withStop(AbortSignal.timeout(timeoutMs), options?.signal),
   });
 
   const rawBody = await response.text();
@@ -605,7 +727,7 @@ async function completeWithGemini(
       "x-goog-api-key": apiKey,
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: withStop(AbortSignal.timeout(timeoutMs), options?.signal),
   });
 
   const rawBody = await response.text();
@@ -657,6 +779,7 @@ async function executeCustomCliTemplate(
     timeoutMs?: number;
     onLine?: (line: string) => void;
     env?: NodeJS.ProcessEnv;
+    signal?: AbortSignal;
   }
 ): Promise<string> {
   const trimmedTemplate = commandTemplate.trim();
@@ -706,6 +829,7 @@ async function executeCustomCliTemplate(
       timeoutMs: options?.timeoutMs,
       onLine: options?.onLine,
       env: options?.env,
+      signal: options?.signal,
     });
 
     if (result.exitCode !== 0) {
@@ -814,6 +938,7 @@ async function runAgentCli(
     timeoutMs: number;
     env?: NodeJS.ProcessEnv;
     onLine?: (line: string) => void;
+    signal?: AbortSignal;
   }
 ): Promise<string> {
   const spec = AGENT_CLI_SPECS[kind];
@@ -825,6 +950,7 @@ async function runAgentCli(
       timeoutMs: options.timeoutMs,
       onLine: options.onLine,
       env: options.env,
+      signal: options.signal,
     });
     if (res.exitCode !== 0) {
       throw new Error(
@@ -876,6 +1002,7 @@ async function completeWithSingleProvider(
       cwd: options?.cwd,
       timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
       env: options?.env,
+      signal: options?.signal,
     });
   }
   switch (provider) {
@@ -898,6 +1025,7 @@ async function completeWithSingleProvider(
           cwd: options?.cwd,
           timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
           env: options?.env,
+          signal: options?.signal,
         });
         if (res.exitCode !== 0) {
           throw new Error(
@@ -918,6 +1046,7 @@ async function completeWithSingleProvider(
         cwd: options?.cwd,
         timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
         env: options?.env,
+        signal: options?.signal,
       });
       if (res.exitCode !== 0) {
         throw new Error(
@@ -935,6 +1064,7 @@ async function completeWithSingleProvider(
           cwd: options?.cwd,
           timeoutMs: options?.timeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS,
           env: options?.env,
+          signal: options?.signal,
         }
       );
     }
@@ -950,6 +1080,8 @@ export async function completePrompt(
     options?.providerOverride ?? settings.ai.understandingProvider ?? "auto";
 
   if (configured !== "auto") {
+    options?.signal?.throwIfAborted();
+    options?.onAttempt?.(configured);
     const text = await completeWithSingleProvider(
       configured,
       prompt,
@@ -967,6 +1099,9 @@ export async function completePrompt(
   const errors: string[] = [];
 
   for (const candidate of candidates) {
+    // Stopped: no other provider is asked.
+    options?.signal?.throwIfAborted();
+    options?.onAttempt?.(candidate);
     try {
       const text = await completeWithSingleProvider(
         candidate,

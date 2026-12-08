@@ -417,6 +417,20 @@ describe("Target and folder endpoints", () => {
     // A detail asked for from the map of the repository before: refused, never B's data on A's map.
     const stale = await fetch(`${srv.url}api/node/${encodeURIComponent(nodeA)}/detail?snapshot=${idA}`);
     expect(stale.status).toBe(409);
+    // A question asked from that map is refused too, never answered about the other repository.
+    const staleAsk = await fetch(`${srv.url}api/ask?snapshot=${idA}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+      body: JSON.stringify({ question: "Where is the order saved?", elementType: "stage", elementId: "system" })
+    });
+    expect(staleAsk.status).toBe(409);
+    // So is one about a part the map on screen doesn't have (another layer tree of the same reading).
+    const goneAsk = await fetch(`${srv.url}api/ask?snapshot=${id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+      body: JSON.stringify({ question: "What does it do?", elementType: "node", elementId: "layer-from-an-older-tree" })
+    });
+    expect(goneAsk.status).toBe(409);
     const partId = snap.nodes.find((n) => n.name === "Part1") as unknown as { id: string };
     const current = await fetch(`${srv.url}api/node/${encodeURIComponent(partId.id)}/detail?snapshot=${id}`);
     expect(current.status).toBe(200);
@@ -455,6 +469,36 @@ describe("Target and folder endpoints", () => {
     expect(afterRefresh.status).toBe(409);
   }, 120_000);
 
+  it("stops a question being answered when the server closes, instead of waiting for the model", async () => {
+    const repo = await createRepo("ask-close");
+    let stopped = false;
+    let asked!: () => void;
+    const askedYet = new Promise<void>((resolve) => (asked = resolve));
+    const srv = await startMoleCodeServer({
+      port: 0,
+      watch: false,
+      initialTarget: { cwd: repo },
+      questionRunner: (_prompt, _snap, _req, { signal }) =>
+        new Promise<string>((_resolve, reject) => {
+          asked();
+          signal?.addEventListener("abort", () => {
+            stopped = true;
+            reject(new Error("stopped"));
+          });
+        })
+    });
+    const answer = fetch(`${srv.url}api/ask`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+      body: JSON.stringify({ question: "Where is the order saved?", elementType: "stage", elementId: "system" })
+    }).then((r) => r.text(), () => "");
+    await askedYet;
+    const started = Date.now();
+    await srv.close();
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(stopped).toBe(true);
+    await answer;
+  }, 60_000);
   it("lists folders only, git repositories marked, to the same origin only", async () => {
     const root = createTempDir("browse");
     await runCmd("git", ["init", "-b", "main"], path.join(root));

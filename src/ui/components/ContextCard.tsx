@@ -70,6 +70,9 @@ function findSelectedRect(
  * The single contextual card for whatever is selected on the map: what it is, what it does
  * for someone, what changed and why, improvement suggestions, and the four next actions.
  */
+/** How many times a card has been opened, so each opening can be told from the last. */
+let cardOpenings = 0;
+
 export function ContextCard({
   snapshot,
   scenarios,
@@ -96,6 +99,8 @@ export function ContextCard({
   // The card docks at the inline end: the right edge, or the left one in a right-to-left interface.
   const dockSide = dir === "rtl" ? "left" : "right";
   const cardRef = useRef<HTMLElement | null>(null);
+  // Each opening of the card is a new one, even about the same thing.
+  const [openedAs] = useState(() => ++cardOpenings);
   const [placement, setPlacement] = useState<ContextCardPlacement | null>(null);
   const cardWidth = Math.min(
     CARD_WIDTH,
@@ -172,6 +177,8 @@ export function ContextCard({
       ref={cardRef}
       className="fl-context-card fl-glass-surface"
       data-testid="context-card"
+      // What the card is about, so other surfaces can tell this card from the one before it.
+      data-selected={`${openedAs}:${JSON.stringify(selected)}`}
       data-side={placement?.side ?? dockSide}
       aria-label={t("contextCard.card.ariaLabel", {
         kind: model.kindLabel,

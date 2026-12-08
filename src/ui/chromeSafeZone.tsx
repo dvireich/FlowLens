@@ -68,6 +68,11 @@ export interface ChromeSafeZoneState {
   /** Height of a panel docked above the bottom bar (the walkthrough on a narrow screen); 0 when none. */
   bottomPanelHeight?: number;
   /**
+   * Height of an answer rising from the bottom bar (joined to it, no gap); 0 when none. Like the
+   * docked panels it is left out of the map's fit, so asking never moves the camera.
+   */
+  answerPanelHeight?: number;
+  /**
    * Interface direction. Right-to-left mirrors the chrome: the navigator band moves to the
    * right edge and the docked panel to the left, so the physical insets swap sides.
    */
@@ -129,9 +134,12 @@ export function getRightPanelInset(panelWidth: number | undefined): number {
   return panelWidth && panelWidth > 0 ? panelWidth + CHROME_GAP : 0;
 }
 
-/** Extra bottom inset a panel docked above the bottom bar reserves: its height plus the usual gap. */
-export function getBottomPanelInset(panelHeight: number | undefined): number {
-  return panelHeight && panelHeight > 0 ? panelHeight + CHROME_GAP : 0;
+/**
+ * Extra bottom inset the panels above the bottom bar reserve: a docked panel's height plus the usual
+ * gap, and an answer's height (it joins the bar with no gap).
+ */
+export function getBottomPanelInset(panelHeight: number | undefined, answerHeight = 0): number {
+  return (panelHeight && panelHeight > 0 ? panelHeight + CHROME_GAP : 0) + Math.max(0, answerHeight);
 }
 
 /**
@@ -169,7 +177,7 @@ function getLeftToRightInsets(
 ): ChromeSafeInsets {
   const right = CHROME_EDGE + getRightPanelInset(state.rightPanelWidth);
   const topBand = ROW_BAND + workingLineBand(state);
-  const bottom = ROW_BAND + (state.draftBarOpen ? DRAFT_BAR_HEIGHT + CHROME_GAP : 0) + getBottomPanelInset(state.bottomPanelHeight);
+  const bottom = ROW_BAND + (state.draftBarOpen ? DRAFT_BAR_HEIGHT + CHROME_GAP : 0) + getBottomPanelInset(state.bottomPanelHeight, state.answerPanelHeight);
   if (state.navigatorExpanded) {
     return {
       top: topBand,
@@ -232,6 +240,7 @@ export interface ChromeSafeZone extends ChromeSafeZoneState {
   setRightPanelWidth: (width: number) => void;
   setDraftBarOpen: (open: boolean) => void;
   setBottomPanelHeight: (height: number) => void;
+  setAnswerPanelHeight: (height: number) => void;
   /** Element inside the composer bar where the map's zoom controls are portaled. */
   zoomSlot: HTMLElement | null;
   setZoomSlot: (el: HTMLElement | null) => void;
@@ -276,6 +285,7 @@ function createStaticSafeZone(): ChromeSafeZone {
     bottomPanelInset: 0,
     setRightPanelWidth: () => {},
     setBottomPanelHeight: () => {},
+    setAnswerPanelHeight: () => {},
     zoomSlot: null,
     setZoomSlot: () => {},
     setCoachOpen: () => {},
@@ -295,6 +305,7 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
   const [rightPanelWidth, setRightPanelWidth] = useState(0);
   const [draftBarOpen, setDraftBarOpen] = useState(false);
   const [bottomPanelHeight, setBottomPanelHeight] = useState(0);
+  const [answerPanelHeight, setAnswerPanelHeight] = useState(0);
   const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null);
   const [workingLineCount, setWorkingLineCount] = useState(0);
   const workingLineOpen = workingLineCount > 0;
@@ -330,6 +341,7 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
     workingLineOpen,
     draftBarOpen,
     bottomPanelHeight,
+    answerPanelHeight,
     dir
   });
   const insets = useMemo<ChromeSafeInsets>(
@@ -337,7 +349,7 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
     [raw.top, raw.right, raw.bottom, raw.left]
   );
   const rightPanelInset = getRightPanelInset(rightPanelWidth);
-  const bottomPanelInset = getBottomPanelInset(bottomPanelHeight);
+  const bottomPanelInset = getBottomPanelInset(bottomPanelHeight, answerPanelHeight);
   const insetsWithoutPanel = useMemo(
     () => getInsetsWithoutPanel(insets, rightPanelInset, dir, bottomPanelInset),
     [insets, rightPanelInset, dir, bottomPanelInset]
@@ -351,6 +363,7 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
       rightPanelWidth,
       rightPanelInset,
       bottomPanelHeight,
+      answerPanelHeight,
       bottomPanelInset,
       insetsWithoutPanel,
       draftBarOpen,
@@ -358,6 +371,7 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
       dir,
       setRightPanelWidth,
       setBottomPanelHeight,
+      setAnswerPanelHeight,
       mode: getChromeLayoutMode(viewport.width),
       insets,
       viewportWidth: viewport.width,
@@ -376,6 +390,7 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
       rightPanelWidth,
       rightPanelInset,
       bottomPanelHeight,
+      answerPanelHeight,
       bottomPanelInset,
       insets,
       insetsWithoutPanel,
@@ -385,8 +400,7 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
       zoomSlot,
       dismissCoach,
       workingLineOpen,
-      reserveWorkingLine,
-      draftBarOpen
+      reserveWorkingLine
     ]
   );
 
@@ -398,13 +412,14 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
       workingLineOpen,
       draftBarOpen,
       bottomPanelHeight,
+      answerPanelHeight,
       dir
     });
     const rootStyle = document.documentElement.style;
     for (const [name, v] of Object.entries(vars)) {
       rootStyle.setProperty(name, v);
     }
-  }, [viewport, coachOpen, navigatorExpanded, rightPanelWidth, workingLineOpen, draftBarOpen, bottomPanelHeight, dir]);
+  }, [viewport, coachOpen, navigatorExpanded, rightPanelWidth, workingLineOpen, draftBarOpen, bottomPanelHeight, answerPanelHeight, dir]);
 
   return (
     <ChromeSafeZoneContext.Provider value={value}>

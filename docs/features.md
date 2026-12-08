@@ -124,8 +124,9 @@ The Changes layer, when on, gets a small chip beside its label on the map: an op
 
 ## Ask and change
 
-- **Ask** from the bottom bar or a card's *Ask about this*. The answer is grounded in the flow or layer you are looking at and cites the code.
+- **Ask** from the bottom bar or a card's *Ask about this*. Your question shows at once, with what MoleCode is doing (reading the map, asking your AI by name) and **Stop**. The answer rises from the bar in short plain words, grounded in the flow or layer you are looking at; a layer or module it names is a link that shows it on the map. **Esc** or × closes it. Without an AI, the answer is written from the map, and it says so.
 - **Change** from the bottom bar or a card's *Change this* draws a draft of the design change first; see [Change the design](#change-the-design).
+
 ## Languages
 
 MoleCode speaks **English** and **Hebrew (עברית)**. Pick one in **Settings → Explanation language**; *Match my system* follows your OS.

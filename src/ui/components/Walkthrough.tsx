@@ -23,6 +23,7 @@ import type {
   WalkthroughAnswer,
   WalkthroughStart
 } from "../types";
+import { openEscapeSurface, type EscapeSurface } from "../escapeOrder";
 import { WorkingLine } from "./WorkingLine";
 import "./Walkthrough.css";
 
@@ -150,7 +151,7 @@ export function Walkthrough({
   onExit
 }: WalkthroughProps) {
   const { t, dir } = useI18n();
-  const { insetsWithoutPanel, viewportWidth, viewportHeight, setRightPanelWidth, setBottomPanelHeight } =
+  const { insetsWithoutPanel, viewportWidth, viewportHeight, setRightPanelWidth, setBottomPanelHeight, answerPanelHeight } =
     useChromeSafeZone();
   const side = dir === "rtl" ? "left" : "right";
   const dock = walkDockFor(viewportWidth);
@@ -250,7 +251,6 @@ export function Walkthrough({
       setStartsPending(false);
     };
     // Only a new request restarts; the journeys and language stay what they were when it opened.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request.seq, attempt]);
 
   // The walk is told once: with the AI's narration when an AI writes it (the map already follows
@@ -368,7 +368,14 @@ export function Walkthrough({
     if (phase.kind !== "walk") setAutoPlay(false);
   }, [phase.kind]);
 
-  // Keyboard: arrows move along the walk (mirrored right to left); Esc leaves it.
+  // Keyboard: arrows move along the walk (mirrored right to left); Esc leaves it, unless something
+  // opened after it (an answer asked about a step) is on top: that one closes first.
+  const escapeRef = useRef<EscapeSurface | null>(null);
+  useEffect(() => {
+    const surface = openEscapeSurface();
+    escapeRef.current = surface;
+    return () => surface.close();
+  }, []);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       // A menu or dialog open over the map keeps its own keys, Esc included (the first-visit coach
@@ -381,6 +388,7 @@ export function Walkthrough({
         return;
       }
       if (e.key === "Escape") {
+        if (escapeRef.current && !escapeRef.current.isTop()) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         onExit();
@@ -414,7 +422,6 @@ export function Walkthrough({
     } else {
       primaryRef.current?.focus({ preventScroll: true });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phaseKey]);
 
   // Placement: level with the active card once the camera has settled, never per frame.
@@ -451,7 +458,8 @@ export function Walkthrough({
         ? prev
         : next
     );
-  }, [activeLayerId, insetsWithoutPanel, width, side, dock]);
+    // An answer rising from the bar moves the bar's top edge, which the bubble stays above.
+  }, [activeLayerId, insetsWithoutPanel, width, side, dock, answerPanelHeight]);
 
   useLayoutEffect(() => {
     reposition();

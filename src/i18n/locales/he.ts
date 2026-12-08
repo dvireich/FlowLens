@@ -526,8 +526,7 @@ export const he: typeof en = {
       describeChange: "איך הרמה הזו צריכה להשתנות"
     },
     submit: {
-      thinking: "חושב",
-      thinkingProgress: "חושב…",
+
       draft: "שרטוט השינוי",
       updateDraft: "עדכון הטיוטה",
       drafting: "משרטטים…",
@@ -535,11 +534,32 @@ export const he: typeof en = {
       stopHint: "לעצור את שרטוט הטיוטה"
     },
     answer: {
+      region: "תשובה",
       dismiss: "סגירת התשובה",
+      dismissHint: "סגירה (Esc)",
       via: "דרך {provider}",
+      fromTheMap: "נכתב מהמפה, בלי AI",
       about: "בנושא: {label}",
       focusedFlow: "הזרימה במוקד: {title}",
-      failed: "לא הצלחנו לענות על השאלה."
+      thinking: "חושב על השאלה שלך",
+      stages: {
+        sending: "שולח את השאלה",
+        map: "קורא מה המפה יודעת",
+        mapAbout: "קורא מה המפה יודעת על {label}",
+        asking: "שואל את {provider}",
+        fallback: "עונה ממה שהמפה יודעת"
+      },
+      ready: "התשובה מוכנה",
+      noAnswer: "הפעם לא התקבלה תשובה",
+      failures: {
+        offline: "אין חיבור ל-MoleCode. כדאי לבדוק שהוא עדיין פועל ולנסות שוב.",
+        server: "משהו השתבש בזמן הכתיבה של התשובה. אפשר לנסות שוב.",
+        moved: "MoleCode קרא את הקוד מחדש בזמן השאלה. אפשר לשאול שוב כדי לקבל תשובה על המפה שמוצגת עכשיו."
+      },
+      stopped: "נעצר",
+      stoppedHint: "אפשר לשאול שוב מתי שרוצים",
+      showLayer: "הצגת {name} במפה",
+      openModule: "פתיחת {name}"
     }
   },
   contextCard: {
@@ -1993,7 +2013,7 @@ export const he: typeof en = {
       calls: "קריאות",
       callsLayer: "קוראת אל {name}: {why}",
       calledByLayer: "נקראת על ידי {name}: {why}",
-      modules: "מודולים ({count})",
+      modules: plural({ one: "יש בה מודול אחד.", two: "יש בה שני מודולים.", other: "יש בה {count} מודולים." }),
       systemOverview: "{repo} — סקירת המערכת",
       primaryFlows: "הזרימות העיקריות מקצה לקצה",
       keyComponents: "רכיבים מרכזיים ({count})",
@@ -2018,10 +2038,7 @@ export const he: typeof en = {
       outboundDependencies: "תלויות יוצאות ({count})",
       noneLeaf: "אין (רכיב עלה)",
       methods: "מתודות ({count})",
-      structuralContext: "ההקשר המבני של {id} ב-{repo}, לפי MoleCode.",
-      question: "השאלה",
-      synthesizedNote:
-        "נבנה ישירות מהניתוח הסטטי של MoleCode: ה-AST, גרף הקריאות וה-DI, וה-diff ב-Git."
+      structuralContext: "ההקשר המבני של {id} ב-{repo}, לפי MoleCode."
     },
     decisions: {
       guardEmptySubject: "עוצר מוקדם כש-{subject} ריק או לא תקין",

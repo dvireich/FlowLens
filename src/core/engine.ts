@@ -7,6 +7,7 @@ import {
   answerDeepQuestion,
   type CustomChangeApplier,
   type CustomQuestionRunner,
+  type DeepQuestionOptions,
   detectEnvironmentCapabilities,
   executeAgentChanges
 } from "./agent-bridge.js";
@@ -1447,10 +1448,14 @@ export class MoleCodeEngine extends EventEmitter {
     };
   }
 
-  async askQuestion(req: DeepQuestionRequest): Promise<DeepQuestionResponse> {
-    const snap = await this.getSnapshot();
+  /** Answers from `options.snapshot` (the map that asked) when given, else the map on screen. */
+  async askQuestion(
+    req: DeepQuestionRequest,
+    options: DeepQuestionOptions & { snapshot?: MoleCodeSnapshot } = {}
+  ): Promise<DeepQuestionResponse> {
+    const snap = options.snapshot ?? (await this.getSnapshot());
     const language = isLanguageCode(req.language) ? req.language : this.getLanguage();
-    return answerDeepQuestion(snap, { ...req, language }, this.questionRunner);
+    return answerDeepQuestion(snap, { ...req, language }, this.questionRunner, options);
   }
 
   /**
