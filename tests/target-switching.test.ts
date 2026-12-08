@@ -251,15 +251,26 @@ describe("Switching what the map shows", () => {
     );
   });
 
-  it("keeps a journey's loaded code on screen across an update, marked for a fresh load", () => {
-    const step = (id: string, code?: string) => ({ id, title: id, codeSnippet: code }) as never;
-    const snap = (code?: string) =>
-      ({ scenarios: [{ id: "flow", steps: [step("s1", code), step("s2", code)] }] }) as never;
-    const { snapshot, carried } = keepLoadedStepCode(snap("old code"), snap(undefined));
-    expect((snapshot as { scenarios: Array<{ steps: Array<{ codeSnippet?: string }> }> }).scenarios[0]!.steps[0]!.codeSnippet).toBe("old code");
+  it("keeps a journey's loaded code where it lives across an update, marked for a fresh load", () => {
+    type Step = { id: string; nodeId: string; codeSnippet?: string };
+    const snap = (steps: Step[]) => ({ scenarios: [{ id: "flow", steps }] }) as never;
+    const before = snap([
+      { id: "s1", nodeId: "Orders", codeSnippet: "orders code" },
+      { id: "s2", nodeId: "Billing", codeSnippet: "billing code" }
+    ]);
+    // Read again, a step was added in front: positions (and step ids) moved, the code did not.
+    const after = snap([
+      { id: "s1", nodeId: "Audit" },
+      { id: "s2", nodeId: "Orders" },
+      { id: "s3", nodeId: "Billing" }
+    ]);
+    const { snapshot, carried } = keepLoadedStepCode(before, after);
+    const steps = (snapshot as { scenarios: Array<{ steps: Step[] }> }).scenarios[0]!.steps;
+    expect(steps.map((s) => s.codeSnippet)).toEqual([undefined, "orders code", "billing code"]);
     expect([...carried]).toEqual(["flow"]);
     // A map that brings its own code keeps it, and nothing is marked.
-    expect([...keepLoadedStepCode(snap("old code"), snap("new code")).carried]).toEqual([]);
+    const fresh = snap([{ id: "s1", nodeId: "Orders", codeSnippet: "new" }]);
+    expect([...keepLoadedStepCode(before, fresh).carried]).toEqual([]);
   });
 
   it("names a target in a few words before the server knows it", () => {
