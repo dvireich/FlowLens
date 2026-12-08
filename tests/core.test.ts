@@ -1504,18 +1504,26 @@ describe("Comprehension and fallback text in the chosen language", () => {
     expect(copied.issues.join("\n")).toMatch(/repeats the machine draft/);
   });
 
-  it("accepts a journey whose story and title run long, cut at a whole sentence and word instead of a retry", () => {
+  it("accepts a journey whose story and title run long, kept to whole sentences and the title's head instead of a retry", () => {
     const story = `Customers pay for the basket and the order is saved at once. ${"Every payment is checked twice before money moves. ".repeat(12)}`;
     const verdict = validateComprehensionSubmission(journeysInput("en", "Starts when a request arrives."), {
       narrative: "A shop that takes orders and charges customers.",
-      scenarios: { "flow-a": { title: `Paying for the basket ${"and saving the order ".repeat(4)}`, story } }
+      scenarios: { "flow-a": { title: `Paying for the basket — ${"and saving the order ".repeat(4)}`, story } }
     });
     expect(verdict.issues).toEqual([]);
     const written = verdict.normalized!.scenarios["flow-a"]!;
     expect(written.story.length).toBeLessThanOrEqual(560);
     expect(written.story).toMatch(/^Customers pay for the basket and the order is saved at once\..*\.$/);
     expect(written.title!.length).toBeLessThanOrEqual(72);
-    expect(written.title).toMatch(/^Paying for the basket and saving the order/);
+    expect(written.title).toBe("Paying for the basket");
+  });
+
+  it("catches a copied draft story even when it is too long, instead of shortening it into a pass", () => {
+    const draft = `Starts when a request arrives. ${"Then it checks the basket and the card before paying. ".repeat(12)}`;
+    const verdict = validateComprehensionSubmission(journeysInput("en", draft), {
+      scenarios: { "flow-a": { title: "Paying for the basket", story: draft } }
+    });
+    expect(verdict.issues.join("\n")).toMatch(/repeats the machine draft/);
   });
 
   it("writes improvement cards in Hebrew when Hebrew is requested", () => {

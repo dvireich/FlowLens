@@ -1,22 +1,34 @@
 /**
- * Deterministic fitting of model-written labels and sentences into length limits, so a slip such as
- * a name a few characters too long is repaired in code instead of costing a whole model attempt.
- * Every rule here is about shape (whitespace, punctuation, word and sentence boundaries), never
- * about which words are allowed, so it works the same in every language. When a text can't be
- * fitted without cutting a word or a sentence in half, the helpers return null and the caller asks
- * the model for just that field.
+ * Deterministic, purely mechanical fitting of model-written labels and sentences, so a slip such as
+ * a name with a trailing period, or a purpose with one sentence too many, is repaired in code
+ * instead of costing a whole model attempt. Every rule is about shape (whitespace, quotes,
+ * separators, whole sentences), never about which words to keep, so it works the same in every
+ * language and never changes what the text says. Anything more is the model's to rewrite: the
+ * helpers return null and the caller asks for just that field.
  */
 
-const WRAPPING_MARKS = /^["'`*_“”‘’«»]+|["'`*_“”‘’«»]+$/gu;
-const TRAILING_LABEL_PUNCTUATION = /[\s.,:;!?…·\-–—/&|(]+$/u;
+const OPENING_MARKS = "\"'`*_“‘«";
+const CLOSING_MARKS = "\"'`*_”’»";
+// Direction marks and embeddings a model may copy from right-to-left text; they hide stops and quotes.
+const BIDI_FORMAT_CHARACTERS = /[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069]/gu;
+const TRAILING_LABEL_PUNCTUATION = /[\s.,:;!?…·\-–—/&|]+$/u;
 // Separators after which a label only adds detail, so the part before them is a whole label.
 const PART_SEPARATORS = [" — ", " – ", " - ", ": ", " (", " | "];
-const SENTENCE_END = /[.!?…](?:["'”’)\]]*)(?=\s|$)/gu;
-const CLAUSE_SEPARATORS = ["; ", " — ", " – ", ", "];
+// A stop ends a sentence only when what follows does not go on in lower case ("e.g. carts").
+const SENTENCE_END = /[.!?…](?:["'”’)\]]*)(?=\s+(?!\p{Ll})|$)/gu;
 
-/** Whitespace collapsed to single spaces and trimmed. */
+/** Direction marks removed and whitespace collapsed to single spaces and trimmed. */
 export function collapseWhitespace(text: string): string {
-  return text.replace(/\s+/gu, " ").trim();
+  return text.replace(BIDI_FORMAT_CHARACTERS, "").replace(/\s+/gu, " ").trim();
+}
+
+/** Quotes or emphasis around the whole label, never a lone mark that belongs to a word ("Users'", "א'"). */
+function unwrap(label: string): string {
+  let text = label;
+  while (text.length > 2 && OPENING_MARKS.includes(text[0]!) && CLOSING_MARKS.includes(text[text.length - 1]!)) {
+    text = text.slice(1, -1).trim();
+  }
+  return text;
 }
 
 /** A label as a model meant it: one line, no wrapping quotes or emphasis, no trailing punctuation. */
@@ -24,63 +36,24 @@ export function tidyLabel(text: string): string {
   let label = collapseWhitespace(text);
   for (let previous = ""; previous !== label; ) {
     previous = label;
-    label = label.replace(WRAPPING_MARKS, "").replace(TRAILING_LABEL_PUNCTUATION, "").trim();
+    label = unwrap(label).replace(TRAILING_LABEL_PUNCTUATION, "").trim();
   }
-  return balanceParentheses(label);
-}
-
-function balanceParentheses(text: string): string {
-  const open = text.lastIndexOf("(");
-  return open >= 0 && text.indexOf(")", open) < 0 ? text.slice(0, open).replace(TRAILING_LABEL_PUNCTUATION, "").trim() : text;
-}
-
-/**
- * A short word that has letter case and is all lowercase reads as a joining word ("and", "of",
- * "to") when it ends a cut label. Scripts without case (Hebrew) never match, so their words are
- * always kept, and upper-case acronyms (UI, API) are kept too.
- */
-function isDanglingJoiner(word: string): boolean {
-  return word.length <= 3 && word === word.toLowerCase() && word !== word.toUpperCase();
-}
-
-function cutAtWordBoundary(text: string, max: number): string | null {
-  const words = text.split(" ");
-  const kept: string[] = [];
-  for (const word of words) {
-    if ([...kept, word].join(" ").length > max) break;
-    kept.push(word);
-  }
-  // A phrase that ends at a comma, colon or closing bracket is a whole thought; prefer the last one.
-  const minimum = Math.ceil(max / 2);
-  for (let at = kept.length - 1; at > 0 && kept.length < words.length; at -= 1) {
-    const phrase = kept.slice(0, at + 1).join(" ");
-    if (phrase.length < minimum) break;
-    if (/[,;:)\]]$/u.test(kept[at]!)) {
-      kept.splice(at + 1);
-      break;
-    }
-  }
-  while (kept.length > 1 && kept.length < words.length && isDanglingJoiner(kept[kept.length - 1]!)) kept.pop();
-  const cut = tidyLabel(kept.join(" "));
-  // Keeping less than half of the label would lose what it says; let the model rewrite it.
-  return cut.length >= minimum || (kept.length > 0 && kept.length === words.length) ? cut : null;
+  return label;
 }
 
 export interface FitLabelOptions {
   min: number;
   max: number;
   maxWords?: number;
-  /** Other short forms of the same label, tried in order before cutting words (e.g. a readable id). */
+  /** The model's own short forms of the same label (e.g. its id in words), tried after the label's head. */
   alternatives?: string[];
-  /** A check the caller will judge the label by; the first fitting candidate that passes it wins. */
-  prefer?: (label: string) => boolean;
 }
 
 /**
- * Fits a label into `min..max` characters (and `maxWords`) without cutting a word. Candidates, in
- * order: the label itself, its head before a separator ("Orders (checkout and refunds)" ->
- * "Orders"), the alternatives, and a cut at the last whole word that keeps most of it. The first
- * that fits and passes `prefer` wins, else the first that fits. Null when none fits.
+ * Fits a label into `min..max` characters (and `maxWords`) without dropping a word of a phrase.
+ * Candidates, in order: the label itself; the label up to a closing bracket ("Integrations (CLI,
+ * HTTP) that run ..." -> "Integrations (CLI, HTTP)"); its head before a separator ("Orders —
+ * placing and paying" -> "Orders"); the alternatives. The first that fits wins; null when none does.
  */
 export function fitLabel(text: string, options: FitLabelOptions): string | null {
   const { min, max } = options;
@@ -92,20 +65,13 @@ export function fitLabel(text: string, options: FitLabelOptions): string | null 
   for (const separator of PART_SEPARATORS) {
     const at = label.indexOf(separator);
     if (at < 0) continue;
-    // "Integrations (CLI, HTTP) that run ..." keeps its bracket before it drops it.
     const close = separator === " (" ? label.indexOf(")", at) : -1;
     if (close > at) candidates.push(tidyLabel(label.slice(0, close + 1)));
     const head = tidyLabel(label.slice(0, at));
     if (head.length >= Math.max(min, 4)) candidates.push(head);
   }
   candidates.push(...(options.alternatives ?? []).map(tidyLabel));
-  if (label.length >= min) {
-    const wordLimited = label.split(" ").slice(0, Number.isFinite(maxWords) ? maxWords : undefined).join(" ");
-    const cut = cutAtWordBoundary(wordLimited, max);
-    if (cut !== null) candidates.push(cut);
-  }
-  const fitting = candidates.filter(fits);
-  return fitting.find((c) => options.prefer?.(c) ?? true) ?? fitting[0] ?? null;
+  return candidates.find(fits) ?? null;
 }
 
 /** "factory-agent-publication" -> "Factory agent publication". */
@@ -128,15 +94,10 @@ function sentencesOf(text: string): string[] {
   return sentences.filter(Boolean);
 }
 
-/** The text with a sentence ending, in the script's own full stop. */
-function endSentence(text: string): string {
-  return /[.!?…]["'”’)\]]*$/u.test(text) ? text : `${text}.`;
-}
-
 /**
- * Fits prose into `min..max` characters without cutting a sentence in half: whole leading sentences
- * first, then the leading clause of the first sentence closed with a full stop. Null when the text is
- * too short or has no boundary that keeps it within the limit.
+ * Fits prose into `min..max` characters by keeping whole leading sentences. A sentence is never cut,
+ * not even at a comma, since the words after it may be a condition that changes what it says. Null
+ * when the text is too short or its first sentence alone is too long.
  */
 export function fitSentences(text: string, min: number, max: number): string | null {
   const prose = collapseWhitespace(text);
@@ -148,31 +109,5 @@ export function fitSentences(text: string, min: number, max: number): string | n
     if (next.length > max) break;
     kept = next;
   }
-  if (kept.length >= min) return kept;
-  const first = sentencesOf(prose)[0] ?? prose;
-  let best = "";
-  for (const separator of CLAUSE_SEPARATORS) {
-    for (let at = first.indexOf(separator); at >= 0; at = first.indexOf(separator, at + 1)) {
-      const clause = endSentence(first.slice(0, at).replace(TRAILING_LABEL_PUNCTUATION, "").trim());
-      if (clause.length <= max && clause.length > best.length) best = clause;
-    }
-  }
-  return best.length >= min ? best : null;
-}
-
-/** Like `fitSentences`, but when no boundary fits it cuts at the last whole word and marks the cut. */
-export function fitSentencesOrTrim(text: string, min: number, max: number): string | null {
-  const fitted = fitSentences(text, min, max);
-  if (fitted !== null) return fitted;
-  const prose = collapseWhitespace(text);
-  if (prose.length < min) return null;
-  const words = prose.split(" ");
-  let kept = "";
-  for (const word of words) {
-    const next = kept ? `${kept} ${word}` : word;
-    if (next.length > max - 1) break;
-    kept = next;
-  }
-  const trimmed = `${kept.replace(TRAILING_LABEL_PUNCTUATION, "").trim()}…`;
-  return trimmed.length >= min ? trimmed : null;
+  return kept.length >= min ? kept : null;
 }

@@ -604,6 +604,42 @@ describe("Architecture operation with a scripted model", () => {
     expect(logs.join("\n")).not.toContain("src/store.ts");
   });
 
+  it("tells the model when its field fix could not be read, and asks for the same fields again", async () => {
+    const tree = validTree() as { layers: Array<Record<string, unknown>> };
+    tree.layers[2]!.name = "src/store.ts";
+    const fixed = { layers: [{ id: "storage", name: "Order storage" }] };
+    const { runner, prompts } = scripted([JSON.stringify(tree), "Sure, I renamed it to Order storage.", JSON.stringify(fixed)]);
+    const logs: string[] = [];
+    const result = await runArchitectureOperation(sampleInput(), runner, { log: (m) => logs.push(m) });
+    expect(result.approved).toBe(true);
+    expect(result.attempts).toBe(3);
+    expect(prompts[1]).not.toContain("Your previous answer was not a JSON object");
+    expect(prompts[2]).toContain("Your previous answer was not a JSON object");
+    expect(prompts[2]).toContain("accepted except for a few layer names or purposes");
+    expect(logs[1]).toContain("response-shape");
+  });
+
+  it("tells the model when its field fix answers none of the asked layers", async () => {
+    const tree = validTree() as { layers: Array<Record<string, unknown>> };
+    tree.layers[2]!.name = "src/store.ts";
+    const wrongId = { layers: [{ id: "persistence", name: "Order storage" }] };
+    const fixed = { layers: [{ id: "storage", name: "Order storage" }] };
+    const { runner, prompts } = scripted([JSON.stringify(tree), JSON.stringify(wrongId), JSON.stringify(fixed)]);
+    const result = await runArchitectureOperation(sampleInput(), runner);
+    expect(result.approved).toBe(true);
+    expect(result.attempts).toBe(3);
+    expect(prompts[2]).toContain("with the listed ids");
+  });
+
+  it("folds layers nested past the depth limit into their ancestor instead of rejecting the tree", () => {
+    const verdict = validateArchitectureSubmission({ ...sampleInput(), limits: { ...sampleInput().limits, maxDepth: 1 } }, validTree());
+    expect(verdict.approved).toBe(true);
+    const integrations = verdict.normalized!.layers[0]!;
+    expect(integrations.children).toBeUndefined();
+    expect(integrations.units).toEqual(["src/cli.ts", "src/http.ts"]);
+    expect(verdict.repairCounts["depth-folded"]).toBe(1);
+  });
+
   it("still retries the whole tree for a substance error, here too few top-level layers", async () => {
     const tooFew = { layers: [{ id: "all", name: "Orders", purpose: "Places, bills and stores every order.", units: sampleInput().units.map((u) => u.id) }] };
     const { runner, prompts } = scripted([JSON.stringify(tooFew), JSON.stringify(validTree())]);
