@@ -11543,19 +11543,31 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
   if (cachedCount > 0 && uncachedIndices.length > 0 && options?.onPartialSnapshot) {
     options.onPartialSnapshot(applySemanticEnrichmentToSnapshot(snapshot, merged));
   }
+  const beforeEachCall = options?.beforeEachCall ?? (async () => true);
+  let superseded = false;
+  const mayCall = async () => {
+    if (!superseded && !await beforeEachCall()) superseded = true;
+    return !superseded;
+  };
+  const gatedRunner = async (prompt, opts) => {
+    if (!await mayCall()) throw new Error("Superseded: the explanation is no longer on screen.");
+    return runner(prompt, opts);
+  };
   logAi(`starting: ${shards.length} shard(s), ${uncachedIndices.length} uncached, concurrency ${concurrency}`);
-  const journeysFragment = await runJourneysPass(snapshot, runner).catch(() => null);
+  if (!await mayCall()) return null;
+  const journeysFragment = await runJourneysPass(snapshot, gatedRunner).catch(() => null);
   if (journeysFragment) {
     mergeEnrichmentInto(merged, journeysFragment);
     options?.onPartialSnapshot?.(applySemanticEnrichmentToSnapshot(snapshot, merged));
   }
   if (uncachedIndices.length > 0) {
     await mapWithConcurrency(uncachedIndices, concurrency, async (shardIdx) => {
+      if (!await mayCall()) return;
       const shard = shards[shardIdx];
       const opInput = buildShardOperationInput(snapshot, shard, shards.length);
       const opResult = await runSemanticComprehensionOperation(
         opInput,
-        (prompt, opts) => runner(prompt, {
+        (prompt, opts) => gatedRunner(prompt, {
           cwd: snapshot.target.repoPath,
           jsonMode: true,
           timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
@@ -11581,6 +11593,10 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
         applySemanticEnrichmentToSnapshot(snapshot, merged)
       );
     });
+  }
+  if (superseded) {
+    logAi("stopped: no longer on screen");
+    return null;
   }
   const anyShardSucceeded = shardResults.some((r) => r !== null);
   if (!anyShardSucceeded) {
@@ -11612,6 +11628,7 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
     }
   }
   if (shards.length > 1) {
+    if (!await mayCall()) return null;
     const reduceInput = buildReduceOperationInput(
       snapshot,
       shardNarratives,
@@ -11620,7 +11637,7 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
     );
     const reduceResult = await runSemanticComprehensionOperation(
       reduceInput,
-      (prompt, opts) => runner(prompt, {
+      (prompt, opts) => gatedRunner(prompt, {
         cwd: snapshot.target.repoPath,
         jsonMode: true,
         timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
@@ -21194,6 +21211,8 @@ var MoleCodeEngine = class extends EventEmitter {
   architectureRuns = /* @__PURE__ */ new Map();
   architectureFailures = /* @__PURE__ */ new Set();
   semanticRuns = /* @__PURE__ */ new Map();
+  /** The architecture read of the view on screen; other AI calls wait for it (`yieldToForegroundArchitecture`). */
+  foregroundArchitectureRead = Promise.resolve();
   disposed = false;
   /** Bumped by every switch: a read that started before it is stale and is not shown. */
   readGeneration = 0;
@@ -21465,10 +21484,18 @@ var MoleCodeEngine = class extends EventEmitter {
     this.currentSemanticSignature = view.semanticSignature;
     const primary = [];
     if (this.aiAvailable(view.analysis)) {
-      if (view.architecture.source === "deterministic") {
-        primary.push(this.refineArchitectureInBackground(view.evidence, view.analysis.target.repoPath));
+      const architectureRead = view.architecture.source === "deterministic" ? this.refineArchitectureInBackground(view.evidence, view.analysis.target.repoPath) : Promise.resolve();
+      this.foregroundArchitectureRead = architectureRead;
+      primary.push(architectureRead);
+      if (!view.enriched) {
+        const onScreen = () => this.currentSemanticSignature === view.semanticSignature;
+        primary.push(
+          architectureRead.then(() => {
+            if (this.disposed || !onScreen()) return;
+            return this.enrichInBackground(view.plain, view.semanticSignature, onScreen);
+          })
+        );
       }
-      if (!view.enriched) primary.push(this.enrichInBackground(view.plain, view.semanticSignature));
     }
     this.schedulePrefetch(view.analysis, primary);
     const composed = this.compose(view.snapshot);
@@ -21487,25 +21514,46 @@ var MoleCodeEngine = class extends EventEmitter {
   }
   /**
    * One semantic enrichment per snapshot signature (which includes the language), shared by
-   * whoever asks for it: what it writes is published only while that signature is on screen.
+   * whoever asks for it: what it writes is published only while that signature is on screen. A run
+   * that stops because it is no longer wanted leaves at once, so asking again starts a fresh one.
    */
-  enrichInBackground(snapshot, signature, concurrency) {
+  enrichInBackground(snapshot, signature, stillWanted, concurrency) {
     const running = this.semanticRuns.get(signature);
     if (running) return running;
+    const leave = () => {
+      if (this.semanticRuns.get(signature) === run) this.semanticRuns.delete(signature);
+    };
     const run = runBackgroundSemanticEnrichment(snapshot, signature, {
       completeFn: this.aiCompleteFn,
       concurrency,
+      beforeEachCall: async () => {
+        await this.yieldToForegroundArchitecture();
+        const wanted = !this.disposed && stillWanted();
+        if (!wanted) leave();
+        return wanted;
+      },
       onPartialSnapshot: (partialSnap) => {
         if (this.currentSemanticSignature === signature) this.publish(partialSnap);
       }
     }).catch(() => null).then((enriched) => {
-      this.semanticRuns.delete(signature);
+      leave();
       if (enriched && this.snapshot && this.currentSemanticSignature === signature) {
         this.publish(applySemanticEnrichmentToSnapshot(this.snapshot, enriched));
       }
     });
     this.semanticRuns.set(signature, run);
     return run;
+  }
+  /**
+   * Waits until no architecture read for the view on screen is in flight. The first map is drawn
+   * from that tree, so every other AI call (enrichment shards, other languages) gives it the
+   * provider to itself, including after a switch starts a new one.
+   */
+  async yieldToForegroundArchitecture() {
+    for (let read = this.foregroundArchitectureRead; ; read = this.foregroundArchitectureRead) {
+      await read;
+      if (read === this.foregroundArchitectureRead) return;
+    }
   }
   /**
    * Explains the other languages in advance, once the language on screen is done: one language at
@@ -21527,12 +21575,13 @@ var MoleCodeEngine = class extends EventEmitter {
       if (this.disposed || this.analysis !== analysis) return;
       if (language === this.snapshot?.language) continue;
       const view = this.buildView(analysis, language);
-      const work = [];
+      const stillWanted = () => !this.disposed && this.analysis === analysis;
       if (view.architecture.source === "deterministic") {
-        work.push(this.refineArchitectureInBackground(view.evidence, analysis.target.repoPath));
+        await this.yieldToForegroundArchitecture();
+        if (!stillWanted()) return;
+        await this.refineArchitectureInBackground(view.evidence, analysis.target.repoPath);
       }
-      if (!view.enriched) work.push(this.enrichInBackground(view.plain, view.semanticSignature, 1));
-      await Promise.allSettled(work);
+      if (!view.enriched && stillWanted()) await this.enrichInBackground(view.plain, view.semanticSignature, stillWanted, 1);
     }
   }
   /** Adds pull requests listed after the map went on screen, while that target is still shown. */
@@ -23364,7 +23413,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "57f44d177dcc" : "dev";
+var BUILD_ID = true ? "ebf8e1f62c55" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {

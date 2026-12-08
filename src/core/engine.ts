@@ -262,6 +262,8 @@ export class MoleCodeEngine extends EventEmitter {
   private readonly architectureRuns = new Map<string, Promise<void>>();
   private readonly architectureFailures = new Set<string>();
   private readonly semanticRuns = new Map<string, Promise<unknown>>();
+  /** The architecture read of the view on screen; other AI calls wait for it (`yieldToForegroundArchitecture`). */
+  private foregroundArchitectureRead: Promise<unknown> = Promise.resolve();
   private disposed = false;
   /** Bumped by every switch: a read that started before it is stale and is not shown. */
   private readGeneration = 0;
@@ -574,12 +576,24 @@ export class MoleCodeEngine extends EventEmitter {
 
     const primary: Array<Promise<unknown>> = [];
     if (this.aiAvailable(view.analysis)) {
-      // The architecture call is the slowest one and the map is drawn from its tree, so it starts
-      // first; the semantic enrichment runs alongside it.
-      if (view.architecture.source === "deterministic") {
-        primary.push(this.refineArchitectureInBackground(view.evidence, view.analysis.target.repoPath));
+      // The first map waits for the architecture tree, so its call goes first and alone: the
+      // semantic enrichment starts only once it lands, instead of competing with it for the provider.
+      const architectureRead =
+        view.architecture.source === "deterministic"
+          ? this.refineArchitectureInBackground(view.evidence, view.analysis.target.repoPath)
+          : Promise.resolve();
+      this.foregroundArchitectureRead = architectureRead;
+      primary.push(architectureRead);
+      if (!view.enriched) {
+        // A view no longer on screen gets its enrichment when it is shown again.
+        const onScreen = (): boolean => this.currentSemanticSignature === view.semanticSignature;
+        primary.push(
+          architectureRead.then(() => {
+            if (this.disposed || !onScreen()) return;
+            return this.enrichInBackground(view.plain, view.semanticSignature, onScreen);
+          })
+        );
       }
-      if (!view.enriched) primary.push(this.enrichInBackground(view.plain, view.semanticSignature));
     }
     this.schedulePrefetch(view.analysis, primary);
 
@@ -611,31 +625,54 @@ export class MoleCodeEngine extends EventEmitter {
 
   /**
    * One semantic enrichment per snapshot signature (which includes the language), shared by
-   * whoever asks for it: what it writes is published only while that signature is on screen.
+   * whoever asks for it: what it writes is published only while that signature is on screen. A run
+   * that stops because it is no longer wanted leaves at once, so asking again starts a fresh one.
    */
   private enrichInBackground(
     snapshot: MoleCodeSnapshot,
     signature: string,
+    stillWanted: () => boolean,
     concurrency?: number
   ): Promise<unknown> {
     const running = this.semanticRuns.get(signature);
     if (running) return running;
-    const run = runBackgroundSemanticEnrichment(snapshot, signature, {
+    const leave = (): void => {
+      if (this.semanticRuns.get(signature) === run) this.semanticRuns.delete(signature);
+    };
+    const run: Promise<unknown> = runBackgroundSemanticEnrichment(snapshot, signature, {
       completeFn: this.aiCompleteFn,
       concurrency,
+      beforeEachCall: async () => {
+        await this.yieldToForegroundArchitecture();
+        const wanted = !this.disposed && stillWanted();
+        if (!wanted) leave();
+        return wanted;
+      },
       onPartialSnapshot: (partialSnap) => {
         if (this.currentSemanticSignature === signature) this.publish(partialSnap);
       }
     })
       .catch(() => null)
       .then((enriched) => {
-        this.semanticRuns.delete(signature);
+        leave();
         if (enriched && this.snapshot && this.currentSemanticSignature === signature) {
           this.publish(applySemanticEnrichmentToSnapshot(this.snapshot, enriched));
         }
       });
     this.semanticRuns.set(signature, run);
     return run;
+  }
+
+  /**
+   * Waits until no architecture read for the view on screen is in flight. The first map is drawn
+   * from that tree, so every other AI call (enrichment shards, other languages) gives it the
+   * provider to itself, including after a switch starts a new one.
+   */
+  private async yieldToForegroundArchitecture(): Promise<void> {
+    for (let read = this.foregroundArchitectureRead; ; read = this.foregroundArchitectureRead) {
+      await read;
+      if (read === this.foregroundArchitectureRead) return;
+    }
   }
 
   /**
@@ -660,12 +697,13 @@ export class MoleCodeEngine extends EventEmitter {
       if (this.disposed || this.analysis !== analysis) return;
       if (language === this.snapshot?.language) continue;
       const view = this.buildView(analysis, language);
-      const work: Array<Promise<unknown>> = [];
+      const stillWanted = (): boolean => !this.disposed && this.analysis === analysis;
       if (view.architecture.source === "deterministic") {
-        work.push(this.refineArchitectureInBackground(view.evidence, analysis.target.repoPath));
+        await this.yieldToForegroundArchitecture();
+        if (!stillWanted()) return;
+        await this.refineArchitectureInBackground(view.evidence, analysis.target.repoPath);
       }
-      if (!view.enriched) work.push(this.enrichInBackground(view.plain, view.semanticSignature, 1));
-      await Promise.allSettled(work);
+      if (!view.enriched && stillWanted()) await this.enrichInBackground(view.plain, view.semanticSignature, stillWanted, 1);
     }
   }
 

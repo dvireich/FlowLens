@@ -773,6 +773,90 @@ describe("Engine: deterministic tree first, AI tree progressively, then from cac
     expect(again.architectureCalls()).toBe(0);
   });
 
+  it("sends no other AI call while the architecture read is in flight, so the first map isn't kept waiting", async () => {
+    const repo = await createLayeredRepo();
+    const model = draftRenamingModel();
+    const calls: string[] = [];
+    let architectureInFlight = false;
+    let overlapped = false;
+    const fn = async (prompt: string) => {
+      const isArchitecture = prompt.includes("# Skill: molecode-architecture");
+      calls.push(isArchitecture ? "architecture" : "other");
+      if (architectureInFlight) overlapped = true;
+      if (!isArchitecture) return { text: "{}" };
+      architectureInFlight = true;
+      await new Promise((r) => setTimeout(r, 200));
+      architectureInFlight = false;
+      return model.fn(prompt);
+    };
+    const previousHome = process.env.MOLECODE_HOME;
+    process.env.MOLECODE_HOME = createTempDir("fresh-cache");
+    try {
+      const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: fn, prefetchLanguages: false });
+      const refined = new Promise<void>((resolve) => {
+        engine.on("snapshot", (s: MoleCodeSnapshot) => {
+          if (s.architecture?.source === "ai") resolve();
+        });
+      });
+      await engine.initialize();
+      await refined;
+      await new Promise((r) => setTimeout(r, 300));
+      engine.dispose();
+    } finally {
+      process.env.MOLECODE_HOME = previousHome;
+    }
+    expect(calls[0]).toBe("architecture");
+    expect(calls).toContain("other");
+    expect(overlapped).toBe(false);
+  });
+
+  it("stops the old language's explanations on a switch and lets the new language's map read go alone", async () => {
+    const repo = await createLayeredRepo();
+    const model = draftRenamingModel();
+    const started: string[] = [];
+    let hebrewArchitectureInFlight = false;
+    let overlapped = false;
+    let englishProseStarted!: () => void;
+    const firstEnglishProse = new Promise<void>((resolve) => (englishProseStarted = resolve));
+    const fn = async (prompt: string) => {
+      const language = prompt.includes("in Hebrew (עברית).") ? "he" : "en";
+      const isArchitecture = prompt.includes("# Skill: molecode-architecture");
+      started.push(`${language}:${isArchitecture ? "architecture" : "prose"}`);
+      if (hebrewArchitectureInFlight) overlapped = true;
+      if (isArchitecture) {
+        if (language === "he") {
+          hebrewArchitectureInFlight = true;
+          await new Promise((r) => setTimeout(r, 300));
+          hebrewArchitectureInFlight = false;
+        }
+        return model.fn(prompt);
+      }
+      if (language === "en") {
+        englishProseStarted();
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      return { text: "{}" };
+    };
+    const previousHome = process.env.MOLECODE_HOME;
+    process.env.MOLECODE_HOME = createTempDir("fresh-cache");
+    let englishCallsAtSwitch = 0;
+    try {
+      const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: fn, language: "en", prefetchLanguages: false });
+      await engine.initialize();
+      await firstEnglishProse;
+      englishCallsAtSwitch = started.filter((c) => c.startsWith("en:")).length;
+      await engine.switchLanguage("he");
+      await vi.waitFor(() => expect(started).toContain("he:prose"), { timeout: 30_000 });
+      await new Promise((r) => setTimeout(r, 500));
+      engine.dispose();
+    } finally {
+      process.env.MOLECODE_HOME = previousHome;
+    }
+    expect(started.indexOf("he:architecture")).toBeLessThan(started.indexOf("he:prose"));
+    expect(overlapped).toBe(false);
+    expect(started.filter((c) => c.startsWith("en:"))).toHaveLength(englishCallsAtSwitch);
+  }, 60_000);
+
   it("keeps an accepted tree across refreshes even when the disk cache cannot be written", async () => {
     const repo = await createLayeredRepo();
     const blockedHome = path.join(createTempDir("blocked"), "not-a-dir");

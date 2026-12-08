@@ -77,6 +77,12 @@ export interface SemanticEnrichmentOptions {
   onPartialSnapshot?: (snapshot: MoleCodeSnapshot) => void;
   concurrency?: number;
   ignoreDisableEnv?: boolean;
+  /**
+   * Asked before every model call (journeys, each shard, the reduce); it may wait for more urgent
+   * work. False means the result is no longer wanted: no further call is made and nothing is cached
+   * at the top level, so a later run picks up from the shards already done.
+   */
+  beforeEachCall?: () => Promise<boolean>;
 }
 
 export interface SemanticShardPlan {
@@ -1008,9 +1014,22 @@ export async function runBackgroundSemanticEnrichment(
     options.onPartialSnapshot(applySemanticEnrichmentToSnapshot(snapshot, merged));
   }
 
+  const beforeEachCall = options?.beforeEachCall ?? (async () => true);
+  let superseded = false;
+  const mayCall = async (): Promise<boolean> => {
+    if (!superseded && !(await beforeEachCall())) superseded = true;
+    return !superseded;
+  };
+  // Every call goes through the gate, retries inside an operation included.
+  const gatedRunner: PromptCompletionFn = async (prompt, opts) => {
+    if (!(await mayCall())) throw new Error("Superseded: the explanation is no longer on screen.");
+    return runner(prompt, opts);
+  };
+
   logAi(`starting: ${shards.length} shard(s), ${uncachedIndices.length} uncached, concurrency ${concurrency}`);
+  if (!(await mayCall())) return null;
   // Journeys go first and are shown the moment they land: they are what the map opens on.
-  const journeysFragment = await runJourneysPass(snapshot, runner).catch(() => null);
+  const journeysFragment = await runJourneysPass(snapshot, gatedRunner).catch(() => null);
   if (journeysFragment) {
     mergeEnrichmentInto(merged, journeysFragment);
     options?.onPartialSnapshot?.(applySemanticEnrichmentToSnapshot(snapshot, merged));
@@ -1018,12 +1037,13 @@ export async function runBackgroundSemanticEnrichment(
 
   if (uncachedIndices.length > 0) {
     await mapWithConcurrency(uncachedIndices, concurrency, async (shardIdx) => {
+      if (!(await mayCall())) return;
       const shard = shards[shardIdx]!;
       const opInput = buildShardOperationInput(snapshot, shard, shards.length);
       const opResult = await runSemanticComprehensionOperation(
         opInput,
         (prompt, opts) =>
-          runner(prompt, {
+          gatedRunner(prompt, {
             cwd: snapshot.target.repoPath,
             jsonMode: true,
             timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
@@ -1051,6 +1071,10 @@ export async function runBackgroundSemanticEnrichment(
     });
   }
 
+  if (superseded) {
+    logAi("stopped: no longer on screen");
+    return null;
+  }
   const anyShardSucceeded = shardResults.some((r) => r !== null);
   if (!anyShardSucceeded) {
     return journeysFragment;
@@ -1086,6 +1110,7 @@ export async function runBackgroundSemanticEnrichment(
 
   // Top-level Reduce merge when multiple shards exist
   if (shards.length > 1) {
+    if (!(await mayCall())) return null;
     const reduceInput = buildReduceOperationInput(
       snapshot,
       shardNarratives,
@@ -1095,7 +1120,7 @@ export async function runBackgroundSemanticEnrichment(
     const reduceResult = await runSemanticComprehensionOperation(
       reduceInput,
       (prompt, opts) =>
-        runner(prompt, {
+        gatedRunner(prompt, {
           cwd: snapshot.target.repoPath,
           jsonMode: true,
           timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
