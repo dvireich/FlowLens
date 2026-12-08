@@ -359,3 +359,89 @@ export function designAnchorIds(plan: Pick<DesignPlan, "id" | "delta">): string[
       return [delta.fromId];
   }
 }
+/** A layer as the agent should find it: its name, id and the modules it owns. */
+function describeLayerForAgent(model: ArchitectureModel, id: string): string {
+  if (id === ARCHITECTURE_ROOT_ID) return "the top level of the system";
+  const layer = findArchitectureLayer(model, id);
+  if (!layer) return `layer "${id}"`;
+  const files = filesInLayer(layer);
+  const shown = files.slice(0, 30).join(", ");
+  return `"${layer.name}" (id ${layer.id}; ${files.length} module${files.length === 1 ? "" : "s"}: ${shown}${files.length > 30 ? ", …" : ""})`;
+}
+
+/**
+ * The precise brief an agent gets for one proposal: what to change in the design, which modules
+ * it touches, and the delta itself as JSON, so nothing is lost in a summary.
+ */
+export function designPlanInstruction(plan: DesignPlan, model: ArchitectureModel): string {
+  const d = plan.delta;
+  const layer = (id: string) => describeLayerForAgent(model, id);
+  const name = (id: string) => findArchitectureLayer(model, id)?.name ?? id;
+  const lines: string[] = [];
+  switch (d.op) {
+    case "add-layer":
+      lines.push(
+        `Add a new layer "${d.name}" inside ${layer(d.parentId)}. Its single responsibility: ${d.purpose || "(not stated)"}.`,
+        d.calls.length > 0 ? `It calls: ${d.calls.map(name).join(", ")}.` : "",
+        d.calledBy.length > 0 ? `It is called by: ${d.calledBy.map(name).join(", ")}.` : "",
+        "Create the module(s) for it where that kind of code lives in this repository, and wire the calls through real imports."
+      );
+      break;
+    case "split-layer":
+      lines.push(`Split ${layer(d.layerId)} into ${d.parts.length} layers:`);
+      for (const part of d.parts) {
+        lines.push(`- "${part.name}"${part.purpose ? ` (${part.purpose})` : ""}: ${part.members.map((m) => findArchitectureLayer(model, m)?.name ?? m).join(", ")}`);
+      }
+      lines.push("Move or reorganise the modules (folders, files, imports) so each part stands on its own and the parts depend on each other only where they must.");
+      break;
+    case "merge-layers":
+      lines.push(
+        `Merge ${d.layerIds.map(layer).join(" and ")} into one layer "${d.name}"${d.purpose ? ` whose responsibility is: ${d.purpose}` : ""}.`,
+        "Bring their modules together (one folder or package), remove the seams between them, and update imports."
+      );
+      break;
+    case "rename-layer":
+      lines.push(`Rename ${layer(d.layerId)} to "${d.name}": rename its folder, module or namespace and every reference, so the code reads with the new name.`);
+      break;
+    case "move-module":
+      lines.push(`Move the module ${d.module} into ${layer(d.toLayerId)}, next to the code it belongs with, and update every import.`);
+      break;
+    case "remove-layer":
+      lines.push(
+        `Remove ${layer(d.layerId)}.${d.reason ? ` Why: ${d.reason}.` : ""}`,
+        "Delete what no longer has a reason to exist, move what is still needed to the layer it belongs with, and update every caller."
+      );
+      break;
+    case "add-call":
+      lines.push(`Make ${layer(d.fromId)} call ${layer(d.toId)}${d.why ? ` in order to ${d.why}` : ""}, through a real import of its public entry point.`);
+      break;
+    case "remove-call":
+      lines.push(`Remove every dependency of ${layer(d.fromId)} on ${layer(d.toId)}${d.why ? ` (${d.why})` : ""}: route the work through the right layer or move the code that needs it.`);
+      break;
+  }
+  if (plan.note) lines.push(`Note from the engineer: ${plan.note}`);
+  if (plan.affectedFiles.length > 0) lines.push(`Modules involved: ${plan.affectedFiles.slice(0, 40).join(", ")}${plan.affectedFiles.length > 40 ? ", …" : ""}`);
+  lines.push("Design delta (JSON):", JSON.stringify(d));
+  return lines.filter(Boolean).join("\n");
+}
+
+/** The proposals an apply request names, each checked again against the map as it is now. */
+export function resolveDesignPlansForAgent(
+  plans: readonly DesignPlan[],
+  ids: readonly string[],
+  model: ArchitectureModel | undefined
+): { ok: true; plans: DesignPlan[] } | { ok: false; errors: DesignError[] } {
+  const errors: DesignError[] = [];
+  const chosen: DesignPlan[] = [];
+  for (const id of ids) {
+    const plan = plans.find((p) => p.id === id);
+    if (!plan || !model) {
+      errors.push({ code: "unknownPlan", subject: id });
+      continue;
+    }
+    const check = validateDesignDelta(plan.delta, model);
+    if (!check.ok) errors.push(...check.errors);
+    else chosen.push(plan);
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, plans: chosen };
+}

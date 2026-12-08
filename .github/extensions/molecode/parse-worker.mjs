@@ -1148,6 +1148,7 @@ var en = {
     },
     errors: {
       unknownOp: "MoleCode does not know that design change.",
+      unknownPlan: "That proposal is no longer in the plan.",
       unknownLayer: "The map has no layer \u201C{subject}\u201D any more.",
       rootNotAllowed: "The whole system cannot be changed this way.",
       nameRequired: "Give it a name.",
@@ -3392,6 +3393,7 @@ var he = {
     },
     errors: {
       unknownOp: "MoleCode \u05DC\u05D0 \u05DE\u05DB\u05D9\u05E8 \u05D0\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05E2\u05D9\u05E6\u05D5\u05D1 \u05D4\u05D6\u05D4.",
+      unknownPlan: "\u05D4\u05D4\u05E6\u05E2\u05D4 \u05D4\u05D6\u05D5 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05D1\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA.",
       unknownLayer: '\u05D1\u05DE\u05E4\u05D4 \u05DB\u05D1\u05E8 \u05D0\u05D9\u05DF \u05E9\u05DB\u05D1\u05D4 "{subject}".',
       rootNotAllowed: "\u05D0\u05D9 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05E0\u05D5\u05EA \u05DB\u05DA \u05D0\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05DB\u05D5\u05DC\u05D4.",
       nameRequired: "\u05E6\u05E8\u05D9\u05DA \u05DC\u05EA\u05EA \u05E9\u05DD.",

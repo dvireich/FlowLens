@@ -12,9 +12,9 @@ import { fileURLToPath as fileURLToPath5 } from "node:url";
 
 // src/core/agent-bridge.ts
 import { randomUUID as randomUUID3 } from "node:crypto";
-import fs6 from "node:fs";
+import fs7 from "node:fs";
 import os4 from "node:os";
-import path8 from "node:path";
+import path9 from "node:path";
 
 // src/providers/ai-provider.ts
 import { spawn } from "node:child_process";
@@ -1176,6 +1176,7 @@ var en = {
     },
     errors: {
       unknownOp: "MoleCode does not know that design change.",
+      unknownPlan: "That proposal is no longer in the plan.",
       unknownLayer: "The map has no layer \u201C{subject}\u201D any more.",
       rootNotAllowed: "The whole system cannot be changed this way.",
       nameRequired: "Give it a name.",
@@ -3420,6 +3421,7 @@ var he = {
     },
     errors: {
       unknownOp: "MoleCode \u05DC\u05D0 \u05DE\u05DB\u05D9\u05E8 \u05D0\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05E2\u05D9\u05E6\u05D5\u05D1 \u05D4\u05D6\u05D4.",
+      unknownPlan: "\u05D4\u05D4\u05E6\u05E2\u05D4 \u05D4\u05D6\u05D5 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05D1\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA.",
       unknownLayer: '\u05D1\u05DE\u05E4\u05D4 \u05DB\u05D1\u05E8 \u05D0\u05D9\u05DF \u05E9\u05DB\u05D1\u05D4 "{subject}".',
       rootNotAllowed: "\u05D0\u05D9 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05E0\u05D5\u05EA \u05DB\u05DA \u05D0\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05DB\u05D5\u05DC\u05D4.",
       nameRequired: "\u05E6\u05E8\u05D9\u05DA \u05DC\u05EA\u05EA \u05E9\u05DD.",
@@ -9377,6 +9379,57 @@ function buildArchitectureLayerDetail(snapshot, layerId, overlays) {
   };
 }
 
+// src/core/design-plan-store.ts
+import fs6 from "node:fs";
+import path8 from "node:path";
+var DESIGN_PLANS_DIR = path8.join(".molecode", "plans");
+var PLAN_ID = /^plan-[a-z0-9]{8}$/;
+function isDesignPlanId(id) {
+  return PLAN_ID.test(id);
+}
+function planPath(repoPath, id) {
+  if (!isDesignPlanId(id)) throw new Error(`Invalid plan id: ${id}`);
+  return path8.join(repoPath, DESIGN_PLANS_DIR, `${id}.json`);
+}
+function isPlan(value) {
+  const p = value;
+  return Boolean(
+    p && typeof p.id === "string" && isDesignPlanId(p.id) && p.delta && typeof p.delta === "object" && typeof p.delta.op === "string"
+  );
+}
+function loadDesignPlans(repoPath) {
+  const dir = path8.join(repoPath, DESIGN_PLANS_DIR);
+  let names;
+  try {
+    names = fs6.readdirSync(dir).filter((n) => n.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  const plans = [];
+  for (const name of names) {
+    try {
+      const parsed = JSON.parse(fs6.readFileSync(path8.join(dir, name), "utf8"));
+      if (isPlan(parsed)) plans.push(parsed);
+    } catch {
+    }
+  }
+  return plans.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+}
+function saveDesignPlan(repoPath, plan) {
+  const file = planPath(repoPath, plan.id);
+  fs6.mkdirSync(path8.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp`;
+  fs6.writeFileSync(tmp, `${JSON.stringify(plan, null, 2)}
+`);
+  fs6.renameSync(tmp, file);
+}
+function deleteDesignPlan(repoPath, id) {
+  try {
+    fs6.rmSync(planPath(repoPath, id), { force: true });
+  } catch {
+  }
+}
+
 // src/core/language.ts
 function systemLocales(env = process.env) {
   const posixLocales = [env.LC_ALL, env.LC_MESSAGES, env.LANG, env.LANGUAGE?.split(":")[0]];
@@ -9516,7 +9569,7 @@ function firstLines(text, maxLines) {
 \u2026` : text;
 }
 function codeFenceLanguage(filePath) {
-  return path8.extname(filePath).replace(/^\./, "") || "text";
+  return path9.extname(filePath).replace(/^\./, "") || "text";
 }
 function buildScenarioContext(snapshot, scenario, t) {
   const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
@@ -9800,8 +9853,29 @@ async function answerDeepQuestion(snapshot, req, customRunner) {
     referencedFiles
   };
 }
+function isDesignItem(item) {
+  return isDesignPlanId(item.id);
+}
+function designSection(items) {
+  const design = items.filter(isDesignItem);
+  if (design.length === 0) return [];
+  return [
+    "### Design changes",
+    "",
+    ...design.flatMap((item) => [
+      `- ${item.targetLabel}`,
+      "  <details><summary>Brief for the agent</summary>",
+      "",
+      "  ```text",
+      ...item.instruction.split("\n").map((line) => `  ${line}`),
+      "  ```",
+      "  </details>"
+    ]),
+    ""
+  ];
+}
 function buildPrDescriptionWithAssessment(commitSha, items, forge) {
-  const bulletSummary = items.map(
+  const bulletSummary = items.filter((item) => !isDesignItem(item)).map(
     (item) => `- **${item.targetLabel}**${item.filePath ? ` (\`${item.filePath}\`)` : ""}: ${item.instruction}`
   ).join("\n");
   if (forge.provider !== "github") {
@@ -9809,8 +9883,8 @@ function buildPrDescriptionWithAssessment(commitSha, items, forge) {
       "## Summary",
       "Automated architectural update generated from interactive **MoleCode** graph review.",
       "",
-      "### Applied Graph Instructions",
-      bulletSummary
+      ...designSection(items),
+      ...bulletSummary ? ["### Applied Graph Instructions", bulletSummary] : []
     ].join("\n");
   }
   return [
@@ -9828,6 +9902,7 @@ function buildPrDescriptionWithAssessment(commitSha, items, forge) {
     "",
     "## MoleCode Visual Architecture Update",
     "",
+    ...designSection(items),
     bulletSummary
   ].join("\n");
 }
@@ -9885,6 +9960,10 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier) {
   const agentPrompt = [
     "Apply the following architectural/code modifications cleanly and minimally in this repository.",
     "Preserve existing behavior outside the requested scope and keep imports/types valid.",
+    ...items.some(isDesignItem) ? [
+      "Some of them are design changes drawn on MoleCode's architecture map (layers are groups of modules; calls are imports between them).",
+      "Restructure the code so a map built from it shows the new design: move, rename, split or merge modules and folders and update every import, without changing behaviour."
+    ] : [],
     "",
     ...items.map(
       (item, idx) => `${idx + 1}. Target: ${item.targetLabel}${item.filePath ? ` (File: ${item.filePath}${item.line ? `:${item.line}` : ""})` : ""}
@@ -9929,8 +10008,8 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier) {
   const branchName = `molecode/${slugifyBranchSegment(
     req.title ?? items[0].targetLabel
   )}-${runId}`;
-  const worktreeDir = path8.join(os4.tmpdir(), "molecode-worktrees", `wt-${runId}`);
-  fs6.mkdirSync(path8.dirname(worktreeDir), { recursive: true });
+  const worktreeDir = path9.join(os4.tmpdir(), "molecode-worktrees", `wt-${runId}`);
+  fs7.mkdirSync(path9.dirname(worktreeDir), { recursive: true });
   try {
     emit(
       `Creating isolated Git worktree (${branchName})...`,
@@ -10031,7 +10110,7 @@ Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
   } finally {
     await runCmd("git", ["worktree", "remove", "--force", worktreeDir], repoPath, 15e3);
     try {
-      fs6.rmSync(worktreeDir, { recursive: true, force: true });
+      fs7.rmSync(worktreeDir, { recursive: true, force: true });
     } catch {
     }
   }
@@ -10045,29 +10124,29 @@ import path21 from "node:path";
 
 // src/core/ai-enricher.ts
 import crypto6 from "node:crypto";
-import fs8 from "node:fs";
+import fs9 from "node:fs";
 import os5 from "node:os";
-import path10 from "node:path";
+import path11 from "node:path";
 
 // src/core/skill-loader.ts
-import fs7 from "node:fs";
-import path9 from "node:path";
+import fs8 from "node:fs";
+import path10 from "node:path";
 import { fileURLToPath } from "node:url";
 var cache = /* @__PURE__ */ new Map();
 function loadSkillMarkdown(skillName, fallback) {
   const cached = cache.get(skillName);
   if (cached !== void 0) return cached;
-  const here = path9.dirname(fileURLToPath(import.meta.url));
+  const here = path10.dirname(fileURLToPath(import.meta.url));
   const candidates = [
-    path9.resolve(here, "skills", skillName, "SKILL.md"),
-    path9.resolve(here, "..", "skills", skillName, "SKILL.md"),
-    path9.resolve(here, "..", "..", "skills", skillName, "SKILL.md"),
-    path9.resolve(process.cwd(), "skills", skillName, "SKILL.md")
+    path10.resolve(here, "skills", skillName, "SKILL.md"),
+    path10.resolve(here, "..", "skills", skillName, "SKILL.md"),
+    path10.resolve(here, "..", "..", "skills", skillName, "SKILL.md"),
+    path10.resolve(process.cwd(), "skills", skillName, "SKILL.md")
   ];
   for (const candidate of candidates) {
     try {
-      if (fs7.existsSync(candidate)) {
-        const text = fs7.readFileSync(candidate, "utf8").trim();
+      if (fs8.existsSync(candidate)) {
+        const text = fs8.readFileSync(candidate, "utf8").trim();
         cache.set(skillName, text);
         return text;
       }
@@ -10582,19 +10661,19 @@ var DEFAULT_SHARD_CONCURRENCY = 3;
 var AI_CALL_TIMEOUT_MS = 18e4;
 function getCacheDir() {
   const home = process.env.MOLECODE_HOME?.trim() || os5.homedir();
-  return path10.join(home, ".molecode", "cache");
+  return path11.join(home, ".molecode", "cache");
 }
 function writeJsonCacheAtomic(filePath, payload) {
-  const dir = path10.dirname(filePath);
+  const dir = path11.dirname(filePath);
   const tmpFile = `${filePath}.${process.pid}.${crypto6.randomBytes(5).toString("hex")}.tmp`;
   try {
-    fs8.mkdirSync(dir, { recursive: true });
-    fs8.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), "utf8");
-    fs8.renameSync(tmpFile, filePath);
+    fs9.mkdirSync(dir, { recursive: true });
+    fs9.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), "utf8");
+    fs9.renameSync(tmpFile, filePath);
   } catch {
     try {
-      if (fs8.existsSync(tmpFile)) {
-        fs8.unlinkSync(tmpFile);
+      if (fs9.existsSync(tmpFile)) {
+        fs9.unlinkSync(tmpFile);
       }
     } catch {
     }
@@ -10801,11 +10880,11 @@ function buildJourneysOperationInput(snapshot) {
 async function runJourneysPass(snapshot, runner) {
   if ((snapshot.scenarios ?? []).length === 0) return null;
   const signature = computeJourneysSignature(snapshot);
-  const cacheFile = path10.join(getCacheDir(), `semantic-journeys-${signature}.json`);
+  const cacheFile = path11.join(getCacheDir(), `semantic-journeys-${signature}.json`);
   try {
-    if (fs8.existsSync(cacheFile)) {
+    if (fs9.existsSync(cacheFile)) {
       logAi("journeys: cache hit");
-      return JSON.parse(fs8.readFileSync(cacheFile, "utf8"));
+      return JSON.parse(fs9.readFileSync(cacheFile, "utf8"));
     }
   } catch {
   }
@@ -10831,28 +10910,28 @@ async function runJourneysPass(snapshot, runner) {
 }
 function loadCachedSemanticEnrichment(signature) {
   try {
-    const file = path10.join(getCacheDir(), `semantic-${signature}.json`);
-    if (!fs8.existsSync(file)) return null;
-    return JSON.parse(fs8.readFileSync(file, "utf8"));
+    const file = path11.join(getCacheDir(), `semantic-${signature}.json`);
+    if (!fs9.existsSync(file)) return null;
+    return JSON.parse(fs9.readFileSync(file, "utf8"));
   } catch {
     return null;
   }
 }
 function loadCachedSemanticShard(shardHash) {
   try {
-    const file = path10.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
-    if (!fs8.existsSync(file)) return null;
-    return JSON.parse(fs8.readFileSync(file, "utf8"));
+    const file = path11.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
+    if (!fs9.existsSync(file)) return null;
+    return JSON.parse(fs9.readFileSync(file, "utf8"));
   } catch {
     return null;
   }
 }
 function saveCachedSemanticEnrichment(signature, data) {
-  const file = path10.join(getCacheDir(), `semantic-${signature}.json`);
+  const file = path11.join(getCacheDir(), `semantic-${signature}.json`);
   writeJsonCacheAtomic(file, data);
 }
 function saveCachedSemanticShard(shardHash, data) {
-  const file = path10.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
+  const file = path11.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
   writeJsonCacheAtomic(file, data);
 }
 function isValidTextBounds(text, minLen = 10, maxLen = 480) {
@@ -11410,19 +11489,19 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
 }
 
 // src/core/analyzer/diff-engine.ts
-import path13 from "node:path";
+import path14 from "node:path";
 
 // src/core/parallel-analyzer.ts
-import fs9 from "node:fs";
+import fs10 from "node:fs";
 import os6 from "node:os";
-import path12 from "node:path";
+import path13 from "node:path";
 import { fileURLToPath as fileURLToPath2, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 
 // src/core/analyzer/polyglot-parser.ts
-import path11 from "node:path";
+import path12 from "node:path";
 function detectLanguage2(filePath) {
-  const ext = path11.posix.extname(filePath.replace(/\\/g, "/")).toLowerCase();
+  const ext = path12.posix.extname(filePath.replace(/\\/g, "/")).toLowerCase();
   if (ext === ".cs") return "csharp";
   if (ext === ".ts" || ext === ".tsx") return "typescript";
   if (ext === ".js" || ext === ".jsx" || ext === ".mjs" || ext === ".cjs") {
@@ -13035,8 +13114,8 @@ function parseTsJsFile(filePath, content, language) {
       improvementIds: []
     });
   }
-  const baseFileName = path11.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
-  const moduleDisplayName = baseFileName === "index" ? `${path11.posix.basename(path11.posix.dirname(filePath.replace(/\\/g, "/")))}/index` : baseFileName;
+  const baseFileName = path12.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
+  const moduleDisplayName = baseFileName === "index" ? `${path12.posix.basename(path12.posix.dirname(filePath.replace(/\\/g, "/")))}/index` : baseFileName;
   const moduleMethods = [];
   const moduleFields = [];
   const moduleNodeId = `${filePath}::${moduleDisplayName}`;
@@ -13277,7 +13356,7 @@ function parsePythonFile(filePath, content) {
     }
     return lines.length;
   };
-  const moduleName = path11.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.py$/, "");
+  const moduleName = path12.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.py$/, "");
   const moduleNodeId = `${filePath}::${moduleName}`;
   const moduleMethods = [];
   for (let i = 0; i < lines.length; i++) {
@@ -13457,7 +13536,7 @@ function parsePythonFile(filePath, content) {
 }
 function parseGenericFile(filePath, content) {
   const lines = content.split(/\r?\n/);
-  const baseName2 = path11.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
+  const baseName2 = path12.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
   const nodeId = `${filePath}::${baseName2}`;
   const layer = classifyLayer(filePath, baseName2, "module", content);
   const calls = [];
@@ -13669,28 +13748,28 @@ function resolveWorkerScriptPath() {
   try {
     const adjacentUrl = new URL("./parse-worker.mjs", import.meta.url);
     const adjacentPath = fileURLToPath2(adjacentUrl);
-    if (fs9.existsSync(adjacentPath)) {
+    if (fs10.existsSync(adjacentPath)) {
       return adjacentPath;
     }
   } catch {
   }
   try {
-    const hereDir = path12.dirname(fileURLToPath2(import.meta.url));
-    const distFromSrc = path12.resolve(hereDir, "../../dist/parse-worker.mjs");
-    if (fs9.existsSync(distFromSrc)) {
+    const hereDir = path13.dirname(fileURLToPath2(import.meta.url));
+    const distFromSrc = path13.resolve(hereDir, "../../dist/parse-worker.mjs");
+    if (fs10.existsSync(distFromSrc)) {
       return distFromSrc;
     }
-    const extFromSrc = path12.resolve(
+    const extFromSrc = path13.resolve(
       hereDir,
       "../../.github/extensions/molecode/parse-worker.mjs"
     );
-    if (fs9.existsSync(extFromSrc)) {
+    if (fs10.existsSync(extFromSrc)) {
       return extFromSrc;
     }
   } catch {
   }
-  const cwdDist = path12.resolve(process.cwd(), "dist/parse-worker.mjs");
-  if (fs9.existsSync(cwdDist)) {
+  const cwdDist = path13.resolve(process.cwd(), "dist/parse-worker.mjs");
+  if (fs10.existsSync(cwdDist)) {
     return cwdDist;
   }
   return null;
@@ -13836,8 +13915,8 @@ async function analyzeIndexedFiles(repoPath, ref, entries, options) {
       let content = entry.content;
       if (content === void 0) {
         try {
-          const absPath = path12.join(repoPath, ...entry.path.split("/"));
-          content = fs9.readFileSync(absPath, "utf8");
+          const absPath = path13.join(repoPath, ...entry.path.split("/"));
+          content = fs10.readFileSync(absPath, "utf8");
         } catch {
           continue;
         }
@@ -13900,8 +13979,8 @@ var ENGLISH2 = createTranslator(DEFAULT_LANGUAGE);
 var HTTP_REQUEST_EDGE_PREFIX = "http::";
 function resolveImportToFilePath(fromFile, importSpec, knownFiles, language) {
   if (importSpec.startsWith(".")) {
-    const fromDir = path13.posix.dirname(fromFile);
-    const rawTarget = path13.posix.normalize(path13.posix.join(fromDir, importSpec)).replace(/\.(?:js|mjs|cjs)$/, "");
+    const fromDir = path14.posix.dirname(fromFile);
+    const rawTarget = path14.posix.normalize(path14.posix.join(fromDir, importSpec)).replace(/\.(?:js|mjs|cjs)$/, "");
     const candidates = [
       rawTarget,
       `${rawTarget}.ts`,
@@ -14980,7 +15059,7 @@ async function analyzeRepositoryGraph(target, options) {
 }
 
 // src/core/architecture-clustering.ts
-import path14 from "node:path";
+import path15 from "node:path";
 var ARCHITECTURE_LIMITS = {
   /** The top level is the big picture: 3 to 7 layers. */
   topMinChildren: 3,
@@ -15104,7 +15183,7 @@ function clusterSeeds(seeds, roles, dependencies, minCount, maxCount) {
   const twoM = degree.reduce((x, y) => x + y, 0);
   const members = seeds.map((_, i) => [i]);
   const size = seeds.map((s) => s.files.length);
-  const dirOf = seeds.map((s) => s.dir ?? path14.posix.dirname(s.files[0] ?? ""));
+  const dirOf = seeds.map((s) => s.dir ?? path15.posix.dirname(s.files[0] ?? ""));
   const active = new Set(seeds.map((_, i) => i));
   const hasAnchor = roles.map((r) => r === "anchor");
   const closed = roles.map((r) => r === "foundation");
@@ -15258,7 +15337,7 @@ var ResponsibilityNamer = class {
     );
     for (const m of evidence.modules) {
       const functionNames = /* @__PURE__ */ new Set([...m.operations, ...m.actions.map((a) => a.name)]);
-      for (const name of [m.title, path14.posix.basename(m.path).replace(/\.[^.]+$/, ""), ...m.symbols, ...functionNames]) {
+      for (const name of [m.title, path15.posix.basename(m.path).replace(/\.[^.]+$/, ""), ...m.symbols, ...functionNames]) {
         const words = splitWords(name);
         if (words.length >= 2) this.codeNames.add(words.join(" "));
       }
@@ -15659,7 +15738,7 @@ var ResponsibilityNamer = class {
     const central = this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? "");
     const titleWords = central ? splitWords(central.title) : [];
     const longEnough = (words) => [...words].reverse().find((w) => w.length >= MIN_GROUNDING_WORD);
-    const word = longEnough(titleWords) ?? (central ? longEnough(splitWords(path14.posix.dirname(central.path))) : void 0) ?? titleWords.pop();
+    const word = longEnough(titleWords) ?? (central ? longEnough(splitWords(path15.posix.dirname(central.path))) : void 0) ?? titleWords.pop();
     return word ? t("fallback.architecture.holdsCode", { word }) : t("fallback.architecture.supports", { repo });
   }
   /** Whether this layer's prose may say things by the code's own words. */
@@ -15858,8 +15937,8 @@ var DeterministicArchitectureBuilder = class {
   /** The group that owns a shared-kernel module: the one whose modules use it most. */
   ownerOf(kernelFile, groups) {
     const users = groups.map((g) => g.files.filter((f) => this.evidence.dependencies.get(f)?.has(kernelFile)).length);
-    const folder = path14.posix.dirname(kernelFile);
-    const sameFolder = groups.map((g) => g.files.filter((f) => path14.posix.dirname(f) === folder).length);
+    const folder = path15.posix.dirname(kernelFile);
+    const sameFolder = groups.map((g) => g.files.filter((f) => path15.posix.dirname(f) === folder).length);
     return groups.map((_, i) => i).sort((a, b) => users[b] - users[a] || sameFolder[b] - sameFolder[a] || groups[b].files.length - groups[a].files.length)[0];
   }
   buildLevel(files, scopeDir, depth, parentId, ancestorNames) {
@@ -15936,13 +16015,13 @@ function buildDeterministicArchitecture(evidence) {
   );
 }
 function entryFileStem(filePath) {
-  const stem = path14.posix.basename(filePath).replace(/\.[^.]+$/, "").toLowerCase();
+  const stem = path15.posix.basename(filePath).replace(/\.[^.]+$/, "").toLowerCase();
   return /^(index|main|program)$/.test(stem) ? stem : void 0;
 }
 
 // src/core/architecture-operation.ts
-import fs10 from "node:fs";
-import path15 from "node:path";
+import fs11 from "node:fs";
+import path16 from "node:path";
 var MAX_UNITS = 160;
 var MAX_ATTEMPTS2 = 4;
 var MAX_NAME_LENGTH = 40;
@@ -16121,7 +16200,7 @@ var CodeNameEvidence = class {
     const names = /* @__PURE__ */ new Set();
     for (const u of input.units) {
       for (const s of u.symbols ?? []) if (s.length >= 4 && /[a-z0-9][A-Z]|_/.test(s)) names.add(s);
-      for (const f of u.files) names.add(path15.posix.basename(f));
+      for (const f of u.files) names.add(path16.posix.basename(f));
     }
     this.patterns = Array.from(names).map(
       (n) => new RegExp(`(?<![\\w$.-])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`)
@@ -16231,7 +16310,7 @@ function repairSubmittedTree(input, layers) {
     collect(tidied);
     const behaviourLeaves = leaves.filter((l) => (l.units ?? []).some((u) => !withoutBehaviour(unitById.get(u))));
     const candidates = behaviourLeaves.length > 0 ? behaviourLeaves : leaves;
-    const folderOf = (unitId) => path15.posix.dirname(unitById.get(unitId)?.files[0] ?? unitId);
+    const folderOf = (unitId) => path16.posix.dirname(unitById.get(unitId)?.files[0] ?? unitId);
     for (const u of homeless) {
       const unit = unitById.get(u);
       const related = /* @__PURE__ */ new Set([...unit.uses, ...unit.usedBy ?? []]);
@@ -16396,7 +16475,7 @@ function architectureCacheKey(signature, language) {
   return `${signature}-${language}`;
 }
 function cacheFileFor(cacheKey) {
-  return path15.join(getCacheDir(), `architecture-${cacheKey}.json`);
+  return path16.join(getCacheDir(), `architecture-${cacheKey}.json`);
 }
 var acceptedInMemory = /* @__PURE__ */ new Map();
 function readCachedArchitecture(signature, language) {
@@ -16405,8 +16484,8 @@ function readCachedArchitecture(signature, language) {
   if (inMemory) return inMemory;
   try {
     const file = cacheFileFor(cacheKey);
-    if (!fs10.existsSync(file)) return null;
-    const cached = JSON.parse(fs10.readFileSync(file, "utf8"));
+    if (!fs11.existsSync(file)) return null;
+    const cached = JSON.parse(fs11.readFileSync(file, "utf8"));
     return cached.signature === signature && (cached.language ?? DEFAULT_LANGUAGE) === language && Array.isArray(cached.layers) ? cached : null;
   } catch {
     return null;
@@ -16442,57 +16521,6 @@ async function refineArchitectureWithAi(evidence, runner, options) {
   acceptedInMemory.set(cacheKey, payload);
   writeJsonCacheAtomic(cacheFileFor(cacheKey), payload);
   return finalizeArchitecture(layers, evidence, unitFiles, "ai", plainCallReasons(evidence));
-}
-
-// src/core/design-plan-store.ts
-import fs11 from "node:fs";
-import path16 from "node:path";
-var DESIGN_PLANS_DIR = path16.join(".molecode", "plans");
-var PLAN_ID = /^plan-[a-z0-9]{8}$/;
-function isDesignPlanId(id) {
-  return PLAN_ID.test(id);
-}
-function planPath(repoPath, id) {
-  if (!isDesignPlanId(id)) throw new Error(`Invalid plan id: ${id}`);
-  return path16.join(repoPath, DESIGN_PLANS_DIR, `${id}.json`);
-}
-function isPlan(value) {
-  const p = value;
-  return Boolean(
-    p && typeof p.id === "string" && isDesignPlanId(p.id) && p.delta && typeof p.delta === "object" && typeof p.delta.op === "string"
-  );
-}
-function loadDesignPlans(repoPath) {
-  const dir = path16.join(repoPath, DESIGN_PLANS_DIR);
-  let names;
-  try {
-    names = fs11.readdirSync(dir).filter((n) => n.endsWith(".json"));
-  } catch {
-    return [];
-  }
-  const plans = [];
-  for (const name of names) {
-    try {
-      const parsed = JSON.parse(fs11.readFileSync(path16.join(dir, name), "utf8"));
-      if (isPlan(parsed)) plans.push(parsed);
-    } catch {
-    }
-  }
-  return plans.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
-}
-function saveDesignPlan(repoPath, plan) {
-  const file = planPath(repoPath, plan.id);
-  fs11.mkdirSync(path16.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  fs11.writeFileSync(tmp, `${JSON.stringify(plan, null, 2)}
-`);
-  fs11.renameSync(tmp, file);
-}
-function deleteDesignPlan(repoPath, id) {
-  try {
-    fs11.rmSync(planPath(repoPath, id), { force: true });
-  } catch {
-  }
 }
 
 // src/core/design-plans.ts
@@ -16789,6 +16817,80 @@ function designAnchorIds(plan) {
     case "remove-call":
       return [delta.fromId];
   }
+}
+function describeLayerForAgent(model, id) {
+  if (id === ARCHITECTURE_ROOT_ID) return "the top level of the system";
+  const layer = findArchitectureLayer(model, id);
+  if (!layer) return `layer "${id}"`;
+  const files = filesInLayer(layer);
+  const shown = files.slice(0, 30).join(", ");
+  return `"${layer.name}" (id ${layer.id}; ${files.length} module${files.length === 1 ? "" : "s"}: ${shown}${files.length > 30 ? ", \u2026" : ""})`;
+}
+function designPlanInstruction(plan, model) {
+  const d = plan.delta;
+  const layer = (id) => describeLayerForAgent(model, id);
+  const name = (id) => findArchitectureLayer(model, id)?.name ?? id;
+  const lines = [];
+  switch (d.op) {
+    case "add-layer":
+      lines.push(
+        `Add a new layer "${d.name}" inside ${layer(d.parentId)}. Its single responsibility: ${d.purpose || "(not stated)"}.`,
+        d.calls.length > 0 ? `It calls: ${d.calls.map(name).join(", ")}.` : "",
+        d.calledBy.length > 0 ? `It is called by: ${d.calledBy.map(name).join(", ")}.` : "",
+        "Create the module(s) for it where that kind of code lives in this repository, and wire the calls through real imports."
+      );
+      break;
+    case "split-layer":
+      lines.push(`Split ${layer(d.layerId)} into ${d.parts.length} layers:`);
+      for (const part of d.parts) {
+        lines.push(`- "${part.name}"${part.purpose ? ` (${part.purpose})` : ""}: ${part.members.map((m) => findArchitectureLayer(model, m)?.name ?? m).join(", ")}`);
+      }
+      lines.push("Move or reorganise the modules (folders, files, imports) so each part stands on its own and the parts depend on each other only where they must.");
+      break;
+    case "merge-layers":
+      lines.push(
+        `Merge ${d.layerIds.map(layer).join(" and ")} into one layer "${d.name}"${d.purpose ? ` whose responsibility is: ${d.purpose}` : ""}.`,
+        "Bring their modules together (one folder or package), remove the seams between them, and update imports."
+      );
+      break;
+    case "rename-layer":
+      lines.push(`Rename ${layer(d.layerId)} to "${d.name}": rename its folder, module or namespace and every reference, so the code reads with the new name.`);
+      break;
+    case "move-module":
+      lines.push(`Move the module ${d.module} into ${layer(d.toLayerId)}, next to the code it belongs with, and update every import.`);
+      break;
+    case "remove-layer":
+      lines.push(
+        `Remove ${layer(d.layerId)}.${d.reason ? ` Why: ${d.reason}.` : ""}`,
+        "Delete what no longer has a reason to exist, move what is still needed to the layer it belongs with, and update every caller."
+      );
+      break;
+    case "add-call":
+      lines.push(`Make ${layer(d.fromId)} call ${layer(d.toId)}${d.why ? ` in order to ${d.why}` : ""}, through a real import of its public entry point.`);
+      break;
+    case "remove-call":
+      lines.push(`Remove every dependency of ${layer(d.fromId)} on ${layer(d.toId)}${d.why ? ` (${d.why})` : ""}: route the work through the right layer or move the code that needs it.`);
+      break;
+  }
+  if (plan.note) lines.push(`Note from the engineer: ${plan.note}`);
+  if (plan.affectedFiles.length > 0) lines.push(`Modules involved: ${plan.affectedFiles.slice(0, 40).join(", ")}${plan.affectedFiles.length > 40 ? ", \u2026" : ""}`);
+  lines.push("Design delta (JSON):", JSON.stringify(d));
+  return lines.filter(Boolean).join("\n");
+}
+function resolveDesignPlansForAgent(plans, ids, model) {
+  const errors = [];
+  const chosen = [];
+  for (const id of ids) {
+    const plan = plans.find((p) => p.id === id);
+    if (!plan || !model) {
+      errors.push({ code: "unknownPlan", subject: id });
+      continue;
+    }
+    const check = validateDesignDelta(plan.delta, model);
+    if (!check.ok) errors.push(...check.errors);
+    else chosen.push(plan);
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, plans: chosen };
 }
 
 // src/core/flow-synthesizer.ts
@@ -21039,7 +21141,7 @@ var MoleCodeEngine = class extends EventEmitter {
     const plans = this.plansOf(repoPath);
     const existing = id ? plans.find((p) => p.id === id) : void 0;
     if (id && !existing) {
-      const errors = [{ code: "unknownOp", subject: id }];
+      const errors = [{ code: "unknownPlan", subject: id }];
       return { ok: false, errors, message: describeDesignErrors(errors, t) };
     }
     const result = validateDesignDelta(input.delta, model);
@@ -21097,9 +21199,34 @@ var MoleCodeEngine = class extends EventEmitter {
   }
   async applyChanges(req) {
     const snap = await this.getSnapshot();
+    let request = req;
+    let implementedPlanIds = [];
+    if (req.designPlanIds && req.designPlanIds.length > 0) {
+      const resolved = resolveDesignPlansForAgent(
+        this.plansOf(snap.target.repoPath),
+        req.designPlanIds,
+        this.architecture
+      );
+      if (!resolved.ok) {
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const error = describeDesignErrors(resolved.errors, createTranslator(this.getLanguage()));
+        return { runId: randomUUID4().slice(0, 8), status: "failed", mode: req.mode, startedAt: now, finishedAt: now, step: error, error, logs: [error] };
+      }
+      const designItems = resolved.plans.map((plan) => ({
+        id: plan.id,
+        targetType: "stage",
+        targetId: plan.id,
+        targetLabel: plan.summary,
+        filePath: plan.affectedFiles[0],
+        instruction: designPlanInstruction(plan, this.architecture),
+        createdAt: plan.createdAt
+      }));
+      request = { ...req, items: [...req.items ?? [], ...designItems] };
+      implementedPlanIds = resolved.plans.map((p) => p.id);
+    }
     const result = await executeAgentChanges(
       snap,
-      req,
+      request,
       (progress) => {
         this.activeAgentRun = progress;
         if (this.snapshot) this.snapshot = this.compose(this.snapshot);
@@ -21108,8 +21235,13 @@ var MoleCodeEngine = class extends EventEmitter {
       this.changeApplier
     );
     if (result.status === "succeeded") {
-      if (!req.directInstruction && !req.improvementId) {
+      const usedPins = (req.items?.length ?? 0) > 0 || !req.directInstruction && !req.improvementId && implementedPlanIds.length === 0;
+      if (usedPins) {
         this.pinnedChanges = [];
+      }
+      for (const id of implementedPlanIds) deleteDesignPlan(snap.target.repoPath, id);
+      if (implementedPlanIds.length > 0) {
+        this.designPlans = this.designPlans.filter((p) => !implementedPlanIds.includes(p.id));
       }
       if (result.prUrl) {
         await this.loadTarget({
@@ -22738,7 +22870,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "42340b7e2151" : "dev";
+var BUILD_ID = true ? "daef3c99afd4" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {

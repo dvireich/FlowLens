@@ -198,3 +198,25 @@
 .fl-map-menu.fl-glass-surface {
   box-shadow: 0 12px 28px -10px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
 }
+.fl-toast-action {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--fl-amber);
+  background: var(--fl-amber);
+  color: #1f1300;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fl-toast-action:disabled {
+  cursor: default;
+  background: var(--fl-bg-hover);
+  border-color: var(--fl-border-strong);
+  color: var(--fl-text-muted);
+}
+.fl-toast-action:focus-visible {
+  outline: 2px solid var(--fl-amber);
+  outline-offset: 2px;
+}

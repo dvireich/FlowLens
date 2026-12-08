@@ -1163,6 +1163,7 @@ export const en = {
     },
     errors: {
       unknownOp: "MoleCode does not know that design change.",
+      unknownPlan: "That proposal is no longer in the plan.",
       unknownLayer: "The map has no layer “{subject}” any more.",
       rootNotAllowed: "The whole system cannot be changed this way.",
       nameRequired: "Give it a name.",
