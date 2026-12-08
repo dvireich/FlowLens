@@ -1,0 +1,98 @@
+/*
+ * The wait for the AI's map: faint boxes with no names in the space the map will take, and one
+ * sentence under them. Only opacity breathes (HTML, compositor-only), and not at all for people
+ * who prefer reduced motion.
+ */
+.fl-arch-skeleton {
+  position: absolute;
+  inset: var(--fl-safe-top, 76px) var(--fl-safe-right, 16px) var(--fl-safe-bottom, 96px) var(--fl-safe-left, 16px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  pointer-events: none;
+}
+.fl-arch-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px 32px;
+  width: min(820px, 100%);
+}
+.fl-arch-skeleton-box {
+  height: 112px;
+  border-radius: 18px;
+  border: 1px solid var(--fl-border-subtle);
+  background: rgba(148, 163, 184, 0.06);
+  animation: fl-arch-skeleton-breathe 2.4s ease-in-out infinite;
+}
+.fl-arch-skeleton-box:nth-child(3n + 2) {
+  animation-delay: 0.4s;
+}
+.fl-arch-skeleton-box:nth-child(3n) {
+  animation-delay: 0.8s;
+}
+.fl-arch-skeleton-note {
+  margin: 0;
+  max-width: min(520px, 100%);
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--fl-text-secondary);
+}
+@media (max-width: 900px) {
+  .fl-arch-skeleton-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+  }
+  .fl-arch-skeleton-box {
+    height: 84px;
+  }
+}
+@keyframes fl-arch-skeleton-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* The AI's map fades in where the wait was (on the viewport, once, never inside the moving plane). */
+.fl-workspace.is-map-arriving .fl-world-viewport {
+  animation: fl-arch-map-arrive 420ms ease-out both;
+}
+@keyframes fl-arch-map-arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fl-arch-skeleton-box,
+  .fl-workspace.is-map-arriving .fl-world-viewport {
+    animation: none;
+  }
+}
+
+.fl-arch-skeleton-rough {
+  pointer-events: auto;
+  border: 0;
+  background: none;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--fl-text-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.fl-arch-skeleton-rough:hover,
+.fl-arch-skeleton-rough:focus-visible {
+  color: var(--fl-text-primary);
+}

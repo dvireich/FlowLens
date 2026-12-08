@@ -29,6 +29,16 @@ export interface ContextCardProps {
   onOpenImprovement: (improvementId: string) => void;
   /** Walks a journey with the mole; offered in place of Dive in where a journey has no deeper level. */
   onWalk?: (flowId: string, fromLayerId?: string) => void;
+  /** A Uses / Used by row is pointed at: the map lights that arrow (null when it is left). */
+  onHoverCall?: (call: LayerCallRef | null) => void;
+  /** A Uses / Used by row is clicked: go to that layer, keeping the arrow between them lit. */
+  onOpenCall?: (call: LayerCallRef, layerId: string) => void;
+}
+
+/** One arrow between two sibling layers, by the ids of its ends. */
+export interface LayerCallRef {
+  fromId: string;
+  toId: string;
 }
 
 const CARD_WIDTH = 360;
@@ -71,7 +81,9 @@ export function ContextCard({
   onAsk,
   onChange,
   onOpenImprovement,
-  onWalk
+  onWalk,
+  onHoverCall,
+  onOpenCall
 }: ContextCardProps) {
   const { t, language } = useI18n();
   const model = useMemo(
@@ -90,11 +102,14 @@ export function ContextCard({
     Math.round(viewportWidth * CARD_VIEWPORT_SHARE)
   );
 
-  // Reserve the docked band while the card is open, so the map keeps its content out of it.
+  // Reserve the docked band while the card is open, so the map keeps its content out of it. A
+  // selection the map no longer has (its layer went away when the AI's map landed) shows no card.
+  const hasModel = Boolean(model);
   useLayoutEffect(() => {
+    if (!hasModel) return;
     setRightPanelWidth(cardWidth);
     return () => setRightPanelWidth(0);
-  }, [cardWidth, setRightPanelWidth]);
+  }, [cardWidth, setRightPanelWidth, hasModel]);
 
   const reposition = useCallback(() => {
     const card = cardRef.current;
@@ -145,6 +160,9 @@ export function ContextCard({
     };
   }, [reposition]);
 
+  // A row pointed at when the card closes, or shows something else, must not leave its arrow lit.
+  useLayoutEffect(() => () => onHoverCall?.(null), [onHoverCall, selected]);
+
   if (!model) return null;
 
   const titleDir = resolveTextDir(model.title);
@@ -194,35 +212,53 @@ export function ContextCard({
         )}
 
         {model.calls && (model.calls.out.length > 0 || model.calls.in.length > 0) && (
-          <section className="fl-context-card-section" data-testid="context-card-calls">
-            <h3>{t("contextCard.sections.calls")}</h3>
-            <ul className="fl-context-card-calls">
-              {model.calls.out.map((c) => (
-                <li key={`out:${c.layerId}`} data-testid="context-card-call-out" data-layer-id={c.layerId}>
-                  <span
-                    className="fl-context-card-call-dir"
-                    aria-label={t("contextCard.sections.callsOut")}
-                  >
-                    {t("contextCard.sections.callsOutArrow")}
-                  </span>
-                  <b dir={resolveTextDir(c.name)}>{c.name}</b>
-                  {c.why && <span dir={resolveTextDir(c.why)}>{c.why}</span>}
-                </li>
-              ))}
-              {model.calls.in.map((c) => (
-                <li key={`in:${c.layerId}`} data-testid="context-card-call-in" data-layer-id={c.layerId}>
-                  <span
-                    className="fl-context-card-call-dir"
-                    aria-label={t("contextCard.sections.callsIn")}
-                  >
-                    {t("contextCard.sections.callsInArrow")}
-                  </span>
-                  <b dir={resolveTextDir(c.name)}>{c.name}</b>
-                  {c.why && <span dir={resolveTextDir(c.why)}>{c.why}</span>}
-                </li>
-              ))}
-            </ul>
-          </section>
+          <div className="fl-context-card-relations" data-testid="context-card-calls">
+            {(
+              [
+                ["out", model.calls.out, "contextCard.sections.uses"],
+                ["in", model.calls.in, "contextCard.sections.usedBy"]
+              ] as const
+            ).map(([direction, items, heading]) =>
+              items.length === 0 ? null : (
+                <section
+                  key={direction}
+                  className="fl-context-card-section"
+                  data-testid={`context-card-${direction === "out" ? "uses" : "used-by"}`}
+                >
+                  <h3>{t(heading)}</h3>
+                  <ul className="fl-context-card-calls">
+                    {items.map((c) => {
+                      const call =
+                        direction === "out"
+                          ? { fromId: model.scope.targetId, toId: c.layerId }
+                          : { fromId: c.layerId, toId: model.scope.targetId };
+                      return (
+                        <li key={c.layerId}>
+                          <button
+                            type="button"
+                            className="fl-context-card-call"
+                            data-testid={`context-card-call-${direction}`}
+                            data-layer-id={c.layerId}
+                            title={t("architecture.flyTo", { name: c.name })}
+                            onMouseEnter={() => onHoverCall?.(call)}
+                            onMouseLeave={() => onHoverCall?.(null)}
+                            onFocus={() => onHoverCall?.(call)}
+                            onBlur={() => onHoverCall?.(null)}
+                            onClick={() => onOpenCall?.(call, c.layerId)}
+                          >
+                            <b>
+                              <bdi>{c.name}</bdi>
+                            </b>
+                            {c.why && <span dir={resolveTextDir(c.why)}>{c.why}</span>}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              )
+            )}
+          </div>
         )}
 
         {model.whatChanged && (

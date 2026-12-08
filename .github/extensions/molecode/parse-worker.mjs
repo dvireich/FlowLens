@@ -507,10 +507,6 @@ var en = {
       folderTag: "folder"
     },
     staleBuild: "MoleCode was updated, but this window still runs the old version. Close it and open it again to finish the update.",
-    back: {
-      label: "Back to {target}",
-      dismiss: "Dismiss"
-    },
     prList: {
       empty: "No open PRs listed \u2014 paste any PR URL above."
     },
@@ -654,11 +650,8 @@ var en = {
       close: "Close card"
     },
     sections: {
-      calls: "Calls",
-      callsOut: "Calls",
-      callsIn: "Called by",
-      callsOutArrow: "\u2192",
-      callsInArrow: "\u2190",
+      uses: "Uses",
+      usedBy: "Used by",
       whatChanged: "What changed",
       why: "Why",
       couldBeBetter: "Could be better"
@@ -1087,10 +1080,6 @@ var en = {
       improvements: {
         count: plural({ one: "{count} hotspot", other: "{count} hotspots" }),
         title: "Improvement hotspots"
-      },
-      coverage: {
-        count: plural({ one: "{count} unreached", other: "{count} unreached" }),
-        title: "Modules no flow reaches"
       }
     },
     diveInto: "Dive into {name}",
@@ -1103,11 +1092,32 @@ var en = {
       top: "Back to the whole system"
     },
     relations: {
-      calls: "Calls",
-      calledBy: "Called by",
+      calls: "Used here",
+      calledBy: "Uses this",
       beside: "Beside"
     },
     flyTo: "Fly to {name}",
+    callUses: "{from} uses {to}",
+    reading: {
+      title: "Reading {repo} with AI",
+      phase: plural({
+        one: "Understanding what its one file does",
+        other: "Understanding how its {count} files fit together"
+      }),
+      waitNote: "The map appears once the AI has understood {repo}'s real parts, so you never see a guess.",
+      revising: "Improving its draft (round {attempt} of {max})",
+      showRough: "Show a rough map meanwhile",
+      longer: "Taking longer than usual; the map appears as soon as it is ready",
+      roughMeanwhile: "A rough map meanwhile; its names are guesses",
+      updatingTitle: "Updating the map with AI",
+      updatingPhase: "This map stays until the AI's new reading is ready",
+      ready: "The map is ready: AI understood {repo}'s real parts.",
+      roughTitle: "Rough map without AI",
+      roughTag: "Rough map",
+      retryFailed: "The AI can't read the code right now. Check the AI tool in Settings.",
+      roughUnavailable: "No AI tool is set up, so its names are guesses",
+      roughFailed: "The AI couldn't read {repo} this time"
+    },
     neighbouringLayers: "Neighbouring layers",
     zoomControls: "Map Zoom Controls",
     zoomOut: "Zoom out",
@@ -1508,7 +1518,6 @@ var en = {
       sharedPartsName: "Shared parts",
       integrations: "Lets you use {repo} from {audiences}.",
       drawsTopic: "Draws the {topic} on screen.",
-      drawsScreen: "Draws what you see on screen.",
       startsScreen: "Starts the app from its {file} file and draws it on screen.",
       starts: "Starts {repo} from its {file} file.",
       talks: "Talks to {systems} for the rest of {repo}.",
@@ -2862,10 +2871,6 @@ var he = {
       folderTag: "\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4"
     },
     staleBuild: "MoleCode \u05E2\u05D5\u05D3\u05DB\u05DF, \u05D0\u05D1\u05DC \u05D4\u05D7\u05DC\u05D5\u05DF \u05D4\u05D6\u05D4 \u05E2\u05D3\u05D9\u05D9\u05DF \u05DE\u05E8\u05D9\u05E5 \u05D0\u05EA \u05D4\u05D2\u05E8\u05E1\u05D4 \u05D4\u05E7\u05D5\u05D3\u05DE\u05EA. \u05DB\u05D3\u05D9 \u05DC\u05E1\u05D9\u05D9\u05DD \u05D0\u05EA \u05D4\u05E2\u05D3\u05DB\u05D5\u05DF \u05E6\u05E8\u05D9\u05DA \u05DC\u05E1\u05D2\u05D5\u05E8 \u05D0\u05D5\u05EA\u05D5 \u05D5\u05DC\u05E4\u05EA\u05D5\u05D7 \u05E9\u05D5\u05D1.",
-    back: {
-      label: "\u05D7\u05D6\u05E8\u05D4 \u05D0\u05DC {target}",
-      dismiss: "\u05E1\u05D2\u05D9\u05E8\u05D4"
-    },
     prList: {
       empty: "\u05D0\u05D9\u05DF PR-\u05D9\u05DD \u05E4\u05EA\u05D5\u05D7\u05D9\u05DD \u2014 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05D3\u05D1\u05D9\u05E7 \u05DC\u05DE\u05E2\u05DC\u05D4 URL \u05E9\u05DC \u05DB\u05DC PR."
     },
@@ -3010,11 +3015,8 @@ var he = {
       close: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05DB\u05E8\u05D8\u05D9\u05E1"
     },
     sections: {
-      calls: "\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA",
-      callsOut: "\u05E7\u05D5\u05E8\u05D0 \u05D0\u05DC",
-      callsIn: "\u05E0\u05E7\u05E8\u05D0 \u05E2\u05DC \u05D9\u05D3\u05D9",
-      callsOutArrow: "\u2190",
-      callsInArrow: "\u2192",
+      uses: "\u05DE\u05E9\u05EA\u05DE\u05E9\u05EA \u05D1-",
+      usedBy: "\u05DE\u05E9\u05DE\u05E9\u05EA \u05D0\u05EA",
       whatChanged: "\u05DE\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4",
       why: "\u05DC\u05DE\u05D4",
       couldBeBetter: "\u05DE\u05D4 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05E4\u05E8"
@@ -3447,10 +3449,6 @@ var he = {
       improvements: {
         count: plural({ one: "{count} \u05E0\u05E7\u05D5\u05D3\u05D4 \u05D7\u05DE\u05D4", other: "{count} \u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA" }),
         title: "\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8"
-      },
-      coverage: {
-        count: plural({ one: "{count} \u05DC\u05DC\u05D0 \u05D6\u05E8\u05D9\u05DE\u05D4", other: "{count} \u05DC\u05DC\u05D0 \u05D6\u05E8\u05D9\u05DE\u05D4" }),
-        title: "\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05D0\u05E3 \u05D6\u05E8\u05D9\u05DE\u05D4 \u05DC\u05D0 \u05DE\u05D2\u05D9\u05E2\u05D4 \u05D0\u05DC\u05D9\u05D4\u05DD"
       }
     },
     diveInto: "\u05E6\u05DC\u05D9\u05DC\u05D4 \u05D0\u05DC {name}",
@@ -3463,11 +3461,33 @@ var he = {
       top: "\u05D7\u05D6\u05E8\u05D4 \u05D0\u05DC \u05DB\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA"
     },
     relations: {
-      calls: "\u05E0\u05E7\u05E8\u05D0\u05EA \u05DE\u05DB\u05D0\u05DF",
-      calledBy: "\u05E7\u05D5\u05E8\u05D0\u05EA \u05DC\u05DB\u05D0\u05DF",
+      calls: "\u05DE\u05E9\u05DE\u05E9\u05EA \u05DB\u05D0\u05DF",
+      calledBy: "\u05DE\u05E9\u05EA\u05DE\u05E9\u05EA \u05D1\u05D6\u05D5",
       beside: "\u05E9\u05DB\u05E0\u05D4"
     },
     flyTo: "\u05DE\u05E2\u05D1\u05E8 \u05D0\u05DC {name}",
+    callUses: "{from} \u05DE\u05E9\u05EA\u05DE\u05E9\u05EA \u05D1-{to}",
+    reading: {
+      title: "\u05E7\u05D5\u05E8\u05D0\u05D9\u05DD \u05D0\u05EA {repo} \u05D1\u05E2\u05D6\u05E8\u05EA AI",
+      phase: plural({
+        one: "\u05DE\u05D1\u05D9\u05E0\u05D9\u05DD \u05DE\u05D4 \u05D4\u05E7\u05D5\u05D1\u05E5 \u05E9\u05DC\u05D5 \u05E2\u05D5\u05E9\u05D4",
+        two: "\u05DE\u05D1\u05D9\u05E0\u05D9\u05DD \u05D0\u05D9\u05DA \u05E9\u05E0\u05D9 \u05D4\u05E7\u05D1\u05E6\u05D9\u05DD \u05E9\u05DC\u05D5 \u05DE\u05EA\u05D7\u05D1\u05E8\u05D9\u05DD",
+        other: "\u05DE\u05D1\u05D9\u05E0\u05D9\u05DD \u05D0\u05D9\u05DA {count} \u05D4\u05E7\u05D1\u05E6\u05D9\u05DD \u05E9\u05DC\u05D5 \u05DE\u05EA\u05D7\u05D1\u05E8\u05D9\u05DD \u05D6\u05D4 \u05DC\u05D6\u05D4"
+      }),
+      waitNote: "\u05D4\u05DE\u05E4\u05D4 \u05EA\u05D5\u05E4\u05D9\u05E2 \u05D1\u05E8\u05D2\u05E2 \u05E9\u05D4-AI \u05D9\u05D1\u05D9\u05DF \u05D0\u05EA \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05D4\u05D0\u05DE\u05D9\u05EA\u05D9\u05D9\u05DD \u05E9\u05DC {repo}, \u05DB\u05D3\u05D9 \u05E9\u05DC\u05D0 \u05EA\u05E8\u05D0\u05D5 \u05E0\u05D9\u05D7\u05D5\u05E9.",
+      revising: "\u05DE\u05E9\u05E4\u05E8\u05D9\u05DD \u05D0\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 (\u05E1\u05D1\u05D1 {attempt} \u05DE\u05EA\u05D5\u05DA {max})",
+      showRough: "\u05DC\u05D4\u05E6\u05D9\u05D2 \u05DE\u05E4\u05D4 \u05D2\u05E1\u05D4 \u05D1\u05D9\u05E0\u05EA\u05D9\u05D9\u05DD",
+      longer: "\u05D6\u05D4 \u05DC\u05D5\u05E7\u05D7 \u05D9\u05D5\u05EA\u05E8 \u05D6\u05DE\u05DF \u05DE\u05D4\u05E8\u05D2\u05D9\u05DC, \u05D5\u05D4\u05DE\u05E4\u05D4 \u05EA\u05D5\u05E4\u05D9\u05E2 \u05D1\u05E8\u05D2\u05E2 \u05E9\u05EA\u05D4\u05D9\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4",
+      roughMeanwhile: "\u05DE\u05E4\u05D4 \u05D2\u05E1\u05D4 \u05D1\u05D9\u05E0\u05EA\u05D9\u05D9\u05DD, \u05D5\u05D4\u05E9\u05DE\u05D5\u05EA \u05D1\u05D4 \u05D4\u05DD \u05E0\u05D9\u05D7\u05D5\u05E9\u05D9\u05DD",
+      updatingTitle: "\u05DE\u05E2\u05D3\u05DB\u05E0\u05D9\u05DD \u05D0\u05EA \u05D4\u05DE\u05E4\u05D4 \u05D1\u05E2\u05D6\u05E8\u05EA AI",
+      updatingPhase: "\u05D4\u05DE\u05E4\u05D4 \u05D4\u05D6\u05D5 \u05E0\u05E9\u05D0\u05E8\u05EA \u05E2\u05D3 \u05E9\u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D4\u05D7\u05D3\u05E9\u05D4 \u05E9\u05DC \u05D4-AI \u05EA\u05D4\u05D9\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4",
+      ready: "\u05D4\u05DE\u05E4\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4: \u05D4-AI \u05D4\u05D1\u05D9\u05DF \u05D0\u05EA \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05D4\u05D0\u05DE\u05D9\u05EA\u05D9\u05D9\u05DD \u05E9\u05DC {repo}.",
+      roughTitle: "\u05DE\u05E4\u05D4 \u05D2\u05E1\u05D4, \u05D1\u05DC\u05D9 AI",
+      roughTag: "\u05DE\u05E4\u05D4 \u05D2\u05E1\u05D4",
+      retryFailed: "\u05D4-AI \u05DC\u05D0 \u05D9\u05DB\u05D5\u05DC \u05DC\u05E7\u05E8\u05D5\u05D0 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05DB\u05E8\u05D2\u05E2. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05DB\u05DC\u05D9 \u05D4-AI \u05D1\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA.",
+      roughUnavailable: "\u05DC\u05D0 \u05D4\u05D5\u05D2\u05D3\u05E8 \u05DB\u05DC\u05D9 AI, \u05D5\u05DC\u05DB\u05DF \u05D4\u05E9\u05DE\u05D5\u05EA \u05D1\u05D4 \u05D4\u05DD \u05E0\u05D9\u05D7\u05D5\u05E9\u05D9\u05DD",
+      roughFailed: "\u05D4-AI \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05D0\u05EA {repo} \u05D4\u05E4\u05E2\u05DD"
+    },
     neighbouringLayers: "\u05E9\u05DB\u05D1\u05D5\u05EA \u05E9\u05DB\u05E0\u05D5\u05EA",
     zoomControls: "\u05E9\u05DC\u05D9\u05D8\u05D4 \u05D1\u05D6\u05D5\u05DD \u05E9\u05DC \u05D4\u05DE\u05E4\u05D4",
     zoomOut: "\u05D4\u05E7\u05D8\u05E0\u05D4",
@@ -3870,7 +3890,6 @@ var he = {
       sharedPartsName: "\u05D7\u05DC\u05E7\u05D9\u05DD \u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD",
       integrations: "\u05DE\u05D0\u05E4\u05E9\u05E8\u05EA \u05DC\u05E2\u05D1\u05D5\u05D3 \u05E2\u05DD {repo} \u05D3\u05E8\u05DA {audiences}.",
       drawsTopic: "\u05DE\u05E6\u05D9\u05D2\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA: {terms}.",
-      drawsScreen: "\u05DE\u05E6\u05D9\u05D2\u05D4 \u05D0\u05EA \u05DE\u05D4 \u05E9\u05E8\u05D5\u05D0\u05D9\u05DD \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA.",
       startsScreen: "\u05DE\u05E4\u05E2\u05D9\u05DC\u05D4 \u05D0\u05EA \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \u05DE\u05E7\u05D5\u05D1\u05E5 \u05D4-{file} \u05E9\u05DC\u05D4 \u05D5\u05DE\u05E6\u05D9\u05D2\u05D4 \u05D0\u05D5\u05EA\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA.",
       starts: "\u05DE\u05E4\u05E2\u05D9\u05DC\u05D4 \u05D0\u05EA {repo} \u05DE\u05E7\u05D5\u05D1\u05E5 \u05D4-{file} \u05E9\u05DC\u05D4.",
       talks: "\u05DE\u05EA\u05E7\u05E9\u05E8\u05EA \u05E2\u05DD {systems} \u05E2\u05D1\u05D5\u05E8 \u05E9\u05D0\u05E8 \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05E9\u05DC {repo}.",

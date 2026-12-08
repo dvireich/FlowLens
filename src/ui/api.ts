@@ -18,6 +18,7 @@ import type {
   ArchitectureLayerDetail,
   ArchitectureLayerNode,
   ArchitectureModel,
+  ArchitectureRefinement,
   ArchNode,
   AuthStatusPayload,
   ConnectedAccountProfile,
@@ -892,7 +893,24 @@ export function normalizeArchitecture(raw: unknown): ArchitectureModel | undefin
   return {
     source: asString(raw.source) === "ai" ? "ai" : "deterministic",
     signature: asString(raw.signature, ""),
-    layers
+    layers,
+    refinement: normalizeRefinement(raw.refinement)
+  };
+}
+
+function normalizeRefinement(raw: unknown): ArchitectureRefinement | undefined {
+  if (!isRecord(raw)) return undefined;
+  const state = asString(raw.state);
+  if (state !== "reading" && state !== "unavailable" && state !== "failed") return undefined;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+  return {
+    state,
+    startedAt: num(raw.startedAt),
+    estimateMs: num(raw.estimateMs),
+    moduleCount: num(raw.moduleCount),
+    updating: raw.updating === true ? true : undefined,
+    attempt: num(raw.attempt),
+    maxAttempts: num(raw.maxAttempts)
   };
 }
 
@@ -1474,18 +1492,26 @@ export function keepSnapshotIdentity<T extends object>(from: object, copy: T): T
 }
 
 /**
- * Call with the snapshot put on screen. Another analysis (a switch, a refresh, another target)
- * empties every detail cache; the AI re-publishing the same analysis keeps them.
+ * Call with the snapshot put on screen. Another analysis (a switch, a refresh, another target) or
+ * another layer tree (the AI's tree landing in place of the rough one, a fall back to it, another
+ * language) empties every detail cache: layer details name the layers of the tree they came from.
+ * The AI re-publishing explanations on the same analysis and tree keeps them.
  */
 export function setDetailScope(scope: string, snapshot: MoleCodeSnapshot): void {
   const identity = snapshotIdentity.get(snapshot);
   shownSnapshotId = identity?.id || shownSnapshotId;
   shownAnalysis = identity?.analysis ?? "";
-  const nextScope = `${scope}#${shownAnalysis}`;
+  const nextScope = `${scope}#${shownAnalysis}#${architectureTreeKey(snapshot.architecture)}`;
   if (nextScope === detailScope) return;
   detailScope = nextScope;
   clearClientFlowDetailCache();
   clearClientLayerDetailCache();
+}
+
+/** Which layer tree a map shows: who drew it, for which files, and its top-level names (their language). */
+export function architectureTreeKey(model: ArchitectureModel | undefined): string {
+  if (!model) return "";
+  return `${model.source}:${model.signature}:${model.layers.map((l) => `${l.id}=${l.name}`).join("|")}`;
 }
 
 /** A detail answer belongs on the map on screen: same scope, and the same analysis. */
@@ -1938,6 +1964,11 @@ export async function refreshSnapshot(): Promise<MoleCodeSnapshot | null> {
 /** Takes a snapshot as the one on screen; false when a newer one already is (drop it). */
 export function takeSnapshot(snapshot: MoleCodeSnapshot): boolean {
   return acceptSnapshotId(snapshotIdOf(snapshot));
+}
+
+/** Asks the server to read the architecture with AI again; the result arrives as a snapshot. */
+export async function retryArchitectureRead(): Promise<void> {
+  await requestJson<unknown>("/api/architecture/retry", { method: "POST", body: JSON.stringify({}) });
 }
 
 export async function askDeepQuestion(

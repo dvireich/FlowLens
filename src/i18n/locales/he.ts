@@ -438,10 +438,6 @@ export const he: typeof en = {
     },
     staleBuild:
       "MoleCode עודכן, אבל החלון הזה עדיין מריץ את הגרסה הקודמת. כדי לסיים את העדכון צריך לסגור אותו ולפתוח שוב.",
-    back: {
-      label: "חזרה אל {target}",
-      dismiss: "סגירה"
-    },
     prList: {
       empty: "אין PR-ים פתוחים — אפשר להדביק למעלה URL של כל PR."
     },
@@ -587,11 +583,8 @@ export const he: typeof en = {
       close: "סגירת הכרטיס"
     },
     sections: {
-      calls: "קריאות",
-      callsOut: "קורא אל",
-      callsIn: "נקרא על ידי",
-      callsOutArrow: "←",
-      callsInArrow: "→",
+      uses: "משתמשת ב-",
+      usedBy: "משמשת את",
       whatChanged: "מה השתנה",
       why: "למה",
       couldBeBetter: "מה אפשר לשפר"
@@ -1107,10 +1100,6 @@ export const he: typeof en = {
       improvements: {
         count: plural({ one: "{count} נקודה חמה", other: "{count} נקודות חמות" }),
         title: "נקודות חמות לשיפור"
-      },
-      coverage: {
-        count: plural({ one: "{count} ללא זרימה", other: "{count} ללא זרימה" }),
-        title: "מודולים שאף זרימה לא מגיעה אליהם"
       }
     },
     diveInto: "צלילה אל {name}",
@@ -1123,11 +1112,34 @@ export const he: typeof en = {
       top: "חזרה אל כל המערכת"
     },
     relations: {
-      calls: "נקראת מכאן",
-      calledBy: "קוראת לכאן",
+      calls: "משמשת כאן",
+      calledBy: "משתמשת בזו",
       beside: "שכנה"
     },
     flyTo: "מעבר אל {name}",
+    callUses: "{from} משתמשת ב-{to}",
+    reading: {
+      title: "קוראים את {repo} בעזרת AI",
+      phase: plural({
+        one: "מבינים מה הקובץ שלו עושה",
+        two: "מבינים איך שני הקבצים שלו מתחברים",
+        other: "מבינים איך {count} הקבצים שלו מתחברים זה לזה"
+      }),
+      waitNote: "המפה תופיע ברגע שה-AI יבין את החלקים האמיתיים של {repo}, כדי שלא תראו ניחוש.",
+      revising: "משפרים את הטיוטה (סבב {attempt} מתוך {max})",
+      showRough: "להציג מפה גסה בינתיים",
+      longer: "זה לוקח יותר זמן מהרגיל, והמפה תופיע ברגע שתהיה מוכנה",
+      roughMeanwhile: "מפה גסה בינתיים, והשמות בה הם ניחושים",
+      updatingTitle: "מעדכנים את המפה בעזרת AI",
+      updatingPhase: "המפה הזו נשארת עד שהקריאה החדשה של ה-AI תהיה מוכנה",
+      ready: "המפה מוכנה: ה-AI הבין את החלקים האמיתיים של {repo}.",
+      roughTitle: "מפה גסה, בלי AI",
+      roughTag: "מפה גסה",
+      retryFailed: "ה-AI לא יכול לקרוא את הקוד כרגע. כדאי לבדוק את כלי ה-AI בהגדרות.",
+      roughUnavailable:
+        "לא הוגדר כלי AI, ולכן השמות בה הם ניחושים",
+      roughFailed: "ה-AI לא הצליח לקרוא את {repo} הפעם"
+    },
     neighbouringLayers: "שכבות שכנות",
     zoomControls: "שליטה בזום של המפה",
     zoomOut: "הקטנה",
@@ -1531,7 +1543,6 @@ export const he: typeof en = {
       sharedPartsName: "חלקים משותפים",
       integrations: "מאפשרת לעבוד עם {repo} דרך {audiences}.",
       drawsTopic: "מציגה על המסך: {terms}.",
-      drawsScreen: "מציגה את מה שרואים על המסך.",
       startsScreen: "מפעילה את האפליקציה מקובץ ה-{file} שלה ומציגה אותה על המסך.",
       starts: "מפעילה את {repo} מקובץ ה-{file} שלה.",
       talks: "מתקשרת עם {systems} עבור שאר החלקים של {repo}.",

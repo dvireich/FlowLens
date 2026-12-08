@@ -555,6 +555,12 @@ export async function startMoleCodeServer(
         return;
       }
 
+      // Reads the architecture with AI again after it failed; the new state arrives over SSE.
+      if (req.method === "POST" && pathname === "/api/architecture/retry") {
+        sendJson(res, engine.retryArchitecture() ? 202 : 409, {});
+        return;
+      }
+
       // 4. Deep Contextual Q&A
       if (req.method === "POST" && pathname === "/api/ask") {
         const body = await readJsonBody<DeepQuestionRequest>(req);

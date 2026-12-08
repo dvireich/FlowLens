@@ -13,7 +13,6 @@ import {
   Search,
   Settings,
   TerminalSquare,
-  Undo2,
   X
 } from "lucide-react";
 import { useChromeSafeZone } from "../chromeSafeZone";
@@ -46,12 +45,6 @@ export function abbreviateMiddle(text: string, maxChars: number): string {
   return `${text.slice(0, head)}…${text.slice(text.length - tail)}`;
 }
 
-/** A target to return to after a switch. */
-export interface BackTarget {
-  label: string;
-  payload: TargetSwitchPayload;
-}
-
 type PopoverTab = "prs" | "branches" | "local" | "recent";
 
 export interface MapOmnibarProps {
@@ -68,8 +61,6 @@ export interface MapOmnibarProps {
   /** Switches the map; resolves to why it failed (the map stays as it was), or null. */
   onSwitchTarget: (payload: TargetSwitchPayload) => Promise<string | null>;
   recentTargets: RecentTarget[];
-  backTarget: BackTarget | null;
-  onDismissBack: () => void;
   /** The server runs an older build than this page: the window must be reopened. */
   staleServer: boolean;
   onMergePullRequest?: (
@@ -99,8 +90,6 @@ export function MapOmnibar({
   onSelectStep,
   onSwitchTarget,
   recentTargets,
-  backTarget,
-  onDismissBack,
   staleServer,
   onMergePullRequest,
   onRefresh,
@@ -210,7 +199,7 @@ export function MapOmnibar({
     const error = await onSwitchTarget(payload);
     if (error) {
       setSwitchError(error);
-      // A failure from outside the switcher (going back) opens it too, so the reason is seen.
+      // The switcher opens again on a failure, so the reason is seen.
       reopenWithErrorRef.current = wasOpen;
       setTargetOpen(true);
       return false;
@@ -415,40 +404,6 @@ export function MapOmnibar({
         <p className="fl-target-inline-error fl-stale-build-notice" role="alert" data-testid="stale-build-notice">
           {t("omnibar.staleBuild")}
         </p>
-      )}
-
-      {backTarget && !targetOpen && !switchingTarget && (
-        <div className="fl-target-back-row" data-testid="target-back-row">
-          <button
-            type="button"
-            className="fl-target-back-btn fl-glass-surface"
-            data-testid="target-back"
-            onClick={() => void runSwitch(backTarget.payload).then((ok) => ok && onDismissBack())}
-          >
-            <Undo2 size={12} className="fl-flip-in-rtl" />
-            <span>
-              <Trans
-                k="omnibar.back.label"
-                values={{
-                  target: (
-                    <bdi dir="ltr">
-                      {abbreviateMiddle(backTarget.label, TARGET_LABEL_MAX_CHARS[mode])}
-                    </bdi>
-                  )
-                }}
-              />
-            </span>
-          </button>
-          <button
-            type="button"
-            className="fl-target-back-dismiss"
-            onClick={onDismissBack}
-            aria-label={t("omnibar.back.dismiss")}
-            title={t("omnibar.back.dismiss")}
-          >
-            <X size={11} />
-          </button>
-        </div>
       )}
 
       {/* Search Fly-To Dropdown */}

@@ -35,6 +35,7 @@ import {
   redrawDraft,
   requestDraft,
   reviewDraftEdit,
+  retryArchitectureRead,
   saveSettings,
   subscribeToLiveEvents,
   switchTarget,
@@ -54,12 +55,16 @@ import {
 } from "./architecture";
 import { AgentRunBanner } from "./components/AgentRunBanner";
 import { ArchitectureMap } from "./components/ArchitectureMap";
+import {
+  ArchitectureReadStatus,
+  ArchitectureSkeleton
+} from "./components/ArchitectureReading";
 import { CodeSheet } from "./components/CodeSheet";
 import {
   CommandComposer,
   type ComposerModeTrigger
 } from "./components/CommandComposer";
-import { ContextCard } from "./components/ContextCard";
+import { ContextCard, type LayerCallRef } from "./components/ContextCard";
 import { MapMenuHost } from "./components/MapMenuHost";
 import { DraftBar, type DraftView } from "./components/DraftBar";
 import { DraftEditPopover } from "./components/DraftEditPopover";
@@ -71,7 +76,7 @@ import {
   ConceptOverlayHost,
   isConceptPopupOpen
 } from "./components/ConceptText";
-import { MapOmnibar, type BackTarget } from "./components/MapOmnibar";
+import { MapOmnibar } from "./components/MapOmnibar";
 import {
   StrataNavigator,
   type LayerVisibilityState,
@@ -117,8 +122,11 @@ import type {
   TriggerKind,
   UiTheme
 } from "./types";
-import { isCurrentTarget, targetKey, targetSummaryLabel, targetSwitchPayloadFor } from "./targets";
+import { isCurrentTarget, targetKey } from "./targets";
 import { resolveFallbackLayersFromSnapshot } from "./worldLayoutEngine";
+
+/** How long the AI's map fades in when it takes the place of the wait. */
+const MAP_ARRIVE_MS = 420;
 
 const SettingsModal = lazy(() =>
   import("./components/SettingsModal").then((m) => ({
@@ -172,7 +180,6 @@ export function App() {
   /** A refresh that finished while a switch ran: shown if the switch fails. */
   const deferredRefreshRef = useRef<MoleCodeSnapshot | null>(null);
   const [recentTargets, setRecentTargets] = useState<RecentTarget[]>([]);
-  const [backTarget, setBackTarget] = useState<BackTarget | null>(null);
   const [staleServer, setStaleServer] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatusPayload | null>(null);
   const [settings, setSettings] = useState<MoleCodeSettings>(DEFAULT_SETTINGS);
@@ -416,12 +423,29 @@ export function App() {
   const scenariosRef = useRef(scenarios);
   scenariosRef.current = scenarios;
 
+  // Until the AI has read the code, the deterministic tree is not shown as the map: a guess on
+  // screen reads as a fact. An AI map kept while the AI reads again (`updating`) stays.
+  const refinement = snapshot?.architecture?.refinement;
+  const readingFirstMap = refinement?.state === "reading" && !refinement.updating;
+  // What one view of the code is: this target in this language. Choices about the rough map
+  // belong to it, and carry over neither to another target nor to another language.
+  const viewKey = snapshot ? `${targetKey(snapshot.target)}|${language}` : "";
+  // The user may look at the rough map while the AI reads (labelled rough meanwhile). Once a rough
+  // map is on screen for this view (the AI failed, or none is set up), a new read keeps showing it
+  // rather than turning it back into a wait.
+  const [roughMeanwhileFor, setRoughMeanwhileFor] = useState<string | null>(null);
+  const roughShown = (refinement?.state === "failed" || refinement?.state === "unavailable") && !refinement.updating;
+  useEffect(() => {
+    if (roughShown) setRoughMeanwhileFor(viewKey);
+  }, [roughShown, viewKey]);
+  const roughMeanwhile = readingFirstMap && roughMeanwhileFor === viewKey;
+  const awaitingAi = readingFirstMap && !roughMeanwhile;
   const archModel = useMemo(
     () =>
-      snapshot && hasArchitecture(snapshot.architecture)
+      snapshot && !awaitingAi && hasArchitecture(snapshot.architecture)
         ? mergeLayerDetails(snapshot.architecture, layerDetails)
         : undefined,
-    [snapshot, layerDetails]
+    [snapshot, layerDetails, awaitingAi]
   );
   const archIndex = useMemo(
     () => (archModel ? indexArchitecture(archModel.layers) : null),
@@ -432,6 +456,36 @@ export function App() {
     () => (snapshot && archModel ? { ...snapshot, architecture: archModel } : snapshot),
     [snapshot, archModel]
   );
+
+  // When the AI's map arrives in place of the wait or the rough map (or of an AI map being
+  // updated) in the same view, it fades in and a short note says what happened. An open card
+  // stays and updates in place; a layer the new map no longer has shows no card.
+  const [mapArriving, setMapArriving] = useState(false);
+  const readingViewRef = useRef<string | null>(null);
+  const architectureSource = snapshot?.architecture?.source;
+  const architectureSignature = snapshot?.architecture?.signature;
+  useEffect(() => {
+    const wasReadingHere = readingViewRef.current === viewKey;
+    readingViewRef.current = refinement?.state === "reading" ? viewKey : null;
+    if (!wasReadingHere || architectureSource !== "ai" || refinement) return;
+    showTransientInfo(t("architecture.reading.ready", { repo: snapshot?.target.repoName ?? "" }));
+    setMapArriving(true);
+    const timer = window.setTimeout(() => setMapArriving(false), MAP_ARRIVE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      setMapArriving(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [architectureSource, architectureSignature, refinement?.state, viewKey]);
+
+  // A rough map is always labelled by the navigator's tag. The line under the top bar speaks only
+  // while there is something to follow or do: the AI reading, or a failed read to try again (it
+  // stays, so Try again is always one click away). With no AI tool set up the tag alone says it:
+  // a strip that never leaves would cost the map its room and a repaint on every dive.
+  const showReadStatus = refinement !== undefined && refinement.state !== "unavailable";
+  const handleRetryArchitecture = useCallback(() => {
+    void retryArchitectureRead().catch(() => showTransientError(t("architecture.reading.retryFailed")));
+  }, [showTransientError, t]);
 
   const loadLayer = useCallback(async (layerId: string) => {
     const detail = await fetchLayerDetail(layerId);
@@ -889,6 +943,22 @@ export function App() {
     }
   }, []);
 
+  // The arrow a Uses / Used by row points at: lit while the row is hovered, and kept lit after a
+  // click flies to the other layer, for as long as that selection lasts.
+  const [cardHoveredCall, setCardHoveredCall] = useState<LayerCallRef | null>(null);
+  const [openedCall, setOpenedCall] = useState<(LayerCallRef & { selection: SelectedElement }) | null>(null);
+  const handleOpenCardCall = useCallback(
+    (call: LayerCallRef, layerId: string) => {
+      setCardHoveredCall(null);
+      const selection: SelectedElement = { kind: "layer", id: layerId };
+      handleSelectElement(selection);
+      setOpenedCall({ ...call, selection });
+    },
+    [handleSelectElement]
+  );
+  // Selecting anything again, even the same layer, makes a new selection: the arrow goes out.
+  const litCall = cardHoveredCall ?? (openedCall && selected === openedCall.selection ? openedCall : null);
+
   const openScopedComposer = useCallback(
     (mode: "ask" | "build", scope: ComposerScope) => {
       setComposerTrigger((prev) => ({
@@ -1113,7 +1183,6 @@ export function App() {
       switchInFlightRef.current = true;
       // Live snapshots wait until this switch's map is on screen; a newer one follows it.
       const endOwnLoad = beginOwnSnapshotLoad();
-      const leaving = snapshotRef.current;
       try {
         const requestId = beginTargetLoad(payload);
         setSwitchingTarget(true);
@@ -1122,19 +1191,6 @@ export function App() {
         await drawTargetLoad(() => startTransition(() => {
           endWalkForNewTarget();
           showSnapshot(nextSnap);
-          // One click takes you back to where you were, unless that was an empty map.
-          const leftSomewhere =
-            leaving &&
-            leaving.nodes.length > 0 &&
-            targetSummaryLabel(leaving.target) !== targetSummaryLabel(nextSnap.target);
-          setBackTarget(
-            leftSomewhere
-              ? {
-                  label: targetSummaryLabel(leaving.target),
-                  payload: targetSwitchPayloadFor(leaving.target)
-                }
-              : null
-          );
         }));
         void fetchRecentTargets().then(setRecentTargets).catch(() => undefined);
         return null;
@@ -1712,9 +1768,16 @@ export function App() {
         />
       )}
 
-      <main className="fl-workspace is-fullbleed-map">
+      <main className={`fl-workspace is-fullbleed-map${mapArriving ? " is-map-arriving" : ""}`}>
         {/* 100%-Width GPU World Map: the architecture layers, or the flow map when there is no architecture */}
-        {archModel ? (
+        {awaitingAi && (
+          <ArchitectureSkeleton
+            count={snapshot.architecture?.layers.length ?? 0}
+            repoName={snapshot.target.repoName}
+            onShowRough={() => setRoughMeanwhileFor(viewKey)}
+          />
+        )}
+        {!awaitingAi && (archModel ? (
           <ArchitectureMap
             snapshot={snapshot}
             model={archModel}
@@ -1734,6 +1797,7 @@ export function App() {
             activeEditId={openEdit?.id ?? null}
             onDraftMark={handleDraftMark}
             walk={walkMarks}
+            highlightedCall={litCall}
           />
         ) : (
         <WorldMapCanvas
@@ -1761,7 +1825,7 @@ export function App() {
           onOpenNodeCode={handleOpenNodeCode}
           onPrefetchFlowDetail={(flowId) => void hydrateFlowDetail(flowId)}
         />
-        )}
+        ))}
 
         {/* While a target opens, the map on screen stays, dimmed and still, until the new one is drawn. */}
         {targetLoad && <div className="fl-map-switch-scrim" data-testid="map-switch-scrim" />}
@@ -1802,8 +1866,6 @@ export function App() {
           }}
           onSwitchTarget={handleSwitchTargetInline}
           recentTargets={recentTargets}
-          backTarget={backTarget}
-          onDismissBack={() => setBackTarget(null)}
           staleServer={staleServer}
           onMergePullRequest={handleMergePullRequest}
           onRefresh={() => void handleRefresh()}
@@ -1812,8 +1874,20 @@ export function App() {
           onDisconnectAccount={handleDisconnectAccount}
         />
 
+        {/* One working line at a time: a switch in progress speaks first. */}
+        {!targetLoad && refinement && showReadStatus && (
+          <ArchitectureReadStatus
+            refinement={refinement}
+            repoName={snapshot.target.repoName}
+            roughMeanwhile={roughMeanwhile}
+            onRetry={handleRetryArchitecture}
+          />
+        )}
+
         {/* Floating Surface 2: Top-Left 3D Isometric Glass Staircase ("Where you are" + Inline Overlays + Start Here) */}
         <StrataNavigator
+          waitingForMap={awaitingAi}
+          roughMap={roughShown || roughMeanwhile ? { noAi: refinement?.state === "unavailable" } : undefined}
           repoName={snapshot.target.repoName}
           recentTargets={recentTargets.filter((r) => !isCurrentTarget(r, snapshot.target))}
           onOpenRecent={(r) => void handleSwitchTarget(recentTargetPayload(r))}
@@ -1828,7 +1902,7 @@ export function App() {
           activeStep={activeStepObj}
           codeOpen={Boolean(codeSheet)}
           systemHasChanges={systemHasChanges}
-          activeDepthLayers={archModel ? archOverlays : activeDepthLayers}
+          activeDepthLayers={awaitingAi ? [] : archModel ? archOverlays : activeDepthLayers}
           layerState={layerState}
           onJumpToDepth={handleJumpToDepth}
           onSelectFlow={(fid) => handleDiveIntoFlow(fid)}
@@ -1838,6 +1912,7 @@ export function App() {
         />
 
         {/* Glass strength, compare with base and run planned: on the map, next to their sheets */}
+        {!awaitingAi && (
         <SheetControlChips
           layers={archModel ? archOverlays : activeDepthLayers}
           layerState={layerState}
@@ -1846,6 +1921,7 @@ export function App() {
             setLayerState((prev) => ({ ...prev, peekingBase: peeking }))
           }
         />
+        )}
 
         {/* Permanent Reserved Bottom Glass AI Composer Dock */}
         <CommandComposer
@@ -1928,7 +2004,7 @@ export function App() {
           />
         )}
 
-        {selected && !codeSheet && !walkRequest && (
+        {selected && !codeSheet && !walkRequest && !awaitingAi && (
           <ContextCard
             key={JSON.stringify(selected)}
             snapshot={viewSnapshot ?? snapshot}
@@ -1944,6 +2020,8 @@ export function App() {
               handleSelectElement({ kind: "improvement", id: impId })
             }
             onWalk={canWalk ? openWalkthrough : undefined}
+            onHoverCall={setCardHoveredCall}
+            onOpenCall={handleOpenCardCall}
           />
         )}
 

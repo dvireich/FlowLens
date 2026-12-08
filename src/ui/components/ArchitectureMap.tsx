@@ -10,7 +10,7 @@ import {
   type DraftCallKind,
   type GhostCard
 } from "../designDraft";
-import { translate, useT } from "../i18n";
+import { stripBidiIsolates, translate, useT } from "../i18n";
 import {
   callPathD,
   computeArchitectureLayout,
@@ -99,7 +99,11 @@ const MERGE_OUTLINE_PAD = 10;
 /** Room above a level's cards for a note that changes the whole level. */
 const LEVEL_NOTE_HEIGHT = 28;
 
-const OVERLAY_BADGES: ArchitectureOverlayKind[] = ["change", "improvements", "coverage"];
+/**
+ * What a card counts beside its size: things the user put on the map or should act on. Code no
+ * journey reaches is not a danger, so it stays on its own glass layer instead of a badge on every card.
+ */
+const OVERLAY_BADGES = ["change", "improvements"] as const satisfies readonly ArchitectureOverlayKind[];
 
 /** What the user did to a draft mark: open its reason, or drop it (Delete). */
 export type DraftMarkAction = "open" | "drop";
@@ -130,9 +134,9 @@ export interface ArchitectureMapProps {
   onDraftMark?: (editId: string, action: DraftMarkAction, el: HTMLElement) => void;
   /** A walkthrough in progress: its journey's cards, numbered steps and the card it is on. */
   walk?: MapWalkMarks | null;
+  /** An arrow the context card points at (a Uses / Used by row): drawn and labelled as hovered. */
+  highlightedCall?: { fromId: string; toId: string } | null;
 }
-
-/** True for the keys that open a context menu from the keyboard. */
 function isMenuKey(e: React.KeyboardEvent): boolean {
   return e.key === "ContextMenu" || (e.shiftKey && e.key === "F10");
 }
@@ -623,8 +627,11 @@ const OPEN_HEADER_BAND = 96;
 /** Neighbouring layers shown as pills while dived. */
 const MAX_NEIGHBOURS = 4;
 const LABEL_CHAR_WIDTH = 6.6;
-const LABEL_PAD_X = 22;
-const LABEL_PAD_Y = 12;
+/** The "A uses B" line is bold, so each character runs wider. */
+const LABEL_BOLD_CHAR_WIDTH = 7.4;
+/** Padding plus the 1px border on each side. */
+const LABEL_PAD_X = 24;
+const LABEL_PAD_Y = 14;
 const LABEL_LINE_HEIGHT = 16;
 const LABEL_ONE_LINE_MAX = 300;
 const LABEL_MAX_WIDTH = 340;
@@ -639,16 +646,24 @@ interface CallLabelPlacement {
 }
 
 /**
- * Where a call's "why" goes: one line when short, two lines otherwise, on the arrow when that
- * spot is free, else in the nearest free space around it.
+ * Where a call's label goes: which way it goes on the first line, then why (one line when short,
+ * two otherwise), on the arrow when that spot is free, else in the nearest free space around it.
  */
-function placeCallLabel(call: PositionedCall, obstacles: SheetBox[]): CallLabelPlacement {
-  const textWidth = call.why.length * LABEL_CHAR_WIDTH;
-  const oneLine = textWidth + LABEL_PAD_X <= LABEL_ONE_LINE_MAX;
-  const width = Math.round(
-    oneLine ? textWidth + LABEL_PAD_X : Math.min(LABEL_MAX_WIDTH, textWidth / 2 + LABEL_PAD_X + 12)
+function placeCallLabel(
+  call: PositionedCall,
+  text: { uses: string; why: string },
+  obstacles: SheetBox[]
+): CallLabelPlacement {
+  const usesWidth = Math.min(
+    LABEL_MAX_WIDTH,
+    stripBidiIsolates(text.uses).length * LABEL_BOLD_CHAR_WIDTH + LABEL_PAD_X
   );
-  const height = (oneLine ? 1 : 2) * LABEL_LINE_HEIGHT + LABEL_PAD_Y;
+  const whyWidth = text.why.length * LABEL_CHAR_WIDTH;
+  const whyLines = text.why ? (whyWidth + LABEL_PAD_X <= LABEL_ONE_LINE_MAX ? 1 : 2) : 0;
+  const whyBox =
+    whyLines === 0 ? 0 : whyLines === 1 ? whyWidth + LABEL_PAD_X : Math.min(LABEL_MAX_WIDTH, whyWidth / 2 + LABEL_PAD_X + 12);
+  const width = Math.round(Math.max(usesWidth, whyBox));
+  const height = (1 + whyLines) * LABEL_LINE_HEIGHT + LABEL_PAD_Y;
   const center = { left: call.labelAt.x - width / 2, top: call.labelAt.y - height / 2 };
   const box = (s: { left: number; top: number }): SheetBox => ({
     left: s.left,
@@ -723,7 +738,8 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   showDraft = true,
   activeEditId = null,
   onDraftMark,
-  walk = null
+  walk = null,
+  highlightedCall = null
 }: ArchitectureMapProps) {
   const t = useT();
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -1264,14 +1280,31 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     return clear(above) ? above : below;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projection.levelNotes.length, layout, focusId, sheetGeometry]);
-  const hoveredCall = hoveredCallId ? visibleCalls.find((c) => c.id === hoveredCallId) : undefined;
+  const cardCall = highlightedCall
+    ? visibleCalls.find((c) => c.fromId === highlightedCall.fromId && c.toId === highlightedCall.toId)
+    : undefined;
+  const hoveredCall =
+    (hoveredCallId ? visibleCalls.find((c) => c.id === hoveredCallId) : undefined) ?? cardCall;
+  const litCallId = hoveredCall?.id ?? null;
+  const nameOfLayer = (id: string) => layout.layers.find((l) => l.id === id)?.layer.name ?? id;
   const sectionCaption = {
     flows: t("architecture.sections.flows"),
     modules: t("architecture.sections.modules")
   } as const;
 
+  // An arrow says in words which way it goes ("Storage uses Settings"), then why when that is known.
+  const callLabelText = hoveredCall
+    ? {
+        uses: t("architecture.callUses", {
+          from: nameOfLayer(hoveredCall.fromId),
+          to: nameOfLayer(hoveredCall.toId)
+        }),
+        why: hoveredCall.why
+      }
+    : null;
+
   const callLabel = useMemo(() => {
-    if (!hoveredCall?.why) return null;
+    if (!hoveredCall || !callLabelText) return null;
     const obstacles = [
       ...visibleLayers.map((l) =>
         l.open
@@ -1281,9 +1314,9 @@ export const ArchitectureMap = memo(function ArchitectureMap({
       ...visibleChips.map((c) => c.bounds),
       ...visibleModules.map((m) => m.bounds)
     ].map((b) => grow(boxOf(b), PLACEMENT_CLEARANCE));
-    return placeCallLabel(hoveredCall, obstacles);
+    return placeCallLabel(hoveredCall, callLabelText, obstacles);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hoveredCall, layout]);
+  }, [hoveredCall, callLabelText?.uses, layout]);
 
   const neighbours = useMemo<NeighbourPillItem[]>(() => {
     if (!focusId) return [];
@@ -1485,11 +1518,11 @@ export const ArchitectureMap = memo(function ArchitectureMap({
             <CallEdge
               key={call.id}
               call={call}
-              hovered={hoveredCallId === call.id || callTouches(call, hoveredLayerId)}
+              hovered={litCallId === call.id || callTouches(call, hoveredLayerId)}
               selected={selectedCallId === `${call.fromId}->${call.toId}`}
               dimmed={
-                hoveredCallId
-                  ? hoveredCallId !== call.id
+                litCallId
+                  ? litCallId !== call.id
                   : Boolean(hoveredLayerId) && !callTouches(call, hoveredLayerId)
               }
               onHover={setHoveredCallId}
@@ -1744,12 +1777,14 @@ export const ArchitectureMap = memo(function ArchitectureMap({
           obstacles={sheetGeometry.obstacles}
         />
 
-        {hoveredCall && callLabel && (
+        {hoveredCall && callLabel && callLabelText && (
           <div
             className="fl-arch-call-label"
             data-testid="arch-call-why"
+            data-call-from={hoveredCall.fromId}
+            data-call-to={hoveredCall.toId}
             data-placed={callLabel.placed ? "1" : "0"}
-            title={hoveredCall.why}
+            title={callLabelText.why ? `${callLabelText.uses}: ${callLabelText.why}` : callLabelText.uses}
             style={{
               left: `${callLabel.left}px`,
               top: `${callLabel.top}px`,
@@ -1757,7 +1792,10 @@ export const ArchitectureMap = memo(function ArchitectureMap({
               height: `${callLabel.height}px`
             }}
           >
-            {hoveredCall.why}
+            <b className="fl-arch-call-label-uses" dir="auto">{callLabelText.uses}</b>
+            {callLabelText.why && (
+              <span className="fl-arch-call-label-why" dir="auto">{callLabelText.why}</span>
+            )}
           </div>
         )}
       </div>

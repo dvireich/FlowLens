@@ -198,11 +198,6 @@ html.fl-map-interacting .fl-arch-plane * {
   background: var(--fl-violet-bg);
   border-color: var(--fl-violet-border);
 }
-.fl-arch-overlay-badge.is-coverage {
-  color: #fda4af;
-  background: var(--fl-rose-bg);
-  border-color: var(--fl-rose-border);
-}
 [data-theme="light"] .fl-arch-overlay-badge.is-change {
   color: #0e7490;
 }
@@ -211,9 +206,6 @@ html.fl-map-interacting .fl-arch-plane * {
 }
 [data-theme="light"] .fl-arch-overlay-badge.is-improvements {
   color: #6d28d9;
-}
-[data-theme="light"] .fl-arch-overlay-badge.is-coverage {
-  color: #be123c;
 }
 
 /* Open layer: a region holding its sub-layers, flows and modules --------------------------- */
@@ -472,12 +464,24 @@ html.fl-map-interacting .fl-arch-plane * {
   font-weight: 600;
   white-space: normal;
   overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  display: flex;
+  flex-direction: column;
   pointer-events: none;
   z-index: 8;
   box-shadow: var(--fl-shadow-card);
+}
+.fl-arch-call-label-uses {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-arch-call-label-why {
+  font-weight: 500;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 
 /*

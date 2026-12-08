@@ -97,6 +97,8 @@ export function CommandComposer({
     answer: string;
     provider: string;
     matchedFlowTitle?: string;
+    /** The journey the answer is about, opened only when the user clicks its chip. */
+    matchedFlow?: { scenarioId: string; stepId?: string };
     scopeLabel?: string;
   } | null>(null);
 
@@ -211,17 +213,17 @@ export function CommandComposer({
           elementId: scope?.targetId ?? askScope?.flowId ?? "system"
         });
         // A grounded question is already about what the user sees; don't move the map away from it.
+        // The answer never opens a card by itself (a card the user closed must stay closed): its
+        // journey chip opens it when clicked.
         const matched = scope || askScope
           ? null
           : findMatchingScenarioForAnswer(trimmed, res.referencedFiles);
-        if (matched) {
-          onFocusMatchedScenario(matched.scenarioId, matched.stepId);
-        }
         setLatestAnswer({
           question: trimmed,
           answer: res.answer,
           provider: res.provider,
           matchedFlowTitle: scope ? undefined : (askScope?.title ?? matched?.title),
+          matchedFlow: matched ? { scenarioId: matched.scenarioId, stepId: matched.stepId } : undefined,
           scopeLabel: scope?.label
         });
         setPrompt("");
@@ -304,14 +306,28 @@ export function CommandComposer({
                 {t("composer.answer.about", { label: latestAnswer.scopeLabel })}
               </span>
             )}
-            {latestAnswer.matchedFlowTitle && (
+            {latestAnswer.matchedFlowTitle && latestAnswer.matchedFlow ? (
+              <button
+                type="button"
+                className="fl-composer-spotlight-tag is-action"
+                data-testid="composer-answer-flow"
+                onClick={() =>
+                  onFocusMatchedScenario(latestAnswer.matchedFlow!.scenarioId, latestAnswer.matchedFlow!.stepId)
+                }
+              >
+                <ArrowUpRight size={11} className="fl-flip-rtl" />
+                {t("composer.answer.focusedFlow", {
+                  title: latestAnswer.matchedFlowTitle
+                })}
+              </button>
+            ) : latestAnswer.matchedFlowTitle ? (
               <span className="fl-composer-spotlight-tag">
                 <ArrowUpRight size={11} className="fl-flip-rtl" />
                 {t("composer.answer.focusedFlow", {
                   title: latestAnswer.matchedFlowTitle
                 })}
               </span>
-            )}
+            ) : null}
           </div>
         </div>
       )}

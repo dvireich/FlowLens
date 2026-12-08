@@ -435,10 +435,6 @@ export const en = {
     },
     staleBuild:
       "MoleCode was updated, but this window still runs the old version. Close it and open it again to finish the update.",
-    back: {
-      label: "Back to {target}",
-      dismiss: "Dismiss"
-    },
     prList: {
       empty: "No open PRs listed — paste any PR URL above."
     },
@@ -583,11 +579,8 @@ export const en = {
       close: "Close card"
     },
     sections: {
-      calls: "Calls",
-      callsOut: "Calls",
-      callsIn: "Called by",
-      callsOutArrow: "→",
-      callsInArrow: "←",
+      uses: "Uses",
+      usedBy: "Used by",
       whatChanged: "What changed",
       why: "Why",
       couldBeBetter: "Could be better"
@@ -1102,10 +1095,6 @@ export const en = {
       improvements: {
         count: plural({ one: "{count} hotspot", other: "{count} hotspots" }),
         title: "Improvement hotspots"
-      },
-      coverage: {
-        count: plural({ one: "{count} unreached", other: "{count} unreached" }),
-        title: "Modules no flow reaches"
       }
     },
     diveInto: "Dive into {name}",
@@ -1118,11 +1107,34 @@ export const en = {
       top: "Back to the whole system"
     },
     relations: {
-      calls: "Calls",
-      calledBy: "Called by",
+      calls: "Used here",
+      calledBy: "Uses this",
       beside: "Beside"
     },
     flyTo: "Fly to {name}",
+    callUses: "{from} uses {to}",
+    reading: {
+      title: "Reading {repo} with AI",
+      phase: plural({
+        one: "Understanding what its one file does",
+        other: "Understanding how its {count} files fit together"
+      }),
+      waitNote: "The map appears once the AI has understood {repo}'s real parts, so you never see a guess.",
+      revising: "Improving its draft (round {attempt} of {max})",
+      showRough: "Show a rough map meanwhile",
+      longer: "Taking longer than usual; the map appears as soon as it is ready",
+      roughMeanwhile: "A rough map meanwhile; its names are guesses",
+      updatingTitle: "Updating the map with AI",
+      updatingPhase: "This map stays until the AI's new reading is ready",
+      ready: "The map is ready: AI understood {repo}'s real parts.",
+      roughTitle: "Rough map without AI",
+      roughTag: "Rough map",
+      retryFailed: "The AI can't read the code right now. Check the AI tool in Settings.",
+      roughUnavailable:
+        "No AI tool is set up, so its names are guesses",
+      roughFailed:
+        "The AI couldn't read {repo} this time"
+    },
     neighbouringLayers: "Neighbouring layers",
     zoomControls: "Map Zoom Controls",
     zoomOut: "Zoom out",
@@ -1524,7 +1536,6 @@ export const en = {
       sharedPartsName: "Shared parts",
       integrations: "Lets you use {repo} from {audiences}.",
       drawsTopic: "Draws the {topic} on screen.",
-      drawsScreen: "Draws what you see on screen.",
       startsScreen: "Starts the app from its {file} file and draws it on screen.",
       starts: "Starts {repo} from its {file} file.",
       talks: "Talks to {systems} for the rest of {repo}.",

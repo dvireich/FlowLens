@@ -9,11 +9,23 @@ The [README](../README.md) draws it in 3D. In words:
 | Concept | What it means for you |
 |---|---|
 | **Layer** | A part of the system with one job, named from what its code does. |
-| **Call arrow** | This layer calls that one. Hover it to see why. |
+| **Call arrow** | One layer uses another. Hover it to read which uses which, and why. |
 | **Dive** | Zoom (or pinch), double-click or press *Dive in* to open a layer in place. Esc goes back up. The first few times a pinch or Ctrl/⌘ + scroll crosses a level, a short caption says where it took you (*Inside Engine*, *Back to the whole system*). |
 | **Flow** | A journey that runs through a layer, told as a short story, step by step down to the code. |
 | **Glass layer** | A sheet over the map: changes, a draft, improvements or possibly dead code. |
-| **Card** | Select anything to see what it does and calls, then ask about it or change it. |
+| **Card** | Select anything to see what it does, what it **uses** and what it is **used by** (each a click away, lighting its arrow), then ask about it or change it. |
+
+## A map you can trust
+
+The map you see is the one the AI drew after reading the code, never a guess shown as fact.
+
+| You see | What it means |
+|---|---|
+| **Reading … with AI** | The first time MoleCode opens a repository, the AI reads it. Faint boxes stand where the map will be, and a line under the top bar shows the time so far and about how long is left (from earlier reads on this machine), and says so when it is taking longer than usual. The map appears when it is ready, and a short note says so. |
+| **Updating the map with AI** | Files were added or removed. The current map stays while the AI reads them, then updates in place. If the AI can't read them, the rough map of the code as it is shows instead, with *Try again*. |
+| **Rough map without AI** | No AI tool is set up (the tag beside *Where you are* says so; hover it for why), or the AI couldn't read the code this time (a line under the top bar says so, with *Try again*). The map is drawn from the folders and calls alone, and its names are guesses. |
+
+Once read, a repository opens instantly: the map is kept per set of files and language.
 
 ## Where you are
 
@@ -40,7 +52,7 @@ Click the repository name in the top bar.
 - **Any folder works**, git or not. A plain folder has no branches, PRs or Changes, so those are hidden.
 - The paste box at the top takes a PR link, a branch, `base...head` or a folder path.
 - **Nothing is lost on a mistake.** A path that doesn't exist, a file, or a folder with no code keeps the current map and says why, right in the switcher.
-- After a switch, **Back to …** under the top bar returns to where you were.
+- To go back to where you were, open it from **Recent**.
 - *Browse…* only lists folder names, never file contents, and only to the MoleCode page itself.
 
 ## Right-click menu

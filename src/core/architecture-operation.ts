@@ -965,6 +965,8 @@ export async function runArchitectureOperation(
     log?: (message: string) => void;
     /** Asked before every model call; false stops the read (nobody wants this tree any more). */
     beforeEachCall?: () => Promise<boolean>;
+    /** Called as each attempt starts, so a progress line can say which round it is on. */
+    onAttempt?: (attempt: number, maxAttempts: number) => void;
   }
 ): Promise<ArchitectureOperationResult> {
   const log = options?.log ?? (() => undefined);
@@ -979,6 +981,7 @@ export async function runArchitectureOperation(
       log(`architecture read: stopped before attempt ${attempt}, no longer wanted`);
       return { approved: false, attempts: attempt - 1, output: lastSubmission, issues };
     }
+    options?.onAttempt?.(attempt, MAX_ATTEMPTS);
     const fixFields = lastSubmission !== null && fieldRequests !== null ? { tree: lastSubmission, requests: fieldRequests } : null;
     const scope = fixFields
       ? `${fixFields.requests.reduce((n, r) => n + r.fields.length, 0)} field(s) of ${fixFields.requests.length} layer(s)`
@@ -1093,12 +1096,18 @@ export function loadCachedArchitecture(evidence: ArchitectureEvidence): Architec
 export async function refineArchitectureWithAi(
   evidence: ArchitectureEvidence,
   runner: PromptCompletionFn,
-  options?: { cwd?: string; log?: (message: string) => void; beforeEachCall?: () => Promise<boolean> }
+  options?: {
+    cwd?: string;
+    log?: (message: string) => void;
+    beforeEachCall?: () => Promise<boolean>;
+    onAttempt?: (attempt: number, maxAttempts: number) => void;
+  }
 ): Promise<ArchitectureModel | null> {
   const cached = loadCachedArchitecture(evidence);
   if (cached) return cached;
   // With no behaviour to organise (empty, all tooling or all shared types) the deterministic tree stands.
-  if (!evidence.modules.some((m) => !m.tooling && !m.sharedKernel)) return null;
+  if (!architectureNeedsAi(evidence)) return null;
+  const startedAt = Date.now();
   const { input, unitFiles } = buildArchitectureOperationInput(evidence, buildDeterministicArchitectureDraft(evidence));
   const result = await runArchitectureOperation(
     input,
@@ -1108,7 +1117,7 @@ export async function refineArchitectureWithAi(
         jsonMode: true,
         timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
       }),
-    { log: options?.log, beforeEachCall: options?.beforeEachCall }
+    { log: options?.log, beforeEachCall: options?.beforeEachCall, onAttempt: options?.onAttempt }
   );
   if (!result.approved || !result.output) return null;
   const layers = splitOversizedLeaves(result.output.layers, evidence, unitFiles);
@@ -1123,5 +1132,56 @@ export async function refineArchitectureWithAi(
   const cacheKey = architectureCacheKey(evidence.signature, input.language);
   acceptedInMemory.set(cacheKey, payload);
   writeJsonCacheAtomic(cacheFileFor(cacheKey), payload);
+  recordArchitectureDuration(evidence.modules.length, Date.now() - startedAt);
   return finalizeArchitecture(layers, evidence, unitFiles, "ai", plainCallReasons(evidence));
 }
+
+/** Whether the AI has anything to organise: with no behaviour (empty, all tooling or shared types) the deterministic tree stands. */
+export function architectureNeedsAi(evidence: ArchitectureEvidence): boolean {
+  return evidence.modules.some((m) => !m.tooling && !m.sharedKernel);
+}
+
+interface ArchitectureTiming {
+  modules: number;
+  ms: number;
+}
+
+const MAX_TIMINGS = 12;
+
+function timingsFile(): string {
+  return path.join(getCacheDir(), "architecture-timings.json");
+}
+
+function readTimings(): ArchitectureTiming[] {
+  try {
+    const raw = JSON.parse(fs.readFileSync(timingsFile(), "utf8")) as unknown;
+    return Array.isArray(raw)
+      ? raw.filter((t): t is ArchitectureTiming => typeof t?.modules === "number" && typeof t?.ms === "number" && t.modules > 0 && t.ms > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordArchitectureDuration(modules: number, ms: number): void {
+  if (modules <= 0 || ms <= 0) return;
+  writeJsonCacheAtomic(timingsFile(), [...readTimings(), { modules, ms }].slice(-MAX_TIMINGS));
+}
+
+/**
+ * How long reading a repository of this size is likely to take, from the reads this machine has
+ * finished before: the median time per file, scaled to this many files. Before any read has
+ * finished here, a typical rate stands in (a 300-file repository took about two and a half
+ * minutes, a 570-file one about five), so the wait always has an honest order of magnitude.
+ */
+export function estimateArchitectureDuration(modules: number): number | undefined {
+  if (modules <= 0) return undefined;
+  const perModule = readTimings()
+    .map((t) => t.ms / t.modules)
+    .sort((a, b) => a - b);
+  const rate = perModule.length > 0 ? perModule[Math.floor(perModule.length / 2)]! : TYPICAL_MS_PER_MODULE;
+  return Math.max(MIN_ESTIMATE_MS, Math.round(rate * modules));
+}
+
+const TYPICAL_MS_PER_MODULE = 500;
+const MIN_ESTIMATE_MS = 45_000;
