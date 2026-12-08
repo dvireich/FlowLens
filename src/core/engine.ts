@@ -26,6 +26,7 @@ import type { ParsedFileResult } from "./analyzer/polyglot-parser.js";
 import { buildDeterministicArchitecture } from "./architecture-clustering.js";
 import { type ArchitectureEvidence, collectArchitectureEvidence } from "./architecture-model.js";
 import { loadCachedArchitecture, refineArchitectureWithAi } from "./architecture-operation.js";
+import { SharedAiRun } from "./shared-ai-run.js";
 import {
   deleteDesignPlan as deleteDesignPlanFile,
   loadDesignPlans,
@@ -259,9 +260,9 @@ export class MoleCodeEngine extends EventEmitter {
   private latestArchitectureEvidence?: ArchitectureEvidence;
   /** Signature (with language) of the semantic explanations the snapshot on screen should carry. */
   private currentSemanticSignature = "";
-  private readonly architectureRuns = new Map<string, Promise<void>>();
+  private readonly architectureRuns = new Map<string, SharedAiRun>();
   private readonly architectureFailures = new Set<string>();
-  private readonly semanticRuns = new Map<string, Promise<unknown>>();
+  private readonly semanticRuns = new Map<string, SharedAiRun>();
   /** The architecture read of the view on screen; other AI calls wait for it (`yieldToForegroundArchitecture`). */
   private foregroundArchitectureRead: Promise<unknown> = Promise.resolve();
   private disposed = false;
@@ -578,9 +579,13 @@ export class MoleCodeEngine extends EventEmitter {
     if (this.aiAvailable(view.analysis)) {
       // The first map waits for the architecture tree, so its call goes first and alone: the
       // semantic enrichment starts only once it lands, instead of competing with it for the provider.
+      const evidence = view.evidence;
+      const architectureOnScreen = (): boolean =>
+        this.latestArchitectureEvidence?.signature === evidence.signature &&
+        this.latestArchitectureEvidence.language === evidence.language;
       const architectureRead =
         view.architecture.source === "deterministic"
-          ? this.refineArchitectureInBackground(view.evidence, view.analysis.target.repoPath)
+          ? this.refineArchitectureInBackground(evidence, view.analysis.target.repoPath, architectureOnScreen)
           : Promise.resolve();
       this.foregroundArchitectureRead = architectureRead;
       primary.push(architectureRead);
@@ -625,8 +630,9 @@ export class MoleCodeEngine extends EventEmitter {
 
   /**
    * One semantic enrichment per snapshot signature (which includes the language), shared by
-   * whoever asks for it: what it writes is published only while that signature is on screen. A run
-   * that stops because it is no longer wanted leaves at once, so asking again starts a fresh one.
+   * whoever asks for it: it goes on while any of them still wants it, and what it writes is
+   * published only while that signature is on screen. A run that stops because nobody wants it
+   * leaves at once, so asking again starts a fresh one.
    */
   private enrichInBackground(
     snapshot: MoleCodeSnapshot,
@@ -635,16 +641,17 @@ export class MoleCodeEngine extends EventEmitter {
     concurrency?: number
   ): Promise<unknown> {
     const running = this.semanticRuns.get(signature);
-    if (running) return running;
+    if (running) return running.join(stillWanted);
+    const shared = new SharedAiRun(stillWanted);
     const leave = (): void => {
-      if (this.semanticRuns.get(signature) === run) this.semanticRuns.delete(signature);
+      if (this.semanticRuns.get(signature) === shared) this.semanticRuns.delete(signature);
     };
     const run: Promise<unknown> = runBackgroundSemanticEnrichment(snapshot, signature, {
       completeFn: this.aiCompleteFn,
       concurrency,
       beforeEachCall: async () => {
         await this.yieldToForegroundArchitecture();
-        const wanted = !this.disposed && stillWanted();
+        const wanted = !this.disposed && shared.wanted();
         if (!wanted) leave();
         return wanted;
       },
@@ -659,7 +666,7 @@ export class MoleCodeEngine extends EventEmitter {
           this.publish(applySemanticEnrichmentToSnapshot(this.snapshot, enriched));
         }
       });
-    this.semanticRuns.set(signature, run);
+    this.semanticRuns.set(signature, shared.start(run));
     return run;
   }
 
@@ -701,7 +708,7 @@ export class MoleCodeEngine extends EventEmitter {
       if (view.architecture.source === "deterministic") {
         await this.yieldToForegroundArchitecture();
         if (!stillWanted()) return;
-        await this.refineArchitectureInBackground(view.evidence, analysis.target.repoPath);
+        await this.refineArchitectureInBackground(view.evidence, analysis.target.repoPath, stillWanted);
       }
       if (!view.enriched && stillWanted()) await this.enrichInBackground(view.plain, view.semanticSignature, stillWanted, 1);
     }
@@ -736,31 +743,47 @@ export class MoleCodeEngine extends EventEmitter {
   }
 
   /**
-   * Runs the AI architecture operation once per module set and language, and swaps the refined
-   * tree in when it lands, as long as the repository still has the same modules and that language
-   * is the one on screen.
+   * Runs the AI architecture operation once per module set and language, shared by whoever asks
+   * for it, and swaps the refined tree in when it lands, as long as the repository still has the
+   * same modules and that language is the one on screen. It makes no further attempt once nobody
+   * wants the tree (the view left the screen and no prefetch waits for it); a read stopped that
+   * way is not a failure, so asking again starts a fresh one.
    */
-  private refineArchitectureInBackground(evidence: ArchitectureEvidence, repoPath: string): Promise<void> {
+  private refineArchitectureInBackground(
+    evidence: ArchitectureEvidence,
+    repoPath: string,
+    stillWanted: () => boolean
+  ): Promise<void> {
     const runKey = `${evidence.signature}:${evidence.language ?? ""}`;
     const running = this.architectureRuns.get(runKey);
-    if (running) return running;
+    if (running) return running.join(stillWanted) as Promise<void>;
     if (
       (process.env.MOLECODE_DISABLE_BG_AI === "1" && !this.aiCompleteFn) ||
       this.architectureFailures.has(runKey)
     ) {
       return Promise.resolve();
     }
+    const shared = new SharedAiRun(stillWanted);
+    let stopped = false;
+    const leave = (): void => {
+      if (this.architectureRuns.get(runKey) === shared) this.architectureRuns.delete(runKey);
+    };
     const run = refineArchitectureWithAi(evidence, this.aiCompleteFn ?? completePrompt, {
       cwd: repoPath,
       log: (message) => {
         if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode:ai] ${message}\n`);
+      },
+      beforeEachCall: async () => {
+        stopped = this.disposed || !shared.wanted();
+        if (stopped) leave();
+        return !stopped;
       }
     })
       .catch(() => null)
       .then((model) => {
-        this.architectureRuns.delete(runKey);
+        leave();
         if (!model) {
-          this.architectureFailures.add(runKey);
+          if (!stopped) this.architectureFailures.add(runKey);
           return;
         }
         const latest = this.latestArchitectureEvidence;
@@ -775,7 +798,7 @@ export class MoleCodeEngine extends EventEmitter {
         this.architecture = loadCachedArchitecture(latest) ?? model;
         this.publish(this.snapshot);
       });
-    this.architectureRuns.set(runKey, run);
+    this.architectureRuns.set(runKey, shared.start(run));
     return run;
   }
 

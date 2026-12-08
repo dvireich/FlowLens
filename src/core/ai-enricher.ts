@@ -1156,6 +1156,11 @@ export async function runBackgroundSemanticEnrichment(
     }
   }
 
+  // A reduce cut short by the gate is not a complete explanation; the shard caches stay.
+  if (superseded) {
+    logAi("stopped: no longer on screen");
+    return null;
+  }
   saveCachedSemanticEnrichment(effectiveSig, orderedMerged);
   if (shards.length > 1) {
     options?.onPartialSnapshot?.(
