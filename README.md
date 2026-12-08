@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img alt="MoleCode in action: the layer map of a repository, hovering a call to see why it happens, pinching into a layer as the rest of the system blurs, turning on the Changes glass layer, selecting a layer and asking about it, pinching back out to the big picture, then right-clicking a layer to split it: the proposal appears as an amber planned layer, ready for an agent to implement." src="docs/media/molecode-demo.gif" width="840">
+  <img alt="MoleCode in action, with a short caption on every step: the layer map of a repository, hovering a call to see why it happens, pinching into a layer as the rest of the system blurs, turning on the Changes glass layer, selecting a layer and asking about it, pinching back out to the big picture, then right-clicking a layer to split it: the proposal appears as an amber planned layer, ready for an agent to implement." src="docs/media/molecode-demo.gif" width="840">
   <br>
   <sub><a href="docs/media/molecode-demo.mp4">Watch it smooth, in full quality (MP4)</a></sub>
 </p>

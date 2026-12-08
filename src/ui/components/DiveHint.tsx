@@ -15,8 +15,11 @@ const SHOW_DELAY_MS = 900;
 /** The tip leaves on its own after this long on screen; it has done its job by then. */
 const HINT_VISIBLE_MS = 8000;
 const BACK_TIP_VISIBLE_MS = 5000;
-/** A level caption lasts as long as its CSS animation (DiveHint.css, `fl-level-caption`). */
+/** A level caption lasts at most as long as its CSS animation (DiveHint.css, `fl-level-caption`). */
 const CAPTION_MS = 1700;
+/** Once the camera has arrived, the caption stays at least this long, then fades in this long. */
+const CAPTION_MIN_MS = 900;
+const CAPTION_LEAVE_MS = 240;
 
 /** Map content a tip must never cover. */
 const MAP_CONTENT_SELECTOR = [
@@ -204,11 +207,17 @@ function useLastInputModality(enabled: boolean): Modality {
 
 /**
  * Calls `onRest` whenever the camera comes to rest (the map drops `is-interacting`), and once
- * now if it is already at rest. Placement reads layout only then, never per frame.
+ * now if it is already at rest; calls `onMove` when it starts moving. Placement reads layout only
+ * at rest, never per frame.
  */
-function useCameraRest(viewportRef: RefObject<HTMLElement | null>, enabled: boolean, onRest: () => void): void {
-  const onRestRef = useRef(onRest);
-  onRestRef.current = onRest;
+function useCameraRest(
+  viewportRef: RefObject<HTMLElement | null>,
+  enabled: boolean,
+  onRest: () => void,
+  onMove?: () => void
+): void {
+  const handlersRef = useRef({ onRest, onMove });
+  handlersRef.current = { onRest, onMove };
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!enabled || !viewport) return;
@@ -218,12 +227,13 @@ function useCameraRest(viewportRef: RefObject<HTMLElement | null>, enabled: bool
       if (frame !== undefined) window.cancelAnimationFrame(frame);
       frame = window.requestAnimationFrame(() => {
         frame = undefined;
-        onRestRef.current();
+        if (!viewport.classList.contains("is-interacting")) handlersRef.current.onRest();
       });
     };
     const observer = new MutationObserver(() => {
       const moving = viewport.classList.contains("is-interacting");
       if (wasMoving && !moving) schedule();
+      if (!wasMoving && moving) handlersRef.current.onMove?.();
       wasMoving = moving;
     });
     observer.observe(viewport, { attributes: true, attributeFilter: ["class"] });
@@ -235,26 +245,33 @@ function useCameraRest(viewportRef: RefObject<HTMLElement | null>, enabled: bool
   }, [enabled, viewportRef]);
 }
 
+type CaptionKind = "in" | "up" | "top" | "over";
+
+/** How the map moved between two layer paths: into a layer, back up, to the top, or across. */
+export function captionKindOf(from: readonly string[], to: readonly string[]): CaptionKind {
+  if (to.length === 0) return "top";
+  const startsWith = (path: readonly string[], prefix: readonly string[]) => prefix.every((id, i) => path[i] === id);
+  if (to.length > from.length && startsWith(to, from)) return "in";
+  if (to.length < from.length && startsWith(from, to)) return "up";
+  return "over";
+}
+
 interface DiveHintProps {
   viewportRef: RefObject<HTMLElement | null>;
-  /** Changes whenever the level you are looking at changes. */
-  levelKey: string;
-  /** How deep you are (0 is the big picture). */
-  depth: number;
-  /** Name of the layer you are in; null at the big picture. */
+  /** The layer path you are looking at (empty at the big picture). */
+  focusPath: readonly string[];
+  /** Name of the layer you are in; null at the big picture or while it loads. */
   focusName: string | null;
 }
 
-type LevelCaption = { seq: number; kind: "in" | "up" | "top"; name: string };
-
 /**
  * The map's own voice, in one glass style. A caption says what a change of level does while it
- * happens ("Diving into …", "Back up to …"). Diving is taught once: a small bubble beside one layer
- * card says how to zoom into it, while a soft ring around that card breathes twice; it leaves on
- * its own, on ×, or as soon as you change level, and never comes back. After your first dive, a
- * one-time tip says how to come back.
+ * happens ("Diving into …", "Back up to …") and leaves once the camera has arrived. Diving is
+ * taught once: a small bubble beside one layer card says how to zoom into it, while a soft ring
+ * around that card breathes twice; it leaves after a few seconds on screen, on ×, or as soon as you
+ * change level, and never comes back. After your first dive, a one-time tip says how to come back.
  */
-export function DiveHint({ viewportRef, levelKey, depth, focusName }: DiveHintProps) {
+export function DiveHint({ viewportRef, focusPath, focusName }: DiveHintProps) {
   const t = useT();
   const { coachOpen, insets } = useChromeSafeZone();
   const [hintDone, setHintDone] = useState(() => readFlag(DIVE_HINT_STORAGE_KEY));
@@ -263,6 +280,7 @@ export function DiveHint({ viewportRef, levelKey, depth, focusName }: DiveHintPr
   const [hint, setHint] = useState<{ ring: RingPlacement; bubble: Placement } | null>(null);
   const [backTipPending, setBackTipPending] = useState(false);
   const [backTip, setBackTip] = useState<Placement | null>(null);
+  const [caption, setCaption] = useState<{ seq: number; kind: CaptionKind; leaving: boolean } | null>(null);
   const bubbleRef = useRef<HTMLDivElement | null>(null);
   const backTipRef = useRef<HTMLDivElement | null>(null);
   const hintActive = !hintDone && !coachOpen;
@@ -272,6 +290,12 @@ export function DiveHint({ viewportRef, levelKey, depth, focusName }: DiveHintPr
     writeFlag(DIVE_HINT_STORAGE_KEY);
     setHintDone(true);
     setHint(null);
+  }, []);
+  const finishBackTip = useCallback(() => {
+    writeFlag(BACK_TIP_STORAGE_KEY);
+    setBackTipDone(true);
+    setBackTipPending(false);
+    setBackTip(null);
   }, []);
 
   // Wait for the map to settle (and the coach to be read and closed) before the tip appears.
@@ -284,42 +308,63 @@ export function DiveHint({ viewportRef, levelKey, depth, focusName }: DiveHintPr
     return () => window.clearTimeout(timer);
   }, [hintActive]);
 
-  // Any change of level means the user has found their way in or out: the tip is done.
-  const [caption, setCaption] = useState<LevelCaption | null>(null);
-  const lastLevelRef = useRef(levelKey);
-  const lastDepthRef = useRef(depth);
+  // A change of level gets its caption. Once the tip has been due, any change of level means the
+  // user found their way: the tip is done. A link that opens deep (before the tip is due) keeps it.
+  const levelKey = focusPath.join("/");
+  const lastPathRef = useRef(focusPath);
+  const tipStateRef = useRef({ ready, backTipShown: false });
+  tipStateRef.current.ready = ready;
   useEffect(() => {
-    if (lastLevelRef.current === levelKey) return;
-    const deeper = depth > lastDepthRef.current;
-    const up = depth < lastDepthRef.current;
-    lastLevelRef.current = levelKey;
-    lastDepthRef.current = depth;
-    setCaption((prev) => ({
-      seq: (prev?.seq ?? 0) + 1,
-      kind: !focusName ? "top" : up ? "up" : "in",
-      name: focusName ?? ""
-    }));
-    if (!hintDone) finishHint();
-    if (deeper && !backTipDone) setBackTipPending(true);
-    if (!deeper) setBackTipPending(false);
+    const from = lastPathRef.current;
+    if (from.join("/") === levelKey) return;
+    lastPathRef.current = focusPath;
+    const kind = captionKindOf(from, focusPath);
+    setCaption((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind, leaving: false }));
+    if (!hintDone && tipStateRef.current.ready) finishHint();
+    if (tipStateRef.current.backTipShown) finishBackTip();
+    else setBackTipPending(kind === "in" && !backTipDone);
     setBackTip(null);
-  }, [levelKey, depth, focusName, hintDone, backTipDone, finishHint]);
+  }, [levelKey, hintDone, backTipDone, finishHint, finishBackTip]);
 
+  // The caption leaves once the camera has arrived (after a short minimum), or after its full time.
   const captionSeq = caption?.seq;
+  const captionLeaving = caption?.leaving ?? false;
+  const captionShownAtRef = useRef(0);
   useEffect(() => {
     if (captionSeq === undefined) return;
+    captionShownAtRef.current = performance.now();
     const timer = window.setTimeout(() => setCaption(null), CAPTION_MS);
     return () => window.clearTimeout(timer);
   }, [captionSeq]);
+  const leaveTimerRef = useRef<number | undefined>(undefined);
+  const startLeaving = useCallback(() => {
+    window.clearTimeout(leaveTimerRef.current);
+    const wait = Math.max(0, CAPTION_MIN_MS - (performance.now() - captionShownAtRef.current));
+    leaveTimerRef.current = window.setTimeout(
+      () => setCaption((c) => (c && !c.leaving ? { ...c, leaving: true } : c)),
+      wait
+    );
+  }, []);
+  const stopLeaving = useCallback(() => window.clearTimeout(leaveTimerRef.current), []);
+  useEffect(() => () => window.clearTimeout(leaveTimerRef.current), [captionSeq]);
+  useCameraRest(viewportRef, captionSeq !== undefined && !captionLeaving, startLeaving, stopLeaving);
+  useEffect(() => {
+    if (!captionLeaving) return;
+    const timer = window.setTimeout(() => setCaption(null), CAPTION_LEAVE_MS);
+    return () => window.clearTimeout(timer);
+  }, [captionLeaving]);
 
+  // The dive tip is placed only at rest and hidden while the camera moves; its time on screen
+  // counts only while it is visible.
   const showHint = hintActive && ready;
   const placeHint = useCallback(() => {
     const viewport = viewportRef.current;
     const bubble = bubbleRef.current;
-    if (!viewport || !bubble) return;
+    if (!viewport || !bubble || viewport.classList.contains("is-interacting")) return;
     setHint(placeDiveHint(viewport, bubble, insets));
   }, [viewportRef, insets]);
-  useCameraRest(viewportRef, showHint, placeHint);
+  const hideHint = useCallback(() => setHint(null), []);
+  useCameraRest(viewportRef, showHint, placeHint, hideHint);
   useEffect(() => {
     if (showHint) placeHint();
   }, [showHint, modality, placeHint]);
@@ -334,31 +379,29 @@ export function DiveHint({ viewportRef, levelKey, depth, focusName }: DiveHintPr
   const placeTip = useCallback(() => {
     const viewport = viewportRef.current;
     const tip = backTipRef.current;
-    if (!viewport || !tip) return;
+    if (!viewport || !tip || viewport.classList.contains("is-interacting")) return;
     setBackTip(placeBackTip(viewport, tip, insets));
   }, [viewportRef, insets]);
+  const hideTip = useCallback(() => setBackTip(null), []);
   const backTipWaiting = backTipPending && caption === null;
-  useCameraRest(viewportRef, backTipWaiting, placeTip);
+  useCameraRest(viewportRef, backTipWaiting, placeTip, hideTip);
 
   const backTipShown = backTipWaiting && backTip !== null;
+  tipStateRef.current.backTipShown = backTipShown;
   useEffect(() => {
     if (!backTipShown) return;
-    writeFlag(BACK_TIP_STORAGE_KEY);
-    setBackTipDone(true);
-    const timer = window.setTimeout(() => {
-      setBackTipPending(false);
-      setBackTip(null);
-    }, BACK_TIP_VISIBLE_MS);
+    const timer = window.setTimeout(finishBackTip, BACK_TIP_VISIBLE_MS);
     return () => window.clearTimeout(timer);
-  }, [backTipShown]);
+  }, [backTipShown, finishBackTip]);
 
+  const captionName = caption?.kind === "top" ? "" : focusName;
   const keyName = isApplePlatform() ? "⌘" : "Ctrl";
   return (
     <>
-      {caption && (
+      {caption && captionName !== null && (
         <div
           key={caption.seq}
-          className="fl-level-caption fl-glass-surface"
+          className={["fl-level-caption fl-glass-surface", caption.leaving ? "is-leaving" : ""].filter(Boolean).join(" ")}
           data-testid="level-caption"
           data-kind={caption.kind}
           role="status"
@@ -366,10 +409,7 @@ export function DiveHint({ viewportRef, levelKey, depth, focusName }: DiveHintPr
           {caption.kind === "top" ? (
             t("architecture.levelCaption.top")
           ) : (
-            <Trans
-              k={caption.kind === "up" ? "architecture.levelCaption.up" : "architecture.levelCaption.in"}
-              values={{ name: <strong>{caption.name}</strong> }}
-            />
+            <Trans k={`architecture.levelCaption.${caption.kind}`} values={{ name: <strong>{captionName}</strong> }} />
           )}
         </div>
       )}

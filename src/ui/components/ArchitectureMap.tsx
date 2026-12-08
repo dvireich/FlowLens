@@ -1326,8 +1326,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
       />
       <DiveHint
         viewportRef={viewportRef}
-        levelKey={focusPath.join("/")}
-        depth={focusPath.length}
+        focusPath={focusPath}
         focusName={layout.layers.find((l) => l.id === layout.focusId)?.layer.name ?? null}
       />
 

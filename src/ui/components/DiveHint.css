@@ -11,6 +11,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  width: max-content;
   max-width: min(420px, calc(100vw - 48px));
   padding-block: 9px;
   padding-inline: 12px 8px;
@@ -204,6 +205,20 @@
 }
 .fl-level-caption strong {
   font-weight: 760;
+}
+/* Leaving once the camera has arrived: a quick fade, so it never sits over the map at rest. */
+.fl-level-caption.is-leaving {
+  animation: fl-level-caption-out 0.24s ease-in both;
+}
+@keyframes fl-level-caption-out {
+  from {
+    opacity: 1;
+    transform: translateX(-50%);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-50%);
+  }
 }
 @keyframes fl-level-caption {
   0% {

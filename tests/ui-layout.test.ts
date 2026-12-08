@@ -1202,3 +1202,15 @@ describe("links to a place on the map", () => {
     expect(parsePlaceHash("#section-2")).toBeNull();
   });
 });
+
+describe("level captions", () => {
+  it("say dive in, back up, the whole system, or over, from the change of layer path", async () => {
+    const { captionKindOf } = await import("../src/ui/components/DiveHint");
+    expect(captionKindOf([], ["engine"])).toBe("in");
+    expect(captionKindOf(["engine"], ["engine", "parsing"])).toBe("in");
+    expect(captionKindOf(["engine", "parsing"], ["engine"])).toBe("up");
+    expect(captionKindOf(["engine", "parsing"], [])).toBe("top");
+    expect(captionKindOf(["engine", "parsing"], ["engine", "layout"])).toBe("over");
+    expect(captionKindOf(["engine"], ["ui", "map"])).toBe("over");
+  });
+});

@@ -94,6 +94,24 @@ async function expectTipClear(page: Page, selector: string, label: string): Prom
   expect(await page.evaluate(collectTipIssues, selector), `${label}: ${selector}`).toEqual([]);
 }
 
+const MOD_KEY = process.platform === "darwin" ? "⌘" : "Ctrl";
+
+/** Ctrl+wheel at the middle of the map until it comes back up to the top level. */
+async function zoomOutToTop(page: Page): Promise<void> {
+  const box = (await page.getByTestId("world-map").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.down("Control");
+  try {
+    for (let i = 0; i < 80; i += 1) {
+      if ((await page.getByTestId("world-map").getAttribute("data-focus-layer")) === "root") return;
+      await page.mouse.wheel(0, 40);
+      await page.waitForTimeout(30);
+    }
+  } finally {
+    await page.keyboard.up("Control");
+  }
+}
+
 /** Ctrl+wheel over a card until the map dives into it. */
 async function zoomInto(page: Page, layerId: string): Promise<void> {
   const box = (await page.locator(`[data-testid='arch-layer'][data-layer-id="${layerId}"]`).boundingBox())!;
@@ -132,7 +150,7 @@ for (const language of ["en", "he"] as const) {
       const hint = page.getByTestId("dive-hint");
       await expect(hint).toHaveAttribute("data-placed", "1", { timeout: 6000 });
       await expect(hint).toContainText(plain("architecture.diveHint.title"));
-      await expect(hint.locator(".fl-dive-hint-how kbd")).toHaveText(["Ctrl"]);
+      await expect(hint.locator(".fl-dive-hint-how kbd")).toHaveText([MOD_KEY]);
       const ring = page.getByTestId("dive-hint-ring");
       await expect(ring).toBeVisible();
       const anchorId = (await ring.getAttribute("data-layer-id"))!;
@@ -166,8 +184,8 @@ for (const language of ["en", "he"] as const) {
       await expectTipClear(page, "[data-testid='dive-back-tip']", `${label} dived`);
       await page.screenshot({ path: path.join(ARTIFACT_DIR, `dive-back-tip-${label.replace(" ", "-")}.png`) });
 
-      // Coming back up names where you land.
-      await page.keyboard.press("Escape");
+      // Zooming back out names where you land, and the back tip is done.
+      await zoomOutToTop(page);
       await expect(page.getByTestId("world-map")).toHaveAttribute("data-focus-layer", "root");
       await expect(caption).toHaveAttribute("data-kind", "top");
       await expect(caption).toHaveText(plain("architecture.levelCaption.top"));
@@ -231,6 +249,10 @@ test("Dive hint: × closes it for good, the keyboard gets its own words, and red
     const caption = page.getByTestId("level-caption");
     await expect(caption).toHaveAttribute("data-kind", "in");
     expect(await caption.evaluate((el) => getComputedStyle(el).animationName)).toBe("fl-level-caption-static");
+    // Esc comes back up, captioned the same way; the caption leaves once the camera has arrived.
+    await page.keyboard.press("Escape");
+    await expect(caption).toHaveAttribute("data-kind", "top");
+    await expect(caption).toHaveCount(0, { timeout: 3000 });
     await context.close();
   }
 });

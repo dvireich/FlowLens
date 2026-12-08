@@ -347,6 +347,8 @@ function installNarration() {
     const r = target?.getBoundingClientRect();
     if (!r || r.width === 0) return false;
     bubble.textContent = text;
+    bubble.style.left = "0px";
+    bubble.style.top = "0px";
     const w = bubble.offsetWidth;
     const h = bubble.offsetHeight;
     const side = r.top - h - 16 > 72 ? "above" : "below";
@@ -364,7 +366,7 @@ function installNarration() {
 /**
  * The beat API every story beat narrates with (a later beat, such as the design draft, reuses it):
  *
- *   await say.caption("Scroll over a box to dive into its inner parts");  // one line, ~8 words
+ *   await say.caption("Pinch over a layer to dive into its inner parts");  // one line, ~8 words
  *   await say.bubble("[data-testid='toast-action']", "One click builds the PR");  // important moments only
  *   await say.bubble(null);                                                // hide the bubble
  *
@@ -608,7 +610,7 @@ async function runStory(page, url, { hold, shot, narrate = false }) {
   // 3. Pinch-zoom into a layer: it opens in place and the world around it blurs. Keep going one
   //    layer deeper when the tree has a changed sub-layer with sub-layers of its own.
   await pointer.glide(await centerOf(layer(dive.id).locator(".fl-arch-layer-purpose")), 550);
-  await say.caption("Scroll over a box to dive into its inner parts");
+  await say.caption("Pinch over a layer to dive into its inner parts");
   await say.bubble(`[data-testid='arch-layer'][data-layer-id="${dive.id}"]`, "Zoom in here to dive");
   await hold(600);
   await say.readable();
