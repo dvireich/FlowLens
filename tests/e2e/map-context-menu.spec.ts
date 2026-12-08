@@ -24,6 +24,8 @@ const LANGUAGES = ["en", "he"] as const;
 
 let server: RunningMoleCodeServer | null = null;
 let repoDir = "";
+/** What the stubbed agent was asked to do, newest last. */
+const agentPrompts: string[] = [];
 const tempDirs: string[] = [];
 const originalSettingsPath = process.env.MOLECODE_SETTINGS_PATH;
 
@@ -62,14 +64,29 @@ test.beforeAll(async () => {
   writeSampleRepo(repo);
   await runCmd("git", ["add", "-A"], repo);
   await runCmd("git", ["commit", "-m", "Initial shop"], repo);
-  server = await startMoleCodeServer({ port: 0, watch: false, initialTarget: { cwd: repo } });
+  server = await startMoleCodeServer({
+    port: 0,
+    watch: false,
+    initialTarget: { cwd: repo },
+    // The agent is stubbed: it records its brief and makes one small change so a branch is committed.
+    changeApplier: async ({ worktreePath, prompt }) => {
+      agentPrompts.push(prompt);
+      write(worktreePath, `src/agent-run-${agentPrompts.length}.ts`, `export const run = ${agentPrompts.length};\n`);
+    }
+  });
 });
 
 test.afterAll(async () => {
   await server?.close();
   if (originalSettingsPath === undefined) delete process.env.MOLECODE_SETTINGS_PATH;
   else process.env.MOLECODE_SETTINGS_PATH = originalSettingsPath;
-  for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of tempDirs) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // Windows can still hold a file of the agent worktree for a moment.
+    }
+  }
 });
 
 async function useLanguage(language: "en" | "he"): Promise<void> {
@@ -215,6 +232,40 @@ for (const language of LANGUAGES) {
         await expect(split).toHaveCount(0);
         expect(savedPlanFiles()).toHaveLength(1);
         await discardAllPlans();
+      });
+    }
+
+    for (const viewport of VIEWPORTS) {
+      test(`"Implement with agent" sends the proposal's structured delta to the agent @${viewport.width}`, async ({ page }) => {
+        await discardAllPlans();
+        await openMap(page, viewport);
+        const card = layerCards(page).first();
+        const layerId = (await card.getAttribute("data-layer-id"))!;
+        const at = await cardPoint(card);
+        await page.mouse.click(at.x, at.y, { button: "right" });
+        await item(page, t("design.menu.split")).click();
+        await page.getByTestId("design-submit").click();
+        const offer = page.getByTestId("toast-action");
+        await expect(offer).toHaveText(t("design.menu.implement"));
+        const planId = path.basename(savedPlanFiles()[0]!, ".json");
+
+        const [apply] = await Promise.all([page.waitForRequest((r) => r.url().endsWith("/api/apply")), offer.click()]);
+        expect(JSON.parse(apply.postData() ?? "{}")).toMatchObject({ mode: "pr", designPlanIds: [planId] });
+        await expect(page.locator(".fl-agent-banner")).toHaveClass(/status-succeeded/, { timeout: 60_000 });
+
+        // The agent got the design delta itself and the modules it touches, not just a sentence.
+        const brief = agentPrompts[agentPrompts.length - 1]!;
+        expect(brief).toContain(`"op":"split-layer","layerId":"${layerId}"`);
+        expect(brief).toMatch(/src\/api\/(routes|server)\.ts/);
+        expect(brief).toContain("Restructure the code so a map built from it shows the new design");
+        // Implemented proposals become the pull request's change layer, so they leave the plan.
+        await expect.poll(() => savedPlanFiles().length).toBe(0);
+
+        await fetch(`${server!.url}api/target`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ kind: "working", input: "" })
+        });
       });
     }
     test("the menu is keyboard navigable: Shift+F10 on a focused card, arrows, Enter", async ({ page }) => {

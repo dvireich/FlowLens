@@ -1168,6 +1168,7 @@ export const he: typeof en = {
     },
     errors: {
       unknownOp: "MoleCode לא מכיר את שינוי העיצוב הזה.",
+      unknownPlan: "ההצעה הזו כבר לא בתוכנית.",
       unknownLayer: "במפה כבר אין שכבה \"{subject}\".",
       rootNotAllowed: "אי אפשר לשנות כך את המערכת כולה.",
       nameRequired: "צריך לתת שם.",

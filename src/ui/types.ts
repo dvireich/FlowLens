@@ -745,6 +745,8 @@ export interface ApplyChangesRequest {
   title?: string;
   items?: PinnedChangeItem[];
   improvementId?: string;
+  /** Design proposals (`DesignPlan` ids) for the agent to implement. */
+  designPlanIds?: string[];
   directInstruction?: {
     targetType: PinnedChangeItem["targetType"];
     targetId: string;

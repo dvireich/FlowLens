@@ -148,7 +148,8 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toastError, setToastError] = useState<string | null>(null);
-  const [toastInfo, setToastInfo] = useState<string | null>(null);
+  /** A short confirmation; after a proposal it offers to have an agent implement it. */
+  const [toastInfo, setToastInfo] = useState<{ message: string; implementPlanId?: string } | null>(null);
   const mapMenuStore = useMemo(createMapMenuStore, []);
   const [designDialog, setDesignDialog] = useState<{ request: DesignDialogRequest; planId?: string } | null>(null);
 
@@ -226,11 +227,12 @@ export function App() {
     }, 4500);
   }, []);
 
-  const showTransientInfo = useCallback((msg: string) => {
-    setToastInfo(msg);
+  const showTransientInfo = useCallback((message: string, implementPlanId?: string) => {
+    const toast = { message, implementPlanId };
+    setToastInfo(toast);
     window.setTimeout(() => {
-      setToastInfo((curr) => (curr === msg ? null : curr));
-    }, 2200);
+      setToastInfo((curr) => (curr === toast ? null : curr));
+    }, implementPlanId ? 8000 : 2200);
   }, []);
 
   const loadInitial = useCallback(async () => {
@@ -482,10 +484,10 @@ export function App() {
     async (delta: DesignDelta, note: string) => {
       const planId = designDialog?.planId;
       const summary = isDemoModeRequested() && archIndex ? summarizeDeltaLocally(delta, archIndex, t) : undefined;
-      const { plans } = await saveDesignPlan({ delta, note: note || undefined, summary }, planId);
+      const { plan, plans } = await saveDesignPlan({ delta, note: note || undefined, summary }, planId);
       showDesignPlans(plans);
       setDesignDialog(null);
-      showTransientInfo(t("design.dialog.added"));
+      showTransientInfo(t("design.dialog.added"), plan.id);
     },
     [designDialog?.planId, archIndex, t, showDesignPlans, showTransientInfo]
   );
@@ -1281,7 +1283,22 @@ export function App() {
       )}
       {toastInfo && !toastError && (
         <div className="fl-toast-info" role="status" data-testid="toast-info">
-          <span dir="auto">{toastInfo}</span>
+          <span dir="auto">{toastInfo.message}</span>
+          {toastInfo.implementPlanId && (
+            <button
+              type="button"
+              className="fl-toast-action"
+              data-testid="toast-action"
+              disabled={applyingAgent}
+              onClick={() => {
+                const planId = toastInfo.implementPlanId!;
+                setToastInfo(null);
+                void handleApplyAgent({ mode: "pr", designPlanIds: [planId] });
+              }}
+            >
+              {t("design.menu.implement")}
+            </button>
+          )}
         </div>
       )}
 
@@ -1420,7 +1437,8 @@ export function App() {
           onExecutePlannedChanges={(mode) =>
             void handleApplyAgent({
               mode,
-              items: snapshot.pinnedChanges
+              items: snapshot.pinnedChanges,
+              designPlanIds: designPlans.filter((p) => !p.stale).map((p) => p.id)
             })
           }
         />
@@ -1511,6 +1529,7 @@ export function App() {
             onDesign={(request) => setDesignDialog({ request })}
             onEditPlan={handleEditPlan}
             onDiscardPlan={(planId) => void handleDiscardPlan(planId)}
+            onImplementPlan={(planId) => void handleApplyAgent({ mode: "pr", designPlanIds: [planId] })}
           />
         )}
 

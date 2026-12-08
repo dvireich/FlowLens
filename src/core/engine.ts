@@ -34,6 +34,8 @@ import {
 import {
   describeDesignErrors,
   designAffectedFiles,
+  designPlanInstruction,
+  resolveDesignPlansForAgent,
   MAX_NOTE_LENGTH,
   summarizeDesignDelta,
   validateDesignDelta,
@@ -702,7 +704,7 @@ export class MoleCodeEngine extends EventEmitter {
     const plans = this.plansOf(repoPath);
     const existing = id ? plans.find((p) => p.id === id) : undefined;
     if (id && !existing) {
-      const errors: DesignError[] = [{ code: "unknownOp", subject: id }];
+      const errors: DesignError[] = [{ code: "unknownPlan", subject: id }];
       return { ok: false, errors, message: describeDesignErrors(errors, t) };
     }
     const result = validateDesignDelta(input.delta, model);
@@ -771,9 +773,35 @@ export class MoleCodeEngine extends EventEmitter {
 
   async applyChanges(req: ApplyChangesRequest): Promise<AgentRunState> {
     const snap = await this.getSnapshot();
+    // Design proposals reach the agent as precise briefs, checked again against the map as it is now.
+    let request = req;
+    let implementedPlanIds: string[] = [];
+    if (req.designPlanIds && req.designPlanIds.length > 0) {
+      const resolved = resolveDesignPlansForAgent(
+        this.plansOf(snap.target.repoPath),
+        req.designPlanIds,
+        this.architecture
+      );
+      if (!resolved.ok) {
+        const now = new Date().toISOString();
+        const error = describeDesignErrors(resolved.errors, createTranslator(this.getLanguage()));
+        return { runId: randomUUID().slice(0, 8), status: "failed", mode: req.mode, startedAt: now, finishedAt: now, step: error, error, logs: [error] };
+      }
+      const designItems: PinnedChangeItem[] = resolved.plans.map((plan) => ({
+        id: plan.id,
+        targetType: "stage",
+        targetId: plan.id,
+        targetLabel: plan.summary,
+        filePath: plan.affectedFiles[0],
+        instruction: designPlanInstruction(plan, this.architecture!),
+        createdAt: plan.createdAt
+      }));
+      request = { ...req, items: [...(req.items ?? []), ...designItems] };
+      implementedPlanIds = resolved.plans.map((p) => p.id);
+    }
     const result = await executeAgentChanges(
       snap,
-      req,
+      request,
       (progress) => {
         this.activeAgentRun = progress;
         if (this.snapshot) this.snapshot = this.compose(this.snapshot);
@@ -783,9 +811,17 @@ export class MoleCodeEngine extends EventEmitter {
     );
 
     if (result.status === "succeeded") {
-      // Clear applied pinned items
-      if (!req.directInstruction && !req.improvementId) {
+      // The pins it was given are done (all of them when it was given none and no other source).
+      const usedPins =
+        (req.items?.length ?? 0) > 0 ||
+        (!req.directInstruction && !req.improvementId && implementedPlanIds.length === 0);
+      if (usedPins) {
         this.pinnedChanges = [];
+      }
+      // Implemented proposals are now a pull request: it comes back as the change layer.
+      for (const id of implementedPlanIds) deleteDesignPlanFile(snap.target.repoPath, id);
+      if (implementedPlanIds.length > 0) {
+        this.designPlans = this.designPlans.filter((p) => !implementedPlanIds.includes(p.id));
       }
       // Automatically switch the live graph onto the newly created PR or branch so the developer sees the new diff immediately!
       if (result.prUrl) {

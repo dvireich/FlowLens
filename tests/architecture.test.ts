@@ -1336,4 +1336,48 @@ describe("Design proposals: checked against the real layers, kept with the repos
     expect(reopened.getDesignPlans()).toEqual([]);
     reopened.dispose();
   }, 60_000);
+
+  it("hands a proposal to the agent as a precise brief, refuses one the map no longer has, and drops it once implemented", async () => {
+    const repo = createTempDir("plans-agent");
+    for (const [rel, text] of Object.entries({
+      "src/api/routes.ts": `import { placeOrder } from "../domain/orders";\nexport const post = (sku: string) => placeOrder(sku);\n`,
+      "src/api/server.ts": `import { post } from "./routes";\nexport const start = () => post("x");\n`,
+      "src/domain/orders.ts": `export function placeOrder(sku: string) {\n  return sku;\n}\n`
+    })) {
+      fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+      fs.writeFileSync(path.join(repo, rel), text);
+    }
+    await runCmd("git", ["init", "-b", "main"], repo);
+    await runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", "add", "-A"], repo);
+    await runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "init"], repo);
+    const prompts: string[] = [];
+    const engine = new MoleCodeEngine({
+      watch: false,
+      initialTarget: { cwd: repo },
+      language: "en",
+      changeApplier: async ({ worktreePath, prompt }) => {
+        prompts.push(prompt);
+        fs.writeFileSync(path.join(worktreePath, "src", "renamed.ts"), "export {};\n");
+      }
+    });
+    const snap = await engine.initialize();
+    const layer = snap.architecture!.layers[0]!;
+    const saved = engine.saveDesignPlan({ delta: { op: "rename-layer", layerId: layer.id, name: "Storefront" }, note: "Keep URLs stable" });
+    const planId = saved.ok ? saved.plan.id : "";
+
+    const refused = await engine.applyChanges({ mode: "pr", designPlanIds: ["plan-00000000"] });
+    expect(refused.status).toBe("failed");
+    expect(refused.error).toContain("no longer in the plan");
+    expect(prompts).toHaveLength(0);
+
+    const run = await engine.applyChanges({ mode: "pr", designPlanIds: [planId] });
+    expect(run.status).toBe("succeeded");
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain(`Rename "${layer.name}" (id ${layer.id};`);
+    expect(prompts[0]).toContain(JSON.stringify({ op: "rename-layer", layerId: layer.id, name: "Storefront" }));
+    expect(prompts[0]).toContain("Note from the engineer: Keep URLs stable");
+    expect(fs.existsSync(path.join(repo, ".molecode", "plans", `${planId}.json`))).toBe(false);
+    expect(engine.getDesignPlans()).toEqual([]);
+    engine.dispose();
+  }, 90_000);
 });

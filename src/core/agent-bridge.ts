@@ -12,6 +12,7 @@ import {
 } from "../providers/settings-store.js";
 import { createForgePullRequest, resolveAzdoAuth, resolveGitHubAuth } from "./forge.js";
 import { filesInLayer, findArchitectureLayer } from "./architecture-model.js";
+import { isDesignPlanId } from "./design-plan-store.js";
 import { runCmd } from "./git-utils.js";
 import { renderLanguageInstruction } from "./language.js";
 import { createTranslator, type LanguageCode, type Translator } from "../i18n/index.js";
@@ -625,12 +626,41 @@ export async function answerDeepQuestion(
   };
 }
 
+/** Items made from design proposals (`DesignPlan` ids), as opposed to pins and typed instructions. */
+function isDesignItem(item: PinnedChangeItem): boolean {
+  return isDesignPlanId(item.id);
+}
+
+/**
+ * The design proposals in plain words, each followed by the exact brief the agent worked from, so
+ * the review happens at the level of the decision.
+ */
+function designSection(items: PinnedChangeItem[]): string[] {
+  const design = items.filter(isDesignItem);
+  if (design.length === 0) return [];
+  return [
+    "### Design changes",
+    "",
+    ...design.flatMap((item) => [
+      `- ${item.targetLabel}`,
+      "  <details><summary>Brief for the agent</summary>",
+      "",
+      "  ```text",
+      ...item.instruction.split("\n").map((line) => `  ${line}`),
+      "  ```",
+      "  </details>"
+    ]),
+    ""
+  ];
+}
+
 function buildPrDescriptionWithAssessment(
   commitSha: string,
   items: PinnedChangeItem[],
   forge: ForgeRepoRef
 ): string {
   const bulletSummary = items
+    .filter((item) => !isDesignItem(item))
     .map(
       (item) =>
         `- **${item.targetLabel}**${item.filePath ? ` (\`${item.filePath}\`)` : ""}: ${
@@ -644,8 +674,8 @@ function buildPrDescriptionWithAssessment(
       "## Summary",
       "Automated architectural update generated from interactive **MoleCode** graph review.",
       "",
-      "### Applied Graph Instructions",
-      bulletSummary
+      ...designSection(items),
+      ...(bulletSummary ? ["### Applied Graph Instructions", bulletSummary] : [])
     ].join("\n");
   }
 
@@ -664,6 +694,7 @@ function buildPrDescriptionWithAssessment(
     "",
     "## MoleCode Visual Architecture Update",
     "",
+    ...designSection(items),
     bulletSummary
   ].join("\n");
 }
@@ -737,6 +768,12 @@ export async function executeAgentChanges(
   const agentPrompt = [
     "Apply the following architectural/code modifications cleanly and minimally in this repository.",
     "Preserve existing behavior outside the requested scope and keep imports/types valid.",
+    ...(items.some(isDesignItem)
+      ? [
+          "Some of them are design changes drawn on MoleCode's architecture map (layers are groups of modules; calls are imports between them).",
+          "Restructure the code so a map built from it shows the new design: move, rename, split or merge modules and folders and update every import, without changing behaviour."
+        ]
+      : []),
     "",
     ...items.map(
       (item, idx) =>
