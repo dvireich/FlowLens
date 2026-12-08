@@ -243,6 +243,20 @@ export interface TargetSwitchPayload {
   repoPath?: string;
 }
 
+/** Steps of opening a target the server reports (`progress` events); `finished` ends it. */
+export type TargetLoadPhase = "resolving" | "reading" | "analysing" | "finished";
+
+/** How far a target switch is, as the server reports it to every open map. */
+export interface TargetLoadProgress {
+  /** Which switch this is: the time it started (epoch ms, server clock). */
+  startedAt: number;
+  phase: TargetLoadPhase;
+  input: string;
+  repoName?: string;
+  done?: number;
+  total?: number;
+}
+
 export interface DirectoryEntry {
   name: string;
   path: string;

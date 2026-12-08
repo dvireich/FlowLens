@@ -216,6 +216,23 @@ export interface ResolvedTarget {
   isGitRepository: boolean;
 }
 
+/** Steps of opening a target the server reports; drawing the map is the browser's own last step. */
+export type TargetLoadPhase = "resolving" | "reading" | "analysing";
+
+/** How far a target switch is, sent to every open map while it runs. */
+export interface TargetLoadProgress {
+  /** Which switch this is: the time it started (epoch ms). */
+  startedAt: number;
+  /** `finished` once the switch is over, whether it worked or not. */
+  phase: TargetLoadPhase | "finished";
+  /** What was asked for (a path, a branch, a pull request); the repository name once known. */
+  input: string;
+  repoName?: string;
+  /** Files read so far out of all of them, while reading. */
+  done?: number;
+  total?: number;
+}
+
 /** A repository, folder, branch or pull request opened before, to reopen in one click. */
 export interface RecentTarget {
   id: string;

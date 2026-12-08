@@ -3,6 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { runCmd } from "../../src/core/git-utils.js";
+import { createTranslator, stripBidiIsolates } from "../../src/i18n/index.js";
+import { CHROME_EDGE, CHROME_GAP } from "../../src/ui/chromeSafeZone.js";
 import { startMoleCodeServer, type RunningMoleCodeServer } from "../../src/server/http-server.js";
 import { waitForArchMap } from "./archMapHelpers.js";
 
@@ -269,3 +271,132 @@ test("An empty map explains why and offers the recent targets", async ({ page })
     await emptyServer.close();
   }
 });
+
+async function saveLanguage(language: "en" | "he"): Promise<void> {
+  const res = await fetch(`${server!.url}api/settings`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ preferences: { language } })
+  });
+  expect(res.ok).toBe(true);
+}
+
+type Box = { x: number; y: number; width: number; height: number };
+
+async function boxOf(page: Page, selector: string): Promise<Box> {
+  const box = await page.locator(selector).first().boundingBox();
+  expect(box, selector).not.toBeNull();
+  return box!;
+}
+
+/**
+ * The top row, the working line under it and the bottom row share their outer edges, and the pill
+ * and the top bar are one gap apart (mirrored in right-to-left).
+ */
+async function expectChromeBandsAligned(page: Page, width: number, rtl: boolean): Promise<void> {
+  const pill = await boxOf(page, ".fl-strata-mini-pill");
+  const bar = await boxOf(page, "[data-testid='chrome-topbar']");
+  const line = await boxOf(page, "[data-testid='target-load-line']");
+  const bottom = await boxOf(page, ".fl-composer-dock.is-permanent-glass");
+  const start = (b: Box) => (rtl ? width - (b.x + b.width) : b.x);
+  const end = (b: Box) => (rtl ? b.x : width - (b.x + b.width));
+  for (const [name, b] of [["working line", line], ["bottom bar", bottom]] as const) {
+    expect(Math.abs(start(b) - CHROME_EDGE), `${name} starts at the outer margin`).toBeLessThanOrEqual(1);
+    expect(Math.abs(end(b) - CHROME_EDGE), `${name} ends at the outer margin`).toBeLessThanOrEqual(1);
+  }
+  expect(Math.abs(start(pill) - CHROME_EDGE), "pill starts at the outer margin").toBeLessThanOrEqual(1);
+  expect(Math.abs(end(bar) - CHROME_EDGE), "top bar ends at the outer margin").toBeLessThanOrEqual(1);
+  const gap = rtl ? pill.x - (bar.x + bar.width) : bar.x - (pill.x + pill.width);
+  expect(Math.abs(gap - CHROME_GAP), "one gap between the pill and the top bar").toBeLessThanOrEqual(1);
+  expect(line.y, "the working line sits under the top row").toBeGreaterThanOrEqual(bar.y + bar.height);
+}
+
+for (const viewport of [
+  { width: 1520, height: 920 },
+  { width: 820, height: 900 }
+]) {
+  for (const language of ["en", "he"] as const) {
+    test(`Open answers at once, keeps the old map dimmed until the new one is drawn, and says why a path fails (${viewport.width}, ${language})`, async ({
+      page
+    }) => {
+      const t = createTranslator(language);
+      const plain = (text: string | null) => stripBidiIsolates(text ?? "");
+      await saveLanguage(language);
+      try {
+        await page.setViewportSize(viewport);
+        await openMap(page);
+        await waitForArchMap(page);
+        const shown = (await server!.engine.getSnapshot()).target.repoPath;
+        const next = shown === repoB ? repoA : repoB;
+        const nextName = path.basename(next);
+
+        // The server's answer waits until the state in between has been looked at.
+        let release = (): void => {};
+        const answered = new Promise<void>((resolve) => (release = resolve));
+        await page.route("**/api/target", async (route) => {
+          const response = await route.fetch();
+          await answered;
+          await route.fulfill({ response });
+        });
+
+        await openSwitcher(page);
+        await page.getByTestId("target-tab-local").click();
+        await page.getByTestId("local-path-input").fill(next);
+        await page.evaluate(() => {
+          const marks: Record<string, number> = {};
+          (window as unknown as { __open: Record<string, number> }).__open = marks;
+          document
+            .querySelector("[data-testid='local-path-open']")
+            ?.addEventListener("pointerdown", () => (marks.clickAt = performance.now()), { capture: true, once: true });
+          const watch = (): void => {
+            if (marks.clickAt !== undefined && document.querySelector("[data-testid='target-load-line']")) {
+              marks.lineAt = performance.now();
+              return;
+            }
+            requestAnimationFrame(watch);
+          };
+          requestAnimationFrame(watch);
+        });
+        await page.getByTestId("local-path-open").click();
+
+        const line = page.getByTestId("target-load-line");
+        await expect(line).toBeVisible();
+        const marks = await page.evaluate(() => (window as unknown as { __open: Record<string, number> }).__open);
+        expect(marks.lineAt - marks.clickAt, "the click is answered on screen (ms)").toBeLessThanOrEqual(100);
+        await expect
+          .poll(async () => plain(await line.textContent()))
+          .toContain(plain(t("targets.loading.title", { target: nextName })));
+        await expect(page.getByTestId("target-popover")).toHaveCount(0);
+        // The old map stays, dimmed and still, and a second click cannot start another switch.
+        await expect(page.getByTestId("map-switch-scrim")).toBeVisible();
+        await expect(page.locator("[data-testid='arch-layer']").first()).toBeVisible();
+        await expect(chip(page)).toBeDisabled();
+        await expectChromeBandsAligned(page, viewport.width, language === "he");
+        await page.screenshot({
+          path: path.join(os.tmpdir(), "molecode-visual-audit", `target-switch-${viewport.width}-${language}.png`)
+        });
+
+        release();
+        await expect(chip(page)).toContainText(nextName);
+        await expect(line).toHaveCount(0);
+        await expect(page.getByTestId("map-switch-scrim")).toHaveCount(0);
+        await waitForArchMap(page);
+        await page.unroute("**/api/target");
+
+        // A path that does not exist: one plain sentence where the path was typed, the map stays.
+        const missing = path.join(scratch, "missing");
+        await openByPath(page, missing);
+        const error = page.getByTestId("target-switch-error");
+        await expect(error).toBeVisible();
+        await expect
+          .poll(async () => plain(await error.textContent()))
+          .toBe(plain(t("targets.errors.pathNotFound", { path: missing })));
+        await expect(page.getByTestId("local-path-input")).toHaveValue(missing);
+        await expect(line).toHaveCount(0);
+        await expect(chip(page)).toContainText(nextName);
+      } finally {
+        await saveLanguage("en");
+      }
+    });
+  }
+}

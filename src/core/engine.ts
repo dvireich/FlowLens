@@ -48,6 +48,7 @@ import { produceAllMapLayers, withArchitectureOverlayCounts } from "./map-layers
 import { readProductNames, synthesizeScenariosWithCoverage } from "./scenario-synthesizer.js";
 import { recordRecentTarget } from "./recent-targets.js";
 import { emptyTarget } from "./target-errors.js";
+import { listForgeOpenPullRequests } from "./forge.js";
 import { type ResolveTargetOptions, resolveTarget } from "./target-resolver.js";
 import type {
   AgentRunState,
@@ -60,7 +61,8 @@ import type {
   EnvironmentCapabilities,
   MoleCodeSnapshot,
   PinnedChangeItem,
-  ResolvedTarget
+  ResolvedTarget,
+  TargetLoadProgress
 } from "./types.js";
 import { resolvePreferredLanguage } from "./language.js";
 import { completePrompt } from "../providers/ai-provider.js";
@@ -92,6 +94,15 @@ export interface MoleCodeEngineOptions {
    * runs without an AI.
    */
   prefetchLanguages?: boolean;
+}
+
+/** Least time between two file-count updates of a switch. */
+const PROGRESS_INTERVAL_MS = 100;
+
+/** Reports one switch's progress; `finish` says it is over, whether it worked or not. */
+interface LoadProgressReporter {
+  report: (update: Partial<Omit<TargetLoadProgress, "startedAt" | "input">>) => void;
+  finish: () => void;
 }
 
 /** What reading the code produced: everything the prose is derived from, in no language. */
@@ -293,24 +304,63 @@ export class MoleCodeEngine extends EventEmitter {
     };
     // Any read already under way (a watcher refresh, an earlier switch) is now stale.
     const generation = ++this.readGeneration;
-    const analysis = await this.readCode(next);
-    if (generation !== this.readGeneration && this.snapshot) {
-      // A later switch was asked for meanwhile; it decides what the map shows.
-      return this.snapshot;
+    const progress = this.createLoadProgress(opts);
+    try {
+      const analysis = await this.readCode(next, progress);
+      if (generation !== this.readGeneration && this.snapshot) {
+        // A later switch was asked for meanwhile; it decides what the map shows.
+        return this.snapshot;
+      }
+      if (analysis.graph.nodes.length === 0 && (this.snapshot?.nodes.length ?? 0) > 0) {
+        throw emptyTarget(analysis.target.repoPath);
+      }
+      progress.report({ phase: "analysing" });
+      this.currentTargetOpts = next;
+      this.commitAnalysis(analysis);
+      const snap = this.present(this.buildView(analysis, this.getLanguage()), {
+        skipIfUnchanged: true
+      });
+      if (this.watchEnabled) {
+        this.setupWatcher(snap.target.repoPath);
+      }
+      this.rememberTarget(snap);
+      return snap;
+    } finally {
+      progress.finish();
     }
-    if (analysis.graph.nodes.length === 0 && (this.snapshot?.nodes.length ?? 0) > 0) {
-      throw emptyTarget(analysis.target.repoPath);
-    }
-    this.currentTargetOpts = next;
-    this.commitAnalysis(analysis);
-    const snap = this.present(this.buildView(analysis, this.getLanguage()), {
-      skipIfUnchanged: true
-    });
-    if (this.watchEnabled) {
-      this.setupWatcher(snap.target.repoPath);
-    }
-    this.rememberTarget(snap);
-    return snap;
+  }
+
+  /**
+   * Says how far a switch is (`load-progress`): every step as it starts, and the file count at
+   * most every PROGRESS_INTERVAL_MS, so a large repository does not flood the open maps.
+   */
+  private createLoadProgress(opts: ResolveTargetOptions): LoadProgressReporter {
+    const base = {
+      startedAt: Date.now(),
+      input: opts.input?.trim() || opts.branch || (opts.pr !== undefined ? `#${opts.pr}` : "")
+    };
+    let current: TargetLoadProgress = { ...base, phase: "resolving" };
+    let lastCountAt = 0;
+    const emit = (): void => {
+      this.emit("load-progress", current);
+    };
+    emit();
+    return {
+      report: (update) => {
+        const phaseChanged = update.phase !== undefined && update.phase !== current.phase;
+        current = { ...current, ...update };
+        const now = Date.now();
+        const complete = current.total !== undefined && current.done === current.total;
+        if (phaseChanged || complete || now - lastCountAt >= PROGRESS_INTERVAL_MS) {
+          lastCountAt = now;
+          emit();
+        }
+      },
+      finish: () => {
+        current = { ...current, phase: "finished" };
+        emit();
+      }
+    };
   }
 
   /** Adds a target with code to the recently opened list; a failed write never fails a load. */
@@ -363,14 +413,22 @@ export class MoleCodeEngine extends EventEmitter {
   }
 
   /** Resolves a target and reads its code without changing what the engine shows. */
-  private async readCode(targetOpts: ResolveTargetOptions): Promise<EngineAnalysis> {
-    const resolvedTarget = await resolveTarget(targetOpts);
-    const [analysis, capabilities] = await Promise.all([
+  private async readCode(
+    targetOpts: ResolveTargetOptions,
+    progress?: LoadProgressReporter
+  ): Promise<EngineAnalysis> {
+    // The open pull requests are a network call; they are listed while the code is read.
+    const resolvedTarget = await resolveTarget(targetOpts, { listOpenPullRequests: false });
+    progress?.report({ phase: "reading", repoName: resolvedTarget.repoName });
+    const [analysis, capabilities, openPullRequests] = await Promise.all([
       analyzeRepositoryGraph(resolvedTarget, {
-        forceWorkers: this.forceWorkers
+        forceWorkers: this.forceWorkers,
+        onProgress: progress ? (done, total) => progress.report({ done, total }) : undefined
       }),
-      detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge)
+      detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge),
+      listForgeOpenPullRequests(resolvedTarget.repoPath, resolvedTarget.forge).catch(() => [])
     ]);
+    resolvedTarget.openPullRequests = openPullRequests;
     return {
       target: resolvedTarget,
       capabilities,

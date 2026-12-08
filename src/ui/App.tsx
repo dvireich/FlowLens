@@ -69,6 +69,8 @@ import {
 } from "./components/StrataNavigator";
 import { SheetControlChips } from "./components/SheetControlChips";
 import { WorldMapCanvas } from "./components/WorldMapCanvas";
+import { WorkingLine } from "./components/WorkingLine";
+import { useTargetLoad } from "./useTargetLoad";
 import { registerDynamicConcepts } from "./concepts";
 import {
   findNodeForFile,
@@ -140,6 +142,14 @@ export function App() {
   // Read by the target switch, which must know what it is leaving even mid-update.
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
+  const {
+    load: targetLoad,
+    begin: beginTargetLoad,
+    onServerProgress: onTargetLoadProgress,
+    drawing: drawTargetLoad,
+    clear: clearTargetLoad
+  } = useTargetLoad(snapshot);
+  const switchInFlightRef = useRef(false);
   const [recentTargets, setRecentTargets] = useState<RecentTarget[]>([]);
   const [backTarget, setBackTarget] = useState<BackTarget | null>(null);
   const [staleServer, setStaleServer] = useState(false);
@@ -298,6 +308,7 @@ export function App() {
         setAgentRun(run);
       },
       onPlans: (plans) => applyDesignPlans(plans),
+      onTargetProgress: onTargetLoadProgress,
       onConnectionChange: (connected) => {
         setSseConnected(connected);
       }
@@ -923,46 +934,56 @@ export function App() {
       payload: TargetSwitchPayload,
       options: { toastOnError?: boolean } = {}
     ): Promise<string | null> => {
+      // One switch at a time: a second click while one runs is ignored.
+      if (switchInFlightRef.current) return null;
+      switchInFlightRef.current = true;
+      beginTargetLoad(payload);
       setSwitchingTarget(true);
       const leaving = snapshotRef.current;
       try {
         const nextSnap = await switchTarget(payload);
+        await drawTargetLoad(nextSnap);
         clearClientFlowDetailCache();
         clearClientLayerDetailCache();
-        setSnapshot(nextSnap);
-        setLayerDetails({});
-        setFocusPath([]);
-        setSelected(null);
-        setCodeSheet(null);
-        setExpandedFlowIds(new Set());
-        setExpandedDesignStepIds(new Set());
-        setCurrentDepth(0);
-        setActiveTriggerFilter("all");
-        setNavigationSeq((s) => s + 1);
-        // One click takes you back to where you were, unless that was an empty map.
-        const leftSomewhere =
-          leaving &&
-          leaving.nodes.length > 0 &&
-          targetSummaryLabel(leaving.target) !== targetSummaryLabel(nextSnap.target);
-        setBackTarget(
-          leftSomewhere
-            ? {
-                label: targetSummaryLabel(leaving.target),
-                payload: targetSwitchPayloadFor(leaving.target)
-              }
-            : null
-        );
+        // Rendered as a transition: React draws the new map in slices and the page stays responsive.
+        startTransition(() => {
+          setSnapshot(nextSnap);
+          setLayerDetails({});
+          setFocusPath([]);
+          setSelected(null);
+          setCodeSheet(null);
+          setExpandedFlowIds(new Set());
+          setExpandedDesignStepIds(new Set());
+          setCurrentDepth(0);
+          setActiveTriggerFilter("all");
+          setNavigationSeq((s) => s + 1);
+          // One click takes you back to where you were, unless that was an empty map.
+          const leftSomewhere =
+            leaving &&
+            leaving.nodes.length > 0 &&
+            targetSummaryLabel(leaving.target) !== targetSummaryLabel(nextSnap.target);
+          setBackTarget(
+            leftSomewhere
+              ? {
+                  label: targetSummaryLabel(leaving.target),
+                  payload: targetSwitchPayloadFor(leaving.target)
+                }
+              : null
+          );
+        });
         void fetchRecentTargets().then(setRecentTargets).catch(() => undefined);
         return null;
       } catch (err) {
+        clearTargetLoad();
         const message = targetErrorMessage(err);
         if (options.toastOnError ?? true) showTransientError(message);
         return message;
       } finally {
+        switchInFlightRef.current = false;
         setSwitchingTarget(false);
       }
     },
-    [showTransientError]
+    [showTransientError, beginTargetLoad, drawTargetLoad, clearTargetLoad]
   );
 
   const handleSwitchTargetInline = useCallback(
@@ -1363,6 +1384,20 @@ export function App() {
           onOpenNodeCode={handleOpenNodeCode}
           onPrefetchFlowDetail={(flowId) => void hydrateFlowDetail(flowId)}
         />
+        )}
+
+        {/* While a target opens, the map on screen stays, dimmed and still, until the new one is drawn. */}
+        {targetLoad && <div className="fl-map-switch-scrim" data-testid="map-switch-scrim" />}
+        {targetLoad && (
+          <WorkingLine
+            testId="target-load-line"
+            title={t("targets.loading.title", { target: targetLoad.label })}
+            phase={t(`targets.loading.phases.${targetLoad.step}`)}
+            count={
+              targetLoad.total ? { done: targetLoad.done ?? 0, total: targetLoad.total } : undefined
+            }
+            startedAt={targetLoad.startedAt}
+          />
         )}
 
         {/* Floating Surface 1: Top Centered Glass Command Bar */}

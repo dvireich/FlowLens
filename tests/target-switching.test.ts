@@ -11,6 +11,8 @@ import { saveRecentTargets } from "../src/providers/settings-store.js";
 import { listDirectory } from "../src/server/directory-browser.js";
 import { isStaleServer } from "../src/build-id.js";
 import { startMoleCodeServer, type RunningMoleCodeServer } from "../src/server/http-server.js";
+import type { TargetLoadProgress } from "../src/core/types.js";
+import { targetLoadLabel } from "../src/ui/useTargetLoad.js";
 
 process.env.MOLECODE_DISABLE_BG_AI = "1";
 
@@ -162,6 +164,43 @@ describe("Switching what the map shows", () => {
     engine.dispose();
   });
 
+  it("says how far a switch is, step by step, and that it is over even when it fails", async () => {
+    const repoA = await createRepo("steps-a");
+    const repoB = await createRepo("steps-b");
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repoA } });
+    await engine.initialize();
+    const events: TargetLoadProgress[] = [];
+    engine.on("load-progress", (p: TargetLoadProgress) => events.push(p));
+
+    await engine.loadTarget({ kind: "working", input: repoB });
+    expect(events.map((e) => e.phase).filter((p, i, all) => p !== all[i - 1])).toEqual([
+      "resolving",
+      "reading",
+      "analysing",
+      "finished"
+    ]);
+    expect(new Set(events.map((e) => e.startedAt)).size).toBe(1);
+    const lastRead = events.filter((e) => e.phase === "reading").at(-1)!;
+    expect(lastRead).toMatchObject({ repoName: path.basename(repoB), input: repoB });
+    expect(lastRead.total).toBeGreaterThan(0);
+    expect(lastRead.done).toBe(lastRead.total);
+
+    events.length = 0;
+    await expectTargetError(engine.loadTarget({ input: path.join(repoB, "missing") }), "path_not_found");
+    expect(events.map((e) => e.phase)).toEqual(["resolving", "finished"]);
+    engine.dispose();
+  });
+
+  it("names a target in a few words before the server knows it", () => {
+    expect(targetLoadLabel({ kind: "working", input: "C:\\Repositories\\miq" })).toBe("miq");
+    expect(targetLoadLabel({ input: "/home/me/code/shop/" })).toBe("shop");
+    expect(targetLoadLabel({ input: "https://github.com/o/r/pull/42" })).toBe("#42");
+    expect(targetLoadLabel({ kind: "pr", pr: 7, input: "https://dev.azure.com/o/p/_git/r/pullrequest/7" })).toBe("#7");
+    expect(targetLoadLabel({ input: "https://github.com/o/r/tree/feature/x" })).toBe("feature/x");
+    expect(targetLoadLabel({ kind: "compare", base: "main", branch: "feat" })).toBe("main...feat");
+    expect(targetLoadLabel({ kind: "branch", branch: "release" })).toBe("release");
+  });
+
   it("reads pasted paths as people copy them", () => {
     const home = path.join(os.tmpdir(), "someone");
     expect(normalizeLocalPathInput('"C:\\code\\my app"', home)).toBe("C:\\code\\my app");
@@ -198,6 +237,57 @@ describe("Target and folder endpoints", () => {
     const recent = await fetch(`${srv.url}api/targets/recent`).then((r) => r.json());
     expect(recent.recentTargets[0].repoPath).toBe(repo);
   });
+
+  it("answers a switch with the lean map and its id, and announces snapshots by id only", async () => {
+    const repoA = await createRepo("lean-a");
+    const repoB = await createRepo("lean-b");
+    // Past the size where the map is sent lean: every class carries a method.
+    for (let i = 0; i < 130; i++) {
+      write(repoB, `src/parts/Part${i}.ts`, `export class Part${i} {\n  run(): number {\n    return ${i};\n  }\n}\n`);
+    }
+    await runCmd("git", ["add", "-A"], repoB);
+    await runCmd("git", ["commit", "-m", "parts"], repoB);
+    const srv = await startMoleCodeServer({ port: 0, watch: false, initialTarget: { cwd: repoA } });
+    servers.push(srv);
+
+    const sse = new AbortController();
+    const frames: string[] = [];
+    const stream = fetch(`${srv.url}api/events?initial=0`, { signal: sse.signal }).then(async (resp) => {
+      const reader = resp.body!.getReader();
+      const decoder = new TextDecoder();
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        frames.push(decoder.decode(value));
+      }
+    }).catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    const res = await fetch(`${srv.url}api/target`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "working", input: repoB })
+    });
+    expect(res.status).toBe(200);
+    const id = res.headers.get("x-molecode-snapshot-id");
+    expect(id).toBeTruthy();
+    const snap = (await res.json()) as { nodes: Array<{ name: string; methods: unknown[] }> };
+    expect(snap.nodes.length).toBeGreaterThan(120);
+    expect(snap.nodes.every((n) => n.methods.length === 0)).toBe(true);
+    const full = (await srv.engine.getSnapshot()).nodes.find((n) => n.name === "Part1");
+    expect(full?.methods.length).toBeGreaterThan(0);
+
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    sse.abort();
+    await stream;
+    const text = frames.join("");
+    expect(text).toContain(`event: snapshot\nid: ${id}\ndata: {"type":"snapshot","id":"${id}"}`);
+    expect(text).toContain("event: progress");
+    expect(text.length).toBeLessThan(20_000);
+
+    const lean = await fetch(`${srv.url}api/snapshot?lod=0`);
+    expect(lean.headers.get("x-molecode-snapshot-id")).toBe(id);
+  }, 120_000);
 
   it("lists folders only, git repositories marked, to the same origin only", async () => {
     const root = createTempDir("browse");

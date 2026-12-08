@@ -1232,7 +1232,8 @@ export async function analyzeRepositoryGraph(
       target.repoPath,
       target.baseRef,
       baseChangedEntries,
-      options
+      // Progress counts the files on screen (the head); the base's changed files are extra.
+      { ...options, onProgress: undefined }
     );
     const baseParsedChangedFiles = baseChangedParsedOutcome.results;
 

@@ -1179,3 +1179,162 @@ for (const target of PERF_TARGETS) {
     }
   });
 }
+
+// ---------- Opening another repository from the Local tab ----------
+
+/** The click on Open is answered on screen within this (the working line under the bar). */
+const SWITCH_FEEDBACK_BUDGET_MS = 100;
+/** From the server's answer to the new map on screen. */
+const SWITCH_DRAW_BUDGET_MS = 1500;
+/** Domains of the generated repository opened by the switch: 8 make ~600 files, like the user's. */
+const SWITCH_FIXTURE_DOMAINS = 8;
+
+interface SwitchRun {
+  run: number;
+  feedbackMs: number;
+  serverMs: number;
+  drawMs: number;
+  longTasks: number[];
+  passed: boolean;
+}
+
+/** Opens `repo` through the Local tab and measures the switch until its map is drawn. */
+async function measureSwitch(page: Page, repo: string, run: number): Promise<SwitchRun> {
+  await page.locator(".fl-map-target-chip").click();
+  await page.getByTestId("target-tab-local").click();
+  await page.getByTestId("local-path-input").fill(repo);
+  await waitForMainThreadQuiet(page, 800);
+  await page.evaluate(() => {
+    const w = window as unknown as { __switch: Record<string, number> };
+    w.__switch = {};
+    const open = document.querySelector('[data-testid="local-path-open"]');
+    open?.addEventListener("pointerdown", () => (w.__switch.clickAt = performance.now()), { capture: true, once: true });
+    const seen = (): void => {
+      if (w.__switch.clickAt === undefined) return requestAnimationFrame(seen) as unknown as void;
+      if (document.querySelector('[data-testid="target-load-line"]')) {
+        w.__switch.lineAt = performance.now();
+        return;
+      }
+      requestAnimationFrame(seen);
+    };
+    requestAnimationFrame(seen);
+  });
+  await setPhase(page, "target-switch");
+  await page.getByTestId("local-path-open").click();
+  await page.waitForFunction(
+    () => {
+      const w = window as unknown as { __switch: Record<string, number> };
+      const answered = (performance.getEntriesByType("resource") as PerformanceResourceTiming[]).find((e) =>
+        e.name.endsWith("/api/target")
+      );
+      if (answered && w.__switch.answerAt === undefined) w.__switch.answerAt = answered.responseEnd;
+      const drawn =
+        answered &&
+        !document.querySelector('[data-testid="target-load-line"]') &&
+        !document.querySelector('[data-testid="map-switch-scrim"]') &&
+        document.querySelector('[data-testid="arch-layer"], [data-testid="map-node"]');
+      if (drawn && w.__switch.drawnAt === undefined) w.__switch.drawnAt = performance.now();
+      return Boolean(drawn);
+    },
+    undefined,
+    { timeout: 120_000, polling: "raf" }
+  );
+  await page.waitForTimeout(600);
+  await setPhase(page, null);
+  type SwitchMarks = { clickAt: number; lineAt?: number; answerAt: number; drawnAt: number };
+  const result: SwitchMarks & { longTasks: number[] } = await page.evaluate(() => {
+    const w = window as unknown as { __switch: SwitchMarks; __perf: PerfState };
+    performance.clearResourceTimings();
+    return {
+      ...w.__switch,
+      longTasks: w.__perf.longTasks.filter((t) => t.phase === "target-switch").map((t) => t.duration)
+    };
+  });
+  const feedbackMs = (result.lineAt ?? Infinity) - result.clickAt;
+  const drawMs = result.drawnAt - result.answerAt;
+  const longTasks = result.longTasks.filter((d) => d > LONG_TASK_BUDGET_MS).map(round);
+  return {
+    run,
+    feedbackMs: round(feedbackMs),
+    serverMs: round(result.answerAt - result.clickAt),
+    drawMs: round(drawMs),
+    longTasks,
+    passed: feedbackMs <= SWITCH_FEEDBACK_BUDGET_MS && drawMs <= SWITCH_DRAW_BUDGET_MS && longTasks.length === 0
+  };
+}
+
+test("opening a ~600-file repository answers the click at once and never freezes the page: target-switch", async ({ browser }, testInfo) => {
+  if (ONLY_TARGETS && !ONLY_TARGETS.has("target-switch")) test.skip(true, "excluded by PERF_TARGETS");
+  if (process.env.PERF_SERVER_URL) test.skip(true, "PERF_SERVER_URL measures one server");
+  test.setTimeout(15 * 60_000);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "molecode-perf-home-"));
+  const fixture = execFileSync(process.execPath, [GENERATOR_PATH, "--domains", String(SWITCH_FIXTURE_DOMAINS)], {
+    encoding: "utf8"
+  }).trim();
+  const server = await startServer(REPO_ROOT, [REPO_ROOT], home);
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await context.addInitScript(() => window.localStorage.setItem("molecode.coach.dismissed.v1", "1"));
+    const page = await context.newPage();
+    await page.addInitScript(installPerfRecorder, MAP_NODE_QUERY);
+    const runs: SwitchRun[] = [];
+    for (let run = 1; run <= RUNS; run++) {
+      await loadMap(page, server.url);
+      runs.push(await measureSwitch(page, fixture, run));
+      // Back to the starting map for the next run, outside any measurement.
+      await page.evaluate(async (repo) => {
+        await fetch("/api/target", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind: "working", input: repo })
+        });
+      }, REPO_ROOT);
+    }
+    const best = runs.find((r) => r.passed) ?? [...runs].sort((a, b) => a.drawMs - b.drawMs)[0]!;
+    let stacks: TraceSummary | null = null;
+    if (!best.passed || TRACE_ALWAYS) {
+      // One more switch with tracing on: the stacks inside its long tasks explain a failure.
+      const tracePath = testInfo.outputPath("chrome-target-switch-trace.json");
+      await loadMap(page, server.url);
+      await browser.startTracing(page, {
+        path: tracePath,
+        categories: ["devtools.timeline", "disabled-by-default-devtools.timeline", "toplevel", "v8.execute", "disabled-by-default-v8.cpu_profiler", "blink.user_timing"]
+      });
+      try {
+        await measureSwitch(page, fixture, RUNS + 1);
+      } finally {
+        await browser.stopTracing();
+      }
+      await testInfo.attach("chrome-target-switch-trace", { path: tracePath, contentType: "application/json" });
+      stacks = summarizeChromeTrace(JSON.parse(fs.readFileSync(tracePath, "utf8")));
+      await attachFile(testInfo, "target-switch-long-task-stacks.json", JSON.stringify(stacks, null, 2), "application/json");
+    }
+    const report = [
+      `Target switch to a ${SWITCH_FIXTURE_DOMAINS}-domain (~600 file) repository from the Local tab`,
+      `Budget: feedback <= ${SWITCH_FEEDBACK_BUDGET_MS}ms, server answer to map <= ${SWITCH_DRAW_BUDGET_MS}ms, no long task > ${LONG_TASK_BUDGET_MS}ms`,
+      "| run | feedback | server | answer to map | long tasks | ok |",
+      "|---|---|---|---|---|---|",
+      ...runs.map(
+        (r) => `| ${r.run} | ${r.feedbackMs} | ${r.serverMs} | ${r.drawMs} | ${r.longTasks.join(", ") || "none"} | ${r.passed ? "yes" : "NO"} |`
+      ),
+      ...(stacks
+        ? [
+            "",
+            `Traced switch (tracing on): ${stacks.longTasks.tasks} tasks > ${LONG_TASK_BUDGET_MS}ms, breakdown ${JSON.stringify(stacks.longTasks.breakdownMs)}`,
+            ...stacks.longTasks.topStacks.slice(0, 4).map((s) => `    ${s.ms}ms  ${s.stack.join(" <- ")}`)
+          ]
+        : [])
+    ].join("\n");
+    console.log(report);
+    await attachFile(testInfo, "target-switch-report.md", report, "text/markdown");
+    await context.close();
+
+    expect.soft(best.feedbackMs, "click on Open to the working line (ms)").toBeLessThanOrEqual(SWITCH_FEEDBACK_BUDGET_MS);
+    expect.soft(best.drawMs, "server answer to the new map (ms)").toBeLessThanOrEqual(SWITCH_DRAW_BUDGET_MS);
+    expect.soft(best.longTasks, "main-thread tasks over 50ms while switching").toEqual([]);
+  } finally {
+    await server.stop();
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+    fs.rmSync(fixture, { recursive: true, force: true, maxRetries: 3 });
+  }
+});

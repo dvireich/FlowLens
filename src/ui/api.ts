@@ -45,6 +45,7 @@ import type {
   ScenarioStep,
   SubFlowCluster,
   SubFlowEdge,
+  TargetLoadProgress,
   TargetSwitchPayload,
   TriggerKind,
   DirectoryListing
@@ -1388,7 +1389,7 @@ export function targetErrorMessage(err: unknown): string {
 async function requestJson<T>(
   url: string,
   init?: RequestInit
-): Promise<{ status: number; data: T }> {
+): Promise<{ status: number; data: T; headers: Headers }> {
   const response = await fetch(url, {
     ...init,
     headers: {
@@ -1418,7 +1419,7 @@ async function requestJson<T>(
     }
     throw error;
   }
-  return { status: response.status, data: parsed as T };
+  return { status: response.status, data: parsed as T, headers: response.headers };
 }
 
 const flowDetailCache = new Map<
@@ -1559,7 +1560,8 @@ export async function fetchSnapshot(options?: {
   }
   try {
     const query = options?.lod === 0 ? "?lod=0" : "";
-    const { data } = await requestJson<unknown>(`/api/snapshot${query}`);
+    const { data, headers } = await requestJson<unknown>(`/api/snapshot${query}`);
+    snapshotGate.lastId = headers.get(SNAPSHOT_ID_HEADER) ?? "";
     return { snapshot: normalizeSnapshot(data), isDemo: false };
   } catch (err) {
     if (isDemoModeRequested()) {
@@ -1567,6 +1569,68 @@ export async function fetchSnapshot(options?: {
     }
     throw err;
   }
+}
+
+/**
+ * One transfer per snapshot. Live events only announce a snapshot by id; a map fetches it when the
+ * id is not the one it shows. While this browser's own switch runs, announcements wait: the switch
+ * answers with its snapshot, and only a different (newer) one is fetched afterwards.
+ */
+const SNAPSHOT_ID_HEADER = "X-MoleCode-Snapshot-Id";
+const snapshotGate = {
+  switchesInFlight: 0,
+  /** Id of the snapshot on screen, or on its way there. */
+  lastId: "",
+  /** Announced while a switch ran. */
+  pendingId: null as string | null,
+  fetching: false,
+  refetch: false,
+  deliver: null as ((snapshot: MoleCodeSnapshot) => void) | null
+};
+
+function announceSnapshot(id: string): void {
+  if (id && id === snapshotGate.lastId) return;
+  if (snapshotGate.switchesInFlight > 0) {
+    snapshotGate.pendingId = id;
+    return;
+  }
+  void pullAnnouncedSnapshot();
+}
+
+/** Fetches the announced snapshot; announcements during the fetch end in one more fetch. */
+async function pullAnnouncedSnapshot(): Promise<void> {
+  if (snapshotGate.fetching) {
+    snapshotGate.refetch = true;
+    return;
+  }
+  snapshotGate.fetching = true;
+  try {
+    do {
+      snapshotGate.refetch = false;
+      const { data, headers } = await requestJson<unknown>("/api/snapshot?lod=0");
+      const id = headers.get(SNAPSHOT_ID_HEADER) ?? "";
+      if (snapshotGate.switchesInFlight > 0) {
+        // A switch started meanwhile; its answer decides what is on screen.
+        snapshotGate.pendingId = id;
+        break;
+      }
+      if (id && id === snapshotGate.lastId) continue;
+      snapshotGate.lastId = id;
+      snapshotGate.deliver?.(normalizeSnapshot(data));
+    } while (snapshotGate.refetch);
+  } catch {
+    // The next announcement (or a manual refresh) tries again.
+  } finally {
+    snapshotGate.fetching = false;
+  }
+}
+
+function releasePendingSnapshot(): void {
+  const pending = snapshotGate.pendingId;
+  snapshotGate.pendingId = null;
+  if (pending === null || (pending && pending === snapshotGate.lastId)) return;
+  // After the switch's own snapshot is on screen, so a newer one is not overwritten by it.
+  window.setTimeout(() => void pullAnnouncedSnapshot(), 0);
 }
 
 export async function switchTarget(payload: TargetSwitchPayload): Promise<MoleCodeSnapshot> {
@@ -1584,11 +1648,35 @@ export async function switchTarget(payload: TargetSwitchPayload): Promise<MoleCo
     }
     return demo;
   }
-  const { data } = await requestJson<unknown>("/api/target", {
-    method: "POST",
-    body: JSON.stringify(payload)
-  });
-  return normalizeSnapshot(data);
+  snapshotGate.switchesInFlight++;
+  try {
+    const { data, headers } = await requestJson<unknown>("/api/target", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    });
+    snapshotGate.lastId = headers.get(SNAPSHOT_ID_HEADER) ?? "";
+    return normalizeSnapshot(data);
+  } finally {
+    snapshotGate.switchesInFlight--;
+    if (snapshotGate.switchesInFlight === 0) releasePendingSnapshot();
+  }
+}
+
+const TARGET_LOAD_PHASES = new Set(["resolving", "reading", "analysing", "finished"]);
+
+function normalizeTargetProgress(raw: Record<string, unknown>): TargetLoadProgress | null {
+  const phase = asString(raw.phase);
+  if (!TARGET_LOAD_PHASES.has(phase) || typeof raw.startedAt !== "number") return null;
+  const count = (v: unknown): number | undefined =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
+  return {
+    startedAt: raw.startedAt,
+    phase: phase as TargetLoadProgress["phase"],
+    input: asString(raw.input),
+    repoName: asString(raw.repoName) || undefined,
+    done: count(raw.done),
+    total: count(raw.total)
+  };
 }
 
 function normalizeRecentTarget(value: unknown): RecentTarget | null {
@@ -2212,6 +2300,8 @@ export async function connectAccount(params: {
 
 export interface LiveEventHandlers {
   onSnapshot: (snapshot: MoleCodeSnapshot) => void;
+  /** A target switch (from this map or another one) moved on; `finished` ends it. */
+  onTargetProgress?: (progress: TargetLoadProgress) => void;
   onAgentRun: (run: AgentRunState) => void;
   onStatus?: (message: string) => void;
   /** Design proposals changed; the rest of the snapshot did not. */
@@ -2228,6 +2318,7 @@ export function subscribeToLiveEvents(handlers: LiveEventHandlers): () => void {
   let es: EventSource | null = null;
   let reconnectTimer: number | null = null;
   let disposed = false;
+  snapshotGate.deliver = handlers.onSnapshot;
 
   const handlePayload = (eventType: string, rawData: string): void => {
     if (!rawData) {
@@ -2238,17 +2329,19 @@ export function subscribeToLiveEvents(handlers: LiveEventHandlers): () => void {
       const obj = isRecord(parsed) ? parsed : {};
       const resolvedType = asString(obj.type, eventType);
 
+      if (resolvedType === "progress") {
+        const progress = normalizeTargetProgress(obj);
+        if (progress) handlers.onTargetProgress?.(progress);
+        return;
+      }
+
       if (resolvedType === "plans") {
         if (Array.isArray(obj.plans)) handlers.onPlans?.(obj.plans as DesignPlan[]);
         return;
       }
 
-      if (
-        resolvedType === "snapshot" ||
-        Array.isArray(obj.nodes) ||
-        isRecord(obj.snapshot)
-      ) {
-        handlers.onSnapshot(normalizeSnapshot(obj));
+      if (resolvedType === "snapshot") {
+        announceSnapshot(asString(obj.id));
         return;
       }
 
@@ -2288,6 +2381,9 @@ export function subscribeToLiveEvents(handlers: LiveEventHandlers): () => void {
       es.addEventListener("snapshot", (evt) => {
         handlePayload("snapshot", (evt as MessageEvent).data);
       });
+      es.addEventListener("progress", (evt) => {
+        handlePayload("progress", (evt as MessageEvent).data);
+      });
       es.addEventListener("agent_run", (evt) => {
         handlePayload("agent_run", (evt as MessageEvent).data);
       });
@@ -2322,6 +2418,7 @@ export function subscribeToLiveEvents(handlers: LiveEventHandlers): () => void {
 
   return () => {
     disposed = true;
+    snapshotGate.deliver = null;
     if (reconnectTimer !== null) {
       window.clearTimeout(reconnectTimer);
     }
