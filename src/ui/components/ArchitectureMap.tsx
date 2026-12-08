@@ -1447,9 +1447,9 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   const visiblePlaceholders = inFocus(layout.placeholders);
   const visibleChips = inFocus(layout.flowChips);
   const visibleModules = inFocus(layout.modules);
-  const visibleSources = useMemo(() => layout.sources.filter((s) => s.parentId === focusId), [layout, focusId]);
+  const visibleSources = useMemo(() => layout.sources.filter((s) => s.parentId === focusId && false), [layout, focusId]);
   const visibleEntryLinks = useMemo(
-    () => layout.entryLinks.filter((l) => l.parentId === focusId),
+    () => layout.entryLinks.filter((l) => l.parentId === focusId && false),
     [layout, focusId]
   );
 
@@ -1919,7 +1919,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
         {closedLayers.map((item) => {
           if (item.parentId !== focusId || projection.ghosts.has(item.id)) return null;
           const steps = journeyActive ? journey?.stepOf.get(item.id) : undefined;
-          if (!steps && (!item.entry || journeyActive)) return null;
+          if (!steps) return null;
           return (
             <div
               key={`entry-mark:${item.id}`}
