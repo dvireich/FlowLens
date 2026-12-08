@@ -82,7 +82,6 @@ export const en = {
     errors: {
       switchTarget: "Failed to switch target.",
       refresh: "Failed to refresh snapshot.",
-      pinChange: "Failed to pin change.",
       agentRun: "Agent execution failed.",
       connectAccount: "Failed to connect account.",
       signOut: "Failed to sign out.",
@@ -489,10 +488,10 @@ export const en = {
         short: "Ask about any journey…",
         minimal: "Ask…"
       },
-      build: {
-        long: "Describe a feature or architectural change for the AI agent to build…",
-        medium: "Describe a feature or change to build…",
-        short: "Describe a change…",
+      change: {
+        long: "Describe how this level should change, e.g. split a layer or add a cache…",
+        medium: "Describe how this level should change…",
+        short: "Describe the change…",
         minimal: "Describe…"
       },
       scopedAsk: {
@@ -501,8 +500,8 @@ export const en = {
         short: "Ask about this…",
         minimal: "Ask…"
       },
-      scopedBuild: {
-        long: "Describe how this should change for the agent to build…",
+      scopedChange: {
+        long: "Describe how this should change, e.g. split it in two and keep its API…",
         medium: "Describe how this should change…",
         short: "Describe the change…",
         minimal: "Describe…"
@@ -511,41 +510,30 @@ export const en = {
     modes: {
       ask: "Ask",
       askTitle: "Ask a question",
-      build: "Build",
-      buildTitle: "Have the agent build a change"
-    },
-    buildTargets: {
-      groupLabel: "What the agent does with it",
-      pr: {
-        label: "PR",
-        submit: "Build",
-        tooltip: "Build it and open a pull request"
-      },
-      local: {
-        label: "Local",
-        submit: "Apply",
-        tooltip: "Apply it to your working tree"
-      },
-      queue: {
-        label: "Queue",
-        submit: "Queue",
-        tooltip: "Pin it to the plan and build it later"
-      }
+      build: "Change",
+      buildTitle: "Describe a change to the design and see it drawn on the map first"
     },
     scope: {
-      clear: "Ask about the whole system instead"
+      clear: "Ask about the whole system instead",
+      thisLevel: "This level",
+      thisLevelHint: "The change is about the whole level on screen. Select a layer or a call to point at it.",
+      pointed: "@{label}",
+      clearPoint: "Change the whole level instead"
     },
     input: {
       askAboutScope: "Ask about {label}",
-      changeScope: "Change {label}",
+      changeScope: "Describe how {label} should change",
       askAboutSystem: "Ask about the system",
-      describeChange: "Describe a change"
+      describeChange: "Describe how this level should change"
     },
     submit: {
       thinking: "Thinking",
       thinkingProgress: "Thinking...",
-      building: "Building",
-      buildingProgress: "Building..."
+      draft: "Draft change",
+      updateDraft: "Update draft",
+      drafting: "Drafting…",
+      stop: "Stop",
+      stopHint: "Stop drawing this draft"
     },
     answer: {
       dismiss: "Dismiss answer",
@@ -566,6 +554,7 @@ export const en = {
       file: "File",
       method: "Method",
       handoff: "Handoff",
+      call: "Call",
       suggestion: "Suggestion"
     },
     layer: {
@@ -581,6 +570,9 @@ export const en = {
         modified: "This rule was modified in this change.",
         removed: "This rule was removed in this change."
       }
+    },
+    call: {
+      sentence: "One layer uses the other here."
     },
     handoff: {
       title: "Handoff",
@@ -806,17 +798,36 @@ export const en = {
   },
   banners: {
     agentRun: {
-      titleRunning: "Agent Executing Architectural Changes",
-      titlePrReadyNumbered: "Pull Request #{number} Ready",
-      titlePrReady: "Pull Request Ready",
-      titleApplied: "Changes Applied Cleanly",
-      titleStopped: "Agent Run Stopped",
-      viewingPrDiff: "Viewing Live PR Diff on Graph",
-      viewPrDiff: "View PR Diff on Graph",
-      prOpenedNumbered: "PR #{number} Opened",
-      prOpened: "PR Opened",
-      logs: "Logs ({count})",
-      dismissAria: "Dismiss agent banner"
+      building: "Building the change",
+      prReadyNumbered: "PR #{number} is ready",
+      prReady: "The PR is ready",
+      appliedLocally: "The change is in your working copy",
+      savedOnBranch: "The change is saved on a new branch",
+      stopped: "The build stopped",
+      phases: {
+        preparing: "Preparing a copy of your code…",
+        changing: "The agent is changing the code…",
+        checking: "Checking the changes…",
+        publishing: "Opening the PR…"
+      },
+      failures: {
+        nothingChanged: "The agent finished without changing any code.",
+        agent: "The coding agent stopped before it finished.",
+        git: "MoleCode could not prepare or save the copy of your code.",
+        draft: "The draft no longer fits the map.",
+        destination: "There is no branch on your repository to open a pull request into.",
+        prNotOpened: "The change is saved on a new branch, but the pull request could not be opened. Details says why.",
+        busy: "Another build is still running. Wait for it to finish.",
+        unknown: "Something went wrong before the build finished."
+      },
+      showingChanges: "Its changes are on the map.",
+      intoDefault: "It went into {branch}, because the branch you were on isn't on your repository: the pull request also carries that branch's own commits.",
+      showChanges: "Show its changes",
+      openPr: "Open PR",
+      retry: "Try again",
+      details: "Details",
+      hideDetails: "Hide details",
+      dismissAria: "Close"
     },
     system: {
       coverage: "{covered}/{total} modules covered"
@@ -1128,7 +1139,8 @@ export const en = {
         change: "Changes",
         planned: "Planned",
         improvements: "Improvements",
-        coverage: "Dead code"
+        coverage: "Dead code",
+        draft: "Draft"
       },
       addedBadge: "+ Added",
       removedBadge: "− Removed",
@@ -1183,11 +1195,17 @@ export const en = {
       moveModule: "Move {module} to {to}",
       removeLayer: "Remove “{name}”",
       addCall: "Let {from} call {to}",
-      removeCall: "Stop {from} calling {to}"
+      removeCall: "Stop {from} calling {to}",
+      changeBehaviour: "{name}: {what}",
+      behaviourPublic: "Change what {name} does"
     },
     errors: {
       unknownOp: "MoleCode does not know that design change.",
-      unknownPlan: "That proposal is no longer in the plan.",
+      unknownEdit: "That change is no longer in the draft.",
+      noDraft: "There is no draft to build.",
+      draftEmpty: "The draft has no changes left.",
+      intentEmpty: "Describe the change first.",
+      behaviourEmpty: "Say in a few words what should change.",
       unknownLayer: "The map has no layer “{subject}” any more.",
       rootNotAllowed: "The whole system cannot be changed this way.",
       nameRequired: "Give it a name.",
@@ -1207,77 +1225,68 @@ export const en = {
       moduleUnknown: "No layer owns {subject}.",
       moduleAlreadyThere: "{subject} is already in that layer.",
       renameUnchanged: "That is already its name.",
-      saveFailed: "Could not save the proposal."
+      draftFailed: "Could not draw the draft. Try again.",
+      draftCancelled: "Stopped. Nothing was changed.",
+      draftUnclear: "MoleCode couldn't turn that into changes on this level. Try saying it another way.",
+      scopeOffLevel: "What you pointed at is not on this level. Select it here, or go to the level it is on.",
+      draftStale: "This draft no longer fits the map. Draw it again, or discard it to start a new one.",
+      mapRegrouped: "The map's layers were regrouped since this draft was drawn. Draw it again to build it on the map as it is now.",
+      noCommit: "MoleCode can't find the commit this map shows, so there is nothing to build on. Open the repository again and retry.",
+      codeMoved: "The code changed since this draft was drawn. Draw it again to build it on the code as it is now.",
+      draftChanged: "The draft changed while this was being worked on. Look at it again, then try once more.",
+      draftElsewhere: "Your draft is on {subject}. Go there to change it, or discard it to start a new one here.",
+      mapChanged: "The map changed while the draft was being drawn. Try again.",
+      badRequest: "MoleCode could not read that request.",
+      editsConflict: "Two changes in the draft contradict each other. Drop one of them."
     },
-    menu: {
-      group: "Design",
-      addSubLayer: "Add a sub-layer…",
-      addLayerHere: "Add a layer here…",
-      split: "Split this layer…",
-      merge: "Merge with…",
-      rename: "Rename…",
-      moveModule: "Move module to…",
-      remove: "Remove this layer…",
-      addCall: "Add a call to…",
-      removeCall: "Remove this call…",
-      proposalGroup: "Proposal",
-      editProposal: "Edit proposal…",
-      discardProposal: "Discard proposal",
-      implement: "Implement with agent → PR",
-      plannedKind: "Planned layer"
-    },
-    dialog: {
-      titles: {
-        addLayer: "Add a layer",
-        addSubLayer: "Add a sub-layer to {name}",
-        split: "Split {name}",
-        merge: "Merge {name} with…",
-        rename: "Rename {name}",
-        moveModule: "Move a module",
-        remove: "Remove {name}",
-        addCall: "{name} calls…",
-        removeCall: "Remove the call {from} → {to}"
-      },
-      intro: "A proposal: the code does not change until an agent implements it.",
-      name: "Name",
-      purpose: "Purpose",
-      purposeHint: "One sentence: what this layer is responsible for.",
-      calls: "It calls",
-      calledBy: "Called by",
-      noSiblings: "No other layers here yet.",
-      splitHint: "Suggested from the calls between its members. Drag a member, or use its arrow, to move it to the other part.",
-      partLabel: "Part {n}",
-      partName: "{name} {n}",
-      moveMember: "Move {name} to {part}",
+    marks: {
+      newLayer: "+ New layer",
+      splitPart: "+ From {name}",
+      merged: "+ Merged",
       members: plural({ one: "{count} member", other: "{count} members" }),
-      mergeWith: "Merge with",
-      mergedName: "Name of the merged layer",
-      module: "Module",
-      moveTo: "Move to",
-      removeWarning: "Its modules stay in the code; the agent works out where they go or what replaces them.",
-      reason: "Why (optional)",
-      why: "Why (optional)",
-      callTarget: "Calls",
-      note: "Anything else the agent should know (optional)",
-      submit: "Add to plan",
-      save: "Save changes",
-      cancel: "Cancel",
-      saving: "Saving…",
-      added: "Added to the plan",
-      discarded: "Proposal discarded",
-      discard: "Discard proposal",
-      close: "Close"
-    },
-    overlay: {
-      badge: "Planned",
-      split: "Split",
-      merge: "Merge into {name}",
-      rename: "Rename to {name}",
-      remove: "Remove",
+      rename: "{from} → {to}",
+      remove: "Removed",
+      split: plural({ one: "Split", other: "Split in {count}" }),
+      merge: "Merges into {name}",
       moveIn: "+ {module}",
-      moveOut: "{module} moves to {to}",
-      newLayer: "New layer",
-      members: plural({ one: "{count} member", other: "{count} members" })
+      moveOut: "{module} → {to}",
+      openReason: "{summary}. Open to see why, and keep or drop it."
+    },
+    draft: {
+      fromEarlierProposals: "Your earlier proposals, gathered into one draft."
+    },
+    bar: {
+      label: "Design draft",
+      understood: "I understood:",
+      inYourWords: "Kept in your words. Set up an AI provider in Settings to have it drawn as a design.",
+      revising: "Drawing the draft…",
+      changes: plural({ one: "{count} change", other: "{count} changes" }),
+      reviewCue: "Select a mark on the map to see why, and keep or drop it",
+      showOn: "Show on {name}",
+      compare: "Compare with the map as it is",
+      compareHint: "Compare the draft with the map as it is now (\\)",
+      now: "Now",
+      draft: "Draft",
+      build: "Build PR",
+      building: "Building…",
+      buildHint: "An agent builds exactly this draft and opens a pull request (Ctrl+Enter)",
+      buildBranch: "Build on a branch",
+      buildBranchHint: "This repository has nowhere to open a pull request: an agent builds exactly this draft on a new branch (Ctrl+Enter)",
+      discard: "Discard draft",
+      discarded: "Draft discarded",
+      stale: "The map was drawn again, so this draft no longer fits it.",
+      redraw: "Draw again"
+    },
+    popover: {
+      why: "Why:",
+      noReason: "You asked for this in your own words.",
+      takes: " takes ",
+      listSeparator: ", ",
+      keep: "Keep",
+      kept: "Kept",
+      drop: "Drop",
+      dropHint: "Drop this change (Delete)",
+      close: "Close"
     }
   },
   navigator: {
@@ -1311,8 +1320,6 @@ export const en = {
     opacityLabel: "{name} opacity",
     peekingBase: "Peeking base",
     compareWithBase: "Compare vs Base",
-    agentRunning: "Agent running...",
-    runPlanned: plural({ one: "Run {count} Planned → PR", other: "Run {count} Planned → PR" }),
     whereYouAreLabel: "Where you are: {path}",
     whereYouAre: "Where you are",
     howToExplore: "How to explore",
@@ -1337,12 +1344,7 @@ export const en = {
     glassStrength: "{name} glass: {percent}%",
     peekHint: "Hold to peek at the base; click to keep it",
     compare: "Compare",
-    peekShort: "Base",
-    runPlannedShort: plural({ one: "Run {count} → PR", other: "Run {count} → PR" }),
-    runPlannedHint: plural({
-      one: "Run {count} planned change and open a PR",
-      other: "Run {count} planned changes and open a PR"
-    })
+    peekShort: "Base"
   },
   api: {
     errors: {
@@ -2286,6 +2288,7 @@ export const en = {
       prOpen: "PR #{number} OPEN",
       merged: "✓ MERGED",
       planned: "PLANNED",
+      draft: "DRAFT",
       diff: "DIFF",
       insight: "INSIGHT",
       journey: "JOURNEY",
@@ -2384,6 +2387,7 @@ export const en = {
     architecture: {
       changeTitle: "Changes in {scope}",
       plannedTitle: "Planned in {scope}",
+      draftTitle: "Draft for {scope}",
       improvementsTitle: "Improvements in {scope}",
       coverageTitle: "Possibly dead code in {scope}",
       changeSubtitle: plural({ one: "{count} changed module in this layer", other: "{count} changed modules in this layer" }),

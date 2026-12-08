@@ -731,8 +731,9 @@ export function StrataNavigator({
       "journeys",
       "external-services"
     ];
+    // The draft's glass is shown and hidden from its own bar (Now | Draft), not here.
     return [...activeDepthLayers]
-      .filter((l) => l.count > 0)
+      .filter((l) => l.count > 0 && l.kind !== "draft")
       .sort((a, b) => {
         const ia = priority.indexOf(a.kind);
         const ib = priority.indexOf(b.kind);

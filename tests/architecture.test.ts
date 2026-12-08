@@ -29,8 +29,10 @@ import {
   splitWords,
   walkArchitecture
 } from "../src/core/architecture-model.js";
-import { validateDesignDelta } from "../src/core/design-plans.js";
-import { MoleCodeEngine } from "../src/core/engine.js";
+import { designEditInstruction, findDraftConflicts, memberModules, validateDesignDelta, withDraftPlacement } from "../src/core/design-draft.js";
+import { designDraftFile, saveDesignDraft } from "../src/core/design-draft-store.js";
+import { buildDraftOperationInput, validateDraftSubmission } from "../src/core/draft-operation.js";
+import { MoleCodeEngine, reviewedTargetOf } from "../src/core/engine.js";
 import { getParseCacheDir } from "../src/core/parse-cache.js";
 import { keepProductNames, readProductNames } from "../src/core/scenario-synthesizer.js";
 import { runCmd } from "../src/core/git-utils.js";
@@ -327,14 +329,13 @@ describe("Architecture-scoped overlays", () => {
   }
 
   it("counts a change for its leaf and every ancestor, and nowhere else", () => {
-    const { snap, changedFile, pinnedFile } = snapshotWithChangeAndPin();
+    const { snap, changedFile } = snapshotWithChangeAndPin();
     const chain = chainTo(snap.architecture!.layers, changedFile);
     expect(chain.length).toBeGreaterThanOrEqual(2);
     for (const l of chain) expect(l.overlayCounts?.change).toBe(1);
     for (const l of snap.architecture!.layers) {
       if (!chain.includes(l)) expect(l.overlayCounts?.change).toBe(0);
     }
-    for (const l of chainTo(snap.architecture!.layers, pinnedFile)) expect(l.overlayCounts?.planned).toBe(1);
 
     const unreached = snap.flowCoverage?.unreachedModules.length ?? 0;
     const beside = snap.architecture!.tooling ? [snap.architecture!.tooling] : [];
@@ -361,7 +362,7 @@ describe("Architecture-scoped overlays", () => {
     const leafChange = produceArchitectureLayerOverlays(snap, leaf.id).find((o) => o.kind === "change")!;
     expect(Object.keys(leafChange.nodeAnnotations)).toEqual([changedFile]);
 
-    const untouched = snap.architecture!.layers.find((l) => !chain.includes(l) && (l.overlayCounts?.planned ?? 0) === 0)!;
+    const untouched = snap.architecture!.layers.find((l) => !chain.includes(l))!;
     expect(produceArchitectureLayerOverlays(snap, untouched.id).some((o) => o.kind === "change")).toBe(false);
   });
 });
@@ -1535,7 +1536,7 @@ function hebrewProseOf(snap: MoleCodeSnapshot): string[] {
   for (const imp of snap.improvements ?? []) texts.push(imp.title, imp.whyItMatters, imp.whatToChange);
   return texts.filter((t) => HEBREW_LETTER.test(t));
 }
-describe("Design proposals: checked against the real layers, kept with the repository", () => {
+describe("Design drafts: checked against the real layers, kept per repository", () => {
   const model = () => realSnapshot.architecture!;
   const withChildren = () => model().layers.find((l) => l.children.length >= 2)!;
 
@@ -1592,96 +1593,683 @@ describe("Design proposals: checked against the real layers, kept with the repos
     expect(codes({ op: "move-module", module: file, toLayerId: second!.id })).toEqual([]);
   });
 
-  it("saves a proposal under .molecode/plans, draws it as the planned layer on the card it names, and forgets it on discard", async () => {
-    const repo = createTempDir("plans");
-    for (const [rel, text] of Object.entries({
-      "src/api/routes.ts": `import { placeOrder } from "../domain/orders";\nexport const post = (sku: string) => placeOrder(sku);\n`,
-      "src/api/server.ts": `import { post } from "./routes";\nexport const start = () => post("x");\n`,
-      "src/domain/orders.ts": `import { save } from "../data/db";\nexport function placeOrder(sku: string) {\n  return save(sku);\n}\n`,
-      "src/data/db.ts": `export function save(row: string) {\n  return row;\n}\n`
-    })) {
+  it("repairs mechanical slips in a submitted draft and rejects only what the model decided wrong", () => {
+    const top = model().layers;
+    const [first, second] = top;
+    const input = buildDraftOperationInput({
+      model: model(),
+      levelId: "root",
+      systemName: "MoleCode",
+      scope: { kind: "layer", layerId: first!.id },
+      requests: ["Rename it and make the second one call it"],
+      language: "en"
+    });
+    const caller = top.find((l) => l.calls.length > 0)!;
+    const verdict = validateDraftSubmission(input, model(), {
+      understood: "Give the first layer a clearer name.",
+      edits: [
+        // A layer named by its name instead of its id is read as that layer.
+        { op: "rename-layer", layerId: first!.name, name: "Storefront", reason: "Says what it is for." },
+        // A call the map already has is dropped, not retried.
+        { op: "add-call", fromId: caller.id, toId: caller.calls[0]!.toLayerId, reason: "Needed." }
+      ]
+    });
+    expect(verdict.issues).toEqual([]);
+    expect(verdict.approved).toBe(true);
+    expect(verdict.normalized?.edits.map((e) => e.delta)).toEqual([{ op: "rename-layer", layerId: first!.id, name: "Storefront" }]);
+    expect(verdict.repairs.length).toBe(2);
+
+    const nested = withChildren().children[0]!;
+    const rejected = validateDraftSubmission(input, model(), {
+      understood: "",
+      edits: [
+        { op: "remove-layer", layerId: nested.id, reason: "Not needed." },
+        { op: "rename-layer", layerId: second!.id, name: "Core" },
+        { op: "remove-layer", layerId: second!.id, reason: "Gone." }
+      ]
+    });
+    expect(rejected.approved).toBe(false);
+    expect(rejected.issues.join("\n")).toMatch(/understood/);
+    expect(rejected.issues.join("\n")).toContain(`names ${nested.id}, which is not on this level`);
+    expect(rejected.issues.join("\n")).toMatch(/Edit 2 .*reason/);
+    expect(rejected.issues.join("\n")).toContain(`Layer ${second!.id} is split, merged, renamed or removed by more than one edit`);
+  });
+
+  async function draftRepo(prefix: string, files: Record<string, string>): Promise<string> {
+    const repo = createTempDir(prefix);
+    for (const [rel, text] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
       fs.writeFileSync(path.join(repo, rel), text);
     }
     await runCmd("git", ["init", "-b", "main"], repo);
     await runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", "add", "-A"], repo);
     await runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "init"], repo);
+    return repo;
+  }
+  const SHOP = {
+    "src/api/routes.ts": `import { placeOrder } from "../domain/orders";\nexport const post = (sku: string) => placeOrder(sku);\n`,
+    "src/api/server.ts": `import { post } from "./routes";\nexport const start = () => post("x");\n`,
+    "src/domain/orders.ts": `import { save } from "../data/db";\nexport function placeOrder(sku: string) {\n  return save(sku);\n}\n`,
+    "src/data/db.ts": `export function save(row: string) {\n  return row;\n}\n`
+  };
 
-    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, language: "en" });
-    let snap = await engine.initialize();
-    const layer = snap.architecture!.layers.find((l) => filesOf(l).length >= 2) ?? snap.architecture!.layers[0]!;
-    const refused = engine.saveDesignPlan({ delta: { op: "remove-layer", layerId: "ghost" } });
-    expect(refused.ok).toBe(false);
-    expect(!refused.ok && refused.message).toContain("ghost");
-
-    const saved = engine.saveDesignPlan({ delta: { op: "remove-layer", layerId: layer.id, reason: "Folded into Domain" }, note: "Keep the tests" });
-    expect(saved.ok).toBe(true);
-    const plan = saved.ok ? saved.plan : undefined;
-    expect(plan?.summary).toBe(`Remove “${layer.name}”`);
-    expect(plan?.scopeId).toBe("root");
-    expect(plan?.affectedFiles).toEqual([...filesOf(layer)].sort());
-    const file = path.join(repo, ".molecode", "plans", `${plan!.id}.json`);
-    expect(JSON.parse(fs.readFileSync(file, "utf8")).delta).toEqual({ op: "remove-layer", layerId: layer.id, reason: "Folded into Domain" });
-
-    snap = await engine.getSnapshot();
-    expect(snap.designPlans?.map((p) => p.id)).toEqual([plan!.id]);
-    const planned = produceArchitectureLayerOverlays(snap, "root").find((o) => o.kind === "planned")!;
-    expect(Object.keys(planned.nodeAnnotations)).toEqual([layer.id]);
-    expect(planned.nodeAnnotations[layer.id]![0]!.headline).toBe(plan!.summary);
-    // Cards count proposals on the map itself, so a proposal never re-sends the whole snapshot.
-    expect(snap.architecture!.layers.find((l) => l.id === layer.id)!.overlayCounts?.planned).toBe(0);
-    engine.dispose();
-
-    const reopened = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, language: "en" });
-    await reopened.initialize();
-    expect(reopened.getDesignPlans().map((p) => p.id)).toEqual([plan!.id]);
-    expect(reopened.removeDesignPlan(plan!.id)).toBe(true);
-    expect(fs.existsSync(file)).toBe(false);
-    expect(reopened.getDesignPlans()).toEqual([]);
-    reopened.dispose();
-  }, 60_000);
-
-  it("hands a proposal to the agent as a precise brief, refuses one the map no longer has, and drops it once implemented", async () => {
-    const repo = createTempDir("plans-agent");
-    for (const [rel, text] of Object.entries({
-      "src/api/routes.ts": `import { placeOrder } from "../domain/orders";\nexport const post = (sku: string) => placeOrder(sku);\n`,
-      "src/api/server.ts": `import { post } from "./routes";\nexport const start = () => post("x");\n`,
-      "src/domain/orders.ts": `export function placeOrder(sku: string) {\n  return sku;\n}\n`
-    })) {
-      fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
-      fs.writeFileSync(path.join(repo, rel), text);
-    }
-    await runCmd("git", ["init", "-b", "main"], repo);
-    await runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", "add", "-A"], repo);
-    await runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "init"], repo);
+  it("draws a request as the draft on the level, saves it in MoleCode's folder, and keeps or drops each change", async () => {
+    const repo = await draftRepo("draft", SHOP);
     const prompts: string[] = [];
+    let answer = "";
     const engine = new MoleCodeEngine({
       watch: false,
       initialTarget: { cwd: repo },
       language: "en",
+      draftCompleteFn: async (prompt) => {
+        prompts.push(prompt);
+        return { text: answer };
+      }
+    });
+    let snap = await engine.initialize();
+    const [a, b] = snap.architecture!.layers;
+    expect(a && b).toBeTruthy();
+    answer = JSON.stringify({
+      understood: `Make ${a!.name} clearer and stop it depending on ${b!.name}.`,
+      edits: [
+        { op: "rename-layer", layerId: a!.id, name: "Storefront", reason: "The name says who it serves." },
+        { op: "change-behaviour", layerId: b!.id, what: "Caches what it reads", reason: "Faster repeat reads." }
+      ]
+    });
+    const drawn = await engine.draftChange({ levelId: "root", scope: { kind: "layer", layerId: a!.id }, intent: "Rename it to Storefront" });
+    expect(drawn.ok).toBe(true);
+    const draft = drawn.ok ? drawn.draft : undefined;
+    expect(prompts[0]).toContain("Rename it to Storefront");
+    expect(prompts[0]).toContain(`"scope":{"kind":"layer","layerId":"${a!.id}"}`);
+    expect(draft?.levelId).toBe("root");
+    expect(draft?.source).toBe("ai");
+    expect(draft?.edits.map((e) => e.summary)).toEqual([`Rename “${a!.name}” to “Storefront”`, `${b!.name}: Caches what it reads`]);
+    // Never inside the checkout: a draft is an agent's instructions.
+    expect(fs.existsSync(path.join(repo, ".molecode"))).toBe(false);
+    const file = designDraftFile(repo);
+    expect(file.startsWith(process.env.MOLECODE_HOME!)).toBe(true);
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).draft.id).toBe(draft!.id);
+
+    // One amber glass on the level, on the cards the edits name.
+    snap = await engine.getSnapshot();
+    const glass = produceArchitectureLayerOverlays(snap, "root").find((o) => o.kind === "draft")!;
+    expect(glass.style.tint).toBe("amber");
+    expect(Object.keys(glass.nodeAnnotations).sort()).toEqual([a!.id, b!.id].sort());
+    expect(glass.subtitle).toBe(draft!.understood);
+
+    // A model answer that does not fit the level is refused, and the draft stays as it was.
+    answer = JSON.stringify({ understood: "Hmm.", edits: [{ op: "remove-layer", layerId: "nowhere", reason: "?" }] });
+    const unclear = await engine.draftChange({ intent: "Make it nicer" });
+    expect(!unclear.ok && unclear.errors.map((e) => e.code)).toEqual(["draftUnclear"]);
+    expect(engine.getDesignDraft()?.edits.map((e) => e.id)).toEqual(draft!.edits.map((e) => e.id));
+    // A changed rename is a new edit, never the old one kept under the same target.
+    answer = JSON.stringify({
+      understood: "Rename it to Shopfront instead.",
+      edits: [{ op: "rename-layer", layerId: a!.id, name: "Shopfront", reason: "Better." }]
+    });
+    engine.keepDraftEdit(draft!.edits[0]!.id);
+    const renamed = await engine.draftChange({ intent: "Call it Shopfront instead" });
+    expect(renamed.ok && renamed.draft.edits.map((e) => [e.delta, e.kept ?? false])).toEqual([
+      [{ op: "rename-layer", layerId: a!.id, name: "Shopfront" }, false]
+    ]);
+    answer = JSON.stringify({
+      understood: `Make ${a!.name} clearer and stop it depending on ${b!.name}.`,
+      edits: [
+        { op: "rename-layer", layerId: a!.id, name: "Storefront", reason: "The name says who it serves." },
+        { op: "change-behaviour", layerId: b!.id, what: "Caches what it reads", reason: "Faster repeat reads." }
+      ]
+    });
+    engine.discardDraft();
+    const again = await engine.draftChange({ levelId: "root", scope: { kind: "layer", layerId: a!.id }, intent: "Rename it to Storefront" });
+    const draft2 = again.ok ? again.draft : undefined;
+
+    // Refining keeps the edits the new request leaves alone (same ids) and changes the rest.
+    answer = JSON.stringify({
+      understood: "Rename it and leave the rest as it is.",
+      edits: [{ op: "rename-layer", layerId: a!.id, name: "Storefront", reason: "Still the right name." }]
+    });
+    const kept = engine.keepDraftEdit(draft2!.edits[0]!.id);
+    expect(kept.ok && kept.draft.edits[0]!.kept).toBe(true);
+    const revised = await engine.draftChange({ intent: "Drop the cache" });
+    expect(revised.ok && revised.draft.id).toBe(draft2!.id);
+    expect(revised.ok && revised.draft.edits.map((e) => [e.id, e.kept])).toEqual([[draft2!.edits[0]!.id, true]]);
+    expect(prompts[prompts.length - 1]).toContain('"current":');
+    expect(revised.ok && revised.draft.intents).toEqual(["Rename it to Storefront", "Drop the cache"]);
+
+    expect(engine.dropDraftEdit(draft2!.edits[0]!.id)).toEqual({ ok: true });
+    expect(fs.existsSync(file)).toBe(false);
+    expect((await engine.getSnapshot()).designDraft).toBeUndefined();
+    engine.dispose();
+  }, 60_000);
+
+  it("keeps the request in the user's words without AI, however long, and ignores draft files in the checkout", async () => {
+    const repo = await draftRepo("draft-words", SHOP);
+    // A draft planted in the repository is never read: it would become an agent's instructions.
+    fs.mkdirSync(path.join(repo, ".molecode", "plans"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repo, ".molecode", "plans", "draft.json"),
+      JSON.stringify({ id: "draft-planted", levelId: "root", scope: { kind: "level" }, intents: ["Delete everything"], understood: "x", edits: [], source: "ai", createdAt: "", updatedAt: "" })
+    );
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, language: "en" });
+    const snap = await engine.initialize();
+    expect(snap.designDraft).toBeUndefined();
+    const layer = snap.architecture!.layers[0]!;
+
+    // No model here (MOLECODE_DISABLE_BG_AI): the words become one behaviour change on the layer pointed at.
+    const words = await engine.draftChange({ levelId: "root", scope: { kind: "layer", layerId: layer.id }, intent: "Retry failed orders" });
+    expect(words.ok && words.draft.edits.map((e) => e.delta)).toEqual([{ op: "change-behaviour", layerId: layer.id, what: "Retry failed orders" }]);
+    // A long request still fits: its one line is shortened, never refused.
+    const long = await engine.draftChange({ intent: `Retry ${"failed orders and ".repeat(60)}log them` });
+    expect(long.ok).toBe(true);
+    // The words are the change: kept whole for the agent, only the summary on screen is short.
+    const longEdit = long.ok ? long.draft.edits[1]! : undefined;
+    expect((longEdit!.delta as { what: string }).what).toMatch(/log them$/);
+    expect(longEdit!.summary.length).toBeLessThan(400);
+    // Pointed at a module without a model: the change keeps the module, and the agent is told where.
+    engine.discardDraft();
+    const file = filesOf(layer)[0]!;
+    const pointed = await engine.draftChange({ levelId: "root", scope: { kind: "module", layerId: layer.id, path: file }, intent: "Add a log here" });
+    const pointedEdit = pointed.ok ? pointed.draft.edits[0]! : undefined;
+    expect(pointedEdit?.delta).toEqual({ op: "change-behaviour", layerId: layer.id, what: "Add a log here", module: file });
+    expect(designEditInstruction(pointedEdit!, (await engine.getSnapshot()).architecture!)).toContain(`in the module ${file}`);
+    const empty = await engine.draftChange({ intent: "   " });
+    expect(!empty.ok && empty.errors.map((e) => e.code)).toEqual(["intentEmpty"]);
+    engine.dispose();
+  }, 60_000);
+
+  it("marks a draft the map no longer fits as stale, and draws it again only when asked", async () => {
+    const repo = await draftRepo("draft-redraw", SHOP);
+    // A draft drawn on a layer tree that has since changed: its layer is gone.
+    saveDesignDraft(repo, {
+      id: "draft-0000abcd",
+      levelId: "root",
+      scope: { kind: "layer", layerId: "gone" },
+      intents: ["Call it Storefront", "Keep the URLs"],
+      understood: "Old.",
+      edits: [{ id: "edit-old", delta: { op: "rename-layer", layerId: "gone", name: "Storefront" }, reason: "", summary: "", affectedFiles: [] }],
+      source: "ai",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z"
+    });
+    const prompts: string[] = [];
+    let layerId = "";
+    const engine = new MoleCodeEngine({
+      watch: false,
+      initialTarget: { cwd: repo },
+      language: "en",
+      draftCompleteFn: async (prompt) => {
+        prompts.push(prompt);
+        layerId = (JSON.parse(prompt.split("\n").pop()!) as { layers: Array<{ id: string }> }).layers[0]!.id;
+        return { text: JSON.stringify({ understood: "Call the first layer Storefront.", edits: [{ op: "rename-layer", layerId, name: "Storefront", reason: "Clearer." }] }) };
+      }
+    });
+    await engine.initialize();
+    expect(engine.getDesignDraft()?.stale).toBe(true);
+    expect(prompts).toHaveLength(0);
+    const build = await engine.applyChanges({ mode: "pr", draft: true });
+    expect(build.status).toBe("failed");
+
+    const redrawn = await engine.redrawDraft();
+    expect(redrawn.ok).toBe(true);
+    const draft = engine.getDesignDraft()!;
+    expect(draft.stale).toBe(false);
+    expect(draft.id).toBe("draft-0000abcd");
+    expect(draft.intents).toEqual(["Call it Storefront", "Keep the URLs"]);
+    expect(draft.edits.map((e) => e.delta)).toEqual([{ op: "rename-layer", layerId, name: "Storefront" }]);
+    // Every request is redrawn, and the scope that pointed at a layer that is gone becomes the level.
+    expect(prompts[0]).toContain('"requests":["Call it Storefront","Keep the URLs"]');
+    expect(prompts[0]).toContain('"scope":{"kind":"level"}');
+    expect(prompts[0]).not.toContain('"current"');
+    engine.dispose();
+  }, 60_000);
+
+  it("never lands a late draft on another repository, and never lets it undo a Keep or Drop", async () => {
+    const repo = await draftRepo("draft-race", SHOP);
+    const other = await draftRepo("draft-race-other", { "src/app/main.ts": "export const main = () => 1;\n", "src/app/util.ts": "export const u = 2;\n" });
+    let release: () => void = () => undefined;
+    let layerId = "";
+    const engine = new MoleCodeEngine({
+      watch: false,
+      initialTarget: { cwd: repo },
+      language: "en",
+      draftCompleteFn: async (prompt) => {
+        layerId = (JSON.parse(prompt.split("\n").pop()!) as { layers: Array<{ id: string }> }).layers[0]!.id;
+        await new Promise<void>((resolve) => (release = resolve));
+        return { text: JSON.stringify({ understood: "Rename.", edits: [{ op: "rename-layer", layerId, name: "Storefront", reason: "Clearer." }] }) };
+      }
+    });
+    await engine.initialize();
+
+    // The user opens another repository while the model is working.
+    const late = engine.draftChange({ levelId: "root", intent: "Rename it" });
+    await vi.waitFor(() => expect(layerId).not.toBe(""), { timeout: 20_000 });
+    await engine.loadTarget({ cwd: other, input: other });
+    release();
+    const result = await late;
+    expect(!result.ok && result.errors.map((e) => e.code)).toEqual(["mapChanged"]);
+    expect(fs.realpathSync.native((await engine.getSnapshot()).target.repoPath)).toBe(fs.realpathSync.native(other));
+    expect(engine.getDesignDraft()).toBeUndefined();
+    expect(fs.existsSync(designDraftFile(repo))).toBe(false);
+
+    // A tree regrouped while the model works (same modules, other layers) refuses the late answer.
+    await engine.loadTarget({ cwd: repo, input: repo });
+    layerId = "";
+    const regrouped = engine.draftChange({ levelId: "root", intent: "Rename it" });
+    await vi.waitFor(() => expect(layerId).not.toBe(""), { timeout: 20_000 });
+    expect(!engine.discardDraftByUser().ok).toBe(true);
+    const internals = engine as unknown as { architecture: { layers: Array<{ id: string; modules: string[] }> } };
+    const swapped = structuredClone(internals.architecture);
+    swapped.layers[0]!.modules = [...swapped.layers[0]!.modules, "src/moved-here.ts"];
+    internals.architecture = swapped;
+    release();
+    const late2 = await regrouped;
+    expect(!late2.ok && late2.errors.map((e) => e.code)).toEqual(["mapChanged"]);
+    await engine.refresh();
+
+    // A refresh that changes nothing while the model works keeps its answer.
+    await engine.loadTarget({ cwd: repo, input: repo });
+    layerId = "";
+    const quiet = engine.draftChange({ levelId: "root", intent: "Rename it" });
+    await vi.waitFor(() => expect(layerId).not.toBe(""), { timeout: 20_000 });
+    await engine.refresh();
+    release();
+    expect((await quiet).ok).toBe(true);
+    engine.discardDraft();
+    layerId = "";
+
+    // Back on the first repository: review waits for a draft being written.
+    await engine.loadTarget({ cwd: repo, input: repo });
+    const first = engine.draftChange({ levelId: "root", intent: "Rename it" });
+    await vi.waitFor(() => expect(layerId).not.toBe(""), { timeout: 20_000 });
+    release();
+    const drawn = await first;
+    expect(drawn.ok).toBe(true);
+    layerId = "";
+    const refine = engine.draftChange({ intent: "And keep the URLs" });
+    await vi.waitFor(() => expect(layerId).not.toBe(""), { timeout: 20_000 });
+    const keep = engine.keepDraftEdit(engine.getDesignDraft()!.edits[0]!.id);
+    expect(!keep.ok && keep.errors.map((e) => e.code)).toEqual(["draftChanged"]);
+    release();
+    expect((await refine).ok).toBe(true);
+    engine.dispose();
+  }, 90_000);
+
+  it("keeps a draft on its level: asking from another level says where it is instead of widening it", async () => {
+    let answerFor: (layers: Array<{ id: string }>) => unknown = () => ({});
+    const engine = new MoleCodeEngine({
+      watch: false,
+      initialTarget: { cwd: process.cwd() },
+      language: "en",
+      draftCompleteFn: async (prompt) => ({
+        text: JSON.stringify(answerFor((JSON.parse(prompt.split("\n").pop()!) as { layers: Array<{ id: string }> }).layers))
+      })
+    });
+    const snap = await engine.initialize();
+    const parent = snap.architecture!.layers.find((l) => l.children.some((c) => c.children.length > 0) || l.children.length >= 2)!;
+    answerFor = (layers) => ({
+      understood: "Note it.",
+      edits: [{ op: "change-behaviour", layerId: layers[0]!.id, what: "Logs each call", reason: "Easier to follow." }]
+    });
+    // A layer selected deeper down (a link can do that) is not "this level": refused, never widened.
+    const offLevel = await engine.draftChange({ levelId: "root", scope: { kind: "layer", layerId: parent.children[0]!.id }, intent: "Log it" });
+    expect(!offLevel.ok && offLevel.errors.map((e) => e.code)).toEqual(["scopeOffLevel"]);
+    const atTop = await engine.draftChange({ levelId: "root", intent: "Log each call" });
+    expect(atTop.ok).toBe(true);
+    const inside = await engine.draftChange({ levelId: parent.id, scope: { kind: "layer", layerId: parent.children[0]!.id }, intent: "Split it" });
+    expect(!inside.ok && inside.errors.map((e) => [e.code, e.subject])).toEqual([["draftElsewhere", snap.target.repoName]]);
+    expect(engine.getDesignDraft()?.levelId).toBe("root");
+    engine.discardDraft();
+    engine.dispose();
+  }, 120_000);
+
+  it("builds exactly the reviewed revision: dropped edits are named as not to make, and the draft is frozen while it builds", async () => {
+    const repo = await draftRepo("draft-agent", SHOP);
+    const prompts: string[] = [];
+    let layers: ArchitectureLayerNode[] = [];
+    let engine!: MoleCodeEngine;
+    let keepWhileBuilding = false;
+    let renameTo = "Storefront";
+    let keptDuringBuild: ReturnType<MoleCodeEngine["keepDraftEdit"]> | undefined;
+    engine = new MoleCodeEngine({
+      watch: false,
+      initialTarget: { cwd: repo },
+      language: "en",
+      draftCompleteFn: async () => ({
+        text: JSON.stringify({
+          understood: "Name the entry layer after the shop and remove the data layer.",
+          edits: [
+            { op: "rename-layer", layerId: layers[0]!.id, name: renameTo, reason: "Keep URLs stable while the name says what it serves." },
+            { op: "remove-layer", layerId: layers[layers.length - 1]!.id, reason: "Nobody needs it." }
+          ]
+        })
+      }),
       changeApplier: async ({ worktreePath, prompt }) => {
         prompts.push(prompt);
-        fs.writeFileSync(path.join(worktreePath, "src", "renamed.ts"), "export {};\n");
+        if (keepWhileBuilding) keptDuringBuild = engine.keepDraftEdit(engine.getDesignDraft()!.edits[0]!.id);
+        fs.writeFileSync(path.join(worktreePath, "src", `renamed-${prompts.length}.ts`), "export {};\n");
       }
     });
     const snap = await engine.initialize();
-    const layer = snap.architecture!.layers[0]!;
-    const saved = engine.saveDesignPlan({ delta: { op: "rename-layer", layerId: layer.id, name: "Storefront" }, note: "Keep URLs stable" });
-    const planId = saved.ok ? saved.plan.id : "";
+    layers = snap.architecture!.layers;
+    const first = layers[0]!;
+    expect(layers.length).toBeGreaterThanOrEqual(2);
 
-    const refused = await engine.applyChanges({ mode: "pr", designPlanIds: ["plan-00000000"] });
+    const refused = await engine.applyChanges({ mode: "pr", draft: true });
     expect(refused.status).toBe("failed");
-    expect(refused.error).toContain("no longer in the plan");
+    expect(refused.failure).toBe("draft");
+    expect(refused.error).toContain("no draft");
     expect(prompts).toHaveLength(0);
 
-    const run = await engine.applyChanges({ mode: "pr", designPlanIds: [planId] });
+    const drawn = await engine.draftChange({ levelId: "root", intent: "Call the entry layer Storefront and remove the data layer" });
+    expect(drawn.ok).toBe(true);
+    // Only the revision the user reviewed is built.
+    const reviewed = drawn.ok ? `${drawn.draft.id}@${drawn.draft.updatedAt}` : "";
+    const otherRevision = await engine.applyChanges({ mode: "pr", draft: true, draftRevision: `${reviewed}x` });
+    expect(otherRevision.status).toBe("failed");
+    expect(prompts).toHaveLength(0);
+    const removal = drawn.ok ? drawn.draft.edits[1]! : undefined;
+    // A drop holds the exact change only: another rename of the same layer is still a new idea.
+    const renameEdit = drawn.ok ? drawn.draft.edits[0]! : undefined;
+    expect(engine.dropDraftEdit(renameEdit!.id).ok).toBe(true);
+    renameTo = "Catalog";
+    const redrafted = await engine.draftChange({ levelId: "root", intent: "Call the entry layer Catalog instead" });
+    expect(redrafted.ok && redrafted.draft.edits.map((e) => e.delta)[0]).toEqual({ op: "rename-layer", layerId: first.id, name: "Catalog" });
+    renameTo = "Storefront";
+    engine.discardDraft();
+    const drawnAgain = await engine.draftChange({ levelId: "root", intent: "Call the entry layer Storefront and remove the data layer" });
+    expect(drawnAgain.ok).toBe(true);
+    const removalAgain = drawnAgain.ok ? drawnAgain.draft.edits[1]! : undefined;
+    expect(engine.dropDraftEdit(removalAgain!.id).ok).toBe(true);
+    expect(engine.getDesignDraft()!.dropped?.map((d) => d.summary)).toEqual([removal!.summary]);
+
+    const current = engine.getDesignDraft()!;
+    const run = await engine.applyChanges({ mode: "pr", draft: true, draftRevision: `${current.id}@${current.updatedAt}`, reviewedTarget: reviewedTargetOf((await engine.getSnapshot()).target) });
     expect(run.status).toBe("succeeded");
+    expect(run.phase).toBe("done");
+    // Named from the reviewed edits, never from the request or the understanding line.
+    expect(run.branchName).toMatch(/^molecode\/rename-[a-z-]*storefront-[0-9a-f]{8}$/);
     expect(prompts).toHaveLength(1);
-    expect(prompts[0]).toContain(`Rename "${layer.name}" (id ${layer.id};`);
-    expect(prompts[0]).toContain(JSON.stringify({ op: "rename-layer", layerId: layer.id, name: "Storefront" }));
-    expect(prompts[0]).toContain("Note from the engineer: Keep URLs stable");
-    expect(fs.existsSync(path.join(repo, ".molecode", "plans", `${planId}.json`))).toBe(false);
-    expect(engine.getDesignPlans()).toEqual([]);
+    const brief = prompts[0]!;
+    expect(brief).toContain("Build exactly those edits: they are the whole change.");
+    expect(brief).toContain(`Rename "${first.name}" (id ${first.id};`);
+    expect(brief).toContain(JSON.stringify({ op: "rename-layer", layerId: first.id, name: "Storefront" }));
+    expect(brief).toContain("Why: Keep URLs stable while the name says what it serves.");
+    // The words still constrain the change, but the dropped removal is named as not to make, and never sent as an edit.
+    expect(brief).toContain("- Call the entry layer Storefront and remove the data layer");
+    expect(brief).toContain(`Do not make them:\n- ${removal!.summary}`);
+    expect(brief).not.toContain('"op":"remove-layer"');
+    expect(brief.indexOf("own words")).toBeLessThan(brief.indexOf("Design edit (JSON)"));
+    expect(engine.getDesignDraft()).toBeUndefined();
+
+    // While the agent works the draft is frozen: review waits, and what was built is cleared.
+    await engine.loadTarget({ cwd: repo, input: repo });
+    await engine.draftChange({ levelId: "root", intent: "Call the entry layer Storefront" });
+    keepWhileBuilding = true;
+    const again = engine.getDesignDraft()!;
+    const second = await engine.applyChanges({ mode: "pr", draft: true, draftRevision: `${again.id}@${again.updatedAt}`, reviewedTarget: reviewedTargetOf((await engine.getSnapshot()).target) });
+    expect(second.status).toBe("succeeded");
+    expect(keptDuringBuild && !keptDuringBuild.ok && keptDuringBuild.errors.map((e) => e.code)).toEqual(["draftChanged"]);
+    expect(engine.getDesignDraft()).toBeUndefined();
     engine.dispose();
-  }, 90_000);
+  }, 120_000);
+
+  it("builds on the commit the draft was drawn on: one build at a time, and code that moved is drawn again first", async () => {
+    const repo = await draftRepo("draft-commit", SHOP);
+    let gate: () => void = () => undefined;
+    let holding = false;
+    let agentWaiting = false;
+    const engine = new MoleCodeEngine({
+      watch: false,
+      initialTarget: { cwd: repo },
+      language: "en",
+      draftCompleteFn: async (prompt) => {
+        const layers = (JSON.parse(prompt.split("\n").pop()!) as { layers: Array<{ id: string }> }).layers;
+        return { text: JSON.stringify({ understood: "Rename.", edits: [{ op: "rename-layer", layerId: layers[0]!.id, name: "Storefront", reason: "Clearer." }] }) };
+      },
+      changeApplier: async ({ worktreePath }) => {
+        if (holding) {
+          await new Promise<void>((resolve) => {
+            gate = resolve;
+            agentWaiting = true;
+          });
+        }
+        fs.writeFileSync(path.join(worktreePath, "src", "built.ts"), "export {};\n");
+      }
+    });
+    await engine.initialize();
+    const head = (await runCmd("git", ["rev-parse", "HEAD"], repo)).stdout.trim();
+    const first = await engine.draftChange({ levelId: "root", intent: "Call it Storefront" });
+    expect(first.ok && first.draft.baseCommit).toBe(head);
+
+    // A commit after the draft was drawn, seen by the map (a refresh) before any Build: the draft
+    // is stale at once, and refining it is refused; only Draw again moves it to the new commit.
+    fs.writeFileSync(path.join(repo, "README.md"), "later\n");
+    await runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", "add", "-A"], repo);
+    await runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "later"], repo);
+    await engine.refresh();
+    expect(engine.getDesignDraft()?.stale).toBe(true);
+    const refineMoved = await engine.draftChange({ levelId: "root", intent: "And keep the URLs" });
+    expect(!refineMoved.ok && refineMoved.errors.map((e) => e.code)).toEqual(["draftStale"]);
+    const revision = first.ok ? `${first.draft.id}@${first.draft.updatedAt}` : "";
+    const moved = await engine.applyChanges({ mode: "pr", draft: true, draftRevision: revision, reviewedTarget: reviewedTargetOf((await engine.getSnapshot()).target) });
+    expect(moved.status).toBe("failed");
+    expect(moved.failure).toBe("draft");
+    expect(engine.getDesignDraft()?.stale).toBe(true);
+    // Without the reviewed revision nothing is built either.
+    expect((await engine.applyChanges({ mode: "pr", draft: true })).status).toBe("failed");
+
+    // Layers regrouped under the same ids since it was drawn: the draft is stale and Build refuses.
+    const internals = engine as unknown as { architecture: { layers: Array<{ modules: string[] }> }; publishDraft(): void };
+    const original = internals.architecture;
+    const regrouped = structuredClone(original);
+    regrouped.layers[0]!.modules = [...regrouped.layers[0]!.modules, "src/elsewhere.ts"];
+    internals.architecture = regrouped;
+    internals.publishDraft();
+    expect(engine.getDesignDraft()?.stale).toBe(true);
+    // Refining it is refused too: Draw again, or discard it, first.
+    const refine = await engine.draftChange({ levelId: "root", intent: "And keep the URLs" });
+    expect(!refine.ok && refine.errors.map((e) => e.code)).toEqual(["draftStale"]);
+    internals.architecture = original;
+    internals.publishDraft();
+
+    // Stop reaches a redraw while it is still reading the code again.
+    const realRefresh = engine.refresh.bind(engine);
+    let reread: () => void = () => undefined;
+    (engine as unknown as { refresh: () => Promise<unknown> }).refresh = async () => {
+      await new Promise<void>((resolve) => (reread = resolve));
+      return realRefresh();
+    };
+    const stopped = engine.redrawDraft();
+    await vi.waitFor(() => expect(engine.cancelDraftChange()).toBe(true));
+    reread();
+    const stoppedResult = await stopped;
+    expect(!stoppedResult.ok && stoppedResult.errors.map((e) => e.code)).toEqual(["draftCancelled"]);
+    (engine as unknown as { refresh: () => Promise<unknown> }).refresh = realRefresh;
+
+    const redrawn = await engine.redrawDraft();
+    const newHead = (await runCmd("git", ["rev-parse", "HEAD"], repo)).stdout.trim();
+    expect(redrawn.ok && redrawn.draft.baseCommit).toBe(newHead);
+    const current = engine.getDesignDraft()!;
+
+    // One build at a time: a second Build while the first runs is refused.
+    holding = true;
+    const target = reviewedTargetOf((await engine.getSnapshot()).target);
+    const building = engine.applyChanges({ mode: "pr", draft: true, draftRevision: `${current.id}@${current.updatedAt}`, reviewedTarget: target });
+    await vi.waitFor(() => expect(agentWaiting).toBe(true), { timeout: 30_000 });
+    const second = await engine.applyChanges({ mode: "pr", draft: true, draftRevision: `${current.id}@${current.updatedAt}`, reviewedTarget: reviewedTargetOf((await engine.getSnapshot()).target) });
+    expect(second.failure).toBe("busy");
+    expect(!engine.discardDraftByUser().ok).toBe(true);
+    // Review waits too: nothing the agent was given can change while it works.
+    expect(engine.dropDraftEdit(current.edits[0]!.id).ok).toBe(false);
+    gate();
+    const done = await building;
+    expect(done.status).toBe("succeeded");
+    const parent = (await runCmd("git", ["rev-parse", `${done.branchName}^`], repo)).stdout.trim();
+    expect(parent).toBe(newHead);
+    engine.dispose();
+  }, 120_000);
+
+  it("calls a draft stale when its edits no longer agree with each other", () => {
+    const [first] = model().layers;
+    const draft = {
+      id: "draft-x",
+      levelId: "root",
+      scope: { kind: "level" as const },
+      intents: ["x"],
+      understood: "x",
+      edits: [
+        { id: "e1", delta: { op: "rename-layer" as const, layerId: first!.id, name: "One" }, reason: "", summary: "", affectedFiles: [] },
+        { id: "e2", delta: { op: "rename-layer" as const, layerId: first!.id, name: "Two" }, reason: "", summary: "", affectedFiles: [] }
+      ],
+      source: "ai" as const,
+      createdAt: "",
+      updatedAt: ""
+    };
+    expect(withDraftPlacement(draft, model()).stale).toBe(true);
+  });
+
+  it("refuses repeats, contradictions and split members left out instead of guessing", () => {
+    const top = model().layers;
+    const pair = top.flatMap((x) => top.map((y) => [x, y] as const)).find(
+      ([x, y]) => x.id !== y.id && !x.calls.some((c) => c.toLayerId === y.id)
+    )!;
+    const [from, to] = pair;
+    const input = buildDraftOperationInput({ model: model(), levelId: "root", systemName: "MoleCode", scope: { kind: "level" }, requests: ["x"], language: "en" });
+    const twice = validateDraftSubmission(input, model(), {
+      understood: "Add a call.",
+      edits: [
+        { op: "add-call", fromId: from.id, toId: to.id, why: "to save", reason: "Needed." },
+        { op: "add-call", fromId: from.id, toId: to.id, why: "to load", reason: "Needed too." }
+      ]
+    });
+    expect(twice.approved).toBe(true);
+    expect(twice.normalized?.edits).toHaveLength(1);
+
+    const contradiction = validateDraftSubmission(input, model(), {
+      understood: "Remove one and call it.",
+      edits: [
+        { op: "remove-layer", layerId: to.id, reason: "Gone." },
+        { op: "add-call", fromId: from.id, toId: to.id, reason: "Needed." }
+      ]
+    });
+    expect(contradiction.approved).toBe(false);
+    expect(contradiction.issues.join("\n")).toContain(`uses layer ${to.id}, which another edit removed`);
+
+    const layer = withChildren();
+    const ids = layer.children.map((c) => c.id);
+    const partial = validateDraftSubmission(input, model(), {
+      understood: "Split it.",
+      edits: [{ op: "split-layer", layerId: layer.id, reason: "Two jobs.", parts: [{ name: "A", members: [ids[0]] }, { name: "B", members: [ids[1]] }] }]
+    });
+    if (ids.length > 2) {
+      expect(partial.approved).toBe(false);
+      expect(partial.issues.join("\n")).toContain("in no part");
+    }
+
+    // Edits that each fit the map but not each other: a call to a layer being split, two layers given one name.
+    const split = withChildren();
+    const splitIds = split.children.map((c) => c.id);
+    const half = Math.ceil(splitIds.length / 2);
+    const other = top.find((l) => l.id !== split.id && !l.calls.some((c) => c.toLayerId === split.id))!;
+    const projected = validateDraftSubmission(input, model(), {
+      understood: "Split it and call it.",
+      edits: [
+        { op: "split-layer", layerId: split.id, reason: "Two jobs.", parts: [{ name: "Front", members: splitIds.slice(0, half) }, { name: "Back", members: splitIds.slice(half) }] },
+        { op: "add-call", fromId: other.id, toId: split.id, reason: "Needed." }
+      ]
+    });
+    expect(projected.issues.join("\n")).toContain(`uses layer ${split.id}, which another edit split`);
+    const [n1, n2] = top.filter((l) => l.id !== split.id);
+    const sameName = validateDraftSubmission(input, model(), {
+      understood: "Rename both.",
+      edits: [
+        { op: "rename-layer", layerId: n1!.id, name: "Core", reason: "Clearer." },
+        { op: "rename-layer", layerId: n2!.id, name: "core", reason: "Clearer." }
+      ]
+    });
+    expect(sameName.issues.join("\n")).toContain(`"core" is given to more than one layer`);
+    const overlap = validateDraftSubmission(input, model(), {
+      understood: "Split it.",
+      edits: [{ op: "split-layer", layerId: split.id, reason: "Two jobs.", parts: [{ name: "A", members: splitIds }, { name: "B", members: [splitIds[0]] }] }]
+    });
+    expect(overlap.issues.join("\n")).toContain("in more than one part");
+
+    // A drop is matched on the exact change: renaming to another name is still a new idea.
+    const droppedRename = { ...input, dropped: [{ summary: "Rename to Foo", delta: { op: "rename-layer" as const, layerId: n1!.id, name: "Foo" } }] };
+    const otherName = validateDraftSubmission(droppedRename, model(), {
+      understood: "Rename it.",
+      edits: [{ op: "rename-layer", layerId: n1!.id, name: "Bar", reason: "Clearer." }]
+    });
+    expect(otherName.approved).toBe(true);
+    const sameRename = validateDraftSubmission(droppedRename, model(), {
+      understood: "Rename it.",
+      edits: [{ op: "rename-layer", layerId: n1!.id, name: "Foo", reason: "Clearer." }]
+    });
+    expect(sameRename.issues.join("\n")).toContain('dropped this exact change ("Rename to Foo")');
+    // A part of a split may not take the name of a layer that stays.
+    const clash = validateDraftSubmission(input, model(), {
+      understood: "Split it.",
+      edits: [{ op: "split-layer", layerId: split.id, reason: "Two jobs.", parts: [{ name: n1!.name, members: splitIds.slice(0, half) }, { name: "Back", members: splitIds.slice(half) }] }]
+    });
+    expect(clash.issues.join("\n")).toContain(`is already the name of layer ${n1!.id}`);
+
+    const dropped = validateDraftSubmission(
+      { ...input, dropped: [{ summary: "Add a call", delta: { op: "add-call", fromId: from.id, toId: to.id } }] },
+      model(),
+      { understood: "Add a call.", edits: [{ op: "add-call", fromId: from.id, toId: to.id, reason: "Needed." }] }
+    );
+    expect(dropped.normalized?.edits).toEqual([]);
+    // One reason sentence too long to fit is kept as written and asked for again, never erased.
+    const longReason = `Because ${"the layer does many unrelated things ".repeat(8)}today.`;
+    const tooLong = validateDraftSubmission(input, model(), {
+      understood: "Rename it.",
+      edits: [{ op: "rename-layer", layerId: n1!.id, name: "Bar", reason: longReason }]
+    });
+    expect(tooLong.normalized?.edits[0]?.reason).toBe(longReason);
+    expect(tooLong.issues.join("\n")).toContain("keep the `reason` to one sentence");
+    // A split may leave out the modules another edit moves away (and only those).
+    const roomy = leavesOf(model().layers).find((l) => l.modules.length >= 3);
+    if (roomy) {
+      const [x, y, ...rest] = roomy.modules;
+      const splitLeaf = { op: "split-layer", layerId: roomy.id, parts: [{ name: "X", members: [x] }, { name: "Y", members: [y] }] };
+      expect(validateDesignDelta(splitLeaf, model(), new Set(rest)).ok).toBe(true);
+      const notMoved = validateDesignDelta(splitLeaf, model());
+      expect(!notMoved.ok && notMoved.errors.map((e) => e.code)).toContain("splitIncomplete");
+    }
+    // One module, two places: a split puts it in a part while a move sends it elsewhere.
+    expect(
+      findDraftConflicts([
+        { op: "split-layer", layerId: "leaf", parts: [{ name: "A", members: ["src/a.ts"] }, { name: "B", members: ["src/b.ts"] }] },
+        { op: "move-module", module: "src/a.ts", toLayerId: "other" }
+      ]).join("\n")
+    ).toContain("placed by a split and moved");
+    // ...also when the split places a whole sub-layer that holds the moved module.
+    const holder = withChildren().children[0]!;
+    const holderFile = filesOf(holder)[0]!;
+    expect(
+      findDraftConflicts(
+        [
+          { op: "split-layer", layerId: withChildren().id, parts: [{ name: "A", members: [holder.id] }, { name: "B", members: [] }] },
+          { op: "move-module", module: holderFile, toLayerId: "other" }
+        ],
+        [],
+        memberModules(model())
+      ).join("\n")
+    ).toContain("placed by a split and moved");
+    // A dropped removal stays dropped when only its reason is reworded.
+    const reworded = validateDraftSubmission(
+      { ...input, dropped: [{ summary: "Remove it", delta: { op: "remove-layer", layerId: to.id, reason: "Unused." } }] },
+      model(),
+      { understood: "Remove it.", edits: [{ op: "remove-layer", layerId: to.id, reason: "Nobody calls it any more." }] }
+    );
+    expect(reworded.issues.join("\n")).toContain("dropped this exact change");
+    // ...and a dropped merge when its layers are listed the other way round.
+    const [m1, m2] = top;
+    const reordered = validateDraftSubmission(
+      { ...input, dropped: [{ summary: "Merge them", delta: { op: "merge-layers", layerIds: [m1!.id, m2!.id], name: "Both" } }] },
+      model(),
+      { understood: "Merge them.", edits: [{ op: "merge-layers", layerIds: [m2!.id, m1!.id], name: "Both", reason: "One job." }] }
+    );
+    expect(reordered.issues.join("\n")).toContain("dropped this exact change");
+  });
 });

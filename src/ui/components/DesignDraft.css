@@ -1,0 +1,189 @@
+/*
+ * The design draft's chrome: one line above the composer (the bar) and the reason of one mark
+ * (the popover). Both sit outside the moving map plane; the popover uses the menu's pre-tinted
+ * glass (MapContextMenu.css), so opening it never re-blurs the map.
+ */
+.fl-draft-bar {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 12px 6px;
+  border-radius: 14px;
+  border: 1px solid var(--fl-amber-border) !important;
+  min-width: 0;
+}
+.fl-draft-bar-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--fl-amber);
+  box-shadow: 0 0 0 3px var(--fl-amber-bg);
+}
+.fl-draft-bar-understood {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--fl-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-draft-bar-understood b {
+  color: var(--fl-amber);
+  font-weight: 700;
+}
+.fl-draft-bar-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fl-text-secondary);
+}
+.fl-draft-bar-count {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--fl-text-muted);
+  white-space: nowrap;
+}
+.fl-draft-bar-link {
+  flex: none;
+  max-width: 180px;
+  border: 0;
+  background: none;
+  padding: 0 4px;
+  color: var(--fl-amber);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-draft-bar-link:hover {
+  text-decoration: underline;
+}
+.fl-draft-bar-toggle {
+  flex: none;
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--fl-border-subtle);
+  background: var(--fl-bg-surface);
+}
+.fl-draft-bar-toggle button {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fl-text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fl-draft-bar-toggle button.is-active {
+  background: var(--fl-amber-bg);
+  color: var(--fl-text-primary);
+}
+.fl-draft-bar-build {
+  flex: none;
+  white-space: nowrap;
+}
+.fl-draft-bar-discard {
+  flex: none;
+}
+.fl-draft-bar-toggle button:focus-visible,
+.fl-draft-bar-link:focus-visible {
+  outline: 2px solid var(--fl-amber);
+  outline-offset: 1px;
+}
+
+/* Narrow canvas: the count goes, the rest keeps one line. */
+@media (max-width: 900px) {
+  .fl-draft-bar-count {
+    display: none;
+  }
+}
+
+.fl-draft-popover {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--fl-amber-border) !important;
+  transform: translateZ(0);
+}
+.fl-draft-popover-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fl-draft-popover-head h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 700;
+  color: var(--fl-text-primary);
+}
+.fl-draft-popover-why {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--fl-text-secondary);
+}
+.fl-draft-popover-why b {
+  color: var(--fl-text-primary);
+}
+.fl-draft-popover-actions {
+  display: flex;
+  gap: 8px;
+}
+.fl-draft-popover-actions .fl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.fl-draft-popover-keep[aria-pressed="true"] {
+  border-color: var(--fl-amber-border);
+  background: var(--fl-amber-bg);
+}
+.fl-draft-popover-drop:hover:not(:disabled) {
+  border-color: var(--fl-rose-border);
+  color: var(--fl-rose);
+}
+
+.fl-draft-popover-parts {
+  margin: 0 0 10px;
+  padding-inline-start: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--fl-text-secondary);
+}
+.fl-draft-popover-parts b {
+  color: var(--fl-text-primary);
+  font-weight: 650;
+}
+.fl-draft-popover-words {
+  margin: 0 0 10px;
+  max-height: 120px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--fl-text-primary);
+  white-space: pre-wrap;
+}

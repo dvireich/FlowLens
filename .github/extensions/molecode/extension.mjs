@@ -12,9 +12,9 @@ import { fileURLToPath as fileURLToPath5 } from "node:url";
 
 // src/core/agent-bridge.ts
 import { randomUUID as randomUUID3 } from "node:crypto";
-import fs7 from "node:fs";
+import fs6 from "node:fs";
 import os4 from "node:os";
-import path9 from "node:path";
+import path8 from "node:path";
 
 // src/providers/ai-provider.ts
 import { spawn } from "node:child_process";
@@ -190,7 +190,6 @@ var en = {
     errors: {
       switchTarget: "Failed to switch target.",
       refresh: "Failed to refresh snapshot.",
-      pinChange: "Failed to pin change.",
       agentRun: "Agent execution failed.",
       connectAccount: "Failed to connect account.",
       signOut: "Failed to sign out.",
@@ -588,10 +587,10 @@ var en = {
         short: "Ask about any journey\u2026",
         minimal: "Ask\u2026"
       },
-      build: {
-        long: "Describe a feature or architectural change for the AI agent to build\u2026",
-        medium: "Describe a feature or change to build\u2026",
-        short: "Describe a change\u2026",
+      change: {
+        long: "Describe how this level should change, e.g. split a layer or add a cache\u2026",
+        medium: "Describe how this level should change\u2026",
+        short: "Describe the change\u2026",
         minimal: "Describe\u2026"
       },
       scopedAsk: {
@@ -600,8 +599,8 @@ var en = {
         short: "Ask about this\u2026",
         minimal: "Ask\u2026"
       },
-      scopedBuild: {
-        long: "Describe how this should change for the agent to build\u2026",
+      scopedChange: {
+        long: "Describe how this should change, e.g. split it in two and keep its API\u2026",
         medium: "Describe how this should change\u2026",
         short: "Describe the change\u2026",
         minimal: "Describe\u2026"
@@ -610,41 +609,30 @@ var en = {
     modes: {
       ask: "Ask",
       askTitle: "Ask a question",
-      build: "Build",
-      buildTitle: "Have the agent build a change"
-    },
-    buildTargets: {
-      groupLabel: "What the agent does with it",
-      pr: {
-        label: "PR",
-        submit: "Build",
-        tooltip: "Build it and open a pull request"
-      },
-      local: {
-        label: "Local",
-        submit: "Apply",
-        tooltip: "Apply it to your working tree"
-      },
-      queue: {
-        label: "Queue",
-        submit: "Queue",
-        tooltip: "Pin it to the plan and build it later"
-      }
+      build: "Change",
+      buildTitle: "Describe a change to the design and see it drawn on the map first"
     },
     scope: {
-      clear: "Ask about the whole system instead"
+      clear: "Ask about the whole system instead",
+      thisLevel: "This level",
+      thisLevelHint: "The change is about the whole level on screen. Select a layer or a call to point at it.",
+      pointed: "@{label}",
+      clearPoint: "Change the whole level instead"
     },
     input: {
       askAboutScope: "Ask about {label}",
-      changeScope: "Change {label}",
+      changeScope: "Describe how {label} should change",
       askAboutSystem: "Ask about the system",
-      describeChange: "Describe a change"
+      describeChange: "Describe how this level should change"
     },
     submit: {
       thinking: "Thinking",
       thinkingProgress: "Thinking...",
-      building: "Building",
-      buildingProgress: "Building..."
+      draft: "Draft change",
+      updateDraft: "Update draft",
+      drafting: "Drafting\u2026",
+      stop: "Stop",
+      stopHint: "Stop drawing this draft"
     },
     answer: {
       dismiss: "Dismiss answer",
@@ -665,6 +653,7 @@ var en = {
       file: "File",
       method: "Method",
       handoff: "Handoff",
+      call: "Call",
       suggestion: "Suggestion"
     },
     layer: {
@@ -680,6 +669,9 @@ var en = {
         modified: "This rule was modified in this change.",
         removed: "This rule was removed in this change."
       }
+    },
+    call: {
+      sentence: "One layer uses the other here."
     },
     handoff: {
       title: "Handoff",
@@ -904,17 +896,36 @@ var en = {
   },
   banners: {
     agentRun: {
-      titleRunning: "Agent Executing Architectural Changes",
-      titlePrReadyNumbered: "Pull Request #{number} Ready",
-      titlePrReady: "Pull Request Ready",
-      titleApplied: "Changes Applied Cleanly",
-      titleStopped: "Agent Run Stopped",
-      viewingPrDiff: "Viewing Live PR Diff on Graph",
-      viewPrDiff: "View PR Diff on Graph",
-      prOpenedNumbered: "PR #{number} Opened",
-      prOpened: "PR Opened",
-      logs: "Logs ({count})",
-      dismissAria: "Dismiss agent banner"
+      building: "Building the change",
+      prReadyNumbered: "PR #{number} is ready",
+      prReady: "The PR is ready",
+      appliedLocally: "The change is in your working copy",
+      savedOnBranch: "The change is saved on a new branch",
+      stopped: "The build stopped",
+      phases: {
+        preparing: "Preparing a copy of your code\u2026",
+        changing: "The agent is changing the code\u2026",
+        checking: "Checking the changes\u2026",
+        publishing: "Opening the PR\u2026"
+      },
+      failures: {
+        nothingChanged: "The agent finished without changing any code.",
+        agent: "The coding agent stopped before it finished.",
+        git: "MoleCode could not prepare or save the copy of your code.",
+        draft: "The draft no longer fits the map.",
+        destination: "There is no branch on your repository to open a pull request into.",
+        prNotOpened: "The change is saved on a new branch, but the pull request could not be opened. Details says why.",
+        busy: "Another build is still running. Wait for it to finish.",
+        unknown: "Something went wrong before the build finished."
+      },
+      showingChanges: "Its changes are on the map.",
+      intoDefault: "It went into {branch}, because the branch you were on isn't on your repository: the pull request also carries that branch's own commits.",
+      showChanges: "Show its changes",
+      openPr: "Open PR",
+      retry: "Try again",
+      details: "Details",
+      hideDetails: "Hide details",
+      dismissAria: "Close"
     },
     system: {
       coverage: "{covered}/{total} modules covered"
@@ -1141,7 +1152,8 @@ var en = {
         change: "Changes",
         planned: "Planned",
         improvements: "Improvements",
-        coverage: "Dead code"
+        coverage: "Dead code",
+        draft: "Draft"
       },
       addedBadge: "+ Added",
       removedBadge: "\u2212 Removed",
@@ -1196,11 +1208,17 @@ var en = {
       moveModule: "Move {module} to {to}",
       removeLayer: "Remove \u201C{name}\u201D",
       addCall: "Let {from} call {to}",
-      removeCall: "Stop {from} calling {to}"
+      removeCall: "Stop {from} calling {to}",
+      changeBehaviour: "{name}: {what}",
+      behaviourPublic: "Change what {name} does"
     },
     errors: {
       unknownOp: "MoleCode does not know that design change.",
-      unknownPlan: "That proposal is no longer in the plan.",
+      unknownEdit: "That change is no longer in the draft.",
+      noDraft: "There is no draft to build.",
+      draftEmpty: "The draft has no changes left.",
+      intentEmpty: "Describe the change first.",
+      behaviourEmpty: "Say in a few words what should change.",
       unknownLayer: "The map has no layer \u201C{subject}\u201D any more.",
       rootNotAllowed: "The whole system cannot be changed this way.",
       nameRequired: "Give it a name.",
@@ -1220,77 +1238,68 @@ var en = {
       moduleUnknown: "No layer owns {subject}.",
       moduleAlreadyThere: "{subject} is already in that layer.",
       renameUnchanged: "That is already its name.",
-      saveFailed: "Could not save the proposal."
+      draftFailed: "Could not draw the draft. Try again.",
+      draftCancelled: "Stopped. Nothing was changed.",
+      draftUnclear: "MoleCode couldn't turn that into changes on this level. Try saying it another way.",
+      scopeOffLevel: "What you pointed at is not on this level. Select it here, or go to the level it is on.",
+      draftStale: "This draft no longer fits the map. Draw it again, or discard it to start a new one.",
+      mapRegrouped: "The map's layers were regrouped since this draft was drawn. Draw it again to build it on the map as it is now.",
+      noCommit: "MoleCode can't find the commit this map shows, so there is nothing to build on. Open the repository again and retry.",
+      codeMoved: "The code changed since this draft was drawn. Draw it again to build it on the code as it is now.",
+      draftChanged: "The draft changed while this was being worked on. Look at it again, then try once more.",
+      draftElsewhere: "Your draft is on {subject}. Go there to change it, or discard it to start a new one here.",
+      mapChanged: "The map changed while the draft was being drawn. Try again.",
+      badRequest: "MoleCode could not read that request.",
+      editsConflict: "Two changes in the draft contradict each other. Drop one of them."
     },
-    menu: {
-      group: "Design",
-      addSubLayer: "Add a sub-layer\u2026",
-      addLayerHere: "Add a layer here\u2026",
-      split: "Split this layer\u2026",
-      merge: "Merge with\u2026",
-      rename: "Rename\u2026",
-      moveModule: "Move module to\u2026",
-      remove: "Remove this layer\u2026",
-      addCall: "Add a call to\u2026",
-      removeCall: "Remove this call\u2026",
-      proposalGroup: "Proposal",
-      editProposal: "Edit proposal\u2026",
-      discardProposal: "Discard proposal",
-      implement: "Implement with agent \u2192 PR",
-      plannedKind: "Planned layer"
-    },
-    dialog: {
-      titles: {
-        addLayer: "Add a layer",
-        addSubLayer: "Add a sub-layer to {name}",
-        split: "Split {name}",
-        merge: "Merge {name} with\u2026",
-        rename: "Rename {name}",
-        moveModule: "Move a module",
-        remove: "Remove {name}",
-        addCall: "{name} calls\u2026",
-        removeCall: "Remove the call {from} \u2192 {to}"
-      },
-      intro: "A proposal: the code does not change until an agent implements it.",
-      name: "Name",
-      purpose: "Purpose",
-      purposeHint: "One sentence: what this layer is responsible for.",
-      calls: "It calls",
-      calledBy: "Called by",
-      noSiblings: "No other layers here yet.",
-      splitHint: "Suggested from the calls between its members. Drag a member, or use its arrow, to move it to the other part.",
-      partLabel: "Part {n}",
-      partName: "{name} {n}",
-      moveMember: "Move {name} to {part}",
+    marks: {
+      newLayer: "+ New layer",
+      splitPart: "+ From {name}",
+      merged: "+ Merged",
       members: plural({ one: "{count} member", other: "{count} members" }),
-      mergeWith: "Merge with",
-      mergedName: "Name of the merged layer",
-      module: "Module",
-      moveTo: "Move to",
-      removeWarning: "Its modules stay in the code; the agent works out where they go or what replaces them.",
-      reason: "Why (optional)",
-      why: "Why (optional)",
-      callTarget: "Calls",
-      note: "Anything else the agent should know (optional)",
-      submit: "Add to plan",
-      save: "Save changes",
-      cancel: "Cancel",
-      saving: "Saving\u2026",
-      added: "Added to the plan",
-      discarded: "Proposal discarded",
-      discard: "Discard proposal",
-      close: "Close"
-    },
-    overlay: {
-      badge: "Planned",
-      split: "Split",
-      merge: "Merge into {name}",
-      rename: "Rename to {name}",
-      remove: "Remove",
+      rename: "{from} \u2192 {to}",
+      remove: "Removed",
+      split: plural({ one: "Split", other: "Split in {count}" }),
+      merge: "Merges into {name}",
       moveIn: "+ {module}",
-      moveOut: "{module} moves to {to}",
-      newLayer: "New layer",
-      members: plural({ one: "{count} member", other: "{count} members" })
+      moveOut: "{module} \u2192 {to}",
+      openReason: "{summary}. Open to see why, and keep or drop it."
+    },
+    draft: {
+      fromEarlierProposals: "Your earlier proposals, gathered into one draft."
+    },
+    bar: {
+      label: "Design draft",
+      understood: "I understood:",
+      inYourWords: "Kept in your words. Set up an AI provider in Settings to have it drawn as a design.",
+      revising: "Drawing the draft\u2026",
+      changes: plural({ one: "{count} change", other: "{count} changes" }),
+      reviewCue: "Select a mark on the map to see why, and keep or drop it",
+      showOn: "Show on {name}",
+      compare: "Compare with the map as it is",
+      compareHint: "Compare the draft with the map as it is now (\\)",
+      now: "Now",
+      draft: "Draft",
+      build: "Build PR",
+      building: "Building\u2026",
+      buildHint: "An agent builds exactly this draft and opens a pull request (Ctrl+Enter)",
+      buildBranch: "Build on a branch",
+      buildBranchHint: "This repository has nowhere to open a pull request: an agent builds exactly this draft on a new branch (Ctrl+Enter)",
+      discard: "Discard draft",
+      discarded: "Draft discarded",
+      stale: "The map was drawn again, so this draft no longer fits it.",
+      redraw: "Draw again"
+    },
+    popover: {
+      why: "Why:",
+      noReason: "You asked for this in your own words.",
+      takes: " takes ",
+      listSeparator: ", ",
+      keep: "Keep",
+      kept: "Kept",
+      drop: "Drop",
+      dropHint: "Drop this change (Delete)",
+      close: "Close"
     }
   },
   navigator: {
@@ -1324,8 +1333,6 @@ var en = {
     opacityLabel: "{name} opacity",
     peekingBase: "Peeking base",
     compareWithBase: "Compare vs Base",
-    agentRunning: "Agent running...",
-    runPlanned: plural({ one: "Run {count} Planned \u2192 PR", other: "Run {count} Planned \u2192 PR" }),
     whereYouAreLabel: "Where you are: {path}",
     whereYouAre: "Where you are",
     howToExplore: "How to explore",
@@ -1350,12 +1357,7 @@ var en = {
     glassStrength: "{name} glass: {percent}%",
     peekHint: "Hold to peek at the base; click to keep it",
     compare: "Compare",
-    peekShort: "Base",
-    runPlannedShort: plural({ one: "Run {count} \u2192 PR", other: "Run {count} \u2192 PR" }),
-    runPlannedHint: plural({
-      one: "Run {count} planned change and open a PR",
-      other: "Run {count} planned changes and open a PR"
-    })
+    peekShort: "Base"
   },
   api: {
     errors: {
@@ -2261,6 +2263,7 @@ var en = {
       prOpen: "PR #{number} OPEN",
       merged: "\u2713 MERGED",
       planned: "PLANNED",
+      draft: "DRAFT",
       diff: "DIFF",
       insight: "INSIGHT",
       journey: "JOURNEY",
@@ -2359,6 +2362,7 @@ var en = {
     architecture: {
       changeTitle: "Changes in {scope}",
       plannedTitle: "Planned in {scope}",
+      draftTitle: "Draft for {scope}",
       improvementsTitle: "Improvements in {scope}",
       coverageTitle: "Possibly dead code in {scope}",
       changeSubtitle: plural({ one: "{count} changed module in this layer", other: "{count} changed modules in this layer" }),
@@ -2453,7 +2457,6 @@ var he = {
     errors: {
       switchTarget: "\u05D4\u05D7\u05DC\u05E4\u05EA \u05D4\u05D9\u05E2\u05D3 \u05E0\u05DB\u05E9\u05DC\u05D4.",
       refresh: "\u05E8\u05E2\u05E0\u05D5\u05DF \u05EA\u05DE\u05D5\u05E0\u05EA \u05D4\u05DE\u05E6\u05D1 \u05E0\u05DB\u05E9\u05DC.",
-      pinChange: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05DC\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA \u05E0\u05DB\u05E9\u05DC\u05D4.",
       agentRun: "\u05D4\u05E8\u05E6\u05EA \u05D4\u05E1\u05D5\u05DB\u05DF \u05E0\u05DB\u05E9\u05DC\u05D4.",
       connectAccount: "\u05D7\u05D9\u05D1\u05D5\u05E8 \u05D4\u05D7\u05E9\u05D1\u05D5\u05DF \u05E0\u05DB\u05E9\u05DC.",
       signOut: "\u05D4\u05D4\u05EA\u05E0\u05EA\u05E7\u05D5\u05EA \u05E0\u05DB\u05E9\u05DC\u05D4.",
@@ -2852,9 +2855,9 @@ var he = {
         short: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC \u05DB\u05DC \u05D6\u05E8\u05D9\u05DE\u05D4\u2026",
         minimal: "\u05E9\u05D0\u05DC\u05D4\u2026"
       },
-      build: {
-        long: "\u05EA\u05D9\u05D0\u05D5\u05E8 \u05E9\u05DC \u05E4\u05D9\u05E6\u05F3\u05E8 \u05D0\u05D5 \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E0\u05D9 \u05E9\u05E1\u05D5\u05DB\u05DF \u05D4-AI \u05D9\u05D1\u05E0\u05D4\u2026",
-        medium: "\u05EA\u05D9\u05D0\u05D5\u05E8 \u05E9\u05DC \u05E4\u05D9\u05E6\u05F3\u05E8 \u05D0\u05D5 \u05E9\u05D9\u05E0\u05D5\u05D9 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4\u2026",
+      change: {
+        long: "\u05D0\u05D9\u05DA \u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05DC\u05D4\u05E9\u05EA\u05E0\u05D5\u05EA? \u05DC\u05DE\u05E9\u05DC \u05DC\u05E4\u05E6\u05DC \u05E9\u05DB\u05D1\u05D4 \u05D0\u05D5 \u05DC\u05D4\u05D5\u05E1\u05D9\u05E3 \u05E9\u05DB\u05D1\u05D4 \u05D7\u05D3\u05E9\u05D4\u2026",
+        medium: "\u05D0\u05D9\u05DA \u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05DC\u05D4\u05E9\u05EA\u05E0\u05D5\u05EA\u2026",
         short: "\u05EA\u05D9\u05D0\u05D5\u05E8 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u2026",
         minimal: "\u05EA\u05D9\u05D0\u05D5\u05E8\u2026"
       },
@@ -2864,8 +2867,8 @@ var he = {
         short: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC \u05D6\u05D4\u2026",
         minimal: "\u05E9\u05D0\u05DC\u05D4\u2026"
       },
-      scopedBuild: {
-        long: "\u05D0\u05D9\u05DA \u05D6\u05D4 \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05E9\u05EA\u05E0\u05D5\u05EA? \u05D4\u05E1\u05D5\u05DB\u05DF \u05D9\u05D1\u05E0\u05D4 \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u2026",
+      scopedChange: {
+        long: "\u05D0\u05D9\u05DA \u05D6\u05D4 \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05E9\u05EA\u05E0\u05D5\u05EA? \u05DC\u05DE\u05E9\u05DC \u05DC\u05E4\u05E6\u05DC \u05DC\u05E9\u05E0\u05D9\u05D9\u05DD \u05D5\u05DC\u05E9\u05DE\u05D5\u05E8 \u05E2\u05DC \u05D4-API\u2026",
         medium: "\u05D0\u05D9\u05DA \u05D6\u05D4 \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05E9\u05EA\u05E0\u05D5\u05EA\u2026",
         short: "\u05EA\u05D9\u05D0\u05D5\u05E8 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u2026",
         minimal: "\u05EA\u05D9\u05D0\u05D5\u05E8\u2026"
@@ -2874,41 +2877,30 @@ var he = {
     modes: {
       ask: "\u05E9\u05D0\u05DC\u05D4",
       askTitle: "\u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D0\u05DC\u05D4",
-      build: "\u05D1\u05E0\u05D9\u05D9\u05D4",
-      buildTitle: "\u05DC\u05EA\u05EA \u05DC\u05E1\u05D5\u05DB\u05DF \u05DC\u05D1\u05E0\u05D5\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9"
-    },
-    buildTargets: {
-      groupLabel: "\u05DE\u05D4 \u05D4\u05E1\u05D5\u05DB\u05DF \u05D9\u05E2\u05E9\u05D4 \u05E2\u05DD \u05D6\u05D4",
-      pr: {
-        label: "PR",
-        submit: "\u05D1\u05E0\u05D9\u05D9\u05D4",
-        tooltip: "\u05DC\u05D1\u05E0\u05D5\u05EA \u05D5\u05DC\u05E4\u05EA\u05D5\u05D7 pull request"
-      },
-      local: {
-        label: "\u05DE\u05E7\u05D5\u05DE\u05D9",
-        submit: "\u05D4\u05D7\u05DC\u05D4",
-        tooltip: "\u05DC\u05D4\u05D7\u05D9\u05DC \u05E2\u05DC \u05D4\u05E7\u05D5\u05D3 \u05D4\u05DE\u05E7\u05D5\u05DE\u05D9"
-      },
-      queue: {
-        label: "\u05EA\u05D5\u05E8",
-        submit: "\u05D4\u05D5\u05E1\u05E4\u05D4 \u05DC\u05EA\u05D5\u05E8",
-        tooltip: "\u05DC\u05D4\u05D5\u05E1\u05D9\u05E3 \u05DC\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA \u05D5\u05DC\u05D1\u05E0\u05D5\u05EA \u05D0\u05D7\u05E8 \u05DB\u05DA"
-      }
+      build: "\u05E9\u05D9\u05E0\u05D5\u05D9",
+      buildTitle: "\u05DC\u05EA\u05D0\u05E8 \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D1\u05E2\u05D9\u05E6\u05D5\u05D1 \u05D5\u05DC\u05E8\u05D0\u05D5\u05EA \u05D0\u05D5\u05EA\u05D5 \u05DE\u05E6\u05D5\u05D9\u05E8 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4 \u05DC\u05E4\u05E0\u05D9 \u05E9\u05D1\u05D5\u05E0\u05D9\u05DD"
     },
     scope: {
-      clear: "\u05DC\u05E9\u05D0\u05D5\u05DC \u05E2\u05DC \u05DB\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05D1\u05DE\u05E7\u05D5\u05DD \u05E2\u05DC \u05D4\u05E4\u05E8\u05D9\u05D8 \u05D4\u05D6\u05D4"
+      clear: "\u05DC\u05E9\u05D0\u05D5\u05DC \u05E2\u05DC \u05DB\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05D1\u05DE\u05E7\u05D5\u05DD \u05E2\u05DC \u05D4\u05E4\u05E8\u05D9\u05D8 \u05D4\u05D6\u05D4",
+      thisLevel: "\u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5",
+      thisLevelHint: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E0\u05D5\u05D2\u05E2 \u05DC\u05DB\u05DC \u05D4\u05E8\u05DE\u05D4 \u05E9\u05E2\u05DC \u05D4\u05DE\u05E1\u05DA. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05D7\u05D5\u05E8 \u05E9\u05DB\u05D1\u05D4 \u05D0\u05D5 \u05E7\u05E8\u05D9\u05D0\u05D4 \u05DB\u05D3\u05D9 \u05DC\u05DB\u05D5\u05D5\u05DF \u05D0\u05DC\u05D9\u05D4.",
+      pointed: "{label}",
+      clearPoint: "\u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05EA \u05DB\u05DC \u05D4\u05E8\u05DE\u05D4 \u05D1\u05DE\u05E7\u05D5\u05DD"
     },
     input: {
       askAboutScope: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC {label}",
-      changeScope: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D1-{label}",
+      changeScope: "\u05D0\u05D9\u05DA \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05EA {label}",
       askAboutSystem: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA",
-      describeChange: "\u05EA\u05D9\u05D0\u05D5\u05E8 \u05E9\u05D9\u05E0\u05D5\u05D9"
+      describeChange: "\u05D0\u05D9\u05DA \u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05DC\u05D4\u05E9\u05EA\u05E0\u05D5\u05EA"
     },
     submit: {
       thinking: "\u05D7\u05D5\u05E9\u05D1",
       thinkingProgress: "\u05D7\u05D5\u05E9\u05D1\u2026",
-      building: "\u05D1\u05D5\u05E0\u05D4",
-      buildingProgress: "\u05D1\u05D5\u05E0\u05D4\u2026"
+      draft: "\u05E9\u05E8\u05D8\u05D5\u05D8 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9",
+      updateDraft: "\u05E2\u05D3\u05DB\u05D5\u05DF \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4",
+      drafting: "\u05DE\u05E9\u05E8\u05D8\u05D8\u05D9\u05DD\u2026",
+      stop: "\u05E2\u05E6\u05D9\u05E8\u05D4",
+      stopHint: "\u05DC\u05E2\u05E6\u05D5\u05E8 \u05D0\u05EA \u05E9\u05E8\u05D8\u05D5\u05D8 \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4"
     },
     answer: {
       dismiss: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4",
@@ -2929,6 +2921,7 @@ var he = {
       file: "\u05E7\u05D5\u05D1\u05E5",
       method: "\u05DE\u05EA\u05D5\u05D3\u05D4",
       handoff: "\u05D4\u05E2\u05D1\u05E8\u05D4",
+      call: "\u05E7\u05E8\u05D9\u05D0\u05D4",
       suggestion: "\u05D4\u05E6\u05E2\u05D4"
     },
     layer: {
@@ -2945,6 +2938,9 @@ var he = {
         modified: "\u05D4\u05DB\u05DC\u05DC \u05D4\u05D6\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4 \u05D1\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4.",
         removed: "\u05D4\u05DB\u05DC\u05DC \u05D4\u05D6\u05D4 \u05D4\u05D5\u05E1\u05E8 \u05D1\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4."
       }
+    },
+    call: {
+      sentence: "\u05DB\u05D0\u05DF \u05E9\u05DB\u05D1\u05D4 \u05D0\u05D7\u05EA \u05E0\u05E2\u05D6\u05E8\u05EA \u05D1\u05E9\u05E0\u05D9\u05D9\u05D4."
     },
     handoff: {
       title: "\u05D4\u05E2\u05D1\u05E8\u05D4",
@@ -3173,17 +3169,36 @@ var he = {
   },
   banners: {
     agentRun: {
-      titleRunning: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05DE\u05D1\u05E6\u05E2 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4",
-      titlePrReadyNumbered: "Pull Request #{number} \u05DE\u05D5\u05DB\u05DF",
-      titlePrReady: "\u05D4-Pull Request \u05DE\u05D5\u05DB\u05DF",
-      titleApplied: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D4\u05D5\u05D7\u05DC\u05D5 \u05D1\u05D4\u05E6\u05DC\u05D7\u05D4",
-      titleStopped: "\u05E8\u05D9\u05E6\u05EA \u05D4\u05E1\u05D5\u05DB\u05DF \u05E0\u05E2\u05E6\u05E8\u05D4",
-      viewingPrDiff: "\u05D4-diff \u05D4\u05D7\u05D9 \u05E9\u05DC \u05D4-PR \u05DE\u05D5\u05E6\u05D2 \u05D1\u05D2\u05E8\u05E3",
-      viewPrDiff: "\u05D4\u05E6\u05D2\u05EA \u05D4-diff \u05E9\u05DC \u05D4-PR \u05D1\u05D2\u05E8\u05E3",
-      prOpenedNumbered: "PR #{number} \u05E0\u05E4\u05EA\u05D7",
-      prOpened: "\u05D4-PR \u05E0\u05E4\u05EA\u05D7",
-      logs: "\u05DC\u05D5\u05D2\u05D9\u05DD ({count})",
-      dismissAria: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05D4\u05D5\u05D3\u05E2\u05D4 \u05E9\u05DC \u05D4\u05E1\u05D5\u05DB\u05DF"
+      building: "\u05D1\u05D5\u05E0\u05D9\u05DD \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9",
+      prReadyNumbered: "PR #{number} \u05DE\u05D5\u05DB\u05DF",
+      prReady: "\u05D4-PR \u05DE\u05D5\u05DB\u05DF",
+      appliedLocally: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E0\u05DE\u05E6\u05D0 \u05D1\u05E2\u05D5\u05EA\u05E7 \u05D4\u05DE\u05E7\u05D5\u05DE\u05D9 \u05E9\u05DC\u05DA",
+      savedOnBranch: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E0\u05E9\u05DE\u05E8 \u05D1-branch \u05D7\u05D3\u05E9",
+      stopped: "\u05D4\u05D1\u05E0\u05D9\u05D9\u05D4 \u05E0\u05E2\u05E6\u05E8\u05D4",
+      phases: {
+        preparing: "\u05DE\u05DB\u05D9\u05E0\u05D9\u05DD \u05E2\u05D5\u05EA\u05E7 \u05E9\u05DC \u05D4\u05E7\u05D5\u05D3\u2026",
+        changing: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05DE\u05E9\u05E0\u05D4 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3\u2026",
+        checking: "\u05D1\u05D5\u05D3\u05E7\u05D9\u05DD \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD\u2026",
+        publishing: "\u05E4\u05D5\u05EA\u05D7\u05D9\u05DD \u05D0\u05EA \u05D4-PR\u2026"
+      },
+      failures: {
+        nothingChanged: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05E1\u05D9\u05D9\u05DD \u05D1\u05DC\u05D9 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05E3 \u05E9\u05D5\u05E8\u05EA \u05E7\u05D5\u05D3.",
+        agent: "\u05E1\u05D5\u05DB\u05DF \u05D4\u05E7\u05D5\u05D3 \u05E0\u05E2\u05E6\u05E8 \u05DC\u05E4\u05E0\u05D9 \u05E9\u05E1\u05D9\u05D9\u05DD.",
+        git: "MoleCode \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05DC\u05D4\u05DB\u05D9\u05DF \u05D0\u05D5 \u05DC\u05E9\u05DE\u05D5\u05E8 \u05D0\u05EA \u05D4\u05E2\u05D5\u05EA\u05E7 \u05E9\u05DC \u05D4\u05E7\u05D5\u05D3.",
+        draft: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05EA\u05D0\u05D9\u05DE\u05D4 \u05DC\u05DE\u05E4\u05D4.",
+        destination: "\u05D0\u05D9\u05DF \u05D1\u05DE\u05D0\u05D2\u05E8 \u05E9\u05DC\u05DA branch \u05E9\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05DC\u05D9\u05D5 pull request.",
+        prNotOpened: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E0\u05E9\u05DE\u05E8 \u05D1-branch \u05D7\u05D3\u05E9, \u05D0\u05D1\u05DC \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05E0\u05D5 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05EA \u05D4-pull request. \u05D1\u05E4\u05E8\u05D8\u05D9\u05DD \u05DB\u05EA\u05D5\u05D1 \u05DC\u05DE\u05D4.",
+        busy: "\u05D1\u05E0\u05D9\u05D9\u05D4 \u05D0\u05D7\u05E8\u05EA \u05E2\u05D3\u05D9\u05D9\u05DF \u05E8\u05E6\u05D4. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D7\u05DB\u05D5\u05EA \u05E9\u05EA\u05E1\u05EA\u05D9\u05D9\u05DD.",
+        unknown: "\u05DE\u05E9\u05D4\u05D5 \u05D4\u05E9\u05EA\u05D1\u05E9 \u05DC\u05E4\u05E0\u05D9 \u05E9\u05D4\u05D1\u05E0\u05D9\u05D9\u05D4 \u05D4\u05E1\u05EA\u05D9\u05D9\u05DE\u05D4."
+      },
+      showingChanges: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05E9\u05DC\u05D5 \u05DE\u05D5\u05E6\u05D2\u05D9\u05DD \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4.",
+      intoDefault: "\u05D4\u05D5\u05D0 \u05E0\u05E4\u05EA\u05D7 \u05D0\u05DC {branch}, \u05DB\u05D9 \u05D4-branch \u05E9\u05E2\u05D1\u05D3\u05EA \u05E2\u05DC\u05D9\u05D5 \u05DC\u05D0 \u05E0\u05DE\u05E6\u05D0 \u05D1\u05DE\u05D0\u05D2\u05E8: \u05D4-pull request \u05DB\u05D5\u05DC\u05DC \u05D2\u05DD \u05D0\u05EA \u05D4-commits \u05E9\u05DC \u05D4-branch \u05D4\u05D6\u05D4.",
+      showChanges: "\u05D4\u05E6\u05D2\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05E9\u05DC\u05D5",
+      openPr: "\u05E4\u05EA\u05D9\u05D7\u05EA \u05D4-PR",
+      retry: "\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1",
+      details: "\u05E4\u05E8\u05D8\u05D9\u05DD",
+      hideDetails: "\u05D4\u05E1\u05EA\u05E8\u05EA \u05D4\u05E4\u05E8\u05D8\u05D9\u05DD",
+      dismissAria: "\u05E1\u05D2\u05D9\u05E8\u05D4"
     },
     system: {
       coverage: "{covered}/{total} \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05DE\u05DB\u05D5\u05E1\u05D9\u05DD"
@@ -3410,7 +3425,8 @@ var he = {
         change: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD",
         planned: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF",
         improvements: "\u05E9\u05D9\u05E4\u05D5\u05E8\u05D9\u05DD",
-        coverage: "\u05E7\u05D5\u05D3 \u05DE\u05EA"
+        coverage: "\u05E7\u05D5\u05D3 \u05DE\u05EA",
+        draft: "\u05D8\u05D9\u05D5\u05D8\u05D4"
       },
       addedBadge: "+ \u05E0\u05D5\u05E1\u05E3",
       removedBadge: "\u2212 \u05D4\u05D5\u05E1\u05E8",
@@ -3459,18 +3475,24 @@ var he = {
     summary: {
       topLevel: "\u05D4\u05E8\u05DE\u05D4 \u05D4\u05E2\u05DC\u05D9\u05D5\u05E0\u05D4",
       addLayer: '\u05D4\u05D5\u05E1\u05E4\u05EA "{name}" \u05D0\u05DC {parent}',
-      splitLayer: '\u05E4\u05D9\u05E6\u05D5\u05DC "{name}" \u05DC-{parts}',
+      splitLayer: '\u05E4\u05D9\u05E6\u05D5\u05DC "{name}" \u05DC\u05E9\u05DB\u05D1\u05D5\u05EA: {parts}',
       mergeLayers: '\u05D0\u05D9\u05D7\u05D5\u05D3 {layers} \u05DC\u05E9\u05DB\u05D1\u05D4 "{name}"',
-      renameLayer: '\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05E9\u05DD "{from}" \u05DC-"{to}"',
+      renameLayer: '\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05E9\u05DD \u05DE-"{from}" \u05DC-"{to}"',
       moveModule: "\u05D4\u05E2\u05D1\u05E8\u05EA {module} \u05D0\u05DC {to}",
       removeLayer: '\u05D4\u05E1\u05E8\u05EA "{name}"',
       addCall: "{from} \u05EA\u05E7\u05E8\u05D0 \u05DC-{to}",
-      removeCall: "{from} \u05EA\u05E4\u05E1\u05D9\u05E7 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05DC-{to}"
+      removeCall: "{from} \u05EA\u05E4\u05E1\u05D9\u05E7 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05DC-{to}",
+      changeBehaviour: "{name}: {what}",
+      behaviourPublic: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D1\u05D4\u05EA\u05E0\u05D4\u05D2\u05D5\u05EA \u05E9\u05DC {name}"
     },
     errors: {
       unknownOp: "MoleCode \u05DC\u05D0 \u05DE\u05DB\u05D9\u05E8 \u05D0\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05E2\u05D9\u05E6\u05D5\u05D1 \u05D4\u05D6\u05D4.",
-      unknownPlan: "\u05D4\u05D4\u05E6\u05E2\u05D4 \u05D4\u05D6\u05D5 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05D1\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA.",
-      unknownLayer: '\u05D1\u05DE\u05E4\u05D4 \u05DB\u05D1\u05E8 \u05D0\u05D9\u05DF \u05E9\u05DB\u05D1\u05D4 "{subject}".',
+      unknownEdit: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05D1\u05D8\u05D9\u05D5\u05D8\u05D4.",
+      noDraft: "\u05D0\u05D9\u05DF \u05D8\u05D9\u05D5\u05D8\u05D4 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4.",
+      draftEmpty: "\u05DC\u05D0 \u05E0\u05E9\u05D0\u05E8\u05D5 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05D8\u05D9\u05D5\u05D8\u05D4.",
+      intentEmpty: "\u05E7\u05D5\u05D3\u05DD \u05E6\u05E8\u05D9\u05DA \u05DC\u05EA\u05D0\u05E8 \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9.",
+      behaviourEmpty: "\u05E6\u05E8\u05D9\u05DA \u05DC\u05D5\u05DE\u05E8 \u05D1\u05DB\u05DE\u05D4 \u05DE\u05D9\u05DC\u05D9\u05DD \u05DE\u05D4 \u05DE\u05E9\u05EA\u05E0\u05D4.",
+      unknownLayer: '\u05D1\u05DE\u05E4\u05D4 \u05DB\u05D1\u05E8 \u05D0\u05D9\u05DF \u05E9\u05DB\u05D1\u05D4 \u05D1\u05E9\u05DD "{subject}".',
       rootNotAllowed: "\u05D0\u05D9 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05E0\u05D5\u05EA \u05DB\u05DA \u05D0\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05DB\u05D5\u05DC\u05D4.",
       nameRequired: "\u05E6\u05E8\u05D9\u05DA \u05DC\u05EA\u05EA \u05E9\u05DD.",
       nameTooLong: "\u05D4\u05E9\u05DD \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05D9\u05D5\u05EA \u05E7\u05E6\u05E8 \u05DE-60 \u05EA\u05D5\u05D5\u05D9\u05DD.",
@@ -3489,77 +3511,68 @@ var he = {
       moduleUnknown: "\u05D0\u05E3 \u05E9\u05DB\u05D1\u05D4 \u05DC\u05D0 \u05DE\u05D7\u05D6\u05D9\u05E7\u05D4 \u05D0\u05EA {subject}.",
       moduleAlreadyThere: "{subject} \u05DB\u05D1\u05E8 \u05E0\u05DE\u05E6\u05D0 \u05D1\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5.",
       renameUnchanged: "\u05D6\u05D4 \u05DB\u05D1\u05E8 \u05D4\u05E9\u05DD \u05E9\u05DC\u05D4.",
-      saveFailed: "\u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05E0\u05D5 \u05DC\u05E9\u05DE\u05D5\u05E8 \u05D0\u05EA \u05D4\u05D4\u05E6\u05E2\u05D4."
+      draftFailed: "\u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05E0\u05D5 \u05DC\u05E9\u05E8\u05D8\u05D8 \u05D0\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
+      draftCancelled: "\u05E0\u05E2\u05E6\u05E8. \u05E9\u05D5\u05DD \u05D3\u05D1\u05E8 \u05DC\u05D0 \u05D4\u05E9\u05EA\u05E0\u05D4.",
+      draftUnclear: "MoleCode \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05DC\u05D4\u05E4\u05D5\u05DA \u05D0\u05EA \u05D6\u05D4 \u05DC\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E0\u05E1\u05D5\u05EA \u05DC\u05E0\u05E1\u05D7 \u05D0\u05EA \u05D6\u05D4 \u05D0\u05D7\u05E8\u05EA.",
+      scopeOffLevel: "\u05DE\u05D4 \u05E9\u05D1\u05D7\u05E8\u05EA \u05DC\u05D0 \u05E0\u05DE\u05E6\u05D0 \u05D1\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05D7\u05D5\u05E8 \u05DE\u05E9\u05D4\u05D5 \u05DB\u05D0\u05DF, \u05D0\u05D5 \u05DC\u05E2\u05D1\u05D5\u05E8 \u05DC\u05E8\u05DE\u05D4 \u05E9\u05D1\u05D4 \u05D4\u05D5\u05D0 \u05E0\u05DE\u05E6\u05D0.",
+      draftStale: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D4\u05D6\u05D5 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05EA\u05D0\u05D9\u05DE\u05D4 \u05DC\u05DE\u05E4\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05E8\u05D8\u05D8 \u05D0\u05D5\u05EA\u05D4 \u05E9\u05D5\u05D1, \u05D0\u05D5 \u05DC\u05D1\u05D8\u05DC \u05D0\u05D5\u05EA\u05D4 \u05D5\u05DC\u05D4\u05EA\u05D7\u05D9\u05DC \u05D8\u05D9\u05D5\u05D8\u05D4 \u05D7\u05D3\u05E9\u05D4.",
+      mapRegrouped: "\u05D4\u05E9\u05DB\u05D1\u05D5\u05EA \u05D1\u05DE\u05E4\u05D4 \u05E1\u05D5\u05D3\u05E8\u05D5 \u05DE\u05D7\u05D3\u05E9 \u05DE\u05D0\u05D6 \u05E9\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05D5\u05E8\u05D8\u05D8\u05D4. \u05DB\u05D3\u05D9 \u05DC\u05D1\u05E0\u05D5\u05EA \u05D0\u05D5\u05EA\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4 \u05DB\u05E4\u05D9 \u05E9\u05D4\u05D9\u05D0 \u05E2\u05DB\u05E9\u05D9\u05D5, \u05E6\u05E8\u05D9\u05DA \u05DC\u05E9\u05E8\u05D8\u05D8 \u05D0\u05D5\u05EA\u05D4 \u05E9\u05D5\u05D1.",
+      noCommit: "MoleCode \u05DC\u05D0 \u05DE\u05D5\u05E6\u05D0 \u05D0\u05EA \u05D4-commit \u05E9\u05D4\u05DE\u05E4\u05D4 \u05DE\u05E6\u05D9\u05D2\u05D4, \u05D0\u05D6 \u05D0\u05D9\u05DF \u05E2\u05DC \u05DE\u05D4 \u05DC\u05D1\u05E0\u05D5\u05EA. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05EA \u05D4\u05DE\u05D0\u05D2\u05E8 \u05E9\u05D5\u05D1 \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
+      codeMoved: "\u05D4\u05E7\u05D5\u05D3 \u05D4\u05E9\u05EA\u05E0\u05D4 \u05DE\u05D0\u05D6 \u05E9\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05D5\u05E8\u05D8\u05D8\u05D4. \u05DB\u05D3\u05D9 \u05DC\u05D1\u05E0\u05D5\u05EA \u05D0\u05D5\u05EA\u05D4 \u05E2\u05DC \u05D4\u05E7\u05D5\u05D3 \u05D4\u05E2\u05D3\u05DB\u05E0\u05D9, \u05E6\u05E8\u05D9\u05DA \u05DC\u05E9\u05E8\u05D8\u05D8 \u05D0\u05D5\u05EA\u05D4 \u05E9\u05D5\u05D1.",
+      draftChanged: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D4\u05E9\u05EA\u05E0\u05EA\u05D4 \u05D1\u05D6\u05DE\u05DF \u05E9\u05E2\u05D1\u05D3\u05E0\u05D5 \u05E2\u05DC\u05D9\u05D4. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D4\u05E1\u05EA\u05DB\u05DC \u05E2\u05DC\u05D9\u05D4 \u05E9\u05D5\u05D1 \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E2\u05D5\u05D3 \u05E4\u05E2\u05DD.",
+      draftElsewhere: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05DC\u05DA \u05E0\u05DE\u05E6\u05D0\u05EA \u05D1-{subject}. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E2\u05D1\u05D5\u05E8 \u05DC\u05E9\u05DD \u05DB\u05D3\u05D9 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05D5\u05EA\u05D4, \u05D0\u05D5 \u05DC\u05D1\u05D8\u05DC \u05D0\u05D5\u05EA\u05D4 \u05D5\u05DC\u05D4\u05EA\u05D7\u05D9\u05DC \u05DB\u05D0\u05DF \u05D8\u05D9\u05D5\u05D8\u05D4 \u05D7\u05D3\u05E9\u05D4.",
+      mapChanged: "\u05D4\u05DE\u05E4\u05D4 \u05D4\u05E9\u05EA\u05E0\u05EA\u05D4 \u05D1\u05D6\u05DE\u05DF \u05E9\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05D5\u05E8\u05D8\u05D8\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
+      badRequest: "MoleCode \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05D0\u05EA \u05D4\u05D1\u05E7\u05E9\u05D4.",
+      editsConflict: "\u05E9\u05E0\u05D9 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E1\u05D5\u05EA\u05E8\u05D9\u05DD \u05D6\u05D4 \u05D0\u05EA \u05D6\u05D4. \u05E6\u05E8\u05D9\u05DA \u05DC\u05D5\u05D5\u05EA\u05E8 \u05E2\u05DC \u05D0\u05D7\u05D3 \u05DE\u05D4\u05DD."
     },
-    menu: {
-      group: "\u05E2\u05D9\u05E6\u05D5\u05D1",
-      addSubLayer: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05EA\u05EA-\u05E9\u05DB\u05D1\u05D4\u2026",
-      addLayerHere: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05E9\u05DB\u05D1\u05D4 \u05DB\u05D0\u05DF\u2026",
-      split: "\u05E4\u05D9\u05E6\u05D5\u05DC \u05D4\u05E9\u05DB\u05D1\u05D4\u2026",
-      merge: "\u05D0\u05D9\u05D7\u05D5\u05D3 \u05E2\u05DD\u2026",
-      rename: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E9\u05DD\u2026",
-      moveModule: "\u05D4\u05E2\u05D1\u05E8\u05EA \u05DE\u05D5\u05D3\u05D5\u05DC \u05D0\u05DC\u2026",
-      remove: "\u05D4\u05E1\u05E8\u05EA \u05D4\u05E9\u05DB\u05D1\u05D4\u2026",
-      addCall: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05E7\u05E8\u05D9\u05D0\u05D4 \u05D0\u05DC\u2026",
-      removeCall: "\u05D4\u05E1\u05E8\u05EA \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4\u2026",
-      proposalGroup: "\u05D4\u05E6\u05E2\u05D4",
-      editProposal: "\u05E2\u05E8\u05D9\u05DB\u05EA \u05D4\u05D4\u05E6\u05E2\u05D4\u2026",
-      discardProposal: "\u05D1\u05D9\u05D8\u05D5\u05DC \u05D4\u05D4\u05E6\u05E2\u05D4",
-      implement: "\u05DE\u05D9\u05DE\u05D5\u05E9 \u05E2\u05DD \u05E1\u05D5\u05DB\u05DF \u2190 PR",
-      plannedKind: "\u05E9\u05DB\u05D1\u05D4 \u05DE\u05EA\u05D5\u05DB\u05E0\u05E0\u05EA"
-    },
-    dialog: {
-      titles: {
-        addLayer: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05E9\u05DB\u05D1\u05D4",
-        addSubLayer: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05EA\u05EA-\u05E9\u05DB\u05D1\u05D4 \u05D0\u05DC {name}",
-        split: "\u05E4\u05D9\u05E6\u05D5\u05DC {name}",
-        merge: "\u05D0\u05D9\u05D7\u05D5\u05D3 {name} \u05E2\u05DD\u2026",
-        rename: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05E9\u05DD \u05E9\u05DC {name}",
-        moveModule: "\u05D4\u05E2\u05D1\u05E8\u05EA \u05DE\u05D5\u05D3\u05D5\u05DC",
-        remove: "\u05D4\u05E1\u05E8\u05EA {name}",
-        addCall: "{name} \u05E7\u05D5\u05E8\u05D0\u05EA \u05D0\u05DC\u2026",
-        removeCall: "\u05D4\u05E1\u05E8\u05EA \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 {from} \u2190 {to}"
-      },
-      intro: "\u05D6\u05D5 \u05D4\u05E6\u05E2\u05D4: \u05D4\u05E7\u05D5\u05D3 \u05DC\u05D0 \u05DE\u05E9\u05EA\u05E0\u05D4 \u05E2\u05D3 \u05E9\u05E1\u05D5\u05DB\u05DF \u05DE\u05DE\u05DE\u05E9 \u05D0\u05D5\u05EA\u05D4.",
-      name: "\u05E9\u05DD",
-      purpose: "\u05EA\u05E4\u05E7\u05D9\u05D3",
-      purposeHint: "\u05DE\u05E9\u05E4\u05D8 \u05D0\u05D7\u05D3: \u05E2\u05DC \u05DE\u05D4 \u05D4\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5 \u05D0\u05D7\u05E8\u05D0\u05D9\u05EA.",
-      calls: "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D0\u05DC",
-      calledBy: "\u05E0\u05E7\u05E8\u05D0\u05EA \u05DE",
-      noSiblings: "\u05D0\u05D9\u05DF \u05DB\u05D0\u05DF \u05E2\u05D3\u05D9\u05D9\u05DF \u05E9\u05DB\u05D1\u05D5\u05EA \u05D0\u05D7\u05E8\u05D5\u05EA.",
-      splitHint: "\u05D4\u05E6\u05E2\u05D4 \u05DC\u05E4\u05D9 \u05D4\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05D1\u05D9\u05DF \u05D4\u05E8\u05DB\u05D9\u05D1\u05D9\u05DD. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D2\u05E8\u05D5\u05E8 \u05E8\u05DB\u05D9\u05D1, \u05D0\u05D5 \u05DC\u05DC\u05D7\u05D5\u05E5 \u05E2\u05DC \u05D4\u05D7\u05E5 \u05E9\u05DC\u05D5, \u05DB\u05D3\u05D9 \u05DC\u05D4\u05E2\u05D1\u05D9\u05E8 \u05D0\u05D5\u05EA\u05D5 \u05DC\u05D7\u05DC\u05E7 \u05D4\u05E9\u05E0\u05D9.",
-      partLabel: "\u05D7\u05DC\u05E7 {n}",
-      partName: "{name} {n}",
-      moveMember: "\u05D4\u05E2\u05D1\u05E8\u05EA {name} \u05D0\u05DC {part}",
+    marks: {
+      newLayer: "+ \u05E9\u05DB\u05D1\u05D4 \u05D7\u05D3\u05E9\u05D4",
+      splitPart: "+ \u05DE\u05EA\u05D5\u05DA {name}",
+      merged: "+ \u05DE\u05D0\u05D5\u05D7\u05D3\u05EA",
       members: plural({ one: "\u05E8\u05DB\u05D9\u05D1 \u05D0\u05D7\u05D3", two: "\u05E9\u05E0\u05D9 \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD", other: "{count} \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD" }),
-      mergeWith: "\u05D0\u05D9\u05D7\u05D5\u05D3 \u05E2\u05DD",
-      mergedName: "\u05E9\u05DD \u05D4\u05E9\u05DB\u05D1\u05D4 \u05D4\u05DE\u05D0\u05D5\u05D7\u05D3\u05EA",
-      module: "\u05DE\u05D5\u05D3\u05D5\u05DC",
-      moveTo: "\u05D4\u05E2\u05D1\u05E8\u05D4 \u05D0\u05DC",
-      removeWarning: "\u05D4\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05DC\u05D4 \u05E0\u05E9\u05D0\u05E8\u05D9\u05DD \u05D1\u05E7\u05D5\u05D3; \u05D4\u05E1\u05D5\u05DB\u05DF \u05D9\u05D7\u05DC\u05D9\u05D8 \u05DC\u05D0\u05DF \u05D4\u05DD \u05E2\u05D5\u05D1\u05E8\u05D9\u05DD \u05D0\u05D5 \u05DE\u05D4 \u05DE\u05D7\u05DC\u05D9\u05E3 \u05D0\u05D5\u05EA\u05DD.",
-      reason: "\u05DC\u05DE\u05D4 (\u05DC\u05D0 \u05D7\u05D5\u05D1\u05D4)",
-      why: "\u05DC\u05DE\u05D4 (\u05DC\u05D0 \u05D7\u05D5\u05D1\u05D4)",
-      callTarget: "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D0\u05DC",
-      note: "\u05E2\u05D5\u05D3 \u05DE\u05E9\u05D4\u05D5 \u05E9\u05D4\u05E1\u05D5\u05DB\u05DF \u05E6\u05E8\u05D9\u05DA \u05DC\u05D3\u05E2\u05EA (\u05DC\u05D0 \u05D7\u05D5\u05D1\u05D4)",
-      submit: "\u05D4\u05D5\u05E1\u05E4\u05D4 \u05DC\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA",
-      save: "\u05E9\u05DE\u05D9\u05E8\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD",
-      cancel: "\u05D1\u05D9\u05D8\u05D5\u05DC",
-      saving: "\u05E9\u05D5\u05DE\u05E8\u05D9\u05DD\u2026",
-      added: "\u05E0\u05D5\u05E1\u05E3 \u05DC\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA",
-      discarded: "\u05D4\u05D4\u05E6\u05E2\u05D4 \u05D1\u05D5\u05D8\u05DC\u05D4",
-      discard: "\u05D1\u05D9\u05D8\u05D5\u05DC \u05D4\u05D4\u05E6\u05E2\u05D4",
-      close: "\u05E1\u05D2\u05D9\u05E8\u05D4"
-    },
-    overlay: {
-      badge: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF",
-      split: "\u05E4\u05D9\u05E6\u05D5\u05DC",
-      merge: "\u05D0\u05D9\u05D7\u05D5\u05D3 \u05DC\u05E9\u05DB\u05D1\u05D4 {name}",
-      rename: "\u05E9\u05DD \u05D7\u05D3\u05E9: {name}",
-      remove: "\u05D4\u05E1\u05E8\u05D4",
+      rename: "{from} \u2190 {to}",
+      remove: "\u05DC\u05D4\u05E1\u05E8\u05D4",
+      split: plural({ one: "\u05E4\u05D9\u05E6\u05D5\u05DC", two: "\u05E4\u05D9\u05E6\u05D5\u05DC \u05DC\u05E9\u05EA\u05D9\u05D9\u05DD", other: "\u05E4\u05D9\u05E6\u05D5\u05DC \u05DC-{count}" }),
+      merge: "\u05DE\u05EA\u05D0\u05D7\u05D3\u05EA \u05DC\u05EA\u05D5\u05DA {name}",
       moveIn: "+ {module}",
-      moveOut: "{module} \u05E2\u05D5\u05D1\u05E8 \u05D0\u05DC {to}",
-      newLayer: "\u05E9\u05DB\u05D1\u05D4 \u05D7\u05D3\u05E9\u05D4",
-      members: plural({ one: "\u05E8\u05DB\u05D9\u05D1 \u05D0\u05D7\u05D3", two: "\u05E9\u05E0\u05D9 \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD", other: "{count} \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD" })
+      moveOut: "{module} \u2190 {to}",
+      openReason: "{summary}. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05DB\u05D3\u05D9 \u05DC\u05E8\u05D0\u05D5\u05EA \u05DC\u05DE\u05D4, \u05D5\u05DC\u05D4\u05E9\u05D0\u05D9\u05E8 \u05D0\u05D5 \u05DC\u05D4\u05E1\u05D9\u05E8."
+    },
+    draft: {
+      fromEarlierProposals: "\u05D4\u05D4\u05E6\u05E2\u05D5\u05EA \u05D4\u05E7\u05D5\u05D3\u05DE\u05D5\u05EA \u05E9\u05DC\u05DA, \u05DE\u05E7\u05D5\u05D1\u05E6\u05D5\u05EA \u05D1\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D0\u05D7\u05EA."
+    },
+    bar: {
+      label: "\u05D8\u05D9\u05D5\u05D8\u05EA \u05E2\u05D9\u05E6\u05D5\u05D1",
+      understood: "\u05D4\u05D1\u05E0\u05EA\u05D9:",
+      inYourWords: "\u05E0\u05E9\u05DE\u05E8\u05D4 \u05D1\u05DE\u05D9\u05DC\u05D9\u05DD \u05E9\u05DC\u05DA. \u05DB\u05D3\u05D9 \u05DC\u05E9\u05E8\u05D8\u05D8 \u05D0\u05D5\u05EA\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4, \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05D2\u05D3\u05D9\u05E8 \u05E1\u05E4\u05E7 AI \u05D1\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA.",
+      revising: "\u05DE\u05E9\u05E8\u05D8\u05D8\u05D9\u05DD \u05D0\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4\u2026",
+      changes: plural({ one: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D0\u05D7\u05D3", two: "\u05E9\u05E0\u05D9 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD", other: "{count} \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD" }),
+      reviewCue: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05D7\u05D5\u05E8 \u05E1\u05D9\u05DE\u05D5\u05DF \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4 \u05DB\u05D3\u05D9 \u05DC\u05E8\u05D0\u05D5\u05EA \u05DC\u05DE\u05D4, \u05D5\u05DC\u05D4\u05E9\u05D0\u05D9\u05E8 \u05D0\u05D5 \u05DC\u05D4\u05E1\u05D9\u05E8 \u05D0\u05D5\u05EA\u05D5",
+      showOn: "\u05D4\u05E6\u05D2\u05D4 \u05D1-{name}",
+      compare: "\u05D4\u05E9\u05D5\u05D5\u05D0\u05D4 \u05DC\u05DE\u05E4\u05D4 \u05DB\u05E4\u05D9 \u05E9\u05D4\u05D9\u05D0",
+      compareHint: "\u05D4\u05E9\u05D5\u05D5\u05D0\u05D4 \u05E9\u05DC \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05DC\u05DE\u05E4\u05D4 \u05DB\u05E4\u05D9 \u05E9\u05D4\u05D9\u05D0 \u05E2\u05DB\u05E9\u05D9\u05D5 (\\)",
+      now: "\u05E2\u05DB\u05E9\u05D9\u05D5",
+      draft: "\u05D8\u05D9\u05D5\u05D8\u05D4",
+      build: "\u05D9\u05E6\u05D9\u05E8\u05EA PR",
+      building: "\u05D1\u05D5\u05E0\u05D9\u05DD\u2026",
+      buildHint: "\u05E1\u05D5\u05DB\u05DF \u05D1\u05D5\u05E0\u05D4 \u05D1\u05D3\u05D9\u05D5\u05E7 \u05D0\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D4\u05D6\u05D5 \u05D5\u05E4\u05D5\u05EA\u05D7 PR (Ctrl+Enter)",
+      buildBranch: "\u05D1\u05E0\u05D9\u05D9\u05D4 \u05D1-branch",
+      buildBranchHint: "\u05DC\u05DE\u05D0\u05D2\u05E8 \u05D4\u05D6\u05D4 \u05D0\u05D9\u05DF \u05DC\u05D0\u05DF \u05DC\u05E4\u05EA\u05D5\u05D7 PR: \u05E1\u05D5\u05DB\u05DF \u05D1\u05D5\u05E0\u05D4 \u05D1\u05D3\u05D9\u05D5\u05E7 \u05D0\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D4\u05D6\u05D5 \u05D1-branch \u05D7\u05D3\u05E9 (Ctrl+Enter)",
+      discard: "\u05DE\u05D7\u05D9\u05E7\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4",
+      discarded: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E0\u05DE\u05D7\u05E7\u05D4",
+      stale: "\u05D4\u05DE\u05E4\u05D4 \u05E9\u05D5\u05E8\u05D8\u05D8\u05D4 \u05DE\u05D7\u05D3\u05E9, \u05D5\u05DC\u05DB\u05DF \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05EA\u05D0\u05D9\u05DE\u05D4 \u05DC\u05D4.",
+      redraw: "\u05DC\u05E9\u05E8\u05D8\u05D8 \u05E9\u05D5\u05D1"
+    },
+    popover: {
+      why: "\u05DC\u05DE\u05D4:",
+      noReason: "\u05D1\u05D9\u05E7\u05E9\u05EA \u05D0\u05EA \u05D6\u05D4 \u05D1\u05DE\u05D9\u05DC\u05D9\u05DD \u05E9\u05DC\u05DA.",
+      takes: " \u05DE\u05E7\u05D1\u05DC\u05EA \u05D0\u05EA ",
+      listSeparator: ", ",
+      keep: "\u05DC\u05D4\u05E9\u05D0\u05D9\u05E8",
+      kept: "\u05D4\u05D5\u05E9\u05D0\u05E8",
+      drop: "\u05DC\u05D4\u05E1\u05D9\u05E8",
+      dropHint: "\u05D4\u05E1\u05E8\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4 (Delete)",
+      close: "\u05E1\u05D2\u05D9\u05E8\u05D4"
     }
   },
   navigator: {
@@ -3593,11 +3606,6 @@ var he = {
     opacityLabel: "\u05E9\u05E7\u05D9\u05E4\u05D5\u05EA: {name}",
     peekingBase: "\u05DE\u05D5\u05E6\u05D2 \u05D4\u05D1\u05E1\u05D9\u05E1",
     compareWithBase: "\u05D4\u05E9\u05D5\u05D5\u05D0\u05D4 \u05DC\u05D1\u05E1\u05D9\u05E1",
-    agentRunning: "\u05D4-agent \u05E2\u05D5\u05D1\u05D3\u2026",
-    runPlanned: plural({
-      one: "\u05DC\u05D4\u05E8\u05D9\u05E5 \u05E9\u05D9\u05E0\u05D5\u05D9 \u05DE\u05EA\u05D5\u05DB\u05E0\u05DF \u05D0\u05D7\u05D3 \u2190 PR",
-      other: "\u05DC\u05D4\u05E8\u05D9\u05E5 {count} \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05DE\u05EA\u05D5\u05DB\u05E0\u05E0\u05D9\u05DD \u2190 PR"
-    }),
     whereYouAreLabel: "\u05D4\u05DE\u05D9\u05E7\u05D5\u05DD \u05E9\u05DC\u05DA: {path}",
     whereYouAre: "\u05D4\u05DE\u05D9\u05E7\u05D5\u05DD \u05E9\u05DC\u05DA",
     howToExplore: "\u05D0\u05D9\u05DA \u05DC\u05E0\u05D5\u05D5\u05D8",
@@ -3622,12 +3630,7 @@ var he = {
     glassStrength: "\u05D6\u05DB\u05D5\u05DB\u05D9\u05EA {name}: {percent}%",
     peekHint: "\u05DC\u05D7\u05D9\u05E6\u05D4 \u05DE\u05DE\u05D5\u05E9\u05DB\u05EA \u05DC\u05D4\u05E6\u05E6\u05D4 \u05D1\u05D1\u05E1\u05D9\u05E1; \u05DC\u05D7\u05D9\u05E6\u05D4 \u05E7\u05E6\u05E8\u05D4 \u05DC\u05D4\u05E9\u05D0\u05E8\u05EA\u05D5",
     compare: "\u05D4\u05E9\u05D5\u05D5\u05D0\u05D4",
-    peekShort: "\u05D1\u05E1\u05D9\u05E1",
-    runPlannedShort: plural({ one: "\u05D4\u05E8\u05E6\u05D4 \u2190 PR", other: "\u05D4\u05E8\u05E6\u05EA {count} \u2190 PR" }),
-    runPlannedHint: plural({
-      one: "\u05D4\u05E8\u05E6\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF \u05D5\u05E4\u05EA\u05D9\u05D7\u05EA PR",
-      other: "\u05D4\u05E8\u05E6\u05EA {count} \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D4\u05DE\u05EA\u05D5\u05DB\u05E0\u05E0\u05D9\u05DD \u05D5\u05E4\u05EA\u05D9\u05D7\u05EA PR"
-    })
+    peekShort: "\u05D1\u05E1\u05D9\u05E1"
   },
   api: {
     errors: {
@@ -4539,6 +4542,7 @@ var he = {
       prOpen: "PR #{number} \u05E4\u05EA\u05D5\u05D7",
       merged: "\u2713 \u05DE\u05D5\u05D6\u05D2",
       planned: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF",
+      draft: "\u05D8\u05D9\u05D5\u05D8\u05D4",
       diff: "DIFF",
       insight: "\u05EA\u05D5\u05D1\u05E0\u05D4",
       journey: "\u05DE\u05E1\u05E2",
@@ -4646,6 +4650,7 @@ var he = {
     architecture: {
       changeTitle: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \xB7 {scope}",
       plannedTitle: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF \xB7 {scope}",
+      draftTitle: "\u05D8\u05D9\u05D5\u05D8\u05D4 \xB7 {scope}",
       improvementsTitle: "\u05E9\u05D9\u05E4\u05D5\u05E8\u05D9\u05DD \xB7 {scope}",
       coverageTitle: "\u05D0\u05D5\u05DC\u05D9 \u05E7\u05D5\u05D3 \u05DE\u05EA \xB7 {scope}",
       changeSubtitle: plural({
@@ -9437,57 +9442,6 @@ function buildArchitectureLayerDetail(snapshot, layerId, overlays) {
   };
 }
 
-// src/core/design-plan-store.ts
-import fs6 from "node:fs";
-import path8 from "node:path";
-var DESIGN_PLANS_DIR = path8.join(".molecode", "plans");
-var PLAN_ID = /^plan-[a-z0-9]{8}$/;
-function isDesignPlanId(id) {
-  return PLAN_ID.test(id);
-}
-function planPath(repoPath, id) {
-  if (!isDesignPlanId(id)) throw new Error(`Invalid plan id: ${id}`);
-  return path8.join(repoPath, DESIGN_PLANS_DIR, `${id}.json`);
-}
-function isPlan(value) {
-  const p = value;
-  return Boolean(
-    p && typeof p.id === "string" && isDesignPlanId(p.id) && p.delta && typeof p.delta === "object" && typeof p.delta.op === "string"
-  );
-}
-function loadDesignPlans(repoPath) {
-  const dir = path8.join(repoPath, DESIGN_PLANS_DIR);
-  let names;
-  try {
-    names = fs6.readdirSync(dir).filter((n) => n.endsWith(".json"));
-  } catch {
-    return [];
-  }
-  const plans = [];
-  for (const name of names) {
-    try {
-      const parsed = JSON.parse(fs6.readFileSync(path8.join(dir, name), "utf8"));
-      if (isPlan(parsed)) plans.push(parsed);
-    } catch {
-    }
-  }
-  return plans.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
-}
-function saveDesignPlan(repoPath, plan) {
-  const file = planPath(repoPath, plan.id);
-  fs6.mkdirSync(path8.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  fs6.writeFileSync(tmp, `${JSON.stringify(plan, null, 2)}
-`);
-  fs6.renameSync(tmp, file);
-}
-function deleteDesignPlan(repoPath, id) {
-  try {
-    fs6.rmSync(planPath(repoPath, id), { force: true });
-  } catch {
-  }
-}
-
 // src/core/language.ts
 function systemLocales(env = process.env) {
   const posixLocales = [env.LC_ALL, env.LC_MESSAGES, env.LANG, env.LANGUAGE?.split(":")[0]];
@@ -9627,7 +9581,7 @@ function firstLines(text, maxLines) {
 \u2026` : text;
 }
 function codeFenceLanguage(filePath) {
-  return path9.extname(filePath).replace(/^\./, "") || "text";
+  return path8.extname(filePath).replace(/^\./, "") || "text";
 }
 function buildScenarioContext(snapshot, scenario, t) {
   const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
@@ -9912,23 +9866,17 @@ async function answerDeepQuestion(snapshot, req, customRunner) {
   };
 }
 function isDesignItem(item) {
-  return isDesignPlanId(item.id);
+  return item.id.startsWith("design-");
 }
 function designSection(items) {
-  const design = items.filter(isDesignItem);
+  const design = items.filter((item) => isDesignItem(item) && !item.id.startsWith("design-request-"));
   if (design.length === 0) return [];
   return [
     "### Design changes",
     "",
-    ...design.flatMap((item) => [
-      `- ${item.targetLabel}`,
-      "  <details><summary>Brief for the agent</summary>",
-      "",
-      "  ```text",
-      ...item.instruction.split("\n").map((line) => `  ${line}`),
-      "  ```",
-      "  </details>"
-    ]),
+    // Public: the reviewed changes in plain words only. The agent's briefs (which may carry the
+    // engineer's own words) stay in its prompt.
+    ...design.map((item) => `- ${item.targetLabel}`),
     ""
   ];
 }
@@ -9965,10 +9913,10 @@ function buildPrDescriptionWithAssessment(commitSha, items, forge) {
   ].join("\n");
 }
 function slugifyBranchSegment(text) {
-  const clean2 = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 28);
+  const clean2 = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 28).replace(/^-+|-+$/g, "");
   return clean2 || "graph-update";
 }
-async function executeAgentChanges(snapshot, req, onProgress, customApplier) {
+async function executeAgentChanges(snapshot, req, onProgress, customApplier, place) {
   const runId = randomUUID3().slice(0, 8);
   const items = [];
   if (req.items && req.items.length > 0) {
@@ -10007,10 +9955,12 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier) {
     mode: req.mode,
     startedAt: (/* @__PURE__ */ new Date()).toISOString(),
     step: "Preparing architectural context...",
+    phase: "preparing",
     logs: [`Queued ${items.length} graph change instruction(s).`]
   };
-  const emit = (step, logLine) => {
+  const emit = (step, logLine, phase) => {
     state.step = step;
+    if (phase) state.phase = phase;
     if (logLine) state.logs.push(logLine);
     onProgress({ ...state, logs: [...state.logs] });
   };
@@ -10020,7 +9970,7 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier) {
     "Preserve existing behavior outside the requested scope and keep imports/types valid.",
     ...items.some(isDesignItem) ? [
       "Some of them are design changes drawn on MoleCode's architecture map (layers are groups of modules; calls are imports between them).",
-      "Restructure the code so a map built from it shows the new design: move, rename, split or merge modules and folders and update every import, without changing behaviour."
+      "Restructure the code so a map built from it shows the new design: move, rename, split or merge modules and folders and update every import. Change what the code does only where an edit says so."
     ] : [],
     "",
     ...items.map(
@@ -10047,38 +9997,64 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier) {
   };
   if (req.mode === "local") {
     try {
-      emit("Running coding agent on working tree...", "Invoking coding agent in local checkout.");
+      emit("Running coding agent on working tree...", "Invoking coding agent in local checkout.", "changing");
       await runCodingCliInDir(snapshot.target.repoPath);
       state.status = "succeeded";
       state.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
-      emit("Changes applied to local working tree", "Working tree updated successfully.");
+      emit("Changes applied to local working tree", "Working tree updated successfully.", "done");
       return state;
     } catch (err) {
       state.status = "failed";
       state.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
       state.error = err instanceof Error ? err.message : String(err);
-      emit("Agent execution failed", state.error);
+      state.failure = "agent";
+      emit("Agent execution failed", state.error, "failed");
       return state;
     }
   }
   const repoPath = snapshot.target.repoPath;
-  const baseBranch = snapshot.target.prMetadata?.baseRefName ?? snapshot.target.defaultBranch;
+  let baseBranch = place?.targetBranch ?? snapshot.target.prMetadata?.baseRefName ?? snapshot.target.defaultBranch;
   const branchName = `molecode/${slugifyBranchSegment(
     req.title ?? items[0].targetLabel
   )}-${runId}`;
-  const worktreeDir = path9.join(os4.tmpdir(), "molecode-worktrees", `wt-${runId}`);
-  fs7.mkdirSync(path9.dirname(worktreeDir), { recursive: true });
+  const worktreeDir = path8.join(os4.tmpdir(), "molecode-worktrees", `wt-${runId}`);
+  fs6.mkdirSync(path8.dirname(worktreeDir), { recursive: true });
+  let failure = "git";
   try {
     emit(
       `Creating isolated Git worktree (${branchName})...`,
       `Creating worktree at ${worktreeDir} from ${baseBranch}`
     );
+    const reviewed = place ? (await runCmd("git", ["rev-parse", "--verify", `${place.startPoint}^{commit}`], repoPath)).stdout.trim() : "";
+    if (place && !reviewed) {
+      throw new Error(`The reviewed commit ${place.startPoint} is not in this repository.`);
+    }
+    const hasRemote = (await runCmd("git", ["remote", "get-url", "origin"], repoPath)).code === 0;
+    if (place && hasRemote && snapshot.target.forge.provider !== "local") {
+      const listing = await runCmd("git", ["ls-remote", "--heads", "origin"], repoPath, 2e4);
+      if (listing.code !== 0) throw new Error(`Could not reach origin: ${listing.stderr.trim()}`);
+      const heads = new Set(
+        listing.stdout.split("\n").map((line) => line.split("	")[1]?.trim() ?? "").filter((ref) => ref.startsWith("refs/heads/")).map((ref) => ref.slice("refs/heads/".length))
+      );
+      const onRemote = async (branch) => heads.has(branch);
+      baseBranch = baseBranch.replace(/^origin\//, "");
+      if (!await onRemote(baseBranch)) {
+        const fallback = snapshot.target.defaultBranch;
+        if (!await onRemote(fallback)) {
+          failure = "destination";
+          throw new Error(`Neither ${baseBranch} nor ${fallback} is a branch on origin to open a pull request into.`);
+        }
+        state.logs.push(`${baseBranch} is not on origin; the pull request goes into ${fallback}.`);
+        baseBranch = fallback;
+        state.intoDefault = fallback;
+      }
+    }
     const startRefCheck = await runCmd(
       "git",
       ["rev-parse", "--verify", `origin/${baseBranch}`],
       repoPath
     );
-    const startPoint = startRefCheck.code === 0 ? `origin/${baseBranch}` : baseBranch;
+    const startPoint = reviewed || (startRefCheck.code === 0 ? `origin/${baseBranch}` : baseBranch);
     const wtAdd = await runCmd(
       "git",
       ["worktree", "add", "-b", branchName, worktreeDir, startPoint],
@@ -10088,10 +10064,17 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier) {
     if (wtAdd.code !== 0) {
       throw new Error(`Failed to create Git worktree: ${wtAdd.stderr}`);
     }
-    emit("Running autonomous coding agent in isolated worktree...", "Agent modifying files...");
-    await runCodingCliInDir(worktreeDir);
+    emit("Running autonomous coding agent in isolated worktree...", "Agent modifying files...", "changing");
+    try {
+      await runCodingCliInDir(worktreeDir);
+    } catch (err) {
+      failure = "agent";
+      throw err;
+    }
+    emit("Checking the changes...", void 0, "checking");
     const statusRes = await runCmd("git", ["status", "--porcelain"], worktreeDir);
     if (!statusRes.stdout.trim()) {
+      failure = "nothingChanged";
       throw new Error("Agent finished without producing any file changes.");
     }
     emit("Committing changes...", "Staging and committing changes with Co-authored-by trailer.");
@@ -10120,9 +10103,8 @@ Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
     const commitSha = shaRes.stdout.trim();
     state.branchName = branchName;
     state.commitSha = commitSha;
-    const hasOrigin = (await runCmd("git", ["remote", "get-url", "origin"], worktreeDir)).code === 0;
-    if (hasOrigin) {
-      emit(`Pushing branch ${branchName} to origin...`, `Pushing ${branchName}...`);
+    if (hasRemote) {
+      emit(`Pushing branch ${branchName} to origin...`, `Pushing ${branchName}...`, "publishing");
       const pushRes = await runCmd(
         "git",
         ["push", "-u", "origin", branchName],
@@ -10136,6 +10118,7 @@ Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
           items,
           snapshot.target.forge
         );
+        failure = "prNotOpened";
         const createdPr = await createForgePullRequest({
           repoPath: worktreeDir,
           forge: snapshot.target.forge,
@@ -10144,67 +10127,69 @@ Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
           title: commitTitle,
           body: prBody
         });
+        failure = "git";
         state.prNumber = createdPr.number;
         state.prUrl = createdPr.url;
         state.logs.push(`Created Pull Request #${createdPr.number}: ${createdPr.url}`);
       } else if (pushRes.code !== 0) {
-        state.logs.push(
-          `Branch committed locally as ${branchName} (push skipped/failed: ${pushRes.stderr.trim()}).`
-        );
+        throw new Error(`Branch committed locally as ${branchName}, but the push failed: ${pushRes.stderr.trim()}`);
       }
     }
     state.status = "succeeded";
     state.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
     emit(
-      state.prUrl ? `Pull Request #${state.prNumber} created \u2014 refreshing graph diff!` : `Branch ${branchName} committed \u2014 refreshing graph diff!`
+      state.prUrl ? `Pull Request #${state.prNumber} created \u2014 refreshing graph diff!` : `Branch ${branchName} committed \u2014 refreshing graph diff!`,
+      void 0,
+      "done"
     );
     return state;
   } catch (err) {
     state.status = "failed";
     state.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
     state.error = err instanceof Error ? err.message : String(err);
-    emit("Agent PR workflow failed", state.error);
+    state.failure = failure;
+    emit("Agent PR workflow failed", state.error, "failed");
     return state;
   } finally {
     await runCmd("git", ["worktree", "remove", "--force", worktreeDir], repoPath, 15e3);
     try {
-      fs7.rmSync(worktreeDir, { recursive: true, force: true });
+      fs6.rmSync(worktreeDir, { recursive: true, force: true });
     } catch {
     }
   }
 }
 
 // src/core/engine.ts
-import { randomUUID as randomUUID4 } from "node:crypto";
+import { createHash, randomUUID as randomUUID4 } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs15 from "node:fs";
 import path21 from "node:path";
 
 // src/core/ai-enricher.ts
 import crypto6 from "node:crypto";
-import fs9 from "node:fs";
+import fs8 from "node:fs";
 import os5 from "node:os";
-import path11 from "node:path";
+import path10 from "node:path";
 
 // src/core/skill-loader.ts
-import fs8 from "node:fs";
-import path10 from "node:path";
+import fs7 from "node:fs";
+import path9 from "node:path";
 import { fileURLToPath } from "node:url";
 var cache = /* @__PURE__ */ new Map();
 function loadSkillMarkdown(skillName, fallback) {
   const cached = cache.get(skillName);
   if (cached !== void 0) return cached;
-  const here = path10.dirname(fileURLToPath(import.meta.url));
+  const here = path9.dirname(fileURLToPath(import.meta.url));
   const candidates = [
-    path10.resolve(here, "skills", skillName, "SKILL.md"),
-    path10.resolve(here, "..", "skills", skillName, "SKILL.md"),
-    path10.resolve(here, "..", "..", "skills", skillName, "SKILL.md"),
-    path10.resolve(process.cwd(), "skills", skillName, "SKILL.md")
+    path9.resolve(here, "skills", skillName, "SKILL.md"),
+    path9.resolve(here, "..", "skills", skillName, "SKILL.md"),
+    path9.resolve(here, "..", "..", "skills", skillName, "SKILL.md"),
+    path9.resolve(process.cwd(), "skills", skillName, "SKILL.md")
   ];
   for (const candidate of candidates) {
     try {
-      if (fs8.existsSync(candidate)) {
-        const text = fs8.readFileSync(candidate, "utf8").trim();
+      if (fs7.existsSync(candidate)) {
+        const text = fs7.readFileSync(candidate, "utf8").trim();
         cache.set(skillName, text);
         return text;
       }
@@ -10386,7 +10371,7 @@ function validateComprehensionSubmission(input, raw) {
     repaired("unknown-id-dropped");
     unknownIdsBySection.set(section, (unknownIdsBySection.get(section) ?? 0) + 1);
   };
-  const fitProse = (label, value, min, max, draft) => {
+  const fitProse2 = (label, value, min, max, draft) => {
     if (!value) return void 0;
     if (draft && normalizeForComparison(value) === normalizeForComparison(draft)) return value;
     const fitted = fitSentences(value, min, max);
@@ -10440,7 +10425,7 @@ function validateComprehensionSubmission(input, raw) {
     if (!title) return void 0;
     return acceptProse(`${label} title`, title, draft);
   };
-  const narrative = acceptProse("Field 'narrative'", fitProse("Field 'narrative'", readTrimmed(raw.narrative), MIN_NARRATIVE_LENGTH, MAX_NARRATIVE_LENGTH)) ?? "";
+  const narrative = acceptProse("Field 'narrative'", fitProse2("Field 'narrative'", readTrimmed(raw.narrative), MIN_NARRATIVE_LENGTH, MAX_NARRATIVE_LENGTH)) ?? "";
   const stagesOut = {};
   if (raw.stages && typeof raw.stages === "object" && !Array.isArray(raw.stages)) {
     for (const [id, val] of Object.entries(raw.stages)) {
@@ -10485,7 +10470,7 @@ function validateComprehensionSubmission(input, raw) {
       }
       if (val && typeof val === "object" && !Array.isArray(val)) {
         const n = val;
-        const summary = fitProse(`Node '${id}' summary`, readTrimmed(n.summary), MIN_SUMMARY_LENGTH, MAX_SUMMARY_LENGTH) ?? "";
+        const summary = fitProse2(`Node '${id}' summary`, readTrimmed(n.summary), MIN_SUMMARY_LENGTH, MAX_SUMMARY_LENGTH) ?? "";
         const title = acceptTitle(
           `Node '${id}'`,
           readTrimmed(n.title),
@@ -10521,7 +10506,7 @@ function validateComprehensionSubmission(input, raw) {
       }
       if (val && typeof val === "object" && !Array.isArray(val)) {
         const sc = val;
-        const story = fitProse(`Scenario '${id}' story`, readTrimmed(sc.story), MIN_STORY_LENGTH, MAX_STORY_LENGTH, scenarioInput.currentStory) ?? "";
+        const story = fitProse2(`Scenario '${id}' story`, readTrimmed(sc.story), MIN_STORY_LENGTH, MAX_STORY_LENGTH, scenarioInput.currentStory) ?? "";
         scenariosOut[id] = {
           title: acceptTitle(
             `Scenario '${id}'`,
@@ -10558,7 +10543,7 @@ function validateComprehensionSubmission(input, raw) {
       }
       if (val && typeof val === "object" && !Array.isArray(val)) {
         const st = val;
-        const story = fitProse(`ScenarioStep '${id}' story`, readTrimmed(st.story), MIN_STORY_LENGTH, MAX_STORY_LENGTH, stepInput.currentStory) ?? "";
+        const story = fitProse2(`ScenarioStep '${id}' story`, readTrimmed(st.story), MIN_STORY_LENGTH, MAX_STORY_LENGTH, stepInput.currentStory) ?? "";
         const title = acceptTitle(`ScenarioStep '${id}'`, readTrimmed(st.title));
         const stepLayer = nodeInputById.get(stepInput.nodeId)?.layer;
         scenarioStepsOut[id] = {
@@ -10835,19 +10820,19 @@ var DEFAULT_SHARD_CONCURRENCY = 3;
 var AI_CALL_TIMEOUT_MS = 18e4;
 function getCacheDir() {
   const home = process.env.MOLECODE_HOME?.trim() || os5.homedir();
-  return path11.join(home, ".molecode", "cache");
+  return path10.join(home, ".molecode", "cache");
 }
 function writeJsonCacheAtomic(filePath, payload) {
-  const dir = path11.dirname(filePath);
+  const dir = path10.dirname(filePath);
   const tmpFile = `${filePath}.${process.pid}.${crypto6.randomBytes(5).toString("hex")}.tmp`;
   try {
-    fs9.mkdirSync(dir, { recursive: true });
-    fs9.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), "utf8");
-    fs9.renameSync(tmpFile, filePath);
+    fs8.mkdirSync(dir, { recursive: true });
+    fs8.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), "utf8");
+    fs8.renameSync(tmpFile, filePath);
   } catch {
     try {
-      if (fs9.existsSync(tmpFile)) {
-        fs9.unlinkSync(tmpFile);
+      if (fs8.existsSync(tmpFile)) {
+        fs8.unlinkSync(tmpFile);
       }
     } catch {
     }
@@ -11054,11 +11039,11 @@ function buildJourneysOperationInput(snapshot) {
 async function runJourneysPass(snapshot, runner) {
   if ((snapshot.scenarios ?? []).length === 0) return null;
   const signature = computeJourneysSignature(snapshot);
-  const cacheFile = path11.join(getCacheDir(), `semantic-journeys-${signature}.json`);
+  const cacheFile = path10.join(getCacheDir(), `semantic-journeys-${signature}.json`);
   try {
-    if (fs9.existsSync(cacheFile)) {
+    if (fs8.existsSync(cacheFile)) {
       logAi("journeys: cache hit");
-      return JSON.parse(fs9.readFileSync(cacheFile, "utf8"));
+      return JSON.parse(fs8.readFileSync(cacheFile, "utf8"));
     }
   } catch {
   }
@@ -11084,28 +11069,28 @@ async function runJourneysPass(snapshot, runner) {
 }
 function loadCachedSemanticEnrichment(signature) {
   try {
-    const file = path11.join(getCacheDir(), `semantic-${signature}.json`);
-    if (!fs9.existsSync(file)) return null;
-    return JSON.parse(fs9.readFileSync(file, "utf8"));
+    const file = path10.join(getCacheDir(), `semantic-${signature}.json`);
+    if (!fs8.existsSync(file)) return null;
+    return JSON.parse(fs8.readFileSync(file, "utf8"));
   } catch {
     return null;
   }
 }
 function loadCachedSemanticShard(shardHash) {
   try {
-    const file = path11.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
-    if (!fs9.existsSync(file)) return null;
-    return JSON.parse(fs9.readFileSync(file, "utf8"));
+    const file = path10.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
+    if (!fs8.existsSync(file)) return null;
+    return JSON.parse(fs8.readFileSync(file, "utf8"));
   } catch {
     return null;
   }
 }
 function saveCachedSemanticEnrichment(signature, data) {
-  const file = path11.join(getCacheDir(), `semantic-${signature}.json`);
+  const file = path10.join(getCacheDir(), `semantic-${signature}.json`);
   writeJsonCacheAtomic(file, data);
 }
 function saveCachedSemanticShard(shardHash, data) {
-  const file = path11.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
+  const file = path10.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
   writeJsonCacheAtomic(file, data);
 }
 function isValidTextBounds(text, minLen = 10, maxLen = 480) {
@@ -11684,19 +11669,19 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
 }
 
 // src/core/analyzer/diff-engine.ts
-import path14 from "node:path";
+import path13 from "node:path";
 
 // src/core/parallel-analyzer.ts
-import fs10 from "node:fs";
+import fs9 from "node:fs";
 import os6 from "node:os";
-import path13 from "node:path";
+import path12 from "node:path";
 import { fileURLToPath as fileURLToPath2, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 
 // src/core/analyzer/polyglot-parser.ts
-import path12 from "node:path";
+import path11 from "node:path";
 function detectLanguage2(filePath) {
-  const ext = path12.posix.extname(filePath.replace(/\\/g, "/")).toLowerCase();
+  const ext = path11.posix.extname(filePath.replace(/\\/g, "/")).toLowerCase();
   if (ext === ".cs") return "csharp";
   if (ext === ".ts" || ext === ".tsx") return "typescript";
   if (ext === ".js" || ext === ".jsx" || ext === ".mjs" || ext === ".cjs") {
@@ -13309,8 +13294,8 @@ function parseTsJsFile(filePath, content, language) {
       improvementIds: []
     });
   }
-  const baseFileName = path12.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
-  const moduleDisplayName = baseFileName === "index" ? `${path12.posix.basename(path12.posix.dirname(filePath.replace(/\\/g, "/")))}/index` : baseFileName;
+  const baseFileName = path11.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
+  const moduleDisplayName = baseFileName === "index" ? `${path11.posix.basename(path11.posix.dirname(filePath.replace(/\\/g, "/")))}/index` : baseFileName;
   const moduleMethods = [];
   const moduleFields = [];
   const moduleNodeId = `${filePath}::${moduleDisplayName}`;
@@ -13551,7 +13536,7 @@ function parsePythonFile(filePath, content) {
     }
     return lines.length;
   };
-  const moduleName = path12.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.py$/, "");
+  const moduleName = path11.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.py$/, "");
   const moduleNodeId = `${filePath}::${moduleName}`;
   const moduleMethods = [];
   for (let i = 0; i < lines.length; i++) {
@@ -13731,7 +13716,7 @@ function parsePythonFile(filePath, content) {
 }
 function parseGenericFile(filePath, content) {
   const lines = content.split(/\r?\n/);
-  const baseName2 = path12.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
+  const baseName2 = path11.posix.basename(filePath.replace(/\\/g, "/")).replace(/\.[A-Za-z0-9]+$/, "");
   const nodeId = `${filePath}::${baseName2}`;
   const layer = classifyLayer(filePath, baseName2, "module", content);
   const calls = [];
@@ -13945,28 +13930,28 @@ function resolveWorkerScriptPath() {
   try {
     const adjacentUrl = new URL("./parse-worker.mjs", import.meta.url);
     const adjacentPath = fileURLToPath2(adjacentUrl);
-    if (fs10.existsSync(adjacentPath)) {
+    if (fs9.existsSync(adjacentPath)) {
       return adjacentPath;
     }
   } catch {
   }
   try {
-    const hereDir = path13.dirname(fileURLToPath2(import.meta.url));
-    const distFromSrc = path13.resolve(hereDir, "../../dist/parse-worker.mjs");
-    if (fs10.existsSync(distFromSrc)) {
+    const hereDir = path12.dirname(fileURLToPath2(import.meta.url));
+    const distFromSrc = path12.resolve(hereDir, "../../dist/parse-worker.mjs");
+    if (fs9.existsSync(distFromSrc)) {
       return distFromSrc;
     }
-    const extFromSrc = path13.resolve(
+    const extFromSrc = path12.resolve(
       hereDir,
       "../../.github/extensions/molecode/parse-worker.mjs"
     );
-    if (fs10.existsSync(extFromSrc)) {
+    if (fs9.existsSync(extFromSrc)) {
       return extFromSrc;
     }
   } catch {
   }
-  const cwdDist = path13.resolve(process.cwd(), "dist/parse-worker.mjs");
-  if (fs10.existsSync(cwdDist)) {
+  const cwdDist = path12.resolve(process.cwd(), "dist/parse-worker.mjs");
+  if (fs9.existsSync(cwdDist)) {
     return cwdDist;
   }
   return null;
@@ -14133,8 +14118,8 @@ async function analyzeIndexedFiles(repoPath, ref, entries, options) {
       let content = entry.content;
       if (content === void 0) {
         try {
-          const absPath = path13.join(repoPath, ...entry.path.split("/"));
-          content = fs10.readFileSync(absPath, "utf8");
+          const absPath = path12.join(repoPath, ...entry.path.split("/"));
+          content = fs9.readFileSync(absPath, "utf8");
         } catch {
           continue;
         }
@@ -14202,8 +14187,8 @@ var ENGLISH2 = createTranslator(DEFAULT_LANGUAGE);
 var HTTP_REQUEST_EDGE_PREFIX = "http::";
 function resolveImportToFilePath(fromFile, importSpec, knownFiles, language) {
   if (importSpec.startsWith(".")) {
-    const fromDir = path14.posix.dirname(fromFile);
-    const rawTarget = path14.posix.normalize(path14.posix.join(fromDir, importSpec)).replace(/\.(?:js|mjs|cjs)$/, "");
+    const fromDir = path13.posix.dirname(fromFile);
+    const rawTarget = path13.posix.normalize(path13.posix.join(fromDir, importSpec)).replace(/\.(?:js|mjs|cjs)$/, "");
     const candidates = [
       rawTarget,
       `${rawTarget}.ts`,
@@ -15289,7 +15274,7 @@ async function analyzeRepositoryGraph(target, options) {
 }
 
 // src/core/architecture-clustering.ts
-import path15 from "node:path";
+import path14 from "node:path";
 var ARCHITECTURE_LIMITS = {
   /** The top level is the big picture: 3 to 7 layers. */
   topMinChildren: 3,
@@ -15413,7 +15398,7 @@ function clusterSeeds(seeds, roles, dependencies, minCount, maxCount) {
   const twoM = degree.reduce((x, y) => x + y, 0);
   const members = seeds.map((_, i) => [i]);
   const size = seeds.map((s) => s.files.length);
-  const dirOf = seeds.map((s) => s.dir ?? path15.posix.dirname(s.files[0] ?? ""));
+  const dirOf = seeds.map((s) => s.dir ?? path14.posix.dirname(s.files[0] ?? ""));
   const active = new Set(seeds.map((_, i) => i));
   const hasAnchor = roles.map((r) => r === "anchor");
   const closed = roles.map((r) => r === "foundation");
@@ -15567,7 +15552,7 @@ var ResponsibilityNamer = class {
     );
     for (const m of evidence.modules) {
       const functionNames = /* @__PURE__ */ new Set([...m.operations, ...m.actions.map((a) => a.name)]);
-      for (const name of [m.title, path15.posix.basename(m.path).replace(/\.[^.]+$/, ""), ...m.symbols, ...functionNames]) {
+      for (const name of [m.title, path14.posix.basename(m.path).replace(/\.[^.]+$/, ""), ...m.symbols, ...functionNames]) {
         const words = splitWords(name);
         if (words.length >= 2) this.codeNames.add(words.join(" "));
       }
@@ -15968,7 +15953,7 @@ var ResponsibilityNamer = class {
     const central = this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? "");
     const titleWords = central ? splitWords(central.title) : [];
     const longEnough = (words) => [...words].reverse().find((w) => w.length >= MIN_GROUNDING_WORD);
-    const word = longEnough(titleWords) ?? (central ? longEnough(splitWords(path15.posix.dirname(central.path))) : void 0) ?? titleWords.pop();
+    const word = longEnough(titleWords) ?? (central ? longEnough(splitWords(path14.posix.dirname(central.path))) : void 0) ?? titleWords.pop();
     return word ? t("fallback.architecture.holdsCode", { word }) : t("fallback.architecture.supports", { repo });
   }
   /** Whether this layer's prose may say things by the code's own words. */
@@ -16167,8 +16152,8 @@ var DeterministicArchitectureBuilder = class {
   /** The group that owns a shared-kernel module: the one whose modules use it most. */
   ownerOf(kernelFile, groups) {
     const users = groups.map((g) => g.files.filter((f) => this.evidence.dependencies.get(f)?.has(kernelFile)).length);
-    const folder = path15.posix.dirname(kernelFile);
-    const sameFolder = groups.map((g) => g.files.filter((f) => path15.posix.dirname(f) === folder).length);
+    const folder = path14.posix.dirname(kernelFile);
+    const sameFolder = groups.map((g) => g.files.filter((f) => path14.posix.dirname(f) === folder).length);
     return groups.map((_, i) => i).sort((a, b) => users[b] - users[a] || sameFolder[b] - sameFolder[a] || groups[b].files.length - groups[a].files.length)[0];
   }
   buildLevel(files, scopeDir, depth, parentId, ancestorNames) {
@@ -16245,13 +16230,13 @@ function buildDeterministicArchitecture(evidence) {
   );
 }
 function entryFileStem(filePath) {
-  const stem = path15.posix.basename(filePath).replace(/\.[^.]+$/, "").toLowerCase();
+  const stem = path14.posix.basename(filePath).replace(/\.[^.]+$/, "").toLowerCase();
   return /^(index|main|program)$/.test(stem) ? stem : void 0;
 }
 
 // src/core/architecture-operation.ts
-import fs11 from "node:fs";
-import path16 from "node:path";
+import fs10 from "node:fs";
+import path15 from "node:path";
 var MAX_UNITS = 160;
 var MAX_ATTEMPTS2 = 4;
 var MIN_NAME_LENGTH = 2;
@@ -16449,7 +16434,7 @@ var CodeNameEvidence = class {
     const names = /* @__PURE__ */ new Set();
     for (const u of input.units) {
       for (const s of u.symbols ?? []) if (s.length >= 4 && /[a-z0-9][A-Z]|_/.test(s)) names.add(s);
-      for (const f of u.files) names.add(path16.posix.basename(f));
+      for (const f of u.files) names.add(path15.posix.basename(f));
     }
     this.patterns = Array.from(names).map(
       (n) => new RegExp(`(?<![\\w$.-])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`)
@@ -16559,7 +16544,7 @@ function repairSubmittedTree(input, layers) {
     collect(tidied);
     const behaviourLeaves = leaves.filter((l) => (l.units ?? []).some((u) => !withoutBehaviour(unitById.get(u))));
     const candidates = behaviourLeaves.length > 0 ? behaviourLeaves : leaves;
-    const folderOf = (unitId) => path16.posix.dirname(unitById.get(unitId)?.files[0] ?? unitId);
+    const folderOf = (unitId) => path15.posix.dirname(unitById.get(unitId)?.files[0] ?? unitId);
     for (const u of homeless) {
       const unit = unitById.get(u);
       const related = /* @__PURE__ */ new Set([...unit.uses, ...unit.usedBy ?? []]);
@@ -16929,7 +16914,7 @@ function architectureCacheKey(signature, language) {
   return `${signature}-${language}`;
 }
 function cacheFileFor(cacheKey) {
-  return path16.join(getCacheDir(), `architecture-${cacheKey}.json`);
+  return path15.join(getCacheDir(), `architecture-${cacheKey}.json`);
 }
 var acceptedInMemory = /* @__PURE__ */ new Map();
 function readCachedArchitecture(signature, language) {
@@ -16938,8 +16923,8 @@ function readCachedArchitecture(signature, language) {
   if (inMemory) return inMemory;
   try {
     const file = cacheFileFor(cacheKey);
-    if (!fs11.existsSync(file)) return null;
-    const cached = JSON.parse(fs11.readFileSync(file, "utf8"));
+    if (!fs10.existsSync(file)) return null;
+    const cached = JSON.parse(fs10.readFileSync(file, "utf8"));
     return cached.signature === signature && (cached.language ?? DEFAULT_LANGUAGE) === language && Array.isArray(cached.layers) ? cached : null;
   } catch {
     return null;
@@ -16998,10 +16983,92 @@ var SharedAiRun = class {
   }
 };
 
-// src/core/design-plans.ts
+// src/core/design-draft-store.ts
+import crypto7 from "node:crypto";
+import fs11 from "node:fs";
+import os7 from "node:os";
+import path16 from "node:path";
+function designDraftDir() {
+  const home = process.env.MOLECODE_HOME?.trim() || os7.homedir();
+  return path16.join(home, ".molecode", "drafts");
+}
+function repoKey(repoPath) {
+  try {
+    return fs11.realpathSync.native(path16.resolve(repoPath));
+  } catch {
+    return path16.resolve(repoPath);
+  }
+}
+function designDraftFile(repoPath) {
+  const hash = crypto7.createHash("sha256").update(repoKey(repoPath)).digest("hex").slice(0, 32);
+  return path16.join(designDraftDir(), `${hash}.json`);
+}
+var KNOWN_OPS = /* @__PURE__ */ new Set([
+  "add-layer",
+  "split-layer",
+  "merge-layers",
+  "rename-layer",
+  "move-module",
+  "remove-layer",
+  "add-call",
+  "remove-call",
+  "change-behaviour"
+]);
+var SCOPE_KINDS = /* @__PURE__ */ new Set(["level", "layer", "module", "call"]);
+function isDelta(value) {
+  const op = value?.op;
+  return typeof op === "string" && KNOWN_OPS.has(op);
+}
+function isDraft(value) {
+  const d = value;
+  return Boolean(
+    d && typeof d.id === "string" && typeof d.levelId === "string" && typeof d.understood === "string" && typeof d.updatedAt === "string" && (d.source === "ai" || d.source === "words") && d.scope && SCOPE_KINDS.has(d.scope.kind) && Array.isArray(d.intents) && d.intents.every((i) => typeof i === "string") && Array.isArray(d.edits) && d.edits.every(
+      (e) => e && typeof e.id === "string" && typeof e.summary === "string" && Array.isArray(e.affectedFiles) && isDelta(e.delta)
+    ) && (d.baseCommit === void 0 || typeof d.baseCommit === "string") && (d.mapPrint === void 0 || typeof d.mapPrint === "string") && (d.dropped === void 0 || Array.isArray(d.dropped) && d.dropped.every((x) => x && typeof x.summary === "string" && isDelta(x.delta)))
+  );
+}
+function loadDesignDraft(repoPath) {
+  try {
+    const stored = JSON.parse(fs11.readFileSync(designDraftFile(repoPath), "utf8"));
+    return stored && stored.repoPath === repoKey(repoPath) && isDraft(stored.draft) ? stored.draft : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function saveDesignDraft(repoPath, draft) {
+  const file = designDraftFile(repoPath);
+  fs11.mkdirSync(path16.dirname(file), { recursive: true });
+  const { stale: _stale, ...rest } = draft;
+  const stored = { repoPath: repoKey(repoPath), draft: rest };
+  const tmp = `${file}.${crypto7.randomBytes(6).toString("hex")}.tmp`;
+  const fd = fs11.openSync(tmp, "wx", 384);
+  try {
+    try {
+      fs11.writeFileSync(fd, `${JSON.stringify(stored, null, 2)}
+`);
+    } finally {
+      fs11.closeSync(fd);
+    }
+    fs11.renameSync(tmp, file);
+  } catch (err) {
+    fs11.rmSync(tmp, { force: true });
+    throw err;
+  }
+}
+function deleteDesignDraft(repoPath) {
+  fs11.rmSync(designDraftFile(repoPath), { force: true });
+}
+
+// src/core/draft-ids.ts
+var GHOST_LAYER_PREFIX = "draft:";
+function ghostLayerId(editId, part) {
+  return part === void 0 ? `${GHOST_LAYER_PREFIX}${editId}` : `${GHOST_LAYER_PREFIX}${editId}:${part}`;
+}
+
+// src/core/design-draft.ts
 var MAX_NAME_LENGTH2 = 60;
 var MAX_PURPOSE_LENGTH2 = 240;
-var MAX_NOTE_LENGTH = 2e3;
+var MAX_INTENT_LENGTH = 2e3;
 var clean = (text) => typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
 var cleanList = (list) => Array.isArray(list) ? Array.from(new Set(list.map(clean).filter(Boolean))) : [];
 function designModelView(model) {
@@ -17029,7 +17096,10 @@ function checkPurpose(purpose, errors) {
   if (purpose.length > MAX_PURPOSE_LENGTH2) errors.push({ code: "purposeTooLong" });
 }
 var sameName = (a, b) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
-function validateDesignDelta(raw, model) {
+function splitMemberIds(layer) {
+  return layer.children.length > 0 ? layer.children.map((c) => c.id) : layer.modules;
+}
+function validateDesignDelta(raw, model, movedAway = /* @__PURE__ */ new Set()) {
   const view = designModelView(model);
   const input = raw ?? {};
   const errors = [];
@@ -17080,7 +17150,7 @@ function validateDesignDelta(raw, model) {
         names.add(part.name.toLocaleLowerCase());
       }
       if (layer) {
-        const members = layer.children.length > 0 ? layer.children.map((c) => c.id) : layer.modules;
+        const members = splitMemberIds(layer);
         const known = new Set(members);
         const seen = /* @__PURE__ */ new Set();
         for (const m of parts.flatMap((p) => p.members)) {
@@ -17088,7 +17158,7 @@ function validateDesignDelta(raw, model) {
           else if (seen.has(m)) errors.push({ code: "splitOverlap", subject: m });
           seen.add(m);
         }
-        const missing = members.filter((m) => !seen.has(m));
+        const missing = members.filter((m) => !seen.has(m) && !movedAway.has(m));
         if (missing.length > 0) errors.push({ code: "splitIncomplete", subject: missing.join(", ") });
       }
       return done({ op, layerId, parts });
@@ -17153,6 +17223,21 @@ function validateDesignDelta(raw, model) {
       }
       return done({ op, fromId, toId, ...why ? { why } : {} });
     }
+    case "change-behaviour": {
+      const layerId = clean(input.layerId) || ARCHITECTURE_ROOT_ID;
+      if (layerId !== ARCHITECTURE_ROOT_ID) layerOf(layerId);
+      const what = clean(input.what);
+      if (!what) errors.push({ code: "behaviourEmpty" });
+      if (what.length > MAX_INTENT_LENGTH) errors.push({ code: "purposeTooLong" });
+      const module = clean(input.module);
+      if (module) {
+        const owner = findOwningLeaf(model, module);
+        const inLayer = (l) => l.id === owner?.id || l.children.some(inLayer);
+        const layer = layerId === ARCHITECTURE_ROOT_ID ? void 0 : view.layer(layerId);
+        if (!owner || layer && !inLayer(layer)) errors.push({ code: "moduleUnknown", subject: module });
+      }
+      return done({ op, layerId, what, ...module ? { module } : {} });
+    }
     default:
       return { ok: false, errors: [{ code: "unknownOp", subject: String(input.op ?? "") }] };
   }
@@ -17168,24 +17253,6 @@ function findOwningLeaf(model, module) {
   };
   return walk(model.layers);
 }
-function designScopeId(delta, model) {
-  const view = designModelView(model);
-  switch (delta.op) {
-    case "add-layer":
-      return delta.parentId;
-    case "split-layer":
-    case "rename-layer":
-    case "remove-layer":
-      return view.parentOf(delta.layerId);
-    case "merge-layers":
-      return view.parentOf(delta.layerIds[0] ?? "");
-    case "move-module":
-      return view.parentOf(delta.toLayerId);
-    case "add-call":
-    case "remove-call":
-      return view.parentOf(delta.fromId);
-  }
-}
 function designAffectedFiles(delta, model) {
   const files = /* @__PURE__ */ new Set();
   const addLayer = (id) => {
@@ -17199,6 +17266,7 @@ function designAffectedFiles(delta, model) {
     case "split-layer":
     case "rename-layer":
     case "remove-layer":
+    case "change-behaviour":
       addLayer(delta.layerId);
       break;
     case "merge-layers":
@@ -17247,50 +17315,179 @@ function summarizeDesignDelta(delta, model, t) {
       return t("design.summary.addCall", { from: name(delta.fromId), to: name(delta.toId) });
     case "remove-call":
       return t("design.summary.removeCall", { from: name(delta.fromId), to: name(delta.toId) });
+    case "change-behaviour":
+      return t("design.summary.changeBehaviour", { name: name(delta.layerId), what: fitSentence(delta.what, MAX_PURPOSE_LENGTH2) });
   }
 }
 function describeDesignErrors(errors, t) {
   return errors.map((e) => t(`design.errors.${e.code}`, { subject: e.subject ?? "" })).join(" ");
 }
-function referencedLayerIds(delta) {
+function parseDraftScope(value) {
+  if (value === void 0 || value === null) return void 0;
+  if (typeof value !== "object") return null;
+  const s = value;
+  const text = (v) => typeof v === "string" && v.trim() ? v.trim() : void 0;
+  switch (s.kind) {
+    case "level":
+      return { kind: "level" };
+    case "layer": {
+      const layerId = text(s.layerId);
+      return layerId ? { kind: "layer", layerId } : null;
+    }
+    case "module": {
+      const layerId = text(s.layerId);
+      const p = text(s.path);
+      return layerId && p ? { kind: "module", layerId, path: p } : null;
+    }
+    case "call": {
+      const fromId = text(s.fromId);
+      const toId = text(s.toId);
+      return fromId && toId ? { kind: "call", fromId, toId } : null;
+    }
+    default:
+      return null;
+  }
+}
+function movedAwayBy(deltas) {
+  return new Set(deltas.flatMap((d) => d.op === "move-module" ? [d.module] : []));
+}
+function memberModules(model) {
+  return (member) => {
+    const layer = findArchitectureLayer(model, member);
+    return layer ? filesInLayer(layer) : [member];
+  };
+}
+function layersOnLevel(model, levelId) {
+  return levelId === ARCHITECTURE_ROOT_ID ? model.layers : findArchitectureLayer(model, levelId)?.children ?? [];
+}
+function fitSentence(text, max) {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trim()}\u2026`;
+}
+function withDraftPlacement(draft, model) {
+  if (!model) return { ...draft, stale: true };
+  const levelMissing = draft.levelId !== ARCHITECTURE_ROOT_ID && !findArchitectureLayer(model, draft.levelId);
+  const missing = levelMissing || draft.edits.some((e) => !validateDesignDelta(e.delta, model, movedAwayBy(draft.edits.map((x) => x.delta))).ok) || findDraftConflicts(draft.edits.map((e) => e.delta), layersOnLevel(model, draft.levelId), memberModules(model)).length > 0;
+  return { ...draft, stale: missing };
+}
+function designEditKey(delta) {
   switch (delta.op) {
     case "add-layer":
-      return [delta.parentId, ...delta.calls, ...delta.calledBy].filter((id) => id !== ARCHITECTURE_ROOT_ID);
+      return `add-layer:${delta.parentId}:${delta.name.toLocaleLowerCase()}`;
     case "split-layer":
     case "rename-layer":
     case "remove-layer":
+      return `${delta.op}:${delta.layerId}`;
+    case "merge-layers":
+      return `merge-layers:${[...delta.layerIds].sort().join(",")}`;
+    case "move-module":
+      return `move-module:${delta.module}`;
+    case "add-call":
+    case "remove-call":
+      return `${delta.op}:${delta.fromId}->${delta.toId}`;
+    case "change-behaviour":
+      return `change-behaviour:${delta.layerId}:${delta.what.toLocaleLowerCase()}`;
+  }
+}
+function designEffectKey(delta) {
+  return JSON.stringify(delta, (key, value) => {
+    if (key === "why" || key === "reason") return void 0;
+    if (Array.isArray(value)) {
+      return value.every((v) => typeof v === "string") ? [...value].sort() : [...value].sort((a, b) => designEffectKey(a).localeCompare(designEffectKey(b)));
+    }
+    return value;
+  });
+}
+function layersLeanedOn(delta) {
+  switch (delta.op) {
+    case "add-layer":
+      return [...delta.calls, ...delta.calledBy];
+    case "add-call":
+    case "remove-call":
+      return [delta.fromId, delta.toId];
+    case "move-module":
+      return [delta.toLayerId];
+    case "change-behaviour":
+    case "rename-layer":
+    case "split-layer":
+      return [delta.layerId];
+    default:
+      return [];
+  }
+}
+function findDraftConflicts(deltas, siblings = [], modulesOf = (member) => [member]) {
+  const conflicts = [];
+  const reshaped = /* @__PURE__ */ new Map();
+  const moved = /* @__PURE__ */ new Map();
+  const gone = /* @__PURE__ */ new Map();
+  for (const d of deltas) {
+    if (d.op === "split-layer" || d.op === "rename-layer" || d.op === "remove-layer") {
+      reshaped.set(d.layerId, (reshaped.get(d.layerId) ?? 0) + 1);
+    }
+    if (d.op === "merge-layers") for (const id of d.layerIds) reshaped.set(id, (reshaped.get(id) ?? 0) + 1);
+    if (d.op === "move-module") moved.set(d.module, (moved.get(d.module) ?? 0) + 1);
+    if (d.op === "remove-layer") gone.set(d.layerId, "removed");
+    if (d.op === "merge-layers") for (const id of d.layerIds) gone.set(id, "merged");
+    if (d.op === "split-layer") gone.set(d.layerId, "split");
+  }
+  const named = /* @__PURE__ */ new Map();
+  for (const d of deltas) {
+    const names = d.op === "add-layer" || d.op === "rename-layer" || d.op === "merge-layers" ? [d.name] : d.op === "split-layer" ? d.parts.map((part) => part.name) : [];
+    for (const n of names) named.set(n.toLocaleLowerCase(), (named.get(n.toLocaleLowerCase()) ?? 0) + 1);
+  }
+  for (const [n, count] of named) {
+    if (count > 1) conflicts.push(`The name "${n}" is given to more than one layer; give each its own name.`);
+  }
+  for (const s of siblings) {
+    const keeps = !reshaped.has(s.id);
+    if (keeps && named.has(s.name.toLocaleLowerCase())) {
+      conflicts.push(`The name "${s.name}" is already the name of layer ${s.id}, which stays; choose another name.`);
+    }
+  }
+  for (const [id, count] of reshaped) {
+    if (count > 1) conflicts.push(`Layer ${id} is split, merged, renamed or removed by more than one edit; keep one of them.`);
+  }
+  for (const [module, count] of moved) {
+    if (count > 1) conflicts.push(`Module ${module} is moved by more than one edit; keep one of them.`);
+  }
+  const placedBySplit = new Set(
+    deltas.flatMap((d) => d.op === "split-layer" ? d.parts.flatMap((part) => part.members.flatMap(modulesOf)) : [])
+  );
+  for (const module of moved.keys()) {
+    if (placedBySplit.has(module)) conflicts.push(`Module ${module} is placed by a split and moved by another edit; keep one of them.`);
+  }
+  for (const d of deltas) {
+    if (d.op === "remove-layer" || d.op === "merge-layers") continue;
+    for (const id of layersLeanedOn(d)) {
+      if (d.op === "split-layer" && id === d.layerId) continue;
+      const why = gone.get(id);
+      if (why && !(d.op === "remove-call" && why === "removed")) {
+        conflicts.push(`A ${d.op} edit uses layer ${id}, which another edit ${why}; drop one of them.`);
+      }
+    }
+  }
+  return Array.from(new Set(conflicts));
+}
+function draftAnchorIds(edit) {
+  const delta = edit.delta;
+  switch (delta.op) {
+    case "add-layer":
+      return [ghostLayerId(edit.id)];
+    case "split-layer":
+      return [delta.layerId, ...delta.parts.map((_, i) => ghostLayerId(edit.id, i))];
+    case "rename-layer":
+    case "remove-layer":
+    case "change-behaviour":
       return [delta.layerId];
     case "merge-layers":
-      return delta.layerIds;
+      return [...delta.layerIds, ghostLayerId(edit.id)];
     case "move-module":
       return [delta.toLayerId];
     case "add-call":
     case "remove-call":
       return [delta.fromId, delta.toId];
-  }
-}
-function withDesignPlanPlacement(plan, model) {
-  if (!model) return { ...plan, stale: true };
-  const missing = referencedLayerIds(plan.delta).some((id) => !findArchitectureLayer(model, id)) || plan.delta.op === "move-module" && !findOwningLeaf(model, plan.delta.module);
-  return { ...plan, scopeId: missing ? void 0 : designScopeId(plan.delta, model), stale: missing };
-}
-var GHOST_LAYER_PREFIX = "plan:";
-function designAnchorIds(plan) {
-  const delta = plan.delta;
-  switch (delta.op) {
-    case "add-layer":
-      return [`${GHOST_LAYER_PREFIX}${plan.id}`];
-    case "split-layer":
-    case "rename-layer":
-    case "remove-layer":
-      return [delta.layerId];
-    case "merge-layers":
-      return delta.layerIds;
-    case "move-module":
-      return [delta.toLayerId];
-    case "add-call":
-    case "remove-call":
-      return [delta.fromId];
   }
 }
 function describeLayerForAgent(model, id) {
@@ -17301,8 +17498,8 @@ function describeLayerForAgent(model, id) {
   const shown = files.slice(0, 30).join(", ");
   return `"${layer.name}" (id ${layer.id}; ${files.length} module${files.length === 1 ? "" : "s"}: ${shown}${files.length > 30 ? ", \u2026" : ""})`;
 }
-function designPlanInstruction(plan, model) {
-  const d = plan.delta;
+function designEditInstruction(edit, model) {
+  const d = edit.delta;
   const layer = (id) => describeLayerForAgent(model, id);
   const name = (id) => findArchitectureLayer(model, id)?.name ?? id;
   const lines = [];
@@ -17346,26 +17543,356 @@ function designPlanInstruction(plan, model) {
     case "remove-call":
       lines.push(`Remove every dependency of ${layer(d.fromId)} on ${layer(d.toId)}${d.why ? ` (${d.why})` : ""}: route the work through the right layer or move the code that needs it.`);
       break;
+    case "change-behaviour":
+      lines.push(
+        d.module ? `Change what ${layer(d.layerId)} does, in the module ${d.module} the engineer pointed at, keeping its place in the design: ${d.what}` : `Change what ${layer(d.layerId)} does, keeping its place in the design: ${d.what}`
+      );
+      break;
   }
-  if (plan.note) lines.push(`Note from the engineer: ${plan.note}`);
-  if (plan.affectedFiles.length > 0) lines.push(`Modules involved: ${plan.affectedFiles.slice(0, 40).join(", ")}${plan.affectedFiles.length > 40 ? ", \u2026" : ""}`);
-  lines.push("Design delta (JSON):", JSON.stringify(d));
+  if (edit.reason) lines.push(`Why: ${edit.reason}`);
+  if (edit.affectedFiles.length > 0) lines.push(`Modules involved: ${edit.affectedFiles.slice(0, 40).join(", ")}${edit.affectedFiles.length > 40 ? ", \u2026" : ""}`);
+  lines.push("Design edit (JSON):", JSON.stringify(d));
   return lines.filter(Boolean).join("\n");
 }
-function resolveDesignPlansForAgent(plans, ids, model) {
+function resolveDraftForAgent(draft, model) {
+  if (!draft || !model) return { ok: false, errors: [{ code: "noDraft" }] };
+  if (draft.edits.length === 0) return { ok: false, errors: [{ code: "draftEmpty" }] };
   const errors = [];
-  const chosen = [];
-  for (const id of ids) {
-    const plan = plans.find((p) => p.id === id);
-    if (!plan || !model) {
-      errors.push({ code: "unknownPlan", subject: id });
-      continue;
-    }
-    const check = validateDesignDelta(plan.delta, model);
+  const edits = [];
+  const movedAway = movedAwayBy(draft.edits.map((e) => e.delta));
+  for (const edit of draft.edits) {
+    const check = validateDesignDelta(edit.delta, model, movedAway);
     if (!check.ok) errors.push(...check.errors);
-    else chosen.push(plan);
+    else edits.push({ ...edit, delta: check.delta });
   }
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, plans: chosen };
+  if (errors.length === 0 && findDraftConflicts(edits.map((e) => e.delta), layersOnLevel(model, draft.levelId), memberModules(model)).length > 0) {
+    errors.push({ code: "editsConflict" });
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, edits };
+}
+function draftBriefInstruction(draft) {
+  const lines = [
+    "The engineer reviewed the design edits that follow on their architecture map and approved them. Build exactly those edits: they are the whole change."
+  ];
+  if (draft.intents.length > 0) {
+    lines.push(
+      "What the engineer said, in their own words (oldest first). Use it only for the constraints it states, such as what must stay unchanged, never to add a change that is not one of the edits:",
+      ...draft.intents.map((intent) => `- ${intent}`)
+    );
+  }
+  if (draft.dropped && draft.dropped.length > 0) {
+    lines.push("The engineer looked at these changes and dropped them. Do not make them:", ...draft.dropped.map((d) => `- ${d.summary}`));
+  }
+  return lines.join("\n");
+}
+
+// src/core/draft-operation.ts
+var MAX_ATTEMPTS3 = 3;
+var MAX_EDITS = 8;
+var MAX_MODULES_SHOWN = 12;
+var MAX_UNDERSTOOD_LENGTH = 240;
+var AI_CALL_TIMEOUT_MS3 = 18e4;
+var DRAFT_DEADLINE_MS = 24e4;
+var MIN_ATTEMPT_MS = 15e3;
+function loadDraftSkillMarkdown() {
+  return loadSkillMarkdown(
+    "molecode-design-draft",
+    "Turn the request into the fewest design edits on this level that do what was asked. Say what you understood in one plain sentence. Give each edit one plain reason that says what it does for the people who use or work on the code."
+  );
+}
+function evidenceOf(layer) {
+  const memberIds = splitMemberIds(layer);
+  const childName = new Map(layer.children.map((c) => [c.id, c.name]));
+  return {
+    id: layer.id,
+    name: layer.name,
+    purpose: layer.purpose,
+    members: memberIds.map((id) => ({ id, name: childName.get(id) ?? id.split("/").pop() ?? id })),
+    modules: layer.modules.length > 0 ? layer.modules.slice(0, MAX_MODULES_SHOWN) : [],
+    moduleCount: layer.moduleCount,
+    calls: layer.calls.map((c) => ({ toLayerId: c.toLayerId, why: c.why }))
+  };
+}
+function buildDraftOperationInput(params) {
+  const { model, levelId } = params;
+  const level = levelId === ARCHITECTURE_ROOT_ID ? void 0 : findArchitectureLayer(model, levelId);
+  const layers = level ? level.children : model.layers;
+  return {
+    language: params.language,
+    level: level ? { id: level.id, name: level.name, purpose: level.purpose } : { id: ARCHITECTURE_ROOT_ID, name: params.systemName, purpose: "" },
+    layers: layers.map(evidenceOf),
+    scope: params.scope,
+    requests: params.requests,
+    ...params.current ? { current: params.current } : {},
+    ...params.dropped && params.dropped.length > 0 ? { dropped: params.dropped } : {}
+  };
+}
+function readText(value) {
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+}
+function fitName(name) {
+  return fitLabel(name, { min: 1, max: MAX_NAME_LENGTH2 }) ?? name;
+}
+function fitProse(text, max) {
+  return fitSentences(text, 1, max) ?? text;
+}
+function namedLayerIds(delta) {
+  switch (delta.op) {
+    case "add-layer":
+      return [...delta.calls, ...delta.calledBy];
+    case "split-layer":
+    case "rename-layer":
+    case "remove-layer":
+    case "change-behaviour":
+      return [delta.layerId];
+    case "merge-layers":
+      return delta.layerIds;
+    case "move-module":
+      return [delta.toLayerId];
+    case "add-call":
+    case "remove-call":
+      return [delta.fromId, delta.toId];
+  }
+}
+function validateDraftSubmission(input, model, raw) {
+  const issues = [];
+  const repairs = [];
+  if (!raw) return { approved: false, issues: ["The answer was not a JSON object."], repairs, normalized: null };
+  const view = designModelView(model);
+  const levelId = input.level.id;
+  const onLevel = new Map(input.layers.map((l) => [l.id, l]));
+  const byName = new Map(input.layers.map((l) => [l.name.toLocaleLowerCase(), l.id]));
+  const toId = (value) => {
+    const text = readText(value);
+    if (!text || onLevel.has(text) || text === levelId) return text;
+    const id = byName.get(text.toLocaleLowerCase()) ?? input.layers.find((l) => l.id.toLocaleLowerCase() === text.toLocaleLowerCase())?.id;
+    if (id) repairs.push(`"${text}" read as layer ${id}`);
+    return id ?? text;
+  };
+  const toIds = (value) => Array.isArray(value) ? value.map(toId).filter(Boolean) : [];
+  let understood = fitProse(readText(raw.understood), MAX_UNDERSTOOD_LENGTH);
+  const rawEdits = Array.isArray(raw.edits) ? raw.edits : [];
+  if (rawEdits.length === 0) issues.push("Give at least one edit: what to change on this level.");
+  if (rawEdits.length > MAX_EDITS) {
+    issues.push(`Give at most ${MAX_EDITS} edits; keep only the ones the request needs.`);
+  }
+  const movedAway = new Set(
+    rawEdits.flatMap((entry) => {
+      const e = entry && typeof entry === "object" ? entry : {};
+      const fields = e.delta && typeof e.delta === "object" ? e.delta : e;
+      return readText(fields.op) === "move-module" && readText(fields.module) ? [readText(fields.module)] : [];
+    })
+  );
+  const edits = [];
+  const seen = /* @__PURE__ */ new Set();
+  const droppedBy = new Map((input.dropped ?? []).map((d) => [designEffectKey(d.delta), d.summary]));
+  rawEdits.slice(0, MAX_EDITS).forEach((entry, i) => {
+    const e = entry && typeof entry === "object" ? entry : {};
+    const fields = e.delta && typeof e.delta === "object" ? e.delta : e;
+    const op = readText(fields.op);
+    const label = `Edit ${i + 1} (${op || "no op"})`;
+    const reason = fitProse(readText(e.reason ?? fields.reason), MAX_PURPOSE_LENGTH2);
+    let candidate = { ...fields, op };
+    switch (op) {
+      case "add-layer": {
+        const calls = toIds(fields.calls);
+        const calledBy = toIds(fields.calledBy);
+        const unknown = [...calls, ...calledBy].filter((id) => !onLevel.has(id));
+        if (unknown.length > 0) {
+          issues.push(`${label}: calls ${unknown.join(", ")}, which is not a layer on this level; use only the ids in \`layers\`.`);
+          return;
+        }
+        candidate = { ...candidate, parentId: levelId, name: fitName(readText(fields.name)), calls, calledBy };
+        break;
+      }
+      case "split-layer": {
+        const layerId = toId(fields.layerId);
+        const layer = onLevel.get(layerId);
+        const members = layer?.members ?? [];
+        const memberId = (value) => {
+          const text = readText(value);
+          return members.find((m) => m.id === text || m.name.toLocaleLowerCase() === text.toLocaleLowerCase())?.id ?? text;
+        };
+        const taken = /* @__PURE__ */ new Set();
+        const twice = /* @__PURE__ */ new Set();
+        const claim = (m) => {
+          if (!members.some((x) => x.id === m)) return false;
+          if (taken.has(m)) {
+            twice.add(m);
+            return false;
+          }
+          taken.add(m);
+          return true;
+        };
+        const parts = (Array.isArray(fields.parts) ? fields.parts : []).map((p) => ({
+          name: fitName(readText(p?.name)),
+          purpose: fitProse(readText(p?.purpose), MAX_PURPOSE_LENGTH2),
+          members: (Array.isArray(p?.members) ? p.members : []).map(memberId).filter(claim)
+        }));
+        if (twice.size > 0) {
+          issues.push(`${label}: ${[...twice].join(", ")} ${twice.size === 1 ? "is" : "are"} in more than one part; put every member in exactly one part.`);
+          return;
+        }
+        const left = members.filter((m) => !taken.has(m.id) && !movedAway.has(m.id)).map((m) => m.id);
+        if (left.length > 0 && parts.length >= 2) {
+          issues.push(`${label}: ${left.join(", ")} ${left.length === 1 ? "is" : "are"} in no part; put every member in exactly one part.`);
+          return;
+        }
+        candidate = { ...candidate, layerId, parts };
+        break;
+      }
+      case "merge-layers":
+        candidate = { ...candidate, layerIds: toIds(fields.layerIds), name: fitName(readText(fields.name)) };
+        break;
+      case "rename-layer":
+        candidate = { ...candidate, layerId: toId(fields.layerId), name: fitName(readText(fields.name)) };
+        break;
+      case "remove-layer":
+      case "change-behaviour":
+        candidate = { ...candidate, layerId: toId(fields.layerId) || (op === "change-behaviour" ? levelId : "") };
+        break;
+      case "move-module":
+        candidate = { ...candidate, toLayerId: toId(fields.toLayerId) };
+        break;
+      case "add-call":
+      case "remove-call":
+        candidate = { ...candidate, fromId: toId(fields.fromId), toId: toId(fields.toId) };
+        break;
+    }
+    const check = validateDesignDelta(candidate, model, movedAway);
+    if (!check.ok) {
+      const codes = new Set(check.errors.map((er) => er.code));
+      if (codes.size === 1 && (codes.has("callExists") || codes.has("callMissing") || codes.has("renameUnchanged"))) {
+        repairs.push(`${label}: dropped, the map already shows that`);
+        return;
+      }
+      issues.push(
+        `${label}: ${check.errors.map((er) => er.subject ? `${er.code} (${er.subject})` : er.code).join(", ")}.`
+      );
+      return;
+    }
+    const delta = check.delta;
+    const outside = namedLayerIds(delta).filter(
+      (id) => !onLevel.has(id) && !(delta.op === "change-behaviour" && id === levelId)
+    );
+    if (outside.length > 0) {
+      issues.push(`${label}: names ${outside.join(", ")}, which is not on this level; use only the layers in \`layers\`.`);
+      return;
+    }
+    if (delta.op === "move-module" && !input.layers.some((l) => view.layer(l.id) && isModuleUnder(view.layer(l.id), delta.module))) {
+      issues.push(`${label}: ${delta.module} is not in a layer on this level.`);
+      return;
+    }
+    const key = designEditKey(delta);
+    const droppedAs = droppedBy.get(designEffectKey(delta));
+    if (droppedAs !== void 0) {
+      issues.push(`${label}: the engineer dropped this exact change ("${droppedAs}"); leave it out.`);
+      return;
+    }
+    if (seen.has(key)) {
+      repairs.push(`${label}: dropped, it repeats an earlier edit`);
+      return;
+    }
+    seen.add(key);
+    if (!reason) issues.push(`${label}: give a plain \`reason\` saying what it does for the request.`);
+    else if (reason.length > MAX_PURPOSE_LENGTH2) issues.push(`${label}: keep the \`reason\` to one sentence under ${MAX_PURPOSE_LENGTH2} characters.`);
+    edits.push({ delta, reason });
+  });
+  issues.push(...findDraftConflicts(edits.map((e) => e.delta), input.layers, memberModules(model)));
+  if (!understood && edits[0]?.reason) {
+    understood = edits[0].reason;
+    repairs.push("understood written from the first edit's reason");
+  }
+  if (!understood) issues.push("Say in `understood` what you understood the request to be, in one plain sentence.");
+  else if (understood.length > MAX_UNDERSTOOD_LENGTH) issues.push(`Keep \`understood\` to one sentence under ${MAX_UNDERSTOOD_LENGTH} characters.`);
+  if (rawEdits.length > 0 && edits.length === 0 && issues.length === 0) {
+    issues.push("Every edit asked for something the map already shows; change what the request asks for.");
+  }
+  const normalized = { understood, edits };
+  return { approved: issues.length === 0, issues, repairs, normalized };
+}
+function isModuleUnder(layer, module) {
+  return layer.modules.includes(module) || layer.children.some((c) => isModuleUnder(c, module));
+}
+function renderScope(input) {
+  const name = (id) => input.layers.find((l) => l.id === id)?.name ?? id;
+  switch (input.scope.kind) {
+    case "level":
+      return "the whole level";
+    case "layer":
+      return `the layer ${name(input.scope.layerId)} (${input.scope.layerId})`;
+    case "module":
+      return `the module ${input.scope.path} in ${name(input.scope.layerId)}`;
+    case "call":
+      return `the call from ${name(input.scope.fromId)} to ${name(input.scope.toId)}`;
+  }
+}
+function renderPrompt2(input, skillMarkdown, attempt, priorIssues, priorSubmission) {
+  const lines = [
+    "# Mission",
+    `An engineer is looking at one level of their code's architecture map and pointed at ${renderScope(input)}. Turn what they asked for (the last entry of \`requests\`) into a draft: the design edits on this level that would make it so. Success: the engineer reads your one-line understanding and the edits drawn on the map, and recognises exactly what they meant, with nothing they did not ask for.`,
+    "",
+    "# Skill: molecode-design-draft",
+    skillMarkdown,
+    "",
+    "# Language",
+    renderLanguageInstruction(input.language),
+    "",
+    "# Instructions",
+    `1. Read the JSON input on the last line (attempt ${attempt} of ${MAX_ATTEMPTS3}). \`layers\` are the layers on this level with their purpose, members (what a split divides), some modules and the calls between them.${input.current ? " `current` is the draft so far: revise it to also do the new request, keep the edits the request does not touch exactly as they are, and drop only what the request takes back." : ""}${input.dropped ? " `dropped` are edits the engineer looked at and dropped: never propose them again." : ""}`,
+    "2. Use the fewest edits that do what was asked. Name layers only by the ids in `layers` (the level itself is `" + input.level.id + "`).",
+    "3. Edits (one JSON object each, with a `reason`):",
+    '   {"op":"add-layer","name":\u2026,"purpose":\u2026,"calls":[ids],"calledBy":[ids]} \xB7 {"op":"split-layer","layerId":\u2026,"parts":[{"name":\u2026,"purpose":\u2026,"members":[member ids]}]} (every member in exactly one part) \xB7 {"op":"merge-layers","layerIds":[ids],"name":\u2026,"purpose":\u2026} \xB7 {"op":"rename-layer","layerId":\u2026,"name":\u2026} \xB7 {"op":"remove-layer","layerId":\u2026} \xB7 {"op":"move-module","module":path,"toLayerId":\u2026} \xB7 {"op":"add-call","fromId":\u2026,"toId":\u2026,"why":\u2026} \xB7 {"op":"remove-call","fromId":\u2026,"toId":\u2026,"why":\u2026} \xB7 {"op":"change-behaviour","layerId":\u2026,"what":one plain line} (when the shape stays and what it does changes; the level id for the whole level).',
+    `4. Names are short (under ${MAX_NAME_LENGTH2} characters) and plain; purposes, reasons and \`understood\` are one plain sentence each.`,
+    '5. Submit ONLY valid JSON: {"understood": string, "edits": [Edit]}. The host repairs mechanical slips itself (a name instead of an id, a call already on the map), then accepts the draft or rejects it with reasons. Reply with the JSON once; do not run tools or check it yourself.'
+  ];
+  if (priorIssues.length > 0) {
+    lines.push("", "# Previous submission rejected", ...priorIssues.slice(0, 20).map((i) => `- ${i}`));
+    if (priorSubmission) lines.push("", "# Your previous draft (edit it; do not start over)", JSON.stringify(priorSubmission));
+  }
+  lines.push("", JSON.stringify(input));
+  return lines.join("\n");
+}
+async function runDraftOperation(input, model, runner, options) {
+  const log = options?.log ?? (() => void 0);
+  const skill = loadDraftSkillMarkdown();
+  const deadline = Date.now() + (options?.deadlineMs ?? DRAFT_DEADLINE_MS);
+  let last = null;
+  let lastRaw = null;
+  let issues = [];
+  let attempts = 0;
+  let answered = false;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS3; attempt += 1) {
+    const startedAt = Date.now();
+    const remaining = deadline - startedAt;
+    if (remaining < MIN_ATTEMPT_MS) {
+      log(`draft attempt ${attempt}: skipped, the time for this draft is used up`);
+      break;
+    }
+    attempts = attempt;
+    try {
+      const completion = await runner(renderPrompt2(input, skill, attempt, issues, lastRaw), {
+        cwd: options?.cwd,
+        jsonMode: true,
+        timeoutMs: Math.min(options?.timeoutMs ?? AI_CALL_TIMEOUT_MS3, remaining)
+      });
+      const raw = parseJsonObjectFromText(completion.text);
+      const verdict = validateDraftSubmission(input, model, raw);
+      if (raw) lastRaw = raw;
+      log(
+        `draft attempt ${attempt}: ${verdict.approved ? "accepted" : "rejected"} after ${Date.now() - startedAt}ms, ${input.layers.length} layers` + (verdict.repairs.length > 0 ? `, ${verdict.repairs.length} repair(s) made in code` : "") + (verdict.issues.length > 0 ? ` (${verdict.issues.slice(0, 3).join(" | ")})` : "")
+      );
+      if (verdict.normalized) last = verdict.normalized;
+      answered = true;
+      if (verdict.approved) return { approved: true, noModel: false, attempts: attempt, output: verdict.normalized, issues: [] };
+      issues = verdict.issues;
+    } catch (err) {
+      issues = [err instanceof Error ? err.message : "Model completion failed."];
+      log(`draft attempt ${attempt}: failed after ${Date.now() - startedAt}ms (${issues[0]})`);
+      if (attempt === 1) break;
+    }
+  }
+  return { approved: false, noModel: !answered, attempts, output: last, issues };
 }
 
 // src/core/flow-synthesizer.ts
@@ -18192,7 +18719,6 @@ function produceChangeLayer(snapshot) {
 function producePlannedChangesLayer(snapshot) {
   const nodeAnnotations = {};
   const pins = snapshot.pinnedChanges ?? [];
-  const run = snapshot.activeAgentRun;
   const status = resolvePlanStatus(snapshot);
   const t = translatorFor(snapshot);
   const scenarios = snapshot.scenarios ?? [];
@@ -18232,24 +18758,6 @@ function producePlannedChangesLayer(snapshot) {
         subtitle: pin.instruction,
         filePath: pin.filePath
       });
-    }
-  }
-  if (pins.length === 0 && run && scenarios.length > 0) {
-    const targetFlow = scenarios.find((s) => s.diffStatus !== "unchanged");
-    if (targetFlow) {
-      pushAnnotation(
-        nodeAnnotations,
-        targetFlow.id,
-        planAnnotation(
-          snapshot,
-          status,
-          `plan-run:${run.runId}`,
-          run.step || t("mapLayers.planned.agentProposal"),
-          run.runId
-        )
-      );
-    } else {
-      unanchored.push({ id: run.runId, title: t("mapLayers.planned.agentRun"), subtitle: run.step });
     }
   }
   const regionOverlays = unanchored.length > 0 ? [
@@ -18516,7 +19024,7 @@ function loadUserFileLayers(repoPath, t) {
         const count = typeof raw.count === "number" ? raw.count : Object.keys(nodeAnnotations).length + edgeOverlays.length + (proposedNodes?.length ?? 0);
         loaded.push({
           id,
-          kind: typeof raw.kind === "string" ? raw.kind : "proposed-design",
+          kind: typeof raw.kind === "string" ? raw.kind : "custom",
           depthLevel: typeof raw.depthLevel === "number" && [0, 1, 2, 3].includes(raw.depthLevel) ? raw.depthLevel : 0,
           scopeId: typeof raw.scopeId === "string" ? raw.scopeId : "system",
           title: raw.title,
@@ -18963,7 +19471,6 @@ function architectureLayerKey(kind, layerId) {
 }
 var ARCHITECTURE_OVERLAY_KINDS = [
   "change",
-  "planned",
   "improvements",
   "coverage"
 ];
@@ -19017,40 +19524,6 @@ function collectArchitectureOverlayItems(snapshot) {
     if (!imp) return [];
     return Array.from(/* @__PURE__ */ new Set([...filesOfNodes(imp.affectedNodeIds), ...imp.affectedFiles.map(normalizeFilePath)]));
   };
-  const pinFiles = (pin) => {
-    const files = /* @__PURE__ */ new Set();
-    if (pin.filePath) files.add(normalizeFilePath(pin.filePath));
-    filesOfNodes([pin.targetId]).forEach((f) => files.add(f));
-    const edge = snapshot.edges.find((e) => e.id === pin.targetId);
-    if (edge) filesOfNodes([edge.source, edge.target]).forEach((f) => files.add(f));
-    const stage = snapshot.mainFlow.stages.find((s) => s.id === pin.targetId);
-    if (stage) filesOfNodes(stage.nodeIds).forEach((f) => files.add(f));
-    for (const sc of snapshot.scenarios ?? []) {
-      if (sc.id === pin.targetId) filesOfNodes(sc.steps.map((st) => st.nodeId)).forEach((f) => files.add(f));
-      const step = sc.steps.find((st) => st.id === pin.targetId);
-      if (step) filesOfNodes([step.nodeId]).forEach((f) => files.add(f));
-    }
-    filesOfImprovement(pin.targetId).forEach((f) => files.add(f));
-    const layer = findArchitectureLayer(snapshot.architecture, pin.targetId);
-    if (layer) filesInLayer(layer).forEach((f) => files.add(f));
-    return Array.from(files);
-  };
-  const planned = (snapshot.pinnedChanges ?? []).map((pin) => {
-    const { id: _id, ...annotation } = planAnnotation(snapshot, status, pin.id, pin.instruction, pin.id);
-    return { id: pin.id, files: pinFiles(pin), annotation };
-  });
-  for (const plan of snapshot.designPlans ?? []) {
-    if (plan.stale) continue;
-    const { id: _id, ...annotation } = planAnnotation(snapshot, status, plan.id, plan.summary, plan.id);
-    planned.push({
-      id: plan.id,
-      files: plan.affectedFiles,
-      annotation: plan.note ? { ...annotation, rationale: plan.note } : annotation,
-      drawnAt: plan.scopeId,
-      anchorsWhereDrawn: designAnchorIds(plan),
-      designPlan: true
-    });
-  }
   const improvementItems = improvements.map((imp) => ({
     id: imp.id,
     files: filesOfImprovement(imp.id),
@@ -19074,7 +19547,7 @@ function collectArchitectureOverlayItems(snapshot) {
       linkedId: u.nodeId
     }
   }));
-  return { change, planned, improvements: improvementItems, coverage };
+  return { change, improvements: improvementItems, coverage };
 }
 function itemIdsTouching(items, files) {
   const out = {};
@@ -19086,8 +19559,7 @@ function itemIdsTouching(items, files) {
 function withArchitectureOverlayCounts(snapshot) {
   const model = snapshot.architecture;
   if (!model) return void 0;
-  const collected = collectArchitectureOverlayItems(snapshot);
-  const items = { ...collected, planned: collected.planned.filter((item) => !item.designPlan) };
+  const items = collectArchitectureOverlayItems(snapshot);
   const annotate = (layer) => {
     const ids = itemIdsTouching(items, new Set(filesInLayer(layer)));
     const overlayCounts = {};
@@ -19104,8 +19576,6 @@ function architectureOverlayStyle(kind, t) {
   switch (kind) {
     case "change":
       return changeStyle(t);
-    case "planned":
-      return { tint: "indigo", borderStyle: "dashed", badgeLabel: t("mapLayers.badges.planned") };
     case "improvements":
       return improvementStyle(t);
     default:
@@ -19116,8 +19586,6 @@ function architectureOverlayTitle(kind, scopeName, t) {
   switch (kind) {
     case "change":
       return t("mapLayers.architecture.changeTitle", { scope: scopeName });
-    case "planned":
-      return t("mapLayers.architecture.plannedTitle", { scope: scopeName });
     case "improvements":
       return t("mapLayers.architecture.improvementsTitle", { scope: scopeName });
     default:
@@ -19128,8 +19596,6 @@ function architectureOverlaySubtitle(kind, count, t) {
   switch (kind) {
     case "change":
       return t("mapLayers.architecture.changeSubtitle", { count });
-    case "planned":
-      return t("mapLayers.architecture.plannedSubtitle", { count });
     case "improvements":
       return t("mapLayers.architecture.improvementsSubtitle", { count });
     default:
@@ -19154,13 +19620,6 @@ function produceArchitectureLayerOverlays(snapshot, layerId) {
     const nodeAnnotations = {};
     const itemIds = /* @__PURE__ */ new Set();
     for (const item of items[kind]) {
-      if (item.drawnAt === layerId && item.anchorsWhereDrawn) {
-        itemIds.add(item.id);
-        for (const anchorId of item.anchorsWhereDrawn) {
-          pushAnnotation(nodeAnnotations, anchorId, { id: `-arch:${item.id}:${anchorId}`, ...item.annotation });
-        }
-        continue;
-      }
       for (const anchor of anchors) {
         if (!item.files.some((f) => anchor.files.has(f))) continue;
         itemIds.add(item.id);
@@ -19196,7 +19655,7 @@ function produceArchitectureLayerOverlays(snapshot, layerId) {
     }
     const count = itemIds.size;
     if (count === 0 && edgeOverlays.length === 0) continue;
-    const style = kind === "planned" ? { ...architectureOverlayStyle("planned", t), badgeLabel: status.badge } : architectureOverlayStyle(kind, t);
+    const style = architectureOverlayStyle(kind, t);
     overlays.push({
       id: `layer-${kind}:layer:${layerId}`,
       kind,
@@ -19207,7 +19666,7 @@ function produceArchitectureLayerOverlays(snapshot, layerId) {
       title: architectureOverlayTitle(kind, scopeName, t),
       subtitle: architectureOverlaySubtitle(kind, count, t),
       source: "builtin",
-      defaultVisible: kind === "planned" || kind === "change" && snapshot.target.kind === "pr",
+      defaultVisible: kind === "change" && snapshot.target.kind === "pr",
       defaultOpacity: 1,
       style,
       count,
@@ -19216,7 +19675,46 @@ function produceArchitectureLayerOverlays(snapshot, layerId) {
       regionOverlays: []
     });
   }
+  const draft = draftOverlay(snapshot, layerId, anchors.map((a) => a.id), t);
+  if (draft) overlays.push(draft);
   return overlays;
+}
+function draftOverlay(snapshot, layerId, cardIds, t) {
+  const draft = snapshot.designDraft;
+  if (!draft || draft.stale || draft.levelId !== layerId || draft.edits.length === 0) return null;
+  const nodeAnnotations = {};
+  for (const edit of draft.edits) {
+    const wholeLevel = edit.delta.op === "change-behaviour" && edit.delta.layerId === layerId;
+    for (const anchorId of wholeLevel ? cardIds : draftAnchorIds(edit)) {
+      pushAnnotation(nodeAnnotations, anchorId, {
+        id: `draft:${edit.id}:${anchorId}`,
+        state: "proposed",
+        badge: t("mapLayers.badges.draft"),
+        headline: edit.summary,
+        rationale: edit.reason || void 0,
+        linkedId: edit.id
+      });
+    }
+  }
+  const scopeName = layerId === ARCHITECTURE_ROOT_ID ? snapshot.target.repoName : findArchitectureLayer(snapshot.architecture, layerId)?.name ?? layerId;
+  return {
+    id: `layer-draft:layer:${layerId}`,
+    kind: "draft",
+    scopeId: layerId,
+    architectureLayerId: layerId,
+    key: architectureLayerKey("draft", layerId),
+    extent: { anchorIds: anchorIdsOf(nodeAnnotations) },
+    title: t("mapLayers.architecture.draftTitle", { scope: scopeName }),
+    subtitle: draft.understood,
+    source: "builtin",
+    defaultVisible: true,
+    defaultOpacity: 1,
+    style: { tint: "amber", borderStyle: "dashed", badgeLabel: t("mapLayers.badges.draft") },
+    count: draft.edits.length,
+    nodeAnnotations,
+    edgeOverlays: [],
+    regionOverlays: []
+  };
 }
 
 // src/core/scenario-synthesizer.ts
@@ -20730,7 +21228,7 @@ function emptyTarget(targetPath) {
 
 // src/core/target-resolver.ts
 import fs14 from "node:fs";
-import os7 from "node:os";
+import os8 from "node:os";
 import path20 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 function parseTargetInput(rawInput) {
@@ -20807,7 +21305,7 @@ function parseTargetInput(rawInput) {
     localPath: normalizeLocalPathInput(trimmed)
   };
 }
-function normalizeLocalPathInput(rawPath, homeDir = os7.homedir()) {
+function normalizeLocalPathInput(rawPath, homeDir = os8.homedir()) {
   let value = rawPath.trim();
   const quoted = value.length >= 2 && (value.startsWith('"') && value.endsWith('"') || value.startsWith("'") && value.endsWith("'"));
   if (quoted) {
@@ -20968,7 +21466,7 @@ async function resolveGitRef(repoPath, refName) {
 }
 async function resolveTarget(options, behaviour = {}) {
   const cwd = path20.resolve(options.cwd ?? process.cwd());
-  const cacheDir = options.cacheDir ?? path20.join(os7.homedir(), ".molecode", "repos");
+  const cacheDir = options.cacheDir ?? path20.join(os8.homedir(), ".molecode", "repos");
   let rawInput = options.input?.trim() ?? "";
   if (!rawInput && options.pr !== void 0) {
     rawInput = `#${String(options.pr).replace(/^#/, "")}`;
@@ -21216,9 +21714,19 @@ var MoleCodeEngine = class extends EventEmitter {
   lastRefreshSnapshot = null;
   lastRefreshContentKey = "";
   pinnedChanges = [];
-  /** Design proposals of the repository at `designPlansRepo`. */
-  designPlans = [];
-  designPlansRepo = "";
+  /** The design draft of the repository at `designDraftRepo`, read from disk once. */
+  designDraft;
+  designDraftRepo = "";
+  /** Target switches under way; a build admitted during one never moves the map afterwards. */
+  pendingSwitches = 0;
+  /** A build is running: one at a time, and the draft is frozen until it is done. */
+  building = false;
+  /** The draft revision whose code moved since it was drawn (found at Build): shown as stale. */
+  movedDraft = "";
+  /** Bumped by Cancel: a draft being written when it changes is thrown away when it lands. */
+  draftEpoch = 0;
+  /** The request being drafted right now, so a second one waits for it instead of racing it. */
+  drafting = null;
   activeAgentRun;
   watcher = null;
   debounceTimer = null;
@@ -21227,6 +21735,7 @@ var MoleCodeEngine = class extends EventEmitter {
   questionRunner;
   changeApplier;
   aiCompleteFn;
+  draftCompleteFn;
   fixedLanguage;
   prefetchOption;
   analysis;
@@ -21251,6 +21760,7 @@ var MoleCodeEngine = class extends EventEmitter {
     this.questionRunner = options.questionRunner;
     this.changeApplier = options.changeApplier;
     this.aiCompleteFn = options.aiCompleteFn;
+    this.draftCompleteFn = options.draftCompleteFn;
     this.fixedLanguage = options.language;
     this.prefetchOption = options.prefetchLanguages;
   }
@@ -21272,6 +21782,14 @@ var MoleCodeEngine = class extends EventEmitter {
    * where the map on screen has some, leaves the map on screen as it is.
    */
   async loadTarget(opts, request = {}) {
+    this.pendingSwitches += 1;
+    try {
+      return await this.switchTo(opts, request);
+    } finally {
+      this.pendingSwitches -= 1;
+    }
+  }
+  async switchTo(opts, request = {}) {
     const previous = this.currentTargetOpts;
     const next = {
       cacheDir: previous.cacheDir,
@@ -21294,6 +21812,9 @@ var MoleCodeEngine = class extends EventEmitter {
       }
       progress.report({ phase: "analysing", done: void 0, total: void 0 });
       this.currentTargetOpts = next;
+      if (this.activeAgentRun && this.activeAgentRun.status !== "running" && this.snapshot && this.snapshot.target.repoPath !== analysis.target.repoPath) {
+        this.activeAgentRun = void 0;
+      }
       this.commitAnalysis(analysis);
       const snap = this.present(this.buildView(analysis, this.getLanguage()), {
         skipIfUnchanged: true
@@ -21392,11 +21913,13 @@ var MoleCodeEngine = class extends EventEmitter {
   async readCode(targetOpts, progress) {
     const resolvedTarget = await resolveTarget(targetOpts, { listOpenPullRequests: false });
     progress?.report({ phase: "reading", repoName: resolvedTarget.repoName });
+    const commit = await this.reviewedCommit(resolvedTarget);
+    const readAt = commit && resolvedTarget.kind !== "working" ? { ...resolvedTarget, headRef: commit } : resolvedTarget;
     const openPullRequests = listForgeOpenPullRequests(resolvedTarget.repoPath, resolvedTarget.forge).catch(
       () => []
     );
     const [analysis, capabilities] = await Promise.all([
-      analyzeRepositoryGraph(resolvedTarget, {
+      analyzeRepositoryGraph(readAt, {
         forceWorkers: this.forceWorkers,
         onProgress: progress ? (done, total) => progress.report({ phase: "reading", done, total }) : void 0,
         onComparing: progress ? () => progress.report({ phase: "comparing", done: void 0, total: void 0 }) : void 0,
@@ -21415,6 +21938,7 @@ var MoleCodeEngine = class extends EventEmitter {
     }
     return {
       target: resolvedTarget,
+      commit,
       capabilities,
       graph: analysis.graph,
       parsedHeadFiles: analysis.parsedHeadFiles,
@@ -21642,10 +22166,13 @@ var MoleCodeEngine = class extends EventEmitter {
       pinnedChanges: [...this.pinnedChanges],
       activeAgentRun: this.activeAgentRun,
       architecture: this.architecture,
-      designPlans: this.plansOf(base.target.repoPath).map(
-        (p) => withDesignPlanPlacement(p, this.architecture)
-      )
+      designDraft: this.draftOf(base.target.repoPath)
     };
+    if (composed.designDraft) {
+      const placed = withDraftPlacement(composed.designDraft, this.architecture);
+      const moved = this.codeMovedUnder(placed) || this.regrouped(placed);
+      composed.designDraft = moved ? { ...placed, stale: true } : placed;
+    }
     composed.architecture = withArchitectureOverlayCounts(composed);
     composed.layers = produceAllMapLayers(composed);
     return composed;
@@ -21696,85 +22223,305 @@ var MoleCodeEngine = class extends EventEmitter {
     this.architectureRuns.set(runKey, shared.start(run));
     return run;
   }
-  addPinnedChange(input) {
-    const item = {
-      ...input,
-      id: `pin-${randomUUID4().slice(0, 8)}`,
-      createdAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    this.pinnedChanges.push(item);
-    if (this.snapshot) this.publish(this.snapshot);
-    return item;
-  }
-  removePinnedChange(id) {
-    this.pinnedChanges = this.pinnedChanges.filter((p) => p.id !== id);
-    if (this.snapshot) this.publish(this.snapshot);
-  }
-  /** Saved design proposals of a repository, read from disk once and kept in step after. */
-  plansOf(repoPath) {
-    if (this.designPlansRepo !== repoPath) {
-      this.designPlansRepo = repoPath;
-      this.designPlans = loadDesignPlans(repoPath);
+  /** The design draft of a repository, read from MoleCode's folder once and kept in step after. */
+  draftOf(repoPath) {
+    if (this.designDraftRepo !== repoPath) {
+      this.designDraftRepo = repoPath;
+      this.designDraft = loadDesignDraft(repoPath);
     }
-    return this.designPlans;
+    return this.designDraft;
   }
-  getDesignPlans() {
-    return this.snapshot?.designPlans ?? [];
+  makeEdit(delta, reason, model, t) {
+    return {
+      id: `edit-${randomUUID4().replace(/-/g, "").slice(0, 8)}`,
+      delta,
+      reason,
+      summary: summarizeDesignDelta(delta, model, t),
+      affectedFiles: designAffectedFiles(delta, model)
+    };
+  }
+  getDesignDraft() {
+    return this.snapshot?.designDraft;
+  }
+  draftError(errors) {
+    return { ok: false, errors, message: describeDesignErrors(errors, createTranslator(this.getLanguage())) };
   }
   /**
-   * Adds a design proposal, or replaces the one with `id`, after checking it against the full
-   * architecture. Returns why it cannot apply when it does not.
+   * Turns what the user asked for into the repository's draft: a new draft on the level they are
+   * looking at, or the open draft revised in place. The AI operation draws the edits; without a
+   * working model the draft keeps the user's words as one behaviour change on what they pointed at.
    */
-  saveDesignPlan(input, id) {
-    const t = createTranslator(this.getLanguage());
+  async draftChange(req) {
+    if (this.building) return this.draftError([{ code: "draftChanged" }]);
+    const admitted = { epoch: this.draftEpoch, map: this.mapKey() };
+    while (this.drafting) await this.drafting.catch(() => void 0);
+    if (this.building) return this.draftError([{ code: "draftChanged" }]);
+    if (admitted.epoch !== this.draftEpoch) return this.draftError([{ code: "draftCancelled" }]);
+    if (admitted.map !== this.mapKey()) return this.draftError([{ code: "mapChanged" }]);
+    const run = this.writeDraft(req);
+    this.drafting = run;
+    try {
+      return await run;
+    } finally {
+      if (this.drafting === run) this.drafting = null;
+    }
+  }
+  async writeDraft(req, redraw) {
     const snapshot = this.snapshot;
     const model = this.architecture;
-    if (!snapshot || !model) {
-      const errors = [{ code: "unknownLayer" }];
-      return { ok: false, errors, message: describeDesignErrors(errors, t) };
-    }
+    if (!snapshot || !model || model.layers.length === 0) return this.draftError([{ code: "unknownLayer" }]);
+    const intent = typeof req.intent === "string" ? req.intent.replace(/\s+/g, " ").trim().slice(0, MAX_INTENT_LENGTH) : "";
+    if (!intent) return this.draftError([{ code: "intentEmpty" }]);
     const repoPath = snapshot.target.repoPath;
-    const plans = this.plansOf(repoPath);
-    const existing = id ? plans.find((p) => p.id === id) : void 0;
-    if (id && !existing) {
-      const errors = [{ code: "unknownPlan", subject: id }];
-      return { ok: false, errors, message: describeDesignErrors(errors, t) };
+    const language = this.getLanguage();
+    const t = createTranslator(language);
+    const current = this.draftOf(repoPath);
+    const currentStale = current && (withDraftPlacement(current, model).stale || this.regrouped(current) || this.codeMovedUnder(current));
+    if (!redraw && currentStale) return this.draftError([{ code: "draftStale" }]);
+    const usable = !redraw && current ? current : void 0;
+    const earlier = redraw ? redraw.intents.slice(0, -1) : usable?.intents ?? [];
+    const placed = this.placeDraft(model, req.levelId, req.scope);
+    if (usable && placed.levelId !== usable.levelId) {
+      const where = usable.levelId === ARCHITECTURE_ROOT_ID ? snapshot.target.repoName : findArchitectureLayer(model, usable.levelId)?.name ?? usable.levelId;
+      return this.draftError([{ code: "draftElsewhere", subject: where }]);
     }
-    const result = validateDesignDelta(input.delta, model);
-    if (!result.ok) return { ...result, message: describeDesignErrors(result.errors, t) };
+    const scopeLevel = usable ? usable.levelId : placed.levelId;
+    if (!redraw && !this.pointsOnLevel(model, scopeLevel, usable ? req.scope : placedScopeOf(req.scope, placed.scope))) {
+      return this.draftError([{ code: "scopeOffLevel" }]);
+    }
+    const { levelId, scope } = usable ? { levelId: usable.levelId, scope: this.scopeOnLevel(model, usable.levelId, req.scope) ?? { kind: "level" } } : placed;
+    const dropped = (redraw ?? usable)?.dropped ?? [];
+    const startedFrom = current?.updatedAt;
+    const epoch = this.draftEpoch;
+    const mapKey = this.mapKey();
+    const baseCommit = this.analysis?.target.repoPath === repoPath ? this.analysis.commit : "";
+    const input = buildDraftOperationInput({
+      model,
+      levelId,
+      systemName: snapshot.target.repoName,
+      scope,
+      requests: [...earlier, intent],
+      language,
+      ...usable ? { current: { understood: usable.understood, edits: usable.edits.map((e) => ({ delta: e.delta, reason: e.reason })) } } : {},
+      dropped
+    });
+    const runner = this.draftCompleteFn ?? this.aiCompleteFn ?? (process.env.MOLECODE_DISABLE_BG_AI === "1" ? void 0 : completePrompt);
+    const result = runner ? await runDraftOperation(input, model, runner, {
+      cwd: repoPath,
+      log: (message) => {
+        if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode:ai] ${message}
+`);
+      }
+    }) : null;
+    if (epoch !== this.draftEpoch) return this.draftError([{ code: "draftCancelled" }]);
+    if (this.building) return this.draftError([{ code: "draftChanged" }]);
+    if (this.mapKey() !== mapKey) {
+      return this.draftError([{ code: "mapChanged" }]);
+    }
+    if (this.draftOf(repoPath)?.updatedAt !== startedFrom) return this.draftError([{ code: "draftChanged" }]);
     const now = (/* @__PURE__ */ new Date()).toISOString();
-    const note = typeof input.note === "string" ? input.note.trim().slice(0, MAX_NOTE_LENGTH) : "";
-    const plan = {
-      id: existing?.id ?? `plan-${randomUUID4().replace(/-/g, "").slice(0, 8)}`,
-      delta: result.delta,
-      ...note ? { note } : {},
-      summary: summarizeDesignDelta(result.delta, model, t),
-      affectedFiles: designAffectedFiles(result.delta, model),
-      createdAt: existing?.createdAt ?? now,
-      updatedAt: now
+    const previous = new Map((usable?.edits ?? []).map((e) => [designEditKey(e.delta), e]));
+    const droppedExact = new Set(dropped.map((d) => designEffectKey(d.delta)));
+    const toEdit = (e) => {
+      const same = previous.get(designEditKey(e.delta));
+      return same && JSON.stringify(same.delta) === JSON.stringify(e.delta) ? { ...same, reason: e.reason || same.reason } : this.makeEdit(e.delta, e.reason, model, t);
     };
-    saveDesignPlan(repoPath, plan);
-    this.designPlans = existing ? plans.map((p) => p.id === plan.id ? plan : p) : [...plans, plan];
-    this.publishPlans(snapshot);
-    return { ok: true, plan: withDesignPlanPlacement(plan, model) };
-  }
-  removeDesignPlan(id) {
-    const snapshot = this.snapshot;
-    if (!snapshot) return false;
-    const plans = this.plansOf(snapshot.target.repoPath);
-    if (!plans.some((p) => p.id === id)) return false;
-    deleteDesignPlan(snapshot.target.repoPath, id);
-    this.designPlans = plans.filter((p) => p.id !== id);
-    this.publishPlans(snapshot);
-    return true;
+    let understood;
+    let edits;
+    let source;
+    if (result && !result.approved && !result.noModel) return this.draftError([{ code: "draftUnclear" }]);
+    if (result?.approved && result.output) {
+      understood = result.output.understood;
+      edits = result.output.edits.filter((e) => !droppedExact.has(designEffectKey(e.delta))).map(toEdit);
+      source = "ai";
+    } else {
+      if (redraw && redraw.source === "ai") return this.draftError([{ code: "draftFailed" }]);
+      const layerId = scope.kind === "layer" || scope.kind === "module" ? scope.layerId : scope.kind === "call" ? scope.fromId : levelId;
+      const droppedWords = new Set(
+        dropped.flatMap((d) => d.delta.op === "change-behaviour" ? [d.delta.what.toLocaleLowerCase()] : [])
+      );
+      const words = (redraw ? [...earlier, intent] : [intent]).filter((w) => !droppedWords.has(w.toLocaleLowerCase()));
+      const module = scope.kind === "module" ? scope.path : void 0;
+      const checks = words.map((what) => validateDesignDelta({ op: "change-behaviour", layerId, what, module }, model));
+      const failed = checks.find((check) => !check.ok);
+      if (failed && !failed.ok) return { ...failed, message: describeDesignErrors(failed.errors, t) };
+      understood = usable ? usable.understood : redraw?.understood ?? intent;
+      edits = [
+        ...usable?.edits ?? [],
+        ...checks.flatMap((check) => check.ok ? [this.makeEdit(check.delta, "", model, t)] : [])
+      ];
+      source = usable?.source ?? "words";
+    }
+    const draft = {
+      id: usable?.id ?? redraw?.id ?? `draft-${randomUUID4().replace(/-/g, "").slice(0, 8)}`,
+      levelId,
+      scope,
+      intents: [...earlier, intent],
+      understood,
+      edits,
+      source,
+      language,
+      createdAt: usable?.createdAt ?? redraw?.createdAt ?? now,
+      updatedAt: now,
+      ...dropped.length > 0 ? { dropped } : {},
+      ...baseCommit ? { baseCommit } : {},
+      mapPrint: architectureFingerprint(model)
+    };
+    if (edits.length === 0) return this.draftError([{ code: "draftEmpty" }]);
+    if (!usable && !redraw && this.activeAgentRun && this.activeAgentRun.status !== "running") {
+      this.activeAgentRun = void 0;
+    }
+    this.storeDraft(repoPath, draft);
+    return { ok: true, draft: withDraftPlacement(draft, model) };
   }
   /**
-   * A proposal changes only the plans and the planned overlay, so clients get just the plans
-   * (`plans` event) instead of the whole snapshot, and fetch the overlays of the level they show.
+   * Draws a draft the map no longer fits (its layers were renamed or regrouped, for example when the
+   * AI layer tree replaced the first quick one) again from every request the user made, on the same
+   * level when it still exists, else on the top level.
    */
-  publishPlans(snapshot) {
-    this.snapshot = this.compose(snapshot);
-    this.emit("plans", this.snapshot.designPlans ?? []);
+  async redrawDraft() {
+    if (this.building) return this.draftError([{ code: "draftChanged" }]);
+    const admitted = { epoch: this.draftEpoch, map: this.mapKey() };
+    while (this.drafting) await this.drafting.catch(() => void 0);
+    if (this.building) return this.draftError([{ code: "draftChanged" }]);
+    if (admitted.epoch !== this.draftEpoch) return this.draftError([{ code: "draftCancelled" }]);
+    if (admitted.map !== this.mapKey()) return this.draftError([{ code: "mapChanged" }]);
+    const snapshot = this.snapshot;
+    const model = this.architecture;
+    const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : void 0;
+    if (!snapshot || !model || !draft) return this.draftError([{ code: "noDraft" }]);
+    const moved = this.codeMovedUnder(draft);
+    if (!withDraftPlacement(draft, model).stale && !moved && !this.regrouped(draft)) return { ok: true, draft: withDraftPlacement(draft, model) };
+    const run = (async () => {
+      if (moved) {
+        const before = { epoch: this.draftEpoch, repo: snapshot.target.repoPath, view: reviewedTargetOf(snapshot.target), revision: `${draft.id}@${draft.updatedAt}` };
+        await this.refresh();
+        const now = this.snapshot ? this.draftOf(this.snapshot.target.repoPath) : void 0;
+        if (before.epoch !== this.draftEpoch) return this.draftError([{ code: "draftCancelled" }]);
+        if (this.building || this.snapshot?.target.repoPath !== before.repo || reviewedTargetOf(this.snapshot?.target) !== before.view || !now || `${now.id}@${now.updatedAt}` !== before.revision) {
+          return this.draftError([{ code: "mapChanged" }]);
+        }
+      }
+      const current = this.architecture ?? model;
+      const intent = draft.intents[draft.intents.length - 1];
+      if (!intent) return this.draftError([{ code: "intentEmpty" }]);
+      const levelId = draft.levelId === ARCHITECTURE_ROOT_ID || findArchitectureLayer(current, draft.levelId) ? draft.levelId : ARCHITECTURE_ROOT_ID;
+      return this.writeDraft({ levelId, scope: draft.scope, intent }, draft);
+    })();
+    this.drafting = run;
+    try {
+      return await run;
+    } finally {
+      if (this.drafting === run) this.drafting = null;
+    }
+  }
+  /**
+   * Where a new draft is drawn: on the level the user is looking at, or one level up when that is a
+   * leaf (its modules are not layers to reshape), pointed at the leaf itself.
+   */
+  placeDraft(model, levelId, scope) {
+    const level = levelId && levelId !== ARCHITECTURE_ROOT_ID ? findArchitectureLayer(model, levelId) : void 0;
+    if (level && level.children.length === 0) {
+      const parentId = level.parentId ?? ARCHITECTURE_ROOT_ID;
+      const pointed = scope?.kind === "module" ? { kind: "module", layerId: level.id, path: scope.path } : { kind: "layer", layerId: level.id };
+      return { levelId: parentId, scope: pointed };
+    }
+    const id = level ? level.id : ARCHITECTURE_ROOT_ID;
+    return { levelId: id, scope: this.scopeOnLevel(model, id, scope) ?? { kind: "level" } };
+  }
+  /** Whether what the user pointed at is on the level (nothing pointed at is the whole level). */
+  pointsOnLevel(model, levelId, scope) {
+    return !scope || scope.kind === "level" || this.scopeOnLevel(model, levelId, scope) !== null;
+  }
+  /** The scope if it points at something on this level, the level when nothing was pointed at, else null. */
+  scopeOnLevel(model, levelId, scope) {
+    const children = levelId === ARCHITECTURE_ROOT_ID ? model.layers : findArchitectureLayer(model, levelId)?.children ?? [];
+    const onLevel = (id) => children.some((c) => c.id === id);
+    switch (scope?.kind) {
+      case "layer":
+        return onLevel(scope.layerId) ? scope : null;
+      case "call":
+        return onLevel(scope.fromId) && onLevel(scope.toId) ? scope : null;
+      case "module": {
+        const holds = (layer) => layer.id === scope.layerId || layer.children.some(holds);
+        const holder = children.find(holds);
+        return holder ? { kind: "module", layerId: holder.id, path: scope.path } : null;
+      }
+      default:
+        return { kind: "level" };
+    }
+  }
+  /**
+   * Stops waiting for the draft being written: the engineer gets the composer back at once, and the
+   * model's answer, when it comes, is thrown away.
+   */
+  cancelDraftChange() {
+    if (!this.drafting) return false;
+    this.draftEpoch += 1;
+    this.drafting = null;
+    return true;
+  }
+  /** Drops one edit from the draft (the whole draft when it was the last one). */
+  dropDraftEdit(editId) {
+    const snapshot = this.snapshot;
+    const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : void 0;
+    if (!snapshot || !draft) return this.draftError([{ code: "noDraft" }]);
+    if (this.drafting || this.building) return this.draftError([{ code: "draftChanged" }]);
+    const gone = draft.edits.find((e) => e.id === editId);
+    if (!gone) return this.draftError([{ code: "unknownEdit", subject: editId }]);
+    const edits = draft.edits.filter((e) => e.id !== editId);
+    if (edits.length === 0) {
+      this.discardDraft();
+      return { ok: true };
+    }
+    const dropped = [...draft.dropped ?? [], { summary: gone.summary, delta: gone.delta }];
+    const next = { ...draft, edits, dropped, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+    this.storeDraft(snapshot.target.repoPath, next);
+    return { ok: true, draft: this.snapshot?.designDraft };
+  }
+  /** Marks an edit as looked at and kept. */
+  keepDraftEdit(editId) {
+    const snapshot = this.snapshot;
+    const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : void 0;
+    if (!snapshot || !draft) return this.draftError([{ code: "noDraft" }]);
+    if (this.drafting || this.building) return this.draftError([{ code: "draftChanged" }]);
+    if (!draft.edits.some((e) => e.id === editId)) return this.draftError([{ code: "unknownEdit", subject: editId }]);
+    const next = {
+      ...draft,
+      edits: draft.edits.map((e) => e.id === editId ? { ...e, kept: true } : e),
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    this.storeDraft(snapshot.target.repoPath, next);
+    return { ok: true, draft: this.snapshot.designDraft };
+  }
+  /** Discarding asked for by the user: refused while the draft is being written or built. */
+  discardDraftByUser() {
+    if (this.drafting || this.building) return this.draftError([{ code: "draftChanged" }]);
+    this.discardDraft();
+    return { ok: true };
+  }
+  discardDraft() {
+    const snapshot = this.snapshot;
+    if (!snapshot || !this.draftOf(snapshot.target.repoPath)) return false;
+    deleteDesignDraft(snapshot.target.repoPath);
+    this.designDraft = void 0;
+    this.publishDraft();
+    return true;
+  }
+  storeDraft(repoPath, draft) {
+    saveDesignDraft(repoPath, draft);
+    this.designDraft = draft;
+    this.designDraftRepo = repoPath;
+    this.publishDraft();
+  }
+  /**
+   * A draft changes only itself and the draft overlay, so clients get just the draft (`draft`
+   * event) instead of the whole snapshot, and fetch the overlays of the level they show.
+   */
+  publishDraft() {
+    if (!this.snapshot) return;
+    this.snapshot = this.compose(this.snapshot);
+    this.emit("draft", this.snapshot.designDraft ?? null);
   }
   clearPinnedChanges() {
     this.pinnedChanges = [];
@@ -21793,51 +22540,120 @@ var MoleCodeEngine = class extends EventEmitter {
     const language = isLanguageCode(req.language) ? req.language : this.getLanguage();
     return answerDeepQuestion(snap, { ...req, language }, this.questionRunner);
   }
+  /**
+   * Runs one build at a time: a second Build (another tab, a double click) is refused, and the
+   * draft cannot be changed, redrawn or discarded until the build is done.
+   */
   async applyChanges(req) {
-    const snap = await this.getSnapshot();
-    let request = req;
-    let implementedPlanIds = [];
-    if (req.designPlanIds && req.designPlanIds.length > 0) {
-      const resolved = resolveDesignPlansForAgent(
-        this.plansOf(snap.target.repoPath),
-        req.designPlanIds,
-        this.architecture
-      );
-      if (!resolved.ok) {
-        const now = (/* @__PURE__ */ new Date()).toISOString();
-        const error = describeDesignErrors(resolved.errors, createTranslator(this.getLanguage()));
-        return { runId: randomUUID4().slice(0, 8), status: "failed", mode: req.mode, startedAt: now, finishedAt: now, step: error, error, logs: [error] };
-      }
-      const designItems = resolved.plans.map((plan) => ({
-        id: plan.id,
-        targetType: "stage",
-        targetId: plan.id,
-        targetLabel: plan.summary,
-        filePath: plan.affectedFiles[0],
-        instruction: designPlanInstruction(plan, this.architecture),
-        createdAt: plan.createdAt
-      }));
-      request = { ...req, items: [...req.items ?? [], ...designItems] };
-      implementedPlanIds = resolved.plans.map((p) => p.id);
+    const t = createTranslator(this.getLanguage());
+    if (this.building || this.drafting) return refusedRun(req.mode, t("banners.agentRun.failures.busy"), "busy");
+    if (req.draft && ((req.items?.length ?? 0) > 0 || req.directInstruction || req.improvementId)) {
+      return refusedRun(req.mode, describeDesignErrors([{ code: "badRequest" }], t), "draft");
     }
+    this.building = true;
+    try {
+      return await this.build(req);
+    } finally {
+      this.building = false;
+    }
+  }
+  async build(req) {
+    const snap = await this.getSnapshot();
+    const switches = this.pendingSwitches > 0 ? -1 : this.readGeneration;
+    let request = req;
+    let builtDraft;
+    let builtOn = "";
+    if (req.draft) {
+      const draft = this.draftOf(snap.target.repoPath);
+      const reviewedOther = Boolean(
+        draft && (req.draftRevision !== `${draft.id}@${draft.updatedAt}` || req.reviewedTarget !== reviewedTargetOf(snap.target))
+      );
+      const commit = draft && !reviewedOther ? await this.reviewedCommit(snap.target) : "";
+      const noCommit = Boolean(draft && !reviewedOther && !commit);
+      const moved = Boolean(draft && !reviewedOther && commit && draft.baseCommit !== commit);
+      if (moved && draft) {
+        this.movedDraft = `${draft.id}@${draft.updatedAt}`;
+        this.publishDraft();
+      }
+      const switchedMeanwhile = reviewedTargetOf(this.snapshot?.target) !== reviewedTargetOf(snap.target);
+      const resolved = reviewedOther || switchedMeanwhile ? { ok: false, errors: [{ code: "draftChanged" }] } : noCommit ? { ok: false, errors: [{ code: "noCommit" }] } : draft && this.regrouped(draft) ? { ok: false, errors: [{ code: "mapRegrouped" }] } : moved ? { ok: false, errors: [{ code: "codeMoved" }] } : resolveDraftForAgent(draft, this.architecture);
+      if (!resolved.ok) {
+        return refusedRun(req.mode, describeDesignErrors(resolved.errors, createTranslator(this.getLanguage())), "draft");
+      }
+      const publicT = createTranslator(this.getLanguage());
+      const publicLabel = (edit) => edit.delta.op === "change-behaviour" ? publicT("design.summary.behaviourPublic", {
+        name: edit.delta.layerId === ARCHITECTURE_ROOT_ID ? snap.target.repoName : findArchitectureLayer(this.architecture, edit.delta.layerId)?.name ?? edit.delta.layerId
+      }) : edit.summary;
+      const designItems = resolved.edits.map((edit) => ({
+        id: `design-${edit.id}`,
+        targetType: "stage",
+        targetId: edit.id,
+        targetLabel: publicLabel(edit),
+        filePath: edit.affectedFiles[0],
+        instruction: designEditInstruction(edit, this.architecture),
+        createdAt: draft.updatedAt
+      }));
+      const requestItem = {
+        id: `design-request-${draft.id}`,
+        targetType: "stage",
+        targetId: draft.id,
+        targetLabel: resolved.edits[0] ? publicLabel(resolved.edits[0]) : draft.id,
+        instruction: draftBriefInstruction(draft),
+        createdAt: draft.updatedAt
+      };
+      request = {
+        ...req,
+        // Public: the PR title, commit and branch say only what was reviewed, never the request itself.
+        title: req.title ?? fitSentence(Array.from(new Set(resolved.edits.map(publicLabel))).join("; "), 100),
+        items: [...req.items ?? [], requestItem, ...designItems]
+      };
+      builtDraft = `${draft.id}@${draft.updatedAt}`;
+      builtOn = draft.baseCommit ?? commit;
+    }
+    const place = builtDraft ? { startPoint: builtOn, targetBranch: reviewedPlace(snap.target).targetBranch } : void 0;
+    const targetKey = this.targetKey();
+    const publishRun = (progress) => {
+      this.activeAgentRun = progress;
+      if (this.snapshot) this.snapshot = this.compose(this.snapshot);
+      this.emit("agent-progress", progress);
+    };
     const result = await executeAgentChanges(
       snap,
       request,
       (progress) => {
-        this.activeAgentRun = progress;
-        if (this.snapshot) this.snapshot = this.compose(this.snapshot);
-        this.emit("agent-progress", progress);
+        if (progress.status === "running") publishRun(progress);
       },
-      this.changeApplier
+      this.changeApplier,
+      place
     );
+    const finish = () => {
+      publishRun(result);
+      return result;
+    };
     if (result.status === "succeeded") {
-      const usedPins = (req.items?.length ?? 0) > 0 || !req.directInstruction && !req.improvementId && implementedPlanIds.length === 0;
+      try {
+        await this.afterBuild(result, snap, req, builtDraft, place, targetKey, switches);
+      } catch (err) {
+        if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode] after the build: ${String(err)}
+`);
+      }
+    }
+    return finish();
+  }
+  async afterBuild(result, snap, req, builtDraft, place, targetKey, switches) {
+    {
+      const usedPins = (req.items?.length ?? 0) > 0 || !req.directInstruction && !req.improvementId && !builtDraft;
       if (usedPins) {
         this.pinnedChanges = [];
       }
-      for (const id of implementedPlanIds) deleteDesignPlan(snap.target.repoPath, id);
-      if (implementedPlanIds.length > 0) {
-        this.designPlans = this.designPlans.filter((p) => !implementedPlanIds.includes(p.id));
+      const saved = builtDraft ? loadDesignDraft(snap.target.repoPath) : void 0;
+      if (saved && `${saved.id}@${saved.updatedAt}` === builtDraft) {
+        deleteDesignDraft(snap.target.repoPath);
+        if (this.designDraftRepo === snap.target.repoPath) this.designDraft = void 0;
+      }
+      if (this.targetKey() !== targetKey || this.readGeneration !== switches) {
+        if (this.designDraftRepo === snap.target.repoPath) this.publishDraft();
+        return;
       }
       if (result.prUrl) {
         await this.loadTarget({
@@ -21849,14 +22665,42 @@ var MoleCodeEngine = class extends EventEmitter {
           cwd: snap.target.repoPath,
           kind: "branch",
           branch: result.branchName,
-          base: snap.target.defaultBranch,
+          base: place?.targetBranch ?? snap.target.defaultBranch,
           input: ""
         });
       } else {
         await this.refresh();
       }
     }
-    return result;
+  }
+  /**
+   * The code under the draft is not the code it was drawn on: the map was read from another commit
+   * (a commit, a pull, a moved branch), or Build found the ref moved. Only Draw again rebinds it.
+   */
+  codeMovedUnder(draft) {
+    if (this.movedDraft === `${draft.id}@${draft.updatedAt}`) return true;
+    const analysis = this.analysis;
+    if (!analysis || analysis.target.repoPath !== this.designDraftRepo) return false;
+    return Boolean(draft.baseCommit && analysis.commit && draft.baseCommit !== analysis.commit) || !draft.baseCommit && Boolean(analysis.commit);
+  }
+  /** The layers were regrouped since the draft was drawn: what its edits move or remove is not what the user saw. */
+  regrouped(draft) {
+    return Boolean(draft.mapPrint && this.architecture && draft.mapPrint !== architectureFingerprint(this.architecture));
+  }
+  /** The commit the map shows (HEAD for the working tree), or "" outside a Git repository. */
+  async reviewedCommit(target) {
+    if (!target.isGitRepository) return "";
+    const res = await runCmd("git", ["rev-parse", "--verify", `${reviewedPlace(target).startPoint}^{commit}`], target.repoPath);
+    return res.code === 0 ? res.stdout.trim() : "";
+  }
+  /** The map a draft is drawn on: what it shows, the layers it draws and its language. */
+  mapKey() {
+    return `${this.targetKey()}|${this.architecture ? architectureFingerprint(this.architecture) : ""}|${this.getLanguage()}`;
+  }
+  /** What the map shows: the repository and the branch, comparison or pull request in it. */
+  targetKey() {
+    const target = this.snapshot?.target;
+    return target ? `${target.repoPath}|${target.kind}|${target.headRef}|${target.baseRef ?? ""}` : "";
   }
   setupWatcher(repoPath) {
     this.stopWatcher();
@@ -21907,10 +22751,59 @@ var MoleCodeEngine = class extends EventEmitter {
     this.removeAllListeners();
   }
 };
+function reviewedPlace(target) {
+  switch (target.kind) {
+    case "pr":
+      return { startPoint: target.headRef, targetBranch: target.prMetadata?.headRefName ?? target.defaultBranch };
+    case "branch":
+    case "compare":
+      return { startPoint: target.headRef, targetBranch: target.branchName ?? target.headRef };
+    default:
+      return { startPoint: "HEAD", targetBranch: target.currentBranch || target.defaultBranch };
+  }
+}
+var fingerprints = /* @__PURE__ */ new WeakMap();
+function architectureFingerprint(model) {
+  const known = fingerprints.get(model);
+  if (known) return known;
+  const hash = createHash("sha256");
+  const walk = (layers) => {
+    for (const l of layers) {
+      hash.update(`${l.id}[${l.modules.join(",")}](`);
+      walk(l.children);
+      hash.update(")");
+    }
+  };
+  walk(model.layers);
+  const print = hash.digest("hex").slice(0, 16);
+  fingerprints.set(model, print);
+  return print;
+}
+function refusedRun(mode, error, failure) {
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  return {
+    runId: randomUUID4().slice(0, 8),
+    status: "failed",
+    mode,
+    startedAt: now,
+    finishedAt: now,
+    step: error,
+    phase: "failed",
+    failure,
+    error,
+    logs: [error]
+  };
+}
+function placedScopeOf(asked, placed) {
+  return asked && asked.kind !== "level" ? asked : placed;
+}
+function reviewedTargetOf(target) {
+  return target ? `${target.repoPath}|${target.displayLabel}` : "";
+}
 
 // src/integrations/agent-tools.ts
 import fs17 from "node:fs";
-import os8 from "node:os";
+import os9 from "node:os";
 import path23 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
@@ -22192,7 +23085,7 @@ function resolveEnvironment(partial) {
   return {
     env,
     platform: partial?.platform ?? process.platform,
-    homeDir: partial?.homeDir ?? (env.MOLECODE_HOME?.trim() || os8.homedir())
+    homeDir: partial?.homeDir ?? (env.MOLECODE_HOME?.trim() || os9.homedir())
   };
 }
 function findPackageRoot() {
@@ -23401,7 +24294,7 @@ function uninstallIntegrations(requested, options) {
 
 // src/server/directory-browser.ts
 import fs18 from "node:fs";
-import os9 from "node:os";
+import os10 from "node:os";
 import path24 from "node:path";
 var MAX_ENTRIES = 500;
 function isGitRepositoryFolder(dirPath) {
@@ -23417,7 +24310,7 @@ function listRoots(platform) {
   return drives;
 }
 function listDirectory(requestedPath, options = {}) {
-  const home = options.homeDir ?? os9.homedir();
+  const home = options.homeDir ?? os10.homedir();
   const platform = options.platform ?? process.platform;
   const typed = requestedPath?.trim() ? normalizeLocalPathInput(requestedPath, home) : home;
   const dirPath = path24.resolve(home, typed);
@@ -23466,7 +24359,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "d9e211c5ed2e" : "dev";
+var BUILD_ID = true ? "e980a84098a9" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {
@@ -23494,6 +24387,11 @@ function resolveDefaultStaticDir() {
     }
   }
   return void 0;
+}
+function draftErrorStatus(errors) {
+  if (errors.some((e) => e.code === "draftChanged" || e.code === "mapChanged" || e.code === "draftElsewhere")) return 409;
+  if (errors.some((e) => e.code === "noDraft" || e.code === "unknownEdit")) return 404;
+  return 400;
 }
 function readJsonBody(req) {
   return new Promise((resolve2, reject) => {
@@ -23670,8 +24568,8 @@ data: ${JSON.stringify(data)}
     const current = progress.phase === "finished" ? engine.currentSnapshot : null;
     broadcastSse("progress", current ? { ...progress, snapshotId: registerSnapshot(current) } : progress);
   });
-  engine.on("plans", (plans) => {
-    broadcastSse("plans", { plans });
+  engine.on("draft", (draft) => {
+    broadcastSse("draft", { draft });
   });
   engine.on("agent-progress", (run) => {
     broadcastSse("agent_run", run);
@@ -23862,51 +24760,63 @@ data: ${JSON.stringify({ connected: true })}
         sendJson(res, 200, engine.getPendingFeedback());
         return;
       }
-      if (req.method === "POST" && pathname === "/api/changes") {
+      if (req.method === "GET" && pathname === "/api/draft") {
+        sendJson(res, 200, { draft: engine.getDesignDraft() ?? null });
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/draft") {
         const body = await readJsonBody(req);
-        if (!body.instruction?.trim() || !body.targetId) {
-          sendJson(res, 400, { error: "targetId and instruction are required." });
+        const scope = body && typeof body === "object" ? parseDraftScope(body.scope) : null;
+        if (!body || typeof body !== "object" || scope === null || body.levelId !== void 0 && typeof body.levelId !== "string") {
+          sendJson(res, 400, { error: "Send { intent, levelId?, scope? } as JSON.", errors: [{ code: "badRequest" }] });
           return;
         }
-        const added = engine.addPinnedChange(body);
-        const snap = await engine.getSnapshot();
-        sendJson(res, 200, { item: added, pinnedChanges: snap.pinnedChanges });
-        return;
-      }
-      if (req.method === "DELETE" && pathname.startsWith("/api/changes/")) {
-        const id = decodeURIComponent(pathname.slice("/api/changes/".length));
-        engine.removePinnedChange(id);
-        const snap = await engine.getSnapshot();
-        sendJson(res, 200, { pinnedChanges: snap.pinnedChanges });
-        return;
-      }
-      if (req.method === "DELETE" && pathname === "/api/changes") {
-        engine.clearPinnedChanges();
-        sendJson(res, 200, { pinnedChanges: [] });
-        return;
-      }
-      if (req.method === "GET" && pathname === "/api/plans") {
-        sendJson(res, 200, { plans: engine.getDesignPlans() });
-        return;
-      }
-      if (req.method === "POST" && pathname === "/api/plans" || req.method === "PUT" && pathname.startsWith("/api/plans/")) {
-        const id = req.method === "PUT" ? decodeURIComponent(pathname.slice("/api/plans/".length)) : void 0;
-        const body = await readJsonBody(req);
-        const result = engine.saveDesignPlan({ delta: body.delta, note: body.note }, id);
+        const result = await engine.draftChange({ levelId: body.levelId, scope, intent: body.intent });
         if (!result.ok) {
-          sendJson(res, 400, { error: result.message, errors: result.errors });
+          sendJson(res, draftErrorStatus(result.errors), { error: result.message, errors: result.errors });
           return;
         }
-        sendJson(res, 200, { plan: result.plan, plans: engine.getDesignPlans() });
+        sendJson(res, 200, { draft: result.draft });
         return;
       }
-      if (req.method === "DELETE" && pathname.startsWith("/api/plans/")) {
-        const id = decodeURIComponent(pathname.slice("/api/plans/".length));
-        if (!engine.removeDesignPlan(id)) {
-          sendJson(res, 404, { error: `Unknown plan: ${id}` });
+      if (req.method === "POST" && pathname === "/api/draft/cancel") {
+        engine.cancelDraftChange();
+        sendJson(res, 200, { draft: engine.getDesignDraft() ?? null });
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/draft/redraw") {
+        const result = await engine.redrawDraft();
+        if (!result.ok) {
+          sendJson(res, draftErrorStatus(result.errors), { error: result.message, errors: result.errors });
           return;
         }
-        sendJson(res, 200, { plans: engine.getDesignPlans() });
+        sendJson(res, 200, { draft: result.draft });
+        return;
+      }
+      if (req.method === "DELETE" && pathname === "/api/draft") {
+        const discarded = engine.discardDraftByUser();
+        if (!discarded.ok) {
+          sendJson(res, draftErrorStatus(discarded.errors), { error: discarded.message, errors: discarded.errors });
+          return;
+        }
+        sendJson(res, 200, { draft: engine.getDesignDraft() ?? null });
+        return;
+      }
+      const editAction = req.method === "POST" ? /^\/api\/draft\/edits\/([^/]+)\/(keep|drop)$/.exec(pathname) : null;
+      if (editAction) {
+        let editId;
+        try {
+          editId = decodeURIComponent(editAction[1]);
+        } catch {
+          sendJson(res, 400, { error: "The edit id is not valid.", errors: [{ code: "badRequest" }] });
+          return;
+        }
+        const result = editAction[2] === "keep" ? engine.keepDraftEdit(editId) : engine.dropDraftEdit(editId);
+        if (!result.ok) {
+          sendJson(res, draftErrorStatus(result.errors), { error: result.message, errors: result.errors });
+          return;
+        }
+        sendJson(res, 200, { draft: result.draft ?? null });
         return;
       }
       if (req.method === "POST" && (pathname === "/api/apply" || pathname === "/api/apply-changes")) {

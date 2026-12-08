@@ -1,14 +1,16 @@
 import type { LanguageCode, LanguagePreference } from "../i18n/types";
-import type { DesignPlan } from "../core/types";
+import type { DesignDraft } from "../core/types";
 
-/** Design proposals are one model shared with the server (type-only, so nothing of it is bundled). */
+/** The design draft is one model shared with the server (type-only, so nothing of it is bundled). */
 export type {
   DesignDelta,
   DesignError,
   DesignErrorCode,
+  DesignDraft,
+  DesignDraftEdit,
   DesignOp,
-  DesignPlan,
-  DesignSplitPart
+  DesignSplitPart,
+  DraftScope
 } from "../core/types";
 
 export type DiffStatus = "added" | "modified" | "removed" | "unchanged";
@@ -497,13 +499,21 @@ export interface PinnedChangeItem {
   createdAt: string;
 }
 
+export type AgentRunPhase = "preparing" | "changing" | "checking" | "publishing" | "done" | "failed";
+export type AgentRunFailure = "nothingChanged" | "agent" | "git" | "draft" | "destination" | "prNotOpened" | "busy";
+
 export interface AgentRunState {
   runId: string;
   status: "running" | "succeeded" | "failed";
   mode: "pr" | "local";
   startedAt: string;
   finishedAt?: string;
+  /** The server's own step text: for Details only, never the default view. */
   step: string;
+  phase?: AgentRunPhase;
+  failure?: AgentRunFailure;
+  /** The branch the PR went into when the one the map showed is not on the repository. */
+  intoDefault?: string;
   branchName?: string;
   prUrl?: string;
   prNumber?: number;
@@ -540,7 +550,7 @@ export type BuiltInMapLayerKind =
   | "journeys"
   | "external-services"
   | "coverage"
-  | "proposed-design";
+  | "draft";
 
 export type MapLayerKind = BuiltInMapLayerKind | (string & {});
 
@@ -659,7 +669,7 @@ export interface ArchitectureLayerCall {
   weight: number;
 }
 
-export type ArchitectureOverlayKind = "change" | "planned" | "improvements" | "coverage";
+export type ArchitectureOverlayKind = "change" | "improvements" | "coverage";
 
 /** One layer of the codebase as an engineer would draw it; the top level is the big picture. */
 export interface ArchitectureLayerNode {
@@ -739,8 +749,8 @@ export interface MoleCodeSnapshot {
   concepts?: DiscoveredConcept[];
   improvements: ImprovementRecommendation[];
   pinnedChanges: PinnedChangeItem[];
-  /** Design proposals saved for this repository. */
-  designPlans?: DesignPlan[];
+  /** The design change being drafted for this repository, if any. */
+  designDraft?: DesignDraft;
   activeAgentRun?: AgentRunState;
 }
 
@@ -763,8 +773,12 @@ export interface ApplyChangesRequest {
   title?: string;
   items?: PinnedChangeItem[];
   improvementId?: string;
-  /** Design proposals (`DesignPlan` ids) for the agent to implement. */
-  designPlanIds?: string[];
+  /** Build the repository's design draft. */
+  draft?: boolean;
+  /** The draft revision the user reviewed (`id@updatedAt`). */
+  draftRevision?: string;
+  /** The view it was reviewed on (`repoPath|displayLabel`). */
+  reviewedTarget?: string;
   directInstruction?: {
     targetType: PinnedChangeItem["targetType"];
     targetId: string;

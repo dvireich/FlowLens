@@ -542,115 +542,42 @@ textarea {
   color: var(--fl-text-muted);
 }
 
-/* Live Agent Execution Banner */
-.fl-agent-banner {
-  padding: 9px 18px;
-  background: var(--fl-bg-elevated);
-  border-bottom: 1px solid var(--fl-border-subtle);
-  z-index: 30;
+/* A build's line is the shared WorkingLine; these are its quiet Details link and the log it opens. */
+.fl-run-strip-details-link {
+  border: 0;
+  background: none;
+  padding: 4px 6px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--fl-text-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
-.fl-agent-banner.status-succeeded {
-  background: linear-gradient(
-    90deg,
-    rgba(16, 185, 129, 0.12),
-    rgba(139, 92, 246, 0.1)
-  );
-  border-bottom-color: var(--fl-emerald-border);
-}
-.fl-agent-banner.status-failed {
-  background: var(--fl-rose-bg);
-  border-bottom-color: var(--fl-rose-border);
-}
-
-.fl-agent-banner-main {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.fl-agent-status-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.fl-agent-text-group {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.fl-agent-title {
-  font-weight: 650;
-  font-size: 12.5px;
-}
-.fl-agent-step {
-  font-size: 12px;
+.fl-run-strip-details-link:hover,
+.fl-run-strip-details-link:focus-visible {
   color: var(--fl-text-secondary);
 }
-.fl-agent-branch-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--fl-bg-surface);
-  border: 1px solid var(--fl-border-subtle);
-  font-size: 11px;
-}
-
-.fl-agent-actions-right,
-.fl-pr-success-cluster {
+.fl-run-details {
+  position: fixed;
+  top: calc(var(--fl-chrome-working-top, 76px) + var(--fl-chrome-working-height, 40px) + 6px);
+  inset-inline: var(--fl-chrome-edge, 16px);
+  z-index: 46;
+  max-height: 180px;
+  overflow: auto;
   display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.fl-viewing-pr-pill {
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: var(--fl-emerald-bg);
-  border: 1px solid var(--fl-emerald-border);
-  color: var(--fl-emerald);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.fl-pr-opened-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 29px;
-  padding: 0 11px;
-  border-radius: 8px;
-  background: var(--fl-emerald);
-  color: #052e16;
-  font-weight: 700;
-  font-size: 12px;
-  text-decoration: none;
-}
-
-.fl-agent-logs {
-  margin-top: 8px;
+  flex-direction: column;
+  gap: 2px;
   padding: 8px 11px;
-  border-radius: 8px;
-  background: #080b12;
-  border: 1px solid var(--fl-border-subtle);
-  max-height: 130px;
-  overflow-y: auto;
+  border-radius: 10px;
   font-size: 11px;
+  color: var(--fl-text-secondary);
+  text-align: start;
 }
-.fl-agent-log-line {
-  display: flex;
-  gap: 8px;
-  color: #cbd5e1;
+.fl-run-details code {
+  white-space: pre-wrap;
+  word-break: break-all;
 }
-.fl-log-idx {
-  color: var(--fl-text-muted);
-  font-family: var(--fl-font-mono);
-}
-
 /* Settings Modal */
 .fl-modal-backdrop {
   position: fixed;
@@ -6140,6 +6067,13 @@ textarea {
 }
 .fl-composer-scope-clear:hover {
   background: rgba(255, 255, 255, 0.12);
+}
+/* A change about the whole level on screen: a quiet chip, nothing to clear. */
+.fl-composer-scope-chip.is-level {
+  padding-inline-end: 10px;
+  border-color: var(--fl-border-strong);
+  background: var(--fl-bg-surface);
+  color: var(--fl-text-secondary);
 }
 
 /* Composer and card controls never wrap inside themselves. When the bottom bar is narrow

@@ -5,7 +5,7 @@ description: Open and drive MoleCode, the tool for Layer-Driven Design, to show 
 
 # MoleCode Skill
 
-MoleCode is the tool for **Layer-Driven Design**. It turns any repository, branch comparison or pull request (GitHub or Azure DevOps) into a **map of layers**: 3 to 7 top-level layers first, each one opening into its own sub-layers down to the code, with arrows that say why one layer calls another. Everything that touches the design is a **glass layer** over that map, sized to the depth you are looking at: **Changes** (what a branch or PR changed), **Planned** (changes pinned on the map and waiting for an agent), **Improvements** and **Dead code**.
+MoleCode is the tool for **Layer-Driven Design**. It turns any repository, branch comparison or pull request (GitHub or Azure DevOps) into a **map of layers**: 3 to 7 top-level layers first, each one opening into its own sub-layers down to the code, with arrows that say why one layer calls another. Everything that touches the design is a **glass layer** over that map, sized to the depth you are looking at: **Changes** (what a branch or PR changed), **Draft** (a design change described in words and drawn on the map before it is built), **Improvements** and **Dead code**.
 
 ## Capabilities & Entrypoints
 

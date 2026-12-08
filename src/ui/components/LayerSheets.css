@@ -338,3 +338,11 @@
 .fl-world-plane[data-layer-change-sheet="1"] .fl-step-card.has-change-sheet.diff-added {
   opacity: 0;
 }
+
+/*
+ * While a draft is open the other glass steps back. The sheet's children dim, not the sheet: its
+ * landing animation holds the sheet's own opacity. Opacity on HTML only, never on SVG in the plane.
+ */
+.fl-layer-sheets[data-has-draft="1"] .fl-layer-sheet:not(.is-kind-draft) > * {
+  opacity: 0.35;
+}

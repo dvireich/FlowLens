@@ -137,27 +137,20 @@ describe("MoleCode Loopback HTTP/SSE Server, Deep Q&A & Worktree Agent Loop", ()
     const askData = (await askRes.json()) as { answer: string; provider: string };
     expect(askData.answer).toContain("איך עובד חישוב הסכום?");
 
-    // 4. Pin a change request on BillingService
-    const pinRes = await fetch(`${srv.url}api/changes`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        targetType: "node",
-        targetId: billingNode!.id,
-        targetLabel: "BillingService",
-        filePath: "src/services/billing.ts",
-        instruction: "Add 10% loyalty discount helper method"
-      })
-    });
-    expect(pinRes.status).toBe(200);
-
-    // 5. Run Autonomous Agent in Isolated Worktree (`mode: "pr"`)
+    // 4. Run Autonomous Agent in Isolated Worktree (`mode: "pr"`) on a change to BillingService
     const applyRes = await fetch(`${srv.url}api/apply`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         mode: "pr",
-        title: "Add loyalty discount"
+        title: "Add loyalty discount",
+        directInstruction: {
+          targetType: "node",
+          targetId: billingNode!.id,
+          targetLabel: "BillingService",
+          filePath: "src/services/billing.ts",
+          instruction: "Add 10% loyalty discount helper method"
+        }
       })
     });
     expect(applyRes.status).toBe(200);

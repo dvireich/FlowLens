@@ -866,9 +866,9 @@ test("Context card for a layer: name, purpose, calls in and out, Dive / View cod
     await settle(page, 300);
     await assertContextCardClear(page, (await cardEl.boundingBox())!, `${size} with answer`);
 
-    // Change switches to Build with the same scope.
+    // Change switches to Change mode, pointed at the same layer.
     await card.getByRole("button", { name: "Change this" }).click();
-    await expect(page.getByRole("tab", { name: "Build" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Change" })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("composer-scope-chip")).toHaveAttribute("title", layer.name);
     await page.getByRole("tab", { name: "Ask" }).click();
 
@@ -980,10 +980,10 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
         }
       }
 
-      await page.getByRole("tab", { name: "Build" }).click();
+      await page.getByRole("tab", { name: "Change" }).click();
       expect(
         (await page.evaluate(collectChromeSafeZoneReport, CHROME_SURFACES)).clipped,
-        `${size} build mode: clipped chrome text`
+        `${size} change mode: clipped chrome text`
       ).toEqual([]);
       await page.getByRole("tab", { name: "Ask" }).click();
 

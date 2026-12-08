@@ -84,7 +84,7 @@ const CALLS = [['web', 'api'], ['web', 'auth'], ['api', 'domain'], ['auth', 'dom
 const GLASS = [
   { id: 'dead', name: 'Dead code', hint: 'what nothing calls', z: 72, tile: 'legacy', what: 'Legacy export', why: 'never called', dashed: true },
   { id: 'improvements', name: 'Improvements', hint: 'design worth improving', z: 144, tile: 'api', what: 'Split API', why: 'two jobs in one' },
-  { id: 'planned', name: 'Planned', hint: 'work on the way', z: 216, tile: 'auth', what: 'Add 2FA', why: 'next sprint' },
+  { id: 'planned', name: 'Draft', hint: 'a change before it is built', z: 216, tile: 'auth', what: 'Add sign-in codes', why: 'you asked' },
   { id: 'changes', name: 'Changes', hint: 'what a branch changed', z: 288, tile: 'domain', what: 'Cache reads', why: 'this PR' },
 ];
 const CHIP_COLUMN = 24;
@@ -150,7 +150,7 @@ class Svg {
     return [
       `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-labelledby="hm-title hm-desc">`,
       `<title id="hm-title">How the map works</title>`,
-      `<desc id="hm-desc">The base map is a floor of architecture layers with arrows for the calls between them. Four glass layers float above it: Changes, Planned, Improvements and Dead code, each marking the layer it is about with what and why. Below the floor, one layer opens into its sub-layers, then into the flows through it, then into the code, like glass stairs a mole digs down.</desc>`,
+      `<desc id="hm-desc">The base map is a floor of architecture layers with arrows for the calls between them. Four glass layers float above it: Changes, Draft, Improvements and Dead code, each marking the layer it is about with what and why. Below the floor, one layer opens into its sub-layers, then into the flows through it, then into the code, like glass stairs a mole digs down.</desc>`,
       `<defs>${this.defs.join('')}<clipPath id="hm-card"><rect width="${WIDTH}" height="${HEIGHT}" rx="24"/></clipPath></defs>`,
       `<g clip-path="url(#hm-card)">`,
       ...this.body,

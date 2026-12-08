@@ -10,15 +10,16 @@ import {
 } from "react";
 import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
 import {
-  addPinnedChange,
   applyChanges,
   askDeepQuestion,
   beginOwnSnapshotLoad,
   clearClientFlowDetailCache,
   clearClientLayerDetailCache,
   connectAccount,
-  deleteDesignPlan,
+  cancelDraftChange,
+  discardDraft,
   disconnectAccount,
+  DraftRejected,
   fetchAuthStatus,
   fetchFlowDetail,
   fetchNodeDetail,
@@ -30,7 +31,9 @@ import {
   isDemoModeRequested,
   mergePullRequest,
   refreshSnapshot,
-  saveDesignPlan,
+  redrawDraft,
+  requestDraft,
+  reviewDraftEdit,
   saveSettings,
   subscribeToLiveEvents,
   switchTarget,
@@ -45,7 +48,8 @@ import {
   indexArchitecture,
   layerPathIds,
   mergeLayerDetails,
-  needsChildren
+  needsChildren,
+  parseArchCallSelection
 } from "./architecture";
 import { AgentRunBanner } from "./components/AgentRunBanner";
 import { ArchitectureMap } from "./components/ArchitectureMap";
@@ -56,8 +60,9 @@ import {
 } from "./components/CommandComposer";
 import { ContextCard } from "./components/ContextCard";
 import { MapMenuHost } from "./components/MapMenuHost";
-import { DesignDialog, requestForPlan, type DesignDialogRequest } from "./components/DesignDialog";
-import { summarizeDeltaLocally } from "./designProposals";
+import { DraftBar, type DraftView } from "./components/DraftBar";
+import { DraftEditPopover } from "./components/DraftEditPopover";
+import type { DraftMarkAction } from "./components/ArchitectureMap";
 import { parsePlaceHash } from "./mapContextMenu";
 import { createMapMenuStore } from "./mapMenuStore";
 import {
@@ -96,12 +101,12 @@ import type {
   ArchitectureLayerDetail,
   AuthStatusPayload,
   CodeSheetState,
-  DesignDelta,
-  DesignPlan,
+  DesignDraft,
+  DesignDraftEdit,
+  DraftScope,
   MoleCodeSettings,
   MoleCodeSnapshot,
   MapLayer,
-  PinnedChangeItem,
   RecentTarget,
   SelectedElement,
   TargetSwitchPayload,
@@ -168,10 +173,8 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toastError, setToastError] = useState<string | null>(null);
-  /** A short confirmation; after a proposal it offers to have an agent implement it. */
-  const [toastInfo, setToastInfo] = useState<{ message: string; implementPlanId?: string } | null>(null);
+  const [toastInfo, setToastInfo] = useState<{ message: string } | null>(null);
   const mapMenuStore = useMemo(createMapMenuStore, []);
-  const [designDialog, setDesignDialog] = useState<{ request: DesignDialogRequest; planId?: string } | null>(null);
 
   // Two Orthogonal Axes:
   // 1. Depth: the architecture layers you dived through (or, without an architecture, the flow map's levels)
@@ -184,20 +187,26 @@ export function App() {
   >({});
   const layerDetailsRef = useRef(layerDetails);
   layerDetailsRef.current = layerDetails;
-  // Design proposals live beside the snapshot: changing one never re-sends or re-reads the whole
-  // map; only the planned overlays of the level on screen are fetched again (`plansVersion`).
-  const [designPlans, setDesignPlans] = useState<DesignPlan[]>([]);
-  const [plansVersion, setPlansVersion] = useState(0);
+  // The design draft lives beside the snapshot: changing it never re-sends or re-reads the whole
+  // map; only the overlays of the level on screen are fetched again (`draftVersion`).
+  const [draft, setDraft] = useState<DesignDraft | null>(null);
+  const [draftVersion, setDraftVersion] = useState(0);
   const [scopeOverlays, setScopeOverlays] = useState<Record<string, { version: number; overlays: MapLayer[] }>>({});
-  const plansSignatureRef = useRef("");
-  /** `withOverlays` is false when the plans came with a whole snapshot, whose overlays are current. */
-  const applyDesignPlans = useCallback((plans: DesignPlan[], withOverlays = true) => {
-    const signature = plans.map((p) => `${p.id}@${p.updatedAt}`).join("|");
-    if (signature === plansSignatureRef.current) return;
-    plansSignatureRef.current = signature;
-    setDesignPlans(plans);
-    if (withOverlays) setPlansVersion((v) => v + 1);
+  const draftSignatureRef = useRef("");
+  /** `withOverlays` is false when the draft came with a whole snapshot, whose overlays are current. */
+  const applyDraft = useCallback((next: DesignDraft | null, withOverlays = true) => {
+    // Staleness is not in the stored draft: the same revision can stop fitting a new layer tree.
+    const signature = next ? `${next.id}@${next.updatedAt}:${next.stale ? "stale" : "fits"}` : "";
+    if (signature === draftSignatureRef.current) return;
+    draftSignatureRef.current = signature;
+    setDraft(next);
+    if (withOverlays) setDraftVersion((v) => v + 1);
   }, []);
+  /** Draft compares with Now (the map as it is) without moving the camera. */
+  const [draftView, setDraftView] = useState<DraftView>("draft");
+  const [drafting, setDrafting] = useState(false);
+  /** The draft mark whose reason is open, and the element it was opened from. */
+  const [openMark, setOpenMark] = useState<{ editId: string; anchor: HTMLElement } | null>(null);
   const [currentDepth, setCurrentDepth] = useState<StrataDepthLevel>(0);
   const [expandedFlowIds, setExpandedFlowIds] = useState<Set<string>>(
     () => new Set()
@@ -234,9 +243,10 @@ export function App() {
   const [sseConnected, setSseConnected] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [switchingTarget, setSwitchingTarget] = useState(false);
-  const [submittingPin, setSubmittingPin] = useState(false);
   const [applyingAgent, setApplyingAgent] = useState(false);
   const [agentRun, setAgentRun] = useState<AgentRunState | null>(null);
+  /** The run the engineer closed, so a later snapshot does not bring it back. */
+  const dismissedRunRef = useRef<string | null>(null);
   const [composerTrigger, setComposerTrigger] =
     useState<ComposerModeTrigger | null>(null);
 
@@ -259,7 +269,7 @@ export function App() {
     setScopedLayersByFlowId({});
     setLayerDetails({});
     setScopeOverlays({});
-    setPlansVersion(0);
+    setDraftVersion(0);
     setSnapshot(next);
     if (!targetChanged) return;
     setNodeDetails({});
@@ -280,12 +290,12 @@ export function App() {
     }, 4500);
   }, []);
 
-  const showTransientInfo = useCallback((message: string, implementPlanId?: string) => {
-    const toast = { message, implementPlanId };
+  const showTransientInfo = useCallback((message: string) => {
+    const toast = { message };
     setToastInfo(toast);
     window.setTimeout(() => {
       setToastInfo((curr) => (curr === toast ? null : curr));
-    }, implementPlanId ? 8000 : 2200);
+    }, 2200);
   }, []);
 
   const loadInitial = useCallback(async () => {
@@ -296,7 +306,7 @@ export function App() {
       showSnapshot(snap);
       void fetchRecentTargets().then(setRecentTargets).catch(() => undefined);
       void fetchServerIsStale().then(setStaleServer).catch(() => undefined);
-      if (snap.activeAgentRun) {
+      if (snap.activeAgentRun && dismissedRunRef.current !== snap.activeAgentRun.runId) {
         setAgentRun(snap.activeAgentRun);
       }
       const [loadedSettings, loadedAuth] = await Promise.all([
@@ -339,15 +349,24 @@ export function App() {
         // A live map (another window's switch, the AI's explanations) renders without freezing.
         startTransition(() => {
           showSnapshot(nextSnap);
-          if (nextSnap.activeAgentRun) {
-            setAgentRun(nextSnap.activeAgentRun);
-          }
+          // The server's run is the truth: a closed one stays closed, and one it dropped (another
+          // repository) goes; only a build this window just started is kept until the server has it.
+          const serverRun = nextSnap.activeAgentRun;
+          setAgentRun((prev) =>
+            serverRun
+              ? dismissedRunRef.current === serverRun.runId
+                ? null
+                : serverRun
+              : prev?.status === "running"
+                ? prev
+                : null
+          );
         });
       },
       onAgentRun: (run) => {
-        setAgentRun(run);
+        if (dismissedRunRef.current !== run.runId) setAgentRun(run);
       },
-      onPlans: (plans) => applyDesignPlans(plans),
+      onDraft: (next) => applyDraft(next),
       onTargetProgress: onTargetLoadProgress,
       onConnectionChange: (connected) => {
         // A switch another map started cannot be followed without the live events.
@@ -450,36 +469,37 @@ export function App() {
     if (!archModel) return [];
     const key = focusPath[focusPath.length - 1] ?? ARCHITECTURE_ROOT_ID;
     const fresh = scopeOverlays[key];
-    return fresh && fresh.version === plansVersion ? fresh.overlays : (layerDetails[key]?.overlays ?? []);
-  }, [archModel, focusPath, layerDetails, scopeOverlays, plansVersion]);
+    return fresh && fresh.version === draftVersion ? fresh.overlays : (layerDetails[key]?.overlays ?? []);
+  }, [archModel, focusPath, layerDetails, scopeOverlays, draftVersion]);
 
-  // After a proposal changes, the level on screen fetches its overlays again (only them).
+  // After the draft changes, the level on screen fetches its overlays again (only them).
   const hasArchModel = Boolean(archModel);
   const scopeOverlaysRef = useRef(scopeOverlays);
   scopeOverlaysRef.current = scopeOverlays;
   const focusScopeKey = focusPath[focusPath.length - 1] ?? ARCHITECTURE_ROOT_ID;
   useEffect(() => {
-    if (!hasArchModel || plansVersion === 0) return;
-    if (scopeOverlaysRef.current[focusScopeKey]?.version === plansVersion) return;
+    if (!hasArchModel || draftVersion === 0) return;
+    if (scopeOverlaysRef.current[focusScopeKey]?.version === draftVersion) return;
     let cancelled = false;
     void fetchLayerDetail(focusScopeKey, { fresh: true }).then((detail) => {
       if (cancelled || !detail) return;
-      setScopeOverlays((prev) => ({ ...prev, [focusScopeKey]: { version: plansVersion, overlays: detail.overlays } }));
+      setScopeOverlays((prev) => ({ ...prev, [focusScopeKey]: { version: draftVersion, overlays: detail.overlays } }));
     });
     return () => {
       cancelled = true;
     };
-  }, [hasArchModel, focusScopeKey, plansVersion]);
+  }, [hasArchModel, focusScopeKey, draftVersion]);
 
   useEffect(() => {
-    if (snapshot?.designPlans) applyDesignPlans(snapshot.designPlans, false);
-  }, [snapshot?.designPlans, applyDesignPlans]);
+    if (snapshot) applyDraft(snapshot.designDraft ?? null, false);
+  }, [snapshot, applyDraft]);
 
-  /** Proposals show with the planned layer, and are on unless the reader hid it. */
-  const showPlans = useMemo(() => {
-    const planned = archOverlays.find((o) => o.kind === "planned");
-    return layerState.visibleById.planned ?? (planned ? layerState.visibleById[planned.id] : undefined) ?? true;
-  }, [archOverlays, layerState.visibleById]);
+  /** The draft shows unless the reader compares with Now, which also lifts its glass off the map. */
+  const showDraft = draftView === "draft";
+  const mapLayerState = useMemo(
+    () => (showDraft ? layerState : { ...layerState, visibleById: { ...layerState.visibleById, draft: false } }),
+    [showDraft, layerState]
+  );
 
   const goToLayer = useCallback(
     (layerId: string | null) => {
@@ -526,43 +546,6 @@ export function App() {
     return () => window.removeEventListener("hashchange", applyPlace);
   }, [hasArchIndex]);
 
-
-  const showDesignPlans = useCallback((plans: DesignPlan[]) => {
-    applyDesignPlans(plans);
-    setLayerState((prev) =>
-      prev.visibleById.planned === true ? prev : { ...prev, visibleById: { ...prev.visibleById, planned: true } }
-    );
-  }, [applyDesignPlans]);
-  const handleSubmitDesign = useCallback(
-    async (delta: DesignDelta, note: string) => {
-      const planId = designDialog?.planId;
-      const summary = isDemoModeRequested() && archIndex ? summarizeDeltaLocally(delta, archIndex, t) : undefined;
-      const { plan, plans } = await saveDesignPlan({ delta, note: note || undefined, summary }, planId);
-      showDesignPlans(plans);
-      setDesignDialog(null);
-      showTransientInfo(t("design.dialog.added"), plan.id);
-    },
-    [designDialog?.planId, archIndex, t, showDesignPlans, showTransientInfo]
-  );
-  const handleDiscardPlan = useCallback(
-    async (planId: string) => {
-      try {
-        showDesignPlans(await deleteDesignPlan(planId));
-        setDesignDialog((prev) => (prev?.planId === planId ? null : prev));
-        showTransientInfo(t("design.dialog.discarded"));
-      } catch (err) {
-        showTransientError(err instanceof Error ? err.message : t("design.errors.saveFailed"));
-      }
-    },
-    [t, showDesignPlans, showTransientInfo, showTransientError]
-  );
-  const handleEditPlan = useCallback(
-    (planId: string) => {
-      const plan = designPlans.find((p) => p.id === planId);
-      if (plan) setDesignDialog({ request: requestForPlan(plan), planId });
-    },
-    [designPlans]
-  );
 
   useEffect(() => {
     if (!snapshot?.concepts) return;
@@ -1073,55 +1056,16 @@ export function App() {
     }
   }, [showTransientError]);
 
-  const handlePinChange = useCallback(
-    async (draft: Omit<PinnedChangeItem, "id" | "createdAt">) => {
-      setSubmittingPin(true);
-      try {
-        const { item, snapshot: nextSnap } = await addPinnedChange(draft);
-        if (nextSnap) {
-          showSnapshot(nextSnap);
-        } else if (item) {
-          setSnapshot((prev) =>
-            prev
-              ? keepSnapshotIdentity(prev, {
-                  ...prev,
-                  pinnedChanges: [...prev.pinnedChanges, item]
-                })
-              : prev
-          );
-        }
-        clearClientFlowDetailCache();
-        clearClientLayerDetailCache();
-        setScopedLayersByFlowId({});
-        setLayerDetails({});
-        // Automatically make the Planned Changes layer visible so the user sees their proposal sheet on the map!
-        setLayerState((prev) => ({
-          ...prev,
-          visibleById: {
-            ...prev.visibleById,
-            planned: true,
-            "layer-planned": true
-          }
-        }));
-        if (activeFlowId && expandedFlowIds.has(activeFlowId)) {
-          void hydrateFlowDetail(activeFlowId, true);
-        }
-      } catch (err) {
-        showTransientError(
-          err instanceof Error ? err.message : translate("app.errors.pinChange")
-        );
-      } finally {
-        setSubmittingPin(false);
-      }
-    },
-    [showTransientError]
-  );
-
+  /** The last build asked for, and where, so a stopped one can be tried again there only. */
+  const lastApplyRef = useRef<{ req: ApplyChangesRequest; target: string } | null>(null);
   const handleApplyAgent = useCallback(async (req: ApplyChangesRequest) => {
+    const shown = snapshotRef.current?.target;
+    lastApplyRef.current = { req, target: shown ? `${shown.repoPath}|${shown.displayLabel}` : "" };
     setApplyingAgent(true);
     setAgentRun({
       runId: `pending-${Date.now()}`,
       status: "running",
+      phase: "preparing",
       mode: req.mode,
       startedAt: new Date().toISOString(),
       step:
@@ -1134,7 +1078,7 @@ export function App() {
     try {
       const { run, snapshot: nextSnap } = await applyChanges(req);
       if (run) {
-        setAgentRun(run);
+        setAgentRun(dismissedRunRef.current === run.runId ? null : run);
       }
       if (nextSnap) {
         showSnapshot(nextSnap);
@@ -1159,6 +1103,255 @@ export function App() {
       setApplyingAgent(false);
     }
   }, []);
+
+  // Point -> Say -> See -> Build ---------------------------------------------------------------
+  const focusLevelId = focusPath[focusPath.length - 1] ?? ARCHITECTURE_ROOT_ID;
+  /** What a change is pointed at: the selected layer, call or module on this level, else the level. */
+  const changePoint = useMemo((): { label: string; scope: DraftScope } | null => {
+    if (!selected || !archIndex || !snapshot) return null;
+    if (selected.kind === "layer") {
+      const layer = archIndex.byId.get(selected.id);
+      // Only a layer on the level on screen (a link can select one deeper down).
+      const onLevel = (archIndex.parentOf.get(selected.id) ?? ARCHITECTURE_ROOT_ID) === focusLevelId;
+      return layer && onLevel ? { label: layer.name, scope: { kind: "layer", layerId: layer.id } } : null;
+    }
+    if (selected.kind === "edge") {
+      const call = parseArchCallSelection(selected.id);
+      return call && archIndex.byId.has(call.fromId) && archIndex.byId.has(call.toId)
+        ? { label: selected.label ?? call.fromId, scope: { kind: "call", ...call } }
+        : null;
+    }
+    if (selected.kind === "node" && focusLevelId !== ARCHITECTURE_ROOT_ID) {
+      const file = snapshot.nodes.find((n) => n.id === selected.id)?.filePath?.replace(/\\/g, "/");
+      return file ? { label: file.split("/").pop() ?? file, scope: { kind: "module", layerId: focusLevelId, path: file } } : null;
+    }
+    return null;
+  }, [selected, archIndex, snapshot, focusLevelId]);
+  /**
+   * Inside a layer with no sub-layers there is no level of layers to reshape: a change is drawn one
+   * level up, pointed at that layer, and the chip says so instead of "This level".
+   */
+  const leafPoint = useMemo((): { label: string; scope: DraftScope; fixed: true } | null => {
+    const level = focusLevelId === ARCHITECTURE_ROOT_ID ? undefined : archIndex?.byId.get(focusLevelId);
+    return level && level.children.length === 0
+      ? { label: level.name, scope: { kind: "layer", layerId: level.id }, fixed: true }
+      : null;
+  }, [focusLevelId, archIndex]);
+  const effectiveChangePoint = changePoint ?? leafPoint;
+
+  const draftAbortRef = useRef<AbortController | null>(null);
+  const handleDraftChange = useCallback(
+    async (intent: string): Promise<boolean> => {
+      setDrafting(true);
+      setOpenMark(null);
+      const abort = new AbortController();
+      draftAbortRef.current = abort;
+      try {
+        const next = await requestDraft({
+          signal: abort.signal,
+          levelId: focusLevelId,
+          scope: effectiveChangePoint?.scope ?? { kind: "level" },
+          intent,
+          demoSummary: (layerId) =>
+            t("design.summary.changeBehaviour", { name: archIndex?.byId.get(layerId)?.name ?? layerId, what: intent })
+        });
+        applyDraft(next);
+        setDraftView("draft");
+        // A new change: the line about the last finished build has had its say.
+        setAgentRun((prev) => {
+          if (!prev || prev.status === "running") return prev;
+          dismissedRunRef.current = prev.runId;
+          return null;
+        });
+        // The draft is what to look at now: the card about what was pointed at would cover it.
+        setSelected(null);
+        return true;
+      } catch (err) {
+        // Stopped by the engineer: Stop already said so.
+        if (abort.signal.aborted) return false;
+        showTransientError(
+          err instanceof DraftRejected || err instanceof Error ? err.message : t("design.errors.draftFailed")
+        );
+        return false;
+      } finally {
+        if (draftAbortRef.current === abort) {
+          draftAbortRef.current = null;
+          setDrafting(false);
+        }
+      }
+    },
+    [focusLevelId, effectiveChangePoint, archIndex, t, applyDraft, showTransientError]
+  );
+
+  const reviewEdit = useCallback(
+    async (editId: string, action: "keep" | "drop", returnFocus?: HTMLElement) => {
+      setOpenMark(null);
+      try {
+        applyDraft(await reviewDraftEdit(editId, action));
+        if (action === "keep") {
+          // Back to the mark it was opened from, so Tab carries on from there.
+          window.requestAnimationFrame(() => {
+            // Only when focus was lost with the popover; never away from where the user moved it.
+            const active = document.activeElement;
+            if (active && active !== document.body) return;
+            const again = returnFocus?.isConnected
+              ? returnFocus
+              : document.querySelector<HTMLElement>(`[data-testid='world-map'] [data-edit-id='${CSS.escape(editId)}']`);
+            again?.focus({ preventScroll: true });
+          });
+        } else {
+          // Focus moves on to the next mark, so the keyboard can keep reviewing.
+          window.requestAnimationFrame(() => {
+            const active = document.activeElement;
+            if (active && active !== document.body) return;
+            document.querySelector<HTMLElement>("[data-testid='world-map'] [data-edit-id]")?.focus({ preventScroll: true });
+          });
+        }
+      } catch (err) {
+        showTransientError(err instanceof Error ? err.message : t("design.errors.draftFailed"));
+      }
+    },
+    [applyDraft, showTransientError, t]
+  );
+
+  const handleDraftMark = useCallback(
+    (editId: string, action: DraftMarkAction, anchor: HTMLElement) => {
+      // While the draft is being written or built its marks are about to change; review waits.
+      if (drafting || applyingAgent) return;
+      if (action === "drop") void reviewEdit(editId, "drop");
+      else setOpenMark((prev) => (prev?.editId === editId ? null : { editId, anchor }));
+    },
+    [reviewEdit, drafting, applyingAgent]
+  );
+
+  const handleDiscardDraft = useCallback(async () => {
+    setOpenMark(null);
+    try {
+      await discardDraft();
+      applyDraft(null);
+      setDraftView("draft");
+      showTransientInfo(t("design.bar.discarded"));
+    } catch (err) {
+      showTransientError(err instanceof Error ? err.message : t("design.errors.draftFailed"));
+    }
+  }, [applyDraft, showTransientError, showTransientInfo, t]);
+
+  /**
+   * Try again repeats the last build, only where it was asked for, and only when trying again can
+   * help: not when the draft itself was refused, the PR is already pushed, or another build runs.
+   * A draft build takes the draft as it is now (Keep and Drop may have moved it on).
+   */
+  const lastFailure = agentRun?.status === "failed" ? agentRun.failure : undefined;
+  const shownTarget = snapshot ? `${snapshot.target.repoPath}|${snapshot.target.displayLabel}` : "";
+  const retryLastBuild =
+    lastApplyRef.current &&
+    !applyingAgent &&
+    agentRun?.status === "failed" &&
+    lastApplyRef.current.target === shownTarget &&
+    lastFailure !== "draft" &&
+    lastFailure !== "prNotOpened" &&
+    lastFailure !== "busy" &&
+    (!lastApplyRef.current.req.draft ||
+      Boolean(draft && !draft.stale && lastApplyRef.current.req.draftRevision === `${draft.id}@${draft.updatedAt}`))
+      ? () => void handleApplyAgent(lastApplyRef.current!.req)
+      : undefined;
+
+  const handleCancelDraft = useCallback(() => {
+    draftAbortRef.current?.abort();
+    draftAbortRef.current = null;
+    void cancelDraftChange().catch(() => undefined);
+    setDrafting(false);
+    showTransientInfo(t("design.errors.draftCancelled"));
+  }, [showTransientInfo, t]);
+
+  const handleRedrawDraft = useCallback(async () => {
+    setDrafting(true);
+    setOpenMark(null);
+    // Owned like a draft request, so Stop (or a newer request) is not undone when this one ends.
+    const abort = new AbortController();
+    draftAbortRef.current = abort;
+    try {
+      const next = await redrawDraft();
+      if (abort.signal.aborted) return;
+      applyDraft(next);
+      setDraftView("draft");
+    } catch (err) {
+      if (abort.signal.aborted || (err instanceof DraftRejected && err.errors.some((e) => e.code === "draftCancelled"))) return;
+      showTransientError(err instanceof Error ? err.message : t("design.errors.draftFailed"));
+    } finally {
+      if (draftAbortRef.current === abort) {
+        draftAbortRef.current = null;
+        setDrafting(false);
+      }
+    }
+  }, [applyDraft, showTransientError, t]);
+
+  const handleBuildDraft = useCallback(() => {
+    if (!draft || draft.stale || applyingAgent || drafting) return;
+    setOpenMark(null);
+    setDraftView("draft");
+    void handleApplyAgent({
+      mode: "pr",
+      draft: true,
+      draftRevision: `${draft.id}@${draft.updatedAt}`,
+      reviewedTarget: snapshot ? `${snapshot.target.repoPath}|${snapshot.target.displayLabel}` : ""
+    });
+  }, [draft, applyingAgent, drafting, handleApplyAgent, snapshot]);
+
+  // `\` compares Now and Draft and Ctrl+Enter builds, from anywhere but a text field.
+  useEffect(() => {
+    if (!draft) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      // Only on the map: never while settings, code or another dialog is open over it. From the
+      // bottom bar, only while it is describing a change (Ask has its own Enter).
+      if (settingsOpen || codeSheet || document.querySelector("[role='dialog'][aria-modal='true']")) return;
+      const target = e.target as HTMLElement | null;
+      const typing = target?.closest?.("input, textarea, select, [contenteditable='true']");
+      const composer = target?.closest?.("[data-testid='chrome-composer-dock']") as HTMLElement | null | undefined;
+      const askingInComposer = Boolean(composer && composer.dataset.mode !== "build");
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !askingInComposer && (!typing || composer)) {
+        e.preventDefault();
+        handleBuildDraft();
+      } else if (e.key === "\\" && !typing && !draft.stale && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setOpenMark(null);
+        setDraftView((v) => (v === "draft" ? "now" : "draft"));
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [draft, handleBuildDraft, settingsOpen, codeSheet]);
+
+  // A mark's reason belongs to the level and the repository it was opened on.
+  const shownViewKey = snapshot ? `${snapshot.target.repoPath}|${snapshot.target.displayLabel}` : "";
+  useEffect(() => {
+    setOpenMark(null);
+  }, [focusLevelId, shownViewKey]);
+
+  /** What a split or merge does exactly, in names: the same edit the agent is given. */
+  const editDetails = (edit: DesignDraftEdit): Array<{ name: string; members: string[] }> => {
+    // A sub-layer by its name; a module by its whole path, so two index.ts files never look alike.
+    const nameOf = (id: string) => archIndex?.byId.get(id)?.name ?? id;
+    const d = edit.delta;
+    if (d.op === "split-layer") return d.parts.map((p) => ({ name: p.name, members: p.members.map(nameOf) }));
+    if (d.op === "merge-layers") return [{ name: d.name, members: d.layerIds.map(nameOf) }];
+    return [];
+  };
+
+  const openEdit =
+    openMark && draft && showDraft && !codeSheet && !drafting && openMark.anchor.isConnected
+      ? draft.edits.find((e) => e.id === openMark.editId)
+      : undefined;
+  const draftElsewhere =
+    draft && archIndex && draft.levelId !== focusLevelId
+      ? {
+          name:
+            draft.levelId === ARCHITECTURE_ROOT_ID
+              ? (snapshot?.target.repoName ?? "")
+              : (archIndex.byId.get(draft.levelId)?.name ?? draft.levelId),
+          onShow: () => goToLayer(draft.levelId === ARCHITECTURE_ROOT_ID ? null : draft.levelId)
+        }
+      : undefined;
 
   const handleSaveSettings = useCallback(
     async (next: MoleCodeSettings) => {
@@ -1366,28 +1559,16 @@ export function App() {
       {toastInfo && !toastError && (
         <div className="fl-toast-info" role="status" data-testid="toast-info">
           <span dir="auto">{toastInfo.message}</span>
-          {toastInfo.implementPlanId && (
-            <button
-              type="button"
-              className="fl-toast-action"
-              data-testid="toast-action"
-              disabled={applyingAgent}
-              onClick={() => {
-                const planId = toastInfo.implementPlanId!;
-                setToastInfo(null);
-                void handleApplyAgent({ mode: "pr", designPlanIds: [planId] });
-              }}
-            >
-              {t("design.menu.implement")}
-            </button>
-          )}
         </div>
       )}
 
-      {agentRun && (
+      {/* One working line at a time: a target opening (the build's own result, say) goes first. */}
+      {agentRun && !targetLoad && (
         <AgentRunBanner
           run={agentRun}
           currentTargetUrl={snapshot.target.prMetadata?.url}
+          currentBranch={snapshot.target.kind === "branch" ? snapshot.target.branchName : undefined}
+          onShowBranch={(branch) => void handleSwitchTarget({ kind: "branch", branch, input: "" })}
           onInspectCreatedPr={(prUrl, prNumber) =>
             void handleSwitchTarget({
               kind: "pr",
@@ -1395,7 +1576,11 @@ export function App() {
               input: prUrl
             })
           }
-          onDismiss={() => setAgentRun(null)}
+          onRetry={retryLastBuild}
+          onDismiss={() => {
+            dismissedRunRef.current = agentRun.runId;
+            setAgentRun(null);
+          }}
         />
       )}
 
@@ -1414,10 +1599,12 @@ export function App() {
             onSelectElement={handleSelectElement}
             onOpenNodeCode={handleOpenNodeCode}
             overlays={archOverlays}
-            layerState={layerState}
+            layerState={mapLayerState}
             onContextMenu={mapMenuStore.open}
-            designPlans={designPlans}
-            showPlans={showPlans}
+            draft={draft}
+            showDraft={showDraft}
+            activeEditId={openEdit?.id ?? null}
+            onDraftMark={handleDraftMark}
           />
         ) : (
         <WorldMapCanvas
@@ -1525,17 +1712,9 @@ export function App() {
         <SheetControlChips
           layers={archModel ? archOverlays : activeDepthLayers}
           layerState={layerState}
-          applyingAgent={applyingAgent}
           onChangeLayerOpacity={handleChangeLayerOpacity}
           onSetPeekingBase={(peeking) =>
             setLayerState((prev) => ({ ...prev, peekingBase: peeking }))
-          }
-          onExecutePlannedChanges={(mode) =>
-            void handleApplyAgent({
-              mode,
-              items: snapshot.pinnedChanges,
-              designPlanIds: designPlans.filter((p) => !p.stale).map((p) => p.id)
-            })
           }
         />
 
@@ -1544,7 +1723,6 @@ export function App() {
           snapshot={snapshot}
           codeSheetOpen={Boolean(codeSheet)}
           applyingAgent={applyingAgent}
-          submittingPin={submittingPin}
           externalModeTrigger={composerTrigger}
           onAskSystem={askDeepQuestion}
           onFocusMatchedScenario={(fid, sid) => {
@@ -1555,10 +1733,46 @@ export function App() {
             handleDiveIntoFlow(fid);
             if (sid) setActiveStepId(sid);
           }}
-          onBuildFeature={handleApplyAgent}
           askScope={askScope}
-          onQueueChange={handlePinChange}
+          canChange={Boolean(archModel)}
+          changePoint={effectiveChangePoint}
+          onClearChangePoint={() => setSelected(null)}
+          onDraftChange={handleDraftChange}
+          onCancelDraft={handleCancelDraft}
+          drafting={drafting}
+          hasDraft={Boolean(draft)}
+          draftBar={
+            draft && archModel ? (
+              <DraftBar
+                draft={draft}
+                drafting={drafting}
+                building={applyingAgent}
+                view={draftView}
+                onViewChange={(view) => {
+                  setOpenMark(null);
+                  setDraftView(view);
+                }}
+                onBuild={handleBuildDraft}
+                onDiscard={() => void handleDiscardDraft()}
+                onRedraw={() => void handleRedrawDraft()}
+                branchOnly={snapshot.target.forge.provider === "local"}
+                elsewhere={draftElsewhere}
+              />
+            ) : undefined
+          }
         />
+
+        {openEdit && openMark && (
+          <DraftEditPopover
+            key={openEdit.id}
+            edit={openEdit}
+            details={editDetails(openEdit)}
+            anchor={openMark.anchor}
+            onKeep={() => void reviewEdit(openEdit.id, "keep", openMark.anchor)}
+            onDrop={() => void reviewEdit(openEdit.id, "drop")}
+            onClose={() => setOpenMark(null)}
+          />
+        )}
 
         {codeSheet && (
           <CodeSheet
@@ -1622,26 +1836,9 @@ export function App() {
             onNotify={(message, isError) =>
               isError ? showTransientError(message) : showTransientInfo(message)
             }
-            designPlans={designPlans}
-            onDesign={(request) => setDesignDialog({ request })}
-            onEditPlan={handleEditPlan}
-            onDiscardPlan={(planId) => void handleDiscardPlan(planId)}
-            onImplementPlan={(planId) => void handleApplyAgent({ mode: "pr", designPlanIds: [planId] })}
           />
         )}
 
-        {designDialog && archModel && (
-          <DesignDialog
-            key={designDialog.planId ?? JSON.stringify(designDialog.request)}
-            request={designDialog.request}
-            plan={designPlans.find((p) => p.id === designDialog.planId)}
-            model={archModel}
-            snapshot={viewSnapshot ?? snapshot}
-            onSubmit={handleSubmitDesign}
-            onDiscard={designDialog.planId ? () => void handleDiscardPlan(designDialog.planId!) : undefined}
-            onClose={() => setDesignDialog(null)}
-          />
-        )}
       </main>
 
       <ConceptOverlayHost

@@ -21,7 +21,7 @@
 
 Engineers explain software in layers: this layer calls that one, and you go deeper only where it matters. **MoleCode** turns any repository into that map, from the big picture down to the code, and draws every pull request, plan and improvement as a layer over it.
 
-Dig to any depth, ask about anything you see, and change the design with a click: an agent writes the code and opens a pull request that arrives as a new layer.
+Dig to any depth, ask about anything you see, and change the design by describing it: you see it drawn as a draft first, then an agent writes the code and opens a pull request that arrives as a new layer.
 
 <p align="center"><b><a href="docs/layer-driven-design.md">Read the Layer-Driven Design manifesto →</a></b></p>
 
@@ -78,7 +78,7 @@ Pull requests on **GitHub** and **Azure DevOps**. One command adds MoleCode to e
 | 🧊 | **Changes as a layer** | A pull request, branch or working tree floats over the map as glass, showing what changed and why. Works with GitHub and Azure DevOps. |
 | ✨ | **Improvement suggestions** | Another glass layer marks where the design could be better, and says what to change and why it matters. |
 | 💬 | **Ask anything in context** | Select a layer, flow or file and ask about it. Answers are grounded in the real code. |
-| ✏️ | **Edit the design visually** | Right-click to add, split, merge or remove layers. Proposals show as a planned layer, and an agent turns them into a pull request. |
+| ✏️ | **Change the design in words** | Describe the change; see it as a draft layer on the map; one click builds the PR. |
 | 🛠️ | **Change by click** | Describe a change on the map. An agent makes it in an isolated copy of the repo and opens a pull request, which comes back as a layer. |
 | 🌐 | **In your language** | Explanations and the whole UI in your language, Hebrew included, right-to-left. Code names and paths stay as written. |
 | 💻 | **Your tools, your AI, any OS** | Runs on macOS, Linux and Windows inside the tools above, with the AI you already use. The map itself needs no AI at all. |
@@ -119,7 +119,7 @@ In GitHub Copilot the map opens as a canvas beside the chat. Config locations: [
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/media/how-the-map-works.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/media/how-the-map-works-light.svg">
-    <img alt="The map in 3D: a floor of architecture layers with arrows for their calls; four glass layers floating above it (Changes, Planned, Improvements, Dead code), each marking one layer with what and why; and glass stairs going down from one layer into its sub-layers, then its flows, then its code." src="docs/media/how-the-map-works.png" width="880">
+    <img alt="The map in 3D: a floor of architecture layers with arrows for their calls; four glass layers floating above it (Changes, Draft, Improvements, Dead code), each marking one layer with what and why; and glass stairs going down from one layer into its sub-layers, then its flows, then its code." src="docs/media/how-the-map-works.png" width="880">
   </picture>
 </p>
 

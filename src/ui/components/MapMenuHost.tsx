@@ -1,6 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
-import { ARCHITECTURE_ROOT_ID, indexArchitecture } from "../architecture";
-import { splitMembers } from "../designProposals";
+import { indexArchitecture } from "../architecture";
 import { findNodeForFile, loadedFilesInLayer, resolveContextCard, type ComposerScope } from "../contextCard";
 import { useT } from "../i18n";
 import {
@@ -18,13 +17,11 @@ import {
 } from "../mapContextMenu";
 import type {
   ArchitectureModel,
-  DesignPlan,
   FlowScenario,
   MapLayer,
   MoleCodeSnapshot,
   SelectedElement
 } from "../types";
-import type { DesignDialogRequest } from "./DesignDialog";
 import { useMapMenu, type MapMenuStore } from "../mapMenuStore";
 import { MapContextMenu } from "./MapContextMenu";
 import type { LayerVisibilityState } from "./StrataNavigator";
@@ -48,13 +45,6 @@ export interface MapMenuHostProps {
   onFit: () => void;
   onOpenSettings: () => void;
   onNotify: (message: string, isError?: boolean) => void;
-  designPlans: readonly DesignPlan[];
-  /** Opens the form for a design change. */
-  onDesign: (request: DesignDialogRequest) => void;
-  onEditPlan: (planId: string) => void;
-  onDiscardPlan: (planId: string) => void;
-  /** Set once proposals can be sent to an agent. */
-  onImplementPlan?: (planId: string) => void;
 }
 
 async function writeClipboard(text: string): Promise<void> {
@@ -110,8 +100,6 @@ function findTargetElement(target: MapMenuTarget): Element | null {
       return map.querySelector(`[data-testid='arch-module'][data-module-path="${q(target.path)}"]`);
     case "call":
       return null;
-    case "proposal":
-      return map.querySelector(`[data-plan-id="${q(target.planId)}"]`);
     case "empty":
       return null;
   }
@@ -166,29 +154,9 @@ function OpenMapMenu(props: MapMenuHostProps & { request: MapContextMenuRequest 
         )
       };
     }
-    const childrenOf = (id: string | null | undefined) =>
-      id ? (index.byId.get(id)?.children ?? []) : model.layers;
     return {
       t,
       index,
-      design: {
-        plans: props.designPlans,
-        canImplement: Boolean(props.onImplementPlan),
-        canSplit: (id) => {
-          const layer = index.byId.get(id);
-          return Boolean(layer && splitMembers(layer).length >= 2);
-        },
-        siblings: (id) => {
-          const layer = index.byId.get(id);
-          return childrenOf(index.parentOf.get(id))
-            .filter((s) => s.id !== id)
-            .map((s) => ({ id: s.id, called: Boolean(layer?.calls.some((c) => c.toLayerId === s.id)) }));
-        },
-        hasModules: (id) => {
-          const layer = index.byId.get(id);
-          return Boolean(layer && loadedFilesInLayer(layer).length > 0);
-        }
-      },
       systemName: snapshot.target.repoName,
       focusId: focusPath[focusPath.length - 1] ?? null,
       overlays: overlayState,
@@ -201,7 +169,7 @@ function OpenMapMenu(props: MapMenuHostProps & { request: MapContextMenuRequest 
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, index, model.layers, snapshot, focusPath, overlays, layerState, props.designPlans, props.onImplementPlan]);
+  }, [t, index, model.layers, snapshot, focusPath, overlays, layerState]);
 
   const menu = useMemo(() => buildMapMenu(target, ctx), [target, ctx]);
 
@@ -265,43 +233,6 @@ function OpenMapMenu(props: MapMenuHostProps & { request: MapContextMenuRequest 
       copy(url.toString());
     } else if (id === "fit") props.onFit();
     else if (id === "settings") props.onOpenSettings();
-    else if (id.startsWith("plan:edit:")) props.onEditPlan(id.slice("plan:edit:".length));
-    else if (id.startsWith("plan:discard:")) props.onDiscardPlan(id.slice("plan:discard:".length));
-    else if (id.startsWith("plan:implement:")) props.onImplementPlan?.(id.slice("plan:implement:".length));
-    else if (id.startsWith("design:")) {
-      const request = designRequest(id.slice("design:".length));
-      if (request) props.onDesign(request);
-    }
-  };
-
-  const designRequest = (action: string): DesignDialogRequest | null => {
-    if (target.kind === "layer") {
-      const layerId = target.layerId;
-      switch (action) {
-        case "add-sub":
-          return { op: "add-layer", parentId: layerId };
-        case "split":
-          return { op: "split-layer", layerId };
-        case "merge":
-          return { op: "merge-layers", layerId };
-        case "rename":
-          return { op: "rename-layer", layerId };
-        case "move":
-          return { op: "move-module", layerId };
-        case "remove":
-          return { op: "remove-layer", layerId };
-        case "add-call":
-          return { op: "add-call", fromId: layerId };
-      }
-    }
-    if (target.kind === "module" && action === "move") return { op: "move-module", module: target.path };
-    if (target.kind === "call" && action === "remove-call") {
-      return { op: "remove-call", fromId: target.fromId, toId: target.toId };
-    }
-    if (target.kind === "empty" && action === "add-here") {
-      return { op: "add-layer", parentId: target.parentId ?? ARCHITECTURE_ROOT_ID };
-    }
-    return null;
   };
 
   return (

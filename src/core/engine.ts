@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { runCmd } from "./git-utils.js";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
@@ -28,20 +29,27 @@ import { type ArchitectureEvidence, collectArchitectureEvidence } from "./archit
 import { loadCachedArchitecture, refineArchitectureWithAi } from "./architecture-operation.js";
 import { SharedAiRun } from "./shared-ai-run.js";
 import {
-  deleteDesignPlan as deleteDesignPlanFile,
-  loadDesignPlans,
-  saveDesignPlan as saveDesignPlanFile
-} from "./design-plan-store.js";
+  deleteDesignDraft as deleteDesignDraftFile,
+  loadDesignDraft,
+  saveDesignDraft as saveDesignDraftFile
+} from "./design-draft-store.js";
 import {
   describeDesignErrors,
   designAffectedFiles,
-  designPlanInstruction,
-  resolveDesignPlansForAgent,
-  MAX_NOTE_LENGTH,
+  designEditInstruction,
+  designLevelOf,
+  MAX_INTENT_LENGTH,
+  resolveDraftForAgent,
   summarizeDesignDelta,
   validateDesignDelta,
-  withDesignPlanPlacement
-} from "./design-plans.js";
+  withDraftPlacement,
+  designEditKey,
+  designEffectKey,
+  draftBriefInstruction,
+  MAX_PURPOSE_LENGTH
+} from "./design-draft.js";
+import { buildDraftOperationInput, fitSentence, runDraftOperation, type DraftOperationEdit } from "./draft-operation.js";
+import { ARCHITECTURE_ROOT_ID, findArchitectureLayer } from "./architecture-model.js";
 import { synthesizeMainSystemFlow } from "./flow-synthesizer.js";
 import { isInAnalysisIgnoredDir } from "./git-utils.js";
 import { detectImprovements } from "./improvements.js";
@@ -54,11 +62,14 @@ import { type ResolveTargetOptions, resolveTarget } from "./target-resolver.js";
 import type {
   AgentRunState,
   ApplyChangesRequest,
+  ArchitectureLayerNode,
   ArchitectureModel,
   DeepQuestionRequest,
   DeepQuestionResponse,
+  DesignDraft,
+  DesignDraftEdit,
   DesignError,
-  DesignPlan,
+  DraftScope,
   EnvironmentCapabilities,
   MoleCodeSnapshot,
   PinnedChangeItem,
@@ -85,6 +96,8 @@ export interface MoleCodeEngineOptions {
   questionRunner?: CustomQuestionRunner;
   changeApplier?: CustomChangeApplier;
   aiCompleteFn?: PromptCompletionFn;
+  /** Writes design drafts; defaults to `aiCompleteFn`, else the provider the user chose. */
+  draftCompleteFn?: PromptCompletionFn;
   /**
    * Language of every explanation. When absent it is read from the settings on each refresh
    * (`preferences.language`, where "auto" follows the system locale).
@@ -110,6 +123,8 @@ interface LoadProgressReporter {
 /** What reading the code produced: everything the prose is derived from, in no language. */
 interface EngineAnalysis {
   target: ResolvedTarget;
+  /** The commit the map was read from (HEAD for the working tree): a draft drawn on it is built on it. */
+  commit: string;
   capabilities: EnvironmentCapabilities;
   /** Never handed out: every view works on its own copy. */
   graph: AnalyzedGraphResult;
@@ -242,9 +257,19 @@ export class MoleCodeEngine extends EventEmitter {
   private lastRefreshSnapshot: MoleCodeSnapshot | null = null;
   private lastRefreshContentKey = "";
   private pinnedChanges: PinnedChangeItem[] = [];
-  /** Design proposals of the repository at `designPlansRepo`. */
-  private designPlans: DesignPlan[] = [];
-  private designPlansRepo = "";
+  /** The design draft of the repository at `designDraftRepo`, read from disk once. */
+  private designDraft: DesignDraft | undefined;
+  private designDraftRepo = "";
+  /** Target switches under way; a build admitted during one never moves the map afterwards. */
+  private pendingSwitches = 0;
+  /** A build is running: one at a time, and the draft is frozen until it is done. */
+  private building = false;
+  /** The draft revision whose code moved since it was drawn (found at Build): shown as stale. */
+  private movedDraft = "";
+  /** Bumped by Cancel: a draft being written when it changes is thrown away when it lands. */
+  private draftEpoch = 0;
+  /** The request being drafted right now, so a second one waits for it instead of racing it. */
+  private drafting: Promise<unknown> | null = null;
   private activeAgentRun?: AgentRunState;
   private watcher: fs.FSWatcher | null = null;
   private debounceTimer: NodeJS.Timeout | null = null;
@@ -253,6 +278,7 @@ export class MoleCodeEngine extends EventEmitter {
   private readonly questionRunner?: CustomQuestionRunner;
   private readonly changeApplier?: CustomChangeApplier;
   private readonly aiCompleteFn?: PromptCompletionFn;
+  private readonly draftCompleteFn?: PromptCompletionFn;
   private fixedLanguage?: LanguageCode;
   private readonly prefetchOption?: boolean;
   private analysis?: EngineAnalysis;
@@ -277,6 +303,7 @@ export class MoleCodeEngine extends EventEmitter {
     this.questionRunner = options.questionRunner;
     this.changeApplier = options.changeApplier;
     this.aiCompleteFn = options.aiCompleteFn;
+    this.draftCompleteFn = options.draftCompleteFn;
     this.fixedLanguage = options.language;
     this.prefetchOption = options.prefetchLanguages;
   }
@@ -304,6 +331,15 @@ export class MoleCodeEngine extends EventEmitter {
     opts: ResolveTargetOptions,
     request: { requestId?: string } = {}
   ): Promise<MoleCodeSnapshot> {
+    this.pendingSwitches += 1;
+    try {
+      return await this.switchTo(opts, request);
+    } finally {
+      this.pendingSwitches -= 1;
+    }
+  }
+
+  private async switchTo(opts: ResolveTargetOptions, request: { requestId?: string } = {}): Promise<MoleCodeSnapshot> {
     const previous = this.currentTargetOpts;
     const next: ResolveTargetOptions = {
       cacheDir: previous.cacheDir,
@@ -328,6 +364,15 @@ export class MoleCodeEngine extends EventEmitter {
       }
       progress.report({ phase: "analysing", done: undefined, total: undefined });
       this.currentTargetOpts = next;
+      // A finished build belongs to the repository it ran in; another repository starts clean.
+      if (
+        this.activeAgentRun &&
+        this.activeAgentRun.status !== "running" &&
+        this.snapshot &&
+        this.snapshot.target.repoPath !== analysis.target.repoPath
+      ) {
+        this.activeAgentRun = undefined;
+      }
       this.commitAnalysis(analysis);
       const snap = this.present(this.buildView(analysis, this.getLanguage()), {
         skipIfUnchanged: true
@@ -448,11 +493,15 @@ export class MoleCodeEngine extends EventEmitter {
     // The open pull requests are a network call; they are listed while the code is read.
     const resolvedTarget = await resolveTarget(targetOpts, { listOpenPullRequests: false });
     progress?.report({ phase: "reading", repoName: resolvedTarget.repoName });
+    // Pinned before the code is read, so the map and the commit a draft records always agree; a
+    // committed target is read at exactly that commit, so a ref moving mid-read cannot split them.
+    const commit = await this.reviewedCommit(resolvedTarget);
+    const readAt = commit && resolvedTarget.kind !== "working" ? { ...resolvedTarget, headRef: commit } : resolvedTarget;
     const openPullRequests = listForgeOpenPullRequests(resolvedTarget.repoPath, resolvedTarget.forge).catch(
       () => []
     );
     const [analysis, capabilities] = await Promise.all([
-      analyzeRepositoryGraph(resolvedTarget, {
+      analyzeRepositoryGraph(readAt, {
         forceWorkers: this.forceWorkers,
         onProgress: progress ? (done, total) => progress.report({ phase: "reading", done, total }) : undefined,
         onComparing: progress
@@ -477,6 +526,7 @@ export class MoleCodeEngine extends EventEmitter {
     }
     return {
       target: resolvedTarget,
+      commit,
       capabilities,
       graph: analysis.graph,
       parsedHeadFiles: analysis.parsedHeadFiles,
@@ -754,10 +804,15 @@ export class MoleCodeEngine extends EventEmitter {
       pinnedChanges: [...this.pinnedChanges],
       activeAgentRun: this.activeAgentRun,
       architecture: this.architecture,
-      designPlans: this.plansOf(base.target.repoPath).map((p) =>
-        withDesignPlanPlacement(p, this.architecture)
-      )
+      designDraft: this.draftOf(base.target.repoPath)
     };
+    if (composed.designDraft) {
+      const placed = withDraftPlacement(composed.designDraft, this.architecture);
+      // Code that moved under the draft, or layers regrouped since it was drawn (the same ids holding
+      // other modules), make it stale too, so the bar offers Draw again.
+      const moved = this.codeMovedUnder(placed) || this.regrouped(placed);
+      composed.designDraft = moved ? { ...placed, stale: true } : placed;
+    }
     composed.architecture = withArchitectureOverlayCounts(composed);
     composed.layers = produceAllMapLayers(composed);
     return composed;
@@ -823,96 +878,376 @@ export class MoleCodeEngine extends EventEmitter {
     return run;
   }
 
-  addPinnedChange(
-    input: Omit<PinnedChangeItem, "id" | "createdAt">
-  ): PinnedChangeItem {
-    const item: PinnedChangeItem = {
-      ...input,
-      id: `pin-${randomUUID().slice(0, 8)}`,
-      createdAt: new Date().toISOString()
-    };
-    this.pinnedChanges.push(item);
-    if (this.snapshot) this.publish(this.snapshot);
-    return item;
-  }
-
-  removePinnedChange(id: string): void {
-    this.pinnedChanges = this.pinnedChanges.filter((p) => p.id !== id);
-    if (this.snapshot) this.publish(this.snapshot);
-  }
-
-  /** Saved design proposals of a repository, read from disk once and kept in step after. */
-  private plansOf(repoPath: string): DesignPlan[] {
-    if (this.designPlansRepo !== repoPath) {
-      this.designPlansRepo = repoPath;
-      this.designPlans = loadDesignPlans(repoPath);
+  /** The design draft of a repository, read from MoleCode's folder once and kept in step after. */
+  private draftOf(repoPath: string): DesignDraft | undefined {
+    if (this.designDraftRepo !== repoPath) {
+      this.designDraftRepo = repoPath;
+      this.designDraft = loadDesignDraft(repoPath);
     }
-    return this.designPlans;
+    return this.designDraft;
   }
 
-  getDesignPlans(): DesignPlan[] {
-    return this.snapshot?.designPlans ?? [];
+  private makeEdit(delta: DesignDraftEdit["delta"], reason: string, model: ArchitectureModel, t: Translator): DesignDraftEdit {
+    return {
+      id: `edit-${randomUUID().replace(/-/g, "").slice(0, 8)}`,
+      delta,
+      reason,
+      summary: summarizeDesignDelta(delta, model, t),
+      affectedFiles: designAffectedFiles(delta, model)
+    };
+  }
+
+  getDesignDraft(): DesignDraft | undefined {
+    return this.snapshot?.designDraft;
+  }
+
+  private draftError(errors: DesignError[]): { ok: false; errors: DesignError[]; message: string } {
+    return { ok: false, errors, message: describeDesignErrors(errors, createTranslator(this.getLanguage())) };
   }
 
   /**
-   * Adds a design proposal, or replaces the one with `id`, after checking it against the full
-   * architecture. Returns why it cannot apply when it does not.
+   * Turns what the user asked for into the repository's draft: a new draft on the level they are
+   * looking at, or the open draft revised in place. The AI operation draws the edits; without a
+   * working model the draft keeps the user's words as one behaviour change on what they pointed at.
    */
-  saveDesignPlan(
-    input: { delta: unknown; note?: unknown },
-    id?: string
-  ): { ok: true; plan: DesignPlan } | { ok: false; errors: DesignError[]; message: string } {
-    const t = createTranslator(this.getLanguage());
-    const snapshot = this.snapshot;
-    const model = this.architecture;
-    if (!snapshot || !model) {
-      const errors: DesignError[] = [{ code: "unknownLayer" }];
-      return { ok: false, errors, message: describeDesignErrors(errors, t) };
+  async draftChange(req: {
+    levelId?: string;
+    scope?: DraftScope;
+    intent: unknown;
+  }): Promise<{ ok: true; draft: DesignDraft } | { ok: false; errors: DesignError[]; message: string }> {
+    // Asked of what the map showed then: a Stop or a switch while it waits its turn ends it too.
+    if (this.building) return this.draftError([{ code: "draftChanged" }]);
+    const admitted = { epoch: this.draftEpoch, map: this.mapKey() };
+    while (this.drafting) await this.drafting.catch(() => undefined);
+    if (this.building) return this.draftError([{ code: "draftChanged" }]);
+    if (admitted.epoch !== this.draftEpoch) return this.draftError([{ code: "draftCancelled" }]);
+    if (admitted.map !== this.mapKey()) return this.draftError([{ code: "mapChanged" }]);
+    const run = this.writeDraft(req);
+    this.drafting = run;
+    try {
+      return await run;
+    } finally {
+      if (this.drafting === run) this.drafting = null;
     }
-    const repoPath = snapshot.target.repoPath;
-    const plans = this.plansOf(repoPath);
-    const existing = id ? plans.find((p) => p.id === id) : undefined;
-    if (id && !existing) {
-      const errors: DesignError[] = [{ code: "unknownPlan", subject: id }];
-      return { ok: false, errors, message: describeDesignErrors(errors, t) };
-    }
-    const result = validateDesignDelta(input.delta, model);
-    if (!result.ok) return { ...result, message: describeDesignErrors(result.errors, t) };
-    const now = new Date().toISOString();
-    const note = typeof input.note === "string" ? input.note.trim().slice(0, MAX_NOTE_LENGTH) : "";
-    const plan: DesignPlan = {
-      id: existing?.id ?? `plan-${randomUUID().replace(/-/g, "").slice(0, 8)}`,
-      delta: result.delta,
-      ...(note ? { note } : {}),
-      summary: summarizeDesignDelta(result.delta, model, t),
-      affectedFiles: designAffectedFiles(result.delta, model),
-      createdAt: existing?.createdAt ?? now,
-      updatedAt: now
-    };
-    saveDesignPlanFile(repoPath, plan);
-    this.designPlans = existing ? plans.map((p) => (p.id === plan.id ? plan : p)) : [...plans, plan];
-    this.publishPlans(snapshot);
-    return { ok: true, plan: withDesignPlanPlacement(plan, model) };
   }
 
-  removeDesignPlan(id: string): boolean {
+  private async writeDraft(
+    req: { levelId?: string; scope?: DraftScope; intent: unknown },
+    /** A draft the map no longer fits, drawn again from what the user asked for. */
+    redraw?: DesignDraft
+  ): Promise<{ ok: true; draft: DesignDraft } | { ok: false; errors: DesignError[]; message: string }> {
     const snapshot = this.snapshot;
-    if (!snapshot) return false;
-    const plans = this.plansOf(snapshot.target.repoPath);
-    if (!plans.some((p) => p.id === id)) return false;
-    deleteDesignPlanFile(snapshot.target.repoPath, id);
-    this.designPlans = plans.filter((p) => p.id !== id);
-    this.publishPlans(snapshot);
+    const model = this.architecture;
+    if (!snapshot || !model || model.layers.length === 0) return this.draftError([{ code: "unknownLayer" }]);
+    const intent = typeof req.intent === "string" ? req.intent.replace(/\s+/g, " ").trim().slice(0, MAX_INTENT_LENGTH) : "";
+    if (!intent) return this.draftError([{ code: "intentEmpty" }]);
+    const repoPath = snapshot.target.repoPath;
+    const language = this.getLanguage();
+    const t = createTranslator(language);
+    const current = this.draftOf(repoPath);
+    // A draft that no longer fits (its layers gone or regrouped, its code moved) is drawn again or
+    // discarded first: refining it would carry edits the user reviewed on another map.
+    const currentStale =
+      current && (withDraftPlacement(current, model).stale || this.regrouped(current) || this.codeMovedUnder(current));
+    if (!redraw && currentStale) return this.draftError([{ code: "draftStale" }]);
+    const usable = !redraw && current ? current : undefined;
+    const earlier = redraw ? redraw.intents.slice(0, -1) : (usable?.intents ?? []);
+    const placed = this.placeDraft(model, req.levelId, req.scope);
+    // A draft lives on one level: asking from another level never quietly widens it.
+    if (usable && placed.levelId !== usable.levelId) {
+      const where = usable.levelId === ARCHITECTURE_ROOT_ID ? snapshot.target.repoName : (findArchitectureLayer(model, usable.levelId)?.name ?? usable.levelId);
+      return this.draftError([{ code: "draftElsewhere", subject: where }]);
+    }
+    // Pointing at something off the level is refused, never quietly widened to the whole level; a
+    // redraw keeps what it can of the scope it had (a layer that is gone leaves the whole level).
+    const scopeLevel = usable ? usable.levelId : placed.levelId;
+    if (!redraw && !this.pointsOnLevel(model, scopeLevel, usable ? req.scope : placedScopeOf(req.scope, placed.scope))) {
+      return this.draftError([{ code: "scopeOffLevel" }]);
+    }
+    const { levelId, scope } = usable
+      ? { levelId: usable.levelId, scope: this.scopeOnLevel(model, usable.levelId, req.scope) ?? { kind: "level" as const } }
+      : placed;
+    const dropped = (redraw ?? usable)?.dropped ?? [];
+    const startedFrom = current?.updatedAt;
+    const epoch = this.draftEpoch;
+    const mapKey = this.mapKey();
+    // The code the map was read from as they ask: what the agent will build on.
+    const baseCommit = this.analysis?.target.repoPath === repoPath ? this.analysis.commit : "";
+    const input = buildDraftOperationInput({
+      model,
+      levelId,
+      systemName: snapshot.target.repoName,
+      scope,
+      requests: [...earlier, intent],
+      language,
+      ...(usable
+        ? { current: { understood: usable.understood, edits: usable.edits.map((e) => ({ delta: e.delta, reason: e.reason })) } }
+        : {}),
+      dropped
+    });
+    const runner =
+      this.draftCompleteFn ??
+      this.aiCompleteFn ??
+      (process.env.MOLECODE_DISABLE_BG_AI === "1" ? undefined : completePrompt);
+    const result = runner
+      ? await runDraftOperation(input, model, runner, {
+          cwd: repoPath,
+          log: (message) => {
+            if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode:ai] ${message}\n`);
+          }
+        })
+      : null;
+
+    // While the model worked the user may have switched repository or branch, the layer tree may
+    // have been redrawn, or the draft dropped, built or changed: a late answer never lands on those.
+    if (epoch !== this.draftEpoch) return this.draftError([{ code: "draftCancelled" }]);
+    // A build started while the model worked has frozen the draft: this answer does not land.
+    if (this.building) return this.draftError([{ code: "draftChanged" }]);
+    // Compared by what it shows, not by object: a refresh that changes nothing keeps the answer.
+    if (this.mapKey() !== mapKey) {
+      return this.draftError([{ code: "mapChanged" }]);
+    }
+    if (this.draftOf(repoPath)?.updatedAt !== startedFrom) return this.draftError([{ code: "draftChanged" }]);
+
+    const now = new Date().toISOString();
+    const previous = new Map((usable?.edits ?? []).map((e) => [designEditKey(e.delta), e]));
+    const droppedExact = new Set(dropped.map((d) => designEffectKey(d.delta)));
+    const toEdit = (e: DraftOperationEdit): DesignDraftEdit => {
+      const same = previous.get(designEditKey(e.delta));
+      // The same change, untouched: it keeps its id and the user's Keep. Changed content is a new edit.
+      return same && JSON.stringify(same.delta) === JSON.stringify(e.delta)
+        ? { ...same, reason: e.reason || same.reason }
+        : this.makeEdit(e.delta, e.reason, model, t);
+    };
+    let understood: string;
+    let edits: DesignDraftEdit[];
+    let source: DesignDraft["source"];
+    // The model answered, but not with changes that fit this level: the draft stays as it was.
+    if (result && !result.approved && !result.noModel) return this.draftError([{ code: "draftUnclear" }]);
+    if (result?.approved && result.output) {
+      understood = result.output.understood;
+      edits = result.output.edits.filter((e) => !droppedExact.has(designEffectKey(e.delta))).map(toEdit);
+      source = "ai";
+    } else {
+      // A draft the AI drew is not turned back into the words it came from: it waits for a model.
+      if (redraw && redraw.source === "ai") return this.draftError([{ code: "draftFailed" }]);
+      // Without a model the request is kept in the user's own words, on what they pointed at.
+      const layerId =
+        scope.kind === "layer" || scope.kind === "module" ? scope.layerId : scope.kind === "call" ? scope.fromId : levelId;
+      // A request whose change the user dropped is not drawn again from its words.
+      const droppedWords = new Set(
+        dropped.flatMap((d) => (d.delta.op === "change-behaviour" ? [d.delta.what.toLocaleLowerCase()] : []))
+      );
+      const words = (redraw ? [...earlier, intent] : [intent]).filter((w) => !droppedWords.has(w.toLocaleLowerCase()));
+      // The words are the change here, so they are kept whole; only the summary on screen is short.
+      // Pointed at a module: the change keeps it, so the agent knows exactly where.
+      const module = scope.kind === "module" ? scope.path : undefined;
+      const checks = words.map((what) => validateDesignDelta({ op: "change-behaviour", layerId, what, module }, model));
+      const failed = checks.find((check) => !check.ok);
+      if (failed && !failed.ok) return { ...failed, message: describeDesignErrors(failed.errors, t) };
+      understood = usable ? usable.understood : (redraw?.understood ?? intent);
+      edits = [
+        ...(usable?.edits ?? []),
+        ...checks.flatMap((check) => (check.ok ? [this.makeEdit(check.delta, "", model, t)] : []))
+      ];
+      source = usable?.source ?? "words";
+    }
+    const draft: DesignDraft = {
+      id: usable?.id ?? redraw?.id ?? `draft-${randomUUID().replace(/-/g, "").slice(0, 8)}`,
+      levelId,
+      scope,
+      intents: [...earlier, intent],
+      understood,
+      edits,
+      source,
+      language,
+      createdAt: usable?.createdAt ?? redraw?.createdAt ?? now,
+      updatedAt: now,
+      ...(dropped.length > 0 ? { dropped } : {}),
+      ...(baseCommit ? { baseCommit } : {}),
+      mapPrint: architectureFingerprint(model)
+    };
+    if (edits.length === 0) return this.draftError([{ code: "draftEmpty" }]);
+    // A new draft starts a new change: the result of the last build is done with.
+    if (!usable && !redraw && this.activeAgentRun && this.activeAgentRun.status !== "running") {
+      this.activeAgentRun = undefined;
+    }
+    this.storeDraft(repoPath, draft);
+    return { ok: true, draft: withDraftPlacement(draft, model) };
+  }
+
+  /**
+   * Draws a draft the map no longer fits (its layers were renamed or regrouped, for example when the
+   * AI layer tree replaced the first quick one) again from every request the user made, on the same
+   * level when it still exists, else on the top level.
+   */
+  async redrawDraft(): Promise<{ ok: true; draft: DesignDraft } | { ok: false; errors: DesignError[]; message: string }> {
+    if (this.building) return this.draftError([{ code: "draftChanged" }]);
+    const admitted = { epoch: this.draftEpoch, map: this.mapKey() };
+    while (this.drafting) await this.drafting.catch(() => undefined);
+    if (this.building) return this.draftError([{ code: "draftChanged" }]);
+    if (admitted.epoch !== this.draftEpoch) return this.draftError([{ code: "draftCancelled" }]);
+    if (admitted.map !== this.mapKey()) return this.draftError([{ code: "mapChanged" }]);
+    const snapshot = this.snapshot;
+    const model = this.architecture;
+    const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : undefined;
+    if (!snapshot || !model || !draft) return this.draftError([{ code: "noDraft" }]);
+    const moved = this.codeMovedUnder(draft);
+    if (!withDraftPlacement(draft, model).stale && !moved && !this.regrouped(draft)) return { ok: true, draft: withDraftPlacement(draft, model) };
+    // Owned from here, through reading the code again, so Stop and every other request see it.
+    const run = (async () => {
+      // The code moved under it: the map is read again first, so the redraw sees the code it records.
+      // Only if nothing else changed meanwhile (a switch, a Stop, another revision) does it go on.
+      if (moved) {
+        const before = { epoch: this.draftEpoch, repo: snapshot.target.repoPath, view: reviewedTargetOf(snapshot.target), revision: `${draft.id}@${draft.updatedAt}` };
+        await this.refresh();
+        const now = this.snapshot ? this.draftOf(this.snapshot.target.repoPath) : undefined;
+        if (before.epoch !== this.draftEpoch) return this.draftError([{ code: "draftCancelled" }]);
+        if (
+          this.building ||
+          this.snapshot?.target.repoPath !== before.repo ||
+          reviewedTargetOf(this.snapshot?.target) !== before.view ||
+          !now ||
+          `${now.id}@${now.updatedAt}` !== before.revision
+        ) {
+          return this.draftError([{ code: "mapChanged" }]);
+        }
+      }
+      const current = this.architecture ?? model;
+      const intent = draft.intents[draft.intents.length - 1];
+      if (!intent) return this.draftError([{ code: "intentEmpty" }]);
+      const levelId = draft.levelId === ARCHITECTURE_ROOT_ID || findArchitectureLayer(current, draft.levelId) ? draft.levelId : ARCHITECTURE_ROOT_ID;
+      return this.writeDraft({ levelId, scope: draft.scope, intent }, draft);
+    })();
+    this.drafting = run;
+    try {
+      return await run;
+    } finally {
+      if (this.drafting === run) this.drafting = null;
+    }
+  }
+  /**
+   * Where a new draft is drawn: on the level the user is looking at, or one level up when that is a
+   * leaf (its modules are not layers to reshape), pointed at the leaf itself.
+   */
+  private placeDraft(model: ArchitectureModel, levelId: string | undefined, scope: DraftScope | undefined): { levelId: string; scope: DraftScope } {
+    const level = levelId && levelId !== ARCHITECTURE_ROOT_ID ? findArchitectureLayer(model, levelId) : undefined;
+    if (level && level.children.length === 0) {
+      const parentId = level.parentId ?? ARCHITECTURE_ROOT_ID;
+      const pointed: DraftScope =
+        scope?.kind === "module" ? { kind: "module", layerId: level.id, path: scope.path } : { kind: "layer", layerId: level.id };
+      return { levelId: parentId, scope: pointed };
+    }
+    const id = level ? level.id : ARCHITECTURE_ROOT_ID;
+    return { levelId: id, scope: this.scopeOnLevel(model, id, scope) ?? { kind: "level" } };
+  }
+
+  /** Whether what the user pointed at is on the level (nothing pointed at is the whole level). */
+  private pointsOnLevel(model: ArchitectureModel, levelId: string, scope: DraftScope | undefined): boolean {
+    return !scope || scope.kind === "level" || this.scopeOnLevel(model, levelId, scope) !== null;
+  }
+
+  /** The scope if it points at something on this level, the level when nothing was pointed at, else null. */
+  private scopeOnLevel(model: ArchitectureModel, levelId: string, scope: DraftScope | undefined): DraftScope | null {
+    const children = levelId === ARCHITECTURE_ROOT_ID ? model.layers : (findArchitectureLayer(model, levelId)?.children ?? []);
+    const onLevel = (id: string) => children.some((c) => c.id === id);
+    switch (scope?.kind) {
+      case "layer":
+        return onLevel(scope.layerId) ? scope : null;
+      case "call":
+        return onLevel(scope.fromId) && onLevel(scope.toId) ? scope : null;
+      case "module": {
+        // A module is pointed at through the layer on this level that holds it.
+        const holds = (layer: ArchitectureLayerNode): boolean =>
+          layer.id === scope.layerId || layer.children.some(holds);
+        const holder = children.find(holds);
+        return holder ? { kind: "module", layerId: holder.id, path: scope.path } : null;
+      }
+      default:
+        return { kind: "level" };
+    }
+  }
+
+  /**
+   * Stops waiting for the draft being written: the engineer gets the composer back at once, and the
+   * model's answer, when it comes, is thrown away.
+   */
+  cancelDraftChange(): boolean {
+    if (!this.drafting) return false;
+    this.draftEpoch += 1;
+    this.drafting = null;
     return true;
   }
 
+  /** Drops one edit from the draft (the whole draft when it was the last one). */
+  dropDraftEdit(editId: string): { ok: true; draft?: DesignDraft } | { ok: false; errors: DesignError[]; message: string } {
+    const snapshot = this.snapshot;
+    const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : undefined;
+    if (!snapshot || !draft) return this.draftError([{ code: "noDraft" }]);
+    // A draft being written now would overwrite this, and one being built is already on its way:
+    // the map disables review until either lands.
+    if (this.drafting || this.building) return this.draftError([{ code: "draftChanged" }]);
+    const gone = draft.edits.find((e) => e.id === editId);
+    if (!gone) return this.draftError([{ code: "unknownEdit", subject: editId }]);
+    const edits = draft.edits.filter((e) => e.id !== editId);
+    if (edits.length === 0) {
+      this.discardDraft();
+      return { ok: true };
+    }
+    // Remembered, so a refine or a redraw never brings it back and the agent is told to leave it out.
+    const dropped = [...(draft.dropped ?? []), { summary: gone.summary, delta: gone.delta }];
+    const next = { ...draft, edits, dropped, updatedAt: new Date().toISOString() };
+    this.storeDraft(snapshot.target.repoPath, next);
+    return { ok: true, draft: this.snapshot?.designDraft };
+  }
+
+  /** Marks an edit as looked at and kept. */
+  keepDraftEdit(editId: string): { ok: true; draft: DesignDraft } | { ok: false; errors: DesignError[]; message: string } {
+    const snapshot = this.snapshot;
+    const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : undefined;
+    if (!snapshot || !draft) return this.draftError([{ code: "noDraft" }]);
+    if (this.drafting || this.building) return this.draftError([{ code: "draftChanged" }]);
+    if (!draft.edits.some((e) => e.id === editId)) return this.draftError([{ code: "unknownEdit", subject: editId }]);
+    const next = {
+      ...draft,
+      edits: draft.edits.map((e) => (e.id === editId ? { ...e, kept: true } : e)),
+      updatedAt: new Date().toISOString()
+    };
+    this.storeDraft(snapshot.target.repoPath, next);
+    return { ok: true, draft: this.snapshot!.designDraft! };
+  }
+
+  /** Discarding asked for by the user: refused while the draft is being written or built. */
+  discardDraftByUser(): { ok: true } | { ok: false; errors: DesignError[]; message: string } {
+    if (this.drafting || this.building) return this.draftError([{ code: "draftChanged" }]);
+    this.discardDraft();
+    return { ok: true };
+  }
+
+  discardDraft(): boolean {
+    const snapshot = this.snapshot;
+    if (!snapshot || !this.draftOf(snapshot.target.repoPath)) return false;
+    deleteDesignDraftFile(snapshot.target.repoPath);
+    this.designDraft = undefined;
+    this.publishDraft();
+    return true;
+  }
+
+  private storeDraft(repoPath: string, draft: DesignDraft): void {
+    saveDesignDraftFile(repoPath, draft);
+    this.designDraft = draft;
+    this.designDraftRepo = repoPath;
+    this.publishDraft();
+  }
+
   /**
-   * A proposal changes only the plans and the planned overlay, so clients get just the plans
-   * (`plans` event) instead of the whole snapshot, and fetch the overlays of the level they show.
+   * A draft changes only itself and the draft overlay, so clients get just the draft (`draft`
+   * event) instead of the whole snapshot, and fetch the overlays of the level they show.
    */
-  private publishPlans(snapshot: MoleCodeSnapshot): void {
-    this.snapshot = this.compose(snapshot);
-    this.emit("plans", this.snapshot.designPlans ?? []);
+  private publishDraft(): void {
+    if (!this.snapshot) return;
+    this.snapshot = this.compose(this.snapshot);
+    this.emit("draft", this.snapshot.designDraft ?? null);
   }
 
   clearPinnedChanges(): void {
@@ -940,57 +1275,163 @@ export class MoleCodeEngine extends EventEmitter {
     return answerDeepQuestion(snap, { ...req, language }, this.questionRunner);
   }
 
+  /**
+   * Runs one build at a time: a second Build (another tab, a double click) is refused, and the
+   * draft cannot be changed, redrawn or discarded until the build is done.
+   */
   async applyChanges(req: ApplyChangesRequest): Promise<AgentRunState> {
-    const snap = await this.getSnapshot();
-    // Design proposals reach the agent as precise briefs, checked again against the map as it is now.
-    let request = req;
-    let implementedPlanIds: string[] = [];
-    if (req.designPlanIds && req.designPlanIds.length > 0) {
-      const resolved = resolveDesignPlansForAgent(
-        this.plansOf(snap.target.repoPath),
-        req.designPlanIds,
-        this.architecture
-      );
-      if (!resolved.ok) {
-        const now = new Date().toISOString();
-        const error = describeDesignErrors(resolved.errors, createTranslator(this.getLanguage()));
-        return { runId: randomUUID().slice(0, 8), status: "failed", mode: req.mode, startedAt: now, finishedAt: now, step: error, error, logs: [error] };
-      }
-      const designItems: PinnedChangeItem[] = resolved.plans.map((plan) => ({
-        id: plan.id,
-        targetType: "stage",
-        targetId: plan.id,
-        targetLabel: plan.summary,
-        filePath: plan.affectedFiles[0],
-        instruction: designPlanInstruction(plan, this.architecture!),
-        createdAt: plan.createdAt
-      }));
-      request = { ...req, items: [...(req.items ?? []), ...designItems] };
-      implementedPlanIds = resolved.plans.map((p) => p.id);
+    const t = createTranslator(this.getLanguage());
+    if (this.building || this.drafting) return refusedRun(req.mode, t("banners.agentRun.failures.busy"), "busy");
+    if (req.draft && ((req.items?.length ?? 0) > 0 || req.directInstruction || req.improvementId)) {
+      return refusedRun(req.mode, describeDesignErrors([{ code: "badRequest" }], t), "draft");
     }
+    this.building = true;
+    try {
+      return await this.build(req);
+    } finally {
+      this.building = false;
+    }
+  }
+
+  private async build(req: ApplyChangesRequest): Promise<AgentRunState> {
+    const snap = await this.getSnapshot();
+    // A switch the user starts while the agent works (or had already started) wins over showing the result.
+    const switches = this.pendingSwitches > 0 ? -1 : this.readGeneration;
+    // The draft reaches the agent as precise briefs, checked again against the map as it is now.
+    let request = req;
+    let builtDraft: string | undefined;
+    let builtOn = "";
+    if (req.draft) {
+      const draft = this.draftOf(snap.target.repoPath);
+      // Only the revision the user looked at is built; one changed since is refused, not swapped in.
+      // Bound to the draft revision and to the view it was reviewed on (another branch at the same commit is not it).
+      const reviewedOther = Boolean(
+        draft && (req.draftRevision !== `${draft.id}@${draft.updatedAt}` || req.reviewedTarget !== reviewedTargetOf(snap.target))
+      );
+      // Built on exactly the code the draft was drawn on; if that code has moved, the draft is redrawn first.
+      const commit = draft && !reviewedOther ? await this.reviewedCommit(snap.target) : "";
+      const noCommit = Boolean(draft && !reviewedOther && !commit);
+      const moved = Boolean(draft && !reviewedOther && commit && draft.baseCommit !== commit);
+      if (moved && draft) {
+        this.movedDraft = `${draft.id}@${draft.updatedAt}`;
+        this.publishDraft();
+      }
+      // The view may have changed while the commit was looked up: then it is not what was reviewed.
+      const switchedMeanwhile = reviewedTargetOf(this.snapshot?.target) !== reviewedTargetOf(snap.target);
+      const resolved: ReturnType<typeof resolveDraftForAgent> = reviewedOther || switchedMeanwhile
+        ? { ok: false, errors: [{ code: "draftChanged" }] }
+        : noCommit
+          ? { ok: false, errors: [{ code: "noCommit" }] }
+          : draft && this.regrouped(draft)
+            ? { ok: false, errors: [{ code: "mapRegrouped" }] }
+          : moved
+          ? { ok: false, errors: [{ code: "codeMoved" }] }
+          : resolveDraftForAgent(draft, this.architecture);
+      if (!resolved.ok) {
+        return refusedRun(req.mode, describeDesignErrors(resolved.errors, createTranslator(this.getLanguage())), "draft");
+      }
+      // What is published (PR title, body, commit, branch) never quotes the user's own words: a
+      // behaviour change is named by the layer it changes; the agent's brief keeps the words.
+      const publicT = createTranslator(this.getLanguage());
+      const publicLabel = (edit: DesignDraftEdit): string =>
+        edit.delta.op === "change-behaviour"
+          ? publicT("design.summary.behaviourPublic", {
+              name:
+                edit.delta.layerId === ARCHITECTURE_ROOT_ID
+                  ? snap.target.repoName
+                  : (findArchitectureLayer(this.architecture!, edit.delta.layerId)?.name ?? edit.delta.layerId)
+            })
+          : edit.summary;
+      const designItems: PinnedChangeItem[] = resolved.edits.map((edit) => ({
+        id: `design-${edit.id}`,
+        targetType: "stage",
+        targetId: edit.id,
+        targetLabel: publicLabel(edit),
+        filePath: edit.affectedFiles[0],
+        instruction: designEditInstruction(edit, this.architecture!),
+        createdAt: draft!.updatedAt
+      }));
+      // The reviewed edits are the change; the engineer's words only constrain it ("keep the API"),
+      // and what they dropped is named so the agent leaves it out even where the words asked for it.
+      const requestItem: PinnedChangeItem = {
+        id: `design-request-${draft!.id}`,
+        targetType: "stage",
+        targetId: draft!.id,
+        targetLabel: resolved.edits[0] ? publicLabel(resolved.edits[0]) : draft!.id,
+        instruction: draftBriefInstruction(draft!),
+        createdAt: draft!.updatedAt
+      };
+      request = {
+        ...req,
+        // Public: the PR title, commit and branch say only what was reviewed, never the request itself.
+        title: req.title ?? fitSentence(Array.from(new Set(resolved.edits.map(publicLabel))).join("; "), 100),
+        items: [...(req.items ?? []), requestItem, ...designItems]
+      };
+      builtDraft = `${draft!.id}@${draft!.updatedAt}`;
+      builtOn = draft!.baseCommit ?? commit;
+    }
+    const place = builtDraft ? { startPoint: builtOn, targetBranch: reviewedPlace(snap.target).targetBranch } : undefined;
+    const targetKey = this.targetKey();
+    const publishRun = (progress: AgentRunState) => {
+      this.activeAgentRun = progress;
+      if (this.snapshot) this.snapshot = this.compose(this.snapshot);
+      this.emit("agent-progress", progress);
+    };
+    // The run is said to be done only once the map shows its result, never a moment before.
     const result = await executeAgentChanges(
       snap,
       request,
       (progress) => {
-        this.activeAgentRun = progress;
-        if (this.snapshot) this.snapshot = this.compose(this.snapshot);
-        this.emit("agent-progress", progress);
+        if (progress.status === "running") publishRun(progress);
       },
-      this.changeApplier
+      this.changeApplier,
+      place
     );
+    const finish = (): AgentRunState => {
+      publishRun(result);
+      return result;
+    };
 
     if (result.status === "succeeded") {
+      try {
+        await this.afterBuild(result, snap, req, builtDraft, place, targetKey, switches);
+      } catch (err) {
+        // The pull request exists; tidying up or moving the map failing never makes it a failed build.
+        if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode] after the build: ${String(err)}\n`);
+      }
+    }
+    return finish();
+  }
+
+  private async afterBuild(
+    result: AgentRunState,
+    snap: MoleCodeSnapshot,
+    req: ApplyChangesRequest,
+    builtDraft: string | undefined,
+    place: { startPoint: string; targetBranch: string } | undefined,
+    targetKey: string,
+    switches: number
+  ): Promise<void> {
+    {
       // The pins it was given are done (all of them when it was given none and no other source).
       const usedPins =
         (req.items?.length ?? 0) > 0 ||
-        (!req.directInstruction && !req.improvementId && implementedPlanIds.length === 0);
+        (!req.directInstruction && !req.improvementId && !builtDraft);
       if (usedPins) {
         this.pinnedChanges = [];
       }
-      // Implemented proposals are now a pull request: it comes back as the change layer.
-      for (const id of implementedPlanIds) deleteDesignPlanFile(snap.target.repoPath, id);
-      if (implementedPlanIds.length > 0) {
-        this.designPlans = this.designPlans.filter((p) => !implementedPlanIds.includes(p.id));
+      // A built draft is now a pull request: it comes back as the change layer. A draft revised
+      // while the agent worked is not what was built, so it stays.
+      // Checked in the repository it was built in, even when the map has moved on to another one.
+      const saved = builtDraft ? loadDesignDraft(snap.target.repoPath) : undefined;
+      if (saved && `${saved.id}@${saved.updatedAt}` === builtDraft) {
+        deleteDesignDraftFile(snap.target.repoPath);
+        if (this.designDraftRepo === snap.target.repoPath) this.designDraft = undefined;
+      }
+      // The map moves to the result only if the user is still looking where they built from.
+      if (this.targetKey() !== targetKey || this.readGeneration !== switches) {
+        if (this.designDraftRepo === snap.target.repoPath) this.publishDraft();
+        return;
       }
       // Automatically switch the live graph onto the newly created PR or branch so the developer sees the new diff immediately!
       if (result.prUrl) {
@@ -1003,15 +1444,47 @@ export class MoleCodeEngine extends EventEmitter {
           cwd: snap.target.repoPath,
           kind: "branch",
           branch: result.branchName,
-          base: snap.target.defaultBranch,
+          base: place?.targetBranch ?? snap.target.defaultBranch,
           input: ""
         });
       } else {
         await this.refresh();
       }
     }
+  }
 
-    return result;
+  /**
+   * The code under the draft is not the code it was drawn on: the map was read from another commit
+   * (a commit, a pull, a moved branch), or Build found the ref moved. Only Draw again rebinds it.
+   */
+  private codeMovedUnder(draft: DesignDraft): boolean {
+    if (this.movedDraft === `${draft.id}@${draft.updatedAt}`) return true;
+    const analysis = this.analysis;
+    if (!analysis || analysis.target.repoPath !== this.designDraftRepo) return false;
+    return Boolean(draft.baseCommit && analysis.commit && draft.baseCommit !== analysis.commit) || (!draft.baseCommit && Boolean(analysis.commit));
+  }
+
+  /** The layers were regrouped since the draft was drawn: what its edits move or remove is not what the user saw. */
+  private regrouped(draft: DesignDraft): boolean {
+    return Boolean(draft.mapPrint && this.architecture && draft.mapPrint !== architectureFingerprint(this.architecture));
+  }
+
+  /** The commit the map shows (HEAD for the working tree), or "" outside a Git repository. */
+  private async reviewedCommit(target: ResolvedTarget): Promise<string> {
+    if (!target.isGitRepository) return "";
+    const res = await runCmd("git", ["rev-parse", "--verify", `${reviewedPlace(target).startPoint}^{commit}`], target.repoPath);
+    return res.code === 0 ? res.stdout.trim() : "";
+  }
+
+  /** The map a draft is drawn on: what it shows, the layers it draws and its language. */
+  private mapKey(): string {
+    return `${this.targetKey()}|${this.architecture ? architectureFingerprint(this.architecture) : ""}|${this.getLanguage()}`;
+  }
+
+  /** What the map shows: the repository and the branch, comparison or pull request in it. */
+  private targetKey(): string {
+    const target = this.snapshot?.target;
+    return target ? `${target.repoPath}|${target.kind}|${target.headRef}|${target.baseRef ?? ""}` : "";
   }
 
   private setupWatcher(repoPath: string): void {
@@ -1069,4 +1542,71 @@ export class MoleCodeEngine extends EventEmitter {
     this.stopWatcher();
     this.removeAllListeners();
   }
+}
+
+/**
+ * Where an agent builds a draft: from the code the map showed when the user reviewed it, and
+ * into that branch, so the pull request is exactly the reviewed change on top of what they saw.
+ */
+function reviewedPlace(target: ResolvedTarget): { startPoint: string; targetBranch: string } {
+  switch (target.kind) {
+    case "pr":
+      return { startPoint: target.headRef, targetBranch: target.prMetadata?.headRefName ?? target.defaultBranch };
+    case "branch":
+    case "compare":
+      return { startPoint: target.headRef, targetBranch: target.branchName ?? target.headRef };
+    default:
+      // The working tree is built from the commit it sits on (uncommitted edits are not in it).
+      return { startPoint: "HEAD", targetBranch: target.currentBranch || target.defaultBranch };
+  }
+}
+
+/**
+ * The layer tree as the user sees it: every layer's id, its sub-layers and its modules (calls are
+ * checked edit by edit, so a new import never makes a draft stale on its own).
+ * Two trees over the same modules but grouped differently (the quick one and the AI one) differ.
+ */
+const fingerprints = new WeakMap<ArchitectureModel, string>();
+function architectureFingerprint(model: ArchitectureModel): string {
+  const known = fingerprints.get(model);
+  if (known) return known;
+  const hash = createHash("sha256");
+  const walk = (layers: readonly ArchitectureLayerNode[]): void => {
+    for (const l of layers) {
+      hash.update(`${l.id}[${l.modules.join(",")}](`);
+      walk(l.children);
+      hash.update(")");
+    }
+  };
+  walk(model.layers);
+  const print = hash.digest("hex").slice(0, 16);
+  fingerprints.set(model, print);
+  return print;
+}
+
+/** A build refused before it started: one plain reason, nothing run. */
+function refusedRun(mode: ApplyChangesRequest["mode"], error: string, failure: NonNullable<AgentRunState["failure"]>): AgentRunState {
+  const now = new Date().toISOString();
+  return {
+    runId: randomUUID().slice(0, 8),
+    status: "failed",
+    mode,
+    startedAt: now,
+    finishedAt: now,
+    step: error,
+    phase: "failed",
+    failure,
+    error,
+    logs: [error]
+  };
+}
+
+/** The scope to check against the level: a leaf turns into a pointer at itself one level up. */
+function placedScopeOf(asked: DraftScope | undefined, placed: DraftScope): DraftScope | undefined {
+  return asked && asked.kind !== "level" ? asked : placed;
+}
+
+/** The view a draft is reviewed on: the repository and the branch, comparison or pull request in it. */
+export function reviewedTargetOf(target: Pick<ResolvedTarget, "repoPath" | "displayLabel"> | undefined): string {
+  return target ? `${target.repoPath}|${target.displayLabel}` : "";
 }

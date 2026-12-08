@@ -12,6 +12,7 @@ import {
   SYSTEM_SCOPE_ID
 } from "../core/map-layers.js";
 import type { MoleCodeSnapshot, LayerDepthLevel, TargetLoadProgress } from "../core/types.js";
+import { parseDraftScope } from "../core/design-draft.js";
 import {
   invalidateConnectedAccountsCache,
   mergeForgePullRequest,
@@ -88,6 +89,13 @@ function resolveDefaultStaticDir(): string | undefined {
     }
   }
   return undefined;
+}
+
+/** A draft refused because it changed meanwhile is a conflict; a missing draft or edit is not found. */
+function draftErrorStatus(errors: ReadonlyArray<{ code: string }>): number {
+  if (errors.some((e) => e.code === "draftChanged" || e.code === "mapChanged" || e.code === "draftElsewhere")) return 409;
+  if (errors.some((e) => e.code === "noDraft" || e.code === "unknownEdit")) return 404;
+  return 400;
 }
 
 function readJsonBody<T>(req: http.IncomingMessage): Promise<T> {
@@ -318,8 +326,8 @@ export async function startMoleCodeServer(
     broadcastSse("progress", current ? { ...progress, snapshotId: registerSnapshot(current) } : progress);
   });
 
-  engine.on("plans", (plans) => {
-    broadcastSse("plans", { plans });
+  engine.on("draft", (draft) => {
+    broadcastSse("draft", { draft });
   });
 
   engine.on("agent-progress", (run) => {
@@ -553,60 +561,69 @@ export async function startMoleCodeServer(
         return;
       }
 
-      if (req.method === "POST" && pathname === "/api/changes") {
-        const body = await readJsonBody<Omit<PinnedChangeItem, "id" | "createdAt">>(req);
-        if (!body.instruction?.trim() || !body.targetId) {
-          sendJson(res, 400, { error: "targetId and instruction are required." });
+      // 6. The design draft: a change described in words, drawn on the map, not yet code
+      if (req.method === "GET" && pathname === "/api/draft") {
+        sendJson(res, 200, { draft: engine.getDesignDraft() ?? null });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/draft") {
+        const body = (await readJsonBody<unknown>(req)) as { levelId?: unknown; scope?: unknown; intent?: unknown } | null;
+        const scope = body && typeof body === "object" ? parseDraftScope(body.scope) : null;
+        if (!body || typeof body !== "object" || scope === null || (body.levelId !== undefined && typeof body.levelId !== "string")) {
+          sendJson(res, 400, { error: "Send { intent, levelId?, scope? } as JSON.", errors: [{ code: "badRequest" }] });
           return;
         }
-        const added = engine.addPinnedChange(body);
-        const snap = await engine.getSnapshot();
-        sendJson(res, 200, { item: added, pinnedChanges: snap.pinnedChanges });
-        return;
-      }
-
-      if (req.method === "DELETE" && pathname.startsWith("/api/changes/")) {
-        const id = decodeURIComponent(pathname.slice("/api/changes/".length));
-        engine.removePinnedChange(id);
-        const snap = await engine.getSnapshot();
-        sendJson(res, 200, { pinnedChanges: snap.pinnedChanges });
-        return;
-      }
-
-      if (req.method === "DELETE" && pathname === "/api/changes") {
-        engine.clearPinnedChanges();
-        sendJson(res, 200, { pinnedChanges: [] });
-        return;
-      }
-
-      // 6. Design proposals drawn on the architecture map (planned, not yet code)
-      if (req.method === "GET" && pathname === "/api/plans") {
-        sendJson(res, 200, { plans: engine.getDesignPlans() });
-        return;
-      }
-
-      if (
-        (req.method === "POST" && pathname === "/api/plans") ||
-        (req.method === "PUT" && pathname.startsWith("/api/plans/"))
-      ) {
-        const id = req.method === "PUT" ? decodeURIComponent(pathname.slice("/api/plans/".length)) : undefined;
-        const body = await readJsonBody<{ delta?: unknown; note?: unknown }>(req);
-        const result = engine.saveDesignPlan({ delta: body.delta, note: body.note }, id);
+        const result = await engine.draftChange({ levelId: body.levelId as string | undefined, scope, intent: body.intent });
         if (!result.ok) {
-          sendJson(res, 400, { error: result.message, errors: result.errors });
+          sendJson(res, draftErrorStatus(result.errors), { error: result.message, errors: result.errors });
           return;
         }
-        sendJson(res, 200, { plan: result.plan, plans: engine.getDesignPlans() });
+        sendJson(res, 200, { draft: result.draft });
         return;
       }
 
-      if (req.method === "DELETE" && pathname.startsWith("/api/plans/")) {
-        const id = decodeURIComponent(pathname.slice("/api/plans/".length));
-        if (!engine.removeDesignPlan(id)) {
-          sendJson(res, 404, { error: `Unknown plan: ${id}` });
+      if (req.method === "POST" && pathname === "/api/draft/cancel") {
+        engine.cancelDraftChange();
+        sendJson(res, 200, { draft: engine.getDesignDraft() ?? null });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/draft/redraw") {
+        const result = await engine.redrawDraft();
+        if (!result.ok) {
+          sendJson(res, draftErrorStatus(result.errors), { error: result.message, errors: result.errors });
           return;
         }
-        sendJson(res, 200, { plans: engine.getDesignPlans() });
+        sendJson(res, 200, { draft: result.draft });
+        return;
+      }
+
+      if (req.method === "DELETE" && pathname === "/api/draft") {
+        const discarded = engine.discardDraftByUser();
+        if (!discarded.ok) {
+          sendJson(res, draftErrorStatus(discarded.errors), { error: discarded.message, errors: discarded.errors });
+          return;
+        }
+        sendJson(res, 200, { draft: engine.getDesignDraft() ?? null });
+        return;
+      }
+
+      const editAction = req.method === "POST" ? /^\/api\/draft\/edits\/([^/]+)\/(keep|drop)$/.exec(pathname) : null;
+      if (editAction) {
+        let editId: string;
+        try {
+          editId = decodeURIComponent(editAction[1]!);
+        } catch {
+          sendJson(res, 400, { error: "The edit id is not valid.", errors: [{ code: "badRequest" }] });
+          return;
+        }
+        const result = editAction[2] === "keep" ? engine.keepDraftEdit(editId) : engine.dropDraftEdit(editId);
+        if (!result.ok) {
+          sendJson(res, draftErrorStatus(result.errors), { error: result.message, errors: result.errors });
+          return;
+        }
+        sendJson(res, 200, { draft: result.draft ?? null });
         return;
       }
 

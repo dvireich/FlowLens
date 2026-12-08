@@ -492,34 +492,32 @@ html.fl-map-interacting .fl-arch-plane * {
   opacity: 0.5;
 }
 
-/* Planned design changes --------------------------------------------------------------------
- * Proposals drawn in amber glass: ghost cards for new layers and split halves, dashed outlines
- * for merges, struck names for removals, dashed arrows for new calls. Pre-tinted fills only (no
- * opacity, filter or animation in the plane), and they never take clicks from the cards below.
+/* The design draft ---------------------------------------------------------------------------
+ * One amber glass layer over the level: dashed ghost cards for new layers and the results of a
+ * split or merge, the cards they replace faded, struck names for removals, dashed arrows for new
+ * calls and one small tag per change on an existing card. Every mark is a button that opens its
+ * reason. Pre-tinted fills only (no opacity, filter or animation in the plane). "Now" hides the
+ * marks with visibility, so the cards keep their place and the camera does not move.
  */
 .fl-arch-layer-card.is-ghost {
-  cursor: context-menu;
-}
-.fl-arch-layer-card.is-ghost .fl-arch-layer-name,
-.fl-arch-layer-card.is-ghost .fl-arch-layer-purpose {
-  text-align: left;
-}
-[dir="rtl"] .fl-arch-layer-card.is-ghost .fl-arch-layer-name,
-[dir="rtl"] .fl-arch-layer-card.is-ghost .fl-arch-layer-purpose {
-  text-align: right;
+  cursor: pointer;
 }
 .fl-arch-layer-card.is-ghost .fl-arch-card-face {
   background: linear-gradient(160deg, rgba(245, 158, 11, 0.16) 0%, rgba(245, 158, 11, 0.06) 100%), var(--fl-bg-surface);
   border: 1.5px dashed var(--fl-amber-border);
   box-shadow: 0 0 0 4px var(--fl-amber-bg);
 }
-.fl-arch-layer-card.is-ghost:focus-visible .fl-arch-card-face {
+.fl-arch-layer-card.is-ghost:focus-visible .fl-arch-card-face,
+.fl-arch-layer-card.is-ghost.is-draft-active .fl-arch-card-face {
   border-color: var(--fl-amber);
+  border-style: solid;
 }
-.fl-plan-badge {
+.fl-draft-badge {
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
+  gap: 4px;
+  max-width: 100%;
   padding: 1px 8px;
   border-radius: 999px;
   font-size: 10.5px;
@@ -529,23 +527,53 @@ html.fl-map-interacting .fl-arch-plane * {
   color: #1f1300;
   background: var(--fl-amber);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-draft-badge.is-kept::after {
+  content: "✓";
 }
 
-.fl-plan-tags {
+.fl-arch-plane:not(.is-draft-hidden) .fl-arch-layer-card.is-draft-faded .fl-arch-card-face {
+  border-style: dashed;
+  border-color: var(--fl-border-strong);
+  background: var(--fl-bg-subtle);
+}
+.fl-arch-plane:not(.is-draft-hidden) .fl-arch-layer-card.is-draft-faded .fl-arch-layer-name,
+.fl-arch-plane:not(.is-draft-hidden) .fl-arch-layer-card.is-draft-faded .fl-arch-layer-purpose,
+.fl-arch-plane:not(.is-draft-hidden) .fl-arch-layer-card.is-draft-faded .fl-arch-counts {
+  color: var(--fl-text-muted);
+}
+.fl-arch-plane:not(.is-draft-hidden) .fl-arch-layer-card.is-draft-removed .fl-arch-card-face {
+  border-color: var(--fl-rose-border);
+  background: repeating-linear-gradient(135deg, var(--fl-rose-bg) 0 2px, transparent 2px 12px), var(--fl-bg-surface);
+}
+.fl-arch-plane:not(.is-draft-hidden) .fl-arch-layer-card.is-draft-removed .fl-arch-layer-name {
+  text-decoration: line-through;
+  text-decoration-color: var(--fl-rose);
+  text-decoration-thickness: 2px;
+}
+
+.fl-draft-tags {
   position: absolute;
   z-index: 5;
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 6px;
   padding: 1px 0;
   overflow: hidden;
   pointer-events: none;
 }
-.fl-plan-tag:not(:last-child) {
-  flex-shrink: 0;
+.fl-draft-tag:not(:only-child) {
   max-width: 60%;
 }
-.fl-plan-tag {
+.fl-draft-mark {
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.fl-draft-tag {
   display: inline-flex;
   align-items: center;
   min-width: 0;
@@ -561,103 +589,93 @@ html.fl-map-interacting .fl-arch-plane * {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-.fl-plan-split {
-  position: absolute;
-  z-index: 4;
-  box-sizing: border-box;
-  display: flex;
-  gap: 8px;
-  padding: 6px;
-  border-radius: 14px;
-  border: 1.5px dashed var(--fl-amber-border);
-  background: var(--fl-bg-surface);
-  pointer-events: none;
-}
-.fl-plan-ghost {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  border: 1px dashed var(--fl-amber-border);
-  background: var(--fl-amber-bg);
-}
-.fl-plan-ghost-name {
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 700;
-  color: var(--fl-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.fl-plan-ghost-count {
-  font-size: 11px;
-  line-height: 15px;
-  color: var(--fl-text-secondary);
-}
-
-.fl-plan-merge {
-  position: absolute;
-  z-index: 2;
-  box-sizing: border-box;
-  border-radius: 24px;
-  border: 1.5px dashed var(--fl-amber-border);
-  pointer-events: none;
-}
-
-.fl-arch-layer-card.is-planned-remove .fl-arch-card-face {
-  border-style: dashed;
-  border-color: var(--fl-rose-border);
-  background: repeating-linear-gradient(135deg, var(--fl-rose-bg) 0 2px, transparent 2px 12px), var(--fl-bg-surface);
-}
-.fl-arch-layer-card.is-planned-remove .fl-arch-layer-name {
-  text-decoration: line-through;
-  text-decoration-color: var(--fl-rose);
-  text-decoration-thickness: 2px;
-  color: var(--fl-text-secondary);
-}
-.fl-plan-tag.is-remove {
+.fl-draft-tag.is-remove {
   color: var(--fl-rose);
   border-color: var(--fl-rose-border);
 }
+.fl-draft-tag.is-kept {
+  border-style: solid;
+}
+.fl-draft-mark:hover,
+.fl-draft-mark.is-draft-active {
+  border-style: solid;
+  border-color: var(--fl-amber);
+}
+.fl-draft-mark:focus-visible {
+  outline: 2px solid var(--fl-amber);
+  outline-offset: 2px;
+}
 
-.fl-arch-call.is-planned-add .fl-arch-call-line,
-.fl-arch-call.is-planned-add.is-hovered .fl-arch-call-line,
-.fl-arch-call.is-planned-add.is-dimmed .fl-arch-call-line {
+.fl-draft-level-notes {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.fl-draft-level-notes .fl-draft-tag {
+  max-width: 100%;
+  font-size: 12px;
+  line-height: 20px;
+  padding: 2px 10px;
+}
+
+.fl-arch-call.is-draft-add .fl-arch-call-line,
+.fl-arch-call.is-draft-add.is-hovered .fl-arch-call-line,
+.fl-arch-call.is-draft-add.is-dimmed .fl-arch-call-line {
   stroke: var(--fl-amber);
   stroke-opacity: 0.95;
   stroke-dasharray: 7 6;
-  marker-end: url(#flArchArrowPlanned);
+  marker-end: url(#flArchArrowDraft);
 }
-.fl-arch-call.is-planned-add .fl-arch-call-hit {
-  cursor: context-menu;
+#flArchArrowDraftRemove .fl-arch-arrow-head {
+  fill: var(--fl-rose);
+  fill-opacity: 0.7;
 }
-#flArchArrowPlanned .fl-arch-arrow-head {
+/* Now: the removed call is drawn as it is today. */
+.fl-arch-plane.is-draft-hidden .fl-arch-call.is-draft-remove .fl-arch-call-line {
+  marker-end: url(#flArchArrow);
+}
+/* A ghost card's name is one line at the top, its purpose right under it, its counts at the bottom. */
+.fl-arch-layer-card.is-ghost .fl-arch-layer-name {
+  flex: none;
+}
+.fl-arch-layer-card.is-ghost .fl-arch-counts {
+  margin-top: auto;
+}
+#flArchArrowDraft .fl-arch-arrow-head {
   fill: var(--fl-amber);
   fill-opacity: 0.95;
 }
-.fl-arch-call.is-planned-remove .fl-arch-call-line,
-.fl-arch-call.is-planned-remove.is-hovered .fl-arch-call-line {
+.fl-arch-plane:not(.is-draft-hidden) .fl-arch-call.is-draft-remove .fl-arch-call-line {
   stroke: var(--fl-rose);
   stroke-opacity: 0.7;
   stroke-dasharray: 2 7;
 }
-.fl-plan-call-x {
+.fl-draft-call-chip {
   position: absolute;
   z-index: 6;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  margin: -10px 0 0 -10px;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  padding: 0;
   border-radius: 999px;
+  border: 0;
+  background: var(--fl-amber);
+  color: #1c1300;
+}
+.fl-draft-call-chip.is-remove {
+  border: 0;
   background: var(--fl-rose);
   color: #fff;
-  pointer-events: none;
+}
+
+.fl-arch-plane.is-draft-hidden .fl-draft-only,
+.fl-arch-plane.is-draft-hidden .fl-arch-call.is-draft-add {
+  visibility: hidden;
 }

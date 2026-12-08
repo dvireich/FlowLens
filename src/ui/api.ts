@@ -10,6 +10,8 @@ import {
   translate
 } from "./i18n";
 import type {
+  AgentRunFailure,
+  AgentRunPhase,
   AgentRunState,
   ApplyChangesRequest,
   ArchEdge,
@@ -25,9 +27,9 @@ import type {
   DecisionKind,
   DeepQuestionRequest,
   DeepQuestionResponse,
-  DesignDelta,
+  DesignDraft,
   DesignError,
-  DesignPlan,
+  DraftScope,
   DiffStatus,
   ExternalDependencyBadgeInfo,
   MoleCodeSettings,
@@ -798,6 +800,9 @@ function normalizeImprovement(
   };
 }
 
+const AGENT_RUN_PHASES: readonly AgentRunPhase[] = ["preparing", "changing", "checking", "publishing", "done", "failed"];
+const AGENT_RUN_FAILURES: readonly AgentRunFailure[] = ["nothingChanged", "agent", "git", "draft", "destination", "prNotOpened", "busy"];
+
 export function normalizeAgentRun(raw: unknown): AgentRunState | undefined {
   if (!isRecord(raw)) {
     return undefined;
@@ -817,6 +822,9 @@ export function normalizeAgentRun(raw: unknown): AgentRunState | undefined {
         ? translate("api.agentRun.completed")
         : translate("api.agentRun.working")
     ),
+    phase: AGENT_RUN_PHASES.find((p) => p === raw.phase),
+    failure: AGENT_RUN_FAILURES.find((f) => f === raw.failure),
+    intoDefault: typeof raw.intoDefault === "string" ? raw.intoDefault : undefined,
     branchName: raw.branchName ? asString(raw.branchName) : undefined,
     prUrl: raw.prUrl ? asString(raw.prUrl) : undefined,
     prNumber: typeof raw.prNumber === "number" ? raw.prNumber : undefined,
@@ -1188,7 +1196,7 @@ export function normalizeSnapshot(payload: unknown): MoleCodeSnapshot {
       : undefined,
     improvements,
     pinnedChanges,
-    designPlans: Array.isArray(root.designPlans) ? (root.designPlans as DesignPlan[]) : [],
+    designDraft: isRecord(root.designDraft) ? (root.designDraft as unknown as DesignDraft) : undefined,
     activeAgentRun: normalizeAgentRun(root.activeAgentRun)
   };
 }
@@ -1947,74 +1955,8 @@ export async function askDeepQuestion(
   };
 }
 
-export async function addPinnedChange(
-  input: Omit<PinnedChangeItem, "id" | "createdAt">
-): Promise<{ item?: PinnedChangeItem; snapshot?: MoleCodeSnapshot }> {
-  if (isDemoModeRequested()) {
-    return {
-      item: {
-        ...input,
-        id: `pin-${Math.random().toString(36).slice(2, 8)}`,
-        createdAt: new Date().toISOString()
-      }
-    };
-  }
-  const { data } = await requestJson<unknown>("/api/changes", {
-    method: "POST",
-    body: JSON.stringify(input)
-  });
-  const obj = isRecord(data) ? data : {};
-  const snapshot = isRecord(obj.snapshot)
-    ? normalizeSnapshot(obj.snapshot)
-    : Array.isArray(obj.nodes)
-      ? normalizeSnapshot(obj)
-      : undefined;
-  const rawItem = isRecord(obj.item) ? obj.item : obj;
-  const item: PinnedChangeItem | undefined = rawItem.id
-    ? {
-        id: asString(rawItem.id),
-        targetType: (asString(
-          rawItem.targetType,
-          input.targetType
-        ) as PinnedChangeItem["targetType"]),
-        targetId: asString(rawItem.targetId, input.targetId),
-        targetLabel: asString(rawItem.targetLabel, input.targetLabel),
-        filePath: rawItem.filePath
-          ? asString(rawItem.filePath)
-          : input.filePath,
-        line: typeof rawItem.line === "number" ? rawItem.line : input.line,
-        instruction: asString(rawItem.instruction, input.instruction),
-        createdAt: asString(rawItem.createdAt, new Date().toISOString())
-      }
-    : undefined;
-  return { item, snapshot };
-}
-
-export async function removePinnedChange(
-  id: string
-): Promise<{ snapshot?: MoleCodeSnapshot }> {
-  if (isDemoModeRequested()) {
-    return {};
-  }
-  const { data } = await requestJson<unknown>(
-    `/api/changes/${encodeURIComponent(id)}`,
-    { method: "DELETE" }
-  );
-  if (isRecord(data) && (isRecord(data.snapshot) || Array.isArray(data.nodes))) {
-    return { snapshot: normalizeSnapshot(data) };
-  }
-  return {};
-}
-
-export async function clearAllPinnedChanges(): Promise<void> {
-  if (isDemoModeRequested()) {
-    return;
-  }
-  await requestJson<unknown>("/api/changes", { method: "DELETE" });
-}
-
-/** A design proposal the server refused, with every reason (translated on screen from `code`). */
-export class DesignPlanRejected extends Error {
+/** A draft request the server refused, with every reason (translated on screen from `code`). */
+export class DraftRejected extends Error {
   constructor(
     message: string,
     readonly errors: DesignError[]
@@ -2023,52 +1965,106 @@ export class DesignPlanRejected extends Error {
   }
 }
 
-let demoPlans: DesignPlan[] = [];
+let demoDraft: DesignDraft | null = null;
 
-/** Saves a design proposal (a new one, or the plan `id`) and returns every plan of the repository. */
-export async function saveDesignPlan(
-  input: { delta: DesignDelta; note?: string; summary?: string },
-  id?: string
-): Promise<{ plan: DesignPlan; plans: DesignPlan[] }> {
-  if (isDemoModeRequested()) {
-    const now = new Date().toISOString();
-    const plan: DesignPlan = {
-      id: id ?? `plan-${Math.random().toString(36).slice(2, 10).padEnd(8, "0")}`,
-      delta: input.delta,
-      note: input.note,
-      summary: input.summary ?? "",
-      affectedFiles: [],
-      createdAt: now,
-      updatedAt: now
-    };
-    demoPlans = id ? demoPlans.map((p) => (p.id === id ? plan : p)) : [...demoPlans, plan];
-    return { plan, plans: demoPlans };
-  }
-  const response = await fetch(id ? `/api/plans/${encodeURIComponent(id)}` : "/api/plans", {
-    method: id ? "PUT" : "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ delta: input.delta, note: input.note })
-  });
+async function draftRequest(url: string, init: RequestInit): Promise<DesignDraft | null> {
+  const response = await fetch(url, { ...init, headers: { "Content-Type": "application/json" } });
   const data: unknown = await response.json().catch(() => ({}));
   const obj = isRecord(data) ? data : {};
   if (!response.ok) {
     const errors = Array.isArray(obj.errors) ? (obj.errors as DesignError[]) : [];
-    throw new DesignPlanRejected(asString(obj.error, translate("design.errors.saveFailed")), errors);
+    throw new DraftRejected(asString(obj.error, translate("design.errors.draftFailed")), errors);
   }
-  return {
-    plan: obj.plan as DesignPlan,
-    plans: Array.isArray(obj.plans) ? (obj.plans as DesignPlan[]) : []
-  };
+  return isRecord(obj.draft) ? (obj.draft as unknown as DesignDraft) : null;
 }
 
-/** Discards a design proposal and returns the plans left. */
-export async function deleteDesignPlan(id: string): Promise<DesignPlan[]> {
+/**
+ * Asks for a draft of the change the user described, on the level they are looking at and pointed
+ * at `scope`; the open draft is revised in place. Resolves with the draft the server saved.
+ */
+export async function requestDraft(req: {
+  levelId: string;
+  scope: DraftScope;
+  intent: string;
+  /** Without a server (the demo), the one-line summary of the user's words. */
+  demoSummary?: (layerId: string) => string;
+  /** Aborted when the engineer presses Stop. */
+  signal?: AbortSignal;
+}): Promise<DesignDraft> {
   if (isDemoModeRequested()) {
-    demoPlans = demoPlans.filter((p) => p.id !== id);
-    return demoPlans;
+    const now = new Date().toISOString();
+    const layerId =
+      req.scope.kind === "layer" || req.scope.kind === "module"
+        ? req.scope.layerId
+        : req.scope.kind === "call"
+          ? req.scope.fromId
+          : req.levelId;
+    const edit = {
+      id: `edit-${Math.random().toString(36).slice(2, 10)}`,
+      delta: { op: "change-behaviour" as const, layerId, what: req.intent },
+      reason: "",
+      summary: req.demoSummary?.(layerId) ?? req.intent,
+      affectedFiles: []
+    };
+    demoDraft = {
+      id: demoDraft?.id ?? "draft-demo",
+      levelId: demoDraft?.levelId ?? req.levelId,
+      scope: req.scope,
+      intents: [...(demoDraft?.intents ?? []), req.intent],
+      understood: demoDraft?.understood ?? req.intent,
+      edits: [...(demoDraft?.edits ?? []), edit],
+      source: "words",
+      createdAt: demoDraft?.createdAt ?? now,
+      updatedAt: now
+    };
+    return demoDraft;
   }
-  const { data } = await requestJson<unknown>(`/api/plans/${encodeURIComponent(id)}`, { method: "DELETE" });
-  return isRecord(data) && Array.isArray(data.plans) ? (data.plans as DesignPlan[]) : [];
+  const draft = await draftRequest("/api/draft", {
+    method: "POST",
+    body: JSON.stringify({ levelId: req.levelId, scope: req.scope, intent: req.intent }),
+    signal: req.signal
+  });
+  if (!draft) throw new DraftRejected(translate("design.errors.draftFailed"), []);
+  return draft;
+}
+
+/** Keeps or drops one edit of the draft; resolves with the draft left (null when it was the last). */
+export async function reviewDraftEdit(editId: string, action: "keep" | "drop"): Promise<DesignDraft | null> {
+  if (isDemoModeRequested()) {
+    if (!demoDraft) return null;
+    const edits =
+      action === "drop"
+        ? demoDraft.edits.filter((e) => e.id !== editId)
+        : demoDraft.edits.map((e) => (e.id === editId ? { ...e, kept: true } : e));
+    demoDraft = edits.length > 0 ? { ...demoDraft, edits } : null;
+    return demoDraft;
+  }
+  return draftRequest(`/api/draft/edits/${encodeURIComponent(editId)}/${action}`, { method: "POST" });
+}
+
+/** Draws a draft the map no longer fits again from what the user asked for. */
+export async function redrawDraft(): Promise<DesignDraft> {
+  if (isDemoModeRequested()) {
+    if (!demoDraft) throw new DraftRejected(translate("design.errors.noDraft"), []);
+    return demoDraft;
+  }
+  const draft = await draftRequest("/api/draft/redraw", { method: "POST" });
+  if (!draft) throw new DraftRejected(translate("design.errors.draftFailed"), []);
+  return draft;
+}
+
+/** Stops the draft being written; its answer, when it comes, is thrown away. */
+export async function cancelDraftChange(): Promise<void> {
+  if (isDemoModeRequested()) return;
+  await draftRequest("/api/draft/cancel", { method: "POST" });
+}
+
+export async function discardDraft(): Promise<void> {
+  if (isDemoModeRequested()) {
+    demoDraft = null;
+    return;
+  }
+  await draftRequest("/api/draft", { method: "DELETE" });
 }
 
 export async function applyChanges(
@@ -2079,6 +2075,7 @@ export async function applyChanges(
       run: {
         runId: "demo-run-43",
         status: "succeeded",
+        phase: "done",
         mode: req.mode,
         startedAt: new Date().toISOString(),
         finishedAt: new Date().toISOString(),
@@ -2105,11 +2102,17 @@ export async function applyChanges(
       }
     };
   }
-  const { data } = await requestJson<unknown>("/api/apply", {
+  // A refused build still answers with its run (why it stopped), so it is read on any status.
+  const response = await fetch("/api/apply", {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(req)
   });
+  const data: unknown = await response.json().catch(() => ({}));
   const obj = isRecord(data) ? data : {};
+  if (!response.ok && !isRecord(obj.run)) {
+    throw new Error(asString(obj.error, translate("api.errors.requestFailed", { status: String(response.status) })));
+  }
   const run = normalizeAgentRun(isRecord(obj.run) ? obj.run : obj);
   const snapshot = isRecord(obj.snapshot)
     ? normalizeSnapshot(obj.snapshot)
@@ -2465,7 +2468,7 @@ export interface LiveEventHandlers {
   onAgentRun: (run: AgentRunState) => void;
   onStatus?: (message: string) => void;
   /** Design proposals changed; the rest of the snapshot did not. */
-  onPlans?: (plans: DesignPlan[]) => void;
+  onDraft?: (draft: DesignDraft | null) => void;
   onConnectionChange: (connected: boolean) => void;
 }
 
@@ -2495,8 +2498,8 @@ export function subscribeToLiveEvents(handlers: LiveEventHandlers): () => void {
         return;
       }
 
-      if (resolvedType === "plans") {
-        if (Array.isArray(obj.plans)) handlers.onPlans?.(obj.plans as DesignPlan[]);
+      if (resolvedType === "draft") {
+        handlers.onDraft?.(isRecord(obj.draft) ? (obj.draft as unknown as DesignDraft) : null);
         return;
       }
 
@@ -2553,8 +2556,8 @@ export function subscribeToLiveEvents(handlers: LiveEventHandlers): () => void {
       es.addEventListener("status", (evt) => {
         handlePayload("status", (evt as MessageEvent).data);
       });
-      es.addEventListener("plans", (evt) => {
-        handlePayload("plans", (evt as MessageEvent).data);
+      es.addEventListener("draft", (evt) => {
+        handlePayload("draft", (evt as MessageEvent).data);
       });
       es.onerror = () => {
         handlers.onConnectionChange(false);

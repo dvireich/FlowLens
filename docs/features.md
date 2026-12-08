@@ -12,7 +12,7 @@ The [README](../README.md) draws it in 3D. In words:
 | **Call arrow** | This layer calls that one. Hover it to see why. |
 | **Dive** | Zoom (or pinch), double-click or press *Dive in* to open a layer in place. Esc goes back up. The first few times a pinch or Ctrl/⌘ + scroll crosses a level, a short caption says where it took you (*Inside Engine*, *Back to the whole system*). |
 | **Flow** | A journey that runs through a layer, told as a short story, step by step down to the code. |
-| **Glass layer** | A sheet over the map: changes, plans, improvements or possibly dead code. |
+| **Glass layer** | A sheet over the map: changes, a draft, improvements or possibly dead code. |
 | **Card** | Select anything to see what it does and calls, then ask about it or change it. |
 
 ## Where you are
@@ -50,7 +50,6 @@ Right-click a layer, module, call arrow or empty space (or press Shift+F10 on a 
 | Group | Items |
 |---|---|
 | **Navigate** | Dive in or go up, View code, Ask about this. On a call: ask about it, or go to either end. |
-| **Design** | Add a sub-layer, Split, Merge with, Rename, Move a module, Remove the layer, Add a call. On a call: Remove it. On empty space: Add a layer here. See [Change the design](#change-the-design). |
 | **Layers** | Show or hide Changes, Improvements and Dead code here, with their counts. |
 | **Copy** | The name, the path, or a link that opens the map at this place. |
 | **Empty space** | Fit to view, Settings. |
@@ -59,38 +58,46 @@ The menu works from the keyboard (arrows, first letter, Enter, Esc). In a short 
 
 ## Change the design
 
-Design changes from the menu are **proposals**: nothing in the code changes until an agent implements them. Each one opens a small form, then shows at once on the map as the amber **Planned** glass layer.
+Describe the change; see it drawn as a draft layer; one click builds the pull request. Nothing in the code changes until you build.
 
-| Change | How it shows |
+1. **Point.** Select a layer card or a call arrow, or nothing for the whole level you are on. In the bottom bar, **Change** (or a card's *Change this*) shows what the change is about: *@Auth*, or *This level*.
+2. **Say.** Type the change in plain words, for example *Split Auth into Session and Tokens, keep the API unchanged*, and press **Draft change**.
+3. **See.** The change appears as one amber **draft** glass layer over the level, with *I understood: …* above the bottom bar. The other glass layers step back while the draft is open.
+4. **Build.** **Build PR** (or Ctrl+Enter) sends exactly the draft you reviewed to an agent. It works in an isolated copy of exactly the commit the draft was drawn on (your working copy's commit, the branch, or the pull request) and opens a pull request into that branch, or into the branch it would merge into when yours is not on the repository yet (the build line says so). The pull request lists each change in plain words and comes back as the Changes layer. While it builds, the draft is frozen and a second Build waits its turn; if the code moved since the draft was drawn, the draft bar offers *Draw again* first.
+
+| Change | How it shows on the draft |
 |---|---|
-| **Add a layer** (or a sub-layer) | A ghost card with its name and purpose, and dashed arrows for the layers it calls and is called by. |
-| **Split a layer** | Two ghost halves on the card. The form suggests the halves from the calls and imports between its parts; drag a part, or use its arrow, to move it across. |
-| **Merge layers** | A dashed outline around them, named after the merged layer. |
-| **Rename** | The new name on the card. |
-| **Move a module** | The module leaves one card and joins another. |
-| **Remove a layer** | Its name struck through. |
-| **Add or remove a call** | A dashed amber arrow, or an existing arrow crossed out. |
+| **New layer** | A dashed ghost card with *+ New layer*, its name and one line of purpose. |
+| **Split or merge** | The original card faded, with the dashed results beside it. |
+| **Rename** | *Old → New* on the card. |
+| **Remove a layer** | The card faded and its name struck through. |
+| **New or removed call** | A dashed amber arrow, or the real arrow struck through. |
+| **Change what a layer does** | A small tag on the card with one line. |
 
-- **Kept with the repository.** Proposals are saved in `.molecode/plans/` and come back next time. Right-click a card or ghost to edit or discard one.
-- **Checked against the real layers.** A change that no longer fits the map (a call that already exists, a split that leaves a module out) says why in the form.
-- **Implement with agent → PR.** Offered right after you add a proposal, on a ghost's menu, and on the planned layer's *Run → PR* chip. The agent gets the exact change and the modules it touches, works in an isolated copy of the repository and opens a pull request that lists each change in plain words. The pull request comes back as the Changes layer, and the implemented proposals leave the plan.
+- **Keep or drop.** Click any mark to see why it is there, then *Keep* or *Drop* it. From the keyboard, Tab through the marks, Enter opens one, Delete drops it. A dropped change stays out: refining the draft never brings it back, and the agent is told not to make it.
+- **Refine.** Type again in the bottom bar and the same draft is revised in place; marks you did not touch stay as they were. The draft lives on one level: from another level, *Show on …* takes you to it. *Stop* ends a draft that takes too long.
+- **Now | Draft.** Compare the draft with the map as it is now (or press `\`). The cards and the camera stay where they are.
+- **One draft per repository.** It is saved in MoleCode's own folder (`~/.molecode/drafts`), never in the repository, and comes back next time; *×* on the draft bar discards it.
+- **Without AI.** The draft keeps your words as one change on what you pointed at, and the agent still gets it when you build. When the AI answers with something that does not fit the level, nothing changes and MoleCode asks you to say it another way.
+- **Split and merge** list exactly what goes into each new layer in the mark's reason, the same list the agent gets.
+- **When the map changes under it** (the AI's layer names arrive, or you open another branch) and the draft no longer fits, the draft bar says so and *Draw again* draws it from what you asked for.
+- **While it builds**, one calm line under the top bar shows where the build is (preparing a copy, the agent changing the code, checking, PR ready), or one plain sentence and *Try again* if it stopped. The agent's own log is behind *Details*.
 
 ## Glass layers
 
 | Glass layer | What it shows |
 |---|---|
 | **Changes** | What a branch, pull request or working tree changed, and why, on the layers it touched. |
-| **Planned** | Design changes you proposed, pinned changes and running agent work, anchored where they will land. |
+| **Draft** | The design change you are shaping, before it is built (see [Change the design](#change-the-design)). |
 | **Improvements** | Where the design could be better, what to change and why it matters. |
 | **Possibly dead code** | Modules no flow reaches, with the evidence. |
 
-A glass layer that is on gets a small chip beside its label on the map: an opacity slider, *Compare* with the base, and *Run planned → PR*. Hold the chip to peek under the glass.
+The Changes layer, when on, gets a small chip beside its label on the map: an opacity slider and *Compare* with the base. Hold the chip to peek under the glass.
 
 ## Ask and change
 
 - **Ask** from the bottom bar or a card's *Ask about this*. The answer is grounded in the flow or layer you are looking at and cites the code.
-- **Build** (or a card's change button) describes a change. An agent makes it in an isolated copy of the repository and opens a pull request, which comes back as a Planned, then Changes, glass layer.
-
+- **Change** from the bottom bar or a card's *Change this* draws a draft of the design change first; see [Change the design](#change-the-design).
 ## Languages
 
 MoleCode speaks **English** and **Hebrew (עברית)**. Pick one in **Settings → Explanation language**; *Match my system* follows your OS.

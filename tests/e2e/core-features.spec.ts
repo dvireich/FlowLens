@@ -89,6 +89,10 @@ public class OrderOrchestrator : IOrderOrchestrator
         .split("\n")
         .filter((line) => line.startsWith("Selected Flow:") || line.startsWith("Step "))
         .join("\n") || "NO FLOW CONTEXT",
+    // No model in tests: a draft keeps the user's words.
+    draftCompleteFn: async () => {
+      throw new Error("no model in tests");
+    },
     changeApplier: async ({ worktreePath }) => {
       write(
         worktreePath,
@@ -177,23 +181,26 @@ test("View code opens the highlighted CodeSheet and Esc returns to the map", asy
   await expect(page.getByTestId("chrome-composer-dock")).toBeVisible();
 });
 
-test("Build runs the agent in an isolated worktree and the new change shows on the map", async ({
+test("Build PR runs the agent on the draft in an isolated worktree and the new change shows on the map", async ({
   page
 }) => {
   await openMap(page);
 
-  await page.getByRole("tab", { name: "Build" }).click();
+  // Say the change, see it as a draft (kept in the user's words here: no model), then build it.
+  await page.getByRole("tab", { name: "Change" }).click();
   await page.locator(".fl-composer-input").fill("Reject empty SKUs before processing");
   await page.locator(".fl-composer-bar button[type=submit]").click();
+  await expect(page.getByTestId("draft-bar")).toBeVisible();
+  await page.getByTestId("draft-build").click();
 
-  const banner = page.locator(".fl-agent-banner");
-  await expect(banner).toHaveClass(/status-succeeded/, { timeout: 60_000 });
-  await expect(banner.locator(".fl-agent-branch-chip")).toContainText(
-    "molecode/"
-  );
+  // One plain line says it is done; the branch name lives on the target chip, not in the strip,
+  // and is named by the reviewed change, never by the words typed.
+  const strip = page.getByTestId("run-strip");
+  await expect(strip).toHaveAttribute("data-state", "done", { timeout: 60_000 });
+  await expect(strip).not.toContainText("molecode/");
   await expect(page.locator(".fl-map-target-chip")).toHaveAttribute(
     "title",
-    /molecode\/[\w-]*reject-empty-skus/
+    /molecode\/change-what-/
   );
 
   // The change shows on the map: a layer now counts a changed module.
