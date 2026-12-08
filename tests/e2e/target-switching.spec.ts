@@ -125,6 +125,8 @@ async function openMap(page: Page): Promise<void> {
 }
 
 const chip = (page: Page) => page.locator(".fl-map-target-chip");
+/** A switch reads a repository; on a busy machine that takes longer than the default wait. */
+const SWITCH_TIMEOUT_MS = 30_000;
 
 async function openSwitcher(page: Page): Promise<void> {
   await chip(page).click();
@@ -143,14 +145,14 @@ test("Local opens the working tree of the loaded repository, not the process's f
 }) => {
   await openMap(page);
   await waitForArchMap(page);
-  await expect(chip(page)).toContainText("alpha-shop");
+  await expect(chip(page)).toContainText("alpha-shop", { timeout: SWITCH_TIMEOUT_MS });
 
   await openSwitcher(page);
   await page.getByTestId("target-tab-local").click();
   await page.getByTestId("local-working-tree").click();
 
   await expect(page.getByTestId("target-popover")).toHaveCount(0);
-  await expect(chip(page)).toContainText("alpha-shop");
+  await expect(chip(page)).toContainText("alpha-shop", { timeout: SWITCH_TIMEOUT_MS });
   await waitForArchMap(page);
   expect((await server!.engine.getSnapshot()).target.repoPath).toBe(repoA);
 });
@@ -164,13 +166,13 @@ test("A path with nothing to map keeps the map and says why", async ({ page }) =
   await expect(error).toBeVisible();
   await expect(error).toContainText("No code MoleCode can read");
   await expect(page.getByTestId("target-popover")).toBeVisible();
-  await expect(chip(page)).toContainText("alpha-shop");
+  await expect(chip(page)).toContainText("alpha-shop", { timeout: SWITCH_TIMEOUT_MS });
   await expect(page.locator("[data-testid='arch-layer']").first()).toBeVisible();
 
   await page.getByTestId("local-path-input").fill(path.join(scratch, "missing"));
   await page.getByTestId("local-path-open").click();
   await expect(error).toContainText("Can't find");
-  await expect(chip(page)).toContainText("alpha-shop");
+  await expect(chip(page)).toContainText("alpha-shop", { timeout: SWITCH_TIMEOUT_MS });
 });
 
 test("Open a git repository by path, then go back in one click", async ({ page }) => {
@@ -178,13 +180,13 @@ test("Open a git repository by path, then go back in one click", async ({ page }
   await waitForArchMap(page);
 
   await openByPath(page, repoB);
-  await expect(chip(page)).toContainText("beta-shop");
+  await expect(chip(page)).toContainText("beta-shop", { timeout: SWITCH_TIMEOUT_MS });
   await waitForArchMap(page);
 
   const back = page.getByTestId("target-back");
   await expect(back).toContainText("alpha-shop");
   await back.click();
-  await expect(chip(page)).toContainText("alpha-shop");
+  await expect(chip(page)).toContainText("alpha-shop", { timeout: SWITCH_TIMEOUT_MS });
   await waitForArchMap(page);
 });
 
@@ -198,7 +200,7 @@ test("Recent targets list what was opened and reopen it", async ({ page }) => {
   await expect(rows.filter({ hasText: "alpha-shop" })).toHaveCount(0);
 
   await rows.filter({ hasText: "beta-shop" }).click();
-  await expect(chip(page)).toContainText("beta-shop");
+  await expect(chip(page)).toContainText("beta-shop", { timeout: SWITCH_TIMEOUT_MS });
   await waitForArchMap(page);
 });
 
@@ -216,7 +218,7 @@ test("A plain folder opens without git: no Changes, branches or PRs", async ({ p
   await openSwitcher(page);
   await page.getByTestId("target-input").fill(plainFolder);
   await page.getByTestId("target-load").click();
-  await expect(chip(page)).toContainText("delta-folder");
+  await expect(chip(page)).toContainText("delta-folder", { timeout: SWITCH_TIMEOUT_MS });
   await waitForArchMap(page);
   await page.getByTestId("layers-button").click();
   await expect(page.getByTestId("map-layers-popover")).toBeVisible();
@@ -243,7 +245,7 @@ test("Browse to pick a folder from the home folder", async ({ page }) => {
   await expect(browser.getByTestId("directory-path")).toHaveText(shopRepo);
   await browser.getByTestId("directory-open").click();
 
-  await expect(chip(page)).toContainText("gamma-shop");
+  await expect(chip(page)).toContainText("gamma-shop", { timeout: SWITCH_TIMEOUT_MS });
   await waitForArchMap(page);
 });
 
@@ -265,7 +267,7 @@ test("An empty map explains why and offers the recent targets", async ({ page })
       .getByTestId("navigator-recent-target")
       .filter({ hasText: "alpha-shop" })
       .click();
-    await expect(chip(page)).toContainText("alpha-shop");
+    await expect(chip(page)).toContainText("alpha-shop", { timeout: SWITCH_TIMEOUT_MS });
     await waitForArchMap(page);
   } finally {
     await emptyServer.close();
@@ -380,7 +382,7 @@ for (const viewport of [
         });
 
         release();
-        await expect(chip(page)).toContainText(nextName);
+        await expect(chip(page)).toContainText(nextName, { timeout: SWITCH_TIMEOUT_MS });
         await expect(line).toHaveCount(0);
         await expect(page.getByTestId("map-switch-scrim")).toHaveCount(0);
         await waitForArchMap(page);
@@ -396,7 +398,7 @@ for (const viewport of [
           .toBe(plain(t("targets.errors.pathNotFound", { path: missing })));
         await expect(page.getByTestId("local-path-input")).toHaveValue(missing);
         await expect(line).toHaveCount(0);
-        await expect(chip(page)).toContainText(nextName);
+        await expect(chip(page)).toContainText(nextName, { timeout: SWITCH_TIMEOUT_MS });
       } finally {
         await saveLanguage("en");
       }

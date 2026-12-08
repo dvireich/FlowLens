@@ -24359,7 +24359,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "e980a84098a9" : "dev";
+var BUILD_ID = true ? "a9fac6985c45" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {
