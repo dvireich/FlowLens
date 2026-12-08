@@ -762,7 +762,7 @@ function SourceChip({
 function EntryLinkEdge({ link, state }: { link: PositionedEntryLink; state: "active" | "dimmed" | null }) {
   return (
     <g
-      className={["fl-arch-entry-link", link.quiet ? "is-quiet" : "", state ? `is-${state}` : ""]
+      className={["fl-arch-entry-link", "", state ? `is-${state}` : ""]
         .filter(Boolean)
         .join(" ")}
       data-testid="arch-entry-link"
