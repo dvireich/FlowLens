@@ -87,7 +87,7 @@ jobs:
   extension:
     name: Built extension
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
@@ -115,6 +115,10 @@ jobs:
       # Feature specs: every feature's end-to-end spec runs in CI, not only on a developer's machine.
       - name: Run feature end-to-end specs
         run: npx playwright test tests/e2e/target-switching.spec.ts tests/e2e/level-caption.spec.ts tests/e2e/design-draft.spec.ts tests/e2e/walkthrough.spec.ts tests/e2e/honest-map.spec.ts --reporter=list
+
+      # Analyses a 1,500-module repository: run on its own so it never starves the specs above.
+      - name: Run where-each-level-starts end-to-end
+        run: npx playwright test tests/e2e/flow-entry.spec.ts --reporter=list
 
   perf:
     name: Performance budget

@@ -18,6 +18,7 @@ import {
   expectLegibleCards,
   findBareMapPoint,
   settle,
+  TOP_LEVEL,
   waitForArchMap
 } from "./archMapHelpers.js";
 
@@ -188,7 +189,7 @@ test("Hebrew: the whole chrome is right-to-left and translated, code stays left-
         await page.evaluate(collectUntranslatedChrome, CHROME_SURFACES),
         `${size} ${state.name}: English words in the Hebrew chrome`
       ).toEqual([]);
-      await expectCentered(page, "[data-testid='arch-layer'][data-parent-id='root']", `${size} ${state.name}`);
+      await expectCentered(page, TOP_LEVEL, `${size} ${state.name}`);
       await expectArchInvariants(page, `${size} ${state.name}`);
       if (state.name === "coach dismissed") {
         await expectLegibleCards(page, "root", `${size} default fit`);
@@ -312,7 +313,7 @@ test("Closing the context card flies the camera back to where it was before it o
         expect(Math.abs(after.x - before.x), `${label} ${close}: camera x restored`).toBeLessThanOrEqual(1);
         expect(Math.abs(after.y - before.y), `${label} ${close}: camera y restored`).toBeLessThanOrEqual(1);
         expect(Math.abs(after.zoom - before.zoom), `${label} ${close}: camera zoom restored`).toBeLessThanOrEqual(0.001);
-        await expectCentered(page, rootLayers, `${label} ${close}`);
+        await expectCentered(page, TOP_LEVEL, `${label} ${close}`);
       }
 
       // Panning while the card is open: closing it re-fits the level to the full free area.
@@ -325,7 +326,7 @@ test("Closing the context card flies the camera back to where it was before it o
       await page.keyboard.press("Escape");
       await expect(card).toHaveCount(0);
       await settle(page, 900);
-      await expectCentered(page, rootLayers, `${label} after a pan`);
+      await expectCentered(page, TOP_LEVEL, `${label} after a pan`);
       await context.close();
     }
   }
@@ -398,7 +399,7 @@ test("Toggling the context card five times quickly, then slowly, never ratchets 
         expect(Math.abs(now.y - home.y), `${label} ${pace}: camera y`).toBeLessThanOrEqual(1);
         expect(Math.abs(now.zoom - home.zoom), `${label} ${pace}: camera zoom`).toBeLessThanOrEqual(0.001);
         expect(await safe(page), `${label} ${pace}: the card's band is released`).toEqual(homeSafe);
-        await expectCentered(page, rootLayers, `${label} ${pace}`);
+        await expectCentered(page, TOP_LEVEL, `${label} ${pace}`);
       }
       await context.close();
     }

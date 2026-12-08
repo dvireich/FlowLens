@@ -9,9 +9,10 @@ The [README](../README.md) draws it in 3D. In words:
 | Concept | What it means for you |
 |---|---|
 | **Layer** | A part of the system with one job, named from what its code does. |
-| **Call arrow** | One layer uses another. Hover it to read which uses which, and why. |
+| **Starts here** | Where each level begins: a chip at the leading edge (an API request, a person on screen, a timer, a layer outside) with arrows into the layers it enters. The layers then follow in the order they are reached. |
+| **Call arrow** | One layer uses another. Hover it to read which uses which, and why. A head at both ends means they use each other; a faint arrow is a weak call or one that closes a cycle. |
 | **Dive** | Zoom (or pinch), double-click or press *Dive in* to open a layer in place. Esc goes back up. The first few times a pinch or Ctrl/⌘ + scroll crosses a level, a short caption says where it took you (*Inside Engine*, *Back to the whole system*). |
-| **Flow** | A journey that runs through a layer, told as a short story, step by step down to the code. |
+| **Flow** | A journey that runs through a layer, told as a short story, step by step down to the code. Pick one to see every layer it visits numbered 1, 2, 3, in order. |
 | **Glass layer** | A sheet over the map: changes, a draft, improvements or possibly dead code. |
 | **Card** | Select anything to see what it does, what it **uses** and what it is **used by** (each a click away, lighting its arrow), then ask about it or change it. |
 

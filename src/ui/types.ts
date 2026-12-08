@@ -696,6 +696,10 @@ export interface ArchitectureLayerNode {
   moduleCount: number;
   /** Ids of the journeys (FlowScenario ids) that run through this layer. */
   flows: string[];
+  /** Indexes of each journey's steps that run in this layer, in order (first 0: it starts here). */
+  flowSteps?: Record<string, number[]>;
+  /** Layers outside this layer's parent (beside it or further out) that call into it. */
+  enteredFrom?: Array<{ fromLayerId: string; weight: number }>;
   /** Edges to sibling layers at the same level. */
   calls: ArchitectureLayerCall[];
   overlayCounts?: Partial<Record<ArchitectureOverlayKind, number>>;

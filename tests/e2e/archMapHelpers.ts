@@ -74,12 +74,17 @@ export function layerCards(page: Page, parentId = "root") {
   return page.locator(`[data-testid='arch-layer'][data-parent-id="${parentId}"]`);
 }
 
+/** The `from->to` pairs a level's arrows stand for: a two-way arrow stands for both directions. */
 export async function drawnCallPairs(page: Page, parentId = "root"): Promise<string[]> {
   return (
     await page
       .locator(`[data-testid='arch-call'][data-parent-id="${parentId}"]`)
       .evaluateAll((els) =>
-        els.map((el) => `${el.getAttribute("data-from")}->${el.getAttribute("data-to")}`)
+        els.flatMap((el) => {
+          const from = el.getAttribute("data-from");
+          const to = el.getAttribute("data-to");
+          return el.getAttribute("data-both") === "true" ? [`${from}->${to}`, `${to}->${from}`] : [`${from}->${to}`];
+        })
       )
   ).sort();
 }
@@ -161,8 +166,17 @@ export function collectArchViolations(): string[] {
       t0 < t1
     );
   };
-  for (const g of Array.from(plane.querySelectorAll<SVGGElement>("[data-testid='arch-call']"))) {
-    const from = g.getAttribute("data-from") ?? "";
+  // A way in sits clear of every card of its level.
+  for (const el of Array.from(plane.querySelectorAll<HTMLElement>("[data-testid='arch-entry-source']"))) {
+    const s = { id: el.dataset.sourceId ?? "", parent: el.dataset.parentId ?? "root", x: px(el.style.left), y: px(el.style.top), w: px(el.style.width), h: px(el.style.height) };
+    for (const card of cards) {
+      if (card.parent === s.parent && overlap(s as (typeof cards)[number], card)) bad.push(`${s.id} overlaps ${card.id}`);
+    }
+  }
+  for (const g of Array.from(
+    plane.querySelectorAll<SVGGElement>("[data-testid='arch-call'], [data-testid='arch-entry-link']")
+  )) {
+    const from = g.getAttribute("data-from") ?? g.getAttribute("data-source-id") ?? "";
     const to = g.getAttribute("data-to") ?? "";
     const parent = g.getAttribute("data-parent-id") ?? "root";
     const pts = (g.getAttribute("data-points") ?? "")
@@ -243,6 +257,14 @@ export async function centerOffset(
   }, selector);
 }
 
+/** The whole top level as the camera fits it: its cards, its ways in and the arrows between them. */
+export const TOP_LEVEL = [
+  "[data-testid='arch-layer'][data-parent-id='root']",
+  "[data-testid='arch-entry-source'][data-parent-id='root']",
+  "[data-testid='arch-call'][data-parent-id='root'] .fl-arch-call-line",
+  "[data-testid='arch-entry-link'][data-parent-id='root'] .fl-arch-entry-line"
+].join(", ");
+
 export async function expectCentered(page: Page, selector: string, label: string): Promise<void> {
   const { dx, dy } = await centerOffset(page, selector);
   expect(dx, `${label}: horizontal center offset`).toBeLessThanOrEqual(24);
@@ -307,9 +329,13 @@ export async function callMidpoint(
 ): Promise<{ x: number; y: number; reachable: boolean }> {
   return page.evaluate(
     ({ f, t }) => {
-      const path = document.querySelector<SVGPathElement>(
+      // Two layers that call each other share one arrow, named from either end.
+      const path = (document.querySelector<SVGPathElement>(
         `[data-testid='arch-call'][data-from="${f}"][data-to="${t}"] .fl-arch-call-hit`
-      )!;
+      ) ??
+        document.querySelector<SVGPathElement>(
+          `[data-testid='arch-call'][data-from="${t}"][data-to="${f}"][data-both="true"] .fl-arch-call-hit`
+        ))!;
       const m = path.getScreenCTM()!;
       const at = (fraction: number): { x: number; y: number } => {
         const p = path.getPointAtLength(path.getTotalLength() * fraction);

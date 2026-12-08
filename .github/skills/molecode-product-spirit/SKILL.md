@@ -43,7 +43,7 @@ The same goes for names on screen. The UI says *layer*, *Dive in*, *Where you ar
 
 ## 6. Every language, with real right-to-left
 
-Every visible string comes from the catalog (`src/i18n/locales/en.ts`, `src/i18n/locales/he.ts`), and AI prose is written natively in the chosen language (`renderLanguageInstruction` in `src/core/language.ts`). Hebrew mirrors the chrome, not the map; code, paths and identifiers stay left-to-right inside isolates. Adding a language is one code in `src/i18n/types.ts`, one `LANGUAGES` entry in `src/i18n/languages.ts` and one strings file.
+Every visible string comes from the catalog (`src/i18n/locales/en.ts`, `src/i18n/locales/he.ts`), and AI prose is written natively in the chosen language (`renderLanguageInstruction` in `src/core/language.ts`). Hebrew mirrors the chrome and the map's reading order (each level starts at the right edge), not what is written on it; code, paths and identifiers stay left-to-right inside isolates. Adding a language is one code in `src/i18n/types.ts`, one `LANGUAGES` entry in `src/i18n/languages.ts` and one strings file.
 
 *Why:* the user should read MoleCode in the language they think in. Text that reads like a translation, or English leaking into Hebrew, breaks trust as fast as a wrong fact.
 

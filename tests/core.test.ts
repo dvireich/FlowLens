@@ -24,6 +24,8 @@ import {
   validateComprehensionSubmission
 } from "../src/core/comprehension-operation.js";
 import { findMatchingLocalCheckout, parseForgeUrlOrRemote } from "../src/core/forge.js";
+import { stepCallsNext } from "../src/ui/flowEntry.js";
+import type { FlowScenario as UiFlowScenario } from "../src/ui/types.js";
 import { isInAnalysisIgnoredDir, parseUnifiedDiff, runCmd } from "../src/core/git-utils.js";
 import { parseSourceFile } from "../src/core/analyzer/polyglot-parser.js";
 import { parseTargetInput } from "../src/core/target-resolver.js";
@@ -1736,4 +1738,79 @@ export function loadOrderRecords() { return []; }
     expect(result.approved).toBe(true);
     expect(result.output?.nodes.n1?.summary).toBe(answer.nodes.n1.summary);
   });
+});
+
+describe("Which method calls which", () => {
+  it("keeps each calling method's own call, so a journey through either one hands off for real", async () => {
+    const repoDir = createTempDir("method-calls");
+    await initGitRepo(repoDir);
+    fs.mkdirSync(path.join(repoDir, "src"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repoDir, "src", "Store.ts"),
+      `export class Store {\n  public save(id: string) {\n    return id;\n  }\n}\n`
+    );
+    fs.writeFileSync(
+      path.join(repoDir, "src", "Ledger.ts"),
+      `export interface ILedger {\n  record(id: string): string;\n}\nexport class Ledger implements ILedger {\n  public record(id: string) {\n    return id;\n  }\n}\n`
+    );
+    fs.writeFileSync(
+      path.join(repoDir, "src", "Checkout.ts"),
+      `import { ILedger } from "./Ledger";\nexport class Checkout {\n  constructor(private readonly ledger: ILedger) {}\n  public pay(id: string) {\n    return this.ledger.record(id);\n  }\n}\n`
+    );
+    fs.writeFileSync(
+      path.join(repoDir, "src", "OtherStore.ts"),
+      `export class OtherStore {\n  public save(id: string) {\n    return id;\n  }\n}\n`
+    );
+    fs.writeFileSync(
+      path.join(repoDir, "src", "Audit.ts"),
+      `import { Store } from "./Store";\nimport { OtherStore } from "./OtherStore";\nexport class Audit {\n  constructor(private readonly store: Store, private readonly other: OtherStore) {}\n  public note(id: string) {\n    return this.other.save(id);\n  }\n  public keep(id: string) {\n    return this.store.save(id);\n  }\n}\n`
+    );
+    fs.writeFileSync(
+      path.join(repoDir, "src", "Api.ts"),
+      `import { Store } from "./Store";\nexport class Api {\n  constructor(private readonly store: Store) {}\n  public preview(id: string) {\n    return this.store.save(id);\n  }\n  public submit(id: string) {\n    return this.store.save(id);\n  }\n  public idle() {\n    return 0;\n  }\n}\n`
+    );
+    await runCmd("git", ["add", "-A"], repoDir);
+    await runCmd("git", ["commit", "-m", "init"], repoDir);
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repoDir } });
+    const snap = await engine.initialize();
+    engine.dispose();
+    const api = snap.nodes.find((n) => n.name === "Api")!;
+    const store = snap.nodes.find((n) => n.name === "Store")!;
+    const journey = (method: string) =>
+      ({
+        id: method,
+        steps: [
+          { order: 0, nodeId: api.id, methodId: `${api.id}#${method}` },
+          { order: 1, nodeId: store.id, methodId: `${store.id}#save` }
+        ]
+      }) as unknown as UiFlowScenario;
+    for (const method of ["preview", "submit"]) {
+      expect(stepCallsNext(journey(method), snap.edges as never, snap.nodes as never)(0), method).toBe(true);
+    }
+    // A method that calls nothing hands nothing off, even though its class calls the store elsewhere.
+    expect(stepCallsNext(journey("idle"), snap.edges as never, snap.nodes as never)(0)).toBe(false);
+    // A method that saves to another store does not hand off to this one, though the names match.
+    const audit = snap.nodes.find((n) => n.name === "Audit")!;
+    const auditJourney = (method: string) =>
+      ({
+        id: method,
+        steps: [
+          { order: 0, nodeId: audit.id, methodId: `${audit.id}#${method}` },
+          { order: 1, nodeId: store.id, methodId: `${store.id}#save` }
+        ]
+      }) as unknown as UiFlowScenario;
+    expect(stepCallsNext(auditJourney("note"), snap.edges as never, snap.nodes as never)(0)).toBe(false);
+    expect(stepCallsNext(auditJourney("keep"), snap.edges as never, snap.nodes as never)(0)).toBe(true);
+    // A call through an injected interface hands off to the class that implements it.
+    const checkout = snap.nodes.find((n) => n.name === "Checkout")!;
+    const ledger = snap.nodes.find((n) => n.name === "Ledger")!;
+    const pay = {
+      id: "pay",
+      steps: [
+        { order: 0, nodeId: checkout.id, methodId: `${checkout.id}#pay` },
+        { order: 1, nodeId: ledger.id, methodId: `${ledger.id}#record` }
+      ]
+    } as unknown as UiFlowScenario;
+    expect(stepCallsNext(pay, snap.edges as never, snap.nodes as never)(0)).toBe(true);
+  }, 120_000);
 });

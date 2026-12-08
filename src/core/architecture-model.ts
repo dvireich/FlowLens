@@ -105,6 +105,8 @@ export interface ArchitectureFlowEvidence {
   title: string;
   story: string;
   modules: string[];
+  /** The files its steps run in, in step order (collaborators left out). */
+  stepFiles?: string[];
 }
 
 /** Deterministic evidence the architecture is built from: modules, their dependencies, journeys. */
@@ -114,6 +116,8 @@ export interface ArchitectureEvidence {
   modules: ArchitectureModuleEvidence[];
   /** Directed module dependencies: path -> paths it imports or calls. */
   dependencies: Map<string, Set<string>>;
+  /** Only the calls among them (path -> paths whose code it runs): how control moves, not what it uses. */
+  calls?: Map<string, Set<string>>;
   flows: ArchitectureFlowEvidence[];
   subsystems: Array<{ id: string; name: string; rootPath: string }>;
   /** Language the layer names, purposes and call reasons are written in (English when absent). */
@@ -327,6 +331,7 @@ export function collectArchitectureEvidence(snapshot: MoleCodeSnapshot): Archite
   }
 
   const dependencies = new Map<string, Set<string>>();
+  const calls = new Map<string, Set<string>>();
   for (const edge of snapshot.edges) {
     if (edge.diffStatus === "removed") continue;
     if (edge.kind === "external_io") {
@@ -346,17 +351,28 @@ export function collectArchitectureEvidence(snapshot: MoleCodeSnapshot): Archite
     const set = dependencies.get(from) ?? new Set<string>();
     set.add(to);
     dependencies.set(from, set);
+    // A call that skips a layer is still a call: control moves along it.
+    if (edge.kind === "calls" || edge.kind === "layer_bypass") {
+      const called = calls.get(from) ?? new Set<string>();
+      called.add(to);
+      calls.set(from, called);
+    }
   }
 
   const flows: ArchitectureFlowEvidence[] = (snapshot.scenarios ?? []).map((sc) => {
     const files = new Set<string>();
-    for (const st of sc.steps) {
+    const stepFiles: string[] = [];
+    for (const st of [...sc.steps].sort((a, b) => a.order - b.order)) {
+      const main = fileOfNode.get(st.nodeId) ?? (st.filePath ? normalizePath(st.filePath) : undefined);
+      // One entry per step, so step indexes match the journey's own steps.
+      stepFiles.push(main ?? "");
+      if (main) files.add(main);
       for (const nodeId of [st.nodeId, ...st.collaboratorNodeIds]) {
         const f = fileOfNode.get(nodeId);
         if (f) files.add(f);
       }
     }
-    return { id: sc.id, title: sc.title, story: sc.story, modules: Array.from(files) };
+    return { id: sc.id, title: sc.title, story: sc.story, modules: Array.from(files), stepFiles };
   });
 
   const kernel = findSharedKernel(
@@ -378,6 +394,7 @@ export function collectArchitectureEvidence(snapshot: MoleCodeSnapshot): Archite
     projectPurpose: snapshot.mainFlow.narrative || undefined,
     modules,
     dependencies,
+    calls,
     flows,
     subsystems,
     ...(isLanguageCode(snapshot.language) ? { language: snapshot.language } : {}),
@@ -548,10 +565,25 @@ export function finalizeArchitecture(
   };
   draft.forEach(collect);
 
+  /** A layer's files, for working out who calls into it from outside its parent. */
+  interface OuterLayer {
+    id: string;
+    files: ReadonlySet<string>;
+  }
+  // Control enters a layer through a call; importing its types or implementing its interface does not.
+  const callsInto = (fromFiles: Iterable<string>, toFiles: ReadonlySet<string>): number => {
+    let weight = 0;
+    for (const n of countDependencies(evidence.calls ?? evidence.dependencies, fromFiles, callTargets(toFiles)).values()) {
+      weight += n;
+    }
+    return weight;
+  };
+
   const build = (
     siblings: ArchitectureDraftLayer[],
     depth: number,
-    parentId: string | undefined
+    parentId: string | undefined,
+    outer: readonly OuterLayer[]
   ): ArchitectureLayerNode[] => {
     const siblingFiles = siblings.map((s) => new Set(filesOf.get(s) ?? []));
     return siblings.map((layer, i) => {
@@ -571,7 +603,22 @@ export function finalizeArchitecture(
           weight
         });
       });
-      const children = layer.children && layer.children.length > 0 ? build(layer.children, depth + 1, layer.id) : [];
+      const enteredFrom = outer
+        .map((o) => ({ fromLayerId: o.id, weight: callsInto(o.files, fileSet) }))
+        .filter((e) => e.weight > 0);
+      const flowSteps: Record<string, number[]> = {};
+      for (const f of evidence.flows) {
+        const at = (f.stepFiles ?? []).flatMap((file, k) => (fileSet.has(file) ? [k] : []));
+        if (at.length > 0) flowSteps[f.id] = at;
+      }
+      // Who can call into the sub-layers from outside: the layers beside this one, and everything
+      // that could already call into this one from further out.
+      const childOuter = [
+        ...outer,
+        ...siblings.map((s, j) => ({ id: s.id, files: siblingFiles[j]! })).filter((s) => s.id !== layer.id)
+      ];
+      const children =
+        layer.children && layer.children.length > 0 ? build(layer.children, depth + 1, layer.id, childOuter) : [];
       const leafModules = children.length > 0 ? [] : [...files].sort();
       const sharedKernel = leafModules.filter((f) => kernel.has(f));
       return {
@@ -587,6 +634,8 @@ export function finalizeArchitecture(
         ...(sharedKernel.length > 0 ? { sharedKernel } : {}),
         moduleCount: files.length,
         flows: evidence.flows.filter((f) => f.modules.some((m) => fileSet.has(m))).map((f) => f.id),
+        ...(Object.keys(flowSteps).length > 0 ? { flowSteps } : {}),
+        ...(enteredFrom.length > 0 ? { enteredFrom } : {}),
         calls
       };
     });
@@ -594,12 +643,12 @@ export function finalizeArchitecture(
 
   if (tooling) collect(tooling);
   // Tooling sits beside the product's layers, never among them: it is not part of the big picture.
-  const toolingNode = tooling ? build([tooling], 0, undefined)[0] : undefined;
+  const toolingNode = tooling ? build([tooling], 0, undefined, [])[0] : undefined;
   return {
     source,
     signature: evidence.signature,
     language: t.language,
-    layers: build(draft, 0, undefined),
+    layers: build(draft, 0, undefined, []),
     ...(toolingNode ? { tooling: toolingNode } : {})
   };
 }

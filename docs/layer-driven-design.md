@@ -10,8 +10,8 @@ When engineers explain a system to each other, they don't read files aloud. They
 
 ## Principles
 
-1. **Start with the big picture.**\
-   *Why:* you can't judge a detail until you know where it sits and what depends on it.
+1. **Start with the big picture, read from where it starts.** Every map shows where control comes in (a person, a request, a timer, another layer) and runs from there.\
+   *Why:* you can't judge a detail until you know where it sits and what depends on it, and a picture of parts makes sense only once you know where the story begins.
 
 2. **Every layer has one responsibility and explicit calls to the layers it depends on.**\
    *Why:* if you can't say in one line what a layer does and what it calls, the design isn't clear yet, to you or to anyone after you.
@@ -29,7 +29,7 @@ When engineers explain a system to each other, they don't read files aloud. They
 
 | Principle | In MoleCode |
 |---|---|
-| 1. Big picture first | Opens on the system map: the top-level layers of your repository and the calls between them, named after what their code actually does. |
+| 1. Big picture first | Opens on the system map: the top-level layers of your repository and the calls between them, named after what their code actually does. Each level reads in flow order: the ways in (an API request, a person on screen, a timer, a layer outside that calls in) sit at the leading edge with arrows into the layers marked *Starts here*, and picking a journey numbers every layer it visits, 1, 2, 3. |
 | 2. One responsibility, explicit calls | Every layer and every call comes from real modules and the real call graph; nothing is invented. Each layer carries a one-line purpose. Calls that skip a layer, cycles and heavy coupling show up as improvement suggestions on the map. |
 | 3. Depth on demand | Click a layer to dig in, one level at a time, down to the source and its diff. A trail shows where you are. Ask a question about any layer, call or change and get an answer grounded in the code. |
 | 4. Changes as layers | Your working tree, a branch or a GitHub or Azure DevOps pull request is drawn as a change layer, with added, modified and removed parts in place. A design draft, improvements and possibly dead code are layers too, each scoped to the depth you're viewing. Proposed architectures are next. The layer system is already open: drop a layer file in `.molecode/layers/` and it appears on the map. |
