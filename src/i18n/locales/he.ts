@@ -477,7 +477,9 @@ export const he: typeof en = {
   workingLine: {
     count: "{done} מתוך {total}",
     elapsed: "{seconds} שניות",
+    elapsedMinutes: "{minutes} דק׳ ו-{seconds} שנ׳",
     remaining: "עוד כ-{seconds} שניות",
+    remainingMinutes: "עוד כ-{minutes} דקות",
     retry: "לנסות שוב",
     stop: "לעצור",
     dismiss: "סגירה"

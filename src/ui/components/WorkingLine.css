@@ -158,3 +158,8 @@
   border-color: rgba(15, 23, 42, 0.14);
   background: rgba(15, 23, 42, 0.04);
 }
+
+.fl-working-line-icon.is-info {
+  color: #a5b4fc;
+}
+

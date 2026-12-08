@@ -474,7 +474,9 @@ export const en = {
   workingLine: {
     count: "{done} of {total}",
     elapsed: "{seconds}s",
+    elapsedMinutes: "{minutes} min {seconds}s",
     remaining: "about {seconds}s left",
+    remainingMinutes: "about {minutes} min left",
     retry: "Try again",
     stop: "Stop",
     dismiss: "Dismiss"

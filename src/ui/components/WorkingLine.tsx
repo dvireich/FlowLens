@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from "react";
-import { AlertCircle, RotateCcw, Square, X } from "lucide-react";
+import { AlertCircle, Info, RotateCcw, Square, X } from "lucide-react";
 import { useChromeSafeZone } from "../chromeSafeZone";
 import { useT } from "../i18n";
 import "./WorkingLine.css";
@@ -10,6 +10,11 @@ export interface WorkingLineCount {
 }
 
 export interface WorkingLineProps {
+  /**
+   * `working` (default) shows that something is under way: a pulse, a moving bar, the time.
+   * `notice` is a still statement about the map (nothing is under way): an info icon, no bar.
+   */
+  tone?: "working" | "notice";
   /** What is being done, already translated ("Opening miq"). */
   title: string;
   /** The step it is on now, already translated ("Reading its files"). */
@@ -29,6 +34,7 @@ export interface WorkingLineProps {
 }
 
 const TICK_MS = 1000;
+const MINUTE = 60;
 
 function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
@@ -47,6 +53,7 @@ function useNow(active: boolean): number {
  * in the chrome safe zone while it shows, so the map and the other chrome move clear of it.
  */
 export function WorkingLine({
+  tone = "working",
   title,
   phase,
   count,
@@ -63,7 +70,8 @@ export function WorkingLine({
   useLayoutEffect(() => reserveWorkingLine(), [reserveWorkingLine]);
 
   const failed = Boolean(error);
-  const now = useNow(startedAt !== undefined && !failed);
+  const working = tone === "working" && !failed;
+  const now = useNow(startedAt !== undefined && working);
   const elapsedSeconds =
     startedAt !== undefined ? Math.max(0, Math.floor((now - startedAt) / 1000)) : 0;
   const remainingSeconds =
@@ -73,18 +81,26 @@ export function WorkingLine({
   const fraction =
     count && count.total > 0 ? Math.min(1, Math.max(0, count.done / count.total)) : null;
   const detail = failed ? error! : phase;
+  const duration = (seconds: number, key: "elapsed" | "remaining"): string =>
+    seconds < MINUTE
+      ? t(`workingLine.${key}`, { seconds })
+      : key === "elapsed"
+        ? t("workingLine.elapsedMinutes", { minutes: Math.floor(seconds / MINUTE), seconds: seconds % MINUTE })
+        : t("workingLine.remainingMinutes", { minutes: Math.ceil(seconds / MINUTE) });
   const sentence = detail ? `${title} · ${detail}` : title;
 
   return (
     <div
-      className={`fl-working-line fl-glass-surface${failed ? " is-error" : ""}`}
+      className={`fl-working-line fl-glass-surface${failed ? " is-error" : ""}${working ? "" : " is-still"}`}
       data-testid={testId}
-      data-state={failed ? "error" : "working"}
+      data-state={failed ? "error" : tone}
       role={failed ? "alert" : "status"}
       aria-live={failed ? "assertive" : "polite"}
     >
       {failed ? (
         <AlertCircle size={14} className="fl-working-line-icon" aria-hidden="true" />
+      ) : tone === "notice" ? (
+        <Info size={14} className="fl-working-line-icon is-info" aria-hidden="true" />
       ) : (
         <span className="fl-working-line-pulse" aria-hidden="true" />
       )}
@@ -92,20 +108,18 @@ export function WorkingLine({
         <span className="fl-working-line-title">{title}</span>
         {detail && <span className="fl-working-line-phase">{detail}</span>}
       </span>
-      {!failed && count && count.total > 0 && (
+      {working && count && count.total > 0 && (
         <span className="fl-working-line-meta" data-testid={`${testId}-count`}>
           {t("workingLine.count", { done: count.done, total: count.total })}
         </span>
       )}
-      {!failed && remainingSeconds > 0 ? (
-        <span className="fl-working-line-meta">
-          {t("workingLine.remaining", { seconds: remainingSeconds })}
-        </span>
+      {working && remainingSeconds > 0 ? (
+        <span className="fl-working-line-meta">{duration(remainingSeconds, "remaining")}</span>
       ) : (
-        !failed &&
+        working &&
         elapsedSeconds > 0 && (
           <span className="fl-working-line-meta" data-testid={`${testId}-elapsed`}>
-            {t("workingLine.elapsed", { seconds: elapsedSeconds })}
+            {duration(elapsedSeconds, "elapsed")}
           </span>
         )
       )}
@@ -117,7 +131,7 @@ export function WorkingLine({
               <span>{t("workingLine.retry")}</span>
             </button>
           )}
-          {onStop && !failed && (
+          {onStop && working && (
             <button type="button" className="fl-working-line-btn" onClick={onStop}>
               <Square size={10} aria-hidden="true" />
               <span>{t("workingLine.stop")}</span>
@@ -136,7 +150,7 @@ export function WorkingLine({
           )}
         </span>
       )}
-      {!failed && (
+      {working && (
         <span className="fl-working-line-track" aria-hidden="true">
           <span
             className={`fl-working-line-bar${fraction === null ? " is-indeterminate" : ""}`}
