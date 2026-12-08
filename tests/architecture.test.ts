@@ -21,6 +21,7 @@ import {
   buildArchitectureLayerDetail,
   collectArchitectureEvidence,
   computeArchitectureSignature,
+  finalizeArchitecture,
   EXTERNAL_SYSTEM_LABELS,
   GroundingVocabulary,
   humanizeName,
@@ -162,6 +163,92 @@ describe("Architecture layers of the real MoleCode repository (no AI)", () => {
         expect(layer.children.every((c) => c.parentId === layer.id && c.depth === layer.depth + 1)).toBe(true);
       }
     }
+  });
+
+  it("knows where each journey starts and in what order it crosses a level, and who calls into a layer from outside", () => {
+    const model = realSnapshot.architecture!;
+    const evidence = collectArchitectureEvidence(realSnapshot);
+    const calls = (from: string[], to: Set<string>) =>
+      from.some((f) => Array.from(evidence.calls?.get(f) ?? []).some((g) => to.has(g)));
+    const fileOfStep = (sc: NonNullable<MoleCodeSnapshot["scenarios"]>[number]) =>
+      [...sc.steps].sort((a, b) => a.order - b.order).map((st) => st.filePath.replace(/\\/g, "/"));
+    let journeysChecked = 0;
+    for (const sc of realSnapshot.scenarios ?? []) {
+      const steps = fileOfStep(sc);
+      if (steps.length === 0) continue;
+      // Exactly one top-level layer is where the journey starts, and it is the one holding its first step.
+      const starts = model.layers.filter((l) => l.flowSteps?.[sc.id]?.[0] === 0);
+      expect(starts.map((l) => l.id), sc.id).toEqual(model.layers.filter((l) => filesOf(l).includes(steps[0]!)).map((l) => l.id));
+      // Every top-level layer holding steps knows exactly which, in order (revisits included).
+      for (const l of model.layers) {
+        const here = steps.flatMap((f, k) => (filesOf(l).includes(f) ? [k] : []));
+        expect(l.flowSteps?.[sc.id], `${sc.id} in ${l.id}`).toEqual(here.length > 0 ? here : undefined);
+        if (here.length > 0) expect(l.flows).toContain(sc.id);
+      }
+      journeysChecked += 1;
+    }
+    expect(journeysChecked).toBeGreaterThan(0);
+
+    // A layer is entered by real calls from outside its parent: from beside it, or from further out
+    // (a layer two levels up still calls into the sub-layer it reaches).
+    let entriesChecked = 0;
+    const walk = (siblings: ArchitectureLayerNode[], outside: ArchitectureLayerNode[]) => {
+      for (const layer of siblings) {
+        const outer = [...outside, ...siblings.filter((s) => s.id !== layer.id)];
+        for (const child of layer.children) {
+          for (const e of child.enteredFrom ?? []) {
+            const caller = outer.find((o) => o.id === e.fromLayerId);
+            expect(caller, `${e.fromLayerId} is outside ${layer.id}`).toBeTruthy();
+            expect(calls(filesOf(caller!), new Set(filesOf(child))), `${e.fromLayerId} calls into ${child.id}`).toBe(true);
+            expect(e.weight).toBeGreaterThan(0);
+            entriesChecked += 1;
+          }
+        }
+        walk(layer.children, outer);
+      }
+    };
+    walk(model.layers, []);
+    expect(entriesChecked).toBeGreaterThan(0);
+  });
+
+  it("carries a caller from further out down to the deeper layer it calls into", () => {
+    const mod = (path: string) => ({ path, sharedKernel: false, tooling: false }) as ArchitectureModuleEvidence;
+    const files = ["a.ts", "b1.ts", "b2a.ts", "b2b.ts"];
+    const dependencies = new Map([["a.ts", new Set(["b2a.ts"])]]);
+    const evidence = {
+      repoName: "r",
+      modules: files.map(mod),
+      dependencies,
+      calls: dependencies,
+      flows: [],
+      subsystems: [],
+      signature: "s"
+    } as unknown as ArchitectureEvidence;
+    const draft: ArchitectureDraftLayer[] = [
+      { id: "A", name: "A", purpose: "a", units: ["a.ts"] },
+      {
+        id: "B",
+        name: "B",
+        purpose: "b",
+        children: [
+          { id: "B1", name: "B1", purpose: "b1", units: ["b1.ts"] },
+          {
+            id: "B2",
+            name: "B2",
+            purpose: "b2",
+            children: [
+              { id: "B2a", name: "B2a", purpose: "b2a", units: ["b2a.ts"] },
+              { id: "B2b", name: "B2b", purpose: "b2b", units: ["b2b.ts"] }
+            ]
+          }
+        ]
+      }
+    ];
+    const model = finalizeArchitecture(draft, evidence, new Map(files.map((f) => [f, [f]])), "deterministic", () => "");
+    const b2 = model.layers[1]!.children[1]!;
+    expect(b2.enteredFrom).toEqual([{ fromLayerId: "A", weight: 1 }]);
+    expect(b2.children.find((c) => c.id === "B2a")!.enteredFrom).toEqual([{ fromLayerId: "A", weight: 1 }]);
+    expect(b2.children.find((c) => c.id === "B2b")!.enteredFrom).toBeUndefined();
   });
 
   it("reads like a design doc: no Types layer, tooling beside the picture, purposes about the layer itself", () => {

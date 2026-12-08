@@ -15,7 +15,7 @@ function camera(initial: CameraState) {
 }
 
 function layer(id: string, parentId: string | null, open: boolean, bounds: PositionedLayer["bounds"]): PositionedLayer {
-  return { id, parentId, open, bounds, onPath: open, isFocus: false, layer: {} as PositionedLayer["layer"] };
+  return { id, parentId, open, bounds, onPath: open, isFocus: false, entry: false, layer: {} as PositionedLayer["layer"] };
 }
 
 function layout(focusId: string | null, layers: PositionedLayer[]): ArchitectureLayoutResult {
@@ -23,6 +23,8 @@ function layout(focusId: string | null, layers: PositionedLayer[]): Architecture
   return {
     layers,
     calls: [],
+    sources: [],
+    entryLinks: [],
     flowChips: [],
     modules: [],
     sections: [],

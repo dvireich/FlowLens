@@ -30,6 +30,7 @@ import {
   expectSheetTextClearOfCards,
   type ArchLayerJson,
   CHROME_SURFACES,
+  TOP_LEVEL,
   collectChromeSafeZoneReport,
   collectMultiLineNavigatorRows,
   collectNavigatorLayoutIssues
@@ -400,8 +401,12 @@ test("Architecture map, big picture first: one card per top-level layer, one arr
 
     await expectArchInvariants(page, `${size} L0`);
     await expectLegibleCards(page, "root", `${size} L0`);
-    await expectCentered(page, "[data-testid='arch-layer'][data-parent-id='root']", `${size} L0`);
-    await expectInsideSafeArea(page, "[data-testid='arch-layer'][data-parent-id='root']", `${size} L0`);
+    await expectCentered(page, TOP_LEVEL, `${size} L0`);
+    await expectInsideSafeArea(
+      page,
+      "[data-testid='arch-layer'][data-parent-id='root'], [data-testid='arch-entry-source'][data-parent-id='root']",
+      `${size} L0`
+    );
 
     // The map is full-bleed.
     const map = (await page.getByTestId("world-map").boundingBox())!;
@@ -416,10 +421,10 @@ test("Architecture map, big picture first: one card per top-level layer, one arr
       const mid = await callMidpoint(page, from, to);
       await page.mouse.move(mid.x, mid.y);
       const label = page.getByTestId("arch-call-why");
-      await expect(label.locator(".fl-arch-call-label-uses")).toHaveText(
+      await expect(label.locator(".fl-arch-call-label-uses")).toContainText(
         createTranslator("en")("architecture.callUses", { from: nameOf(from), to: nameOf(to) })
       );
-      await expect(label.locator(".fl-arch-call-label-why")).toHaveText(why);
+      await expect(label.locator(".fl-arch-call-label-why")).toContainText(why);
       await page.mouse.move(4, viewport.height / 2);
       await expect(label).toHaveCount(0);
     }
@@ -606,7 +611,7 @@ test("Diving into a layer opens it in place with its sub-layers, their calls and
       await page.getByTestId("strata-slab-0").click();
       await expect(map).toHaveAttribute("data-focus-layer", "root");
       await settle(page, 700);
-      await expectCentered(page, "[data-testid='arch-layer'][data-parent-id='root']", `${size} back to system`);
+      await expectCentered(page, TOP_LEVEL, `${size} back to system`);
       await page.getByRole("button", { name: "Close navigation panel" }).click();
       await settle(page, 600);
 
@@ -980,7 +985,7 @@ test("Chrome safe zones: one top row, one bottom bar with zoom, zero clipped chr
         const report = await page.evaluate(collectChromeSafeZoneReport, CHROME_SURFACES);
         expect(report.clipped, `${size} ${state.name}: clipped chrome text`).toEqual([]);
         expect(report.overlaps, `${size} ${state.name}: overlaps`).toEqual([]);
-        await expectCentered(page, "[data-testid='arch-layer'][data-parent-id='root']", `${size} ${state.name}`);
+        await expectCentered(page, TOP_LEVEL, `${size} ${state.name}`);
         if (state.name === "coach dismissed") {
           await expectLegibleCards(page, "root", `${size} default fit`);
         }

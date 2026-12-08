@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownRight, Code2, Footprints, MessageSquare, PenLine, Sparkles, X } from "lucide-react";
+import { archCallSelectionId } from "../architecture";
 import { CHROME_GAP, useChromeSafeZone } from "../chromeSafeZone";
 import {
   placeContextCard,
@@ -33,6 +34,8 @@ export interface ContextCardProps {
   onHoverCall?: (call: LayerCallRef | null) => void;
   /** A Uses / Used by row is clicked: go to that layer, keeping the arrow between them lit. */
   onOpenCall?: (call: LayerCallRef, layerId: string) => void;
+  /** Selects something else from the card: the other call of a two-way arrow. */
+  onSelect?: (el: SelectedElement) => void;
 }
 
 /** One arrow between two sibling layers, by the ids of its ends. */
@@ -86,7 +89,8 @@ export function ContextCard({
   onOpenImprovement,
   onWalk,
   onHoverCall,
-  onOpenCall
+  onOpenCall,
+  onSelect
 }: ContextCardProps) {
   const { t, language } = useI18n();
   const model = useMemo(
@@ -216,6 +220,33 @@ export function ContextCard({
           >
             {model.sentence}
           </p>
+        )}
+
+        {model.directions && (
+          <div
+            className="fl-context-card-directions"
+            role="group"
+            aria-label={t("contextCard.call.which")}
+            data-testid="context-card-directions"
+          >
+            {model.directions.map((d) => (
+              <button
+                key={`${d.fromId}->${d.toId}`}
+                type="button"
+                className="fl-context-card-direction"
+                data-testid="context-card-direction"
+                data-from={d.fromId}
+                data-to={d.toId}
+                aria-pressed={d.active}
+                onClick={() =>
+                  !d.active &&
+                  onSelect?.({ kind: "edge", id: archCallSelectionId(d.fromId, d.toId), label: d.label, summary: d.why })
+                }
+              >
+                <bdi>{d.label}</bdi>
+              </button>
+            ))}
+          </div>
         )}
 
         {model.calls && (model.calls.out.length > 0 || model.calls.in.length > 0) && (

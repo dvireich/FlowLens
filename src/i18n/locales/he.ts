@@ -592,7 +592,8 @@ export const he: typeof en = {
       }
     },
     call: {
-      sentence: "כאן שכבה אחת נעזרת בשנייה."
+      sentence: "כאן שכבה אחת נעזרת בשנייה.",
+      which: "איזו קריאה"
     },
     handoff: {
       title: "העברה",
@@ -1137,6 +1138,30 @@ export const he: typeof en = {
       beside: "שכנה"
     },
     flyTo: "מעבר אל {name}",
+    entry: {
+      startsHere: "מתחיל כאן",
+      from: "מתוך {name}",
+      more: plural({ one: "עוד כניסה אחת", two: "עוד שתי כניסות", other: "עוד {count} כניסות" }),
+      moreTitle: "מתחיל גם מ: {names}",
+      outsideTitle: "שום דבר בקוד לא אומר איך הרמה הזו מתחילה, ולכן היא מתחילה במקום שאף שכבה בה לא קוראת אליו",
+      sources: {
+        http_route: "בקשת API",
+        ui_action: "משתמש במסך",
+        cli_command: "פקודה בטרמינל",
+        mcp_tool: "עוזר AI",
+        event_consumer: "הודעה נכנסת",
+        scheduled_job: "תזמון",
+        orchestrator: "הפעלת האפליקציה",
+        outside: "מבחוץ"
+      },
+      sourceTitle: plural({
+        one: "כאן מתחילה הרמה הזו: {label}, מסע אחד. הצגתו",
+        two: "כאן מתחילה הרמה הזו: {label}, שני מסעות. הצגת העיקרי",
+        other: "כאן מתחילה הרמה הזו: {label}, {count} מסעות. הצגת העיקרי"
+      }),
+      callerTitle: "{name} קוראת לרמה הזו מכאן. בחירת {name}",
+      step: "שלב {count} במסע"
+    },
     callUses: "{from} משתמשת ב-{to}",
     reading: {
       title: "קוראים את {repo} בעזרת AI",
@@ -1208,6 +1233,7 @@ export const he: typeof en = {
       viewCode: "הצגת הקוד",
       ask: "שאלה על זה",
       askCall: "שאלה על הקריאה הזו",
+      askCallFrom: "שאלה איך {from} קוראת ל{to}",
       goTo: "מעבר אל {name}",
       changes: "שינויים",
       improvements: "שיפורים",

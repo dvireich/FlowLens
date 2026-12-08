@@ -2046,6 +2046,7 @@ export function App() {
             onWalk={canWalk ? openWalkthrough : undefined}
             onHoverCall={setCardHoveredCall}
             onOpenCall={handleOpenCardCall}
+            onSelect={handleSelectElement}
           />
         )}
 

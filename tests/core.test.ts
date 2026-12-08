@@ -25,6 +25,8 @@ import {
   validateComprehensionSubmission
 } from "../src/core/comprehension-operation.js";
 import { findMatchingLocalCheckout, parseForgeUrlOrRemote } from "../src/core/forge.js";
+import { buildCallIndex, stepCallsNext } from "../src/ui/flowEntry.js";
+import type { FlowScenario as UiFlowScenario } from "../src/ui/types.js";
 import { isInAnalysisIgnoredDir, parseUnifiedDiff, runCmd } from "../src/core/git-utils.js";
 import { parseSourceFile } from "../src/core/analyzer/polyglot-parser.js";
 import { parseTargetInput } from "../src/core/target-resolver.js";
@@ -1400,6 +1402,40 @@ describe("Deep questions about a selected flow", () => {
     expect(res.referencedFiles).toEqual(["checkout.ts", "ledger.ts"]);
   });
 
+  it("tells the model where control comes into a layer: journeys that start in it and callers further out", async () => {
+    const snap = fixtureWithCode();
+    const node = (id: string, extra: object = {}) => ({
+      id,
+      name: id === "web" ? "Web client" : id === "api" ? "Checkout API" : "Reports",
+      purpose: "",
+      calls: [],
+      flows: ["flow-a"],
+      children: [],
+      modules: [],
+      childCount: 0,
+      ...extra
+    });
+    snap.architecture = {
+      layers: [
+        node("web"),
+        node("api", { flowSteps: { "flow-a": [0, 2] }, enteredFrom: [{ fromLayerId: "web", weight: 3 }] }),
+        node("reports")
+      ]
+    } as never;
+    let prompt = "";
+    await answerDeepQuestion(
+      snap,
+      { question: "Where does it start?", elementType: "stage", elementId: "api", language: "en" },
+      async (p) => {
+        prompt = p;
+        return "ok";
+      }
+    );
+    const flow = snap.scenarios!.find((sc) => sc.id === "flow-a")!;
+    expect(prompt).toContain(`- starts here: ${flow.title} (${flow.triggerLabel})`);
+    expect(prompt).toContain("- called from Web client");
+  });
+
   it("answers a question about a step with no part of its own from its journey, and knows it is there", async () => {
     let prompt = "";
     const req = { question: "What happens here?", elementType: "node" as const, elementId: "flow-a:step:2", language: "en" as const };
@@ -1785,4 +1821,113 @@ export function loadOrderRecords() { return []; }
     expect(result.approved).toBe(true);
     expect(result.output?.nodes.n1?.summary).toBe(answer.nodes.n1.summary);
   });
+});
+
+describe("Which method calls which", () => {
+  it("keeps each calling method's own call, so a journey through either one hands off for real", async () => {
+    const repoDir = createTempDir("method-calls");
+    await initGitRepo(repoDir);
+    fs.mkdirSync(path.join(repoDir, "src"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repoDir, "src", "Store.ts"),
+      `export class Store {\n  public save(id: string) {\n    return id;\n  }\n}\n`
+    );
+    fs.writeFileSync(
+      path.join(repoDir, "src", "Ledger.ts"),
+      `export interface ILedger {\n  record(id: string): string;\n}\nexport class Ledger implements ILedger {\n  public record(id: string) {\n    return id;\n  }\n}\n`
+    );
+    fs.writeFileSync(
+      path.join(repoDir, "src", "Checkout.ts"),
+      `import { ILedger } from "./Ledger";\nexport class Checkout {\n  constructor(private readonly ledger: ILedger) {}\n  public pay(id: string) {\n    return this.ledger.record(id);\n  }\n}\n`
+    );
+    fs.writeFileSync(
+      path.join(repoDir, "src", "Holder.ts"),
+      `import { ILedger } from "./Ledger";\nexport class Holder {\n  constructor(private readonly ledger: ILedger) {}\n  public size() {\n    return 1;\n  }\n}\n`
+    );
+    fs.writeFileSync(
+      path.join(repoDir, "src", "Keeper.ts"),
+      `export interface IKeeper {\n  peek(): string;\n}\nexport class Keeper implements IKeeper {\n  public peek() {\n    return "";\n  }\n  public save(id: string) {\n    return id;\n  }\n}\n`
+    );
+    fs.writeFileSync(
+      path.join(repoDir, "src", "Direct.ts"),
+      `import { IKeeper, Keeper } from "./Keeper";\nexport class Direct {\n  constructor(private readonly unused: IKeeper, private readonly keeper: Keeper) {}\n  public post(id: string) {\n    return this.keeper.save(id);\n  }\n}\n`
+    );
+    fs.writeFileSync(
+      path.join(repoDir, "src", "OtherStore.ts"),
+      `export class OtherStore {\n  public save(id: string) {\n    return id;\n  }\n}\n`
+    );
+    fs.writeFileSync(
+      path.join(repoDir, "src", "Audit.ts"),
+      `import { Store } from "./Store";\nimport { OtherStore } from "./OtherStore";\nexport class Audit {\n  constructor(private readonly store: Store, private readonly other: OtherStore) {}\n  public note(id: string) {\n    return this.other.save(id);\n  }\n  public keep(id: string) {\n    return this.store.save(id);\n  }\n}\n`
+    );
+    fs.writeFileSync(
+      path.join(repoDir, "src", "Api.ts"),
+      `import { Store } from "./Store";\nexport class Api {\n  constructor(private readonly store: Store) {}\n  public preview(id: string) {\n    return this.store.save(id);\n  }\n  public submit(id: string) {\n    return this.store.save(id);\n  }\n  public idle() {\n    return 0;\n  }\n}\n`
+    );
+    await runCmd("git", ["add", "-A"], repoDir);
+    await runCmd("git", ["commit", "-m", "init"], repoDir);
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repoDir } });
+    const snap = await engine.initialize();
+    engine.dispose();
+    const api = snap.nodes.find((n) => n.name === "Api")!;
+    const store = snap.nodes.find((n) => n.name === "Store")!;
+    const journey = (method: string) =>
+      ({
+        id: method,
+        steps: [
+          { order: 0, nodeId: api.id, methodId: `${api.id}#${method}` },
+          { order: 1, nodeId: store.id, methodId: `${store.id}#save` }
+        ]
+      }) as unknown as UiFlowScenario;
+    for (const method of ["preview", "submit"]) {
+      expect(stepCallsNext(journey(method), buildCallIndex(snap.edges as never, snap.nodes as never))(0), method).toBe(true);
+    }
+    // A method that calls nothing hands nothing off, even though its class calls the store elsewhere.
+    expect(stepCallsNext(journey("idle"), buildCallIndex(snap.edges as never, snap.nodes as never))(0)).toBe(false);
+    // A method that saves to another store does not hand off to this one, though the names match.
+    const audit = snap.nodes.find((n) => n.name === "Audit")!;
+    const auditJourney = (method: string) =>
+      ({
+        id: method,
+        steps: [
+          { order: 0, nodeId: audit.id, methodId: `${audit.id}#${method}` },
+          { order: 1, nodeId: store.id, methodId: `${store.id}#save` }
+        ]
+      }) as unknown as UiFlowScenario;
+    expect(stepCallsNext(auditJourney("note"), buildCallIndex(snap.edges as never, snap.nodes as never))(0)).toBe(false);
+    expect(stepCallsNext(auditJourney("keep"), buildCallIndex(snap.edges as never, snap.nodes as never))(0)).toBe(true);
+    // A call through an injected interface hands off to the class that implements it.
+    const checkout = snap.nodes.find((n) => n.name === "Checkout")!;
+    const ledger = snap.nodes.find((n) => n.name === "Ledger")!;
+    const pay = {
+      id: "pay",
+      steps: [
+        { order: 0, nodeId: checkout.id, methodId: `${checkout.id}#pay` },
+        { order: 1, nodeId: ledger.id, methodId: `${ledger.id}#record` }
+      ]
+    } as unknown as UiFlowScenario;
+    expect(stepCallsNext(pay, buildCallIndex(snap.edges as never, snap.nodes as never))(0)).toBe(true);
+    // Holding the interface without calling it runs nothing: no hand-off.
+    const holder = snap.nodes.find((n) => n.name === "Holder")!;
+    const hold = {
+      id: "hold",
+      steps: [
+        { order: 0, nodeId: holder.id },
+        { order: 1, nodeId: ledger.id }
+      ]
+    } as unknown as UiFlowScenario;
+    expect(stepCallsNext(hold, buildCallIndex(snap.edges as never, snap.nodes as never))(0)).toBe(false);
+    // Holding the interface and calling the class directly: the injection may win the pair's one
+    // edge, but the direct call still hands off.
+    const direct = snap.nodes.find((n) => n.name === "Direct")!;
+    const keeper = snap.nodes.find((n) => n.name === "Keeper")!;
+    const post = {
+      id: "post",
+      steps: [
+        { order: 0, nodeId: direct.id, methodId: `${direct.id}#post` },
+        { order: 1, nodeId: keeper.id, methodId: `${keeper.id}#save` }
+      ]
+    } as unknown as UiFlowScenario;
+    expect(stepCallsNext(post, buildCallIndex(snap.edges as never, snap.nodes as never))(0)).toBe(true);
+  }, 120_000);
 });

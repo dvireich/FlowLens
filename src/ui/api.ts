@@ -696,7 +696,8 @@ function normalizeEdge(raw: unknown, idx: number): ArchEdge {
     targetMethod: obj.targetMethod ? asString(obj.targetMethod) : undefined,
     diffStatus: (asString(obj.diffStatus, "unchanged") as ArchEdge["diffStatus"]),
     isResolvedFromInterface: asBoolean(obj.isResolvedFromInterface, false),
-    viaInterface: obj.viaInterface ? asString(obj.viaInterface) : undefined
+    viaInterface: obj.viaInterface ? asString(obj.viaInterface) : undefined,
+    alsoCalledDirectly: obj.alsoCalledDirectly === true ? true : undefined
   };
 }
 
@@ -870,6 +871,23 @@ export function normalizeArchitectureLayer(
         )
       ) as ArchitectureLayerNode["overlayCounts"])
     : undefined;
+  const flowSteps = isRecord(raw.flowSteps)
+    ? Object.fromEntries(
+        Object.entries(raw.flowSteps).flatMap(([id, steps]) => {
+          const at = Array.isArray(steps)
+            ? steps.filter((n): n is number => typeof n === "number" && Number.isFinite(n))
+            : [];
+          return at.length > 0 ? [[id, at] as const] : [];
+        })
+      )
+    : undefined;
+  const enteredFrom = Array.isArray(raw.enteredFrom)
+    ? raw.enteredFrom.flatMap((e) => {
+        if (!isRecord(e)) return [];
+        const fromLayerId = asString(e.fromLayerId, "");
+        return fromLayerId ? [{ fromLayerId, weight: asNumber(e.weight, 1) }] : [];
+      })
+    : undefined;
   return {
     id,
     name: asString(raw.name, id),
@@ -881,6 +899,8 @@ export function normalizeArchitectureLayer(
     modules: asStringArray(raw.modules),
     moduleCount: asNumber(raw.moduleCount, 0),
     flows: asStringArray(raw.flows),
+    ...(flowSteps ? { flowSteps } : {}),
+    ...(enteredFrom ? { enteredFrom } : {}),
     calls,
     overlayCounts
   };

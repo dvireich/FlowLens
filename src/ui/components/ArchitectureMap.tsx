@@ -1,6 +1,24 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDownRight, Code2, Layers, Maximize2, Minus, Plus, X } from "lucide-react";
+import {
+  ArrowDownRight,
+  Bot,
+  Clock,
+  Code2,
+  Globe,
+  Inbox,
+  Layers,
+  LogIn,
+  Ellipsis,
+  Maximize2,
+  Minus,
+  MousePointerClick,
+  Play,
+  Plus,
+  SquareTerminal,
+  X,
+  type LucideIcon
+} from "lucide-react";
 import { getChromeSafeInsets, useChromeSafeZone } from "../chromeSafeZone";
 import { ARCH_CALL_PREFIX, archCallSelectionId, fileBaseName, indexArchitecture, parseArchCallSelection } from "../architecture";
 import {
@@ -10,7 +28,18 @@ import {
   type DraftCallKind,
   type GhostCard
 } from "../designDraft";
-import { stripBidiIsolates, translate, useT } from "../i18n";
+import { stripBidiIsolates, translate, useI18n, useT } from "../i18n";
+import {
+  firstStep,
+  journeysStartingWith,
+  journeyPath,
+  sourceHolding,
+  stepCallsNext,
+  buildCallIndex,
+  startsIn,
+  type EntrySource,
+  type EntrySourceKind
+} from "../flowEntry";
 import {
   callPathD,
   computeArchitectureLayout,
@@ -19,7 +48,9 @@ import {
   type ArchitectureLayoutResult,
   type Box,
   type PositionedCall,
-  type PositionedLayer
+  type PositionedEntryLink,
+  type PositionedLayer,
+  type PositionedSource
 } from "../architectureLayout";
 import { sanitizePlainTextLabel } from "../layout";
 import {
@@ -74,6 +105,8 @@ const NARROW_VIEWPORT = 960;
 const REVEAL_MARGIN = 16;
 /** Revealing a selection never zooms out further than this. */
 const MIN_REVEAL_ZOOM = 0.3;
+/** Revealing a journey's path may zoom out to this share of the current zoom, no further. */
+const SOFT_REVEAL_ZOOM_SHARE = 0.75;
 /** How long a click waits to see whether it becomes a double-click (dive). */
 const DOUBLE_CLICK_MS = 220;
 /** The dived backdrop's bitmap width and its CSS opacity. */
@@ -188,6 +221,8 @@ interface LayerCardProps {
   flowCount: number;
   selected: boolean;
   onFlow: boolean;
+  /** A journey is shown and this layer is not on its path: it steps back. */
+  offJourney?: boolean;
   onSelect: (id: string) => void;
   onDive: (id: string) => void;
   onHover: (id: string | null) => void;
@@ -198,6 +233,34 @@ interface LayerCardProps {
   /** The walkthrough's step numbers on this card ("2–3"), and whether the walk is on it now. */
   walkNumbers?: string;
   walkActive?: boolean;
+  /** "Starts here" on a card a way in enters, or a picked journey's step numbers on it. */
+  entryMark?: "start" | number[];
+}
+
+/**
+ * Drawn inside the card, on its top edge: part of the card's own paint, so turning glass layers on
+ * and off over the map never has to re-layer it.
+ */
+function EntryMark({ layerId, mark }: { layerId: string; mark: "start" | number[] }) {
+  const t = useT();
+  return (
+    <span
+      className="fl-arch-entry-mark"
+      data-testid={mark === "start" ? "arch-entry-marker" : "arch-journey-step"}
+      data-layer-id={layerId}
+      data-steps={mark === "start" ? undefined : mark.join(" ")}
+    >
+      {mark === "start" ? (
+        <span className="fl-arch-entry-pill">{t("architecture.entry.startsHere")}</span>
+      ) : (
+        mark.map((n) => (
+          <span key={n} className="fl-arch-step-badge" role="img" aria-label={t("architecture.entry.step", { count: n })}>
+            {n}
+          </span>
+        ))
+      )}
+    </span>
+  );
 }
 
 const LayerCard = memo(function LayerCard({
@@ -205,6 +268,7 @@ const LayerCard = memo(function LayerCard({
   flowCount,
   selected,
   onFlow,
+  offJourney = false,
   onSelect,
   onDive,
   onHover,
@@ -212,7 +276,8 @@ const LayerCard = memo(function LayerCard({
   draftFaded = false,
   draftRemoved = false,
   walkNumbers,
-  walkActive = false
+  walkActive = false,
+  entryMark
 }: LayerCardProps) {
   const { layer, bounds } = item;
   const t = useT();
@@ -232,6 +297,7 @@ const LayerCard = memo(function LayerCard({
         item.parentId ? "is-nested" : "is-top",
         selected ? "is-selected" : "",
         onFlow ? "is-on-flow" : "",
+        offJourney ? "is-off-journey" : "",
         draftFaded ? "is-draft-faded" : "",
         draftRemoved ? "is-draft-removed" : "",
         walkActive ? "is-walk-active" : ""
@@ -292,6 +358,7 @@ const LayerCard = memo(function LayerCard({
           {walkNumbers}
         </span>
       )}
+      {entryMark && <EntryMark layerId={layer.id} mark={entryMark} />}
       <div className="fl-arch-card-face">
         <div className="fl-arch-card-head">
           <h3 className="fl-arch-layer-name" title={layer.name} dir="auto">
@@ -535,11 +602,18 @@ function DraftMarks({
   );
 }
 
+/** Why a call exists; a two-way call gives both reasons. */
+function callReason(call: PositionedCall): string {
+  return [call.why, call.whyBack].filter(Boolean).join(" · ");
+}
+
 function CallEdge({
   call,
   hovered,
   selected,
   dimmed,
+  quiet,
+  onJourney,
   onHover,
   onSelect,
   draft
@@ -548,6 +622,10 @@ function CallEdge({
   hovered: boolean;
   selected: boolean;
   dimmed: boolean;
+  /** A weak call on a busy level, or one that runs back against the flow: drawn faint until hovered. */
+  quiet: boolean;
+  /** The journey being shown hands off along this call, toward which of its heads. */
+  onJourney: JourneyDirection | null;
   onHover: (id: string | null) => void;
   onSelect: (call: PositionedCall) => void;
   /** The draft adds this call (drawn dashed amber) or takes it away (drawn struck). */
@@ -555,6 +633,7 @@ function CallEdge({
 }) {
   const d = callPathD(call.points, call.axis);
   const width = Math.min(4.2, 1.6 + Math.log2(1 + call.weight) * 0.6);
+  const why = callReason(call);
   return (
     <g
       className={[
@@ -562,6 +641,10 @@ function CallEdge({
         hovered || selected ? "is-hovered" : "",
         selected ? "is-selected" : "",
         dimmed && !selected ? "is-dimmed" : "",
+        quiet && !hovered && !selected ? "is-quiet" : "",
+        call.back ? "is-back" : "",
+        call.both ? "is-both" : "",
+        onJourney ? `is-on-journey is-journey-${onJourney}` : "",
         draft ? `is-draft-${draft}` : ""
       ]
         .filter(Boolean)
@@ -570,6 +653,8 @@ function CallEdge({
       data-draft={draft}
       data-from={call.fromId}
       data-to={call.toId}
+      data-both={call.both ? "true" : undefined}
+      data-back={call.back ? "true" : undefined}
       data-parent-id={call.parentId ?? "root"}
       data-points={call.points.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(" ")}
       onMouseEnter={() => onHover(call.id)}
@@ -585,11 +670,131 @@ function CallEdge({
         d={d}
         strokeWidth={width}
         markerEnd={draft === "add" ? "url(#flArchArrowDraft)" : draft === "remove" ? "url(#flArchArrowDraftRemove)" : "url(#flArchArrow)"}
+        markerStart={call.both ? "url(#flArchArrow)" : undefined}
       />
-      {call.why && <title>{call.why}</title>}
+      {why && <title>{why}</title>}
     </g>
   );
 }
+
+const SOURCE_ICONS: Record<EntrySourceKind, LucideIcon> = {
+  http_route: Globe,
+  ui_action: MousePointerClick,
+  cli_command: SquareTerminal,
+  mcp_tool: Bot,
+  event_consumer: Inbox,
+  scheduled_job: Clock,
+  orchestrator: Play,
+  caller: LogIn,
+  outside: LogIn,
+  more: Ellipsis
+};
+
+/** A way into the level: who or what starts it, at the leading edge, with an arrow to where it lands. */
+function SourceChip({
+  item,
+  nameOf,
+  active,
+  onPick
+}: {
+  item: PositionedSource;
+  /** A layer's name, for ways in that come from another layer. */
+  nameOf: (layerId: string) => string;
+  active: boolean;
+  onPick: (item: PositionedSource) => void;
+}) {
+  const t = useT();
+  const { source, bounds } = item;
+  const Icon = SOURCE_ICONS[source.kind];
+  const isCaller = source.kind === "caller";
+  const labelOf = (s: EntrySource): string => {
+    switch (s.kind) {
+      case "caller":
+        return t("architecture.entry.from", { name: nameOf(s.callerId ?? "") });
+      case "more":
+        return t("architecture.entry.more", { count: s.members?.length ?? 0 });
+      default:
+        return t(`architecture.entry.sources.${s.kind}`);
+    }
+  };
+  const label = labelOf(source);
+  const title =
+    source.kind === "caller"
+      ? t("architecture.entry.callerTitle", { name: nameOf(source.callerId ?? "") })
+      : source.kind === "outside"
+        ? t("architecture.entry.outsideTitle")
+        : source.kind === "more"
+          ? t("architecture.entry.moreTitle", { names: (source.members ?? []).map(labelOf).join(", ") })
+          : t("architecture.entry.sourceTitle", { label, count: source.weight });
+  return (
+    <button
+      type="button"
+      className={["fl-arch-source", isCaller ? "is-caller" : "is-trigger", active ? "is-active" : ""]
+        .filter(Boolean)
+        .join(" ")}
+      data-testid="arch-entry-source"
+      data-source-kind={source.kind}
+      data-source-id={source.id}
+      data-caller-id={source.callerId}
+      data-targets={source.targets.join(" ")}
+      data-parent-id={item.parentId ?? "root"}
+      title={title}
+      aria-label={title}
+      style={{
+        left: `${bounds.x}px`,
+        top: `${bounds.y}px`,
+        width: `${bounds.width}px`,
+        height: `${bounds.height}px`
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onPick(item);
+      }}
+    >
+      <Icon size={14} className="fl-arch-source-icon" aria-hidden="true" />
+      <span className="fl-arch-source-label" dir="auto">
+        {label}
+      </span>
+    </button>
+  );
+}
+
+function EntryLinkEdge({ link, state }: { link: PositionedEntryLink; state: "active" | "dimmed" | null }) {
+  return (
+    <g
+      className={["fl-arch-entry-link", link.quiet ? "is-quiet" : "", state ? `is-${state}` : ""]
+        .filter(Boolean)
+        .join(" ")}
+      data-testid="arch-entry-link"
+      data-source-id={link.sourceId}
+      data-to={link.toId}
+      data-quiet={link.quiet ? "true" : undefined}
+      data-parent-id={link.parentId ?? "root"}
+      data-points={link.points.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(" ")}
+    >
+      <path className="fl-arch-entry-line" d={callPathD(link.points, link.axis)} markerEnd="url(#flArchArrowEntry)" />
+    </g>
+  );
+}
+
+/**
+ * Which way a journey's hand-offs run along a call: toward its `to` end, back toward its `from` end
+ * (only a two-way call carries that), both, or not at all.
+ */
+function journeyAlong(call: PositionedCall, handoffs: ReadonlySet<string> | undefined): JourneyDirection | null {
+  if (!handoffs) return null;
+  const forward = handoffs.has(`${call.fromId}->${call.toId}`);
+  const backward = call.both && handoffs.has(`${call.toId}->${call.fromId}`);
+  return forward && backward ? "both" : forward ? "end" : backward ? "start" : null;
+}
+
+type JourneyDirection = "end" | "start" | "both";
+
+/** A level is busy when it has many more calls than layers; its weak calls then stay faint. */
+const BUSY_CALLS_PER_LAYER = 1.5;
+/** On a busy level, calls lighter than this share of the heaviest one are drawn faint. */
+const QUIET_WEIGHT_SHARE = 0.25;
+
 function diffClass(status: DiffStatus | undefined): string {
   return status && status !== "unchanged" ? `is-${status}` : "";
 }
@@ -606,6 +811,14 @@ const FRAME_INSET = 8;
 /** At the top level, notes may sit this far outside the cards' union (still within the fit). */
 const TOP_LEVEL_NOTE_MARGIN = 48;
 const WALL = 100_000;
+
+/** Height of the "Starts here" tag and the step numbers that sit on a card's top edge. */
+const ENTRY_MARK_HEIGHT = 22;
+
+/** The band along a card's top edge its "Starts here" tag or step number takes. */
+function entryMarkBox(b: Box): Box {
+  return { x: b.x, y: b.y - ENTRY_MARK_HEIGHT / 2, width: b.width, height: ENTRY_MARK_HEIGHT };
+}
 
 function insetBox(b: Box, by: number): Box {
   return { x: b.x + by, y: b.y + by, width: b.width - by * 2, height: b.height - by * 2 };
@@ -688,7 +901,7 @@ function placeCallLabel(
 function resolveSelectionFocus(
   selected: SelectedElement,
   layout: ArchitectureLayoutResult
-): { selected: Box; neighbours: Box[] } | null {
+): { selected: Box; neighbours: Box[]; softNeighbours?: boolean; lead?: Box[] } | null {
   if (selected.kind === "layer") {
     const item = layout.layers.find((l) => l.id === selected.id);
     if (!item) return null;
@@ -701,14 +914,26 @@ function resolveSelectionFocus(
       selected: item.bounds,
       neighbours: layout.layers
         .filter((l) => l.parentId === item.parentId && neighbourIds.has(l.id))
-        .map((l) => l.bounds)
+        .map((l) => l.bounds),
+      // Where the layer is entered from stays in view with it.
+      lead: layout.sources
+        .filter((s) => s.parentId === item.parentId && s.source.targets.includes(item.id))
+        .map((s) => s.bounds)
     };
   }
   if (selected.kind === "scenario") {
     const chip = layout.flowChips.find(
       (c) => c.flowId === selected.id && c.layerId === layout.focusId
     );
-    return chip ? { selected: chip.bounds, neighbours: [] } : null;
+    if (!chip) return null;
+    // The journey's path on this level, and where it comes in, stay in view beside the card.
+    const level = layout.layers.filter((l) => l.parentId === layout.focusId && !l.open);
+    const path = journeyPath(selected.id, level.map((l) => l.layer)).visits;
+    const pathBoxes = level.filter((l) => path.includes(l.id)).map((l) => l.bounds);
+    const sourceBoxes = layout.sources
+      .filter((s) => s.parentId === layout.focusId && path[0] && s.source.targets.includes(path[0]))
+      .map((s) => s.bounds);
+    return { selected: chip.bounds, neighbours: [...pathBoxes, ...sourceBoxes], softNeighbours: true };
   }
   const call = selected.kind === "edge" ? parseArchCallSelection(selected.id) : null;
   if (call) {
@@ -742,6 +967,8 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   highlightedCall = null
 }: ArchitectureMapProps) {
   const t = useT();
+  const { dir } = useI18n();
+  const rtl = dir === "rtl";
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const planeRef = useRef<HTMLDivElement | null>(null);
   const hintPillRef = useRef<HTMLDivElement | null>(null);
@@ -783,6 +1010,20 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     [model.layers, draft, modelIndex]
   );
 
+  // The draft adds or takes away one direction of a call: that call keeps its own arrow, and the
+  // calls it adds are drawn on top of the flow order, never reshuffling it while the user edits.
+  // Keyed by content: the projection is rebuilt on every draft or glass-layer change, and a new set
+  // each time would lay the whole map out again (and re-place every glass note) for nothing.
+  const plannedCallList = [...projection.calls.keys()].sort().join("|");
+  const draftCallList = [...projection.calls]
+    .filter(([, p]) => p.kind === "add")
+    .map(([key]) => key)
+    .sort()
+    .join("|");
+  const draftLayerList = [...projection.ghosts.keys()].sort().join("|");
+  const plannedCallKeys = useMemo(() => new Set(plannedCallList ? plannedCallList.split("|") : []), [plannedCallList]);
+  const draftCallKeys = useMemo(() => new Set(draftCallList ? draftCallList.split("|") : []), [draftCallList]);
+  const draftLayerIds = useMemo(() => new Set(draftLayerList ? draftLayerList.split("|") : []), [draftLayerList]);
   const maxPerRow = viewportWidth < NARROW_VIEWPORT ? 2 : 4;
   // The map area between the chrome rows (without the panels that open on demand), rounded so
   // small resizes keep the layout.
@@ -801,9 +1042,26 @@ export const ArchitectureMap = memo(function ArchitectureMap({
         knownFlowIds,
         allFlowsLayerIds,
         maxPerRow,
-        screen
+        screen,
+        scenarioById,
+        rtl,
+        separateCalls: plannedCallKeys,
+        draftCalls: draftCallKeys,
+        draftLayers: draftLayerIds
       }),
-    [projection.layers, focusPath, knownFlowIds, allFlowsLayerIds, maxPerRow, screen]
+    [
+      projection.layers,
+      focusPath,
+      knownFlowIds,
+      allFlowsLayerIds,
+      maxPerRow,
+      screen,
+      scenarioById,
+      rtl,
+      plannedCallKeys,
+      draftCallKeys,
+      draftLayerIds
+    ]
   );
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -970,17 +1228,29 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     const vw = viewportWidth || window.innerWidth;
     const vh = viewportHeight || window.innerHeight;
     const safe = insetsRef.current;
-    const union = unionBoxes([focus.selected, ...focus.neighbours]) ?? focus.selected;
-    const fitZoom = Math.min(
-      (vw - safe.left - safe.right - REVEAL_MARGIN * 2) / Math.max(1, union.width),
-      (vh - safe.top - safe.bottom - REVEAL_MARGIN * 2) / Math.max(1, union.height)
-    );
+    const lead = unionBoxes([focus.selected, ...(focus.lead ?? [])]) ?? focus.selected;
+    const union = unionBoxes([lead, ...focus.neighbours]) ?? lead;
+    const zoomToFit = (b: Box) =>
+      Math.min(
+        (vw - safe.left - safe.right - REVEAL_MARGIN * 2) / Math.max(1, b.width),
+        (vh - safe.top - safe.bottom - REVEAL_MARGIN * 2) / Math.max(1, b.height)
+      );
+    const fitZoom = zoomToFit(union);
     const zoom = cam.getState().zoom;
-    if (fitZoom >= zoom) {
+    // A journey's path is shown only when it fits without shrinking the map much; else just the chip.
+    if (focus.softNeighbours && fitZoom < zoom * SOFT_REVEAL_ZOOM_SHARE) {
+      cam.revealWorldRect(focus.selected, vw, vh, safe, REVEAL_MARGIN);
+    } else if (fitZoom >= zoom) {
       cam.revealWorldRect(union, vw, vh, safe, REVEAL_MARGIN);
     } else if (fitZoom >= MIN_REVEAL_ZOOM) {
       // Zoom out only as far as needed for the item and its neighbours to fit beside the card.
       cam.fitWorldBounds(union, vw, vh, { padding: 0, maxZoom: fitZoom, minZoom: fitZoom, insets: safe });
+    } else if (zoomToFit(lead) >= zoom) {
+      // Not everything fits: keep the layer with where it is entered from, the leading edge.
+      cam.revealWorldRect(lead, vw, vh, safe, REVEAL_MARGIN);
+    } else if (zoomToFit(lead) >= MIN_REVEAL_ZOOM) {
+      const leadZoom = zoomToFit(lead);
+      cam.fitWorldBounds(lead, vw, vh, { padding: 0, maxZoom: leadZoom, minZoom: leadZoom, insets: safe });
     } else {
       cam.revealWorldRect(focus.selected, vw, vh, safe, REVEAL_MARGIN);
     }
@@ -1188,7 +1458,11 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     } else if (card?.dataset.layerId) {
       onContextMenu({ target: { kind: "layer", layerId: card.dataset.layerId }, ...at, invoker });
     } else if (call?.dataset.from && call.dataset.to) {
-      onContextMenu({ target: { kind: "call", fromId: call.dataset.from, toId: call.dataset.to }, ...at, invoker });
+      onContextMenu({
+        target: { kind: "call", fromId: call.dataset.from, toId: call.dataset.to, both: call.dataset.both === "true" },
+        ...at,
+        invoker
+      });
     } else {
       onContextMenu({ target: { kind: "empty", parentId: layout.focusId }, ...at, invoker });
     }
@@ -1199,6 +1473,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   const handleSelectCall = useCallback(
     (call: PositionedCall) => {
       const name = (id: string) => modelIndex.byId.get(id)?.name ?? id;
+      // On a two-way arrow this is one of its calls; the card offers the other.
       onSelectElement({
         kind: "edge",
         id: archCallSelectionId(call.fromId, call.toId),
@@ -1225,6 +1500,76 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   const visiblePlaceholders = inFocus(layout.placeholders);
   const visibleChips = inFocus(layout.flowChips);
   const visibleModules = inFocus(layout.modules);
+  const visibleSources = useMemo(() => layout.sources.filter((s) => s.parentId === focusId), [layout, focusId]);
+  const visibleEntryLinks = useMemo(
+    () => layout.entryLinks.filter((l) => l.parentId === focusId),
+    [layout, focusId]
+  );
+
+  // The journey a level reads by: the one you point at or picked. At rest nothing is lit but the
+  // ways in, so the start is the one thing that stands out.
+  const levelCards = useMemo(
+    () => layout.layers.filter((l) => l.parentId === focusId && !l.open),
+    [layout, focusId]
+  );
+  const levelNodes = useMemo(() => levelCards.map((l) => l.layer), [levelCards]);
+  const journeyFlowId = highlightFlowId ?? null;
+  // Who calls whom: built once per snapshot, read on every journey hover.
+  const callIndex = useMemo(() => buildCallIndex(snapshot.edges, snapshot.nodes), [snapshot.edges, snapshot.nodes]);
+  const journey = useMemo(() => {
+    if (!journeyFlowId) return null;
+    // A hand-off is lit only where one step's code really calls the next one's.
+    const callsNext = stepCallsNext(scenarioById.get(journeyFlowId), callIndex);
+    const { visits, handoffs } = journeyPath(journeyFlowId, levelNodes, callsNext);
+    if (visits.length === 0) return null;
+    const first = levelNodes.find((l) => l.id === visits[0]);
+    const kind = scenarioById.get(journeyFlowId)?.triggerKind;
+    let sourceId: string | null = null;
+    if (first && startsIn(first, journeyFlowId)) {
+      // Its own chip, or the "more" chip it is folded into.
+      const holds = (src: EntrySource) => src.kind === kind && src.targets.includes(first.id);
+      sourceId = visibleSources.find((s) => holds(s.source) || (s.source.members ?? []).some(holds))?.id ?? null;
+    } else if (first) {
+      // It came in from the layer outside the level its step just before ran in, when that layer is
+      // a way in here (on its own chip, or folded into the "more" chip).
+      const before = (firstStep(first, journeyFlowId) ?? 0) - 1;
+      // Only when that step really calls the first one here.
+      const caller = visibleSources
+        .flatMap((s) => [s.source, ...(s.source.members ?? [])])
+        .find((src) => src.callerId && modelIndex.byId.get(src.callerId)?.flowSteps?.[journeyFlowId]?.includes(before));
+      const chip =
+        caller?.callerId && caller.targets.includes(first.id) && before >= 0 && callsNext(before)
+          ? sourceHolding(visibleSources.map((s) => s.source), caller.callerId)
+          : undefined;
+      sourceId = chip?.id ?? null;
+    }
+    const stepOf = new Map<string, number[]>();
+    visits.forEach((id, i) => stepOf.set(id, [...(stepOf.get(id) ?? []), i + 1]));
+    return { visits, stepOf, handoffs, sourceId };
+  }, [journeyFlowId, levelNodes, scenarioById, visibleSources, modelIndex, callIndex]);
+  const journeyActive = Boolean(journey);
+  const levelCalls = visibleCalls.filter((c) => c.parentId === focusId);
+  const busyLevel = levelCalls.length > levelCards.length * BUSY_CALLS_PER_LAYER;
+  const heaviestCall = Math.max(1, ...levelCalls.map((c) => c.weight));
+  const isQuiet = (call: PositionedCall) =>
+    !journeyAlong(call, journey?.handoffs) &&
+    (call.back || (busyLevel && call.weight < heaviestCall * QUIET_WEIGHT_SHARE));
+  const nameOfLayer = useCallback((id: string) => modelIndex.byId.get(id)?.name ?? id, [modelIndex]);
+  const handlePickSource = useCallback(
+    (item: PositionedSource) => {
+      const { source } = item;
+      if (source.kind === "caller" && source.callerId) {
+        onSelectElement({ kind: "layer", id: source.callerId });
+        return;
+      }
+      // A way in shows the main journey that starts that way.
+      const layerOf = levelNodes.find((l) => l.id === source.targets[0]);
+      const flow = layerOf ? journeysStartingWith(source.kind, layerOf, scenarios, focusId === null)[0] : undefined;
+      if (flow) onSelectElement({ kind: "scenario", id: flow.id });
+      else if (source.targets[0]) onSelectElement({ kind: "layer", id: source.targets[0] });
+    },
+    [levelNodes, scenarios, focusId, onSelectElement]
+  );
 
   // What glass sheets anchor to (sub-layer cards, or a leaf's modules) and must keep clear of.
   const sheetGeometry = useMemo(() => {
@@ -1251,6 +1596,15 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     for (const c of layout.flowChips) {
       if (focusId && c.layerId !== focusId) continue;
       obstacles.push({ id: `flow:${c.layerId}:${c.flowId ?? "more"}`, bounds: c.bounds });
+    }
+    for (const s of layout.sources) {
+      if (s.parentId !== focusId) continue;
+      obstacles.push({ id: s.id, bounds: s.bounds });
+    }
+    for (const l of layout.layers) {
+      // "Starts here", or a journey's step numbers, sit on the top edge of the level's cards.
+      if (l.open || l.parentId !== focusId) continue;
+      obstacles.push({ id: `entry-mark:${l.id}`, bounds: entryMarkBox(l.bounds) });
     }
     for (const s of layout.sections) {
       if (focusId && s.layerId !== focusId) continue;
@@ -1281,26 +1635,33 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     return clear(above) ? above : below;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projection.levelNotes.length, layout, focusId, sheetGeometry]);
+  // The arrow the card's Uses / Used by points at: a two-way arrow stands for both directions.
   const cardCall = highlightedCall
-    ? visibleCalls.find((c) => c.fromId === highlightedCall.fromId && c.toId === highlightedCall.toId)
+    ? visibleCalls.find(
+        (c) =>
+          (c.fromId === highlightedCall.fromId && c.toId === highlightedCall.toId) ||
+          (c.both && c.fromId === highlightedCall.toId && c.toId === highlightedCall.fromId)
+      )
     : undefined;
   const hoveredCall =
     (hoveredCallId ? visibleCalls.find((c) => c.id === hoveredCallId) : undefined) ?? cardCall;
   const litCallId = hoveredCall?.id ?? null;
-  const nameOfLayer = (id: string) => layout.layers.find((l) => l.id === id)?.layer.name ?? id;
   const sectionCaption = {
     flows: t("architecture.sections.flows"),
     modules: t("architecture.sections.modules")
   } as const;
 
   // An arrow says in words which way it goes ("Storage uses Settings"), then why when that is known.
+  // A two-way arrow says both ways, and both reasons.
   const callLabelText = hoveredCall
     ? {
-        uses: t("architecture.callUses", {
-          from: nameOfLayer(hoveredCall.fromId),
-          to: nameOfLayer(hoveredCall.toId)
-        }),
-        why: hoveredCall.why
+        uses: [
+          t("architecture.callUses", { from: nameOfLayer(hoveredCall.fromId), to: nameOfLayer(hoveredCall.toId) }),
+          ...(hoveredCall.both
+            ? [t("architecture.callUses", { from: nameOfLayer(hoveredCall.toId), to: nameOfLayer(hoveredCall.fromId) })]
+            : [])
+        ].join(" · "),
+        why: callReason(hoveredCall)
       }
     : null;
 
@@ -1313,7 +1674,8 @@ export const ArchitectureMap = memo(function ArchitectureMap({
           : l.bounds
       ),
       ...visibleChips.map((c) => c.bounds),
-      ...visibleModules.map((m) => m.bounds)
+      ...visibleModules.map((m) => m.bounds),
+      ...visibleSources.map((s) => s.bounds)
     ].map((b) => grow(boxOf(b), PLACEMENT_CLEARANCE));
     return placeCallLabel(hoveredCall, callLabelText, obstacles);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1334,7 +1696,14 @@ export const ArchitectureMap = memo(function ArchitectureMap({
           ? "calledBy"
           : "beside";
     const rank = { calls: 0, calledBy: 1, beside: 2 } as const;
+    // A layer that calls in is already drawn as a way in, with an arrow to where it lands.
+    const drawnAsSource = new Set(
+      layout.sources
+        .filter((s) => s.parentId === focusId)
+        .flatMap((s) => [s.source, ...(s.source.members ?? [])].map((m) => m.callerId))
+    );
     return siblings
+      .filter((s) => !drawnAsSource.has(s.id))
       .map((s) => ({ s, rel: relation(s) }))
       .sort((a, b) => rank[a.rel] - rank[b.rel])
       .slice(0, MAX_NEIGHBOURS)
@@ -1500,7 +1869,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
         <svg className="fl-world-edges-svg fl-arch-calls" aria-hidden="true">
           <defs>
             {/* One arrow per call state (CSS picks it): calls fade without SVG opacity. */}
-            {["flArchArrow", "flArchArrowHot", "flArchArrowDim", "flArchArrowDraft", "flArchArrowDraftRemove"].map((id) => (
+            {["flArchArrow", "flArchArrowHot", "flArchArrowDim", "flArchArrowDraft", "flArchArrowDraftRemove", "flArchArrowEntry"].map((id) => (
               <marker
                 key={id}
                 id={id}
@@ -1515,23 +1884,58 @@ export const ArchitectureMap = memo(function ArchitectureMap({
               </marker>
             ))}
           </defs>
-          {visibleCalls.map((call) => (
-            <CallEdge
-              key={call.id}
-              call={call}
-              hovered={litCallId === call.id || callTouches(call, hoveredLayerId)}
-              selected={selectedCallId === `${call.fromId}->${call.toId}`}
-              dimmed={
-                litCallId
-                  ? litCallId !== call.id
-                  : Boolean(hoveredLayerId) && !callTouches(call, hoveredLayerId)
+          {visibleCalls.map((call) => {
+            const onPath = journeyAlong(call, journey?.handoffs);
+            return (
+              <CallEdge
+                key={call.id}
+                call={call}
+                hovered={litCallId === call.id || callTouches(call, hoveredLayerId)}
+                selected={
+                  selectedCallId === `${call.fromId}->${call.toId}` ||
+                  (call.both && selectedCallId === `${call.toId}->${call.fromId}`)
+                }
+                dimmed={
+                  litCallId
+                    ? litCallId !== call.id
+                    : hoveredLayerId
+                      ? !callTouches(call, hoveredLayerId)
+                      : journeyActive && !onPath
+                }
+                quiet={isQuiet(call)}
+                onJourney={onPath}
+                onHover={setHoveredCallId}
+                onSelect={handleSelectCall}
+                draft={projection.calls.get(`${call.fromId}->${call.toId}`)?.kind}
+              />
+            );
+          })}
+          {visibleEntryLinks.map((link) => (
+            <EntryLinkEdge
+              key={link.id}
+              link={link}
+              state={
+                journey?.sourceId === link.sourceId && journey.visits[0] === link.toId
+                  ? journeyActive
+                    ? "active"
+                    : null
+                  : journeyActive
+                    ? "dimmed"
+                    : null
               }
-              onHover={setHoveredCallId}
-              onSelect={handleSelectCall}
-              draft={projection.calls.get(`${call.fromId}->${call.toId}`)?.kind}
             />
           ))}
         </svg>
+
+        {visibleSources.map((item) => (
+          <SourceChip
+            key={item.id}
+            item={item}
+            nameOf={nameOfLayer}
+            active={journeyActive && journey?.sourceId === item.id}
+            onPick={handlePickSource}
+          />
+        ))}
 
         {closedLayers.map((item) => {
           const ghost = projection.ghosts.get(item.id);
@@ -1554,7 +1958,22 @@ export const ArchitectureMap = memo(function ArchitectureMap({
               item={item}
               flowCount={flowCountOf(item.layer)}
               selected={selectedLayerId === item.id}
-              onFlow={Boolean(highlightFlowId && item.layer.flows.includes(highlightFlowId))}
+              onFlow={Boolean(
+                journeyActive
+                  ? journey?.stepOf.has(item.id)
+                  : highlightFlowId && item.layer.flows.includes(highlightFlowId)
+              )}
+              offJourney={journeyActive && item.parentId === focusId && !journey?.stepOf.has(item.id)}
+              entryMark={
+                // A walkthrough numbers the cards itself.
+                walk || item.parentId !== focusId
+                  ? undefined
+                  : journeyActive
+                    ? journey?.stepOf.get(item.id)
+                    : item.entry
+                      ? "start"
+                      : undefined
+              }
               onSelect={handleSelectLayer}
               onDive={onDive}
               onHover={setHoveredLayerId}
@@ -1566,6 +1985,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
             />
           );
         })}
+
 
         {closedLayers.map((item) => {
           const marks = projection.marks.get(item.id);

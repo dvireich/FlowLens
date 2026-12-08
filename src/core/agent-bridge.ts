@@ -14,11 +14,13 @@ import { createForgePullRequest, resolveAzdoAuth, resolveGitHubAuth } from "./fo
 import { filesInLayer, findArchitectureLayer } from "./architecture-model.js";
 import { runCmd } from "./git-utils.js";
 import { renderLanguageInstruction } from "./language.js";
+import { detectedStarts } from "./flow-starts.js";
 import { loadSkillMarkdown } from "./skill-loader.js";
 import { createTranslator, type LanguageCode, type Translator } from "../i18n/index.js";
 import type {
   AgentRunState,
   ApplyChangesRequest,
+  ArchitectureLayerNode,
   AskStage,
   DeepQuestionRequest,
   DeepQuestionResponse,
@@ -283,6 +285,25 @@ function buildScenarioContext(
   return { contextMarkdown, referencedFiles, deterministicSummary };
 }
 
+/**
+ * Where control enters a layer, the way the map draws it: journeys found in the code that start in
+ * it (a route, a command, a timer, a person on screen), and layers further out that call into it.
+ */
+function waysIn(snapshot: MoleCodeSnapshot, layer: ArchitectureLayerNode): string[] {
+  // The same rule the map draws its ways in by.
+  const byId = new Map((snapshot.scenarios ?? []).map((sc) => [sc.id, sc]));
+  const siblings =
+    (layer.parentId ? findArchitectureLayer(snapshot.architecture, layer.parentId)?.children : snapshot.architecture?.layers) ?? [layer];
+  const starts = detectedStarts(siblings, byId, !layer.parentId)
+    .filter((s) => s.layerId === layer.id)
+    .slice(0, 6)
+    .map(({ journey }) => `- starts here: ${journey.title} (${journey.triggerLabel})`);
+  const callers = (layer.enteredFrom ?? [])
+    .slice(0, 6)
+    .map((e) => `- called from ${findArchitectureLayer(snapshot.architecture, e.fromLayerId)?.name ?? e.fromLayerId}`);
+  return [...starts, ...callers];
+}
+
 /** The journey a question is about: by its id, or by one of its steps (a step with no part of its own). */
 function questionScenario(snapshot: MoleCodeSnapshot, id: string): FlowScenario | undefined {
   return (snapshot.scenarios ?? []).find((sc) => sc.id === id || sc.steps.some((st) => st.id === id));
@@ -367,6 +388,7 @@ function buildElementContext(
     sections.push(
       `Selected Architecture Layer: ${archLayer.name}`,
       `Purpose: ${archLayer.purpose}`,
+      `Where control comes in:\n${waysIn(snapshot, archLayer).join("\n") || "- only from the layers beside it"}`,
       `Calls:\n${[...callsOut, ...callsIn].join("\n") || "- none"}`,
       `Modules (${files.length}): ${files.slice(0, 40).join(", ")}`,
       `Flows through it (${flows.length}):\n` +

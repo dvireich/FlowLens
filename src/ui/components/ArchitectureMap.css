@@ -451,6 +451,133 @@ html.fl-map-interacting .fl-arch-plane * {
   stroke-opacity: 0.3;
   marker-end: url(#flArchArrowDim);
 }
+/* Two-way calls carry a head at both ends; the start head follows the line's state. */
+.fl-arch-call.is-both.is-hovered .fl-arch-call-line {
+  marker-start: url(#flArchArrowHot);
+}
+.fl-arch-call.is-both.is-dimmed .fl-arch-call-line,
+.fl-arch-call.is-both.is-quiet .fl-arch-call-line {
+  marker-start: url(#flArchArrowDim);
+}
+/* Weak calls on a busy level, and calls that run back against the flow, stay faint until hovered. */
+.fl-arch-call.is-quiet .fl-arch-call-line {
+  stroke-opacity: 0.28;
+  marker-end: url(#flArchArrowDim);
+}
+/* A journey you point at or pick lights up its hand-offs. */
+.fl-arch-call.is-on-journey .fl-arch-call-line {
+  stroke: var(--fl-cyan);
+  stroke-opacity: 1;
+}
+/* Only the head the journey runs toward lights up. */
+.fl-arch-call.is-journey-end .fl-arch-call-line,
+.fl-arch-call.is-journey-both .fl-arch-call-line {
+  marker-end: url(#flArchArrowEntry);
+}
+.fl-arch-call.is-both.is-journey-start .fl-arch-call-line,
+.fl-arch-call.is-both.is-journey-both .fl-arch-call-line {
+  marker-start: url(#flArchArrowEntry);
+}
+
+/* Ways in: who or what starts the level, at its leading edge ------------------------------- */
+.fl-arch-plane .fl-arch-source {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--fl-cyan-border);
+  background: var(--fl-bg-surface);
+  color: var(--fl-text-primary);
+  text-align: start;
+  cursor: pointer;
+  z-index: 3;
+}
+.fl-arch-source:hover,
+.fl-arch-source.is-active {
+  border-color: var(--fl-cyan);
+  background: var(--fl-cyan-bg);
+}
+.fl-arch-source-icon {
+  flex: none;
+  color: var(--fl-cyan);
+}
+.fl-arch-source-label {
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 16px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-arch-entry-line {
+  fill: none;
+  stroke: var(--fl-cyan);
+  stroke-width: 2.2px;
+  stroke-linecap: round;
+  stroke-opacity: 0.9;
+}
+#flArchArrowEntry .fl-arch-arrow-head {
+  fill: var(--fl-cyan);
+  fill-opacity: 1;
+}
+.fl-arch-entry-link.is-active .fl-arch-entry-line {
+  stroke-width: 3px;
+  stroke-opacity: 1;
+}
+/* A start guessed from the calls, or a way into a layer the level does not mainly start from: drawn
+   quieter. Dashes cost a repaint of every tile they cross in software compositing, so the map uses none. */
+.fl-arch-entry-link.is-quiet .fl-arch-entry-line {
+  stroke-width: 1.6px;
+  stroke-opacity: 0.5;
+}
+.fl-arch-entry-link.is-dimmed .fl-arch-entry-line {
+  stroke-opacity: 0.3;
+}
+
+/* "Starts here", or the step number while a journey is shown, on a card's top edge. */
+.fl-arch-entry-mark {
+  position: absolute;
+  top: -11px;
+  inset-inline-start: 14px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+  z-index: 3;
+}
+.fl-arch-entry-pill,
+.fl-arch-step-badge {
+  box-sizing: border-box;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--fl-cyan);
+  background: var(--fl-bg-elevated);
+  color: var(--fl-text-primary);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.fl-arch-entry-pill {
+  padding: 0 9px;
+}
+.fl-arch-step-badge {
+  justify-content: center;
+  min-width: 22px;
+  padding: 0 6px;
+  border-width: 1.5px;
+  color: var(--fl-cyan);
+}
+/* While a journey is shown, the layers it doesn't reach step back. */
+.fl-arch-layer-card.is-off-journey {
+  opacity: 0.45;
+}
+
 .fl-arch-call-label {
   position: absolute;
   box-sizing: border-box;
