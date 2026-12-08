@@ -272,13 +272,28 @@ export async function startMoleCodeServer(
     analysisSeq++;
   });
   const latestAnalysisId = (): string => `${serverStart}.${analysisSeq.toString(36)}`;
+  // A snapshot is tied to the reading of the code it shows (the engine knows), not to the latest
+  // one: a re-read that changed nothing keeps the snapshot on screen, and one composed from it later
+  // (a draft, a build's progress) belongs to the same reading.
+  const readingIds = new WeakMap<object, string>();
+  let readingSeq = 0;
+  const analysisIdOf = (snap: MoleCodeSnapshot): string => {
+    const reading = engine.analysisOf(snap);
+    if (!reading) return latestAnalysisId();
+    let id = readingIds.get(reading);
+    if (!id) {
+      id = `${serverStart}.r${(++readingSeq).toString(36)}`;
+      readingIds.set(reading, id);
+    }
+    return id;
+  };
   /** The analysis each recent snapshot id came from. */
   const snapshotAnalyses = new Map<string, string>();
   const SNAPSHOT_IDS_KEPT = 256;
   const registerSnapshot = (snap: MoleCodeSnapshot): string => {
     const id = snapshotIdOf(snap);
     if (!snapshotAnalyses.has(id)) {
-      snapshotAnalyses.set(id, latestAnalysisId());
+      snapshotAnalyses.set(id, analysisIdOf(snap));
       if (snapshotAnalyses.size > SNAPSHOT_IDS_KEPT) {
         snapshotAnalyses.delete(snapshotAnalyses.keys().next().value!);
       }

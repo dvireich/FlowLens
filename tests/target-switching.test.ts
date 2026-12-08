@@ -425,6 +425,28 @@ describe("Target and folder endpoints", () => {
     // Reading it again unchanged keeps the snapshot (and its details valid)...
     const same = await fetch(`${srv.url}api/refresh`, { method: "POST", body: "{}" });
     expect(same.headers.get("x-molecode-snapshot-id")).toBe(id);
+    // ...and a draft drawn over it afterwards belongs to that same reading: what the map asks still loads.
+    const previousHome = process.env.MOLECODE_HOME;
+    process.env.MOLECODE_HOME = createTempDir("home");
+    try {
+      const layerId = (await srv.engine.getSnapshot()).architecture!.layers[0]!.id;
+      const drawn = await srv.engine.draftChange({ levelId: "root", scope: { kind: "layer", layerId }, intent: "Retry failed orders" });
+      expect(drawn.ok).toBe(true);
+      const withDraft = await fetch(`${srv.url}api/snapshot?lod=0`);
+      expect(withDraft.headers.get("x-molecode-snapshot-id")).not.toBe(id);
+      expect(withDraft.headers.get("x-molecode-analysis")).toBe(lean.headers.get("x-molecode-analysis"));
+      const fromMapBefore = await fetch(`${srv.url}api/node/${encodeURIComponent(partId.id)}/detail?snapshot=${id}`);
+      expect(fromMapBefore.status).toBe(200);
+      // The map on screen asks for its level's layers with the id it shows, and gets the draft.
+      const level = await fetch(`${srv.url}api/layer/root?snapshot=${id}`);
+      expect(level.status).toBe(200);
+      const { overlays } = (await level.json()) as { overlays: Array<{ kind: string }> };
+      expect(overlays.map((o) => o.kind)).toContain("draft");
+      srv.engine.discardDraft();
+    } finally {
+      if (previousHome === undefined) delete process.env.MOLECODE_HOME;
+      else process.env.MOLECODE_HOME = previousHome;
+    }
     // ...an edit makes a new analysis: lines and code from before no longer match.
     write(repoB, "src/parts/Part1.ts", "export class Part1 {\n  run(): number {\n    return 1001;\n  }\n}\n");
     const refreshed = await fetch(`${srv.url}api/refresh`, { method: "POST", body: "{}" });

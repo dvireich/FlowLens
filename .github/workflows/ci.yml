@@ -114,7 +114,7 @@ jobs:
 
       # Feature specs: every feature's end-to-end spec runs in CI, not only on a developer's machine.
       - name: Run feature end-to-end specs
-        run: npx playwright test tests/e2e/target-switching.spec.ts tests/e2e/level-caption.spec.ts --reporter=list
+        run: npx playwright test tests/e2e/target-switching.spec.ts tests/e2e/level-caption.spec.ts tests/e2e/design-draft.spec.ts --reporter=list
 
   perf:
     name: Performance budget
