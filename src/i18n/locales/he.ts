@@ -456,6 +456,15 @@ export const he: typeof en = {
     }
   },
   targets: {
+    loading: {
+      title: "פותחים את {target}",
+      phases: {
+        resolving: "מאתרים את המאגר",
+        reading: "קוראים את הקבצים",
+        analysing: "מבינים איך החלקים מתחברים",
+        drawing: "מציירים את המפה"
+      }
+    },
     errors: {
       pathNotFound: "לא מצאנו את {path}. כדאי לבדוק את הנתיב ולנסות שוב.",
       notADirectory: "{path} הוא קובץ. צריך לבחור תיקייה.",
@@ -464,6 +473,14 @@ export const he: typeof en = {
       notReadable: "ל-MoleCode אין הרשאה לקרוא את {path}.",
       emptyTarget: "לא נמצא ב-{path} קוד ש-MoleCode יודע לקרוא. המפה הנוכחית נשארת."
     }
+  },
+  workingLine: {
+    count: "{done} מתוך {total}",
+    elapsed: "{seconds} שניות",
+    remaining: "עוד כ-{seconds} שניות",
+    retry: "לנסות שוב",
+    stop: "לעצור",
+    dismiss: "סגירה"
   },
   composer: {
     placeholders: {
