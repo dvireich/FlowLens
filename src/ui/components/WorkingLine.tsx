@@ -82,13 +82,13 @@ export function WorkingLine({
   const fraction =
     count?.total ? Math.min(1, Math.max(0, count.done / count.total)) : null;
   const detail = failed ? error! : phase;
-  // Past a minute the elapsed time reads like a clock ("4:43"), left to right in every language.
-  const duration = (seconds: number, key: "elapsed" | "remaining"): string =>
+  // The elapsed time reads like a clock ("0:07", "4:43"), left to right in every language.
+  const clock = (seconds: number): string =>
+    `${Math.floor(seconds / MINUTE)}:${String(seconds % MINUTE).padStart(2, "0")}`;
+  const remaining = (seconds: number): string =>
     seconds < MINUTE
-      ? t(`workingLine.${key}`, { seconds })
-      : key === "elapsed"
-        ? `${Math.floor(seconds / MINUTE)}:${String(seconds % MINUTE).padStart(2, "0")}`
-        : t("workingLine.remainingMinutes", { minutes: Math.ceil(seconds / MINUTE) });
+      ? t("workingLine.remaining", { seconds })
+      : t("workingLine.remainingMinutes", { minutes: Math.ceil(seconds / MINUTE) });
   const sentence = detail ? `${title} · ${detail}` : title;
 
   return (
@@ -96,8 +96,6 @@ export function WorkingLine({
       className={`fl-working-line fl-glass-surface${failed ? " is-error" : ""}${working ? "" : " is-still"}`}
       data-testid={testId}
       data-state={failed ? "error" : tone}
-      role={failed ? "alert" : "status"}
-      aria-live={failed ? "assertive" : "polite"}
     >
       {failed ? (
         <AlertCircle size={14} className="fl-working-line-icon" aria-hidden="true" />
@@ -106,7 +104,14 @@ export function WorkingLine({
       ) : (
         <span className="fl-working-line-pulse" aria-hidden="true" />
       )}
-      <span className="fl-working-line-text" title={sentence} dir="auto">
+      {/* Only what changes in meaning is announced: the step or the error, never the ticking counts. */}
+      <span
+        className="fl-working-line-text"
+        title={sentence}
+        dir="auto"
+        role={failed ? "alert" : "status"}
+        aria-live={failed ? "assertive" : "polite"}
+      >
         <span className="fl-working-line-title">{title}</span>
         {detail && <span className="fl-working-line-phase">{detail}</span>}
       </span>
@@ -118,12 +123,12 @@ export function WorkingLine({
         </span>
       ) : null}
       {working && remainingSeconds > 0 ? (
-        <span className="fl-working-line-meta">{duration(remainingSeconds, "remaining")}</span>
+        <span className="fl-working-line-meta">{remaining(remainingSeconds)}</span>
       ) : (
         working &&
         elapsedSeconds > 0 && (
           <span className="fl-working-line-meta" data-testid={`${testId}-elapsed`} dir="ltr">
-            {duration(elapsedSeconds, "elapsed")}
+            {clock(elapsedSeconds)}
           </span>
         )
       )}
@@ -155,7 +160,14 @@ export function WorkingLine({
         </span>
       )}
       {working && (
-        <span className="fl-working-line-track" aria-hidden="true">
+        <span
+          className="fl-working-line-track"
+          role="progressbar"
+          aria-label={sentence}
+          aria-valuemin={fraction === null ? undefined : 0}
+          aria-valuemax={fraction === null ? undefined : 100}
+          aria-valuenow={fraction === null ? undefined : Math.round(fraction * 100)}
+        >
           <span
             className={`fl-working-line-bar${fraction === null ? " is-indeterminate" : ""}`}
             style={fraction === null ? undefined : { transform: `scaleX(${fraction})` }}

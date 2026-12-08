@@ -49,3 +49,5 @@ export function isCurrentTarget(recent: RecentTarget, target: ResolvedTarget): b
       return true;
   }
 }
+
+export { targetKey } from "../core/target-key";

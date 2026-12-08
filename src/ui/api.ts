@@ -1431,6 +1431,70 @@ const inFlightFlowDetail = new Map<
   Promise<{ flow: FlowScenario; nodes: ArchNode[]; layers: MapLayer[] } | null>
 >();
 
+/**
+ * Which map the detail caches belong to (its target) and the snapshot on screen. Details are
+ * fetched by ids that another repository can share: each request names the snapshot it is for, the
+ * server refuses it (409) when it now holds another target, and an answer that lands after the
+ * target changed here is dropped, never cached or shown on the new map.
+ */
+let detailScope = "";
+let shownSnapshotId = "";
+/** The reading of the code the map on screen comes from; details from another are never shown. */
+let shownAnalysis = "";
+const ANALYSIS_ID_HEADER = "X-MoleCode-Analysis";
+
+/** The id and analysis the server gave a snapshot (from its answer). */
+const snapshotIdentity = new WeakMap<object, { id: string; analysis: string }>();
+
+export function snapshotIdOf(snapshot: unknown): string {
+  return snapshot && typeof snapshot === "object" ? snapshotIdentity.get(snapshot)?.id ?? "" : "";
+}
+
+function withSnapshotId(snapshot: MoleCodeSnapshot, id: string, headers?: Headers): MoleCodeSnapshot {
+  if (id) snapshotIdentity.set(snapshot, { id, analysis: headers?.get(ANALYSIS_ID_HEADER) ?? "" });
+  return snapshot;
+}
+
+/** A copy of a snapshot (code merged in, a hydrated flow) is still that snapshot. */
+export function keepSnapshotIdentity<T extends object>(from: object, copy: T): T {
+  const identity = snapshotIdentity.get(from);
+  if (identity && copy !== from) snapshotIdentity.set(copy, identity);
+  return copy;
+}
+
+/**
+ * Call with the snapshot put on screen. Another analysis (a switch, a refresh, another target)
+ * empties every detail cache; the AI re-publishing the same analysis keeps them.
+ */
+export function setDetailScope(scope: string, snapshot: MoleCodeSnapshot): void {
+  const identity = snapshotIdentity.get(snapshot);
+  shownSnapshotId = identity?.id || shownSnapshotId;
+  shownAnalysis = identity?.analysis ?? "";
+  const nextScope = `${scope}#${shownAnalysis}`;
+  if (nextScope === detailScope) return;
+  detailScope = nextScope;
+  clearClientFlowDetailCache();
+  clearClientLayerDetailCache();
+}
+
+/** A detail answer belongs on the map on screen: same scope, and the same analysis. */
+function answersShownMap(scope: string, headers: Headers): boolean {
+  const analysis = headers.get(ANALYSIS_ID_HEADER) ?? "";
+  return scope === detailScope && (!analysis || !shownAnalysis || analysis === shownAnalysis);
+}
+
+/** A detail URL that names the snapshot on screen, so the server can refuse another target's. */
+function detailUrl(path: string): string {
+  if (!shownSnapshotId) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}snapshot=${encodeURIComponent(shownSnapshotId)}`;
+}
+
+/** Resolves to null when the target changed while `request` ran. */
+function inScope<T>(request: Promise<T | null>): Promise<T | null> {
+  const scope = detailScope;
+  return request.then((value) => (scope === detailScope ? value : null));
+}
+
 export function clearClientFlowDetailCache(): void {
   flowDetailCache.clear();
   inFlightFlowDetail.clear();
@@ -1447,14 +1511,17 @@ export function fetchNodeDetail(nodeId: string): Promise<ArchNode | null> {
   if (!nodeId || isDemoModeRequested()) return Promise.resolve(null);
   const cached = nodeDetailCache.get(nodeId);
   if (cached) return cached;
-  const req = requestJson<{ node?: unknown }>(`/api/node/${encodeURIComponent(nodeId)}/detail`)
-    .then(({ data }) => (data?.node ? normalizeNode(data.node, 0) : null))
+  const scope = detailScope;
+  const req: Promise<ArchNode | null> = requestJson<{ node?: unknown }>(
+    detailUrl(`/api/node/${encodeURIComponent(nodeId)}/detail`)
+  )
+    .then(({ data, headers }) => (answersShownMap(scope, headers) && data?.node ? normalizeNode(data.node, 0) : null))
     .catch(() => {
-      nodeDetailCache.delete(nodeId);
+      if (nodeDetailCache.get(nodeId) === req) nodeDetailCache.delete(nodeId);
       return null;
     });
   nodeDetailCache.set(nodeId, req);
-  return req;
+  return inScope(req);
 }
 
 export async function fetchFlowDetail(
@@ -1475,12 +1542,14 @@ export async function fetchFlowDetail(
   if (inflight) {
     return inflight;
   }
-  const req = requestJson<{
+  const scope = detailScope;
+  const req: Promise<{ flow: FlowScenario; nodes: ArchNode[]; layers: MapLayer[] } | null> = requestJson<{
     flow?: unknown;
     nodes?: unknown[];
     layers?: unknown[];
-  }>(`/api/flow/${encodeURIComponent(flowId)}/detail`)
-    .then(({ data }) => {
+  }>(detailUrl(`/api/flow/${encodeURIComponent(flowId)}/detail`))
+    .then(({ data, headers }) => {
+      if (!answersShownMap(scope, headers)) return null;
       if (!data?.flow) return null;
       const normalized = {
         flow: normalizeScenario(data.flow, 0),
@@ -1492,10 +1561,11 @@ export async function fetchFlowDetail(
     })
     .catch(() => null)
     .finally(() => {
-      inFlightFlowDetail.delete(flowId);
+      // Only its own entry: a request for another target may have taken the place meanwhile.
+      if (inFlightFlowDetail.get(flowId) === req) inFlightFlowDetail.delete(flowId);
     });
   inFlightFlowDetail.set(flowId, req);
-  return req;
+  return inScope(req);
 }
 
 /** The overlays of exactly one (level, scope) from `/api/layers`; null in demo mode or on failure. */
@@ -1507,8 +1577,10 @@ export async function fetchScopedLayers(
     return null;
   }
   const query = `level=${level}&scope=${encodeURIComponent(scopeId)}`;
+  const scope = detailScope;
   try {
-    const { data } = await requestJson<{ layers?: unknown[] }>(`/api/layers?${query}`);
+    const { data, headers } = await requestJson<{ layers?: unknown[] }>(detailUrl(`/api/layers?${query}`));
+    if (!answersShownMap(scope, headers)) return null;
     return Array.isArray(data?.layers) ? (data.layers as MapLayer[]) : [];
   } catch {
     return null;
@@ -1539,8 +1611,12 @@ export async function fetchLayerDetail(
   if (options.fresh) inFlightLayerDetail.delete(layerId);
   const inflight = inFlightLayerDetail.get(layerId);
   if (inflight) return inflight;
-  const req = requestJson<Record<string, unknown>>(`/api/layer/${encodeURIComponent(layerId)}`)
-    .then(({ data }) => {
+  const scope = detailScope;
+  const req: Promise<ArchitectureLayerDetail | null> = requestJson<Record<string, unknown>>(
+    detailUrl(`/api/layer/${encodeURIComponent(layerId)}`)
+  )
+    .then(({ data, headers }) => {
+      if (!answersShownMap(scope, headers)) return null;
       const layer = data.layer ? normalizeArchitectureLayer(data.layer) : null;
       const children = Array.isArray(data.children)
         ? data.children
@@ -1564,10 +1640,10 @@ export async function fetchLayerDetail(
     })
     .catch(() => null)
     .finally(() => {
-      inFlightLayerDetail.delete(layerId);
+      if (inFlightLayerDetail.get(layerId) === req) inFlightLayerDetail.delete(layerId);
     });
   inFlightLayerDetail.set(layerId, req);
-  return req;
+  return inScope(req);
 }
 
 export async function fetchSnapshot(options?: {
@@ -1585,8 +1661,9 @@ export async function fetchSnapshot(options?: {
     const endOwnLoad = beginOwnSnapshotLoad();
     try {
       const { data, headers } = await requestJson<unknown>(`/api/snapshot${query}`);
-      acceptSnapshotId(headers.get(SNAPSHOT_ID_HEADER) ?? "");
-      return { snapshot: normalizeSnapshot(data), isDemo: false };
+      const id = headers.get(SNAPSHOT_ID_HEADER) ?? "";
+      acceptSnapshotId(id);
+      return { snapshot: withSnapshotId(normalizeSnapshot(data), id, headers), isDemo: false };
     } finally {
       window.setTimeout(endOwnLoad, 0);
     }
@@ -1672,10 +1749,14 @@ async function pullAnnouncedSnapshot(): Promise<void> {
         announceSnapshot(id);
         break;
       }
+      // With nobody to show it to, it is not taken as seen: the next subscriber fetches it.
+      if (!snapshotGate.deliver) break;
       if (!acceptSnapshotId(id)) continue;
-      snapshotGate.deliver?.(normalizeSnapshot(data));
+      snapshotGate.deliver(withSnapshotId(normalizeSnapshot(data), id, headers));
     } while (snapshotGate.refetch);
   } catch {
+    // After unsubscribing nobody waits for it: no retry.
+    if (!snapshotGate.deliver) return;
     snapshotGate.retryTimer = window.setTimeout(
       () => void pullAnnouncedSnapshot(),
       RETRY_SNAPSHOT_MS
@@ -1709,7 +1790,10 @@ export function beginOwnSnapshotLoad(): () => void {
  * Switches the server to another target. Call between `beginOwnSnapshotLoad()` and its end, so a
  * live snapshot cannot overtake the answer on screen.
  */
-export async function switchTarget(payload: TargetSwitchPayload): Promise<MoleCodeSnapshot> {
+export async function switchTarget(
+  payload: TargetSwitchPayload,
+  requestId?: string
+): Promise<MoleCodeSnapshot> {
   if (isDemoModeRequested()) {
     const demo = createDemoSnapshot();
     const label =
@@ -1726,10 +1810,11 @@ export async function switchTarget(payload: TargetSwitchPayload): Promise<MoleCo
   }
   const { data, headers } = await requestJson<unknown>("/api/target", {
     method: "POST",
-    body: JSON.stringify(payload)
+    body: JSON.stringify({ ...payload, requestId })
   });
-  acceptSnapshotId(headers.get(SNAPSHOT_ID_HEADER) ?? "");
-  return normalizeSnapshot(data);
+  const id = headers.get(SNAPSHOT_ID_HEADER) ?? "";
+  acceptSnapshotId(id);
+  return withSnapshotId(normalizeSnapshot(data), id, headers);
 }
 
 const TARGET_LOAD_PHASES = new Set(["resolving", "reading", "comparing", "analysing", "finished"]);
@@ -1741,6 +1826,8 @@ function normalizeTargetProgress(raw: Record<string, unknown>): TargetLoadProgre
     typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
   return {
     startedAt: raw.startedAt,
+    requestId: asString(raw.requestId) || undefined,
+    snapshotId: asString(raw.snapshotId) || undefined,
     phase: phase as TargetLoadProgress["phase"],
     input: asString(raw.input),
     repoName: asString(raw.repoName) || undefined,
@@ -1819,15 +1906,18 @@ export async function listDirectory(dirPath?: string): Promise<DirectoryListing>
   };
 }
 
-export async function refreshSnapshot(): Promise<MoleCodeSnapshot> {
+/** Reads the code again; null when a newer map (a switch meanwhile) is already on its way. */
+export async function refreshSnapshot(): Promise<MoleCodeSnapshot | null> {
   if (isDemoModeRequested()) {
     return createDemoSnapshot();
   }
-  const { data } = await requestJson<unknown>("/api/refresh", {
+  const { data, headers } = await requestJson<unknown>("/api/refresh", {
     method: "POST",
     body: JSON.stringify({})
   });
-  return normalizeSnapshot(data);
+  const id = headers.get(SNAPSHOT_ID_HEADER) ?? "";
+  if (!acceptSnapshotId(id)) return null;
+  return withSnapshotId(normalizeSnapshot(data), id, headers);
 }
 
 export async function askDeepQuestion(
@@ -2489,6 +2579,7 @@ export function subscribeToLiveEvents(handlers: LiveEventHandlers): () => void {
   return () => {
     disposed = true;
     snapshotGate.deliver = null;
+    window.clearTimeout(snapshotGate.retryTimer);
     if (reconnectTimer !== null) {
       window.clearTimeout(reconnectTimer);
     }

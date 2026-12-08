@@ -14,6 +14,8 @@ import { startMoleCodeServer, type RunningMoleCodeServer } from "../src/server/h
 import type { TargetLoadProgress } from "../src/core/types.js";
 import { targetLoadLabel } from "../src/ui/useTargetLoad.js";
 import { isNewerSnapshotId } from "../src/ui/api.js";
+import { targetKey } from "../src/core/target-key.js";
+import { keepLoadedStepCode } from "../src/ui/keepLoadedStepCode.js";
 
 process.env.MOLECODE_DISABLE_BG_AI = "1";
 
@@ -194,6 +196,48 @@ describe("Switching what the map shows", () => {
     engine.dispose();
   });
 
+  it("lets a switch a later one replaced say nothing more but that it is over", async () => {
+    const repoA = await createRepo("super-a");
+    const repoB = await createRepo("super-b");
+    const repoC = await createRepo("super-c");
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repoA } });
+    await engine.initialize();
+    const events: TargetLoadProgress[] = [];
+    engine.on("load-progress", (p: TargetLoadProgress) => events.push(p));
+
+    const first = engine.loadTarget({ kind: "working", input: repoB }, { requestId: "b" });
+    const second = engine.loadTarget({ kind: "working", input: repoC }, { requestId: "c" });
+    await Promise.all([first, second]);
+    expect((await engine.getSnapshot()).target.repoPath).toBe(repoC);
+
+    const firstC = events.findIndex((e) => e.requestId === "c");
+    const lateB = events.slice(firstC + 1).filter((e) => e.requestId === "b" && e.phase !== "finished");
+    expect(lateB).toEqual([]);
+    const ids = events.filter((e) => e.phase === "resolving").map((e) => e.startedAt);
+    expect(ids[1]).toBeGreaterThan(ids[0]!);
+    engine.dispose();
+  });
+
+  it("knows a target by its place, not by the commit it is at", () => {
+    const at = (headRef: string) => ({ repoPath: "/r", kind: "branch", branchName: "feat", baseRef: "main", headRef });
+    expect(targetKey(at("abc123"))).toBe(targetKey(at("def456")));
+    expect(targetKey({ ...at("x"), branchName: "other" })).not.toBe(targetKey(at("x")));
+    expect(targetKey({ repoPath: "/r", kind: "pr", prMetadata: { number: 7 } })).not.toBe(
+      targetKey({ repoPath: "/r", kind: "pr", prMetadata: { number: 8 } })
+    );
+  });
+
+  it("keeps a journey's loaded code on screen across an update, marked for a fresh load", () => {
+    const step = (id: string, code?: string) => ({ id, title: id, codeSnippet: code }) as never;
+    const snap = (code?: string) =>
+      ({ scenarios: [{ id: "flow", steps: [step("s1", code), step("s2", code)] }] }) as never;
+    const { snapshot, carried } = keepLoadedStepCode(snap("old code"), snap(undefined));
+    expect((snapshot as { scenarios: Array<{ steps: Array<{ codeSnippet?: string }> }> }).scenarios[0]!.steps[0]!.codeSnippet).toBe("old code");
+    expect([...carried]).toEqual(["flow"]);
+    // A map that brings its own code keeps it, and nothing is marked.
+    expect([...keepLoadedStepCode(snap("old code"), snap("new code")).carried]).toEqual([]);
+  });
+
   it("names a target in a few words before the server knows it", () => {
     expect(targetLoadLabel({ kind: "working", input: "C:\\Repositories\\miq" })).toBe("miq");
     expect(targetLoadLabel({ input: "/home/me/code/shop/" })).toBe("shop");
@@ -273,32 +317,62 @@ describe("Target and folder endpoints", () => {
         frames.push(decoder.decode(value));
       }
     }).catch(() => undefined);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    const until = async (seen: (text: string) => boolean): Promise<void> => {
+      for (let i = 0; i < 200 && !seen(frames.join("")); i++) await new Promise((r) => setTimeout(r, 25));
+    };
+    await until((text) => text.includes("event: status"));
+    const before = await fetch(`${srv.url}api/snapshot?lod=0`);
+    const idA = before.headers.get("x-molecode-snapshot-id")!;
+    const nodeA = ((await before.json()) as { nodes: Array<{ id: string }> }).nodes[0]!.id;
 
     const res = await fetch(`${srv.url}api/target`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "working", input: repoB })
+      body: JSON.stringify({ kind: "working", input: repoB, requestId: "switch-1" })
     });
     expect(res.status).toBe(200);
     const id = res.headers.get("x-molecode-snapshot-id");
     expect(id).toBeTruthy();
-    const snap = (await res.json()) as { nodes: Array<{ name: string; methods: unknown[] }> };
+    const snap = (await res.json()) as {
+      nodes: Array<{ id: string; name: string; codeSnippet?: string; methods: Array<{ name: string; codeSnippet?: string }> }>;
+    };
     expect(snap.nodes.length).toBeGreaterThan(120);
-    expect(snap.nodes.every((n) => n.methods.length === 0)).toBe(true);
+    // Names stay (search, previews and cards need them); code loads when a node is opened.
+    const part1 = snap.nodes.find((n) => n.name === "Part1");
+    expect(part1?.methods.map((m) => m.name)).toContain("run");
+    expect(snap.nodes.every((n) => !n.codeSnippet && n.methods.every((m) => !m.codeSnippet))).toBe(true);
     const full = (await srv.engine.getSnapshot()).nodes.find((n) => n.name === "Part1");
-    expect(full?.methods.length).toBeGreaterThan(0);
+    expect(full?.methods[0]?.codeSnippet).toBeTruthy();
 
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await until((text) => text.includes(`id: ${id}\n`) && text.includes('"phase":"finished"'));
     sse.abort();
     await stream;
     const text = frames.join("");
     expect(text).toContain(`event: snapshot\nid: ${id}\ndata: {"type":"snapshot","id":"${id}"}`);
     expect(text).toContain("event: progress");
+    expect(text).toContain('"requestId":"switch-1"');
     expect(text.length).toBeLessThan(20_000);
 
     const lean = await fetch(`${srv.url}api/snapshot?lod=0`);
     expect(lean.headers.get("x-molecode-snapshot-id")).toBe(id);
+
+    // A detail asked for from the map of the repository before: refused, never B's data on A's map.
+    const stale = await fetch(`${srv.url}api/node/${encodeURIComponent(nodeA)}/detail?snapshot=${idA}`);
+    expect(stale.status).toBe(409);
+    const partId = snap.nodes.find((n) => n.name === "Part1") as unknown as { id: string };
+    const current = await fetch(`${srv.url}api/node/${encodeURIComponent(partId.id)}/detail?snapshot=${id}`);
+    expect(current.status).toBe(200);
+    expect(current.headers.get("x-molecode-analysis")).toBe(lean.headers.get("x-molecode-analysis"));
+
+    // Reading it again unchanged keeps the snapshot (and its details valid)...
+    const same = await fetch(`${srv.url}api/refresh`, { method: "POST", body: "{}" });
+    expect(same.headers.get("x-molecode-snapshot-id")).toBe(id);
+    // ...an edit makes a new analysis: lines and code from before no longer match.
+    write(repoB, "src/parts/Part1.ts", "export class Part1 {\n  run(): number {\n    return 1001;\n  }\n}\n");
+    const refreshed = await fetch(`${srv.url}api/refresh`, { method: "POST", body: "{}" });
+    expect(refreshed.headers.get("x-molecode-analysis")).not.toBe(lean.headers.get("x-molecode-analysis"));
+    const afterRefresh = await fetch(`${srv.url}api/node/${encodeURIComponent(part1!.id)}/detail?snapshot=${id}`);
+    expect(afterRefresh.status).toBe(409);
   }, 120_000);
 
   it("lists folders only, git repositories marked, to the same origin only", async () => {

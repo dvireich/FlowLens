@@ -223,6 +223,10 @@ export type TargetLoadPhase = "resolving" | "reading" | "comparing" | "analysing
 export interface TargetLoadProgress {
   /** Which switch this is: the time it started (epoch ms). */
   startedAt: number;
+  /** The id the browser that asked for this switch sent with it. */
+  requestId?: string;
+  /** With `finished`: the snapshot the switch left on screen (the old one when it failed). */
+  snapshotId?: string;
   /** `finished` once the switch is over, whether it worked or not. */
   phase: TargetLoadPhase | "finished";
   /** What was asked for (a path, a branch, a pull request); the repository name once known. */

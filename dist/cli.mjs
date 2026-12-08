@@ -549,7 +549,7 @@ var init_en = __esm({
           phases: {
             resolving: "Finding the repository",
             reading: "Reading its files",
-            comparing: "Checking what changed since the last commit",
+            comparing: "Checking what changed",
             analysing: "Working out how the parts fit together",
             drawing: "Drawing the map"
           }
@@ -565,7 +565,6 @@ var init_en = __esm({
       workingLine: {
         count: "{done} of {total}",
         countOpen: "{done} so far",
-        elapsed: "{seconds}s",
         remaining: "about {seconds}s left",
         remainingMinutes: "about {minutes} min left",
         retry: "Try again",
@@ -2821,7 +2820,7 @@ var init_he = __esm({
           phases: {
             resolving: "\u05DE\u05D0\u05EA\u05E8\u05D9\u05DD \u05D0\u05EA \u05D4\u05DE\u05D0\u05D2\u05E8",
             reading: "\u05E7\u05D5\u05E8\u05D0\u05D9\u05DD \u05D0\u05EA \u05D4\u05E7\u05D1\u05E6\u05D9\u05DD",
-            comparing: "\u05D1\u05D5\u05D3\u05E7\u05D9\u05DD \u05DE\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4 \u05DE\u05D0\u05D6 \u05D4-commit \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF",
+            comparing: "\u05D1\u05D5\u05D3\u05E7\u05D9\u05DD \u05DE\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4",
             analysing: "\u05DE\u05D1\u05D9\u05E0\u05D9\u05DD \u05D0\u05D9\u05DA \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05DE\u05EA\u05D7\u05D1\u05E8\u05D9\u05DD",
             drawing: "\u05DE\u05E6\u05D9\u05D9\u05E8\u05D9\u05DD \u05D0\u05EA \u05D4\u05DE\u05E4\u05D4"
           }
@@ -2837,7 +2836,6 @@ var init_he = __esm({
       workingLine: {
         count: "{done} \u05DE\u05EA\u05D5\u05DA {total}",
         countOpen: "{done} \u05E2\u05D3 \u05E2\u05DB\u05E9\u05D9\u05D5",
-        elapsed: "{seconds} \u05E9\u05E0\u05D9\u05D5\u05EA",
         remaining: "\u05E2\u05D5\u05D3 \u05DB-{seconds} \u05E9\u05E0\u05D9\u05D5\u05EA",
         remainingMinutes: "\u05E2\u05D5\u05D3 \u05DB-{minutes} \u05D3\u05E7\u05D5\u05EA",
         retry: "\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1",
@@ -21519,6 +21517,7 @@ var init_engine = __esm({
       disposed = false;
       /** Bumped by every switch: a read that started before it is stale and is not shown. */
       readGeneration = 0;
+      lastLoadStartedAt = 0;
       constructor(options = {}) {
         super();
         this.currentTargetOpts = options.initialTarget ?? { cwd: process.cwd() };
@@ -21547,7 +21546,7 @@ var init_engine = __esm({
        * repository (never the process's folder), and a target that fails to open, or has no code
        * where the map on screen has some, leaves the map on screen as it is.
        */
-      async loadTarget(opts) {
+      async loadTarget(opts, request = {}) {
         const previous = this.currentTargetOpts;
         const next = {
           cacheDir: previous.cacheDir,
@@ -21555,7 +21554,11 @@ var init_engine = __esm({
           cwd: opts.cwd ?? this.snapshot?.target.repoPath ?? previous.cwd
         };
         const generation = ++this.readGeneration;
-        const progress = this.createLoadProgress(opts);
+        const progress = this.createLoadProgress(
+          opts,
+          request.requestId,
+          () => generation === this.readGeneration
+        );
         try {
           const analysis = await this.readCode(next, progress);
           if (generation !== this.readGeneration && this.snapshot) {
@@ -21583,15 +21586,17 @@ var init_engine = __esm({
        * Says how far a switch is (`load-progress`): every step as it starts, and the file count at
        * most every PROGRESS_INTERVAL_MS, so a large repository does not flood the open maps.
        */
-      createLoadProgress(opts) {
+      createLoadProgress(opts, requestId, isCurrent) {
+        this.lastLoadStartedAt = Math.max(Date.now(), this.lastLoadStartedAt + 1);
         const base = {
-          startedAt: Date.now(),
+          startedAt: this.lastLoadStartedAt,
+          requestId,
           input: opts.input?.trim() || opts.branch || (opts.pr !== void 0 ? `#${opts.pr}` : "")
         };
         let current = { ...base, phase: "resolving" };
         let lastCountAt = 0;
         const emit = () => {
-          this.emit("load-progress", current);
+          if (isCurrent() || current.phase === "finished") this.emit("load-progress", current);
         };
         emit();
         return {
@@ -21618,6 +21623,10 @@ var init_engine = __esm({
           recordRecentTarget(snap.target);
         } catch {
         }
+      }
+      /** The snapshot on screen now, if one was made; never starts a read. */
+      get currentSnapshot() {
+        return this.snapshot;
       }
       async getSnapshot() {
         if (!this.snapshot) {
@@ -23766,7 +23775,7 @@ init_recent_targets();
 init_target_errors();
 
 // src/build-id.ts
-var BUILD_ID = true ? "06c0a85e7926" : "dev";
+var BUILD_ID = true ? "d9e211c5ed2e" : "dev";
 
 // src/server/http-server.ts
 init_i18n();
@@ -23830,7 +23839,7 @@ function sendJson(res, statusCode, payload, options = {}) {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
-      "Access-Control-Expose-Headers": SNAPSHOT_ID_HEADER
+      "Access-Control-Expose-Headers": `${SNAPSHOT_ID_HEADER}, ${ANALYSIS_ID_HEADER}`
     }
   });
   res.end(body);
@@ -23850,8 +23859,12 @@ function toLeanClientSnapshot(snap) {
       codeSnippet: void 0,
       diffHunk: void 0,
       decisions: void 0,
-      fields: [],
-      methods: []
+      methods: n.methods.map((m) => ({
+        ...m,
+        codeSnippet: void 0,
+        diffHunk: void 0,
+        decisions: void 0
+      }))
     })),
     scenarios: (client.scenarios ?? []).map((sc) => ({
       ...sc,
@@ -23866,6 +23879,7 @@ function toLeanClientSnapshot(snap) {
   };
 }
 var SNAPSHOT_ID_HEADER = "X-MoleCode-Snapshot-Id";
+var ANALYSIS_ID_HEADER = "X-MoleCode-Analysis";
 function sameApartFromLanguage(a, b) {
   const withoutLanguage = (s) => JSON.stringify({ ...s, preferences: { ...s.preferences, language: void 0 } });
   return withoutLanguage(a) === withoutLanguage(b);
@@ -23914,8 +23928,39 @@ async function startMoleCodeServer(options = {}) {
     }
     return id;
   };
-  const snapshotSseFrame = (snap) => {
+  let analysisSeq = 0;
+  engine.on("analysis", () => {
+    analysisSeq++;
+  });
+  const latestAnalysisId = () => `${serverStart}.${analysisSeq.toString(36)}`;
+  const snapshotAnalyses = /* @__PURE__ */ new Map();
+  const SNAPSHOT_IDS_KEPT = 256;
+  const registerSnapshot = (snap) => {
     const id = snapshotIdOf(snap);
+    if (!snapshotAnalyses.has(id)) {
+      snapshotAnalyses.set(id, latestAnalysisId());
+      if (snapshotAnalyses.size > SNAPSHOT_IDS_KEPT) {
+        snapshotAnalyses.delete(snapshotAnalyses.keys().next().value);
+      }
+    }
+    return id;
+  };
+  const snapshotHeaders = (snap) => {
+    const id = registerSnapshot(snap);
+    return { [SNAPSHOT_ID_HEADER]: id, [ANALYSIS_ID_HEADER]: snapshotAnalyses.get(id) };
+  };
+  const detailSnapshot = async (reqUrl, res) => {
+    const snap = await engine.getSnapshot();
+    const analysis = snapshotAnalyses.get(registerSnapshot(snap));
+    const asked = reqUrl.searchParams.get("snapshot");
+    if (asked && snapshotAnalyses.get(asked) !== analysis) {
+      sendJson(res, 409, { error: "The map changed while this was asked.", code: "stale_snapshot" });
+      return null;
+    }
+    return { snap, analysis };
+  };
+  const snapshotSseFrame = (snap) => {
+    const id = registerSnapshot(snap);
     return `event: snapshot
 id: ${id}
 data: ${JSON.stringify({ type: "snapshot", id })}
@@ -23932,7 +23977,8 @@ data: ${JSON.stringify(data)}
     if (sseClients.size > 0) broadcastFrame(snapshotSseFrame(snap));
   });
   engine.on("load-progress", (progress) => {
-    broadcastSse("progress", progress);
+    const current = progress.phase === "finished" ? engine.currentSnapshot : null;
+    broadcastSse("progress", current ? { ...progress, snapshotId: registerSnapshot(current) } : progress);
   });
   engine.on("plans", (plans) => {
     broadcastSse("plans", { plans });
@@ -23986,20 +24032,22 @@ data: ${JSON.stringify({ connected: true })}
         const snap = await engine.getSnapshot();
         const lean = reqUrl.searchParams.get("lod") === "0";
         sendJson(res, 200, lean ? toLeanClientSnapshot(snap) : toClientSnapshot(snap), {
-          headers: { [SNAPSHOT_ID_HEADER]: snapshotIdOf(snap) }
+          headers: snapshotHeaders(snap)
         });
         return;
       }
       if (req.method === "GET" && pathname === "/api/layers") {
+        const read = await detailSnapshot(reqUrl, res);
+        if (!read) return;
+        const { snap, analysis } = read;
         const level = Number(reqUrl.searchParams.get("level") ?? "0");
         const scopeId = reqUrl.searchParams.get("scope") ?? SYSTEM_SCOPE_ID;
         if (![0, 1, 2, 3].includes(level)) {
           sendJson(res, 400, { error: "Query 'level' must be 0, 1, 2 or 3." });
           return;
         }
-        const snap = await engine.getSnapshot();
         const layers = produceScopedLayers(snap, level, scopeId);
-        sendJson(res, 200, { level, scopeId, layers });
+        sendJson(res, 200, { level, scopeId, layers }, { headers: { [ANALYSIS_ID_HEADER]: analysis } });
         return;
       }
       if (req.method === "GET" && pathname.startsWith("/api/flow/") && pathname.endsWith("/detail")) {
@@ -24008,7 +24056,9 @@ data: ${JSON.stringify({ connected: true })}
           pathname.length - "/detail".length
         );
         const flowId = decodeURIComponent(rawId);
-        const snap = await engine.getSnapshot();
+        const read = await detailSnapshot(reqUrl, res);
+        if (!read) return;
+        const { snap, analysis } = read;
         const flow = (snap.scenarios ?? []).find((s) => s.id === flowId);
         if (!flow) {
           sendJson(res, 404, { error: `Flow '${flowId}' not found.` });
@@ -24023,12 +24073,14 @@ data: ${JSON.stringify({ connected: true })}
         }
         const nodes = snap.nodes.filter((n) => refNodeIds.has(n.id));
         const layers = produceScopedFlowLayers(snap, flow.id);
-        sendJson(res, 200, { flow, nodes, layers });
+        sendJson(res, 200, { flow, nodes, layers }, { headers: { [ANALYSIS_ID_HEADER]: analysis } });
         return;
       }
       if (req.method === "GET" && pathname.startsWith("/api/layer/")) {
         const layerId = decodeURIComponent(pathname.slice("/api/layer/".length));
-        const snap = await engine.getSnapshot();
+        const read = await detailSnapshot(reqUrl, res);
+        if (!read) return;
+        const { snap, analysis } = read;
         const detail = buildArchitectureLayerDetail(
           snap,
           layerId,
@@ -24038,7 +24090,7 @@ data: ${JSON.stringify({ connected: true })}
           sendJson(res, 404, { error: `Layer '${layerId}' not found.` });
           return;
         }
-        sendJson(res, 200, detail);
+        sendJson(res, 200, detail, { headers: { [ANALYSIS_ID_HEADER]: analysis } });
         return;
       }
       if (req.method === "GET" && pathname.startsWith("/api/node/") && pathname.endsWith("/detail")) {
@@ -24047,13 +24099,15 @@ data: ${JSON.stringify({ connected: true })}
           pathname.length - "/detail".length
         );
         const nodeId = decodeURIComponent(rawId);
-        const snap = await engine.getSnapshot();
+        const read = await detailSnapshot(reqUrl, res);
+        if (!read) return;
+        const { snap, analysis } = read;
         const node = snap.nodes.find((n) => n.id === nodeId);
         if (!node) {
           sendJson(res, 404, { error: `Node '${nodeId}' not found.` });
           return;
         }
-        sendJson(res, 200, { node });
+        sendJson(res, 200, { node }, { headers: { [ANALYSIS_ID_HEADER]: analysis } });
         return;
       }
       if (req.method === "POST" && pathname === "/api/target") {
@@ -24067,9 +24121,9 @@ data: ${JSON.stringify({ connected: true })}
             kind: body.kind,
             // Read in the loaded repository unless the request names one; never the server's folder.
             cwd: body.repoPath?.trim() ? body.repoPath : void 0
-          });
+          }, { requestId: typeof body.requestId === "string" ? body.requestId.slice(0, 64) : void 0 });
           sendJson(res, 200, toLeanClientSnapshot(snap), {
-            headers: { [SNAPSHOT_ID_HEADER]: snapshotIdOf(snap) }
+            headers: snapshotHeaders(snap)
           });
         } catch (err) {
           if (!(err instanceof TargetResolutionError)) throw err;
@@ -24098,7 +24152,7 @@ data: ${JSON.stringify({ connected: true })}
       }
       if (req.method === "POST" && pathname === "/api/refresh") {
         const snap = await engine.refresh();
-        sendJson(res, 200, snap);
+        sendJson(res, 200, toLeanClientSnapshot(snap), { headers: snapshotHeaders(snap) });
         return;
       }
       if (req.method === "POST" && pathname === "/api/ask") {

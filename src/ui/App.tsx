@@ -22,6 +22,8 @@ import {
   fetchAuthStatus,
   fetchFlowDetail,
   fetchNodeDetail,
+  keepSnapshotIdentity,
+  setDetailScope,
   fetchLayerDetail,
   fetchSettings,
   fetchSnapshot,
@@ -73,6 +75,7 @@ import { SheetControlChips } from "./components/SheetControlChips";
 import { WorldMapCanvas } from "./components/WorldMapCanvas";
 import { WorkingLine } from "./components/WorkingLine";
 import { useTargetLoad } from "./useTargetLoad";
+import { keepLoadedStepCode } from "./keepLoadedStepCode";
 import { registerDynamicConcepts } from "./concepts";
 import {
   findNodeForFile,
@@ -89,6 +92,7 @@ import {
 import type {
   AgentRunState,
   ApplyChangesRequest,
+  ArchNode,
   ArchitectureLayerDetail,
   AuthStatusPayload,
   CodeSheetState,
@@ -104,7 +108,7 @@ import type {
   TriggerKind,
   UiTheme
 } from "./types";
-import { isCurrentTarget, targetSummaryLabel, targetSwitchPayloadFor } from "./targets";
+import { isCurrentTarget, targetKey, targetSummaryLabel, targetSwitchPayloadFor } from "./targets";
 import { resolveFallbackLayersFromSnapshot } from "./worldLayoutEngine";
 
 const SettingsModal = lazy(() =>
@@ -130,7 +134,6 @@ function applyDocumentTheme(theme: UiTheme): void {
     // Ignore storage quota errors
   }
 }
-
 export function App() {
   const { t, dir, language, setLanguage } = useI18n();
   const applyLanguagePreference = useCallback(
@@ -150,8 +153,12 @@ export function App() {
     onServerProgress: onTargetLoadProgress,
     drawing: drawTargetLoad,
     clear: clearTargetLoad,
-    endForeign: endForeignTargetLoad
+    abandonForeign: abandonForeignTargetLoad
   } = useTargetLoad(snapshot);
+  /** Journeys whose code was carried over from the map before: loaded afresh when opened. */
+  const carriedFlowsRef = useRef<Set<string>>(new Set());
+  /** Code, methods and fields of nodes opened on a lean map, beside the snapshot (never in it). */
+  const [nodeDetails, setNodeDetails] = useState<Record<string, ArchNode>>({});
   const switchInFlightRef = useRef(false);
   const [recentTargets, setRecentTargets] = useState<RecentTarget[]>([]);
   const [backTarget, setBackTarget] = useState<BackTarget | null>(null);
@@ -233,6 +240,39 @@ export function App() {
   const [composerTrigger, setComposerTrigger] =
     useState<ComposerModeTrigger | null>(null);
 
+  /**
+   * Puts a snapshot on screen and drops everything derived from the one before (details, overlays,
+   * scoped layers): the one path for the first load, a switch, a refresh and live updates. Another
+   * target (a switch here or in another window) also resets the place on the map and the details.
+   */
+  const showSnapshot = useCallback((incoming: MoleCodeSnapshot) => {
+    const prev = snapshotRef.current;
+    const targetChanged = !prev || targetKey(prev.target) !== targetKey(incoming.target);
+    // The same place, read again: code already loaded for journeys stays until it loads afresh.
+    const kept = targetChanged || !prev ? null : keepLoadedStepCode(prev, incoming);
+    const next = kept?.snapshot ?? incoming;
+    // Carried code is a placeholder: an open journey sheet loads it afresh for this snapshot.
+    carriedFlowsRef.current = kept?.carried ?? new Set();
+    setDetailScope(targetKey(next.target), incoming);
+    clearClientFlowDetailCache();
+    clearClientLayerDetailCache();
+    setScopedLayersByFlowId({});
+    setLayerDetails({});
+    setScopeOverlays({});
+    setPlansVersion(0);
+    setSnapshot(next);
+    if (!targetChanged) return;
+    setNodeDetails({});
+    setFocusPath([]);
+    setSelected(null);
+    setCodeSheet(null);
+    setExpandedFlowIds(new Set());
+    setExpandedDesignStepIds(new Set());
+    setCurrentDepth(0);
+    setActiveTriggerFilter("all");
+    setNavigationSeq((s) => s + 1);
+  }, []);
+
   const showTransientError = useCallback((msg: string) => {
     setToastError(msg);
     window.setTimeout(() => {
@@ -253,7 +293,7 @@ export function App() {
     setLoadError(null);
     try {
       const { snapshot: snap } = await fetchSnapshot({ lod: 0 });
-      setSnapshot(snap);
+      showSnapshot(snap);
       void fetchRecentTargets().then(setRecentTargets).catch(() => undefined);
       void fetchServerIsStale().then(setStaleServer).catch(() => undefined);
       if (snap.activeAgentRun) {
@@ -296,16 +336,9 @@ export function App() {
   useEffect(() => {
     const unsubscribe = subscribeToLiveEvents({
       onSnapshot: (nextSnap) => {
-        clearClientFlowDetailCache();
-        clearClientLayerDetailCache();
-        endForeignTargetLoad();
         // A live map (another window's switch, the AI's explanations) renders without freezing.
         startTransition(() => {
-          setScopedLayersByFlowId({});
-          setLayerDetails({});
-          setScopeOverlays({});
-          setPlansVersion(0);
-          setSnapshot(nextSnap);
+          showSnapshot(nextSnap);
           if (nextSnap.activeAgentRun) {
             setAgentRun(nextSnap.activeAgentRun);
           }
@@ -318,7 +351,7 @@ export function App() {
       onTargetProgress: onTargetLoadProgress,
       onConnectionChange: (connected) => {
         // A switch another map started cannot be followed without the live events.
-        if (!connected) endForeignTargetLoad();
+        if (!connected) abandonForeignTargetLoad();
         setSseConnected(connected);
       }
     });
@@ -564,7 +597,8 @@ export function App() {
           ...prev,
           [flowId]: detail.layers
         }));
-        if (!alreadyHasCode) {
+        // A forced reload replaces code carried over from the map before (it may be stale).
+        if (!alreadyHasCode || forceReload) {
           setSnapshot((prev) => {
             if (!prev) return prev;
             const nextScenarios = (prev.scenarios ?? []).map((sc) =>
@@ -574,11 +608,11 @@ export function App() {
             const nextNodes = prev.nodes.map(
               (n) => detailNodeById.get(n.id) ?? n
             );
-            return {
+            return keepSnapshotIdentity(prev, {
               ...prev,
               scenarios: nextScenarios,
               nodes: nextNodes
-            };
+            });
           });
         }
       });
@@ -679,24 +713,36 @@ export function App() {
     [expandedFlowIds.size, hydrateFlowDetail]
   );
 
-  /** Large maps arrive lean: a node's code, methods and fields load when it is opened. */
-  const hydrateNodeDetail = useCallback(async (nodeId: string) => {
-    const lean = snapshotRef.current?.nodes.find((n) => n.id === nodeId);
-    if (!lean || lean.codeSnippet || lean.methods.length > 0 || lean.fields.length > 0) return;
-    const detail = await fetchNodeDetail(nodeId);
-    if (!detail) return;
-    startTransition(() => {
-      setSnapshot((prev) =>
-        prev && prev.nodes.some((n) => n.id === nodeId)
-          ? { ...prev, nodes: prev.nodes.map((n) => (n.id === nodeId ? detail : n)) }
-          : prev
-      );
+  // Large maps arrive lean: the open code sheet's node loads its code beside the snapshot, and
+  // again after a live update (it keeps showing what it had meanwhile).
+  const codeSheetNodeId = codeSheet?.nodeId ?? null;
+  useEffect(() => {
+    if (!codeSheetNodeId || !snapshot) return;
+    const onMap = snapshot.nodes.find((n) => n.id === codeSheetNodeId);
+    if (!onMap || onMap.codeSnippet) return;
+    let current = true;
+    void fetchNodeDetail(codeSheetNodeId).then((detail) => {
+      if (current && detail) setNodeDetails((prev) => ({ ...prev, [detail.id]: detail }));
     });
-  }, []);
+    return () => {
+      current = false;
+    };
+  }, [codeSheetNodeId, snapshot]);
+
+  // An open journey code sheet on a lean map: its flow's code loads again after each update (the
+  // code carried over from the map before stays on screen until it arrives).
+  const codeSheetFlowId = codeSheet?.lens === "scenarios" ? codeSheet.scenarioId ?? null : null;
+  useEffect(() => {
+    if (!codeSheetFlowId || !snapshot) return;
+    const flow = (snapshot.scenarios ?? []).find((s) => s.id === codeSheetFlowId);
+    if (!flow) return;
+    const carried = carriedFlowsRef.current.delete(codeSheetFlowId);
+    if (!carried && flow.steps.every((st) => Boolean(st.codeSnippet))) return;
+    void hydrateFlowDetail(codeSheetFlowId, true);
+  }, [codeSheetFlowId, snapshot, hydrateFlowDetail]);
 
   const handleOpenNodeCode = useCallback(
     (nodeId: string, methodId?: string | null) => {
-      void hydrateNodeDetail(nodeId);
       setCodeSheet({
         lens: "system-map",
         nodeId,
@@ -708,7 +754,7 @@ export function App() {
             : translate("app.codeSheet.backToMap")
       });
     },
-    [expandedFlowIds.size, hydrateNodeDetail]
+    [expandedFlowIds.size]
   );
 
   const handleOpenCodeFromElement = useCallback(
@@ -966,23 +1012,12 @@ export function App() {
       const endOwnLoad = beginOwnSnapshotLoad();
       const leaving = snapshotRef.current;
       try {
-        beginTargetLoad(payload);
+        const requestId = beginTargetLoad(payload);
         setSwitchingTarget(true);
-        const nextSnap = await switchTarget(payload);
-        clearClientFlowDetailCache();
-        clearClientLayerDetailCache();
+        const nextSnap = await switchTarget(payload, requestId);
         // Rendered as a transition: React draws the new map in slices and the page stays responsive.
         await drawTargetLoad(() => startTransition(() => {
-          setSnapshot(nextSnap);
-          setLayerDetails({});
-          setFocusPath([]);
-          setSelected(null);
-          setCodeSheet(null);
-          setExpandedFlowIds(new Set());
-          setExpandedDesignStepIds(new Set());
-          setCurrentDepth(0);
-          setActiveTriggerFilter("all");
-          setNavigationSeq((s) => s + 1);
+          showSnapshot(nextSnap);
           // One click takes you back to where you were, unless that was an empty map.
           const leftSomewhere =
             leaving &&
@@ -1010,7 +1045,7 @@ export function App() {
         setSwitchingTarget(false);
       }
     },
-    [showTransientError, beginTargetLoad, drawTargetLoad, clearTargetLoad]
+    [showTransientError, beginTargetLoad, drawTargetLoad, clearTargetLoad, showSnapshot]
   );
 
   const handleSwitchTargetInline = useCallback(
@@ -1023,13 +1058,12 @@ export function App() {
     try {
       clearClientFlowDetailCache();
       clearClientLayerDetailCache();
-      const [nextSnap, nextAuth] = await Promise.all([
-        refreshSnapshot(),
-        fetchAuthStatus()
-      ]);
-      setSnapshot(nextSnap);
-      setLayerDetails({});
-      setAuthStatus(nextAuth);
+      // The map goes on screen as soon as it is read (unless a newer one overtook it, or a switch
+      // is under way: its map decides); the accounts come on their own.
+      void fetchAuthStatus().then(setAuthStatus).catch(() => undefined);
+      if (switchInFlightRef.current) return;
+      const nextSnap = await refreshSnapshot();
+      if (nextSnap && !switchInFlightRef.current) showSnapshot(nextSnap);
     } catch (err) {
       showTransientError(
         err instanceof Error ? err.message : translate("app.errors.refresh")
@@ -1045,14 +1079,14 @@ export function App() {
       try {
         const { item, snapshot: nextSnap } = await addPinnedChange(draft);
         if (nextSnap) {
-          setSnapshot(nextSnap);
+          showSnapshot(nextSnap);
         } else if (item) {
           setSnapshot((prev) =>
             prev
-              ? {
+              ? keepSnapshotIdentity(prev, {
                   ...prev,
                   pinnedChanges: [...prev.pinnedChanges, item]
-                }
+                })
               : prev
           );
         }
@@ -1103,11 +1137,11 @@ export function App() {
         setAgentRun(run);
       }
       if (nextSnap) {
-        setSnapshot(nextSnap);
+        showSnapshot(nextSnap);
       } else {
         const refreshed = await refreshSnapshot().catch(() => null);
         if (refreshed) {
-          setSnapshot(refreshed);
+          showSnapshot(refreshed);
         }
       }
     } catch (err) {
@@ -1153,7 +1187,7 @@ export function App() {
         setAuthStatus(nextAuth);
         const refreshed = await refreshSnapshot().catch(() => null);
         if (refreshed) {
-          setSnapshot(refreshed);
+          showSnapshot(refreshed);
         }
       } catch (err) {
         showTransientError(
@@ -1171,7 +1205,7 @@ export function App() {
         setAuthStatus(nextAuth);
         const refreshed = await refreshSnapshot().catch(() => null);
         if (refreshed) {
-          setSnapshot(refreshed);
+          showSnapshot(refreshed);
         }
       } catch (err) {
         showTransientError(
@@ -1190,11 +1224,11 @@ export function App() {
           mergeMethod
         });
         if (res.snapshot) {
-          setSnapshot(res.snapshot);
+          showSnapshot(res.snapshot);
         } else {
           const nextSnap = await refreshSnapshot().catch(() => null);
           if (nextSnap) {
-            setSnapshot(nextSnap);
+            showSnapshot(nextSnap);
           }
         }
       } catch (err) {
@@ -1529,6 +1563,7 @@ export function App() {
         {codeSheet && (
           <CodeSheet
             snapshot={snapshot}
+            nodeDetails={nodeDetails}
             state={codeSheet}
             onUpdateState={(patch) =>
               setCodeSheet((prev) => (prev ? { ...prev, ...patch } : null))

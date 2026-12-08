@@ -250,6 +250,10 @@ export type TargetLoadPhase = "resolving" | "reading" | "comparing" | "analysing
 export interface TargetLoadProgress {
   /** Which switch this is: the time it started (epoch ms, server clock). */
   startedAt: number;
+  /** The id the browser that asked for this switch sent with it. */
+  requestId?: string;
+  /** With `finished`: the snapshot the switch left on screen (the old one when it failed). */
+  snapshotId?: string;
   phase: TargetLoadPhase;
   input: string;
   repoName?: string;

@@ -530,7 +530,7 @@ var en = {
       phases: {
         resolving: "Finding the repository",
         reading: "Reading its files",
-        comparing: "Checking what changed since the last commit",
+        comparing: "Checking what changed",
         analysing: "Working out how the parts fit together",
         drawing: "Drawing the map"
       }
@@ -546,7 +546,6 @@ var en = {
   workingLine: {
     count: "{done} of {total}",
     countOpen: "{done} so far",
-    elapsed: "{seconds}s",
     remaining: "about {seconds}s left",
     remainingMinutes: "about {minutes} min left",
     retry: "Try again",
@@ -2795,7 +2794,7 @@ var he = {
       phases: {
         resolving: "\u05DE\u05D0\u05EA\u05E8\u05D9\u05DD \u05D0\u05EA \u05D4\u05DE\u05D0\u05D2\u05E8",
         reading: "\u05E7\u05D5\u05E8\u05D0\u05D9\u05DD \u05D0\u05EA \u05D4\u05E7\u05D1\u05E6\u05D9\u05DD",
-        comparing: "\u05D1\u05D5\u05D3\u05E7\u05D9\u05DD \u05DE\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4 \u05DE\u05D0\u05D6 \u05D4-commit \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF",
+        comparing: "\u05D1\u05D5\u05D3\u05E7\u05D9\u05DD \u05DE\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4",
         analysing: "\u05DE\u05D1\u05D9\u05E0\u05D9\u05DD \u05D0\u05D9\u05DA \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05DE\u05EA\u05D7\u05D1\u05E8\u05D9\u05DD",
         drawing: "\u05DE\u05E6\u05D9\u05D9\u05E8\u05D9\u05DD \u05D0\u05EA \u05D4\u05DE\u05E4\u05D4"
       }
@@ -2811,7 +2810,6 @@ var he = {
   workingLine: {
     count: "{done} \u05DE\u05EA\u05D5\u05DA {total}",
     countOpen: "{done} \u05E2\u05D3 \u05E2\u05DB\u05E9\u05D9\u05D5",
-    elapsed: "{seconds} \u05E9\u05E0\u05D9\u05D5\u05EA",
     remaining: "\u05E2\u05D5\u05D3 \u05DB-{seconds} \u05E9\u05E0\u05D9\u05D5\u05EA",
     remainingMinutes: "\u05E2\u05D5\u05D3 \u05DB-{minutes} \u05D3\u05E7\u05D5\u05EA",
     retry: "\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1",

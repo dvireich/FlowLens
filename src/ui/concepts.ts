@@ -86,7 +86,7 @@ const BUILT_IN_CONCEPTS: BuiltInConcept[] = [
     category: "Web & Networking",
     aliases: ["SSE", "Server-Sent Events"],
     caseSensitive: true,
-    exampleSnippet: `const stream = new EventSource("/api/events");\nstream.addEventListener("snapshot", (event) => {\n  updateDiagram(JSON.parse(event.data));\n});`,
+    exampleSnippet: `const stream = new EventSource("/api/events");\n// The event names the new map; the map itself is fetched once.\nstream.addEventListener("snapshot", async (event) => {\n  const { id } = JSON.parse(event.data);\n  if (id !== shownId) updateDiagram(await (await fetch("/api/snapshot?lod=0")).json());\n});`,
     exampleLang: "ts"
   },
   {
