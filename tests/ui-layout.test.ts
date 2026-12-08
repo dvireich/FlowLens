@@ -1182,6 +1182,16 @@ describe("map context menu placement", () => {
     expect(p.top).toBe(insets.top + 4);
     expect(p.maxHeight).toBe(viewport.height - insets.top - insets.bottom - 8);
   });
+
+  it("keeps an open menu in place when it grows, moving up only as far as it must", () => {
+    const pointer = { x: 600, y: 700 };
+    const current = placeContextMenu({ pointer, menu, viewport, insets, dir: "ltr" });
+    expect(current.top).toBe(400);
+    const grown = placeContextMenu({ pointer, menu: { width: 248, height: 320 }, viewport, insets, dir: "ltr", current });
+    expect(grown).toMatchObject({ left: 600, top: 400, side: "end" });
+    const tall = placeContextMenu({ pointer, menu: { width: 248, height: 600 }, viewport, insets, dir: "ltr", current });
+    expect(tall.top).toBe(920 - 76 - 4 - 600);
+  });
 });
 
 describe("links to a place on the map", () => {
