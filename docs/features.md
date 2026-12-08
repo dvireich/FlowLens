@@ -89,6 +89,8 @@ Describe the change; see it drawn as a draft layer; one click builds the pull re
 
 - **Keep or drop.** Click any mark to see why it is there, then *Keep* or *Drop* it. From the keyboard, Tab through the marks, Enter opens one, Delete drops it. A dropped change stays out: refining the draft never brings it back, and the agent is told not to make it.
 - **Refine.** Type again in the bottom bar and the same draft is revised in place; marks you did not touch stay as they were. The draft lives on one level: from another level, *Show on …* takes you to it. *Stop* ends a draft that takes too long.
+- **Change it by hand.** On a new layer's mark, *Rename* gives it another name. On the draft, *×* on an arrow takes that call away, and the small arrow on a card's edge draws a new call: drag it to the other card, or press it and then choose the card (Tab and Enter work too; Esc stops). Your own changes are checked like the AI's and say *You drew this on the map.*
+- **Undo.** *Undo* on the draft bar, or Ctrl+Z, steps back one change at a time: a request, a drop, a rename or a call you drew.
 - **Now | Draft.** Compare the draft with the map as it is now (or press `\`). The cards and the camera stay where they are.
 - **One draft per repository.** It is saved in MoleCode's own folder (`~/.molecode/drafts`), never in the repository, and comes back next time; *×* on the draft bar discards it.
 - **Without AI.** The draft keeps your words as one change on what you pointed at, and the agent still gets it when you build. When the AI answers with something that does not fit the level, nothing changes and MoleCode asks you to say it another way.

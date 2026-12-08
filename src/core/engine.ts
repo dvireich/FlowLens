@@ -53,9 +53,14 @@ import {
   designEditKey,
   designEffectKey,
   draftBriefInstruction,
-  MAX_PURPOSE_LENGTH
+  MAX_PURPOSE_LENGTH,
+  findDraftConflicts,
+  layersOnLevel,
+  memberModules,
+  movedAwayBy
 } from "./design-draft.js";
 import { buildDraftOperationInput, fitSentence, runDraftOperation, type DraftOperationEdit } from "./draft-operation.js";
+
 import { ARCHITECTURE_ROOT_ID, findArchitectureLayer } from "./architecture-model.js";
 import { synthesizeMainSystemFlow } from "./flow-synthesizer.js";
 import { isInAnalysisIgnoredDir } from "./git-utils.js";
@@ -95,6 +100,7 @@ import type {
   DeepQuestionRequest,
   DeepQuestionResponse,
   DesignDraft,
+  DesignDelta,
   DesignDraftEdit,
   DesignError,
   DraftScope,
@@ -122,6 +128,16 @@ import {
   type LanguageCode,
   type Translator
 } from "../i18n/index.js";
+
+/** How many revisions of a draft Undo can step back through. */
+const MAX_DRAFT_REVISIONS = 20;
+
+/** The draft as the map gets it: how far Undo can go, never the earlier revisions themselves. */
+function draftForScreen(draft: DesignDraft | undefined): DesignDraft | undefined {
+  if (!draft) return undefined;
+  const { history, ...rest } = draft;
+  return { ...rest, undoable: history?.length ?? 0 };
+}
 
 export interface MoleCodeEngineOptions {
   initialTarget?: ResolveTargetOptions;
@@ -173,6 +189,15 @@ interface EngineAnalysis {
    * `WORKING`) and each source file's content id. Taken when the code is read, never later.
    */
   revision: { head?: string; base?: string; files: Map<string, string> };
+}
+
+/** Whether two readings read exactly the same code of the same target: the same commits and file contents. */
+function sameCodeRead(a: EngineAnalysis, b: EngineAnalysis): boolean {
+  if (targetKey(a.target) !== targetKey(b.target)) return false;
+  if (a.revision.head !== b.revision.head || a.revision.base !== b.revision.base) return false;
+  if (a.revision.files.size !== b.revision.files.size) return false;
+  for (const [file, content] of a.revision.files) if (b.revision.files.get(file) !== content) return false;
+  return true;
 }
 
 /** The commits a target's refs point at now; a ref that can't be resolved (or `WORKING`) stays as named. */
@@ -556,8 +581,16 @@ export class MoleCodeEngine extends EventEmitter {
     return this.present(this.buildView(this.analysis, target), { skipIfUnchanged: false });
   }
 
-  /** Makes an analysis the current one. */
+  /**
+   * Makes an analysis the current one. A reading of exactly the same code of the same target (the
+   * watcher reading again after a save that changed nothing, with the map republished meanwhile)
+   * is the same reading: what was asked or opened from the map before still belongs to it.
+   */
   private commitAnalysis(analysis: EngineAnalysis): void {
+    const before = this.analysis;
+    if (before && before !== analysis && sameCodeRead(before, analysis)) {
+      this.sameReading.set(analysis, this.sameReading.get(before) ?? before);
+    }
     this.analysis = analysis;
     this.emit("analysis", { target: analysis.target });
   }
@@ -909,7 +942,7 @@ export class MoleCodeEngine extends EventEmitter {
       pinnedChanges: [...this.pinnedChanges],
       activeAgentRun: this.activeAgentRun,
       architecture: this.architecture && refinement ? { ...this.architecture, refinement } : this.architecture,
-      designDraft: this.draftOf(base.target.repoPath)
+      designDraft: draftForScreen(this.draftOf(base.target.repoPath))
     };
     // A snapshot re-composed from one on screen (a draft, a build's progress) belongs to the same
     // reading of the code as it; a new view belongs to the reading it was built from.
@@ -1251,8 +1284,8 @@ export class MoleCodeEngine extends EventEmitter {
     if (!usable && !redraw && this.activeAgentRun && this.activeAgentRun.status !== "running") {
       this.activeAgentRun = undefined;
     }
-    this.storeDraft(repoPath, draft);
-    return { ok: true, draft: withDraftPlacement(draft, model) };
+    this.storeDraft(repoPath, draft, usable ?? redraw);
+    return { ok: true, draft: withDraftPlacement(draftForScreen(this.draftOf(repoPath))!, model) };
   }
 
   /**
@@ -1376,7 +1409,85 @@ export class MoleCodeEngine extends EventEmitter {
     // Remembered, so a refine or a redraw never brings it back and the agent is told to leave it out.
     const dropped = [...(draft.dropped ?? []), { summary: gone.summary, delta: gone.delta }];
     const next = { ...draft, edits, dropped, updatedAt: new Date().toISOString() };
+    this.storeDraft(snapshot.target.repoPath, next, draft);
+    return { ok: true, draft: this.snapshot?.designDraft };
+  }
+
+  /** Steps the draft back to the revision before the last change (a request, a drop or a tweak). */
+  undoDraft(): { ok: true; draft: DesignDraft } | { ok: false; errors: DesignError[]; message: string } {
+    const snapshot = this.snapshot;
+    const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : undefined;
+    if (!snapshot || !draft) return this.draftError([{ code: "noDraft" }]);
+    if (this.drafting || this.building) return this.draftError([{ code: "draftChanged" }]);
+    const history = draft.history ?? [];
+    const before = history[history.length - 1];
+    if (!before) return this.draftError([{ code: "nothingToUndo" }]);
+    // A new revision time, so a Build bound to the undone revision is refused.
+    const next: DesignDraft = { ...before, history: history.slice(0, -1), updatedAt: new Date().toISOString() };
     this.storeDraft(snapshot.target.repoPath, next);
+    return { ok: true, draft: this.snapshot!.designDraft! };
+  }
+
+  /**
+   * A change the user draws on the map itself: a rename, a call drawn from one card to another or
+   * taken away. It is checked like a change the AI drew (it must fit this level and the rest of the
+   * draft) and becomes a revision Undo can step back from. Taking away a call the draft adds drops
+   * that edit, and drawing a call the draft takes away drops that one, rather than stacking both.
+   */
+  tweakDraft(change: {
+    delta: DesignDelta;
+    /** The edit this one rewrites (a new name for a new layer). */
+    replaceEditId?: string;
+  }): { ok: true; draft?: DesignDraft } | { ok: false; errors: DesignError[]; message: string } {
+    const snapshot = this.snapshot;
+    const model = this.architecture;
+    const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : undefined;
+    if (!snapshot || !model || !draft) return this.draftError([{ code: "noDraft" }]);
+    if (this.drafting || this.building) return this.draftError([{ code: "draftChanged" }]);
+    if (withDraftPlacement(draft, model).stale || this.regrouped(draft) || this.codeMovedUnder(draft)) {
+      return this.draftError([{ code: "draftStale" }]);
+    }
+    const { delta, replaceEditId } = change;
+    if (replaceEditId !== undefined && !draft.edits.some((e) => e.id === replaceEditId)) {
+      return this.draftError([{ code: "unknownEdit", subject: replaceEditId }]);
+    }
+    if (delta.op === "add-call" || delta.op === "remove-call") {
+      const undoes = draft.edits.find(
+        (e) =>
+          e.delta.op === (delta.op === "add-call" ? "remove-call" : "add-call") &&
+          "fromId" in e.delta &&
+          e.delta.fromId === delta.fromId &&
+          e.delta.toId === delta.toId
+      );
+      if (undoes) return this.dropDraftEdit(undoes.id);
+    }
+    // A rename of a layer the draft already renames takes that edit's place.
+    const replaces =
+      replaceEditId ??
+      (delta.op === "rename-layer"
+        ? draft.edits.find((e) => e.delta.op === "rename-layer" && e.delta.layerId === delta.layerId)?.id
+        : undefined);
+    const others = draft.edits.filter((e) => e.id !== replaces);
+    const checked = validateDesignDelta(delta, model, movedAwayBy(others.map((e) => e.delta)));
+    if (!checked.ok) return this.draftError(checked.errors);
+    if (designLevelOf(checked.delta, model) !== draft.levelId) return this.draftError([{ code: "scopeOffLevel" }]);
+    const conflicts = findDraftConflicts(
+      [...others.map((e) => e.delta), checked.delta],
+      layersOnLevel(model, draft.levelId),
+      memberModules(model)
+    );
+    if (conflicts.length > 0) return this.draftError([{ code: "editsConflict", subject: conflicts[0] }]);
+    const t = createTranslator(this.getLanguage());
+    const replaced = replaces ? draft.edits.find((e) => e.id === replaces) : undefined;
+    // A new name for a layer the AI proposed keeps the AI's reason for proposing it.
+    const made: DesignDraftEdit = {
+      ...this.makeEdit(checked.delta, replaced?.reason ?? "", model, t),
+      ...(replaces ? { id: replaces } : {}),
+      kept: true,
+      byUser: true
+    };
+    const edits = replaces ? draft.edits.map((e) => (e.id === replaces ? made : e)) : [...draft.edits, made];
+    this.storeDraft(snapshot.target.repoPath, { ...draft, edits, updatedAt: new Date().toISOString() }, draft);
     return { ok: true, draft: this.snapshot?.designDraft };
   }
 
@@ -1412,7 +1523,15 @@ export class MoleCodeEngine extends EventEmitter {
     return true;
   }
 
-  private storeDraft(repoPath: string, draft: DesignDraft): void {
+  /**
+   * Stores the repository's draft. Given the revision it replaces, that one is remembered (the last
+   * few), so Undo can step back to it; marking an edit as kept is no revision of its own.
+   */
+  private storeDraft(repoPath: string, draft: DesignDraft, replaces?: DesignDraft): void {
+    if (replaces) {
+      const before: DesignDraft = { ...replaces, history: undefined, undoable: undefined, stale: undefined };
+      draft = { ...draft, history: [...(replaces.history ?? []), before].slice(-MAX_DRAFT_REVISIONS) };
+    }
     saveDesignDraftFile(repoPath, draft);
     this.designDraft = draft;
     this.designDraftRepo = repoPath;
@@ -1706,7 +1825,7 @@ export class MoleCodeEngine extends EventEmitter {
       builtOn = draft!.baseCommit ?? commit;
     }
     const place = builtDraft ? { startPoint: builtOn, targetBranch: reviewedPlace(snap.target).targetBranch } : undefined;
-    const targetKey = this.targetKey();
+    const targetKey = this.shownTargetKey();
     const publishRun = (progress: AgentRunState) => {
       this.activeAgentRun = progress;
       if (this.snapshot) this.snapshot = this.compose(this.snapshot);
@@ -1764,7 +1883,7 @@ export class MoleCodeEngine extends EventEmitter {
         if (this.designDraftRepo === snap.target.repoPath) this.designDraft = undefined;
       }
       // The map moves to the result only if the user is still looking where they built from.
-      if (this.targetKey() !== targetKey || this.readGeneration !== switches) {
+      if (this.shownTargetKey() !== targetKey || this.readGeneration !== switches) {
         if (this.designDraftRepo === snap.target.repoPath) this.publishDraft();
         return;
       }
@@ -1813,11 +1932,11 @@ export class MoleCodeEngine extends EventEmitter {
 
   /** The map a draft is drawn on: what it shows, the layers it draws and its language. */
   private mapKey(): string {
-    return `${this.targetKey()}|${this.architecture ? architectureFingerprint(this.architecture) : ""}|${this.getLanguage()}`;
+    return `${this.shownTargetKey()}|${this.architecture ? architectureFingerprint(this.architecture) : ""}|${this.getLanguage()}`;
   }
 
   /** What the map shows: the repository and the branch, comparison or pull request in it. */
-  private targetKey(): string {
+  private shownTargetKey(): string {
     const target = this.snapshot?.target;
     return target ? `${target.repoPath}|${target.kind}|${target.headRef}|${target.baseRef ?? ""}` : "";
   }

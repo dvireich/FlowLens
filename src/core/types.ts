@@ -535,6 +535,8 @@ export interface DesignDraftEdit {
   affectedFiles: string[];
   /** The user looked at it and kept it. */
   kept?: boolean;
+  /** The user drew it on the map themselves (a rename, a call added or taken away). */
+  byUser?: boolean;
 }
 
 /**
@@ -564,6 +566,10 @@ export interface DesignDraft {
   updatedAt: string;
   /** Filled in by the engine: true when the map no longer has a layer the draft names. */
   stale?: boolean;
+  /** The revisions before this one, oldest first (kept by the server, never sent to the map). */
+  history?: DesignDraft[];
+  /** Filled in by the engine for the map: how many revisions Undo can step back through. */
+  undoable?: number;
 }
 
 export type DesignErrorCode =
@@ -582,6 +588,7 @@ export type DesignErrorCode =
   | "mapRegrouped"
   | "draftStale"
   | "draftElsewhere"
+  | "nothingToUndo"
   | "mapChanged"
   | "badRequest"
   | "editsConflict"

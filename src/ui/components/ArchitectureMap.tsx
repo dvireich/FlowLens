@@ -20,7 +20,7 @@ import {
   type LucideIcon
 } from "lucide-react";
 import { getChromeSafeInsets, useChromeSafeZone } from "../chromeSafeZone";
-import { ARCH_CALL_PREFIX, archCallSelectionId, fileBaseName, indexArchitecture, parseArchCallSelection } from "../architecture";
+import { ARCH_CALL_PREFIX, ARCHITECTURE_ROOT_ID, archCallSelectionId, fileBaseName, indexArchitecture, parseArchCallSelection } from "../architecture";
 import {
   isGhostLayerId,
   projectDraft,
@@ -64,6 +64,7 @@ import {
 import { NeighbourPillList, type NeighbourPillItem } from "./NeighbourPills";
 import { LevelCaption, type ZoomGesture } from "./LevelCaption";
 import { ArchitectureLayerSheets } from "./LayerSheets";
+import { DraftTweaks } from "./DraftTweaks";
 import type { LayerVisibilityState } from "./StrataNavigator";
 import type { AnchorBox, MapObstacle } from "../layerSheetModel";
 import type { MapContextMenuRequest, MapMenuTarget } from "../mapContextMenu";
@@ -86,6 +87,7 @@ import type {
   ArchitectureLayerNode,
   ArchitectureModel,
   ArchitectureOverlayKind,
+  DesignDelta,
   DesignDraft,
   DiffStatus,
   MoleCodeSnapshot,
@@ -165,6 +167,8 @@ export interface ArchitectureMapProps {
   /** The draft mark whose reason is open. */
   activeEditId?: string | null;
   onDraftMark?: (editId: string, action: DraftMarkAction, el: HTMLElement) => void;
+  /** A change drawn on the draft itself (a call taken away or drawn); absent while it can't change. */
+  onDraftTweak?: (delta: DesignDelta) => void;
   /** A walkthrough in progress: its journey's cards, numbered steps and the card it is on. */
   walk?: MapWalkMarks | null;
   /** An arrow the context card points at (a Uses / Used by row): drawn and labelled as hovered. */
@@ -963,6 +967,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   showDraft = true,
   activeEditId = null,
   onDraftMark,
+  onDraftTweak,
   walk = null,
   highlightedCall = null
 }: ArchitectureMapProps) {
@@ -1635,6 +1640,26 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     return clear(above) ? above : below;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projection.levelNotes.length, layout, focusId, sheetGeometry]);
+  // What can be changed on the draft by hand: the real cards on its level and the calls between them
+  // that the draft leaves alone (not the cards it removes, splits or merges away).
+  const tweakable = useMemo(() => {
+    if (!draft || !onDraftTweak || draft.stale) return null;
+    const onLevel = (l: PositionedLayer) =>
+      !l.open &&
+      (l.parentId ?? ARCHITECTURE_ROOT_ID) === draft.levelId &&
+      !isGhostLayerId(l.id) &&
+      !projection.faded.has(l.id) &&
+      !projection.marks.get(l.id)?.some((m) => m.kind === "remove");
+    const cards = closedLayers.filter(onLevel);
+    const ids = new Set(cards.map((c) => c.id));
+    const calls = new Set(visibleCalls.flatMap((c) => [`${c.fromId}->${c.toId}`, ...(c.both ? [`${c.toId}->${c.fromId}`] : [])]));
+    const removableCalls = visibleCalls.filter(
+      // A two-way arrow is two calls: which one × would take away is unclear, so it has none.
+      (c) => !c.both && ids.has(c.fromId) && ids.has(c.toId) && !projection.calls.has(`${c.fromId}->${c.toId}`)
+    );
+    return { cards, calls, removableCalls };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, onDraftTweak, projection, layout, focusId]);
   // The arrow the card's Uses / Used by points at: a two-way arrow stands for both directions.
   const cardCall = highlightedCall
     ? visibleCalls.find(
@@ -2058,6 +2083,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
                 .join(" ")}
               data-testid={`arch-draft-call-${marked.kind}`}
               data-edit-id={marked.edit.id}
+              data-call={`${call.fromId}->${call.toId}`}
               title={marked.edit.summary}
               aria-label={t("design.marks.openReason", { summary: marked.edit.summary })}
               aria-expanded={activeEditId === marked.edit.id}
@@ -2072,6 +2098,14 @@ export const ArchitectureMap = memo(function ArchitectureMap({
             </button>
           );
         })}
+        {tweakable && onDraftTweak && (
+          <DraftTweaks
+            removableCalls={tweakable.removableCalls}
+            cards={tweakable.cards}
+            calls={tweakable.calls}
+            onTweak={onDraftTweak}
+          />
+        )}
         {visibleChips.map((chip) => {
           const box = {
             left: `${chip.bounds.x}px`,

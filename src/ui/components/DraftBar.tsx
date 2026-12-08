@@ -1,5 +1,5 @@
 import { useLayoutEffect } from "react";
-import { Loader2, RefreshCw, Rocket, X } from "lucide-react";
+import { Loader2, RefreshCw, Rocket, Undo2, X } from "lucide-react";
 import { DRAFT_BAR_HEIGHT, useChromeSafeZone } from "../chromeSafeZone";
 import { useT } from "../i18n";
 import type { DesignDraft } from "../types";
@@ -16,6 +16,8 @@ export interface DraftBarProps {
   onViewChange: (view: DraftView) => void;
   onBuild: () => void;
   onDiscard: () => void;
+  /** Steps back to the draft before the last change; shown while there is one to go back to. */
+  onUndo: () => void;
   /** Draws a draft the map no longer fits again from what the user asked for. */
   onRedraw: () => void;
   /** The repository has nowhere to open a pull request: Build saves the change on a new branch. */
@@ -29,7 +31,7 @@ export interface DraftBarProps {
  * Now | Draft to compare, and the one button that builds it. It reserves its band in the safe
  * zone, so the map never fits a card under it.
  */
-export function DraftBar({ draft, drafting, building, view, onViewChange, onBuild, onDiscard, onRedraw, branchOnly, elsewhere }: DraftBarProps) {
+export function DraftBar({ draft, drafting, building, view, onViewChange, onBuild, onDiscard, onUndo, onRedraw, branchOnly, elsewhere }: DraftBarProps) {
   const t = useT();
   const { setDraftBarOpen } = useChromeSafeZone();
   useLayoutEffect(() => {
@@ -122,7 +124,21 @@ export function DraftBar({ draft, drafting, building, view, onViewChange, onBuil
             <span>{building ? t("design.bar.building") : branchOnly ? t("design.bar.buildBranch") : t("design.bar.build")}</span>
           </button>
         </>
-      )}      <button
+      )}
+      {(draft.undoable ?? 0) > 0 && (
+        <button
+          type="button"
+          className="fl-icon-ghost-btn fl-draft-bar-undo"
+          data-testid="draft-undo"
+          disabled={busy}
+          aria-label={t("design.bar.undo")}
+          title={t("design.bar.undoHint")}
+          onClick={onUndo}
+        >
+          <Undo2 size={14} className="fl-flip-rtl" />
+        </button>
+      )}
+      <button
         type="button"
         className="fl-icon-ghost-btn fl-draft-bar-discard"
         data-testid="draft-discard"

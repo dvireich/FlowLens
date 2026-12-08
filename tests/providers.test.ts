@@ -1488,6 +1488,25 @@ describe("Stopping a model call", () => {
     finalKill!();
     expect(signals).toEqual(["-7:SIGTERM", "-7:SIGKILL"]);
     expect(stubborn.has(7)).toBe(false);
+
+    // A refusal other than "no such group" (EPERM) is reported, and SIGKILL still follows.
+    const reports: string[] = [];
+    let escalate: (() => void) | undefined;
+    const refused = new ProcessGroups(
+      (pid, signal) => {
+        signals.push(`${pid}:${signal}`);
+        if (signal === "SIGTERM") throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+      },
+      (run) => (escalate = run),
+      (message) => reports.push(message)
+    );
+    refused.track(9);
+    expect(refused.stop(9)).toBe(true);
+    expect(refused.has(9)).toBe(true);
+    expect(reports).toEqual([expect.stringContaining("EPERM")]);
+    escalate!();
+    expect(signals.slice(-2)).toEqual(["-9:SIGTERM", "-9:SIGKILL"]);
+    expect(refused.has(9)).toBe(false);
   });
 
   it("ends the CLI itself, not only the shell that started it (a .cmd shim on Windows, a wrapper script elsewhere)", async () => {

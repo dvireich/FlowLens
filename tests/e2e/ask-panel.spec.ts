@@ -23,6 +23,9 @@ const tempDirs: string[] = [];
 const originalSettingsPath = process.env.MOLECODE_SETTINGS_PATH;
 /** Questions the stubbed model was stopped on. */
 const stopped: string[] = [];
+/** Questions the stubbed model was asked, in order. */
+const asked: string[] = [];
+let repoDir = "";
 let slowAnswers = 0;
 
 function tempDir(prefix: string): string {
@@ -77,6 +80,7 @@ async function stubAnswer(
   signal?: AbortSignal
 ): Promise<string> {
   const he = req.language === "he";
+  asked.push(req.question);
   if (req.question.includes("fail")) throw new Error("model fell over");
   // A waiting question is never answered; the first slow one is stopped by the test, then answered.
   if (req.question.includes("waiting")) await writing(req.question, signal, true);
@@ -102,6 +106,7 @@ test.beforeAll(async () => {
   await runCmd("git", ["config", "user.name", "MoleCode E2E"], repo);
   await runCmd("git", ["config", "user.email", "e2e@molecode.dev"], repo);
   writeSampleRepo(repo);
+  repoDir = repo;
   await runCmd("git", ["add", "-A"], repo);
   await runCmd("git", ["commit", "-m", "Initial shop"], repo);
   server = await startMoleCodeServer({
@@ -339,4 +344,31 @@ test("switching to another branch drops a pending answer and stops its model", a
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ kind: "working", input: "" })
   });
+});
+
+test("a question asked while the code is read anew is answered about the new map, without a word", async ({ page }) => {
+  await useLanguage("en");
+  await openMap(page, { width: 1520, height: 920 });
+  hold();
+  await ask(page, "What changed just now?");
+  await expect(page.getByTestId("answer-working-phase")).toBeVisible();
+  // The code changes while the model writes: the map is read again and the answer it was writing
+  // is about the map before.
+  const original = fs.readFileSync(path.join(repoDir, "src/data/db.ts"), "utf8");
+  write(repoDir, "src/data/db.ts", `${original}export const ready = true;\n`);
+  try {
+    // The page shows the new map before the answer lands.
+    const dock = page.getByTestId("chrome-composer-dock");
+    const before = await dock.getAttribute("data-snapshot-id");
+    await fetch(`${server!.url}api/refresh`, { method: "POST", body: "{}" });
+    await expect(dock).not.toHaveAttribute("data-snapshot-id", before ?? "", { timeout: 15_000 });
+    release();
+    // Asked again by itself, once, about the map now on screen: no "the map changed" for the user.
+    await expect(panel(page)).toHaveAttribute("data-status", "answered", { timeout: 15_000 });
+    expect(asked.filter((q) => q === "What changed just now?")).toHaveLength(2);
+  } finally {
+    release();
+    write(repoDir, "src/data/db.ts", original);
+    await fetch(`${server!.url}api/refresh`, { method: "POST", body: "{}" });
+  }
 });

@@ -1265,6 +1265,7 @@ export const he: typeof en = {
     },
     errors: {
       unknownOp: "MoleCode לא מכיר את שינוי העיצוב הזה.",
+      nothingToUndo: "אין מה לבטל: כך הטיוטה התחילה.",
       unknownEdit: "השינוי הזה כבר לא בטיוטה.",
       noDraft: "אין טיוטה לבנייה.",
       draftEmpty: "לא נשארו שינויים בטיוטה.",
@@ -1339,7 +1340,17 @@ export const he: typeof en = {
       discard: "מחיקת הטיוטה",
       discarded: "הטיוטה נמחקה",
       stale: "המפה שורטטה מחדש, ולכן הטיוטה כבר לא מתאימה לה.",
-      redraw: "לשרטט שוב"
+      redraw: "לשרטט שוב",
+      undo: "ביטול",
+      undoHint: "חזרה לטיוטה שלפני השינוי האחרון (Ctrl+Z)",
+      undone: "חזרנו לטיוטה שלפני השינוי האחרון"
+    },
+    tweaks: {
+      removeCall: "להפסיק את הקריאה מ-{from} אל {to}",
+      connect: "לשרטט קריאה מ-{name}",
+      connectHint: "אפשר לגרור אל השכבה ש-{name} צריכה לקרוא לה, או ללחוץ כאן ואז לבחור אותה",
+      connecting: "בחרו את השכבה ש-{name} צריכה לקרוא לה. Esc מפסיק.",
+      connectTo: "ש-{from} תקרא ל-{to}"
     },
     popover: {
       why: "למה:",
@@ -1350,6 +1361,10 @@ export const he: typeof en = {
       kept: "הושאר",
       drop: "להסיר",
       dropHint: "הסרת השינוי הזה (Delete)",
+      rename: "שינוי שם",
+      renameLabel: "שם חדש",
+      renameSave: "שמירה",
+      byUser: "שרטטת את זה על המפה.",
       close: "סגירה"
     }
   },

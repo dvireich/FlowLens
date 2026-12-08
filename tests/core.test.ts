@@ -1445,6 +1445,15 @@ describe("Deep questions about a selected flow", () => {
       return "ok";
     });
     expect(prompt).toContain("Selected Flow: flow-a");
+    // The step asked about is named, so two steps of one journey never get the same question.
+    expect(prompt).toContain("Selected step: flow-a:step:2");
+    let other = "";
+    await answerDeepQuestion(fixtureWithCode(), { ...req, elementId: "flow-a:step:1" }, async (p) => {
+      other = p;
+      return "ok";
+    });
+    expect(other).toContain("Selected step: flow-a:step:1");
+    expect(other).not.toContain("Selected step: flow-a:step:2");
     expect(knowsQuestionElement(fixtureWithCode(), { ...req, elementId: "flow-z:step:9" })).toBe(false);
   });
   it("answers offline with the flow's steps and code evidence instead of an empty stub", async () => {

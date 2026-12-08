@@ -1259,6 +1259,7 @@ export const en = {
     errors: {
       unknownOp: "MoleCode does not know that design change.",
       unknownEdit: "That change is no longer in the draft.",
+      nothingToUndo: "There is nothing to undo: this is how the draft started.",
       noDraft: "There is no draft to build.",
       draftEmpty: "The draft has no changes left.",
       intentEmpty: "Describe the change first.",
@@ -1332,7 +1333,17 @@ export const en = {
       discard: "Discard draft",
       discarded: "Draft discarded",
       stale: "The map was drawn again, so this draft no longer fits it.",
-      redraw: "Draw again"
+      redraw: "Draw again",
+      undo: "Undo",
+      undoHint: "Step back to the draft before your last change (Ctrl+Z)",
+      undone: "Back to the draft before your last change"
+    },
+    tweaks: {
+      removeCall: "Take away the call from {from} to {to}",
+      connect: "Draw a call from {name}",
+      connectHint: "Drag to the layer {name} should call, or press here and then choose it",
+      connecting: "Choose the layer {name} should call. Esc stops.",
+      connectTo: "Make {from} call {to}"
     },
     popover: {
       why: "Why:",
@@ -1343,6 +1354,10 @@ export const en = {
       kept: "Kept",
       drop: "Drop",
       dropHint: "Drop this change (Delete)",
+      rename: "Rename",
+      renameLabel: "New name",
+      renameSave: "Save",
+      byUser: "You drew this on the map.",
       close: "Close"
     }
   },

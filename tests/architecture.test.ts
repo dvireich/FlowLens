@@ -1979,6 +1979,70 @@ describe("Design drafts: checked against the real layers, kept per repository", 
     engine.dispose();
   }, 60_000);
 
+  it("takes changes drawn on the map, checked like the AI's, and steps back through them with Undo", async () => {
+    const repo = await draftRepo("draft-tweaks", SHOP);
+    let answer = "";
+    const engine = new MoleCodeEngine({
+      watch: false,
+      initialTarget: { cwd: repo },
+      language: "en",
+      draftCompleteFn: async () => ({ text: answer })
+    });
+    const snap = await engine.initialize();
+    const layers = snap.architecture!.layers;
+    const caller = layers.find((l) => l.calls.length > 0)!;
+    const callee = caller.calls[0]!.toLayerId;
+    answer = JSON.stringify({
+      understood: "Add an audit log.",
+      edits: [{ op: "add-layer", name: "Audit log", purpose: "Keeps who changed what.", calls: [], calledBy: [caller.id], reason: "So we know who changed an order." }]
+    });
+    const drawn = await engine.draftChange({ intent: "Add an audit log" });
+    expect(drawn.ok && drawn.draft.undoable).toBe(0);
+    const original = engine.getDesignDraft()!;
+    const audit = original.edits[0]!;
+    expect(engine.undoDraft()).toMatchObject({ ok: false, errors: [{ code: "nothingToUndo" }] });
+
+    // × on a call: the user's own edit, already kept.
+    const cut = engine.tweakDraft({ delta: { op: "remove-call", fromId: caller.id, toId: callee } });
+    expect(cut.ok && cut.draft?.edits.map((e) => [e.delta.op, e.byUser ?? false, e.kept ?? false])).toEqual([
+      ["add-layer", false, false],
+      ["remove-call", true, true]
+    ]);
+    expect(cut.ok && cut.draft?.undoable).toBe(1);
+    // Drawing the same call again takes the removal back instead of stacking both.
+    const back = engine.tweakDraft({ delta: { op: "add-call", fromId: caller.id, toId: callee } });
+    expect(back.ok && back.draft?.edits.map((e) => e.delta.op)).toEqual(["add-layer"]);
+    // A new name for the AI's new layer rewrites that edit and keeps its reason.
+    const renamed = engine.tweakDraft({ delta: { ...(audit.delta as Extract<typeof audit.delta, { op: "add-layer" }>), name: "Change trail" }, replaceEditId: audit.id });
+    expect(renamed.ok && renamed.draft?.edits.map((e) => [e.id, (e.delta as { name?: string }).name, e.reason])).toEqual([
+      [audit.id, "Change trail", "So we know who changed an order."]
+    ]);
+    // Checked like the AI's edits: a call to a layer that isn't there is refused and changes nothing.
+    const before = engine.getDesignDraft()!;
+    expect(engine.tweakDraft({ delta: { op: "add-call", fromId: caller.id, toId: "nowhere" } }).ok).toBe(false);
+    expect(engine.getDesignDraft()).toEqual(before);
+    // The earlier revisions stay with the draft, never on the map.
+    expect((await engine.getSnapshot()).designDraft).not.toHaveProperty("history");
+
+    // Undo walks back one change at a time to the AI's draft, each with a new revision time.
+    expect(engine.undoDraft().ok).toBe(true);
+    expect(engine.undoDraft().ok).toBe(true);
+    const undone = engine.undoDraft();
+    expect(undone.ok && undone.draft.edits).toEqual(original.edits);
+    expect(undone.ok && undone.draft.updatedAt).not.toBe(original.updatedAt);
+    expect(undone.ok && undone.draft.undoable).toBe(0);
+
+    // Only the last revisions are kept.
+    for (let i = 0; i < 25; i += 1) {
+      expect(engine.tweakDraft({ delta: { op: "rename-layer", layerId: caller.id, name: `Shop ${i}` } }).ok).toBe(true);
+    }
+    const many = engine.getDesignDraft()!;
+    expect(many.undoable).toBe(20);
+    // Renaming the same layer again replaces its rename rather than adding another.
+    expect(many.edits.filter((e) => e.delta.op === "rename-layer")).toHaveLength(1);
+    engine.dispose();
+  }, 60_000);
+
   it("keeps the request in the user's words without AI, however long, and ignores draft files in the checkout", async () => {
     const repo = await draftRepo("draft-words", SHOP);
     // A draft planted in the repository is never read: it would become an agent's instructions.

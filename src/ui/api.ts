@@ -29,6 +29,7 @@ import type {
   DecisionKind,
   DeepQuestionRequest,
   DeepQuestionResponse,
+  DesignDelta,
   DesignDraft,
   DesignError,
   DraftScope,
@@ -2013,7 +2014,9 @@ export type AskFailure = "offline" | "server" | "moved";
 export class AskFailed extends Error {
   constructor(
     readonly kind: AskFailure,
-    message: string
+    message: string,
+    /** For `moved`: the reading of the code the question was asked from. */
+    readonly askedAnalysis = ""
   ) {
     super(message);
   }
@@ -2094,7 +2097,7 @@ export async function askDeepQuestion(
     if (signal?.aborted) throw signal.reason;
     throw new AskFailed("offline", err instanceof Error ? err.message : String(err));
   }
-  if (response.status === 409) throw new AskFailed("moved", translate("api.ask.noResponse"));
+  if (response.status === 409) throw new AskFailed("moved", translate("api.ask.noResponse"), from?.analysis);
   if (!response.ok || !response.body) {
     throw new AskFailed("server", translate("api.errors.requestFailed", { status: String(response.status) }));
   }
@@ -2112,7 +2115,7 @@ export async function askDeepQuestion(
         const line = JSON.parse(raw) as AskStreamLine;
         if (line.type === "stage") onStage?.(line);
         else if (line.type === "error") throw new AskFailed("server", line.message);
-        else if (!answersMap(scope, from, response.headers)) throw new AskFailed("moved", translate("api.ask.noResponse"));
+        else if (!answersMap(scope, from, response.headers)) throw new AskFailed("moved", translate("api.ask.noResponse"), from?.analysis);
         else
           return {
             answer: asString(line.answer, translate("api.ask.noResponse")),
@@ -2251,6 +2254,21 @@ export async function reviewDraftEdit(editId: string, action: "keep" | "drop"): 
     return demoDraft;
   }
   return draftRequest(`/api/draft/edits/${encodeURIComponent(editId)}/${action}`, { method: "POST" });
+}
+
+/** Steps the draft back to its revision before the last change. */
+export async function undoDraft(): Promise<DesignDraft | null> {
+  if (isDemoModeRequested()) return demoDraft;
+  return draftRequest("/api/draft/undo", { method: "POST" });
+}
+
+/**
+ * A change drawn on the map itself (a rename, a call drawn or taken away), checked on the server
+ * like the AI's; `replaceEditId` rewrites that edit (a new name for a new layer).
+ */
+export async function tweakDraft(delta: DesignDelta, replaceEditId?: string): Promise<DesignDraft | null> {
+  if (isDemoModeRequested()) return demoDraft;
+  return draftRequest("/api/draft/edits", { method: "POST", body: JSON.stringify({ delta, replaceEditId }) });
 }
 
 /** Draws a draft the map no longer fits again from what the user asked for. */

@@ -35,6 +35,8 @@ import {
   redrawDraft,
   requestDraft,
   reviewDraftEdit,
+  tweakDraft,
+  undoDraft,
   retryArchitectureRead,
   saveSettings,
   subscribeToLiveEvents,
@@ -111,6 +113,7 @@ import type {
   ArchitectureLayerDetail,
   AuthStatusPayload,
   CodeSheetState,
+  DesignDelta,
   DesignDraft,
   DesignDraftEdit,
   DraftScope,
@@ -152,6 +155,19 @@ function applyDocumentTheme(theme: UiTheme): void {
     // Ignore storage quota errors
   }
 }
+/**
+ * Renaming a card on the draft rewrites the edit that names it (a new layer, a merge, a rename),
+ * so the draft keeps one edit for it; edits that name no single layer can't be renamed.
+ */
+function renameDraftEditTo(
+  edit: DesignDraftEdit,
+  tweak: (delta: DesignDelta, replaceEditId?: string) => Promise<void>
+): ((name: string) => void) | undefined {
+  const delta = edit.delta;
+  if (delta.op !== "add-layer" && delta.op !== "merge-layers" && delta.op !== "rename-layer") return undefined;
+  return (name) => void tweak({ ...delta, name }, edit.id);
+}
+
 export function App() {
   const { t, dir, language, setLanguage } = useI18n();
   const applyLanguagePreference = useCallback(
@@ -1430,6 +1446,34 @@ export function App() {
     [reviewEdit, drafting, applyingAgent]
   );
 
+  /** Steps the draft back one change (a request, a drop or a change made on the map). */
+  const handleUndoDraft = useCallback(async () => {
+    if (!draft?.undoable || drafting || applyingAgent) return;
+    setOpenMark(null);
+    try {
+      applyDraft(await undoDraft());
+      showTransientInfo(t("design.bar.undone"));
+    } catch (err) {
+      showTransientError(err instanceof Error ? err.message : t("design.errors.draftFailed"));
+    }
+  }, [draft, drafting, applyingAgent, applyDraft, showTransientError, showTransientInfo, t]);
+
+  /** A change drawn on the map itself: renamed in place, a call drawn or taken away. */
+  const handleTweakDraft = useCallback(
+    async (delta: DesignDelta, replaceEditId?: string) => {
+      if (drafting || applyingAgent) return;
+      setOpenMark(null);
+      try {
+        applyDraft(await tweakDraft(delta, replaceEditId));
+      } catch (err) {
+        showTransientError(err instanceof Error ? err.message : t("design.errors.draftFailed"));
+      }
+    },
+    [drafting, applyingAgent, applyDraft, showTransientError, t]
+  );
+
+  const handleDrawnTweak = useCallback((delta: DesignDelta) => void handleTweakDraft(delta), [handleTweakDraft]);
+
   const handleDiscardDraft = useCallback(async () => {
     setOpenMark(null);
     try {
@@ -1504,7 +1548,8 @@ export function App() {
     });
   }, [draft, applyingAgent, drafting, handleApplyAgent, snapshot]);
 
-  // `\` compares Now and Draft and Ctrl+Enter builds, from anywhere but a text field.
+  // `\` compares Now and Draft, Ctrl+Z undoes the last change and Ctrl+Enter builds, from anywhere
+  // but a text field.
   useEffect(() => {
     if (!draft) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1518,6 +1563,9 @@ export function App() {
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !askingInComposer && (!typing || composer)) {
         e.preventDefault();
         handleBuildDraft();
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && !typing) {
+        e.preventDefault();
+        void handleUndoDraft();
       } else if (e.key === "\\" && !typing && !draft.stale && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setOpenMark(null);
@@ -1526,7 +1574,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [draft, handleBuildDraft, settingsOpen, codeSheet]);
+  }, [draft, handleBuildDraft, handleUndoDraft, settingsOpen, codeSheet]);
 
   // A mark's reason belongs to the level and the repository it was opened on.
   const shownViewKey = snapshot ? `${snapshot.target.repoPath}|${snapshot.target.displayLabel}` : "";
@@ -1818,6 +1866,7 @@ export function App() {
             showDraft={showDraft}
             activeEditId={openEdit?.id ?? null}
             onDraftMark={handleDraftMark}
+            onDraftTweak={drafting || applyingAgent ? undefined : handleDrawnTweak}
             walk={walkMarks}
             highlightedCall={litCall}
           />
@@ -1983,6 +2032,7 @@ export function App() {
                 }}
                 onBuild={handleBuildDraft}
                 onDiscard={() => void handleDiscardDraft()}
+                onUndo={() => void handleUndoDraft()}
                 onRedraw={() => void handleRedrawDraft()}
                 branchOnly={snapshot.target.forge.provider === "local"}
                 elsewhere={draftElsewhere}
@@ -2000,6 +2050,7 @@ export function App() {
             anchor={openMark.anchor}
             onKeep={() => void reviewEdit(openEdit.id, "keep", openMark.anchor)}
             onDrop={() => void reviewEdit(openEdit.id, "drop")}
+            onRename={renameDraftEditTo(openEdit, handleTweakDraft)}
             onClose={() => setOpenMark(null)}
           />
         )}

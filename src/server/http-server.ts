@@ -12,7 +12,7 @@ import {
   produceScopedLayers,
   SYSTEM_SCOPE_ID
 } from "../core/map-layers.js";
-import type { MoleCodeSnapshot, LayerDepthLevel, TargetLoadProgress } from "../core/types.js";
+import type { DesignDelta, MoleCodeSnapshot, LayerDepthLevel, TargetLoadProgress } from "../core/types.js";
 import { parseDraftScope } from "../core/design-draft.js";
 import {
   invalidateConnectedAccountsCache,
@@ -722,6 +722,36 @@ export async function startMoleCodeServer(
           return;
         }
         sendJson(res, 200, { draft: engine.getDesignDraft() ?? null });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/draft/undo") {
+        const result = engine.undoDraft();
+        if (!result.ok) {
+          sendJson(res, draftErrorStatus(result.errors), { error: result.message, errors: result.errors });
+          return;
+        }
+        sendJson(res, 200, { draft: result.draft });
+        return;
+      }
+
+      // A change drawn on the map itself: { delta, replaceEditId? }, checked like the AI's.
+      if (req.method === "POST" && pathname === "/api/draft/edits") {
+        const body = (await readJsonBody<unknown>(req)) as { delta?: unknown; replaceEditId?: unknown } | null;
+        if (!body || typeof body !== "object" || !body.delta || typeof body.delta !== "object" ||
+            (body.replaceEditId !== undefined && typeof body.replaceEditId !== "string")) {
+          sendJson(res, 400, { error: "Send { delta, replaceEditId? } as JSON.", errors: [{ code: "badRequest" }] });
+          return;
+        }
+        const result = engine.tweakDraft({
+          delta: body.delta as DesignDelta,
+          replaceEditId: body.replaceEditId as string | undefined
+        });
+        if (!result.ok) {
+          sendJson(res, draftErrorStatus(result.errors), { error: result.message, errors: result.errors });
+          return;
+        }
+        sendJson(res, 200, { draft: result.draft ?? null });
         return;
       }
 

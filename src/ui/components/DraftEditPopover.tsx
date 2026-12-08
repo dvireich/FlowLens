@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
-import { Check, Trash2, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Check, PenLine, Trash2, X } from "lucide-react";
 import { useChromeSafeZone } from "../chromeSafeZone";
 import { useI18n } from "../i18n";
 import type { DesignDraftEdit } from "../types";
@@ -16,6 +16,8 @@ export interface DraftEditPopoverProps {
   anchor: HTMLElement;
   onKeep: () => void;
   onDrop: () => void;
+  /** Gives the layer this edit names (a new one, a renamed one, a merge) another name. */
+  onRename?: (name: string) => void;
   onClose: () => void;
 }
 
@@ -23,7 +25,14 @@ export interface DraftEditPopoverProps {
  * Why one draft mark is there, and Keep or Drop. It opens beside the mark inside the safe zone,
  * closes on Escape, a click elsewhere or when the camera moves, and hands focus back to the mark.
  */
-export function DraftEditPopover({ edit, details = [], anchor, onKeep, onDrop, onClose }: DraftEditPopoverProps) {
+export function DraftEditPopover({ edit, details = [], anchor, onKeep, onDrop, onRename, onClose }: DraftEditPopoverProps) {
+  const namedAs = "name" in edit.delta && typeof edit.delta.name === "string" ? edit.delta.name : "";
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState(namedAs);
+  const nameRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (renaming) nameRef.current?.select();
+  }, [renaming]);
   const { t, dir } = useI18n();
   const { insets, viewportWidth, viewportHeight } = useChromeSafeZone();
   const ref = useRef<HTMLDivElement | null>(null);
@@ -59,6 +68,8 @@ export function DraftEditPopover({ edit, details = [], anchor, onKeep, onDrop, o
       if (restoreFocus && anchor.isConnected) anchor.focus({ preventScroll: true });
     };
     const onKey = (e: KeyboardEvent) => {
+      // Esc in the name field only leaves renaming (the field handles it).
+      if (e.key === "Escape" && (e.target as HTMLElement | null)?.closest?.(".fl-draft-popover-rename")) return;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -97,7 +108,8 @@ export function DraftEditPopover({ edit, details = [], anchor, onKeep, onDrop, o
       aria-label={edit.summary}
       style={{ visibility: "hidden" }}
       onKeyDown={(e) => {
-        if (e.key === "Delete") {
+        // Delete inside the name field deletes letters, not the change.
+        if (e.key === "Delete" && !(e.target as HTMLElement).closest("input")) {
           e.preventDefault();
           onDrop();
         }
@@ -115,6 +127,8 @@ export function DraftEditPopover({ edit, details = [], anchor, onKeep, onDrop, o
           <>
             <b>{t("design.popover.why")}</b> {edit.reason}
           </>
+        ) : edit.byUser ? (
+          t("design.popover.byUser")
         ) : (
           t("design.popover.noReason")
         )}
@@ -135,6 +149,39 @@ export function DraftEditPopover({ edit, details = [], anchor, onKeep, onDrop, o
             </li>
           ))}
         </ul>
+      )}
+      {renaming && onRename && (
+        <form
+          className="fl-draft-popover-rename"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const next = name.trim();
+            if (next && next !== namedAs) onRename(next);
+            else setRenaming(false);
+          }}
+        >
+          <input
+            ref={nameRef}
+            dir="auto"
+            data-testid="draft-rename-input"
+            aria-label={t("design.popover.renameLabel")}
+            value={name}
+            maxLength={60}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              // Esc leaves the name as it was, and the popover open.
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setName(namedAs);
+                setRenaming(false);
+              }
+            }}
+          />
+          <button type="submit" className="fl-btn fl-btn-primary fl-btn-sm" data-testid="draft-rename-save">
+            {t("design.popover.renameSave")}
+          </button>
+        </form>
       )}
       <div className="fl-draft-popover-actions">
         <button
@@ -158,6 +205,17 @@ export function DraftEditPopover({ edit, details = [], anchor, onKeep, onDrop, o
           <Trash2 size={12} aria-hidden="true" />
           <span>{t("design.popover.drop")}</span>
         </button>
+        {onRename && namedAs && !renaming && (
+          <button
+            type="button"
+            className="fl-btn fl-btn-secondary fl-btn-sm"
+            data-testid="draft-rename"
+            onClick={() => setRenaming(true)}
+          >
+            <PenLine size={12} aria-hidden="true" />
+            <span>{t("design.popover.rename")}</span>
+          </button>
+        )}
       </div>
     </div>
   );

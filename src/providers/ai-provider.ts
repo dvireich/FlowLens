@@ -183,7 +183,8 @@ export class ProcessGroups {
 
   constructor(
     private readonly kill: (pid: number, signal: NodeJS.Signals) => void = (pid, signal) => process.kill(pid, signal),
-    private readonly later: (run: () => void, ms: number) => void = (run, ms) => setTimeout(run, ms).unref()
+    private readonly later: (run: () => void, ms: number) => void = (run, ms) => setTimeout(run, ms).unref(),
+    private readonly report: (message: string) => void = (message) => process.stderr.write(`[molecode:ai] ${message}\n`)
   ) {}
 
   track(group: number): void {
@@ -198,7 +199,7 @@ export class ProcessGroups {
   /** SIGTERM to the whole group, then SIGKILL a moment later; false when the group was already gone. */
   stop(group: number): boolean {
     this.stopping.add(group);
-    if (!this.signal(group, "SIGTERM")) return false;
+    if (this.signal(group, "SIGTERM") === "gone") return false;
     this.later(() => {
       this.signal(group, "SIGKILL");
       this.forget(group);
@@ -214,13 +215,22 @@ export class ProcessGroups {
     return this.live.has(group) || this.stopping.has(group);
   }
 
-  private signal(group: number, signal: NodeJS.Signals): boolean {
+  /**
+   * Only a group that no longer exists (ESRCH) is forgotten at once, so its id is never signalled
+   * again once reused. Any other refusal is reported and the group kept, so SIGKILL still follows.
+   */
+  private signal(group: number, signal: NodeJS.Signals): "sent" | "gone" | "refused" {
     try {
       this.kill(-group, signal);
-      return true;
-    } catch {
-      this.forget(group);
-      return false;
+      return "sent";
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "ESRCH") {
+        this.forget(group);
+        return "gone";
+      }
+      this.report(`could not send ${signal} to process group ${group}: ${code ?? (err as Error).message}`);
+      return "refused";
     }
   }
 
