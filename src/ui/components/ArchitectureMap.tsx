@@ -32,6 +32,7 @@ import {
   type Box as SheetBox
 } from "../sheetPlacement";
 import { NeighbourPillList, type NeighbourPillItem } from "./NeighbourPills";
+import { DiveHint } from "./DiveHint";
 import { ArchitectureLayerSheets } from "./LayerSheets";
 import type { LayerVisibilityState } from "./StrataNavigator";
 import type { AnchorBox, MapObstacle } from "../layerSheetModel";
@@ -1322,6 +1323,12 @@ export const ArchitectureMap = memo(function ArchitectureMap({
         data-active="0"
         style={{ opacity: 0 }}
         aria-live="polite"
+      />
+      <DiveHint
+        viewportRef={viewportRef}
+        levelKey={focusPath.join("/")}
+        depth={focusPath.length}
+        focusName={layout.layers.find((l) => l.id === layout.focusId)?.layer.name ?? null}
       />
 
       <div ref={planeRef} className="fl-world-plane fl-arch-plane">

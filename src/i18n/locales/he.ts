@@ -1086,6 +1086,18 @@ export const he: typeof en = {
     diveIn: "צלילה פנימה",
     hintZoomInToEnter: "ממשיכים להגדיל כדי להיכנס אל {name}",
     hintZoomOutToGoUp: "ממשיכים להקטין כדי לעלות שכבה",
+    diveHint: {
+      title: "מגדילים לתוך שכבה כדי לצלול פנימה",
+      pointer: "צובטים, או מחזיקים {key} וגוללים · מקטינים כדי לחזור",
+      keyboard: "לוחצים {enter} על {button} כדי לצלול · {esc} כדי לחזור",
+      dismiss: "הסתרת הטיפ",
+      backTip: "מקטינים, או לוחצים {esc}, כדי לעלות חזרה"
+    },
+    levelCaption: {
+      in: "צוללים לתוך {name} — החלקים שבתוכו",
+      up: "עולים חזרה אל {name}",
+      top: "עולים חזרה אל כל המערכת"
+    },
     relations: {
       calls: "נקראת מכאן",
       calledBy: "קוראת לכאן",

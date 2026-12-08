@@ -1081,6 +1081,18 @@ export const en = {
     diveIn: "Dive in",
     hintZoomInToEnter: "Keep zooming to enter {name}",
     hintZoomOutToGoUp: "Keep zooming out to go up a layer",
+    diveHint: {
+      title: "Zoom into a layer to dive in",
+      pointer: "Pinch, or hold {key} and scroll · zoom out to come back",
+      keyboard: "Press {enter} on {button} to dive in · {esc} to come back",
+      dismiss: "Hide this tip",
+      backTip: "Zoom out, or press {esc}, to come back up"
+    },
+    levelCaption: {
+      in: "Diving into {name} — its inner parts",
+      up: "Back up to {name}",
+      top: "Back up to the whole system"
+    },
     relations: {
       calls: "Calls",
       calledBy: "Called by",
