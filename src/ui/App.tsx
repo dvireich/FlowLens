@@ -81,7 +81,7 @@ import { SheetControlChips } from "./components/SheetControlChips";
 import { WorldMapCanvas } from "./components/WorldMapCanvas";
 import { WorkingLine } from "./components/WorkingLine";
 import { useTargetLoad } from "./useTargetLoad";
-import { keepLoadedStepCode } from "./keepLoadedStepCode";
+import { keepLoadedStepCode, mergeFlowCode } from "./keepLoadedStepCode";
 import { registerDynamicConcepts } from "./concepts";
 import {
   findNodeForFile,
@@ -571,39 +571,18 @@ export function App() {
       if (!force && scopedLayersRef.current[flowId] !== undefined) {
         return;
       }
-      const detail = await fetchFlowDetail(flowId);
+      const detail = await fetchFlowDetail(flowId, { fresh: force });
       if (!detail) return;
       // Fresh code is in: the placeholder mark goes only now (a failed load is tried again).
       carriedFlowsRef.current.delete(flowId);
-      const existing = scenariosRef.current.find((s) => s.id === flowId);
-      const alreadyHasCode = Boolean(
-        existing &&
-          existing.steps.length > 0 &&
-          existing.steps.every((st) => Boolean(st.codeSnippet))
-      );
       startTransition(() => {
         setScopedLayersByFlowId((prev) => ({
           ...prev,
           [flowId]: detail.layers
         }));
-        // A forced reload replaces code carried over from the map before (it may be stale).
-        if (!alreadyHasCode || force) {
-          setSnapshot((prev) => {
-            if (!prev) return prev;
-            const nextScenarios = (prev.scenarios ?? []).map((sc) =>
-              sc.id === detail.flow.id ? detail.flow : sc
-            );
-            const detailNodeById = new Map(detail.nodes.map((n) => [n.id, n]));
-            const nextNodes = prev.nodes.map(
-              (n) => detailNodeById.get(n.id) ?? n
-            );
-            return keepSnapshotIdentity(prev, {
-              ...prev,
-              scenarios: nextScenarios,
-              nodes: nextNodes
-            });
-          });
-        }
+        // Only the code goes in: titles and explanations stay as the newest publication has them,
+        // and nothing changes (no new snapshot) when the detail adds no code.
+        setSnapshot((prev) => (prev ? mergeFlowCode(prev, detail) : prev));
       });
     },
     []
@@ -728,7 +707,8 @@ export function App() {
     if (!carriedFlowsRef.current.has(codeSheetFlowId) && flow.steps.every((st) => Boolean(st.codeSnippet))) {
       return;
     }
-    void hydrateFlowDetail(codeSheetFlowId, true);
+    // Not forced: a carried flow forces itself, and a step without code must not reload forever.
+    void hydrateFlowDetail(codeSheetFlowId);
   }, [codeSheetFlowId, snapshot, hydrateFlowDetail]);
 
   const handleOpenNodeCode = useCallback(

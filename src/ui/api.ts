@@ -1533,7 +1533,8 @@ export function fetchNodeDetail(nodeId: string): Promise<ArchNode | null> {
 }
 
 export async function fetchFlowDetail(
-  flowId: string
+  flowId: string,
+  options: { fresh?: boolean } = {}
 ): Promise<{
   flow: FlowScenario;
   nodes: ArchNode[];
@@ -1542,11 +1543,12 @@ export async function fetchFlowDetail(
   if (!flowId || isDemoModeRequested()) {
     return null;
   }
-  const cached = flowDetailCache.get(flowId);
+  // `fresh` reads it again (code carried over from an earlier map may be stale).
+  const cached = options.fresh ? undefined : flowDetailCache.get(flowId);
   if (cached) {
     return cached;
   }
-  const inflight = inFlightFlowDetail.get(flowId);
+  const inflight = options.fresh ? undefined : inFlightFlowDetail.get(flowId);
   if (inflight) {
     return inflight;
   }

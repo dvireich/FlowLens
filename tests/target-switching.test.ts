@@ -15,7 +15,7 @@ import type { TargetLoadProgress } from "../src/core/types.js";
 import { targetLoadLabel } from "../src/ui/useTargetLoad.js";
 import { isNewerSnapshotId } from "../src/ui/api.js";
 import { targetKey } from "../src/core/target-key.js";
-import { keepLoadedStepCode } from "../src/ui/keepLoadedStepCode.js";
+import { keepLoadedStepCode, mergeFlowCode } from "../src/ui/keepLoadedStepCode.js";
 
 process.env.MOLECODE_DISABLE_BG_AI = "1";
 
@@ -273,6 +273,29 @@ describe("Switching what the map shows", () => {
     expect([...keepLoadedStepCode(before, fresh).carried]).toEqual([]);
   });
 
+  it("puts only a journey's code into the map, keeping titles a newer publication wrote", () => {
+    type Step = { id: string; nodeId: string; title: string; codeSnippet?: string };
+    const map = (title: string, code?: string) =>
+      ({
+        scenarios: [{ id: "flow", title, steps: [{ id: "s1", nodeId: "Orders", title, codeSnippet: code }] as Step[] }],
+        nodes: [{ id: "Orders", summary: title, methods: [], codeSnippet: code }]
+      }) as never;
+    // The detail was cached before the AI rewrote the titles; the map on screen has the new ones.
+    const cachedDetail = (map("old title", "the code") as { scenarios: Array<{ id: string; steps: Step[] }>; nodes: never[] });
+    const onScreen = map("AI title");
+    const merged = mergeFlowCode(onScreen, { flow: cachedDetail.scenarios[0] as never, nodes: cachedDetail.nodes });
+    const scenario = (merged as { scenarios: Array<{ title: string; steps: Step[] }> }).scenarios[0]!;
+    expect(scenario.title).toBe("AI title");
+    expect(scenario.steps[0]!.title).toBe("AI title");
+    expect(scenario.steps[0]!.codeSnippet).toBe("the code");
+    expect((merged as { nodes: Array<{ summary: string; codeSnippet?: string }> }).nodes[0]).toMatchObject({
+      summary: "AI title",
+      codeSnippet: "the code"
+    });
+    // A detail that brings no new code changes nothing: the same map, so no update and no reload loop.
+    const noCode = map("AI title") as { scenarios: Array<{ steps: Step[] }>; nodes: never[] };
+    expect(mergeFlowCode(onScreen, { flow: noCode.scenarios[0] as never, nodes: noCode.nodes })).toBe(onScreen);
+  });
   it("names a target in a few words before the server knows it", () => {
     expect(targetLoadLabel({ kind: "working", input: "C:\\Repositories\\miq" })).toBe("miq");
     expect(targetLoadLabel({ input: "/home/me/code/shop/" })).toBe("shop");
