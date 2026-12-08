@@ -481,7 +481,7 @@ test("Diving into a layer opens it in place with its sub-layers, their calls and
       if (viewport.width >= 1200) {
         await expectLegibleCards(page, parent.id, `${size} dived into ${parent.name}`);
       }
-      const innerPairs = callPairsWithReason(parent.children);
+      const innerPairs = expectedCallPairs(parent.children);
       if (innerPairs.length > 0) {
         const [from, to] = innerPairs[0]!.split("->") as [string, string];
         await expectCallLabelClear(page, from, to, `${size} dived call label`);
@@ -1084,7 +1084,7 @@ test("MoleCode maps its own codebase cleanly: every top-level layer opens with z
       }
       if (layer.childCount > 0) {
         await expectLegibleCards(page, layer.id, `self ${layer.name}`);
-        for (const pair of callPairsWithReason(layer.children)) {
+        for (const pair of expectedCallPairs(layer.children)) {
           const [from, to] = pair.split("->") as [string, string];
           await expectCallLabelClear(page, from, to, `self ${layer.name} ${pair}`);
         }

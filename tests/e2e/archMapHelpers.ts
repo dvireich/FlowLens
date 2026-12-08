@@ -440,14 +440,30 @@ export async function expectDivedFocus(
   }
 }
 
-/** Hovers a call and checks its why: at most two lines, and clear of every card when placed. */
+/**
+ * Hovers a call and checks its why: the label belongs to the call the map marks hovered, shows exactly
+ * when that call has a reason, is at most two lines, and is clear of every card when placed.
+ */
 export async function expectCallLabelClear(page: Page, from: string, to: string, label: string): Promise<void> {
   const mid = await callMidpoint(page, from, to);
-  // An arrow covered along its whole length by other arrows can't be hovered, so it shows no label.
+  // An arrow covered along its whole length by other arrows can't be hovered.
   if (!mid.reachable) return;
-  await page.mouse.move(mid.x, mid.y);
+  await page.mouse.move(2, 2);
+  await page.mouse.move(mid.x, mid.y, { steps: 3 });
+  const hoveredWhy = async (): Promise<string | null> =>
+    page.evaluate(() => {
+      const hovered = document.querySelector("[data-testid='arch-call'].is-hovered");
+      return hovered ? (hovered.querySelector("title")?.textContent ?? "") : null;
+    });
+  await expect.poll(hoveredWhy, { message: `${label}: a call is hovered` }).not.toBeNull();
+  const reason = (await hoveredWhy()) ?? "";
   const why = page.getByTestId("arch-call-why");
-  await expect(why).toBeVisible();
+  // A call the map has no reason for shows no label.
+  if (!reason) {
+    await expect(why, `${label}: no label without a reason`).toHaveCount(0);
+    return;
+  }
+  await expect(why).toHaveText(reason);
   const report = await page.evaluate(() => {
     const el = document.querySelector<HTMLElement>("[data-testid='arch-call-why']")!;
     const r = el.getBoundingClientRect();
