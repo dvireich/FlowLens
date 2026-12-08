@@ -11543,19 +11543,31 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
   if (cachedCount > 0 && uncachedIndices.length > 0 && options?.onPartialSnapshot) {
     options.onPartialSnapshot(applySemanticEnrichmentToSnapshot(snapshot, merged));
   }
+  const beforeEachCall = options?.beforeEachCall ?? (async () => true);
+  let superseded = false;
+  const mayCall = async () => {
+    if (!superseded && !await beforeEachCall()) superseded = true;
+    return !superseded;
+  };
+  const gatedRunner = async (prompt, opts) => {
+    if (!await mayCall()) throw new Error("Superseded: the explanation is no longer on screen.");
+    return runner(prompt, opts);
+  };
   logAi(`starting: ${shards.length} shard(s), ${uncachedIndices.length} uncached, concurrency ${concurrency}`);
-  const journeysFragment = await runJourneysPass(snapshot, runner).catch(() => null);
+  if (!await mayCall()) return null;
+  const journeysFragment = await runJourneysPass(snapshot, gatedRunner).catch(() => null);
   if (journeysFragment) {
     mergeEnrichmentInto(merged, journeysFragment);
     options?.onPartialSnapshot?.(applySemanticEnrichmentToSnapshot(snapshot, merged));
   }
   if (uncachedIndices.length > 0) {
     await mapWithConcurrency(uncachedIndices, concurrency, async (shardIdx) => {
+      if (!await mayCall()) return;
       const shard = shards[shardIdx];
       const opInput = buildShardOperationInput(snapshot, shard, shards.length);
       const opResult = await runSemanticComprehensionOperation(
         opInput,
-        (prompt, opts) => runner(prompt, {
+        (prompt, opts) => gatedRunner(prompt, {
           cwd: snapshot.target.repoPath,
           jsonMode: true,
           timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
@@ -11581,6 +11593,10 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
         applySemanticEnrichmentToSnapshot(snapshot, merged)
       );
     });
+  }
+  if (superseded) {
+    logAi("stopped: no longer on screen");
+    return null;
   }
   const anyShardSucceeded = shardResults.some((r) => r !== null);
   if (!anyShardSucceeded) {
@@ -11612,6 +11628,7 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
     }
   }
   if (shards.length > 1) {
+    if (!await mayCall()) return null;
     const reduceInput = buildReduceOperationInput(
       snapshot,
       shardNarratives,
@@ -11620,7 +11637,7 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
     );
     const reduceResult = await runSemanticComprehensionOperation(
       reduceInput,
-      (prompt, opts) => runner(prompt, {
+      (prompt, opts) => gatedRunner(prompt, {
         cwd: snapshot.target.repoPath,
         jsonMode: true,
         timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
@@ -11654,6 +11671,10 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
         }
       }
     }
+  }
+  if (superseded) {
+    logAi("stopped: no longer on screen");
+    return null;
   }
   saveCachedSemanticEnrichment(effectiveSig, orderedMerged);
   if (shards.length > 1) {
@@ -16858,6 +16879,10 @@ async function runArchitectureOperation(input, runner, options) {
   let fieldRequests = null;
   let fieldAnswerUnreadable = false;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS2; attempt += 1) {
+    if (options?.beforeEachCall && !await options.beforeEachCall()) {
+      log(`architecture read: stopped before attempt ${attempt}, no longer wanted`);
+      return { approved: false, attempts: attempt - 1, output: lastSubmission, issues };
+    }
     const fixFields = lastSubmission !== null && fieldRequests !== null ? { tree: lastSubmission, requests: fieldRequests } : null;
     const scope = fixFields ? `${fixFields.requests.reduce((n, r) => n + r.fields.length, 0)} field(s) of ${fixFields.requests.length} layer(s)` : "whole tree";
     const startedAt = Date.now();
@@ -16938,7 +16963,7 @@ async function refineArchitectureWithAi(evidence, runner, options) {
       jsonMode: true,
       timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS2
     }),
-    { log: options?.log }
+    { log: options?.log, beforeEachCall: options?.beforeEachCall }
   );
   if (!result.approved || !result.output) return null;
   const layers = splitOversizedLeaves(result.output.layers, evidence, unitFiles);
@@ -16954,6 +16979,26 @@ async function refineArchitectureWithAi(evidence, runner, options) {
   writeJsonCacheAtomic(cacheFileFor(cacheKey), payload);
   return finalizeArchitecture(layers, evidence, unitFiles, "ai", plainCallReasons(evidence));
 }
+
+// src/core/shared-ai-run.ts
+var SharedAiRun = class {
+  wanters;
+  promise = Promise.resolve();
+  constructor(firstWanter) {
+    this.wanters = [firstWanter];
+  }
+  start(promise) {
+    this.promise = promise;
+    return this;
+  }
+  join(wanter) {
+    this.wanters.push(wanter);
+    return this.promise;
+  }
+  wanted() {
+    return this.wanters.some((w) => w());
+  }
+};
 
 // src/core/design-plans.ts
 var MAX_NAME_LENGTH2 = 60;
@@ -21194,6 +21239,8 @@ var MoleCodeEngine = class extends EventEmitter {
   architectureRuns = /* @__PURE__ */ new Map();
   architectureFailures = /* @__PURE__ */ new Set();
   semanticRuns = /* @__PURE__ */ new Map();
+  /** The architecture read of the view on screen; other AI calls wait for it (`yieldToForegroundArchitecture`). */
+  foregroundArchitectureRead = Promise.resolve();
   disposed = false;
   /** Bumped by every switch: a read that started before it is stale and is not shown. */
   readGeneration = 0;
@@ -21465,10 +21512,20 @@ var MoleCodeEngine = class extends EventEmitter {
     this.currentSemanticSignature = view.semanticSignature;
     const primary = [];
     if (this.aiAvailable(view.analysis)) {
-      if (view.architecture.source === "deterministic") {
-        primary.push(this.refineArchitectureInBackground(view.evidence, view.analysis.target.repoPath));
+      const evidence = view.evidence;
+      const architectureOnScreen = () => this.latestArchitectureEvidence?.signature === evidence.signature && this.latestArchitectureEvidence.language === evidence.language;
+      const architectureRead = view.architecture.source === "deterministic" ? this.refineArchitectureInBackground(evidence, view.analysis.target.repoPath, architectureOnScreen) : Promise.resolve();
+      this.foregroundArchitectureRead = architectureRead;
+      primary.push(architectureRead);
+      if (!view.enriched) {
+        const onScreen = () => this.currentSemanticSignature === view.semanticSignature;
+        primary.push(
+          architectureRead.then(() => {
+            if (this.disposed || !onScreen()) return;
+            return this.enrichInBackground(view.plain, view.semanticSignature, onScreen);
+          })
+        );
       }
-      if (!view.enriched) primary.push(this.enrichInBackground(view.plain, view.semanticSignature));
     }
     this.schedulePrefetch(view.analysis, primary);
     const composed = this.compose(view.snapshot);
@@ -21487,25 +21544,48 @@ var MoleCodeEngine = class extends EventEmitter {
   }
   /**
    * One semantic enrichment per snapshot signature (which includes the language), shared by
-   * whoever asks for it: what it writes is published only while that signature is on screen.
+   * whoever asks for it: it goes on while any of them still wants it, and what it writes is
+   * published only while that signature is on screen. A run that stops because nobody wants it
+   * leaves at once, so asking again starts a fresh one.
    */
-  enrichInBackground(snapshot, signature, concurrency) {
+  enrichInBackground(snapshot, signature, stillWanted, concurrency) {
     const running = this.semanticRuns.get(signature);
-    if (running) return running;
+    if (running) return running.join(stillWanted);
+    const shared = new SharedAiRun(stillWanted);
+    const leave = () => {
+      if (this.semanticRuns.get(signature) === shared) this.semanticRuns.delete(signature);
+    };
     const run = runBackgroundSemanticEnrichment(snapshot, signature, {
       completeFn: this.aiCompleteFn,
       concurrency,
+      beforeEachCall: async () => {
+        await this.yieldToForegroundArchitecture();
+        const wanted = !this.disposed && shared.wanted();
+        if (!wanted) leave();
+        return wanted;
+      },
       onPartialSnapshot: (partialSnap) => {
         if (this.currentSemanticSignature === signature) this.publish(partialSnap);
       }
     }).catch(() => null).then((enriched) => {
-      this.semanticRuns.delete(signature);
+      leave();
       if (enriched && this.snapshot && this.currentSemanticSignature === signature) {
         this.publish(applySemanticEnrichmentToSnapshot(this.snapshot, enriched));
       }
     });
-    this.semanticRuns.set(signature, run);
+    this.semanticRuns.set(signature, shared.start(run));
     return run;
+  }
+  /**
+   * Waits until no architecture read for the view on screen is in flight. The first map is drawn
+   * from that tree, so every other AI call (enrichment shards, other languages) gives it the
+   * provider to itself, including after a switch starts a new one.
+   */
+  async yieldToForegroundArchitecture() {
+    for (let read = this.foregroundArchitectureRead; ; read = this.foregroundArchitectureRead) {
+      await read;
+      if (read === this.foregroundArchitectureRead) return;
+    }
   }
   /**
    * Explains the other languages in advance, once the language on screen is done: one language at
@@ -21527,12 +21607,13 @@ var MoleCodeEngine = class extends EventEmitter {
       if (this.disposed || this.analysis !== analysis) return;
       if (language === this.snapshot?.language) continue;
       const view = this.buildView(analysis, language);
-      const work = [];
+      const stillWanted = () => !this.disposed && this.analysis === analysis;
       if (view.architecture.source === "deterministic") {
-        work.push(this.refineArchitectureInBackground(view.evidence, analysis.target.repoPath));
+        await this.yieldToForegroundArchitecture();
+        if (!stillWanted()) return;
+        await this.refineArchitectureInBackground(view.evidence, analysis.target.repoPath, stillWanted);
       }
-      if (!view.enriched) work.push(this.enrichInBackground(view.plain, view.semanticSignature, 1));
-      await Promise.allSettled(work);
+      if (!view.enriched && stillWanted()) await this.enrichInBackground(view.plain, view.semanticSignature, stillWanted, 1);
     }
   }
   /** Adds pull requests listed after the map went on screen, while that target is still shown. */
@@ -21561,27 +21642,39 @@ var MoleCodeEngine = class extends EventEmitter {
     return composed;
   }
   /**
-   * Runs the AI architecture operation once per module set and language, and swaps the refined
-   * tree in when it lands, as long as the repository still has the same modules and that language
-   * is the one on screen.
+   * Runs the AI architecture operation once per module set and language, shared by whoever asks
+   * for it, and swaps the refined tree in when it lands, as long as the repository still has the
+   * same modules and that language is the one on screen. It makes no further attempt once nobody
+   * wants the tree (the view left the screen and no prefetch waits for it); a read stopped that
+   * way is not a failure, so asking again starts a fresh one.
    */
-  refineArchitectureInBackground(evidence, repoPath) {
+  refineArchitectureInBackground(evidence, repoPath, stillWanted) {
     const runKey = `${evidence.signature}:${evidence.language ?? ""}`;
     const running = this.architectureRuns.get(runKey);
-    if (running) return running;
+    if (running) return running.join(stillWanted);
     if (process.env.MOLECODE_DISABLE_BG_AI === "1" && !this.aiCompleteFn || this.architectureFailures.has(runKey)) {
       return Promise.resolve();
     }
+    const shared = new SharedAiRun(stillWanted);
+    let stopped = false;
+    const leave = () => {
+      if (this.architectureRuns.get(runKey) === shared) this.architectureRuns.delete(runKey);
+    };
     const run = refineArchitectureWithAi(evidence, this.aiCompleteFn ?? completePrompt, {
       cwd: repoPath,
       log: (message) => {
         if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode:ai] ${message}
 `);
+      },
+      beforeEachCall: async () => {
+        stopped = this.disposed || !shared.wanted();
+        if (stopped) leave();
+        return !stopped;
       }
     }).catch(() => null).then((model) => {
-      this.architectureRuns.delete(runKey);
+      leave();
       if (!model) {
-        this.architectureFailures.add(runKey);
+        if (!stopped) this.architectureFailures.add(runKey);
         return;
       }
       const latest = this.latestArchitectureEvidence;
@@ -21591,7 +21684,7 @@ var MoleCodeEngine = class extends EventEmitter {
       this.architecture = loadCachedArchitecture(latest) ?? model;
       this.publish(this.snapshot);
     });
-    this.architectureRuns.set(runKey, run);
+    this.architectureRuns.set(runKey, shared.start(run));
     return run;
   }
   addPinnedChange(input) {
@@ -23364,7 +23457,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "57f44d177dcc" : "dev";
+var BUILD_ID = true ? "06c0a85e7926" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {

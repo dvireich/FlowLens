@@ -2,7 +2,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { computeSemanticSignature, computeShardSignature } from "../src/core/ai-enricher.js";
+import {
+  computeSemanticSignature,
+  computeShardSignature,
+  loadCachedSemanticEnrichment,
+  runBackgroundSemanticEnrichment
+} from "../src/core/ai-enricher.js";
 import {
   type ArchitectureOperationInput,
   buildArchitectureOperationInput,
@@ -675,6 +680,61 @@ describe("Architecture operation with a scripted model", () => {
   });
 });
 
+describe("Semantic enrichment cut short", () => {
+  it("caches no complete explanation when it stops during the reduce, and keeps the shards it finished", async () => {
+    const dir = createTempDir("many-modules");
+    await runCmd("git", ["init", "-b", "main"], dir);
+    await runCmd("git", ["config", "user.name", "Arch Test"], dir);
+    await runCmd("git", ["config", "user.email", "arch@molecode.dev"], dir);
+    fs.mkdirSync(path.join(dir, "src"));
+    const count = 40;
+    for (let i = 0; i < count; i += 1) {
+      const next = i + 1 < count ? `import { step${i + 1} } from "./step${i + 1}";\n` : "";
+      const body = i + 1 < count ? `return value > 0 ? step${i + 1}(value - 1) : 0;` : "return value;";
+      fs.writeFileSync(
+        path.join(dir, "src", `step${i}.ts`),
+        `${next}export function step${i}(value: number): number {\n  ${body}\n}\nexport class Stage${i} {\n  run(): number {\n    return step${i}(1);\n  }\n}\n`
+      );
+    }
+    await runCmd("git", ["add", "-A"], dir);
+    await runCmd("git", ["commit", "-m", "init"], dir);
+    const previousHome = process.env.MOLECODE_HOME;
+    process.env.MOLECODE_HOME = createTempDir("fresh-cache");
+    try {
+      const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: dir } });
+      const snapshot = await engine.initialize();
+      engine.dispose();
+      let reduceAsked = false;
+      let shardsAnswered = 0;
+      const completeFn = async (prompt: string) => {
+        const input = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1)) as { phase: string; nodes?: Array<{ id: string }> };
+        if (input.phase === "reduce") {
+          reduceAsked = true;
+          return { text: "not a JSON answer" };
+        }
+        if (input.phase === "shard") {
+          shardsAnswered += 1;
+          const nodes = Object.fromEntries((input.nodes ?? []).map((n) => [n.id, { summary: "Works out a number from the one before it." }]));
+          return { text: JSON.stringify({ nodes }) };
+        }
+        return { text: "{}" };
+      };
+      const result = await runBackgroundSemanticEnrichment(snapshot, "cut-short", {
+        completeFn,
+        concurrency: 1,
+        // The view leaves the screen while the reduce is being retried.
+        beforeEachCall: async () => !reduceAsked
+      });
+      expect(shardsAnswered).toBeGreaterThan(1);
+      expect(reduceAsked).toBe(true);
+      expect(result).toBeNull();
+      expect(loadCachedSemanticEnrichment("cut-short")).toBeNull();
+    } finally {
+      process.env.MOLECODE_HOME = previousHome;
+    }
+  }, 120_000);
+});
+
 async function createLayeredRepo(): Promise<string> {
   const dir = createTempDir("repo");
   await runCmd("git", ["init", "-b", "main"], dir);
@@ -772,6 +832,159 @@ describe("Engine: deterministic tree first, AI tree progressively, then from cac
     expect(cachedSnap.architecture?.source).toBe("ai");
     expect(again.architectureCalls()).toBe(0);
   });
+
+  it("sends no other AI call while the architecture read is in flight, so the first map isn't kept waiting", async () => {
+    const repo = await createLayeredRepo();
+    const model = draftRenamingModel();
+    const calls: string[] = [];
+    let architectureInFlight = false;
+    let overlapped = false;
+    const fn = async (prompt: string) => {
+      const isArchitecture = prompt.includes("# Skill: molecode-architecture");
+      calls.push(isArchitecture ? "architecture" : "other");
+      if (architectureInFlight) overlapped = true;
+      if (!isArchitecture) return { text: "{}" };
+      architectureInFlight = true;
+      await new Promise((r) => setTimeout(r, 200));
+      architectureInFlight = false;
+      return model.fn(prompt);
+    };
+    const previousHome = process.env.MOLECODE_HOME;
+    process.env.MOLECODE_HOME = createTempDir("fresh-cache");
+    try {
+      const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: fn, prefetchLanguages: false });
+      const refined = new Promise<void>((resolve) => {
+        engine.on("snapshot", (s: MoleCodeSnapshot) => {
+          if (s.architecture?.source === "ai") resolve();
+        });
+      });
+      await engine.initialize();
+      await refined;
+      await new Promise((r) => setTimeout(r, 300));
+      engine.dispose();
+    } finally {
+      process.env.MOLECODE_HOME = previousHome;
+    }
+    expect(calls[0]).toBe("architecture");
+    expect(calls).toContain("other");
+    expect(overlapped).toBe(false);
+  });
+
+  it("stops the old language's explanations on a switch and lets the new language's map read go alone", async () => {
+    const repo = await createLayeredRepo();
+    const model = draftRenamingModel();
+    const started: string[] = [];
+    let hebrewArchitectureInFlight = false;
+    let overlapped = false;
+    let englishProseStarted!: () => void;
+    const firstEnglishProse = new Promise<void>((resolve) => (englishProseStarted = resolve));
+    const fn = async (prompt: string) => {
+      const language = prompt.includes("in Hebrew (עברית).") ? "he" : "en";
+      const isArchitecture = prompt.includes("# Skill: molecode-architecture");
+      started.push(`${language}:${isArchitecture ? "architecture" : "prose"}`);
+      if (hebrewArchitectureInFlight) overlapped = true;
+      if (isArchitecture) {
+        if (language === "he") {
+          hebrewArchitectureInFlight = true;
+          await new Promise((r) => setTimeout(r, 300));
+          hebrewArchitectureInFlight = false;
+        }
+        return model.fn(prompt);
+      }
+      if (language === "en") {
+        englishProseStarted();
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      return { text: "{}" };
+    };
+    const previousHome = process.env.MOLECODE_HOME;
+    process.env.MOLECODE_HOME = createTempDir("fresh-cache");
+    let englishCallsAtSwitch = 0;
+    try {
+      const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: fn, language: "en", prefetchLanguages: false });
+      await engine.initialize();
+      await firstEnglishProse;
+      englishCallsAtSwitch = started.filter((c) => c.startsWith("en:")).length;
+      await engine.switchLanguage("he");
+      await vi.waitFor(() => expect(started).toContain("he:prose"), { timeout: 30_000 });
+      await new Promise((r) => setTimeout(r, 500));
+      engine.dispose();
+    } finally {
+      process.env.MOLECODE_HOME = previousHome;
+    }
+    expect(started.indexOf("he:architecture")).toBeLessThan(started.indexOf("he:prose"));
+    expect(overlapped).toBe(false);
+    expect(started.filter((c) => c.startsWith("en:"))).toHaveLength(englishCallsAtSwitch);
+  }, 60_000);
+
+  it("keeps explaining for the view on screen when the prefetch that started the work no longer wants it", async () => {
+    const repo = await createLayeredRepo();
+    const model = draftRenamingModel();
+    let hebrewProseStarted!: () => void;
+    const firstHebrewProse = new Promise<void>((resolve) => (hebrewProseStarted = resolve));
+    let releaseHebrewProse!: () => void;
+    const hebrewProseHeld = new Promise<void>((resolve) => (releaseHebrewProse = resolve));
+    let afterRefresh = false;
+    const hebrewProseAfterRefresh: number[] = [];
+    const fn = async (prompt: string) => {
+      if (prompt.includes("# Skill: molecode-architecture")) return model.fn(prompt);
+      if (!prompt.includes("in Hebrew (עברית).")) return { text: "{}" };
+      if (afterRefresh) hebrewProseAfterRefresh.push(1);
+      hebrewProseStarted();
+      await hebrewProseHeld;
+      return { text: "{}" };
+    };
+    const previousHome = process.env.MOLECODE_HOME;
+    process.env.MOLECODE_HOME = createTempDir("fresh-cache");
+    try {
+      const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: fn, language: "en", prefetchLanguages: true });
+      await engine.initialize();
+      // The Hebrew explanation is being written ahead of time; the user then switches to Hebrew
+      // and joins that work, and a refresh of the same code means the prefetch no longer wants it.
+      await firstHebrewProse;
+      await engine.switchLanguage("he");
+      await engine.refresh();
+      afterRefresh = true;
+      releaseHebrewProse();
+      await vi.waitFor(() => expect(hebrewProseAfterRefresh.length).toBeGreaterThan(0), { timeout: 20_000 });
+      engine.dispose();
+    } finally {
+      process.env.MOLECODE_HOME = previousHome;
+    }
+  }, 60_000);
+
+  it("makes no further attempt at a map read once the view has switched away from it", async () => {
+    const repo = await createLayeredRepo();
+    const model = draftRenamingModel();
+    let englishAttempts = 0;
+    let englishStarted!: () => void;
+    const firstEnglishAttempt = new Promise<void>((resolve) => (englishStarted = resolve));
+    let releaseEnglish!: () => void;
+    const englishHeld = new Promise<void>((resolve) => (releaseEnglish = resolve));
+    const fn = async (prompt: string) => {
+      if (!prompt.includes("# Skill: molecode-architecture")) return { text: "{}" };
+      if (prompt.includes("in Hebrew (עברית).")) return model.fn(prompt);
+      englishAttempts += 1;
+      englishStarted();
+      await englishHeld;
+      // Too few top-level layers: rejected, which would normally earn a retry.
+      return { text: JSON.stringify({ layers: [{ id: "all", name: "Orders", purpose: "Places every order.", units: [] }] }) };
+    };
+    const previousHome = process.env.MOLECODE_HOME;
+    process.env.MOLECODE_HOME = createTempDir("fresh-cache");
+    try {
+      const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: fn, language: "en", prefetchLanguages: false });
+      await engine.initialize();
+      await firstEnglishAttempt;
+      await engine.switchLanguage("he");
+      releaseEnglish();
+      await new Promise((r) => setTimeout(r, 1000));
+      engine.dispose();
+    } finally {
+      process.env.MOLECODE_HOME = previousHome;
+    }
+    expect(englishAttempts).toBe(1);
+  }, 60_000);
 
   it("keeps an accepted tree across refreshes even when the disk cache cannot be written", async () => {
     const repo = await createLayeredRepo();

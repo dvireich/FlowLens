@@ -960,7 +960,12 @@ const FIELD_FIX_TIMEOUT_MS = 180_000;
 export async function runArchitectureOperation(
   input: ArchitectureOperationInput,
   runner: ArchitecturePromptRunner,
-  options?: { timeoutMs?: number; log?: (message: string) => void }
+  options?: {
+    timeoutMs?: number;
+    log?: (message: string) => void;
+    /** Asked before every model call; false stops the read (nobody wants this tree any more). */
+    beforeEachCall?: () => Promise<boolean>;
+  }
 ): Promise<ArchitectureOperationResult> {
   const log = options?.log ?? (() => undefined);
   const skill = loadArchitectureSkillMarkdown();
@@ -970,6 +975,10 @@ export async function runArchitectureOperation(
   let fieldRequests: FieldRequest[] | null = null;
   let fieldAnswerUnreadable = false;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    if (options?.beforeEachCall && !(await options.beforeEachCall())) {
+      log(`architecture read: stopped before attempt ${attempt}, no longer wanted`);
+      return { approved: false, attempts: attempt - 1, output: lastSubmission, issues };
+    }
     const fixFields = lastSubmission !== null && fieldRequests !== null ? { tree: lastSubmission, requests: fieldRequests } : null;
     const scope = fixFields
       ? `${fixFields.requests.reduce((n, r) => n + r.fields.length, 0)} field(s) of ${fixFields.requests.length} layer(s)`
@@ -1084,7 +1093,7 @@ export function loadCachedArchitecture(evidence: ArchitectureEvidence): Architec
 export async function refineArchitectureWithAi(
   evidence: ArchitectureEvidence,
   runner: PromptCompletionFn,
-  options?: { cwd?: string; log?: (message: string) => void }
+  options?: { cwd?: string; log?: (message: string) => void; beforeEachCall?: () => Promise<boolean> }
 ): Promise<ArchitectureModel | null> {
   const cached = loadCachedArchitecture(evidence);
   if (cached) return cached;
@@ -1099,7 +1108,7 @@ export async function refineArchitectureWithAi(
         jsonMode: true,
         timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS
       }),
-    { log: options?.log }
+    { log: options?.log, beforeEachCall: options?.beforeEachCall }
   );
   if (!result.approved || !result.output) return null;
   const layers = splitOversizedLeaves(result.output.layers, evidence, unitFiles);
