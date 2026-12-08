@@ -36,7 +36,17 @@ In `src/ui/components/ArchitectureMap.tsx`, with the layout in `src/ui/architect
 - **Where you are:** a compact top-corner navigator (`StrataNavigator`) shows the real layer path as glass stairs: one thin slab per level, offset under its parent. Levels above you fold to their path row (the count chevron lists their siblings); the lowest slab lists the layers you can go to next (up to 6, then *All N*). Any row flies there and centers it. Levels you have not reached are not drawn, and a target with nothing to map (no source files MoleCode reads) opens the navigator to say so and lists the recently opened targets instead. The glass layers that exist at this level are count pills on the current slab; help and close stay in the corner while a long outline scrolls.
 - **Glass layer controls on the map:** a turned-on sheet's own controls (opacity slider, *Compare* vs base, *Run planned → PR*) sit in a small chip beside the sheet's label on the map (`SheetControlChips`); it hides while the camera moves and docks above the bottom bar when there is no room by the label.
 - **Right to left:** in Hebrew the chrome is mirrored (navigator on the right, card docked on the left, safe zones swapped) while the map world, code, diffs and paths stay left to right.
+- **Right-click menu:** a layer, module, call or empty space opens a glass menu (`MapContextMenu`, items built in `src/ui/mapContextMenu.ts`) with Navigate, Design, Layers and Copy groups. Its open state lives in a small store (`mapMenuStore`), so opening it re-renders only the menu; the target is marked by a ring outside the map plane. A copied link (`#focus=<ids>&select=<id>`) opens the map at that place.
 - Without an architecture (older servers), the flow map (next section) is shown instead.
+
+## Design proposals (`snapshot.designPlans`)
+
+A design change drawn on the map is a proposal, not a code edit (`src/core/design-plans.ts`).
+
+- **Delta:** `add-layer` (`parentId`, `name`, `purpose`, `calls`, `calledBy`), `split-layer` (`layerId`, `parts: [{ name, members }]`, members being sub-layer ids or a leaf's module paths), `merge-layers`, `rename-layer`, `move-module`, `remove-layer`, `add-call`, `remove-call`. `validateDesignDelta` checks it against the full layer tree and returns error codes the UI translates (`design.errors.*`).
+- **Stored with the repository:** one file per proposal in `.molecode/plans/<id>.json`, with a plain one-line `summary` in the chosen language and the `affectedFiles`. `GET /api/plans`, `POST /api/plans` and `PUT /api/plans/:id` (`{ delta, note }`), `DELETE /api/plans/:id`. A change sends only an SSE `plans` event, never the whole snapshot; the client refetches the overlays of the level on screen.
+- **Drawn as the planned layer:** ghost layers and proposed calls join the layout (`projectDesignPlans` in `src/ui/designProposals.ts`); splits, merges, renames, moves and removals mark the cards they name. The `planned` overlay carries each proposal's summary on those cards at the level it is drawn, and on the card that contains it at the levels above.
+- **Implemented by an agent:** `POST /api/apply` takes `designPlanIds`. Each proposal is checked again, then handed over as a precise brief (`designPlanInstruction`: the change, the layers with their modules, the note and the delta as JSON). The pull request body lists the changes in plain words with their briefs; implemented proposals are removed from the plan.
 
 ## Switching what the map shows
 

@@ -474,12 +474,12 @@ function createPointer(page, start) {
       }
       at = { ...point };
     },
-    async click(point, ms) {
+    async click(point, ms, button = "left") {
       await this.glide(point, ms);
       await wait(140);
-      await page.mouse.down();
+      await page.mouse.down({ button });
       await wait(70);
-      await page.mouse.up();
+      await page.mouse.up({ button });
     }
   };
 }
@@ -571,7 +571,25 @@ async function runStory(page, url, { hold, shot }) {
   }
   await pinch(page, 24, focusIs(page, "root"));
   await cameraStill(page);
-  await hold(700);
+  await hold(500);
+
+  // 10. Change the design: right-click a layer and split it. The proposal draws at once as the
+  //     planned layer, with Implement with agent → PR on offer (not pressed: no pull request).
+  await pointer.click(await centerOf(layer(dive.id).locator(".fl-arch-layer-purpose")), 300, "right");
+  await page.getByTestId("map-context-menu").waitFor();
+  const split = page.locator("[data-menu-item='design:split']");
+  if (await split.isEnabled()) {
+    await pointer.click(await centerOf(split), 250);
+    await page.getByTestId("design-dialog").waitFor();
+    await hold(250);
+    await pointer.click(await centerOf(page.getByTestId("design-submit")), 250);
+    await page.locator(`[data-testid='arch-plan-split'][data-layer-id="${dive.id}"]`).waitFor();
+    await pointer.glide(await centerOf(page.getByTestId("toast-action")), 300);
+    await hold(550);
+  } else {
+    log(`${dive.name} has nothing to split`);
+    await page.keyboard.press("Escape");
+  }
 }
 
 /** Switches the explanation language and waits until the map's prose is in it (AI text when used). */

@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img alt="MoleCode in action: the layer map of a repository, hovering a call to see why it happens, pinching into a layer as the rest of the system blurs, turning on the Changes glass layer, selecting a layer and asking about it, then pinching back out to the big picture." src="docs/media/molecode-demo.gif" width="840">
+  <img alt="MoleCode in action: the layer map of a repository, hovering a call to see why it happens, pinching into a layer as the rest of the system blurs, turning on the Changes glass layer, selecting a layer and asking about it, pinching back out to the big picture, then right-clicking a layer to split it: the proposal appears as an amber planned layer, ready for an agent to implement." src="docs/media/molecode-demo.gif" width="840">
   <br>
   <sub><a href="docs/media/molecode-demo.mp4">Watch it smooth, in full quality (MP4)</a></sub>
 </p>
@@ -78,6 +78,7 @@ Pull requests on **GitHub** and **Azure DevOps**. One command adds MoleCode to e
 | 🧊 | **Changes as a layer** | A pull request, branch or working tree floats over the map as glass, showing what changed and why. Works with GitHub and Azure DevOps. |
 | ✨ | **Improvement suggestions** | Another glass layer marks where the design could be better, and says what to change and why it matters. |
 | 💬 | **Ask anything in context** | Select a layer, flow or file and ask about it. Answers are grounded in the real code. |
+| ✏️ | **Edit the design visually** | Right-click to add, split, merge or remove layers. Proposals show as a planned layer, and an agent turns them into a pull request. |
 | 🛠️ | **Change by click** | Describe a change on the map. An agent makes it in an isolated copy of the repo and opens a pull request, which comes back as a layer. |
 | 🌐 | **In your language** | Explanations and the whole UI in your language, Hebrew included, right-to-left. Code names and paths stay as written. |
 | 💻 | **Your tools, your AI, any OS** | Runs on macOS, Linux and Windows inside the tools above, with the AI you already use. The map itself needs no AI at all. |
