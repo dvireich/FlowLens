@@ -1,7 +1,7 @@
 import type { LanguageCode, LanguagePreference } from "../i18n/types";
 import type { DesignDraft } from "../core/types";
 
-/** The design draft is one model shared with the server (type-only, so nothing of it is bundled). */
+/** The design draft and walkthroughs are one model shared with the server (type-only, so nothing of it is bundled). */
 export type {
   DesignDelta,
   DesignError,
@@ -10,7 +10,14 @@ export type {
   DesignDraftEdit,
   DesignOp,
   DesignSplitPart,
-  DraftScope
+  DraftScope,
+  RunSimulation,
+  RunSimulationResponse,
+  RunSimulationStep,
+  WalkthroughAnswer,
+  WalkthroughQuestion,
+  WalkthroughStart,
+  WalkthroughStartsResponse
 } from "../core/types";
 
 export type DiffStatus = "added" | "modified" | "removed" | "unchanged";
@@ -933,7 +940,7 @@ export interface AuthStatusPayload {
 
 export type SelectedElement =
   | { kind: "layer"; id: string }
-  | { kind: "scenario"; id: string }
+  | { kind: "scenario"; id: string; /** The layer whose chip it was picked from, when it was. */ fromLayerId?: string }
   | { kind: "step"; scenarioId: string; stepId: string }
   | { kind: "stage"; id: string }
   | { kind: "subflow"; id: string }

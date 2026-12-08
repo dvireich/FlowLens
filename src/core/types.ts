@@ -917,6 +917,78 @@ export interface DeepQuestionResponse {
   referencedFiles: string[];
 }
 
+/** One example input a walkthrough asks for before its simulated run. */
+export interface WalkthroughQuestion {
+  id: string;
+  /** What to ask, in plain words ("What does the user type?"). */
+  question: string;
+  /** A realistic answer, offered ready to accept. */
+  example: string;
+}
+
+/** A real place where the app starts, offered as the starting point of a walkthrough. */
+export interface WalkthroughStart {
+  /** The journey (`FlowScenario` id) a run from here follows. */
+  flowId: string;
+  triggerKind: TriggerKind;
+  /** What starts it, in plain words ("A user sends a message in the chat"). */
+  label: string;
+  /** One or two example inputs that matter for this run. */
+  questions: WalkthroughQuestion[];
+}
+
+export interface WalkthroughStartsResponse {
+  starts: WalkthroughStart[];
+  source: "ai" | "fallback";
+  /** True while the AI is still writing better starts; ask again with `wait` to get them. */
+  pending: boolean;
+  /** Whether an AI tells the walk; without one the walk asks for no example (it would change nothing). */
+  ai: boolean;
+}
+
+/** The user's answer to one walkthrough question. */
+export interface WalkthroughAnswer {
+  questionId: string;
+  question: string;
+  answer: string;
+}
+
+export interface RunSimulationRequest {
+  flowId: string;
+  answers: WalkthroughAnswer[];
+  language?: LanguageCode;
+}
+
+/** One step of a simulated run, tied to a real journey step. */
+export interface RunSimulationStep {
+  /** The journey step (`ScenarioStep` id). */
+  stepId: string;
+  /** The architecture layers the step's code sits in, top level first; empty when unknown. */
+  layerPath: string[];
+  /** What this step does with the example input, in one or two plain sentences. */
+  narration: string;
+  /** What the step adds to the data, as short fragments ("owner checked"). */
+  dataAdded: string[];
+  /** Where the run could take another turn here, as one sentence ("If …, it stops here."). */
+  branch?: string;
+}
+
+/** A simulated run along one journey with the user's example input. */
+export interface RunSimulation {
+  flowId: string;
+  language: LanguageCode;
+  steps: RunSimulationStep[];
+  /** What happened end to end, in up to three lines. */
+  summary: string[];
+  source: "ai" | "fallback";
+}
+
+export interface RunSimulationResponse {
+  simulation: RunSimulation;
+  /** True while the AI is still writing the narration; ask again with `wait` to get it. */
+  pending: boolean;
+}
+
 export interface ApplyChangesRequest {
   mode: "pr" | "local";
   title?: string;

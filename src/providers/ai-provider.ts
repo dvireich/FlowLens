@@ -860,6 +860,11 @@ async function runAgentCli(
   return run(prompt);
 }
 
+/** Copilot keeps only its file viewer: a long prompt arrives as a file it must read. */
+export const COPILOT_TOOL_FREE_ARGS = ["--available-tools", "view"];
+/** Claude Code without a shell, edits or the web. */
+export const CLAUDE_TOOL_FREE_ARGS = ["--disallowedTools", "Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"];
+
 async function completeWithSingleProvider(
   provider: Exclude<AiProviderKind, "auto">,
   prompt: string,
@@ -885,6 +890,7 @@ async function completeWithSingleProvider(
       const fullPrompt = combinePromptsForCli(prompt, options);
       return withCliSafePrompt("copilot", fullPrompt, options?.env, async (cliPrompt) => {
         const args = ["-p", cliPrompt, "--silent"];
+        if (options?.toolFree) args.push(...COPILOT_TOOL_FREE_ARGS);
         if (settings.ai.copilotModel) {
           args.push("--model", settings.ai.copilotModel);
         }
@@ -904,6 +910,7 @@ async function completeWithSingleProvider(
     case "claude": {
       const fullPrompt = combinePromptsForCli(prompt, options);
       const args = ["-p", fullPrompt];
+      if (options?.toolFree) args.push(...CLAUDE_TOOL_FREE_ARGS);
       if (settings.ai.claudeModel) {
         args.push("--model", settings.ai.claudeModel);
       }

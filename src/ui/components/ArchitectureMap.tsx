@@ -36,6 +36,7 @@ import { ArchitectureLayerSheets } from "./LayerSheets";
 import type { LayerVisibilityState } from "./StrataNavigator";
 import type { AnchorBox, MapObstacle } from "../layerSheetModel";
 import type { MapContextMenuRequest, MapMenuTarget } from "../mapContextMenu";
+import { formatStepNumbers, type MapWalkMarks } from "../walkthrough";
 import {
   createSpringCameraController,
   type CameraState,
@@ -127,6 +128,8 @@ export interface ArchitectureMapProps {
   /** The draft mark whose reason is open. */
   activeEditId?: string | null;
   onDraftMark?: (editId: string, action: DraftMarkAction, el: HTMLElement) => void;
+  /** A walkthrough in progress: its journey's cards, numbered steps and the card it is on. */
+  walk?: MapWalkMarks | null;
 }
 
 /** True for the keys that open a context menu from the keyboard. */
@@ -188,6 +191,9 @@ interface LayerCardProps {
   /** The draft replaces this card (split, merge) or removes it: it is drawn faded. */
   draftFaded?: boolean;
   draftRemoved?: boolean;
+  /** The walkthrough's step numbers on this card ("2–3"), and whether the walk is on it now. */
+  walkNumbers?: string;
+  walkActive?: boolean;
 }
 
 const LayerCard = memo(function LayerCard({
@@ -200,7 +206,9 @@ const LayerCard = memo(function LayerCard({
   onHover,
   onKeyboardMenu,
   draftFaded = false,
-  draftRemoved = false
+  draftRemoved = false,
+  walkNumbers,
+  walkActive = false
 }: LayerCardProps) {
   const { layer, bounds } = item;
   const t = useT();
@@ -221,7 +229,8 @@ const LayerCard = memo(function LayerCard({
         selected ? "is-selected" : "",
         onFlow ? "is-on-flow" : "",
         draftFaded ? "is-draft-faded" : "",
-        draftRemoved ? "is-draft-removed" : ""
+        draftRemoved ? "is-draft-removed" : "",
+        walkActive ? "is-walk-active" : ""
       ]
         .filter(Boolean)
         .join(" ")}
@@ -229,6 +238,7 @@ const LayerCard = memo(function LayerCard({
       data-layer-id={layer.id}
       data-parent-id={item.parentId ?? "root"}
       data-open="false"
+      data-walk-active={walkActive ? "true" : undefined}
       tabIndex={0}
       aria-label={layer.name}
       aria-haspopup="menu"
@@ -271,6 +281,11 @@ const LayerCard = memo(function LayerCard({
         <span className="fl-arch-stack" aria-hidden="true">
           <span />
           <span />
+        </span>
+      )}
+      {walkNumbers && (
+        <span className="fl-walk-step-badge" data-testid="arch-walk-step" aria-hidden="true" dir="ltr">
+          {walkNumbers}
         </span>
       )}
       <div className="fl-arch-card-face">
@@ -707,7 +722,8 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   draft = null,
   showDraft = true,
   activeEditId = null,
-  onDraftMark
+  onDraftMark,
+  walk = null
 }: ArchitectureMapProps) {
   const t = useT();
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -1176,7 +1192,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     [modelIndex, onSelectElement]
   );
   const selectedFlowId = selected?.kind === "scenario" ? selected.id : null;
-  const highlightFlowId = hoveredFlowId ?? selectedFlowId;
+  const highlightFlowId = walk?.flowId ?? hoveredFlowId ?? selectedFlowId;
   const selectedNodeId = selected?.kind === "node" ? selected.id : null;
 
   const focusId = layout.focusId;
@@ -1511,6 +1527,8 @@ export const ArchitectureMap = memo(function ArchitectureMap({
               onKeyboardMenu={handleKeyboardMenu}
               draftFaded={projection.faded.has(item.id)}
               draftRemoved={projection.marks.get(item.id)?.some((m) => m.kind === "remove")}
+              walkNumbers={walk ? formatStepNumbers(walk.numbersByLayer[item.id] ?? []) || undefined : undefined}
+              walkActive={walk?.activeLayerId === item.id}
             />
           );
         })}
@@ -1652,7 +1670,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
               onMouseLeave={() => setHoveredFlowId(null)}
               onClick={(e) => {
                 e.stopPropagation();
-                onSelectElement({ kind: "scenario", id: chip.flowId! });
+                onSelectElement({ kind: "scenario", id: chip.flowId!, fromLayerId: chip.layerId });
               }}
             >
               <span className="fl-arch-flow-dot" aria-hidden="true" />

@@ -1178,6 +1178,8 @@ export async function analyzeRepositoryGraph(
 ): Promise<{
   graph: AnalyzedGraphResult;
   parsedHeadFiles: ParsedFileResult[];
+  /** Each source file read, by path: the git id of its full content (working-tree files included). */
+  headFileVersions: Map<string, string>;
   diffRecords: Map<string, FileDiffRecord>;
   /** Pass to `localizeGraphProse` to say the graph's prose in another language. */
   proseContext: GraphProseContext;
@@ -1534,6 +1536,7 @@ export async function analyzeRepositoryGraph(
       subsystems
     },
     parsedHeadFiles,
+    headFileVersions: new Map(headEntries.map((e) => [e.path, e.blobSha])),
     diffRecords,
     proseContext
   };

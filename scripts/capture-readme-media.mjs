@@ -704,6 +704,45 @@ async function runStory(page, url, { hold, shot, narrate = false }) {
     log(`${dive.name} has nothing to split`);
     await page.keyboard.press("Escape");
   }
+
+  // 11. Walk me through it: the mole offers where the app starts, takes the example it suggests,
+  //     and walks the run step by step while the camera follows it over the map.
+  await pointer.click(await centerOf(page.getByTestId("composer-walkthrough")), 450);
+  const start = page.getByTestId("walkthrough-start").first();
+  await start.waitFor();
+  await cameraStill(page);
+  await hold(800);
+  await pointer.click(await centerOf(start), 450);
+  const input = page.getByTestId("walkthrough-input").first();
+  // With an AI the mole asks for an example (Enter takes the one it offers); without one it walks at once.
+  await Promise.race([input.waitFor(), page.getByTestId("walkthrough-step").waitFor()]);
+  if (await input.isVisible()) {
+    await hold(800);
+    await page.keyboard.press("Enter");
+  }
+  await page.getByTestId("walkthrough-step").waitFor({ timeout: 0 });
+  for (let i = 0; i < 3; i += 1) {
+    await cameraStill(page);
+    if (i === 1) await shot("molecode-walkthrough");
+    await hold(1400);
+    await pointer.click(await centerOf(page.getByTestId("walkthrough-next")), 350);
+  }
+  await cameraStill(page);
+  await hold(900);
+}
+
+/**
+ * Has the AI write the walkthrough the story films (the first start, with its own example) before
+ * filming, so the walk on screen is the AI's and appears at once.
+ */
+async function prepareWalkthrough(request, url) {
+  const post = (route, data) =>
+    request.post(`${url}api/walkthrough/${route}`, { data: { language: "en", wait: true, ...data }, timeout: 0 }).then((res) => res.json());
+  const { starts } = await post("starts", {});
+  const first = starts?.[0];
+  if (!first) return;
+  const answers = first.questions.map((q) => ({ questionId: q.id, question: q.question, answer: q.example }));
+  await post("run", { flowId: first.flowId, answers });
 }
 
 /** Discards every design proposal, so each pass starts from the real map. */
@@ -901,6 +940,8 @@ async function main() {
       const context = await newContext();
       log("waiting for the AI layer tree and journeys...");
       await waitForAiSnapshot(context.request, server.url);
+      log("having the AI write the walkthrough...");
+      await prepareWalkthrough(context.request, server.url);
       await context.close();
     }
 

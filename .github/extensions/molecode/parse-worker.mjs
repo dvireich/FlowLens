@@ -669,7 +669,8 @@ var en = {
       viewCode: "View code",
       noSourceFile: "No source file for this item",
       ask: "Ask about this",
-      change: "Change this"
+      change: "Change this",
+      walk: "Walk me through it"
     }
   },
   worldMap: {
@@ -1330,6 +1331,58 @@ var en = {
     peekHint: "Hold to peek at the base; click to keep it",
     compare: "Compare",
     peekShort: "Base"
+  },
+  walkthrough: {
+    entry: "Walk me through it",
+    entryTitle: "Watch a simulated run, step by step, with the mole as your guide",
+    label: "Walkthrough",
+    exit: "Leave the walkthrough (Esc)",
+    starts: {
+      title: "Where should we start?",
+      lead: "Pick where a run begins, and I'll walk you through what happens, step by step.",
+      finding: "Finding where it really starts\u2026",
+      none: "I couldn't find a place where this app starts yet.",
+      failed: "I couldn't prepare the walkthrough. Try again in a moment."
+    },
+    kinds: {
+      ui_action: "Someone uses the screen",
+      http_route: "A request arrives",
+      cli_command: "A command is run",
+      mcp_tool: "An AI agent asks",
+      event_consumer: "Work arrives",
+      scheduled_job: "On a schedule",
+      orchestrator: "Another part asks"
+    },
+    inputs: {
+      lead: "Give me an example and I'll follow it all the way. Press Enter to use mine.",
+      start: "Start the walk",
+      back: "Other starting points"
+    },
+    walk: {
+      stepOf: "Step {number} of {total}",
+      inLayer: "In {name}",
+      dataNow: "Data now",
+      preparing: "Writing a closer look with your example\u2026",
+      dontWait: "Walk now without waiting",
+      next: "Next",
+      nextKey: "Next (\u2192)",
+      back: "Back",
+      backKey: "Back (\u2190)",
+      finish: "Finish",
+      play: "Auto-play",
+      pause: "Pause",
+      ask: "Ask about this step",
+      turn: "Take this turn",
+      turnTitle: "See how the run ends if it turns here"
+    },
+    end: {
+      title: "That's the whole run",
+      turnTitle: "If the run took that turn",
+      backTo: "Back to step {number}",
+      turnedAt: "At step {number} the run took the other turn:",
+      again: "Try another starting point",
+      done: "Done"
+    }
   },
   api: {
     errors: {
@@ -2222,6 +2275,40 @@ var en = {
       "git-vcs": "Git",
       filesystem: "local files",
       "http-api": "web services"
+    },
+    walkthrough: {
+      questions: {
+        ui_action: "What does the person do on screen?",
+        http_route: "What does the request ask for?",
+        cli_command: "Which command is run?",
+        mcp_tool: "What does the AI agent ask for?",
+        event_consumer: "What work arrives?",
+        scheduled_job: "What is waiting when it runs?",
+        orchestrator: "What is it asked to do?"
+      },
+      examples: {
+        ui_action: "Opens {repo} and picks the first thing on screen",
+        http_route: "A typical request from the {repo} screen",
+        cli_command: "The main {repo} command, run in this folder",
+        mcp_tool: "Show me how {repo} is built",
+        event_consumer: "One new piece of work to handle",
+        scheduled_job: "A normal day's worth of work",
+        orchestrator: "Its usual job, with typical input"
+      },
+      firstStep: "It starts here with \u201C{answer}\u201D. {story}",
+      firstStepBare: "It starts here with \u201C{answer}\u201D.",
+      stepBare: "Next, {name} does its part.",
+      branch: "Another way out: {rule}.",
+      dataInput: "your example",
+      dataChecked: "checked",
+      dataReached: "{system} used",
+      summaryStart: "It began with \u201C{answer}\u201D.",
+      summaryStartBare: "The run: {title}.",
+      summaryPath: plural({
+        one: "It went through {count} step, in {layers}.",
+        other: "It went through {count} steps, across {layers}."
+      }),
+      summarySteps: plural({ one: "It went through {count} step.", other: "It went through {count} steps." })
     }
   },
   mapLayers: {
@@ -2938,7 +3025,8 @@ var he = {
       viewCode: "\u05DC\u05E8\u05D0\u05D5\u05EA \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3",
       noSourceFile: "\u05D0\u05D9\u05DF \u05E7\u05D5\u05D1\u05E5 \u05DE\u05E7\u05D5\u05E8 \u05DC\u05E4\u05E8\u05D9\u05D8 \u05D4\u05D6\u05D4",
       ask: "\u05DC\u05E9\u05D0\u05D5\u05DC \u05E2\u05DC \u05D6\u05D4",
-      change: "\u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05EA \u05D6\u05D4"
+      change: "\u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05EA \u05D6\u05D4",
+      walk: "\u05E1\u05D9\u05D5\u05E8 \u05DE\u05D5\u05D3\u05E8\u05DA"
     }
   },
   worldMap: {
@@ -3603,6 +3691,58 @@ var he = {
     peekHint: "\u05DC\u05D7\u05D9\u05E6\u05D4 \u05DE\u05DE\u05D5\u05E9\u05DB\u05EA \u05DC\u05D4\u05E6\u05E6\u05D4 \u05D1\u05D1\u05E1\u05D9\u05E1; \u05DC\u05D7\u05D9\u05E6\u05D4 \u05E7\u05E6\u05E8\u05D4 \u05DC\u05D4\u05E9\u05D0\u05E8\u05EA\u05D5",
     compare: "\u05D4\u05E9\u05D5\u05D5\u05D0\u05D4",
     peekShort: "\u05D1\u05E1\u05D9\u05E1"
+  },
+  walkthrough: {
+    entry: "\u05E1\u05D9\u05D5\u05E8 \u05DE\u05D5\u05D3\u05E8\u05DA",
+    entryTitle: "\u05E6\u05E4\u05D9\u05D9\u05D4 \u05D1\u05E8\u05D9\u05E6\u05D4 \u05DE\u05D3\u05D5\u05DE\u05D4, \u05E6\u05E2\u05D3 \u05D0\u05D7\u05E8 \u05E6\u05E2\u05D3, \u05E2\u05DD \u05D4\u05D7\u05E4\u05E8\u05E4\u05E8\u05EA \u05DB\u05DE\u05D3\u05E8\u05D9\u05DB\u05D4",
+    label: "\u05E1\u05D9\u05D5\u05E8 \u05DE\u05D5\u05D3\u05E8\u05DA",
+    exit: "\u05D9\u05E6\u05D9\u05D0\u05D4 \u05DE\u05D4\u05E1\u05D9\u05D5\u05E8 (Esc)",
+    starts: {
+      title: "\u05DE\u05D0\u05D9\u05E4\u05D4 \u05E0\u05EA\u05D7\u05D9\u05DC?",
+      lead: "\u05D1\u05D7\u05E8\u05D5 \u05D0\u05D9\u05E4\u05D4 \u05E8\u05D9\u05E6\u05D4 \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4, \u05D5\u05D0\u05E8\u05D0\u05D4 \u05DC\u05DB\u05DD \u05DE\u05D4 \u05E7\u05D5\u05E8\u05D4 \u05D1\u05D4, \u05E6\u05E2\u05D3 \u05D0\u05D7\u05E8 \u05E6\u05E2\u05D3.",
+      finding: "\u05DE\u05D0\u05EA\u05E8\u05D9\u05DD \u05D0\u05D9\u05E4\u05D4 \u05D4\u05DB\u05D5\u05DC \u05D1\u05D0\u05DE\u05EA \u05DE\u05EA\u05D7\u05D9\u05DC\u2026",
+      none: "\u05E2\u05D5\u05D3 \u05DC\u05D0 \u05DE\u05E6\u05D0\u05EA\u05D9 \u05DE\u05E7\u05D5\u05DD \u05E9\u05D1\u05D5 \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \u05D4\u05D6\u05D5 \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4.",
+      failed: "\u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05EA\u05D9 \u05DC\u05D4\u05DB\u05D9\u05DF \u05D0\u05EA \u05D4\u05E1\u05D9\u05D5\u05E8. \u05E0\u05E1\u05D5 \u05E9\u05D5\u05D1 \u05D1\u05E2\u05D5\u05D3 \u05E8\u05D2\u05E2."
+    },
+    kinds: {
+      ui_action: "\u05DE\u05D9\u05E9\u05D4\u05D5 \u05DE\u05E9\u05EA\u05DE\u05E9 \u05D1\u05DE\u05E1\u05DA",
+      http_route: "\u05DE\u05D2\u05D9\u05E2\u05D4 \u05D1\u05E7\u05E9\u05D4",
+      cli_command: "\u05DE\u05E8\u05D9\u05E6\u05D9\u05DD \u05E4\u05E7\u05D5\u05D3\u05D4",
+      mcp_tool: "\u05E1\u05D5\u05DB\u05DF AI \u05DE\u05D1\u05E7\u05E9",
+      event_consumer: "\u05DE\u05D2\u05D9\u05E2\u05D4 \u05E2\u05D1\u05D5\u05D3\u05D4",
+      scheduled_job: "\u05DC\u05E4\u05D9 \u05DC\u05D5\u05D7 \u05D6\u05DE\u05E0\u05D9\u05DD",
+      orchestrator: "\u05D7\u05DC\u05E7 \u05D0\u05D7\u05E8 \u05DE\u05D1\u05E7\u05E9"
+    },
+    inputs: {
+      lead: "\u05EA\u05E0\u05D5 \u05DC\u05D9 \u05D3\u05D5\u05D2\u05DE\u05D4 \u05D5\u05D0\u05E2\u05E7\u05D5\u05D1 \u05D0\u05D7\u05E8\u05D9\u05D4 \u05E2\u05D3 \u05D4\u05E1\u05D5\u05E3. \u05DC\u05D7\u05D9\u05E6\u05D4 \u05E2\u05DC Enter \u05EA\u05E9\u05EA\u05DE\u05E9 \u05D1\u05D3\u05D5\u05D2\u05DE\u05D4 \u05E9\u05DC\u05D9.",
+      start: "\u05D9\u05D5\u05E6\u05D0\u05D9\u05DD \u05DC\u05D3\u05E8\u05DA",
+      back: "\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D4\u05EA\u05D7\u05DC\u05D4 \u05D0\u05D7\u05E8\u05D5\u05EA"
+    },
+    walk: {
+      stepOf: "\u05E6\u05E2\u05D3 {number} \u05DE\u05EA\u05D5\u05DA {total}",
+      inLayer: "\u05D1-{name}",
+      dataNow: "\u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05E2\u05DB\u05E9\u05D9\u05D5",
+      preparing: "\u05DE\u05DB\u05D9\u05E0\u05D9\u05DD \u05D4\u05E1\u05D1\u05E8 \u05DE\u05E4\u05D5\u05E8\u05D8 \u05E2\u05DD \u05D4\u05D3\u05D5\u05D2\u05DE\u05D4 \u05E9\u05DC\u05DB\u05DD\u2026",
+      dontWait: "\u05DC\u05D4\u05EA\u05D7\u05D9\u05DC \u05E2\u05DB\u05E9\u05D9\u05D5 \u05D1\u05DC\u05D9 \u05DC\u05D7\u05DB\u05D5\u05EA",
+      next: "\u05D4\u05D1\u05D0",
+      nextKey: "\u05D4\u05D1\u05D0 (\u2190)",
+      back: "\u05D4\u05E7\u05D5\u05D3\u05DD",
+      backKey: "\u05D4\u05E7\u05D5\u05D3\u05DD (\u2192)",
+      finish: "\u05DC\u05E1\u05D9\u05D5\u05DD",
+      play: "\u05E0\u05D9\u05D2\u05D5\u05DF \u05D0\u05D5\u05D8\u05D5\u05DE\u05D8\u05D9",
+      pause: "\u05D4\u05E9\u05D4\u05D9\u05D4",
+      ask: "\u05DC\u05E9\u05D0\u05D5\u05DC \u05E2\u05DC \u05D4\u05E6\u05E2\u05D3 \u05D4\u05D6\u05D4",
+      turn: "\u05DC\u05E4\u05E0\u05D5\u05EA \u05DC\u05DB\u05D0\u05DF",
+      turnTitle: "\u05DC\u05E8\u05D0\u05D5\u05EA \u05D0\u05D9\u05DA \u05D4\u05E8\u05D9\u05E6\u05D4 \u05DE\u05E1\u05EA\u05D9\u05D9\u05DE\u05EA \u05D0\u05DD \u05D4\u05D9\u05D0 \u05E4\u05D5\u05E0\u05D4 \u05DB\u05D0\u05DF"
+    },
+    end: {
+      title: "\u05D6\u05D5 \u05DB\u05DC \u05D4\u05E8\u05D9\u05E6\u05D4",
+      turnTitle: "\u05D0\u05DD \u05D4\u05E8\u05D9\u05E6\u05D4 \u05D4\u05D9\u05D9\u05EA\u05D4 \u05E4\u05D5\u05E0\u05D4 \u05DC\u05E9\u05DD",
+      backTo: "\u05D7\u05D6\u05E8\u05D4 \u05DC\u05E6\u05E2\u05D3 {number}",
+      turnedAt: "\u05D1\u05E6\u05E2\u05D3 {number} \u05D4\u05E8\u05D9\u05E6\u05D4 \u05E4\u05E0\u05EA\u05D4 \u05DC\u05D3\u05E8\u05DA \u05D4\u05D0\u05D7\u05E8\u05EA:",
+      again: "\u05DC\u05E0\u05E1\u05D5\u05EA \u05E0\u05E7\u05D5\u05D3\u05EA \u05D4\u05EA\u05D7\u05DC\u05D4 \u05D0\u05D7\u05E8\u05EA",
+      done: "\u05E1\u05D9\u05D5\u05DD"
+    }
   },
   api: {
     errors: {
@@ -4501,6 +4641,41 @@ var he = {
       "git-vcs": "\u05DC-Git",
       filesystem: "\u05DC\u05E7\u05D1\u05E6\u05D9\u05DD \u05DE\u05E7\u05D5\u05DE\u05D9\u05D9\u05DD",
       "http-api": "\u05DC\u05E9\u05D9\u05E8\u05D5\u05EA\u05D9 web"
+    },
+    walkthrough: {
+      questions: {
+        ui_action: "\u05DE\u05D4 \u05D4\u05D0\u05D3\u05DD \u05E2\u05D5\u05E9\u05D4 \u05D1\u05DE\u05E1\u05DA?",
+        http_route: "\u05DE\u05D4 \u05D4\u05D1\u05E7\u05E9\u05D4 \u05DE\u05D1\u05E7\u05E9\u05EA?",
+        cli_command: "\u05D0\u05D9\u05D6\u05D5 \u05E4\u05E7\u05D5\u05D3\u05D4 \u05DE\u05E8\u05D9\u05E6\u05D9\u05DD?",
+        mcp_tool: "\u05DE\u05D4 \u05E1\u05D5\u05DB\u05DF \u05D4-AI \u05DE\u05D1\u05E7\u05E9?",
+        event_consumer: "\u05D0\u05D9\u05D6\u05D5 \u05E2\u05D1\u05D5\u05D3\u05D4 \u05DE\u05D2\u05D9\u05E2\u05D4?",
+        scheduled_job: "\u05DE\u05D4 \u05DE\u05D7\u05DB\u05D4 \u05DC\u05D8\u05D9\u05E4\u05D5\u05DC \u05DB\u05E9\u05D4\u05EA\u05D6\u05DE\u05D5\u05DF \u05DE\u05D5\u05E4\u05E2\u05DC?",
+        orchestrator: "\u05DE\u05D4 \u05DE\u05D1\u05E7\u05E9\u05D9\u05DD \u05DE\u05DE\u05E0\u05D5 \u05DC\u05E2\u05E9\u05D5\u05EA?"
+      },
+      examples: {
+        ui_action: "\u05E4\u05D5\u05EA\u05D7 \u05D0\u05EA {repo} \u05D5\u05D1\u05D5\u05D7\u05E8 \u05D1\u05D3\u05D1\u05E8 \u05D4\u05E8\u05D0\u05E9\u05D5\u05DF \u05E9\u05E2\u05DC \u05D4\u05DE\u05E1\u05DA",
+        http_route: "\u05D1\u05E7\u05E9\u05D4 \u05E8\u05D2\u05D9\u05DC\u05D4 \u05DE\u05D4\u05DE\u05E1\u05DA \u05E9\u05DC {repo}",
+        cli_command: "\u05D4\u05E4\u05E7\u05D5\u05D3\u05D4 \u05D4\u05E8\u05D0\u05E9\u05D9\u05EA \u05E9\u05DC {repo}, \u05D1\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4 \u05D4\u05D6\u05D5",
+        mcp_tool: "\u05EA\u05E8\u05D0\u05D4 \u05DC\u05D9 \u05D0\u05D9\u05DA {repo} \u05D1\u05E0\u05D5\u05D9",
+        event_consumer: "\u05E2\u05D1\u05D5\u05D3\u05D4 \u05D7\u05D3\u05E9\u05D4 \u05D0\u05D7\u05EA \u05DC\u05D8\u05E4\u05DC \u05D1\u05D4",
+        scheduled_job: "\u05DB\u05DE\u05D5\u05EA \u05E2\u05D1\u05D5\u05D3\u05D4 \u05E9\u05DC \u05D9\u05D5\u05DD \u05E8\u05D2\u05D9\u05DC",
+        orchestrator: "\u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05D4\u05E8\u05D2\u05D9\u05DC\u05D4 \u05E9\u05DC\u05D5, \u05E2\u05DD \u05E7\u05DC\u05D8 \u05E8\u05D2\u05D9\u05DC"
+      },
+      firstStep: '\u05D4\u05DB\u05D5\u05DC \u05DE\u05EA\u05D7\u05D9\u05DC \u05DB\u05D0\u05DF \u05E2\u05DD "{answer}". {story}',
+      firstStepBare: '\u05D4\u05DB\u05D5\u05DC \u05DE\u05EA\u05D7\u05D9\u05DC \u05DB\u05D0\u05DF \u05E2\u05DD "{answer}".',
+      stepBare: "\u05E2\u05DB\u05E9\u05D9\u05D5 {name} \u05E2\u05D5\u05E9\u05D4 \u05D0\u05EA \u05D4\u05D7\u05DC\u05E7 \u05E9\u05DC\u05D5.",
+      branch: "\u05D3\u05E8\u05DA \u05D9\u05E6\u05D9\u05D0\u05D4 \u05E0\u05D5\u05E1\u05E4\u05EA: {rule}.",
+      dataInput: "\u05D4\u05D3\u05D5\u05D2\u05DE\u05D4 \u05E9\u05DC\u05DB\u05DD",
+      dataChecked: "\u05E0\u05D1\u05D3\u05E7",
+      dataReached: "\u05E9\u05D9\u05DE\u05D5\u05E9 \u05D1-{system}",
+      summaryStart: '\u05D4\u05E8\u05D9\u05E6\u05D4 \u05D4\u05EA\u05D7\u05D9\u05DC\u05D4 \u05E2\u05DD "{answer}".',
+      summaryStartBare: "\u05D4\u05E8\u05D9\u05E6\u05D4: {title}.",
+      summaryPath: plural({
+        one: "\u05D4\u05D9\u05D0 \u05E2\u05D1\u05E8\u05D4 \u05E6\u05E2\u05D3 \u05D0\u05D7\u05D3, \u05D3\u05E8\u05DA {layers}.",
+        two: "\u05D4\u05D9\u05D0 \u05E2\u05D1\u05E8\u05D4 \u05E9\u05E0\u05D9 \u05E6\u05E2\u05D3\u05D9\u05DD, \u05D3\u05E8\u05DA {layers}.",
+        other: "\u05D4\u05D9\u05D0 \u05E2\u05D1\u05E8\u05D4 {count} \u05E6\u05E2\u05D3\u05D9\u05DD, \u05D3\u05E8\u05DA {layers}."
+      }),
+      summarySteps: plural({ one: "\u05D4\u05D9\u05D0 \u05E2\u05D1\u05E8\u05D4 \u05E6\u05E2\u05D3 \u05D0\u05D7\u05D3.", two: "\u05D4\u05D9\u05D0 \u05E2\u05D1\u05E8\u05D4 \u05E9\u05E0\u05D9 \u05E6\u05E2\u05D3\u05D9\u05DD.", other: "\u05D4\u05D9\u05D0 \u05E2\u05D1\u05E8\u05D4 {count} \u05E6\u05E2\u05D3\u05D9\u05DD." })
     }
   },
   mapLayers: {

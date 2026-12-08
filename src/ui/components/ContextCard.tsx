@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownRight, Code2, MessageSquare, PenLine, Sparkles, X } from "lucide-react";
+import { ArrowDownRight, Code2, Footprints, MessageSquare, PenLine, Sparkles, X } from "lucide-react";
 import { CHROME_GAP, useChromeSafeZone } from "../chromeSafeZone";
 import {
   placeContextCard,
@@ -27,6 +27,8 @@ export interface ContextCardProps {
   onAsk: (scope: ComposerScope) => void;
   onChange: (scope: ComposerScope) => void;
   onOpenImprovement: (improvementId: string) => void;
+  /** Walks a journey with the mole; offered in place of Dive in where a journey has no deeper level. */
+  onWalk?: (flowId: string, fromLayerId?: string) => void;
 }
 
 const CARD_WIDTH = 360;
@@ -68,7 +70,8 @@ export function ContextCard({
   onViewCode,
   onAsk,
   onChange,
-  onOpenImprovement
+  onOpenImprovement,
+  onWalk
 }: ContextCardProps) {
   const { t, language } = useI18n();
   const model = useMemo(
@@ -257,16 +260,29 @@ export function ContextCard({
       </div>
 
       <footer className="fl-context-card-actions" data-testid="context-card-actions">
-        <button
-          type="button"
-          className="fl-context-card-action"
-          disabled={!model.canDive}
-          title={model.canDive ? undefined : t("contextCard.actions.nothingDeeper")}
-          onClick={() => onDiveIn(selected)}
-        >
-          <ArrowDownRight size={14} className="fl-flip-rtl" />
-          <span>{t("contextCard.actions.diveIn")}</span>
-        </button>
+        {selected.kind === "scenario" && onWalk && !model.canDive ? (
+          <button
+            type="button"
+            className="fl-context-card-action is-walk"
+            data-testid="context-card-walk"
+            title={t("walkthrough.entryTitle")}
+            onClick={() => onWalk(selected.id, selected.fromLayerId)}
+          >
+            <Footprints size={14} />
+            <span>{t("contextCard.actions.walk")}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="fl-context-card-action"
+            disabled={!model.canDive}
+            title={model.canDive ? undefined : t("contextCard.actions.nothingDeeper")}
+            onClick={() => onDiveIn(selected)}
+          >
+            <ArrowDownRight size={14} className="fl-flip-rtl" />
+            <span>{t("contextCard.actions.diveIn")}</span>
+          </button>
+        )}
         <button
           type="button"
           className="fl-context-card-action"

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
   Crosshair,
+  Footprints,
   Layers,
   MessageSquare,
   PenLine,
@@ -63,6 +64,8 @@ export interface CommandComposerProps {
   hasDraft: boolean;
   /** The draft's bar, shown right above the composer while a draft is open. */
   draftBar?: ReactNode;
+  /** Starts the walkthrough (a simulated run with the mole); absent where there is no layer map. */
+  onWalkthrough?: () => void;
 }
 
 export function CommandComposer({
@@ -80,7 +83,8 @@ export function CommandComposer({
   onDraftChange,
   drafting,
   hasDraft,
-  draftBar
+  draftBar,
+  onWalkthrough
 }: CommandComposerProps) {
   const [expanded, setExpanded] = useState(false);
   const [modeState, setMode] = useState<"ask" | "build">("ask");
@@ -353,6 +357,20 @@ export function CommandComposer({
             </span>
           </button>
         </div>
+        )}
+
+        {onWalkthrough && (
+          <button
+            type="button"
+            className="fl-composer-mode-btn fl-composer-walk-btn"
+            data-testid="composer-walkthrough"
+            aria-label={t("walkthrough.entry")}
+            title={t("walkthrough.entryTitle")}
+            onClick={onWalkthrough}
+          >
+            <Footprints size={12} aria-hidden="true" />
+            <span className="fl-composer-collapsible-label">{t("walkthrough.entry")}</span>
+          </button>
         )}
 
         {mode === "ask" && scope && (

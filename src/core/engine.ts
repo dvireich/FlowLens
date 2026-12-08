@@ -56,6 +56,26 @@ import { detectImprovements } from "./improvements.js";
 import { produceAllMapLayers, withArchitectureOverlayCounts } from "./map-layers.js";
 import { readProductNames, synthesizeScenariosWithCoverage } from "./scenario-synthesizer.js";
 import { recordRecentTarget } from "./recent-targets.js";
+import {
+  buildStartsInput,
+  buildWalkInput,
+  createLayerNameIndex,
+  createLayerPathIndex,
+  fallbackSimulation,
+  fallbackStarts,
+  journeyCodeNames,
+  mergeStarts,
+  mergeWalk,
+  readSimulationCache,
+  runStartsOperation,
+  runWalkOperation,
+  simulationSignature,
+  journeyContentFingerprint,
+  writeSimulationCache,
+  type StartsOperationOutput,
+  type WalkOperationOutput
+} from "./run-simulation.js";
+import type { OperationPromptRunner } from "./comprehension-operation.js";
 import { emptyTarget } from "./target-errors.js";
 import { listForgeOpenPullRequests } from "./forge.js";
 import { type ResolveTargetOptions, resolveTarget } from "./target-resolver.js";
@@ -72,10 +92,16 @@ import type {
   DraftScope,
   EnvironmentCapabilities,
   MoleCodeSnapshot,
+  FlowScenario,
   PinnedChangeItem,
   PullRequestSummary,
   ResolvedTarget,
-  TargetLoadProgress
+  RunSimulationRequest,
+  RunSimulationResponse,
+  TargetLoadProgress,
+  WalkthroughAnswer,
+  WalkthroughStart,
+  WalkthroughStartsResponse
 } from "./types.js";
 import { resolvePreferredLanguage } from "./language.js";
 import { completePrompt } from "../providers/ai-provider.js";
@@ -134,6 +160,22 @@ interface EngineAnalysis {
   /** The project's own description (package.json, README), as written: evidence in any language. */
   projectDescription: string;
   prefetchScheduled: boolean;
+  /**
+   * Exactly which code this analysis read: the commits behind its refs (the working tree stays
+   * `WORKING`) and each source file's content id. Taken when the code is read, never later.
+   */
+  revision: { head?: string; base?: string; files: Map<string, string> };
+}
+
+/** The commits a target's refs point at now; a ref that can't be resolved (or `WORKING`) stays as named. */
+async function resolveCommits(target: ResolvedTarget): Promise<{ head?: string; base?: string }> {
+  const commitOf = async (ref: string | undefined): Promise<string | undefined> => {
+    if (!ref || ref === "WORKING") return ref;
+    const res = await runCmd("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], target.repoPath, 5000);
+    return res.code === 0 && res.stdout.trim() ? res.stdout.trim() : ref;
+  };
+  const [head, base] = await Promise.all([commitOf(target.headRef), commitOf(target.baseRef)]);
+  return { head, base };
 }
 
 /** The map written in one language from one analysis, before it is shown. */
@@ -295,6 +337,7 @@ export class MoleCodeEngine extends EventEmitter {
   private readonly semanticRuns = new Map<string, SharedAiRun>();
   /** The architecture read of the view on screen; other AI calls wait for it (`yieldToForegroundArchitecture`). */
   private foregroundArchitectureRead: Promise<unknown> = Promise.resolve();
+  private readonly walkthroughRuns = new Map<string, Promise<unknown>>();
   private disposed = false;
   /** Bumped by every switch: a read that started before it is stale and is not shown. */
   private readGeneration = 0;
@@ -508,7 +551,14 @@ export class MoleCodeEngine extends EventEmitter {
     // Pinned before the code is read, so the map and the commit a draft records always agree; a
     // committed target is read at exactly that commit, so a ref moving mid-read cannot split them.
     const commit = await this.reviewedCommit(resolvedTarget);
-    const readAt = commit && resolvedTarget.kind !== "working" ? { ...resolvedTarget, headRef: commit } : resolvedTarget;
+    // The base is pinned the same way, once: the analysis compares against it and the walkthrough's
+    // cache is keyed on these same commits.
+    const base = (await resolveCommits({ ...resolvedTarget, headRef: "WORKING" })).base;
+    const readAt = {
+      ...resolvedTarget,
+      ...(commit && resolvedTarget.kind !== "working" ? { headRef: commit } : {}),
+      ...(base ? { baseRef: base } : {})
+    };
     const openPullRequests = listForgeOpenPullRequests(resolvedTarget.repoPath, resolvedTarget.forge).catch(
       () => []
     );
@@ -545,7 +595,8 @@ export class MoleCodeEngine extends EventEmitter {
       proseContext: analysis.proseContext,
       productNames: readProductNames(resolvedTarget.repoPath),
       projectDescription: readProjectDescription(resolvedTarget.repoPath, resolvedTarget.repoName),
-      prefetchScheduled: false
+      prefetchScheduled: false,
+      revision: { head: readAt.headRef, base: readAt.baseRef, files: analysis.headFileVersions }
     };
   }
 
@@ -1292,6 +1343,158 @@ export class MoleCodeEngine extends EventEmitter {
     const snap = await this.getSnapshot();
     const language = isLanguageCode(req.language) ? req.language : this.getLanguage();
     return answerDeepQuestion(snap, { ...req, language }, this.questionRunner);
+  }
+
+  /**
+   * What one walkthrough request works on, taken together in one go so a target switch can't mix
+   * them: the snapshot, the analysis behind it, the model bound to that analysis's repository (null
+   * without AI), and the cache scope of the code that analysis read.
+   */
+  private async walkthroughContext(): Promise<{
+    snap: MoleCodeSnapshot;
+    architecture: ArchitectureModel | undefined;
+    runner: OperationPromptRunner | null;
+    scopeOf: (flows: FlowScenario[]) => Record<string, string | undefined>;
+    isCurrent: () => boolean;
+  }> {
+    const snap = await this.getSnapshot();
+    // The analysis this snapshot was read from (a later read may already be in `this.analysis`).
+    const own = this.readings.get(snap) as EngineAnalysis | undefined;
+    const analysis =
+      own ?? (this.analysis && this.analysis.target.repoPath === snap.target.repoPath ? this.analysis : undefined);
+    const revision = analysis?.revision;
+    return {
+      snap,
+      architecture: this.architecture,
+      runner: this.walkthroughRunner(analysis),
+      scopeOf: (flows) => ({
+        repo: snap.target.repoPath,
+        head: revision?.head ?? snap.target.headRef,
+        base: revision?.base ?? snap.target.baseRef,
+        content: journeyContentFingerprint(flows, revision?.files)
+      }),
+      // Same reading of the same code (an unchanged re-read keeps it): the walk is still about the map on screen.
+      isCurrent: () => {
+        const now = this.snapshot;
+        if (!now || now.target.repoPath !== snap.target.repoPath) return false;
+        const reading = this.readings.get(snap);
+        return reading !== undefined ? this.readings.get(now) === reading : this.analysis === analysis;
+      }
+    };
+  }
+
+  /** The model a walkthrough asks about one analysis, or null when no AI is set up (the walk then uses its fallback). */
+  private walkthroughRunner(analysis: EngineAnalysis | undefined): OperationPromptRunner | null {
+    if (this.aiCompleteFn) return this.aiCompleteFn;
+    if (!analysis || !this.aiAvailable(analysis) || process.env.MOLECODE_DISABLE_CLI_AGENT === "1") return null;
+    const cwd = analysis.target.repoPath;
+    return async (prompt, options) => {
+      // The example answers are the user's text: the model answers from the prompt with no tools.
+      const result = await completePrompt(prompt, { ...options, cwd, toolFree: true });
+      return { text: result.text, provider: result.providerUsed };
+    };
+  }
+
+  /**
+   * One AI run per content signature, shared by whoever asks; null when there is no AI to ask or the
+   * request's target is no longer the one on screen.
+   */
+  private startWalkthroughRun<T>(
+    signature: string,
+    context: { runner: OperationPromptRunner | null; isCurrent: () => boolean },
+    work: (runner: OperationPromptRunner, log: (message: string) => void) => Promise<T | null>
+  ): Promise<T | null> | null {
+    const running = this.walkthroughRuns.get(signature);
+    if (running) return running as Promise<T | null>;
+    const { runner } = context;
+    if (!runner || !context.isCurrent()) return null;
+    const log = (message: string) => {
+      if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode:ai] ${message}\n`);
+    };
+    const run = work(runner, log)
+      .catch(() => null)
+      .finally(() => this.walkthroughRuns.delete(signature));
+    this.walkthroughRuns.set(signature, run);
+    return run;
+  }
+
+  /**
+   * The real places where the app starts, as walkthrough starting points (`flowId` is always among
+   * them when it is a journey with steps). Answers at once with the cached AI starts or the fallback;
+   * while the AI is still writing better ones `pending` is true, and asking again with `wait` returns
+   * them when they land. `ai` says whether an AI will tell the walk (without one, no example is asked).
+   */
+  async walkthroughStarts(
+    opts: { language?: LanguageCode; wait?: boolean; flowId?: string } = {}
+  ): Promise<WalkthroughStartsResponse> {
+    const context = await this.walkthroughContext();
+    const { snap } = context;
+    const language = opts.language ?? this.getLanguage();
+    const scenarios = snap.scenarios ?? [];
+    const ai = context.runner !== null;
+    const fallback = fallbackStarts(scenarios, snap.target.repoName, language);
+    const asked = opts.flowId ? scenarios.find((s) => s.id === opts.flowId && s.steps.length > 0) : undefined;
+    const withAsked = (starts: WalkthroughStart[]): WalkthroughStart[] =>
+      !asked || starts.some((s) => s.flowId === asked.id)
+        ? starts
+        : [...starts, fallbackStarts([{ ...asked, parentFlowId: undefined }], snap.target.repoName, language)[0]!];
+    const input = buildStartsInput(scenarios, snap.target.repoName, language);
+    if (input.candidates.length === 0) return { starts: withAsked([]), source: "fallback", pending: false, ai };
+    const signature = simulationSignature({ phase: "starts", scope: context.scopeOf(scenarios), input });
+    const cached = readSimulationCache<StartsOperationOutput>(signature);
+    if (cached) return { starts: withAsked(mergeStarts(fallback, cached)), source: "ai", pending: false, ai };
+    const run = this.startWalkthroughRun(signature, context, async (runner, log) => {
+      const result = await runStartsOperation(input, runner, { log, isCurrent: context.isCurrent });
+      if (!result.output) return null;
+      if (result.approved) writeSimulationCache(signature, result.output);
+      return mergeStarts(fallback, result.output);
+    });
+    if (!run) return { starts: withAsked(fallback), source: "fallback", pending: false, ai };
+    if (!opts.wait) return { starts: withAsked(fallback), source: "fallback", pending: true, ai };
+    const starts = await run;
+    return starts
+      ? { starts: withAsked(starts), source: "ai", pending: false, ai }
+      : { starts: withAsked(fallback), source: "fallback", pending: false, ai };
+  }
+
+  /**
+   * A simulated run along one journey with the user's example input: per real step, what it does with
+   * that example, what the data gains and where it could turn off. It answers at once from the cache,
+   * or with the fallback and `pending` while the AI writes; `wait` returns the AI's narration when it
+   * lands (the fallback when it fails). Layer places always come from the map as it is now. Null for
+   * an unknown journey.
+   */
+  async simulateRun(req: RunSimulationRequest, opts: { wait?: boolean } = {}): Promise<RunSimulationResponse | null> {
+    const context = await this.walkthroughContext();
+    const { snap, architecture } = context;
+    const flow = (snap.scenarios ?? []).find((s) => s.id === req.flowId);
+    if (!flow || flow.steps.length === 0) return null;
+    const language = isLanguageCode(req.language) ? req.language : this.getLanguage();
+    const answers: WalkthroughAnswer[] = (Array.isArray(req.answers) ? req.answers : [])
+      .slice(0, 2)
+      .map((a) => ({
+        questionId: String(a?.questionId ?? "").slice(0, 40),
+        question: String(a?.question ?? "").trim().slice(0, 200),
+        answer: String(a?.answer ?? "").trim().slice(0, 200)
+      }))
+      .filter((a) => a.answer.length > 0);
+    const layerPathOf = createLayerPathIndex(architecture);
+    const layerNameOf = createLayerNameIndex(architecture);
+    const fallback = fallbackSimulation({ flow, answers, language, layerPathOf, layerNameOf });
+    const input = buildWalkInput({ flow, answers, repoName: snap.target.repoName, language, layerPathOf, layerNameOf });
+    const signature = simulationSignature({ phase: "walk", scope: context.scopeOf([flow]), input });
+    const cached = readSimulationCache<WalkOperationOutput>(signature);
+    if (cached) return { simulation: mergeWalk(fallback, cached), pending: false };
+    const codeNames = journeyCodeNames(flow, snap.nodes);
+    const run = this.startWalkthroughRun(signature, context, async (runner, log) => {
+      const result = await runWalkOperation(input, runner, codeNames, { log, isCurrent: context.isCurrent });
+      if (!result.output) return null;
+      if (result.approved) writeSimulationCache(signature, result.output);
+      return result.output;
+    });
+    if (!run) return { simulation: fallback, pending: false };
+    if (!opts.wait) return { simulation: fallback, pending: true };
+    return { simulation: mergeWalk(fallback, await run), pending: false };
   }
 
   /**

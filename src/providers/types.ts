@@ -102,6 +102,12 @@ export interface CompletePromptOptions {
   settings?: MoleCodeSettings;
   providerOverride?: AiProviderKind;
   env?: NodeJS.ProcessEnv;
+  /**
+   * The answer must come from the prompt alone: CLI agents get no shell, edits or web (Copilot keeps
+   * only its file viewer, to read a long prompt handed over as a file). API providers have no tools,
+   * and agent CLIs already answer in their read-only ask mode.
+   */
+  toolFree?: boolean;
 }
 
 export interface CompletePromptResult {

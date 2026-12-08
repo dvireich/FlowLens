@@ -26,6 +26,8 @@ import { useI18n } from "./i18n";
  * never hover) drops it under the pill and reserves a left band; while it is open
  * the coach moves into that band too. An open contextual card docks at the inline-end edge
  * (right, or left in right-to-left) and reserves that band the same way (`setRightPanelWidth`).
+ * The walkthrough docks there too on a wide screen; on a narrow one it docks above the bottom row
+ * and reserves a band there instead (`setBottomPanelHeight`), so the map keeps its full width.
  */
 
 export const CHROME_EDGE = 16;
@@ -63,6 +65,8 @@ export interface ChromeSafeZoneState {
   rightPanelWidth: number;
   /** A design draft is open: its bar sits above the composer and reserves that band. */
   draftBarOpen?: boolean;
+  /** Height of a panel docked above the bottom bar (the walkthrough on a narrow screen); 0 when none. */
+  bottomPanelHeight?: number;
   /**
    * Interface direction. Right-to-left mirrors the chrome: the navigator band moves to the
    * right edge and the docked panel to the left, so the physical insets swap sides.
@@ -125,6 +129,11 @@ export function getRightPanelInset(panelWidth: number | undefined): number {
   return panelWidth && panelWidth > 0 ? panelWidth + CHROME_GAP : 0;
 }
 
+/** Extra bottom inset a panel docked above the bottom bar reserves: its height plus the usual gap. */
+export function getBottomPanelInset(panelHeight: number | undefined): number {
+  return panelHeight && panelHeight > 0 ? panelHeight + CHROME_GAP : 0;
+}
+
 /**
  * Screen area (CSS px from each viewport edge) the map must keep its content out of.
  * The world map is full-bleed, so these are also offsets inside the map element.
@@ -140,15 +149,17 @@ export function getChromeSafeInsets(
     : insets;
 }
 
-/** The insets with the docked panel's band removed (the panel sits at the inline end). */
+/** The insets with the docked panels' bands removed (the side panel sits at the inline end). */
 export function getInsetsWithoutPanel(
   insets: ChromeSafeInsets,
   panelInset: number,
-  dir: "ltr" | "rtl" = "ltr"
+  dir: "ltr" | "rtl" = "ltr",
+  bottomPanelInset = 0
 ): ChromeSafeInsets {
+  const withoutBottom = { ...insets, bottom: insets.bottom - bottomPanelInset };
   return dir === "rtl"
-    ? { ...insets, left: insets.left - panelInset }
-    : { ...insets, right: insets.right - panelInset };
+    ? { ...withoutBottom, left: insets.left - panelInset }
+    : { ...withoutBottom, right: insets.right - panelInset };
 }
 
 /** Insets for a left-to-right layout: navigator band on the left, docked panel on the right. */
@@ -158,7 +169,7 @@ function getLeftToRightInsets(
 ): ChromeSafeInsets {
   const right = CHROME_EDGE + getRightPanelInset(state.rightPanelWidth);
   const topBand = ROW_BAND + workingLineBand(state);
-  const bottom = ROW_BAND + (state.draftBarOpen ? DRAFT_BAR_HEIGHT + CHROME_GAP : 0);
+  const bottom = ROW_BAND + (state.draftBarOpen ? DRAFT_BAR_HEIGHT + CHROME_GAP : 0) + getBottomPanelInset(state.bottomPanelHeight);
   if (state.navigatorExpanded) {
     return {
       top: topBand,
@@ -213,11 +224,14 @@ export interface ChromeSafeZone extends ChromeSafeZoneState {
   viewportHeight: number;
   /** Part of `insets.right` (`insets.left` in right-to-left) reserved by the docked panel. */
   rightPanelInset: number;
-  /** `insets` without the docked panel's band, wherever the panel docks. */
+  /** Part of `insets.bottom` reserved by a panel docked above the bottom bar. */
+  bottomPanelInset: number;
+  /** `insets` without the docked panels' bands, wherever they dock. */
   insetsWithoutPanel: ChromeSafeInsets;
   dir: "ltr" | "rtl";
   setRightPanelWidth: (width: number) => void;
   setDraftBarOpen: (open: boolean) => void;
+  setBottomPanelHeight: (height: number) => void;
   /** Element inside the composer bar where the map's zoom controls are portaled. */
   zoomSlot: HTMLElement | null;
   setZoomSlot: (el: HTMLElement | null) => void;
@@ -258,7 +272,10 @@ function createStaticSafeZone(): ChromeSafeZone {
     rightPanelInset: 0,
     draftBarOpen: false,
     setDraftBarOpen: () => {},
+    bottomPanelHeight: 0,
+    bottomPanelInset: 0,
     setRightPanelWidth: () => {},
+    setBottomPanelHeight: () => {},
     zoomSlot: null,
     setZoomSlot: () => {},
     setCoachOpen: () => {},
@@ -277,6 +294,7 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
   const [navigatorExpanded, setNavigatorExpanded] = useState(false);
   const [rightPanelWidth, setRightPanelWidth] = useState(0);
   const [draftBarOpen, setDraftBarOpen] = useState(false);
+  const [bottomPanelHeight, setBottomPanelHeight] = useState(0);
   const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null);
   const [workingLineCount, setWorkingLineCount] = useState(0);
   const workingLineOpen = workingLineCount > 0;
@@ -311,6 +329,7 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
     rightPanelWidth,
     workingLineOpen,
     draftBarOpen,
+    bottomPanelHeight,
     dir
   });
   const insets = useMemo<ChromeSafeInsets>(
@@ -318,9 +337,10 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
     [raw.top, raw.right, raw.bottom, raw.left]
   );
   const rightPanelInset = getRightPanelInset(rightPanelWidth);
+  const bottomPanelInset = getBottomPanelInset(bottomPanelHeight);
   const insetsWithoutPanel = useMemo(
-    () => getInsetsWithoutPanel(insets, rightPanelInset, dir),
-    [insets, rightPanelInset, dir]
+    () => getInsetsWithoutPanel(insets, rightPanelInset, dir, bottomPanelInset),
+    [insets, rightPanelInset, dir, bottomPanelInset]
   );
 
   const value = useMemo<ChromeSafeZone>(
@@ -330,11 +350,14 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
       workingLineOpen,
       rightPanelWidth,
       rightPanelInset,
+      bottomPanelHeight,
+      bottomPanelInset,
       insetsWithoutPanel,
       draftBarOpen,
       setDraftBarOpen,
       dir,
       setRightPanelWidth,
+      setBottomPanelHeight,
       mode: getChromeLayoutMode(viewport.width),
       insets,
       viewportWidth: viewport.width,
@@ -352,6 +375,8 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
       navigatorExpanded,
       rightPanelWidth,
       rightPanelInset,
+      bottomPanelHeight,
+      bottomPanelInset,
       insets,
       insetsWithoutPanel,
       draftBarOpen,
@@ -372,13 +397,14 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
       rightPanelWidth,
       workingLineOpen,
       draftBarOpen,
+      bottomPanelHeight,
       dir
     });
     const rootStyle = document.documentElement.style;
     for (const [name, v] of Object.entries(vars)) {
       rootStyle.setProperty(name, v);
     }
-  }, [viewport, coachOpen, navigatorExpanded, rightPanelWidth, workingLineOpen, draftBarOpen, dir]);
+  }, [viewport, coachOpen, navigatorExpanded, rightPanelWidth, workingLineOpen, draftBarOpen, bottomPanelHeight, dir]);
 
   return (
     <ChromeSafeZoneContext.Provider value={value}>

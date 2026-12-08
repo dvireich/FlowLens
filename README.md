@@ -78,6 +78,7 @@ Pull requests on **GitHub** and **Azure DevOps**. One command adds MoleCode to e
 | 🧊 | **Changes as a layer** | A pull request, branch or working tree floats over the map as glass, showing what changed and why. Works with GitHub and Azure DevOps. |
 | ✨ | **Improvement suggestions** | Another glass layer marks where the design could be better, and says what to change and why it matters. |
 | 💬 | **Ask anything in context** | Select a layer, flow or file and ask about it. Answers are grounded in the real code. |
+| 👣 | **Walk me through it** | Pick where the app starts and give an example: the mole walks the run step by step over the map ([how](docs/features.md#walk-me-through-it)). |
 | ✏️ | **Change the design in words** | Describe the change; see it as a draft layer on the map; one click builds the PR. |
 | 🛠️ | **Change by click** | Describe a change on the map. An agent makes it in an isolated copy of the repo and opens a pull request, which comes back as a layer. |
 | 🌐 | **In your language** | Explanations and the whole UI in your language, Hebrew included, right-to-left. Code names and paths stay as written. |

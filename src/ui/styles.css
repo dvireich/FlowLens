@@ -6007,6 +6007,10 @@ textarea {
   background: var(--fl-violet-bg);
   color: var(--fl-violet-bright);
 }
+.fl-context-card-action.is-walk {
+  border-color: var(--fl-cyan-border);
+  background: var(--fl-cyan-bg);
+}
 [data-theme="light"] .fl-context-card-actions {
   border-top-color: rgba(15, 23, 42, 0.08);
 }
@@ -6119,6 +6123,26 @@ textarea {
   }
   .fl-composer-bar.is-scoped .fl-composer-scope-label {
     display: none;
+  }
+}
+
+/* The walkthrough's way in sits beside Ask and Build; a narrow bar keeps only its icon. */
+.fl-composer-walk-btn {
+  border: 1px solid var(--fl-border-subtle);
+  background: var(--fl-bg-surface);
+  flex-shrink: 0;
+}
+.fl-composer-walk-btn:hover,
+.fl-composer-walk-btn:focus-visible {
+  color: var(--fl-text-primary);
+  border-color: var(--fl-cyan-border);
+}
+@container fl-composer (max-width: 860px) {
+  .fl-composer-walk-btn .fl-composer-collapsible-label {
+    display: none;
+  }
+  .fl-composer-walk-btn {
+    padding: 0 7px;
   }
 }
 
