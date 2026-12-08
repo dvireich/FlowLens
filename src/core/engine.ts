@@ -264,6 +264,8 @@ export class MoleCodeEngine extends EventEmitter {
   private pendingSwitches = 0;
   /** The reading of the code each published snapshot came from. */
   private readonly readings = new WeakMap<MoleCodeSnapshot, object>();
+  /** A re-read that found nothing changed, and the earlier reading it is the same as. */
+  private readonly sameReading = new WeakMap<EngineAnalysis, object>();
   /** A build is running: one at a time, and the draft is frozen until it is done. */
   private building = false;
   /** The draft revision whose code moved since it was drawn (found at Build): shown as stale. */
@@ -693,6 +695,9 @@ export class MoleCodeEngine extends EventEmitter {
       this.snapshot === this.lastRefreshSnapshot &&
       contentKey === this.lastRefreshContentKey
     ) {
+      // Nothing changed: this read is the same reading as the map kept on screen.
+      const kept = this.readings.get(this.snapshot);
+      if (kept) this.sameReading.set(view.analysis, kept);
       return this.snapshot;
     }
     this.snapshot = composed;
@@ -818,7 +823,7 @@ export class MoleCodeEngine extends EventEmitter {
     };
     // A snapshot re-composed from one on screen (a draft, a build's progress) belongs to the same
     // reading of the code as it; a new view belongs to the reading it was built from.
-    const reading = this.readings.get(base) ?? this.analysis;
+    const reading = this.readings.get(base) ?? (this.analysis && (this.sameReading.get(this.analysis) ?? this.analysis));
     if (reading) this.readings.set(composed, reading);
     if (composed.designDraft) {
       const placed = withDraftPlacement(composed.designDraft, this.architecture);

@@ -21721,6 +21721,8 @@ var MoleCodeEngine = class extends EventEmitter {
   pendingSwitches = 0;
   /** The reading of the code each published snapshot came from. */
   readings = /* @__PURE__ */ new WeakMap();
+  /** A re-read that found nothing changed, and the earlier reading it is the same as. */
+  sameReading = /* @__PURE__ */ new WeakMap();
   /** A build is running: one at a time, and the draft is frozen until it is done. */
   building = false;
   /** The draft revision whose code moved since it was drawn (found at Build): shown as stale. */
@@ -22073,6 +22075,8 @@ var MoleCodeEngine = class extends EventEmitter {
     const composed = this.compose(view.snapshot);
     const contentKey = JSON.stringify({ ...composed, generatedAt: void 0 });
     if (options.skipIfUnchanged && this.snapshot !== null && this.snapshot === this.lastRefreshSnapshot && contentKey === this.lastRefreshContentKey) {
+      const kept = this.readings.get(this.snapshot);
+      if (kept) this.sameReading.set(view.analysis, kept);
       return this.snapshot;
     }
     this.snapshot = composed;
@@ -22177,7 +22181,7 @@ var MoleCodeEngine = class extends EventEmitter {
       architecture: this.architecture,
       designDraft: this.draftOf(base.target.repoPath)
     };
-    const reading = this.readings.get(base) ?? this.analysis;
+    const reading = this.readings.get(base) ?? (this.analysis && (this.sameReading.get(this.analysis) ?? this.analysis));
     if (reading) this.readings.set(composed, reading);
     if (composed.designDraft) {
       const placed = withDraftPlacement(composed.designDraft, this.architecture);
@@ -24370,7 +24374,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "8b711b963bc8" : "dev";
+var BUILD_ID = true ? "4b19b5f7dc32" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {

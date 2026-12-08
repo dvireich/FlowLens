@@ -437,6 +437,11 @@ describe("Target and folder endpoints", () => {
       expect(withDraft.headers.get("x-molecode-analysis")).toBe(lean.headers.get("x-molecode-analysis"));
       const fromMapBefore = await fetch(`${srv.url}api/node/${encodeURIComponent(partId.id)}/detail?snapshot=${id}`);
       expect(fromMapBefore.status).toBe(200);
+      // The map on screen asks for its level's layers with the id it shows, and gets the draft.
+      const level = await fetch(`${srv.url}api/layer/root?snapshot=${id}`);
+      expect(level.status).toBe(200);
+      const { overlays } = (await level.json()) as { overlays: Array<{ kind: string }> };
+      expect(overlays.map((o) => o.kind)).toContain("draft");
       srv.engine.discardDraft();
     } finally {
       if (previousHome === undefined) delete process.env.MOLECODE_HOME;
