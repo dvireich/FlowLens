@@ -27,9 +27,11 @@ The submit check (`validateArchitectureSubmission`, `validateComprehensionSubmis
 
 ## 4. Repair mechanical slips in code, don't spend retries on them
 
-Missing or repeated units, bad ids, calls between non-siblings, empty or single-child layers and oversized leaves are fixed in code (`repairSubmittedTree`, `splitOversizedLeaves`). Retries are only for the model's own decisions. Fields already accepted are kept across retries, so a later bad answer can't erase a good one.
+Missing or repeated units, bad ids, calls between non-siblings, empty, single-child or too-deep layers and oversized leaves are fixed in code (`repairSubmittedTree`, `splitOversizedLeaves`). So are lengths and shape of text: a name or title too long is cut to its head, the model's own id or a whole word, prose too long to whole sentences, whitespace and stray punctuation tidied, repeated names numbered, ids the input doesn't have dropped (`src/core/text-fit.ts`, shape rules only, so they hold in every language). When only some fields are still wrong, ask the model for just those fields with their evidence (`renderFieldFixPrompt`), never the whole answer again. A full retry is only for the model's structural decisions. Every call counts toward the attempt budget. Fields already accepted are kept across retries, so a later bad answer can't erase a good one.
 
-*Why:* each retry costs minutes on a real repository. Most rejections used to be slips code could fix in microseconds (#18).
+Each attempt logs its scope, duration, verdict and the *kinds* of issues and repairs (`name-length×3`), never the content, so a slow read can be diagnosed from the log alone.
+
+*Why:* each retry costs minutes on a real repository. Most rejections used to be slips code could fix in microseconds (#18); on a large repository three names a few characters too long once cost a 394-second whole-tree retry.
 
 ## 5. A humane deterministic fallback always exists
 

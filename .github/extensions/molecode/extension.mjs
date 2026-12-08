@@ -10157,6 +10157,130 @@ function loadSkillMarkdown(skillName, fallback) {
   return fallback;
 }
 
+// src/core/text-fit.ts
+var WRAPPING_MARKS = /^["'`*_“”‘’«»]+|["'`*_“”‘’«»]+$/gu;
+var TRAILING_LABEL_PUNCTUATION = /[\s.,:;!?…·\-–—/&|(]+$/u;
+var PART_SEPARATORS = [" \u2014 ", " \u2013 ", " - ", ": ", " (", " | "];
+var SENTENCE_END = /[.!?…](?:["'”’)\]]*)(?=\s|$)/gu;
+var CLAUSE_SEPARATORS = ["; ", " \u2014 ", " \u2013 ", ", "];
+function collapseWhitespace(text) {
+  return text.replace(/\s+/gu, " ").trim();
+}
+function tidyLabel(text) {
+  let label = collapseWhitespace(text);
+  for (let previous = ""; previous !== label; ) {
+    previous = label;
+    label = label.replace(WRAPPING_MARKS, "").replace(TRAILING_LABEL_PUNCTUATION, "").trim();
+  }
+  return balanceParentheses(label);
+}
+function balanceParentheses(text) {
+  const open = text.lastIndexOf("(");
+  return open >= 0 && text.indexOf(")", open) < 0 ? text.slice(0, open).replace(TRAILING_LABEL_PUNCTUATION, "").trim() : text;
+}
+function isDanglingJoiner(word) {
+  return word.length <= 3 && word === word.toLowerCase() && word !== word.toUpperCase();
+}
+function cutAtWordBoundary(text, max) {
+  const words = text.split(" ");
+  const kept = [];
+  for (const word of words) {
+    if ([...kept, word].join(" ").length > max) break;
+    kept.push(word);
+  }
+  const minimum = Math.ceil(max / 2);
+  for (let at = kept.length - 1; at > 0 && kept.length < words.length; at -= 1) {
+    const phrase = kept.slice(0, at + 1).join(" ");
+    if (phrase.length < minimum) break;
+    if (/[,;:)\]]$/u.test(kept[at])) {
+      kept.splice(at + 1);
+      break;
+    }
+  }
+  while (kept.length > 1 && kept.length < words.length && isDanglingJoiner(kept[kept.length - 1])) kept.pop();
+  const cut = tidyLabel(kept.join(" "));
+  return cut.length >= minimum || kept.length > 0 && kept.length === words.length ? cut : null;
+}
+function fitLabel(text, options) {
+  const { min, max } = options;
+  const maxWords = options.maxWords ?? Number.POSITIVE_INFINITY;
+  const fits = (label2) => label2.length >= min && label2.length <= max && label2.split(" ").length <= maxWords;
+  const label = tidyLabel(text);
+  const candidates = [label];
+  for (const separator of PART_SEPARATORS) {
+    const at = label.indexOf(separator);
+    if (at < 0) continue;
+    const close = separator === " (" ? label.indexOf(")", at) : -1;
+    if (close > at) candidates.push(tidyLabel(label.slice(0, close + 1)));
+    const head = tidyLabel(label.slice(0, at));
+    if (head.length >= Math.max(min, 4)) candidates.push(head);
+  }
+  candidates.push(...(options.alternatives ?? []).map(tidyLabel));
+  if (label.length >= min) {
+    const wordLimited = label.split(" ").slice(0, Number.isFinite(maxWords) ? maxWords : void 0).join(" ");
+    const cut = cutAtWordBoundary(wordLimited, max);
+    if (cut !== null) candidates.push(cut);
+  }
+  const fitting = candidates.filter(fits);
+  return fitting.find((c) => options.prefer?.(c) ?? true) ?? fitting[0] ?? null;
+}
+function readableId(id) {
+  const words = id.split(/[-_.]+/u).filter(Boolean);
+  const text = words.join(" ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+function sentencesOf(text) {
+  const sentences = [];
+  let start = 0;
+  for (const match of text.matchAll(SENTENCE_END)) {
+    const end = match.index + match[0].length;
+    sentences.push(text.slice(start, end).trim());
+    start = end;
+  }
+  const rest = text.slice(start).trim();
+  if (rest) sentences.push(rest);
+  return sentences.filter(Boolean);
+}
+function endSentence(text) {
+  return /[.!?…]["'”’)\]]*$/u.test(text) ? text : `${text}.`;
+}
+function fitSentences(text, min, max) {
+  const prose = collapseWhitespace(text);
+  if (prose.length < min) return null;
+  if (prose.length <= max) return prose;
+  let kept = "";
+  for (const sentence of sentencesOf(prose)) {
+    const next = kept ? `${kept} ${sentence}` : sentence;
+    if (next.length > max) break;
+    kept = next;
+  }
+  if (kept.length >= min) return kept;
+  const first = sentencesOf(prose)[0] ?? prose;
+  let best = "";
+  for (const separator of CLAUSE_SEPARATORS) {
+    for (let at = first.indexOf(separator); at >= 0; at = first.indexOf(separator, at + 1)) {
+      const clause = endSentence(first.slice(0, at).replace(TRAILING_LABEL_PUNCTUATION, "").trim());
+      if (clause.length <= max && clause.length > best.length) best = clause;
+    }
+  }
+  return best.length >= min ? best : null;
+}
+function fitSentencesOrTrim(text, min, max) {
+  const fitted = fitSentences(text, min, max);
+  if (fitted !== null) return fitted;
+  const prose = collapseWhitespace(text);
+  if (prose.length < min) return null;
+  const words = prose.split(" ");
+  let kept = "";
+  for (const word of words) {
+    const next = kept ? `${kept} ${word}` : word;
+    if (next.length > max - 1) break;
+    kept = next;
+  }
+  const trimmed = `${kept.replace(TRAILING_LABEL_PUNCTUATION, "").trim()}\u2026`;
+  return trimmed.length >= min ? trimmed : null;
+}
+
 // src/core/comprehension-operation.ts
 var MAX_ATTEMPTS = 2;
 function loadComprehensionSkillMarkdown() {
@@ -10165,15 +10289,16 @@ function loadComprehensionSkillMarkdown() {
     "Explain behavior and real-world effect using concrete everyday verbs, pair every change with both What Changed and Why It Changed, and surface helpful concept definitions."
   );
 }
-function isWithinBounds(value, minLen, maxLen) {
-  if (typeof value !== "string") return false;
-  const len = value.trim().length;
-  return len >= minLen && len <= maxLen;
-}
 var MAX_IDENTIFIERS_IN_PROSE = 2;
 var MAX_ROLE_LENGTH = 40;
 var MAX_ROLE_WORDS = 5;
 var MAX_TITLE_LENGTH = 72;
+var MIN_NARRATIVE_LENGTH = 10;
+var MAX_NARRATIVE_LENGTH = 560;
+var MIN_SUMMARY_LENGTH = 8;
+var MAX_SUMMARY_LENGTH = 520;
+var MIN_STORY_LENGTH = 8;
+var MAX_STORY_LENGTH = 560;
 function normalizeForComparison(text) {
   return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
@@ -10207,18 +10332,18 @@ var ProseEvidence = class {
 };
 function findProseProblem(evidence, text, draft) {
   if (evidence.countNamedIdentifiers(text) > MAX_IDENTIFIERS_IN_PROSE) {
-    return "names more than two functions or code identifiers; explain the behaviour in plain words instead of listing what the code is called";
+    return {
+      kind: "code-names",
+      text: "names more than two functions or code identifiers; explain the behaviour in plain words instead of listing what the code is called"
+    };
   }
   if (draft && normalizeForComparison(text) === normalizeForComparison(draft)) {
-    return "repeats the machine draft word for word; write your own explanation from the evidence";
+    return { kind: "copied-draft", text: "repeats the machine draft word for word; write your own explanation from the evidence" };
   }
   return null;
 }
 function findRoleProblem(role, layer, title) {
   const normalized = normalizeForComparison(role);
-  if (role.length > MAX_ROLE_LENGTH || role.split(/\s+/).length > MAX_ROLE_WORDS) {
-    return `must be a short label of at most ${MAX_ROLE_WORDS} words`;
-  }
   if (layer && normalized === normalizeForComparison(layer)) {
     return "only repeats the architecture layer; name the job this part does in the journey";
   }
@@ -10235,10 +10360,34 @@ function validateComprehensionSubmission(input, raw) {
     return {
       approved: false,
       issues: ["Response did not contain a valid JSON object."],
-      normalized: null
+      issueCounts: { "response-shape": 1 },
+      normalized: null,
+      repairCounts: {}
     };
   }
   const issues = [];
+  const issueCounts = {};
+  const addIssue = (kind, message) => {
+    issues.push(message);
+    issueCounts[kind] = (issueCounts[kind] ?? 0) + 1;
+  };
+  const repairCounts = {};
+  const repaired = (kind) => {
+    repairCounts[kind] = (repairCounts[kind] ?? 0) + 1;
+  };
+  const unknownId = () => repaired("unknown-id-dropped");
+  const fitProse = (value, min, max) => {
+    if (!value) return void 0;
+    const fitted = fitSentencesOrTrim(value, min, max) ?? void 0;
+    if (fitted !== value) repaired(fitted === void 0 ? "too-short-dropped" : "prose-fitted");
+    return fitted;
+  };
+  const fitShortLabel = (value, max, maxWords) => {
+    if (!value) return void 0;
+    const fitted = fitLabel(value, { min: 2, max, ...maxWords ? { maxWords } : {} }) ?? void 0;
+    if (fitted !== value) repaired(fitted === void 0 ? "label-dropped" : "label-fitted");
+    return fitted;
+  };
   const evidence = new ProseEvidence(input);
   const validStageIds = new Set(input.stages.map((s) => s.id));
   const validSubFlowIds = new Set((input.subFlows ?? []).map((sf) => sf.id));
@@ -10251,38 +10400,32 @@ function validateComprehensionSubmission(input, raw) {
     if (!value) return void 0;
     const problem = findProseProblem(evidence, value, draft);
     if (problem) {
-      issues.push(`${label} ${problem}.`);
+      addIssue(problem.kind, `${label} ${problem.text}.`);
       return void 0;
     }
     return value;
   };
   const acceptRole = (label, value, layer, title) => {
-    if (!value) return void 0;
-    const problem = findRoleProblem(value, layer, title);
+    const role = fitShortLabel(value, MAX_ROLE_LENGTH, MAX_ROLE_WORDS);
+    if (!role) return void 0;
+    const problem = findRoleProblem(role, layer, title);
     if (problem) {
-      issues.push(`${label} role '${value}' ${problem}.`);
+      addIssue("role-repeats", `${label} role '${role}' ${problem}.`);
       return void 0;
     }
-    return acceptProse(`${label} role`, value);
+    return acceptProse(`${label} role`, role);
   };
   const acceptTitle = (label, value, draft) => {
-    if (!value) return void 0;
-    if (value.length > MAX_TITLE_LENGTH) {
-      issues.push(`${label} title must be at most ${MAX_TITLE_LENGTH} characters.`);
-      return void 0;
-    }
-    return acceptProse(`${label} title`, value, draft);
+    const title = fitShortLabel(value, MAX_TITLE_LENGTH);
+    if (!title) return void 0;
+    return acceptProse(`${label} title`, title, draft);
   };
-  let narrative = readTrimmed(raw.narrative) ?? "";
-  if (narrative.length > 0 && !isWithinBounds(narrative, 10, 560)) {
-    issues.push("Field 'narrative' must be between 10 and 560 characters.");
-  }
-  narrative = acceptProse("Field 'narrative'", narrative) ?? "";
+  const narrative = acceptProse("Field 'narrative'", fitProse(readTrimmed(raw.narrative), MIN_NARRATIVE_LENGTH, MAX_NARRATIVE_LENGTH)) ?? "";
   const stagesOut = {};
   if (raw.stages && typeof raw.stages === "object" && !Array.isArray(raw.stages)) {
     for (const [id, val] of Object.entries(raw.stages)) {
       if (!validStageIds.has(id)) {
-        issues.push(`Unknown stageId '${id}' not present in input.`);
+        unknownId();
         continue;
       }
       if (val && typeof val === "object" && !Array.isArray(val)) {
@@ -10299,7 +10442,7 @@ function validateComprehensionSubmission(input, raw) {
   if (raw.subFlows && typeof raw.subFlows === "object" && !Array.isArray(raw.subFlows)) {
     for (const [id, val] of Object.entries(raw.subFlows)) {
       if (!validSubFlowIds.has(id)) {
-        issues.push(`Unknown subFlowId '${id}' not present in input.`);
+        unknownId();
         continue;
       }
       if (val && typeof val === "object" && !Array.isArray(val)) {
@@ -10317,16 +10460,12 @@ function validateComprehensionSubmission(input, raw) {
     for (const [id, val] of Object.entries(raw.nodes)) {
       const nodeInput = nodeInputById.get(id);
       if (!nodeInput) {
-        issues.push(`Unknown nodeId '${id}' not present in input.`);
+        unknownId();
         continue;
       }
       if (val && typeof val === "object" && !Array.isArray(val)) {
         const n = val;
-        let summary = readTrimmed(n.summary) ?? "";
-        if (summary && !isWithinBounds(summary, 8, 520)) {
-          issues.push(`Node '${id}' summary length must be 8..520 chars.`);
-          summary = "";
-        }
+        const summary = fitProse(readTrimmed(n.summary), MIN_SUMMARY_LENGTH, MAX_SUMMARY_LENGTH) ?? "";
         const title = acceptTitle(
           `Node '${id}'`,
           readTrimmed(n.title),
@@ -10357,16 +10496,12 @@ function validateComprehensionSubmission(input, raw) {
     )) {
       const scenarioInput = scenarioInputById.get(id);
       if (!scenarioInput) {
-        issues.push(`Unknown scenarioId '${id}' not present in input.`);
+        unknownId();
         continue;
       }
       if (val && typeof val === "object" && !Array.isArray(val)) {
         const sc = val;
-        let story = readTrimmed(sc.story) ?? "";
-        if (story && !isWithinBounds(story, 8, 560)) {
-          issues.push(`Scenario '${id}' story length must be 8..560 chars.`);
-          story = "";
-        }
+        const story = fitProse(readTrimmed(sc.story), MIN_STORY_LENGTH, MAX_STORY_LENGTH) ?? "";
         scenariosOut[id] = {
           title: acceptTitle(
             `Scenario '${id}'`,
@@ -10398,16 +10533,12 @@ function validateComprehensionSubmission(input, raw) {
     )) {
       const stepInput = stepInputById.get(id);
       if (!stepInput) {
-        issues.push(`Unknown scenarioStepId '${id}' not present in input.`);
+        unknownId();
         continue;
       }
       if (val && typeof val === "object" && !Array.isArray(val)) {
         const st = val;
-        let story = readTrimmed(st.story) ?? "";
-        if (story && !isWithinBounds(story, 8, 560)) {
-          issues.push(`ScenarioStep '${id}' story length must be 8..560 chars.`);
-          story = "";
-        }
+        const story = fitProse(readTrimmed(st.story), MIN_STORY_LENGTH, MAX_STORY_LENGTH) ?? "";
         const title = acceptTitle(`ScenarioStep '${id}'`, readTrimmed(st.title));
         const stepLayer = nodeInputById.get(stepInput.nodeId)?.layer;
         scenarioStepsOut[id] = {
@@ -10435,7 +10566,8 @@ function validateComprehensionSubmission(input, raw) {
     (id) => !nodesOut[id]?.summary
   );
   if (input.phase === "shard" && missingNodeIds.length > 0) {
-    issues.push(
+    addIssue(
+      "missing-summaries",
       `No usable summary for ${missingNodeIds.length} node(s); explain every input node: ${missingNodeIds.slice(0, 12).join(", ")}.`
     );
   }
@@ -10443,7 +10575,8 @@ function validateComprehensionSubmission(input, raw) {
     (id) => !scenariosOut[id]?.story
   );
   if (missingScenarioIds.length > 0) {
-    issues.push(
+    addIssue(
+      "missing-stories",
       `No usable story for ${missingScenarioIds.length} scenario(s); explain every input scenario: ${missingScenarioIds.slice(0, 12).join(", ")}.`
     );
   }
@@ -10472,6 +10605,8 @@ function validateComprehensionSubmission(input, raw) {
   return {
     approved: issues.length === 0,
     issues,
+    issueCounts,
+    repairCounts,
     normalized: {
       narrative,
       stages: stagesOut,
@@ -10482,6 +10617,10 @@ function validateComprehensionSubmission(input, raw) {
       concepts: conceptsOut
     }
   };
+}
+function describeFailure(err) {
+  if (!(err instanceof Error)) return "error";
+  return /timed?[\s-]?out/i.test(err.message) ? `${err.name}: timeout` : err.name;
 }
 function tryParseObject(candidate) {
   try {
@@ -10606,6 +10745,7 @@ async function runSemanticComprehensionOperation(input, runner, options) {
   let lastIssues = [];
   const accepted = emptyOutput();
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    const startedAt = Date.now();
     try {
       const prompt = renderOperationPrompt(
         input,
@@ -10613,15 +10753,15 @@ async function runSemanticComprehensionOperation(input, runner, options) {
         attempt,
         lastIssues
       );
-      const startedAt = Date.now();
       log(`${label} attempt ${attempt}: sending ${prompt.length} chars`);
       const completion = await runner(prompt, {
         timeoutMs: options?.timeoutMs ?? 18e4
       });
       const parsed = parseJsonObjectFromText(completion.text);
       const verdict = validateComprehensionSubmission(input, parsed);
+      const kinds = (counts) => Object.entries(counts).map(([kind, n]) => `${kind}\xD7${n}`).join(", ");
       log(
-        `${label} attempt ${attempt}: ${verdict.approved ? "approved" : "rejected"} after ${Date.now() - startedAt}ms via ${completion.provider ?? "provider"}` + (verdict.issues.length > 0 ? ` (${verdict.issues.slice(0, 3).join(" | ")})` : "")
+        `${label} attempt ${attempt}: ${verdict.approved ? "approved" : "rejected"} after ${Date.now() - startedAt}ms; answer ${completion.text.length} chars via ${completion.provider ?? "provider"}` + (verdict.issues.length > 0 ? `; issues: ${kinds(verdict.issueCounts)}` : "") + (Object.keys(verdict.repairCounts).length > 0 ? `; repaired in code: ${kinds(verdict.repairCounts)}` : "")
       );
       if (verdict.normalized) {
         mergeAcceptedFields(accepted, verdict.normalized);
@@ -10640,7 +10780,7 @@ async function runSemanticComprehensionOperation(input, runner, options) {
       lastIssues = [
         err instanceof Error ? err.message : "Model completion failed."
       ];
-      log(`${label} attempt ${attempt}: failed (${lastIssues[0]})`);
+      log(`${label} attempt ${attempt}: failed after ${Date.now() - startedAt}ms (${describeFailure(err)})`);
     }
   }
   return {
@@ -16024,11 +16164,29 @@ import fs11 from "node:fs";
 import path16 from "node:path";
 var MAX_UNITS = 160;
 var MAX_ATTEMPTS2 = 4;
+var MIN_NAME_LENGTH = 2;
 var MAX_NAME_LENGTH = 40;
+var MIN_PURPOSE_LENGTH = 10;
 var MAX_PURPOSE_LENGTH = 240;
 var MAX_WHY_LENGTH = 160;
 var MAX_IDENTIFIERS_IN_PROSE2 = 2;
 var AI_CALL_TIMEOUT_MS2 = 48e4;
+var RepairLog = class {
+  details = [];
+  counts = {};
+  add(kind, detail) {
+    this.details.push(detail);
+    this.counts[kind] = (this.counts[kind] ?? 0) + 1;
+  }
+};
+function summarizeKinds(counts) {
+  return Object.entries(counts).map(([kind, n]) => `${kind}\xD7${n}`).join(", ");
+}
+function countKinds(issues) {
+  const counts = {};
+  for (const issue of issues) counts[issue.kind] = (counts[issue.kind] ?? 0) + 1;
+  return counts;
+}
 function loadArchitectureSkillMarkdown() {
   return loadSkillMarkdown(
     "molecode-architecture",
@@ -16174,17 +16332,21 @@ function findUngroundedProse(input, layers) {
     const vocabulary = new GroundingVocabulary(unitsUnder(layer).flatMap((u) => vocabularyByUnit.get(u) ?? []));
     const nameWords = Array.from(new Set(splitWords(layer.name)));
     if (layer.name && !nameWords.some((w) => vocabulary.has(w))) {
-      issues.push(
-        `Layer '${layer.id}' name '${layer.name}' uses only words its own modules never use (${nameWords.join(", ")}); name it after what these modules do.`
-      );
+      issues.push({
+        kind: "name-ungrounded",
+        field: { layerId: layer.id, name: "name" },
+        message: `Layer '${layer.id}' name '${layer.name}' uses only words its own modules never use (${nameWords.join(", ")}); name it after what these modules do.`
+      });
     }
     const purposeWords = splitWords(layer.purpose).filter(
       (w) => w.length >= MIN_SIGNIFICANT_WORD_LENGTH && vocabulary.has(w)
     );
     if (layer.purpose && purposeWords.length === 0) {
-      issues.push(
-        `Layer '${layer.id}' purpose does not say what its modules do; describe what they actually do, using what their files, types and functions show.`
-      );
+      issues.push({
+        kind: "purpose-ungrounded",
+        field: { layerId: layer.id, name: "purpose" },
+        message: `Layer '${layer.id}' purpose does not say what its modules do; describe what they actually do, using what their files, types and functions show.`
+      });
     }
     layer.children?.forEach(visit);
   };
@@ -16235,7 +16397,7 @@ function parseSubmittedTree(rawLayers) {
   return rawLayers.map(parse).filter((x) => x !== null);
 }
 function repairSubmittedTree(input, layers) {
-  const repairs = [];
+  const repairs = new RepairLog();
   const unitById = new Map(input.units.map((u) => [u.id, u]));
   const codeNames = new CodeNameEvidence(input);
   const seen = /* @__PURE__ */ new Set();
@@ -16248,7 +16410,7 @@ function repairSubmittedTree(input, layers) {
       for (let n = 2; seen.has(unique); n += 1) unique = `${id}-${n}`;
       if (unique !== l.id) {
         if (!renamed.has(l.id)) renamed.set(l.id, unique);
-        repairs.push(`renamed id '${l.id}' to '${unique}'`);
+        repairs.add("id", `renamed id '${l.id}' to '${unique}'`);
         l.id = unique;
       }
       seen.add(unique);
@@ -16260,7 +16422,7 @@ function repairSubmittedTree(input, layers) {
   const waiting = [];
   const known = (u) => {
     if (unitById.has(u)) return true;
-    repairs.push(`dropped unknown unit '${u}'`);
+    repairs.add("unit-unknown", `dropped unknown unit '${u}'`);
     return false;
   };
   const placeLeaves = (ls) => {
@@ -16274,13 +16436,13 @@ function repairSubmittedTree(input, layers) {
       }
       if (own.length > 0 && own.every((u) => withoutBehaviour(unitById.get(u)))) {
         waiting.push(...own);
-        repairs.push(`folded layer '${l.id}' of shared types or re-exports into its owners`);
+        repairs.add("shared-types-folded", `folded layer '${l.id}' of shared types or re-exports into its owners`);
         delete l.units;
         continue;
       }
       l.units = own.filter((u) => {
         if (placed.has(u)) {
-          repairs.push(`dropped repeated unit '${u}' from '${l.id}'`);
+          repairs.add("unit-repeated", `dropped repeated unit '${u}' from '${l.id}'`);
           return false;
         }
         placed.add(u);
@@ -16291,7 +16453,7 @@ function repairSubmittedTree(input, layers) {
   placeLeaves(layers);
   const homeless = Array.from(new Set(waiting.filter((u) => !placed.has(u))));
   const missing = input.units.filter((u) => !placed.has(u.id) && !homeless.includes(u.id)).map((u) => u.id);
-  if (missing.length > 0) repairs.push(`placed ${missing.length} missing unit(s)`);
+  if (missing.length > 0) repairs.add("unit-missing", `placed ${missing.length} missing unit(s)`);
   homeless.push(...missing);
   const tidy = (ls) => ls.map((l) => {
     if (!l.children) return l;
@@ -16329,6 +16491,8 @@ function repairSubmittedTree(input, layers) {
     tidied = tidy(tidied);
   }
   layers.splice(0, layers.length, ...tidied);
+  foldBeyondDepth(layers, input.limits.maxDepth, repairs);
+  repairProse(input, layers, repairs);
   const unitsUnder = (layer) => layer.children && layer.children.length > 0 ? layer.children.flatMap(unitsUnder) : layer.units ?? [];
   const fixCalls = (siblings) => {
     const unitsOf = new Map(siblings.map((l) => [l.id, new Set(unitsUnder(l))]));
@@ -16337,7 +16501,7 @@ function repairSubmittedTree(input, layers) {
       layer.calls = (layer.calls ?? []).map((c) => ({ ...c, toLayerId: renamed.get(c.toLayerId) ?? c.toLayerId })).filter((c) => {
         const target = unitsOf.get(c.toLayerId);
         const keep = target !== void 0 && c.toLayerId !== layer.id && Array.from(mine).some((u) => unitById.get(u)?.uses.some((t) => target.has(t)));
-        if (!keep) repairs.push(`dropped call '${layer.id}' -> '${c.toLayerId}'`);
+        if (!keep) repairs.add("call-dropped", `dropped call '${layer.id}' -> '${c.toLayerId}'`);
         return keep;
       }).map(
         (c) => c.why.length >= 3 && c.why.length <= MAX_WHY_LENGTH && codeNames.count(c.why) <= MAX_IDENTIFIERS_IN_PROSE2 ? c : { ...c, why: "" }
@@ -16348,40 +16512,129 @@ function repairSubmittedTree(input, layers) {
   fixCalls(layers);
   return repairs;
 }
+function foldBeyondDepth(layers, maxDepth, repairs) {
+  const unitsUnder = (layer) => layer.children && layer.children.length > 0 ? layer.children.flatMap(unitsUnder) : layer.units ?? [];
+  const fold = (siblings, depth) => {
+    for (const layer of siblings) {
+      if (!layer.children || layer.children.length === 0) continue;
+      if (depth < maxDepth - 1) {
+        fold(layer.children, depth + 1);
+        continue;
+      }
+      layer.units = unitsUnder(layer);
+      delete layer.children;
+      repairs.add("depth-folded", `folded the sub-layers of '${layer.id}' into it, to stay within ${maxDepth} levels`);
+    }
+  };
+  fold(layers, 0);
+}
+var ID_LIKE_NAME = /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/;
+function idIsShortFormOf(id, name) {
+  if (!name) return true;
+  const nameWords = name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const idWords = id.split(/[-_.]+/).filter(Boolean);
+  return idWords.length > 0 && idWords.every((w) => nameWords.some((n) => n.startsWith(w) || w.startsWith(n)));
+}
+function repairProse(input, layers, repairs) {
+  const idsReadAsNames = input.language === CODE_VOCABULARY_LANGUAGE;
+  const vocabularyByUnit = new Map(input.units.map((u) => [u.id, unitVocabulary(u)]));
+  const unitsUnder = (layer) => layer.children && layer.children.length > 0 ? layer.children.flatMap(unitsUnder) : layer.units ?? [];
+  const groundedFor = (layer) => {
+    if (input.language !== CODE_VOCABULARY_LANGUAGE) return void 0;
+    const vocabulary = new GroundingVocabulary(unitsUnder(layer).flatMap((u) => vocabularyByUnit.get(u) ?? []));
+    return (label) => splitWords(label).some((w) => vocabulary.has(w));
+  };
+  const visit = (layer) => {
+    const tidied = tidyLabel(layer.name);
+    let name = tidied;
+    let kind = "name-tidied";
+    if (idsReadAsNames && ID_LIKE_NAME.test(name)) {
+      name = readableId(name);
+      kind = "name-from-id";
+    }
+    if (name.length < MIN_NAME_LENGTH || name.length > MAX_NAME_LENGTH) {
+      const alternatives = idsReadAsNames && idIsShortFormOf(layer.id, name) ? [readableId(layer.id)] : [];
+      const fitted = fitLabel(name, { min: MIN_NAME_LENGTH, max: MAX_NAME_LENGTH, alternatives, prefer: groundedFor(layer) });
+      if (fitted !== null) {
+        name = fitted;
+        kind = "name-fitted";
+      }
+    }
+    if (name !== layer.name) {
+      repairs.add(kind, `${kind} on '${layer.id}'`);
+      layer.name = name;
+    }
+    const collapsed = collapseWhitespace(layer.purpose);
+    const purpose = collapsed.length > MAX_PURPOSE_LENGTH ? fitSentences(collapsed, MIN_PURPOSE_LENGTH, MAX_PURPOSE_LENGTH) ?? collapsed : collapsed;
+    if (purpose !== layer.purpose) {
+      const purposeKind = purpose === collapsed ? "purpose-tidied" : "purpose-fitted";
+      repairs.add(purposeKind, `${purposeKind} on '${layer.id}'`);
+      layer.purpose = purpose;
+    }
+    layer.children?.forEach(visit);
+  };
+  layers.forEach(visit);
+  const seen = /* @__PURE__ */ new Map();
+  const dedupe = (layer) => {
+    const key = layer.name.toLocaleLowerCase();
+    const count = (seen.get(key) ?? 0) + 1;
+    seen.set(key, count);
+    if (count > 1 && layer.name.length >= MIN_NAME_LENGTH) {
+      const suffix = ` ${count}`;
+      const base = fitLabel(layer.name, { min: MIN_NAME_LENGTH, max: MAX_NAME_LENGTH - suffix.length });
+      if (base !== null) {
+        layer.name = `${base}${suffix}`;
+        repairs.add("name-deduped", `name-deduped on '${layer.id}'`);
+      }
+    }
+    layer.children?.forEach(dedupe);
+  };
+  layers.forEach(dedupe);
+}
 function validateArchitectureSubmission(input, raw) {
   if (!raw || !Array.isArray(raw.layers) || raw.layers.length === 0) {
-    return {
-      approved: false,
-      issues: ['Response must be a JSON object with a non-empty "layers" array.'],
-      normalized: null,
-      repairs: []
+    const problem = {
+      kind: "response-shape",
+      message: 'Response must be a JSON object with a non-empty "layers" array.'
     };
+    return { approved: false, issues: [problem.message], problems: [problem], normalized: null, repairs: [], repairCounts: {} };
   }
   const layers = parseSubmittedTree(raw.layers);
   const repairs = repairSubmittedTree(input, layers);
-  const issues = [];
+  const problems = [];
   const codeNames = new CodeNameEvidence(input);
+  const fieldIssue = (kind, layerId, name, message) => {
+    problems.push({ kind, message, field: { layerId, name } });
+  };
   const judge = (siblings, depth, parent) => {
     const [min, max] = depth === 0 ? input.limits.topLevelLayers : input.limits.childrenPerLayer;
     if (depth === 0 && (siblings.length < min || siblings.length > max)) {
-      issues.push(`The top level has ${siblings.length} layers; it must have ${min}..${max}.`);
+      problems.push({ kind: "top-level-count", message: `The top level has ${siblings.length} layers; it must have ${min}..${max}.` });
     } else if (depth > 0 && siblings.length > max) {
-      issues.push(`${parent} has ${siblings.length} children; a layer splits into at most ${max} sub-layers, so group them.`);
+      problems.push({
+        kind: "too-many-children",
+        message: `${parent} has ${siblings.length} children; a layer splits into at most ${max} sub-layers, so group them.`
+      });
     }
     for (const l of siblings) {
       const label = `Layer '${l.id}'`;
-      if (l.name.length < 2 || l.name.length > MAX_NAME_LENGTH) {
-        issues.push(`${label} name must be 2..${MAX_NAME_LENGTH} characters.`);
+      if (l.name.length < MIN_NAME_LENGTH || l.name.length > MAX_NAME_LENGTH) {
+        fieldIssue("name-length", l.id, "name", `${label} name must be ${MIN_NAME_LENGTH}..${MAX_NAME_LENGTH} characters.`);
       } else if (/[\\/]|\.(?:[cm]?[jt]sx?|py|cs|go|rs|java)\b/i.test(l.name)) {
-        issues.push(`${label} name '${l.name}' is a path or file name; name the layer by its responsibility.`);
+        fieldIssue("name-is-path", l.id, "name", `${label} name '${l.name}' is a path or file name; name the layer by its responsibility.`);
       }
-      if (l.purpose.length < 10 || l.purpose.length > MAX_PURPOSE_LENGTH) {
-        issues.push(`${label} purpose must be one sentence of 10..${MAX_PURPOSE_LENGTH} characters.`);
+      if (l.purpose.length < MIN_PURPOSE_LENGTH || l.purpose.length > MAX_PURPOSE_LENGTH) {
+        fieldIssue(
+          "purpose-length",
+          l.id,
+          "purpose",
+          `${label} purpose must be one sentence of ${MIN_PURPOSE_LENGTH}..${MAX_PURPOSE_LENGTH} characters.`
+        );
       } else if (codeNames.count(l.purpose) > MAX_IDENTIFIERS_IN_PROSE2) {
-        issues.push(`${label} purpose lists code names; say what the layer is responsible for in plain words.`);
+        fieldIssue("purpose-code-names", l.id, "purpose", `${label} purpose lists code names; say what the layer is responsible for in plain words.`);
       }
-      if (depth >= ARCHITECTURE_LIMITS.maxDepth) {
-        issues.push(`${label} is nested deeper than ${ARCHITECTURE_LIMITS.maxDepth} levels.`);
+      if (depth >= input.limits.maxDepth) {
+        problems.push({ kind: "too-deep", message: `${label} is nested deeper than ${input.limits.maxDepth} levels.` });
       }
       if (l.children) judge(l.children, depth + 1, label);
     }
@@ -16392,10 +16645,20 @@ function validateArchitectureSubmission(input, raw) {
   collectPlaced(layers);
   const unplaced = input.units.filter((u) => !placed.has(u.id)).map((u) => u.id);
   if (unplaced.length > 0) {
-    issues.push(`No leaf with behaviour is left to hold ${unplaced.length} unit(s); give every unit a leaf: ${unplaced.slice(0, 8).join(", ")}.`);
+    problems.push({
+      kind: "unplaced-units",
+      message: `No leaf with behaviour is left to hold ${unplaced.length} unit(s); give every unit a leaf: ${unplaced.slice(0, 8).join(", ")}.`
+    });
   }
-  issues.push(...findUngroundedProse(input, layers));
-  return { approved: issues.length === 0, issues, normalized: { layers }, repairs };
+  problems.push(...findUngroundedProse(input, layers));
+  return {
+    approved: problems.length === 0,
+    issues: problems.map((p) => p.message),
+    problems,
+    normalized: { layers },
+    repairs: repairs.details,
+    repairCounts: repairs.counts
+  };
 }
 function renderPrompt(input, skillMarkdown, attempt, priorIssues, priorSubmission) {
   const [topMin, topMax] = input.limits.topLevelLayers;
@@ -16415,9 +16678,9 @@ function renderPrompt(input, skillMarkdown, attempt, priorIssues, priorSubmissio
     `1. Read the JSON input on the last line (attempt ${attempt} of ${MAX_ATTEMPTS2}). \`units\` are the product's modules with what the code says about them (files, types, functions, docs, entry kinds, outside systems), \`uses\` is the real import and call graph, \`flows\` are the user journeys and \`draft\` is a machine grouping from folders and the graph: use it to see what exists, then regroup and rename freely. Tooling outside the product is already set aside. You may open the files in the repository when a unit's evidence is not enough.`,
     `2. Decide the top level first: ${topMin} to ${topMax} layers that together are the whole product.`,
     `3. Split every layer that holds more than ${input.limits.maxFilesPerLeaf} files into ${childMin} to ${childMax} sub-layers, and keep going until each leaf is a small cohesive group. Let the code decide the depth of each branch. Units marked \`sharedKernel\` are shared types: put each in a leaf of the layer whose modules use it most, never in a layer of their own.`,
-    `4. Give each layer a short name for its responsibility and a one-sentence purpose, following the skill and the language rule, in plain words rather than identifiers. ${grounding}`,
+    `4. Give each layer a short name for its responsibility (at most ${MAX_NAME_LENGTH} characters) and a one-sentence purpose (at most ${MAX_PURPOSE_LENGTH} characters), following the skill and the language rule, in plain words rather than identifiers. ${grounding}`,
     "5. For each layer list `calls` to the sibling layers it really depends on (one of its units uses one of theirs), each with a short plain `why`. Siblings are the layers with the same parent (for top-level layers, the other top-level layers): a sub-layer never lists a call to a layer outside its parent, because that dependency is already drawn one level up between their ancestors. Calls the graph does not back are dropped, and real ones you leave out are added for you, so spend your care on the why.",
-    `6. Submit ONLY valid JSON: { "layers": [Layer] } where Layer = { "id": unique kebab-case string, "name": string, "purpose": string, "calls": [{ "toLayerId": sibling id, "why": string }], and either "children": [Layer] or "units": [unit id] }. Every unit id goes in exactly one leaf. The host repairs mechanical slips itself (a missing or repeated unit, an invalid id, a call that is not between siblings, a leaf that is too large), so spend your attempts on the structure and the words. It then either accepts the tree or rejects it with reasons. On a rejection you get your previous tree back: fix every reason in it, keep everything the reasons do not mention exactly as it was, and submit the whole tree again. You have ${MAX_ATTEMPTS2} attempts in total.`,
+    `6. Submit ONLY valid JSON: { "layers": [Layer] } where Layer = { "id": unique kebab-case string, "name": string, "purpose": string, "calls": [{ "toLayerId": sibling id, "why": string }], and either "children": [Layer] or "units": [unit id] }. Every unit id goes in exactly one leaf. The host repairs mechanical slips itself (a missing or repeated unit, an invalid id, a call that is not between siblings, a leaf that is too large or too deep, a name or purpose a little too long), so spend your attempts on the structure and the words. It then either accepts the tree or rejects it with reasons. On a rejection you get your previous tree back: fix every reason in it, keep everything the reasons do not mention exactly as it was, and submit the whole tree again. You have ${MAX_ATTEMPTS2} attempts in total.`,
     "7. Reply with the JSON itself as your answer, written once. Do not save it to a file, run scripts or tools to check it, or print it again after checking: the host does all the checking, faster, and sends back any reasons."
   ];
   if (priorIssues.length > 0) {
@@ -16434,31 +16697,128 @@ function renderPrompt(input, skillMarkdown, attempt, priorIssues, priorSubmissio
   lines.push("", JSON.stringify(input));
   return lines.join("\n");
 }
+function fieldRequestsOf(problems) {
+  if (problems.length === 0 || problems.some((p) => !p.field)) return null;
+  const byLayer = /* @__PURE__ */ new Map();
+  for (const p of problems) {
+    const { layerId, name } = p.field;
+    const request = byLayer.get(layerId) ?? { layerId, fields: [], reasons: [] };
+    if (!request.fields.includes(name)) request.fields.push(name);
+    request.reasons.push(p.message);
+    byLayer.set(layerId, request);
+  }
+  return Array.from(byLayer.values());
+}
+function walkLayers(layers, visit) {
+  for (const layer of layers) {
+    visit(layer, layers);
+    if (layer.children) walkLayers(layer.children, visit);
+  }
+}
+var MAX_UNITS_PER_FIELD_REQUEST = 12;
+function renderFieldFixPrompt(input, skillMarkdown, tree, requests, attempt) {
+  const unitById = new Map(input.units.map((u) => [u.id, u]));
+  const unitsUnder = (layer) => layer.children && layer.children.length > 0 ? layer.children.flatMap(unitsUnder) : layer.units ?? [];
+  const wanted = new Map(requests.map((r) => [r.layerId, r]));
+  const entries = [];
+  walkLayers(tree.layers, (layer, siblings) => {
+    const request = wanted.get(layer.id);
+    if (!request) return;
+    entries.push({
+      id: layer.id,
+      name: layer.name,
+      purpose: layer.purpose,
+      fix: request.fields,
+      reasons: request.reasons,
+      siblingNames: siblings.filter((s) => s !== layer).map((s) => s.name),
+      ...layer.children && layer.children.length > 0 ? { subLayerNames: layer.children.map((c) => c.name) } : {},
+      modules: unitsUnder(layer).slice(0, MAX_UNITS_PER_FIELD_REQUEST).map((id) => unitById.get(id)).filter((u) => Boolean(u)).map((u) => ({
+        title: u.title,
+        files: u.files.slice(0, 3),
+        ...u.symbols ? { symbols: u.symbols.slice(0, 4) } : {},
+        ...u.operations ? { operations: u.operations.slice(0, 4) } : {},
+        ...u.doc ? { doc: u.doc.slice(0, 200) } : {},
+        ...u.entryKind ? { entryKind: u.entryKind } : {},
+        ...u.externalSystems ? { externalSystems: u.externalSystems } : {}
+      }))
+    });
+  });
+  const grounding = input.language === CODE_VOCABULARY_LANGUAGE ? "Each must share at least one word with what the layer's own modules show (their files, types, functions, docs, entry kinds or outside systems)." : "Each must say what the layer's own modules do, never something that would fit any codebase.";
+  return [
+    "# Mission",
+    "The architecture map of this codebase is accepted except for a few layer names or purposes. Rewrite only those, so a newcomer reading them understands what each layer is responsible for.",
+    "",
+    "# Skill: molecode-architecture",
+    skillMarkdown,
+    "",
+    "# Language",
+    renderLanguageInstruction(input.language),
+    "",
+    "# Instructions",
+    `1. Read the JSON input on the last line (attempt ${attempt} of ${MAX_ATTEMPTS2}). Each entry is one layer: its current \`name\` and \`purpose\`, the fields to rewrite (\`fix\`) and why (\`reasons\`), the names of the layers beside it and inside it, and what the code says about the modules it holds.`,
+    `2. A name is a few plain words for the layer's responsibility, ${MIN_NAME_LENGTH}..${MAX_NAME_LENGTH} characters, different from the names beside it, never a path or a file name. A purpose is one plain sentence of ${MIN_PURPOSE_LENGTH}..${MAX_PURPOSE_LENGTH} characters saying what the modules do, without listing code names. ${grounding}`,
+    '3. Reply with ONLY valid JSON, written once: { "layers": [{ "id": string, "name": string, "purpose": string }] } with one entry for every layer listed. Keep a field you were not asked to fix exactly as it is. Do not run tools or check it yourself: the host checks it.',
+    "",
+    JSON.stringify({ layers: entries })
+  ].join("\n");
+}
+function mergeFieldAnswer(tree, requests, answer) {
+  const merged = JSON.parse(JSON.stringify(tree));
+  const answers = /* @__PURE__ */ new Map();
+  const isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+  if (answer && Array.isArray(answer.layers)) {
+    for (const entry of answer.layers) if (isObject(entry) && typeof entry.id === "string") answers.set(entry.id.trim(), entry);
+  } else if (answer) {
+    for (const [id, entry] of Object.entries(answer)) if (isObject(entry)) answers.set(id, entry);
+  }
+  const wanted = new Map(requests.map((r) => [r.layerId, r.fields]));
+  walkLayers(merged.layers, (layer) => {
+    const fields = wanted.get(layer.id);
+    const entry = answers.get(layer.id);
+    if (!fields || !entry) return;
+    for (const field of fields) {
+      const value = readTrimmed2(entry[field]);
+      if (value) layer[field] = value;
+    }
+  });
+  return merged;
+}
+var FIELD_FIX_TIMEOUT_MS = 18e4;
 async function runArchitectureOperation(input, runner, options) {
   const log = options?.log ?? (() => void 0);
   const skill = loadArchitectureSkillMarkdown();
+  const operationStartedAt = Date.now();
   let lastSubmission = null;
   let issues = [];
+  let fieldRequests = null;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS2; attempt += 1) {
+    const fixFields = lastSubmission !== null && fieldRequests !== null ? { tree: lastSubmission, requests: fieldRequests } : null;
+    const scope = fixFields ? `${fixFields.requests.reduce((n, r) => n + r.fields.length, 0)} field(s) of ${fixFields.requests.length} layer(s)` : "whole tree";
+    const startedAt = Date.now();
     try {
-      const startedAt = Date.now();
-      const completion = await runner(renderPrompt(input, skill, attempt, issues, lastSubmission), {
-        timeoutMs: options?.timeoutMs ?? AI_CALL_TIMEOUT_MS2
+      const prompt = fixFields ? renderFieldFixPrompt(input, skill, fixFields.tree, fixFields.requests, attempt) : renderPrompt(input, skill, attempt, issues, lastSubmission);
+      const completion = await runner(prompt, {
+        timeoutMs: options?.timeoutMs ?? (fixFields ? FIELD_FIX_TIMEOUT_MS : AI_CALL_TIMEOUT_MS2)
       });
-      const verdict = validateArchitectureSubmission(input, parseJsonObjectFromText(completion.text));
+      const parsed = parseJsonObjectFromText(completion.text);
+      const submitted = fixFields ? mergeFieldAnswer(fixFields.tree, fixFields.requests, parsed) : parsed;
+      const verdict = validateArchitectureSubmission(input, submitted);
       log(
-        `architecture attempt ${attempt}: ${verdict.approved ? "accepted" : "rejected"} after ${Date.now() - startedAt}ms` + (verdict.repairs.length > 0 ? `, ${verdict.repairs.length} repair(s) made in code` : "") + (verdict.issues.length > 0 ? ` (${verdict.issues.slice(0, 3).join(" | ")})` : "")
+        `architecture attempt ${attempt} (${scope}): ${verdict.approved ? "accepted" : "rejected"} after ${Date.now() - startedAt}ms; prompt ${prompt.length} chars, answer ${completion.text.length} chars via ${completion.provider ?? "provider"}` + (verdict.problems.length > 0 ? `; issues: ${summarizeKinds(countKinds(verdict.problems))}` : "") + (verdict.repairs.length > 0 ? `; repaired in code: ${summarizeKinds(verdict.repairCounts)}` : "")
       );
       if (verdict.normalized) lastSubmission = verdict.normalized;
       if (verdict.approved) {
+        log(`architecture read: accepted on attempt ${attempt} after ${Date.now() - operationStartedAt}ms in total`);
         return { approved: true, attempts: attempt, output: verdict.normalized, issues: [] };
       }
       issues = verdict.issues;
+      fieldRequests = verdict.normalized ? fieldRequestsOf(verdict.problems) : null;
     } catch (err) {
       issues = [err instanceof Error ? err.message : "Model completion failed."];
-      log(`architecture attempt ${attempt}: failed (${issues[0]})`);
+      log(`architecture attempt ${attempt} (${scope}): failed after ${Date.now() - startedAt}ms (${describeFailure(err)})`);
     }
   }
+  log(`architecture read: not accepted after ${MAX_ATTEMPTS2} attempts, ${Date.now() - operationStartedAt}ms in total`);
   return { approved: false, attempts: MAX_ATTEMPTS2, output: lastSubmission, issues };
 }
 function splitOversizedLeaves(layers, evidence, unitFiles) {
@@ -22870,7 +23230,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "3136b97ffb33" : "dev";
+var BUILD_ID = true ? "cc5302fa9cf4" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {
