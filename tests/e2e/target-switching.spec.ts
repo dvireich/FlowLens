@@ -361,6 +361,9 @@ for (const viewport of [
 
         const line = page.getByTestId("target-load-line");
         await expect(line).toBeVisible();
+        await page.waitForFunction(
+          () => (window as unknown as { __open: Record<string, number> }).__open.lineAt !== undefined
+        );
         const marks = await page.evaluate(() => (window as unknown as { __open: Record<string, number> }).__open);
         expect(marks.lineAt - marks.clickAt, "the click is answered on screen (ms)").toBeLessThanOrEqual(100);
         await expect

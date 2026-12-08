@@ -1221,8 +1221,9 @@ async function measureSwitch(page: Page, repo: string, run: number): Promise<Swi
   });
   await setPhase(page, "target-switch");
   await page.getByTestId("local-path-open").click();
+  // Only a switch that worked counts: the server said yes and the new repository is on screen.
   await page.waitForFunction(
-    () => {
+    (repoName) => {
       const w = window as unknown as { __switch: Record<string, number> };
       const answered = (performance.getEntriesByType("resource") as PerformanceResourceTiming[]).find((e) =>
         e.name.endsWith("/api/target")
@@ -1230,13 +1231,16 @@ async function measureSwitch(page: Page, repo: string, run: number): Promise<Swi
       if (answered && w.__switch.answerAt === undefined) w.__switch.answerAt = answered.responseEnd;
       const drawn =
         answered &&
+        answered.responseStatus === 200 &&
+        // The chip shortens long names; its title carries the whole one.
+        document.querySelector(".fl-map-target-chip")?.getAttribute("title")?.includes(repoName) &&
         !document.querySelector('[data-testid="target-load-line"]') &&
         !document.querySelector('[data-testid="map-switch-scrim"]') &&
         document.querySelector('[data-testid="arch-layer"], [data-testid="map-node"]');
       if (drawn && w.__switch.drawnAt === undefined) w.__switch.drawnAt = performance.now();
       return Boolean(drawn);
     },
-    undefined,
+    path.basename(repo),
     { timeout: 120_000, polling: "raf" }
   );
   await page.waitForTimeout(600);

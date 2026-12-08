@@ -81,14 +81,12 @@ export function WorkingLine({
   const fraction =
     count && count.total > 0 ? Math.min(1, Math.max(0, count.done / count.total)) : null;
   const detail = failed ? error! : phase;
+  // Past a minute the elapsed time reads like a clock ("4:43"), left to right in every language.
   const duration = (seconds: number, key: "elapsed" | "remaining"): string =>
     seconds < MINUTE
       ? t(`workingLine.${key}`, { seconds })
       : key === "elapsed"
-        ? t("workingLine.elapsedMinutes", {
-            minutes: Math.floor(seconds / MINUTE),
-            seconds: String(seconds % MINUTE).padStart(2, "0")
-          })
+        ? `${Math.floor(seconds / MINUTE)}:${String(seconds % MINUTE).padStart(2, "0")}`
         : t("workingLine.remainingMinutes", { minutes: Math.ceil(seconds / MINUTE) });
   const sentence = detail ? `${title} · ${detail}` : title;
 
@@ -121,7 +119,7 @@ export function WorkingLine({
       ) : (
         working &&
         elapsedSeconds > 0 && (
-          <span className="fl-working-line-meta" data-testid={`${testId}-elapsed`}>
+          <span className="fl-working-line-meta" data-testid={`${testId}-elapsed`} dir="ltr">
             {duration(elapsedSeconds, "elapsed")}
           </span>
         )

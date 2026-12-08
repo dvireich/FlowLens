@@ -61,6 +61,7 @@ import type {
   EnvironmentCapabilities,
   MoleCodeSnapshot,
   PinnedChangeItem,
+  PullRequestSummary,
   ResolvedTarget,
   TargetLoadProgress
 } from "./types.js";
@@ -382,8 +383,11 @@ export class MoleCodeEngine extends EventEmitter {
 
   async refresh(): Promise<MoleCodeSnapshot> {
     const generation = this.readGeneration;
-    const analysis = await this.readCode(this.currentTargetOpts);
-    if (generation !== this.readGeneration && this.snapshot) {
+    const targetOpts = this.currentTargetOpts;
+    const analysis = await this.readCode(targetOpts);
+    // A switch started while this read ran (or committed while it ran, if it started first): its
+    // target, not this one, goes on screen.
+    if ((generation !== this.readGeneration || targetOpts !== this.currentTargetOpts) && this.snapshot) {
       // A switch started while this read ran: its target, not this one, goes on screen.
       return this.snapshot;
     }
@@ -420,15 +424,23 @@ export class MoleCodeEngine extends EventEmitter {
     // The open pull requests are a network call; they are listed while the code is read.
     const resolvedTarget = await resolveTarget(targetOpts, { listOpenPullRequests: false });
     progress?.report({ phase: "reading", repoName: resolvedTarget.repoName });
-    const [analysis, capabilities, openPullRequests] = await Promise.all([
+    const openPullRequests = listForgeOpenPullRequests(resolvedTarget.repoPath, resolvedTarget.forge).catch(
+      () => []
+    );
+    const [analysis, capabilities] = await Promise.all([
       analyzeRepositoryGraph(resolvedTarget, {
         forceWorkers: this.forceWorkers,
         onProgress: progress ? (done, total) => progress.report({ done, total }) : undefined
       }),
-      detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge),
-      listForgeOpenPullRequests(resolvedTarget.repoPath, resolvedTarget.forge).catch(() => [])
+      detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge)
     ]);
-    resolvedTarget.openPullRequests = openPullRequests;
+    // The map never waits for the forge: pull requests that arrive later join the target on screen.
+    const listed = await Promise.race([openPullRequests, Promise.resolve(null)]);
+    if (listed) {
+      resolvedTarget.openPullRequests = listed;
+    } else {
+      void openPullRequests.then((prs) => this.addOpenPullRequests(resolvedTarget, prs));
+    }
     return {
       target: resolvedTarget,
       capabilities,
@@ -645,6 +657,13 @@ export class MoleCodeEngine extends EventEmitter {
       if (!view.enriched) work.push(this.enrichInBackground(view.plain, view.semanticSignature, 1));
       await Promise.allSettled(work);
     }
+  }
+
+  /** Adds pull requests listed after the map went on screen, while that target is still shown. */
+  private addOpenPullRequests(target: ResolvedTarget, prs: PullRequestSummary[]): void {
+    target.openPullRequests = prs;
+    if (prs.length === 0 || this.disposed || !this.snapshot || this.analysis?.target !== target) return;
+    this.publish({ ...this.snapshot, target: { ...this.snapshot.target, openPullRequests: prs } });
   }
 
   /** Stores and broadcasts a snapshot carrying the engine's live state (pins, agent run, architecture). */

@@ -237,11 +237,13 @@ export async function startMoleCodeServer(
   // megabytes); a map fetches `/api/snapshot?lod=0` when the id is not the one it shows, so the
   // browser that asked for a switch, which got the snapshot in the answer, transfers it once.
   const snapshotIds = new WeakMap<MoleCodeSnapshot, string>();
+  // `<server start>.<sequence>`: ordered within one server, and told apart from a restarted one.
+  const serverStart = Date.now().toString(36);
   let snapshotSeq = 0;
   const snapshotIdOf = (snap: MoleCodeSnapshot): string => {
     let id = snapshotIds.get(snap);
     if (!id) {
-      id = `${Date.now().toString(36)}-${(++snapshotSeq).toString(36)}`;
+      id = `${serverStart}.${(++snapshotSeq).toString(36)}`;
       snapshotIds.set(snap, id);
     }
     return id;
@@ -296,9 +298,9 @@ export async function startMoleCodeServer(
         });
         const currentSnap = await engine.getSnapshot();
         res.write(`event: status\ndata: ${JSON.stringify({ connected: true })}\n\n`);
-        if (reqUrl.searchParams.get("initial") !== "0") {
-          res.write(snapshotSseFrame(currentSnap));
-        }
+        // Always the id of the snapshot on screen (a few bytes): a map that reconnects after missing
+        // an announcement fetches what changed meanwhile, and only then.
+        res.write(snapshotSseFrame(currentSnap));
         sseClients.add(res);
         req.on("close", () => {
           sseClients.delete(res);

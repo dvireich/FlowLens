@@ -13,6 +13,7 @@ import { isStaleServer } from "../src/build-id.js";
 import { startMoleCodeServer, type RunningMoleCodeServer } from "../src/server/http-server.js";
 import type { TargetLoadProgress } from "../src/core/types.js";
 import { targetLoadLabel } from "../src/ui/useTargetLoad.js";
+import { isNewerSnapshotId } from "../src/ui/api.js";
 
 process.env.MOLECODE_DISABLE_BG_AI = "1";
 
@@ -199,6 +200,15 @@ describe("Switching what the map shows", () => {
     expect(targetLoadLabel({ input: "https://github.com/o/r/tree/feature/x" })).toBe("feature/x");
     expect(targetLoadLabel({ kind: "compare", base: "main", branch: "feat" })).toBe("main...feat");
     expect(targetLoadLabel({ kind: "branch", branch: "release" })).toBe("release");
+  });
+
+  it("orders snapshot ids within one server and takes any id from a restarted one", () => {
+    expect(isNewerSnapshotId("k1.a", "k1.9")).toBe(true);
+    expect(isNewerSnapshotId("k1.9", "k1.a")).toBe(false);
+    expect(isNewerSnapshotId("k1.a", "k1.a")).toBe(false);
+    expect(isNewerSnapshotId("k2.1", "k1.z")).toBe(true);
+    expect(isNewerSnapshotId("k1.1", "")).toBe(true);
+    expect(isNewerSnapshotId("", "k1.1")).toBe(false);
   });
 
   it("reads pasted paths as people copy them", () => {

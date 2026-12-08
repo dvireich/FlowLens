@@ -38,11 +38,22 @@ export function targetLoadLabel(payload: TargetSwitchPayload): string {
   const pr = input.match(/\/pull(?:request)?s?\/(\d+)/i);
   if (pr) return `#${pr[1]}`;
   const ref = input.match(/\/(?:compare|tree)\/([^?#]+)/);
-  if (ref) return decodeURIComponent(ref[1]!);
+  if (ref) return safeDecode(ref[1]!);
   if (/^https?:\/\//i.test(input)) return lastPathPart(input.replace(/[?#].*$/, ""));
   if (payload.kind === "working" || looksLikeLocalPath(input)) return lastPathPart(input);
   return input;
 }
+
+function safeDecode(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/** Longest a switch waits for its new map to be painted before it lets go anyway. */
+const DRAWN_FALLBACK_MS = 15_000;
 
 function nextPaint(): Promise<void> {
   return new Promise((resolve) => {
@@ -53,15 +64,27 @@ function nextPaint(): Promise<void> {
 /**
  * Opening a target, from the click to the new map on screen. It starts at once (the click is
  * answered in the next frame), follows the server's steps and file count from its live events,
- * shows "drawing" once the server has answered, and ends after the new map (`snapshotOnScreen`)
- * has been painted. A switch that another open map started shows the same way.
+ * shows "drawing" once the server has answered, and ends after the first new map on screen
+ * (`snapshotOnScreen`) has been painted: the switch's own, or a newer one that overtook it.
+ * A switch another open map started shows the same way and ends when its map arrives here.
  */
 export function useTargetLoad(snapshotOnScreen: unknown) {
   const [load, setLoad] = useState<TargetLoad | null>(null);
-  const awaitedSnapshotRef = useRef<unknown>(null);
+  const snapshotOnScreenRef = useRef(snapshotOnScreen);
+  snapshotOnScreenRef.current = snapshotOnScreen;
+  /** While drawing: the map that was on screen before, and who waits for the new one. */
+  const drawingRef = useRef<{ before: unknown; done: () => void } | null>(null);
+
+  const finishDrawing = useCallback(() => {
+    const drawing = drawingRef.current;
+    drawingRef.current = null;
+    setLoad((prev) => (prev?.step === "drawing" ? null : prev));
+    drawing?.done();
+  }, []);
 
   const begin = useCallback((payload: TargetSwitchPayload) => {
-    awaitedSnapshotRef.current = null;
+    drawingRef.current?.done();
+    drawingRef.current = null;
     setLoad({ startedAt: Date.now(), label: targetLoadLabel(payload), step: "resolving", own: true });
   }, []);
 
@@ -92,24 +115,44 @@ export function useTargetLoad(snapshotOnScreen: unknown) {
     });
   }, []);
 
-  /** The server answered with `snapshot`: "Drawing the map" is painted before it is rendered. */
-  const drawing = useCallback(async (snapshot: unknown) => {
-    awaitedSnapshotRef.current = snapshot;
+  /**
+   * The server answered: "Drawing the map" is painted, then `render` puts the new map in. Resolves
+   * once a new map is on screen and painted (at the latest after DRAWN_FALLBACK_MS).
+   */
+  const drawing = useCallback(async (render: () => void): Promise<void> => {
     setLoad((prev) => (prev ? { ...prev, step: "drawing", done: undefined, total: undefined } : prev));
     await nextPaint();
-  }, []);
+    const drawn = new Promise<void>((resolve) => {
+      const fallback = window.setTimeout(finishDrawing, DRAWN_FALLBACK_MS);
+      drawingRef.current = {
+        before: snapshotOnScreenRef.current,
+        done: () => {
+          window.clearTimeout(fallback);
+          resolve();
+        }
+      };
+    });
+    render();
+    await drawn;
+  }, [finishDrawing]);
 
   const clear = useCallback(() => {
-    awaitedSnapshotRef.current = null;
+    drawingRef.current?.done();
+    drawingRef.current = null;
     setLoad(null);
   }, []);
 
-  useEffect(() => {
-    if (!snapshotOnScreen || awaitedSnapshotRef.current !== snapshotOnScreen) return;
-    awaitedSnapshotRef.current = null;
-    // Not cancelled when another snapshot follows at once (a held live one): the load still ends.
-    requestAnimationFrame(() => setLoad((prev) => (prev?.step === "drawing" ? null : prev)));
-  }, [snapshotOnScreen]);
+  /** A map arrived from the server's live events: a switch another map started is over here. */
+  const endForeign = useCallback(() => {
+    setLoad((prev) => (prev && !prev.own ? null : prev));
+  }, []);
 
-  return { load, begin, onServerProgress, drawing, clear };
+  useEffect(() => {
+    const drawing = drawingRef.current;
+    if (!drawing || snapshotOnScreen === drawing.before) return;
+    // Any new map ends it: the switch's own, or a newer live one that overtook it.
+    requestAnimationFrame(finishDrawing);
+  }, [snapshotOnScreen, finishDrawing]);
+
+  return { load, begin, onServerProgress, drawing, clear, endForeign };
 }

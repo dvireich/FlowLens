@@ -13,6 +13,7 @@ import {
   addPinnedChange,
   applyChanges,
   askDeepQuestion,
+  beginOwnSnapshotLoad,
   clearClientFlowDetailCache,
   clearClientLayerDetailCache,
   connectAccount,
@@ -20,6 +21,7 @@ import {
   disconnectAccount,
   fetchAuthStatus,
   fetchFlowDetail,
+  fetchNodeDetail,
   fetchLayerDetail,
   fetchSettings,
   fetchSnapshot,
@@ -147,7 +149,8 @@ export function App() {
     begin: beginTargetLoad,
     onServerProgress: onTargetLoadProgress,
     drawing: drawTargetLoad,
-    clear: clearTargetLoad
+    clear: clearTargetLoad,
+    endForeign: endForeignTargetLoad
   } = useTargetLoad(snapshot);
   const switchInFlightRef = useRef(false);
   const [recentTargets, setRecentTargets] = useState<RecentTarget[]>([]);
@@ -295,14 +298,18 @@ export function App() {
       onSnapshot: (nextSnap) => {
         clearClientFlowDetailCache();
         clearClientLayerDetailCache();
-        setScopedLayersByFlowId({});
-        setLayerDetails({});
-        setScopeOverlays({});
-        setPlansVersion(0);
-        setSnapshot(nextSnap);
-        if (nextSnap.activeAgentRun) {
-          setAgentRun(nextSnap.activeAgentRun);
-        }
+        endForeignTargetLoad();
+        // A live map (another window's switch, the AI's explanations) renders without freezing.
+        startTransition(() => {
+          setScopedLayersByFlowId({});
+          setLayerDetails({});
+          setScopeOverlays({});
+          setPlansVersion(0);
+          setSnapshot(nextSnap);
+          if (nextSnap.activeAgentRun) {
+            setAgentRun(nextSnap.activeAgentRun);
+          }
+        });
       },
       onAgentRun: (run) => {
         setAgentRun(run);
@@ -310,6 +317,8 @@ export function App() {
       onPlans: (plans) => applyDesignPlans(plans),
       onTargetProgress: onTargetLoadProgress,
       onConnectionChange: (connected) => {
+        // A switch another map started cannot be followed without the live events.
+        if (!connected) endForeignTargetLoad();
         setSseConnected(connected);
       }
     });
@@ -670,8 +679,24 @@ export function App() {
     [expandedFlowIds.size, hydrateFlowDetail]
   );
 
+  /** Large maps arrive lean: a node's code, methods and fields load when it is opened. */
+  const hydrateNodeDetail = useCallback(async (nodeId: string) => {
+    const lean = snapshotRef.current?.nodes.find((n) => n.id === nodeId);
+    if (!lean || lean.codeSnippet || lean.methods.length > 0 || lean.fields.length > 0) return;
+    const detail = await fetchNodeDetail(nodeId);
+    if (!detail) return;
+    startTransition(() => {
+      setSnapshot((prev) =>
+        prev && prev.nodes.some((n) => n.id === nodeId)
+          ? { ...prev, nodes: prev.nodes.map((n) => (n.id === nodeId ? detail : n)) }
+          : prev
+      );
+    });
+  }, []);
+
   const handleOpenNodeCode = useCallback(
     (nodeId: string, methodId?: string | null) => {
+      void hydrateNodeDetail(nodeId);
       setCodeSheet({
         lens: "system-map",
         nodeId,
@@ -683,7 +708,7 @@ export function App() {
             : translate("app.codeSheet.backToMap")
       });
     },
-    [expandedFlowIds.size]
+    [expandedFlowIds.size, hydrateNodeDetail]
   );
 
   const handleOpenCodeFromElement = useCallback(
@@ -937,16 +962,17 @@ export function App() {
       // One switch at a time: a second click while one runs is ignored.
       if (switchInFlightRef.current) return null;
       switchInFlightRef.current = true;
-      beginTargetLoad(payload);
-      setSwitchingTarget(true);
+      // Live snapshots wait until this switch's map is on screen; a newer one follows it.
+      const endOwnLoad = beginOwnSnapshotLoad();
       const leaving = snapshotRef.current;
       try {
+        beginTargetLoad(payload);
+        setSwitchingTarget(true);
         const nextSnap = await switchTarget(payload);
-        await drawTargetLoad(nextSnap);
         clearClientFlowDetailCache();
         clearClientLayerDetailCache();
         // Rendered as a transition: React draws the new map in slices and the page stays responsive.
-        startTransition(() => {
+        await drawTargetLoad(() => startTransition(() => {
           setSnapshot(nextSnap);
           setLayerDetails({});
           setFocusPath([]);
@@ -970,7 +996,7 @@ export function App() {
                 }
               : null
           );
-        });
+        }));
         void fetchRecentTargets().then(setRecentTargets).catch(() => undefined);
         return null;
       } catch (err) {
@@ -979,6 +1005,7 @@ export function App() {
         if (options.toastOnError ?? true) showTransientError(message);
         return message;
       } finally {
+        endOwnLoad();
         switchInFlightRef.current = false;
         setSwitchingTarget(false);
       }
