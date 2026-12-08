@@ -1411,7 +1411,10 @@ describe("Deep questions about a selected flow", () => {
         language: "en"
       });
       expect(res.provider).toBe("deterministic-structural");
-      expect(res.answer).toContain("**flow-a:step:2** (`ledger.ts:1-40`)");
+      // Plain words: the steps by name, no file locations, and no question repeated back.
+      expect(res.answer).toMatch(/\d\. \*\*flow-a:step:2\*\* — /);
+      expect(res.answer).not.toContain("ledger.ts:1-40");
+      expect(res.answer).not.toContain("Where is the entry written?");
       expect(res.answer).toContain("```ts\nexport function recordEntry(sku: string) {");
     } finally {
       if (prev === undefined) delete process.env.MOLECODE_DISABLE_CLI_AGENT;
@@ -1481,7 +1484,6 @@ describe("Deep questions about a selected flow", () => {
       const answer = stripBidiIsolates(res.answer);
       expect(answer).toContain("**שלבים (2):**");
       expect(answer).toContain("**ראיות מהקוד:**");
-      expect(answer).toContain("> **השאלה:** איפה נכתבת הרשומה?");
       expect(answer).toContain("```ts\nexport function recordEntry(sku: string) {");
       expect(answer).not.toMatch(/Steps \(|Code evidence|Question:/);
     } finally {

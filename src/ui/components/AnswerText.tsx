@@ -3,7 +3,7 @@ import { useT } from "../i18n";
 import type { AnswerLink, AnswerLinkLookup } from "../answerLinks";
 import { inlineText, parseAnswerMarkdown, type AnswerInline } from "../answerMarkdown";
 import { TECH_TOKEN_REGEX } from "./BilingualText";
-import { HighlightedCodeBlock, HighlightedInlineCode } from "./HighlightedCode";
+import { HighlightedCodeBlock } from "./HighlightedCode";
 
 export interface AnswerTextProps {
   text: string;
@@ -65,9 +65,10 @@ export function AnswerText({ text, dir, linkFor, onLink }: AnswerTextProps) {
       if (part.kind === "code") {
         const link = onLink ? linkFor?.(part.text, "code") : undefined;
         if (link) return linkButton(link, part.text, index);
+        // Not on the map: quiet monospace, so only real links look like something to press.
         return (
-          <bdi key={index} dir="ltr" className="fl-bdi-code">
-            <HighlightedInlineCode code={part.text} className="fl-answer-code" />
+          <bdi key={index} dir="ltr">
+            <code className="fl-answer-code">{part.text}</code>
           </bdi>
         );
       }

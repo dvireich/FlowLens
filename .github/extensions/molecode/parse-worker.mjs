@@ -614,7 +614,7 @@ var en = {
         map: "Reading what the map knows",
         mapAbout: "Reading what the map knows about {label}",
         asking: "Asking {provider}",
-        fallback: "Writing the answer from the map"
+        fallback: "Answering from what the map knows"
       },
       ready: "The answer is ready",
       noAnswer: "No answer this time",
@@ -625,18 +625,7 @@ var en = {
       stopped: "Stopped",
       stoppedHint: "Ask again whenever you like",
       showLayer: "Show {name} on the map",
-      openModule: "Open {name}",
-      providers: {
-        copilot: "Copilot",
-        claude: "Claude",
-        codex: "Codex",
-        gemini: "Gemini",
-        cursor: "Cursor",
-        aider: "Aider",
-        openai: "OpenAI",
-        ollama: "Ollama",
-        custom: "your own agent"
-      }
+      openModule: "Open {name}"
     }
   },
   contextCard: {
@@ -1992,9 +1981,7 @@ var en = {
       outboundDependencies: "Outbound Dependencies ({count})",
       noneLeaf: "None (leaf component)",
       methods: "Methods ({count})",
-      structuralContext: "MoleCode structural context for {id} in {repo}.",
-      question: "Question",
-      synthesizedNote: "Synthesized directly from MoleCode static AST, DI call graph, and Git diff."
+      structuralContext: "MoleCode structural context for {id} in {repo}."
     },
     decisions: {
       guardEmptySubject: "Guards against invalid or empty {subject} before continuing",
@@ -3007,7 +2994,7 @@ var he = {
         map: "\u05E7\u05D5\u05E8\u05D0 \u05DE\u05D4 \u05D4\u05DE\u05E4\u05D4 \u05D9\u05D5\u05D3\u05E2\u05EA",
         mapAbout: "\u05E7\u05D5\u05E8\u05D0 \u05DE\u05D4 \u05D4\u05DE\u05E4\u05D4 \u05D9\u05D5\u05D3\u05E2\u05EA \u05E2\u05DC {label}",
         asking: "\u05E9\u05D5\u05D0\u05DC \u05D0\u05EA {provider}",
-        fallback: "\u05DB\u05D5\u05EA\u05D1 \u05D0\u05EA \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4 \u05DE\u05D4\u05DE\u05E4\u05D4"
+        fallback: "\u05E2\u05D5\u05E0\u05D4 \u05DE\u05DE\u05D4 \u05E9\u05D4\u05DE\u05E4\u05D4 \u05D9\u05D5\u05D3\u05E2\u05EA"
       },
       ready: "\u05D4\u05EA\u05E9\u05D5\u05D1\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4",
       noAnswer: "\u05D4\u05E4\u05E2\u05DD \u05DC\u05D0 \u05D4\u05EA\u05E7\u05D1\u05DC\u05D4 \u05EA\u05E9\u05D5\u05D1\u05D4",
@@ -3018,18 +3005,7 @@ var he = {
       stopped: "\u05E0\u05E2\u05E6\u05E8",
       stoppedHint: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D5\u05D1 \u05DE\u05EA\u05D9 \u05E9\u05E8\u05D5\u05E6\u05D9\u05DD",
       showLayer: "\u05D4\u05E6\u05D2\u05EA {name} \u05D1\u05DE\u05E4\u05D4",
-      openModule: "\u05E4\u05EA\u05D9\u05D7\u05EA {name}",
-      providers: {
-        copilot: "Copilot",
-        claude: "Claude",
-        codex: "Codex",
-        gemini: "Gemini",
-        cursor: "Cursor",
-        aider: "Aider",
-        openai: "OpenAI",
-        ollama: "Ollama",
-        custom: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05E9\u05DC\u05DA"
-      }
+      openModule: "\u05E4\u05EA\u05D9\u05D7\u05EA {name}"
     }
   },
   contextCard: {
@@ -4397,9 +4373,7 @@ var he = {
       outboundDependencies: "\u05EA\u05DC\u05D5\u05D9\u05D5\u05EA \u05D9\u05D5\u05E6\u05D0\u05D5\u05EA ({count})",
       noneLeaf: "\u05D0\u05D9\u05DF (\u05E8\u05DB\u05D9\u05D1 \u05E2\u05DC\u05D4)",
       methods: "\u05DE\u05EA\u05D5\u05D3\u05D5\u05EA ({count})",
-      structuralContext: "\u05D4\u05D4\u05E7\u05E9\u05E8 \u05D4\u05DE\u05D1\u05E0\u05D9 \u05E9\u05DC {id} \u05D1-{repo}, \u05DC\u05E4\u05D9 MoleCode.",
-      question: "\u05D4\u05E9\u05D0\u05DC\u05D4",
-      synthesizedNote: "\u05E0\u05D1\u05E0\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05DE\u05D4\u05E0\u05D9\u05EA\u05D5\u05D7 \u05D4\u05E1\u05D8\u05D8\u05D9 \u05E9\u05DC MoleCode: \u05D4-AST, \u05D2\u05E8\u05E3 \u05D4\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05D5\u05D4-DI, \u05D5\u05D4-diff \u05D1-Git."
+      structuralContext: "\u05D4\u05D4\u05E7\u05E9\u05E8 \u05D4\u05DE\u05D1\u05E0\u05D9 \u05E9\u05DC {id} \u05D1-{repo}, \u05DC\u05E4\u05D9 MoleCode."
     },
     decisions: {
       guardEmptySubject: "\u05E2\u05D5\u05E6\u05E8 \u05DE\u05D5\u05E7\u05D3\u05DD \u05DB\u05E9-{subject} \u05E8\u05D9\u05E7 \u05D0\u05D5 \u05DC\u05D0 \u05EA\u05E7\u05D9\u05DF",

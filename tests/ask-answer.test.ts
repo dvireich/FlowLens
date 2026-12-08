@@ -50,6 +50,20 @@ describe("An answer's markdown", () => {
     ]);
   });
 
+  it("keeps a heading's own #, a backtick inside a longer code span, and emphasis around code", () => {
+    expect(parseAnswerMarkdown("### C#\n## Title ##")).toEqual([
+      { kind: "heading", inline: [{ kind: "text", text: "C#" }] },
+      { kind: "heading", inline: [{ kind: "text", text: "Title" }] }
+    ]);
+    expect(parseInline("`` a`b ``!")).toEqual([{ kind: "code", text: "a`b" }, { kind: "text", text: "!" }]);
+    expect(parseInline("**a `b**` c**")).toEqual([
+      { kind: "strong", children: [{ kind: "text", text: "a " }, { kind: "code", text: "b**" }, { kind: "text", text: " c" }] }
+    ]);
+    expect(parseInline("*a **b** c*")).toEqual([
+      { kind: "em", children: [{ kind: "text", text: "a " }, { kind: "strong", children: [{ kind: "text", text: "b" }] }, { kind: "text", text: " c" }] }
+    ]);
+  });
+
   it("reads a long answer full of unclosed markers at once, not in time that grows with its square", () => {
     const started = performance.now();
     for (const marker of ["__a ", "**a ", "*a ", "`a "]) parseAnswerMarkdown(marker.repeat(6000));
@@ -73,7 +87,8 @@ describe("Names in an answer that are on the map", () => {
     expect(linkFor("Orders", "bold")).toEqual({ kind: "layer", id: "l-orders", label: "Orders" });
     expect(linkFor("pricing", "bold")).toEqual({ kind: "layer", id: "l-pricing", label: "Pricing" });
     expect(linkFor("placeOrder", "code")).toEqual({ kind: "node", id: "n-orders", label: "Place an order" });
-    expect(linkFor("src/domain/orders.ts:12-40", "code")).toEqual({ kind: "node", id: "n-orders", label: "orders.ts" });
+    // A file is shown by the map's name for its part, and opens at the line the answer cited.
+    expect(linkFor("src/domain/orders.ts:12-40", "code")).toEqual({ kind: "node", id: "n-orders", label: "Place an order", line: 12 });
     expect(linkFor("orders.ts", "code")?.id).toBe("n-orders");
   });
 
@@ -81,5 +96,10 @@ describe("Names in an answer that are on the map", () => {
     expect(linkFor("Shared", "code")).toBeUndefined();
     expect(linkFor("shared.ts", "code")).toBeUndefined();
     expect(linkFor("Billing", "bold")).toBeUndefined();
+  });
+
+  it("never takes a bold name for code or a code name for a layer", () => {
+    expect(linkFor("placeOrder", "bold")).toBeUndefined();
+    expect(linkFor("Orders", "code")).toBeUndefined();
   });
 });

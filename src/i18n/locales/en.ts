@@ -543,7 +543,7 @@ export const en = {
         map: "Reading what the map knows",
         mapAbout: "Reading what the map knows about {label}",
         asking: "Asking {provider}",
-        fallback: "Writing the answer from the map"
+        fallback: "Answering from what the map knows"
       },
       ready: "The answer is ready",
       noAnswer: "No answer this time",
@@ -554,18 +554,7 @@ export const en = {
       stopped: "Stopped",
       stoppedHint: "Ask again whenever you like",
       showLayer: "Show {name} on the map",
-      openModule: "Open {name}",
-      providers: {
-        copilot: "Copilot",
-        claude: "Claude",
-        codex: "Codex",
-        gemini: "Gemini",
-        cursor: "Cursor",
-        aider: "Aider",
-        openai: "OpenAI",
-        ollama: "Ollama",
-        custom: "your own agent"
-      }
+      openModule: "Open {name}"
     }
   },
   contextCard: {
@@ -2047,9 +2036,7 @@ export const en = {
       outboundDependencies: "Outbound Dependencies ({count})",
       noneLeaf: "None (leaf component)",
       methods: "Methods ({count})",
-      structuralContext: "MoleCode structural context for {id} in {repo}.",
-      question: "Question",
-      synthesizedNote: "Synthesized directly from MoleCode static AST, DI call graph, and Git diff."
+      structuralContext: "MoleCode structural context for {id} in {repo}."
     },
     decisions: {
       guardEmptySubject: "Guards against invalid or empty {subject} before continuing",

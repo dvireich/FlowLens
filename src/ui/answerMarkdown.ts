@@ -19,7 +19,8 @@ export type AnswerBlock =
   | { kind: "code"; language: string; text: string };
 
 const FENCE = /^\s*(```|~~~)\s*([\w+#.-]*)\s*$/;
-const HEADING = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/;
+/** `## Title ##` drops the closing hashes; `### C#` keeps its own (they follow no space). */
+const HEADING = /^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$/;
 const BULLET = /^\s{0,3}[-*+]\s+(.*)$/;
 const NUMBERED = /^\s{0,3}(\d{1,9})[.)]\s+(.*)$/;
 const QUOTE = /^\s{0,3}>\s?(.*)$/;
@@ -91,13 +92,19 @@ export function parseAnswerMarkdown(text: string): AnswerBlock[] {
 }
 
 /**
- * `code`, **bold** or __bold__, *italic* or _italic_ (not inside snake_case), and [words](link).
- * Each span is one line of at most a few hundred characters, so an unclosed marker costs a short
- * look ahead rather than a scan to the end of the answer.
+ * `code` (a longer run of backticks may hold a backtick), **bold** or __bold__, *italic* or
+ * _italic_ (not inside snake_case), and [words](link). Emphasis never ends inside a code span, and
+ * italics may hold bold. Each span is one line of at most a few hundred characters, so an
+ * unclosed marker costs a short look ahead rather than a scan to the end of the answer.
  */
-const INLINE =
-  /(`{1,3})([^`\n]{0,300}?[^`])\1(?!`)|\*\*(?=\S)([^\n]{0,300}?\S)\*\*|__(?=\S)([^\n]{0,300}?\S)__|\*(?=\S)([^*\n]{0,300}?\S)\*|(?<![\p{L}\p{N}_])_(?=\S)([^_\n]{0,300}?\S)_(?![\p{L}\p{N}_])|\[([^\]\n]{1,300})\]\((?:[^()\s]|\([^()\s]*\)){0,500}\)/gu;
-
+const CODE_IN = "`[^`\\n]{0,200}`";
+const STRONG_STARS = `\\*\\*(?=\\S)((?:[^*\`\\n]|\\*(?!\\*)|${CODE_IN}){1,300}?)(?<=\\S)\\*\\*`;
+const STRONG_UNDERS = `__(?=\\S)((?:[^_\`\\n]|_(?!_)|${CODE_IN}){1,300}?)(?<=\\S)__`;
+const EM_STAR = `\\*(?![*\\s])((?:[^*\`\\n]|\\*\\*(?:[^*\`\\n]|${CODE_IN}){1,300}?\\*\\*|${CODE_IN}){1,300}?)(?<=\\S)\\*(?!\\*)`;
+const EM_UNDER = `(?<![\\p{L}\\p{N}_])_(?![_\\s])((?:[^_\`\\n]|${CODE_IN}){1,300}?)(?<=\\S)_(?![\\p{L}\\p{N}_])`;
+const CODE_SPAN = "(`{1,3})(?!`)([^\\n]{0,300}?[^`\\n])\\1(?!`)";
+const LINK = "\\[([^\\]\\n]{1,300})\\]\\((?:[^()\\s]|\\([^()\\s]*\\)){0,500}\\)";
+const INLINE = new RegExp([CODE_SPAN, STRONG_STARS, STRONG_UNDERS, EM_STAR, EM_UNDER, LINK].join("|"), "gu");
 export function parseInline(text: string): AnswerInline[] {
   const out: AnswerInline[] = [];
   let last = 0;

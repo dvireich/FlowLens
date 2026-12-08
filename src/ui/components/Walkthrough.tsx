@@ -150,7 +150,7 @@ export function Walkthrough({
   onExit
 }: WalkthroughProps) {
   const { t, dir } = useI18n();
-  const { insetsWithoutPanel, viewportWidth, viewportHeight, setRightPanelWidth, setBottomPanelHeight } =
+  const { insetsWithoutPanel, viewportWidth, viewportHeight, setRightPanelWidth, setBottomPanelHeight, answerPanelHeight } =
     useChromeSafeZone();
   const side = dir === "rtl" ? "left" : "right";
   const dock = walkDockFor(viewportWidth);
@@ -250,7 +250,6 @@ export function Walkthrough({
       setStartsPending(false);
     };
     // Only a new request restarts; the journeys and language stay what they were when it opened.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request.seq, attempt]);
 
   // The walk is told once: with the AI's narration when an AI writes it (the map already follows
@@ -414,7 +413,6 @@ export function Walkthrough({
     } else {
       primaryRef.current?.focus({ preventScroll: true });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phaseKey]);
 
   // Placement: level with the active card once the camera has settled, never per frame.
@@ -451,7 +449,8 @@ export function Walkthrough({
         ? prev
         : next
     );
-  }, [activeLayerId, insetsWithoutPanel, width, side, dock]);
+    // An answer rising from the bar moves the bar's top edge, which the bubble stays above.
+  }, [activeLayerId, insetsWithoutPanel, width, side, dock, answerPanelHeight]);
 
   useLayoutEffect(() => {
     reposition();

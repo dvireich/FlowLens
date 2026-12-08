@@ -642,7 +642,7 @@ var en = {
         map: "Reading what the map knows",
         mapAbout: "Reading what the map knows about {label}",
         asking: "Asking {provider}",
-        fallback: "Writing the answer from the map"
+        fallback: "Answering from what the map knows"
       },
       ready: "The answer is ready",
       noAnswer: "No answer this time",
@@ -653,18 +653,7 @@ var en = {
       stopped: "Stopped",
       stoppedHint: "Ask again whenever you like",
       showLayer: "Show {name} on the map",
-      openModule: "Open {name}",
-      providers: {
-        copilot: "Copilot",
-        claude: "Claude",
-        codex: "Codex",
-        gemini: "Gemini",
-        cursor: "Cursor",
-        aider: "Aider",
-        openai: "OpenAI",
-        ollama: "Ollama",
-        custom: "your own agent"
-      }
+      openModule: "Open {name}"
     }
   },
   contextCard: {
@@ -2020,9 +2009,7 @@ var en = {
       outboundDependencies: "Outbound Dependencies ({count})",
       noneLeaf: "None (leaf component)",
       methods: "Methods ({count})",
-      structuralContext: "MoleCode structural context for {id} in {repo}.",
-      question: "Question",
-      synthesizedNote: "Synthesized directly from MoleCode static AST, DI call graph, and Git diff."
+      structuralContext: "MoleCode structural context for {id} in {repo}."
     },
     decisions: {
       guardEmptySubject: "Guards against invalid or empty {subject} before continuing",
@@ -3035,7 +3022,7 @@ var he = {
         map: "\u05E7\u05D5\u05E8\u05D0 \u05DE\u05D4 \u05D4\u05DE\u05E4\u05D4 \u05D9\u05D5\u05D3\u05E2\u05EA",
         mapAbout: "\u05E7\u05D5\u05E8\u05D0 \u05DE\u05D4 \u05D4\u05DE\u05E4\u05D4 \u05D9\u05D5\u05D3\u05E2\u05EA \u05E2\u05DC {label}",
         asking: "\u05E9\u05D5\u05D0\u05DC \u05D0\u05EA {provider}",
-        fallback: "\u05DB\u05D5\u05EA\u05D1 \u05D0\u05EA \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4 \u05DE\u05D4\u05DE\u05E4\u05D4"
+        fallback: "\u05E2\u05D5\u05E0\u05D4 \u05DE\u05DE\u05D4 \u05E9\u05D4\u05DE\u05E4\u05D4 \u05D9\u05D5\u05D3\u05E2\u05EA"
       },
       ready: "\u05D4\u05EA\u05E9\u05D5\u05D1\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4",
       noAnswer: "\u05D4\u05E4\u05E2\u05DD \u05DC\u05D0 \u05D4\u05EA\u05E7\u05D1\u05DC\u05D4 \u05EA\u05E9\u05D5\u05D1\u05D4",
@@ -3046,18 +3033,7 @@ var he = {
       stopped: "\u05E0\u05E2\u05E6\u05E8",
       stoppedHint: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D5\u05D1 \u05DE\u05EA\u05D9 \u05E9\u05E8\u05D5\u05E6\u05D9\u05DD",
       showLayer: "\u05D4\u05E6\u05D2\u05EA {name} \u05D1\u05DE\u05E4\u05D4",
-      openModule: "\u05E4\u05EA\u05D9\u05D7\u05EA {name}",
-      providers: {
-        copilot: "Copilot",
-        claude: "Claude",
-        codex: "Codex",
-        gemini: "Gemini",
-        cursor: "Cursor",
-        aider: "Aider",
-        openai: "OpenAI",
-        ollama: "Ollama",
-        custom: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05E9\u05DC\u05DA"
-      }
+      openModule: "\u05E4\u05EA\u05D9\u05D7\u05EA {name}"
     }
   },
   contextCard: {
@@ -4425,9 +4401,7 @@ var he = {
       outboundDependencies: "\u05EA\u05DC\u05D5\u05D9\u05D5\u05EA \u05D9\u05D5\u05E6\u05D0\u05D5\u05EA ({count})",
       noneLeaf: "\u05D0\u05D9\u05DF (\u05E8\u05DB\u05D9\u05D1 \u05E2\u05DC\u05D4)",
       methods: "\u05DE\u05EA\u05D5\u05D3\u05D5\u05EA ({count})",
-      structuralContext: "\u05D4\u05D4\u05E7\u05E9\u05E8 \u05D4\u05DE\u05D1\u05E0\u05D9 \u05E9\u05DC {id} \u05D1-{repo}, \u05DC\u05E4\u05D9 MoleCode.",
-      question: "\u05D4\u05E9\u05D0\u05DC\u05D4",
-      synthesizedNote: "\u05E0\u05D1\u05E0\u05D4 \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05DE\u05D4\u05E0\u05D9\u05EA\u05D5\u05D7 \u05D4\u05E1\u05D8\u05D8\u05D9 \u05E9\u05DC MoleCode: \u05D4-AST, \u05D2\u05E8\u05E3 \u05D4\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05D5\u05D4-DI, \u05D5\u05D4-diff \u05D1-Git."
+      structuralContext: "\u05D4\u05D4\u05E7\u05E9\u05E8 \u05D4\u05DE\u05D1\u05E0\u05D9 \u05E9\u05DC {id} \u05D1-{repo}, \u05DC\u05E4\u05D9 MoleCode."
     },
     decisions: {
       guardEmptySubject: "\u05E2\u05D5\u05E6\u05E8 \u05DE\u05D5\u05E7\u05D3\u05DD \u05DB\u05E9-{subject} \u05E8\u05D9\u05E7 \u05D0\u05D5 \u05DC\u05D0 \u05EA\u05E7\u05D9\u05DF",
@@ -5560,16 +5534,61 @@ function escapeWinCmdArgument(arg) {
   escaped = `"${escaped}"`;
   return escaped.replace(/[()%!^"<>&|]/g, "^$&");
 }
+var IS_WINDOWS = process.platform === "win32";
+var KILL_GRACE_MS = 2e3;
+var liveProcessGroups = /* @__PURE__ */ new Set();
+var processGroupsHooked = false;
+function trackProcessGroup(child) {
+  if (IS_WINDOWS || child.pid === void 0) return;
+  liveProcessGroups.add(child.pid);
+  if (!processGroupsHooked) {
+    processGroupsHooked = true;
+    process.on("exit", () => {
+      for (const group of liveProcessGroups) {
+        try {
+          process.kill(-group, "SIGTERM");
+        } catch {
+        }
+      }
+    });
+  }
+}
 function killProcessTree(child) {
-  if (process.platform === "win32" && child.pid !== void 0) {
+  if (child.pid === void 0) {
+    child.kill();
+    return;
+  }
+  if (IS_WINDOWS) {
     const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
     killer.on("error", () => child.kill());
     return;
   }
-  child.kill();
+  const group = child.pid;
+  liveProcessGroups.delete(group);
+  try {
+    process.kill(-group, "SIGTERM");
+  } catch {
+    child.kill();
+    return;
+  }
+  setTimeout(() => {
+    try {
+      process.kill(-group, "SIGKILL");
+    } catch {
+    }
+  }, KILL_GRACE_MS).unref();
 }
 function withStop(timeout, stop) {
-  return stop ? AbortSignal.any([timeout, stop]) : timeout;
+  if (!stop) return timeout;
+  const joined = new AbortController();
+  for (const signal of [timeout, stop]) {
+    if (signal.aborted) {
+      joined.abort(signal.reason);
+      break;
+    }
+    signal.addEventListener("abort", () => joined.abort(signal.reason), { once: true });
+  }
+  return joined.signal;
 }
 async function runSafeSubprocess(executable, args, options) {
   const env = { ...process.env, ...options?.env };
@@ -5597,8 +5616,11 @@ async function runSafeSubprocess(executable, args, options) {
       shell: false,
       windowsHide: true,
       windowsVerbatimArguments,
+      // Its own process group (macOS, Linux), so everything it starts can be ended together.
+      detached: !IS_WINDOWS,
       stdio: ["pipe", "pipe", "pipe"]
     });
+    trackProcessGroup(child);
     let stdout = "";
     let stderr = "";
     let stdoutRemainder = "";
@@ -5653,6 +5675,8 @@ async function runSafeSubprocess(executable, args, options) {
     });
     child.on("error", (err) => {
       clearTimeout(timer);
+      options?.signal?.removeEventListener("abort", onAbort);
+      if (child.pid !== void 0) liveProcessGroups.delete(child.pid);
       if (!settled) {
         settled = true;
         reject(err);
@@ -5660,6 +5684,7 @@ async function runSafeSubprocess(executable, args, options) {
     });
     child.on("close", (code) => {
       clearTimeout(timer);
+      if (child.pid !== void 0) liveProcessGroups.delete(child.pid);
       options?.signal?.removeEventListener("abort", onAbort);
       if (settled) {
         return;
@@ -9795,7 +9820,7 @@ function loadSkillMarkdown(skillName, fallback) {
 function loadAnswerSkillMarkdown() {
   return loadSkillMarkdown(
     "molecode-answer",
-    "Answer the question in the first sentence, in short everyday words. Name parts the way the map names them, layers in bold and code in backticks, and never invent what the evidence does not show."
+    "Answer the question in the first sentence, in short everyday words. Name the parts the way the map names them, in bold, describe the code in plain words instead of naming it, never cite files or lines, and never invent what the evidence does not show."
   );
 }
 var cliProbeCache = /* @__PURE__ */ new Map();
@@ -9940,7 +9965,7 @@ ${firstLines(diffHunk, MAX_PROMPT_SNIPPET_LINES)}` : ""
     ...stepSections
   ].filter(Boolean).join("\n\n");
   const evidence = steps.filter(({ codeSnippet }) => Boolean(codeSnippet)).slice(0, MAX_FALLBACK_EVIDENCE_STEPS).map(
-    ({ step, location, codeSnippet }) => `\`${location}\` \u2014 ${step.title}
+    ({ step, codeSnippet }) => `**${step.title}**
 \`\`\`${codeFenceLanguage(step.filePath)}
 ${firstLines(
       codeSnippet,
@@ -9953,7 +9978,7 @@ ${firstLines(
     `${scenario.story} ${scenario.outcome}`.trim(),
     `**${t("fallback.ask.steps", { count: steps.length })}:**
 ` + steps.map(
-      ({ step, location }) => `${step.order}. **${step.title}** (\`${location}\`) \u2014 ${step.story}`
+      ({ step }) => `${step.order}. **${step.title}** \u2014 ${step.story}`
     ).join("\n"),
     evidence.length > 0 ? `**${t("fallback.ask.codeEvidence")}:**
 
@@ -10007,7 +10032,7 @@ ${archLayer.purpose}
 ` + (callsOutText.length + callsInText.length > 0 ? `**${t("fallback.ask.calls")}:**
 ${[...callsOutText, ...callsInText].join("\n")}
 
-` : "") + `**${t("fallback.ask.modules", { count: files.length })}:** ${files.slice(0, 12).map((f) => `\`${f}\``).join(", ")}`;
+` : "") + t("fallback.ask.modules", { count: files.length });
   } else if (req.elementId === "system") {
     const scenarios = snapshot.scenarios ?? [];
     for (const sc of scenarios.slice(0, 5)) {
@@ -10190,10 +10215,8 @@ async function answerDeepQuestion(snapshot, req, customRunner, options = {}) {
   signal?.throwIfAborted();
   onStage?.({ stage: "fallback" });
   return {
-    answer: `${deterministicFallback}
-
-> **${t("fallback.ask.question")}:** ${req.question}
-> *${t("fallback.ask.synthesizedNote")}*`,
+    // The panel says it was written from the map; the answer itself is only what the map knows.
+    answer: deterministicFallback,
     provider: "deterministic-structural",
     referencedFiles
   };
@@ -25438,7 +25461,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "1102021c4184" : "dev";
+var BUILD_ID = true ? "9ce79386c2ad" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {

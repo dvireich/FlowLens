@@ -771,12 +771,12 @@ export function App() {
   }, [codeSheetFlowId, snapshot, hydrateFlowDetail]);
 
   const handleOpenNodeCode = useCallback(
-    (nodeId: string, methodId?: string | null) => {
+    (nodeId: string, methodId?: string | null, line?: number) => {
       setCodeSheet({
         lens: "system-map",
         nodeId,
         methodId: methodId ?? null,
-        line: null,
+        line: line ?? null,
         returnLabel:
           expandedFlowIds.size > 0
             ? translate("app.codeSheet.backToFlow")
@@ -790,7 +790,7 @@ export function App() {
   const handleAnswerLink = useCallback(
     (link: AnswerLink) => {
       if (link.kind === "node") {
-        handleOpenNodeCode(link.id);
+        handleOpenNodeCode(link.id, null, link.line);
         return;
       }
       if (!archIndex) return;

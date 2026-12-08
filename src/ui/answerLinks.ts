@@ -4,12 +4,14 @@ import type { ArchitectureLayerNode, MoleCodeSnapshot } from "./types";
 export interface AnswerLink {
   kind: "layer" | "node";
   id: string;
-  /** What the answer shows: the map's own name for it, never a longer code name. */
+  /** What the answer shows: the map's own name for the part, never a code name or a file name. */
   label: string;
+  /** The line an answer cited (`src/a.ts:12`), where the code opens. */
+  line?: number;
 }
 
-/** `src/a.ts:12`, `src/a.ts:12-40` and `src/a.ts#L12` all name the file `src/a.ts`. */
-const LINE_SUFFIX = /(?::\d+(?:[-–]\d+)?|#L\d+(?:-L?\d+)?)$/;
+/** `src/a.ts:12`, `src/a.ts:12-40` and `src/a.ts#L12` all name the file `src/a.ts` at line 12. */
+const LINE_SUFFIX = /(?::(\d+)(?:[-–]\d+)?|#L(\d+)(?:-L?\d+)?)$/;
 const MIN_NAME_LENGTH = 3;
 
 function baseName(filePath: string): string {
@@ -38,7 +40,7 @@ export function indexAnswerLinks(snapshot: MoleCodeSnapshot): AnswerLinkLookup {
   for (const node of snapshot.nodes ?? []) {
     if (!node.filePath || node.filePath === "external") continue;
     const path = node.filePath.replace(/\\/g, "/");
-    if (!fileLinks.has(path)) fileLinks.set(path, { kind: "node", id: node.id, label: baseName(path) });
+    if (!fileLinks.has(path)) fileLinks.set(path, { kind: "node", id: node.id, label: node.displayName || node.name });
     add(code, node.name, { kind: "node", id: node.id, label: node.displayName || node.name });
   }
   for (const [path, link] of fileLinks) {
@@ -53,11 +55,14 @@ export function indexAnswerLinks(snapshot: MoleCodeSnapshot): AnswerLinkLookup {
   };
   walk(snapshot.architecture?.layers ?? []);
 
+  // A name in bold is a layer, in backticks a module; one is never taken for the other.
   return (name, writtenAs) => {
     const trimmed = name.trim().replace(/\\/g, "/").replace(/^\.\//, "");
-    const asLayer = layers.get(trimmed.toLowerCase()) ?? undefined;
-    const asCode = code.get(trimmed.replace(LINE_SUFFIX, "")) ?? undefined;
-    return writtenAs === "bold" ? (asLayer ?? asCode) : (asCode ?? asLayer);
+    if (writtenAs === "bold") return layers.get(trimmed.toLowerCase()) ?? undefined;
+    const cited = LINE_SUFFIX.exec(trimmed);
+    const link = code.get(cited ? trimmed.slice(0, cited.index) : trimmed) ?? undefined;
+    const line = cited ? Number(cited[1] ?? cited[2]) : undefined;
+    return link && line ? { ...link, line } : link;
   };
 }
 /** The same lookup, built the first time an answer asks for a name rather than on every new map. */

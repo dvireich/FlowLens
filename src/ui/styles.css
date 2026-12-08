@@ -1938,6 +1938,11 @@ textarea {
   padding-inline: 16px;
   padding-bottom: 4px;
 }
+/* The card clips what overflows it, so the focus ring of the scrolling answer is drawn inside. */
+.fl-composer-answer-scroll:focus-visible {
+  outline: 2px solid #818cf8;
+  outline-offset: -2px;
+}
 .fl-composer-answer-body {
   padding-block: 2px 6px;
 }
@@ -1986,10 +1991,8 @@ textarea {
 }
 .fl-answer-code {
   font-family: var(--fl-font-mono);
-  font-size: 11.5px;
-  padding: 1px 5px;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.07);
+  font-size: 0.9em;
+  color: inherit;
 }
 /* A name that is also on the map: quiet until pointed at, then it reads as a link. */
 .fl-answer-link {
@@ -2001,10 +2004,6 @@ textarea {
   color: #c7d2fe;
   font: inherit;
   cursor: pointer;
-}
-.fl-answer-link.is-node {
-  font-family: var(--fl-font-mono);
-  font-size: 0.9em;
 }
 .fl-answer-link:hover {
   color: #e0e7ff;
@@ -2031,9 +2030,11 @@ textarea {
 [data-theme="light"] .fl-composer-dock .fl-composer-answer-card.fl-glass-surface {
   box-shadow: 0 -12px 30px -16px rgba(15, 23, 42, 0.25) !important;
 }
-[data-theme="light"] .fl-composer-dock .fl-composer-answer-card + .fl-composer-bar.fl-glass-surface,
-[data-theme="light"] .fl-composer-answer-card.is-scrolled .fl-composer-answer-header {
+[data-theme="light"] .fl-composer-dock .fl-composer-answer-card + .fl-composer-bar.fl-glass-surface {
   border-top-color: rgba(15, 23, 42, 0.1) !important;
+  box-shadow: 0 16px 36px -10px rgba(15, 23, 42, 0.12) !important;
+}
+[data-theme="light"] .fl-composer-answer-card.is-scrolled .fl-composer-answer-header {
   border-bottom-color: rgba(15, 23, 42, 0.1);
 }
 
@@ -2049,9 +2050,8 @@ textarea {
   white-space: nowrap;
   border: 0;
 }
-[data-theme="light"] .fl-answer-code {
-  background: rgba(15, 23, 42, 0.06);
-}.fl-composer-spotlight-tag {
+
+.fl-composer-spotlight-tag {
   display: inline-flex;
   align-items: center;
   gap: 4px;

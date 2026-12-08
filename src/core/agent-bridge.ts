@@ -46,7 +46,7 @@ export interface DeepQuestionOptions {
 export function loadAnswerSkillMarkdown(): string {
   return loadSkillMarkdown(
     "molecode-answer",
-    "Answer the question in the first sentence, in short everyday words. Name parts the way the map names them, layers in bold and code in backticks, and never invent what the evidence does not show."
+    "Answer the question in the first sentence, in short everyday words. Name the parts the way the map names them, in bold, describe the code in plain words instead of naming it, never cite files or lines, and never invent what the evidence does not show."
   );
 }
 
@@ -258,8 +258,8 @@ function buildScenarioContext(
     .filter(({ codeSnippet }) => Boolean(codeSnippet))
     .slice(0, MAX_FALLBACK_EVIDENCE_STEPS)
     .map(
-      ({ step, location, codeSnippet }) =>
-        `\`${location}\` — ${step.title}\n\`\`\`${codeFenceLanguage(step.filePath)}\n${firstLines(
+      ({ step, codeSnippet }) =>
+        `**${step.title}**\n\`\`\`${codeFenceLanguage(step.filePath)}\n${firstLines(
           codeSnippet!,
           MAX_FALLBACK_SNIPPET_LINES
         )}\n\`\`\``
@@ -271,8 +271,8 @@ function buildScenarioContext(
     `**${t("fallback.ask.steps", { count: steps.length })}:**\n` +
       steps
         .map(
-          ({ step, location }) =>
-            `${step.order}. **${step.title}** (\`${location}\`) — ${step.story}`
+          ({ step }) =>
+            `${step.order}. **${step.title}** — ${step.story}`
         )
         .join("\n"),
     evidence.length > 0 ? `**${t("fallback.ask.codeEvidence")}:**\n\n${evidence.join("\n\n")}` : ""
@@ -346,10 +346,7 @@ function buildElementContext(
       (callsOutText.length + callsInText.length > 0
         ? `**${t("fallback.ask.calls")}:**\n${[...callsOutText, ...callsInText].join("\n")}\n\n`
         : "") +
-      `**${t("fallback.ask.modules", { count: files.length })}:** ${files
-        .slice(0, 12)
-        .map((f) => `\`${f}\``)
-        .join(", ")}`;
+      t("fallback.ask.modules", { count: files.length });
   } else if (req.elementId === "system") {
     const scenarios = snapshot.scenarios ?? [];
     for (const sc of scenarios.slice(0, 5)) {
@@ -649,7 +646,8 @@ export async function answerDeepQuestion(
   signal?.throwIfAborted();
   onStage?.({ stage: "fallback" });
   return {
-    answer: `${deterministicFallback}\n\n> **${t("fallback.ask.question")}:** ${req.question}\n> *${t("fallback.ask.synthesizedNote")}*`,
+    // The panel says it was written from the map; the answer itself is only what the map knows.
+    answer: deterministicFallback,
     provider: "deterministic-structural",
     referencedFiles
   };

@@ -170,23 +170,75 @@ interface SubprocessOptions {
   signal?: AbortSignal;
 }
 
+const IS_WINDOWS = process.platform === "win32";
+const KILL_GRACE_MS = 2_000;
+/** Process groups of CLIs still running (macOS and Linux), ended with the server if it exits first. */
+const liveProcessGroups = new Set<number>();
+let processGroupsHooked = false;
+
+function trackProcessGroup(child: ChildProcess): void {
+  if (IS_WINDOWS || child.pid === undefined) return;
+  liveProcessGroups.add(child.pid);
+  if (!processGroupsHooked) {
+    processGroupsHooked = true;
+    process.on("exit", () => {
+      for (const group of liveProcessGroups) {
+        try {
+          process.kill(-group, "SIGTERM");
+        } catch {
+          // Already gone.
+        }
+      }
+    });
+  }
+}
+
 /**
- * Ends a CLI and everything it started. On Windows an npm-installed CLI is a `.cmd` shim run by
- * cmd.exe, and killing cmd.exe leaves the CLI itself running, so the whole tree is ended; elsewhere
- * the CLI is the child itself.
+ * Ends a CLI and everything it started, so Stop and time limits never leave a model running. On
+ * Windows an npm-installed CLI is a `.cmd` shim run by cmd.exe, and killing cmd.exe leaves the CLI
+ * running, so the whole tree is ended; elsewhere the CLI runs in its own process group, which is
+ * ended as one (a CLI's own tools and helpers included).
  */
 function killProcessTree(child: ChildProcess): void {
-  if (process.platform === "win32" && child.pid !== undefined) {
+  if (child.pid === undefined) {
+    child.kill();
+    return;
+  }
+  if (IS_WINDOWS) {
     const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
     killer.on("error", () => child.kill());
     return;
   }
-  child.kill();
+  const group = child.pid;
+  liveProcessGroups.delete(group);
+  try {
+    process.kill(-group, "SIGTERM");
+  } catch {
+    child.kill();
+    return;
+  }
+  // A CLI that ignores SIGTERM is ended for good a moment later.
+  setTimeout(() => {
+    try {
+      process.kill(-group, "SIGKILL");
+    } catch {
+      // Already gone.
+    }
+  }, KILL_GRACE_MS).unref();
 }
 
-/** A request's own time limit, joined with the caller's Stop when there is one. */
+/** A request's own time limit, joined with the caller's Stop when there is one (Node 20.0 has no `AbortSignal.any`). */
 function withStop(timeout: AbortSignal, stop?: AbortSignal): AbortSignal {
-  return stop ? AbortSignal.any([timeout, stop]) : timeout;
+  if (!stop) return timeout;
+  const joined = new AbortController();
+  for (const signal of [timeout, stop]) {
+    if (signal.aborted) {
+      joined.abort(signal.reason);
+      break;
+    }
+    signal.addEventListener("abort", () => joined.abort(signal.reason), { once: true });
+  }
+  return joined.signal;
 }
 
 interface SubprocessResult {
@@ -234,8 +286,11 @@ export async function runSafeSubprocess(
       shell: false,
       windowsHide: true,
       windowsVerbatimArguments,
+      // Its own process group (macOS, Linux), so everything it starts can be ended together.
+      detached: !IS_WINDOWS,
       stdio: ["pipe", "pipe", "pipe"],
     });
+    trackProcessGroup(child);
 
     let stdout = "";
     let stderr = "";
@@ -296,6 +351,8 @@ export async function runSafeSubprocess(
 
     child.on("error", (err) => {
       clearTimeout(timer);
+      options?.signal?.removeEventListener("abort", onAbort);
+      if (child.pid !== undefined) liveProcessGroups.delete(child.pid);
       if (!settled) {
         settled = true;
         reject(err);
@@ -304,6 +361,7 @@ export async function runSafeSubprocess(
 
     child.on("close", (code) => {
       clearTimeout(timer);
+      if (child.pid !== undefined) liveProcessGroups.delete(child.pid);
       options?.signal?.removeEventListener("abort", onAbort);
       if (settled) {
         return;

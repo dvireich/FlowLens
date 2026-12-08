@@ -13,10 +13,19 @@ import { useChromeSafeZone } from "../chromeSafeZone";
 import type { ComposerScope } from "../contextCard";
 import { useI18n, type Translator } from "../i18n";
 import { useFittingPlaceholder } from "../useFittingPlaceholder";
+import { targetKey } from "../targets";
 import { AskFailed, type AskFollow } from "../api";
 import type { AnswerLink, AnswerLinkLookup } from "../answerLinks";
 import type { DeepQuestionRequest, DeepQuestionResponse, MoleCodeSnapshot } from "../types";
 import { AskAnswerPanel, type AskAnswer } from "./AskAnswerPanel";
+
+/** A question as it was asked: what Try again asks again. */
+interface AskRequest {
+  question: string;
+  req: DeepQuestionRequest;
+  scopeLabel?: string;
+  matchedFlowTitle?: string;
+}
 
 type PlaceholderSet = "ask" | "change" | "scopedAsk" | "scopedChange";
 
@@ -94,8 +103,10 @@ export function CommandComposer({
   const [scope, setScope] = useState<ComposerScope | null>(null);
   const [prompt, setPrompt] = useState("");
   const [ask, setAsk] = useState<AskAnswer | null>(null);
-  /** The question being answered: Stop aborts it, and a newer question replaces it. */
-  const askingRef = useRef<{ controller: AbortController; req: DeepQuestionRequest; scopeLabel?: string } | null>(null);
+  /** The request being answered: Stop aborts it, and a newer question replaces it. */
+  const controllerRef = useRef<AbortController | null>(null);
+  /** The last question asked, as Try again asks it again. */
+  const lastAskRef = useRef<AskRequest | null>(null);
 
   const { t } = useI18n();
 
@@ -193,17 +204,23 @@ export function CommandComposer({
     return best;
   };
 
+  // The matcher reads the journeys on screen now, not the ones when the question was sent.
+  const findMatchRef = useRef(findMatchingScenarioForAnswer);
+  findMatchRef.current = findMatchingScenarioForAnswer;
+
   /**
    * Asks a question and shows it at once, with its answer's stages as the server reports them.
-   * A newer question, Stop or closing the panel abort it; only the latest question's events land.
+   * A newer question, Stop, closing the panel or another target abort it; only the latest
+   * question's events land.
    */
   const askQuestion = useCallback(
-    async (question: string, req: DeepQuestionRequest, scopeLabel?: string, matchedFlowTitle?: string) => {
-      askingRef.current?.controller.abort();
+    async (request: AskRequest) => {
+      const { question, req, scopeLabel, matchedFlowTitle } = request;
+      lastAskRef.current = request;
+      controllerRef.current?.abort();
       const controller = new AbortController();
-      const asking = { controller, req, scopeLabel };
-      askingRef.current = asking;
-      const current = () => askingRef.current === asking;
+      controllerRef.current = controller;
+      const current = () => controllerRef.current === controller;
       setAsk({ question, status: "thinking", startedAt: Date.now(), scopeLabel, matchedFlowTitle });
       try {
         const res = await onAskSystem(req, {
@@ -215,8 +232,7 @@ export function CommandComposer({
         if (!current()) return;
         // A grounded question is already about what the user sees. The answer never opens a card by
         // itself (a card the user closed must stay closed): its journey chip opens it when clicked.
-        const matched =
-          req.elementId !== "system" ? null : findMatchingScenarioForAnswer(question, res.referencedFiles);
+        const matched = req.elementId !== "system" ? null : findMatchRef.current(question, res.referencedFiles);
         setAsk((prev) =>
           prev
             ? {
@@ -235,47 +251,43 @@ export function CommandComposer({
           prev ? { ...prev, status: "failed", failure: err instanceof AskFailed ? err.kind : "server" } : prev
         );
       } finally {
-        if (current()) askingRef.current = null;
+        if (current()) controllerRef.current = null;
       }
     },
-    // findMatchingScenarioForAnswer reads the snapshot of this render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [onAskSystem, onFocusMatchedScenario, snapshot]
+    [onAskSystem]
   );
 
   const stopAsking = useCallback(() => {
-    askingRef.current?.controller.abort();
-    askingRef.current = null;
+    controllerRef.current?.abort();
+    controllerRef.current = null;
     setAsk((prev) => (prev && prev.status === "thinking" ? { ...prev, status: "stopped" } : prev));
   }, []);
 
   const closeAnswer = useCallback(() => {
-    askingRef.current?.controller.abort();
-    askingRef.current = null;
+    controllerRef.current?.abort();
+    controllerRef.current = null;
     // Closing from inside the answer hands focus back to where the question was typed.
     const focusInside = document.activeElement?.closest("[data-testid='composer-answer']");
     setAsk(null);
     if (focusInside || document.activeElement === document.body) inputRef.current?.focus();
   }, []);
 
-  // Another repository on screen: its map is not the one the answer was about.
-  const repoPath = snapshot.target.repoPath;
+  // Another target on screen (a repository, branch, comparison or pull request): its map is not the
+  // one the answer was about, so a pending answer is dropped and the shown one closes.
+  const shownTarget = targetKey(snapshot.target);
   useEffect(() => {
-    askingRef.current?.controller.abort();
-    askingRef.current = null;
+    controllerRef.current?.abort();
+    controllerRef.current = null;
     lastAskRef.current = null;
     setAsk(null);
-  }, [repoPath]);
+  }, [shownTarget]);
 
-  const lastAskRef = useRef<{ question: string; req: DeepQuestionRequest; scopeLabel?: string; matchedFlowTitle?: string } | null>(null);
   const retryAsk = useCallback(() => {
-    const last = lastAskRef.current;
-    if (last) void askQuestion(last.question, last.req, last.scopeLabel, last.matchedFlowTitle);
+    if (lastAskRef.current) void askQuestion(lastAskRef.current);
   }, [askQuestion]);
 
   // Stop listening when the composer goes away.
-  useEffect(() => () => askingRef.current?.controller.abort(), []);
-
+  useEffect(() => () => controllerRef.current?.abort(), []);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = prompt.trim();
@@ -288,10 +300,13 @@ export function CommandComposer({
         elementType: scope?.targetType ?? "stage",
         elementId: scope?.targetId ?? askScope?.flowId ?? "system"
       };
-      const matchedFlowTitle = scope ? undefined : askScope?.title;
-      lastAskRef.current = { question: trimmed, req, scopeLabel: scope?.label, matchedFlowTitle };
       setPrompt("");
-      void askQuestion(trimmed, req, scope?.label, matchedFlowTitle);
+      void askQuestion({
+        question: trimmed,
+        req,
+        scopeLabel: scope?.label,
+        matchedFlowTitle: scope ? undefined : askScope?.title
+      });
       return;
     }
 

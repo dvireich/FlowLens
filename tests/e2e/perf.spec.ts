@@ -802,6 +802,9 @@ const INTERACTIONS: Interaction[] = [
     run: async (page, measure) => {
       const input = page.locator('[data-testid="composer-input"]');
       if (!(await input.isVisible())) return "no composer";
+      // An earlier phase may have left the composer in Change mode.
+      const askTab = page.locator(".fl-composer-mode-switch .fl-composer-mode-btn:not(.is-build)");
+      if ((await askTab.count()) > 0) await askTab.click();
       await input.fill("How does this fit together?");
       try {
         await measure(async () => {

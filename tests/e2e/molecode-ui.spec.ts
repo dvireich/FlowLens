@@ -870,10 +870,12 @@ test("Context card for a layer: name, purpose, calls in and out, Dive / View cod
     await expect(page.getByTestId("composer-input")).toBeFocused();
     await page.getByTestId("composer-input").fill("What does this layer depend on?");
     await page.keyboard.press("Enter");
-    // The stub answer names the layer by its id in backticks: shown as a link with the layer's own name.
-    await expect(
-      page.locator(".fl-composer-answer-card [data-testid='answer-map-link'][data-link-kind='layer']").first()
-    ).toHaveText(layer.name);
+    // The stub answer names the layer by its id in backticks; the panel shows it as written or, when
+    // it is also the layer's name on the map, as a link with that name.
+    const answerCard = page.locator(".fl-composer-answer-card");
+    await expect(answerCard).toHaveAttribute("data-status", "answered");
+    const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    await expect(answerCard).toContainText(new RegExp(`${escaped(layer.id)}|${escaped(layer.name)}`, "i"));
     await settle(page, 300);
     await assertContextCardClear(page, (await cardEl.boundingBox())!, `${size} with answer`);
 

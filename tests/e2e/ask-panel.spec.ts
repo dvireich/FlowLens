@@ -44,12 +44,26 @@ function writeSampleRepo(repo: string): void {
   write(repo, "src/data/db.ts", `export const db = {\n  insert: (table: string, row: unknown) => ({ table, row })\n};\n`);
 }
 
-/** Waits like a model writing, unless stopped first. */
-function writing(ms: number, question: string, signal?: AbortSignal): Promise<void> {
+/**
+ * The model's answers wait at a gate while the test holds it (`hold`) and come the moment it is
+ * released, so what the test sees while an answer is being written never depends on a timer.
+ */
+let held = false;
+const gate: Array<() => void> = [];
+function hold(): void {
+  held = true;
+}
+function release(): void {
+  held = false;
+  for (const open of gate.splice(0)) open();
+}
+
+/** Writes once the gate is open (never, for `forever`), unless stopped first. */
+function writing(question: string, signal: AbortSignal | undefined, forever = false): Promise<void> {
+  if (!held && !forever) return Promise.resolve();
   return new Promise((resolve, reject) => {
-    const id = setTimeout(resolve, ms);
+    if (!forever) gate.push(resolve);
     signal?.addEventListener("abort", () => {
-      clearTimeout(id);
       stopped.push(question);
       reject(new Error("stopped"));
     });
@@ -64,10 +78,10 @@ async function stubAnswer(
 ): Promise<string> {
   const he = req.language === "he";
   if (req.question.includes("fail")) throw new Error("model fell over");
-  // The first slow question is stopped by the test; asked again, it is answered.
-  if (req.question.includes("slow") && slowAnswers++ === 0) await writing(60_000, req.question, signal);
-  else await writing(1_200, req.question, signal);
-  const layer = snapshot.architecture!.layers[0]!.name;
+  // A waiting question is never answered; the first slow one is stopped by the test, then answered.
+  if (req.question.includes("waiting")) await writing(req.question, signal, true);
+  else if (req.question.includes("slow") && slowAnswers++ === 0) await writing(req.question, signal, true);
+  else await writing(req.question, signal);  const layer = snapshot.architecture!.layers[0]!.name;
   const file = snapshot.nodes.find((n) => n.filePath.endsWith("orders.ts"))!.filePath;
   const lines = he
     ? [`ההזמנה נשמרת דרך **${layer}**, ורק אז היא נשלחת הלאה.`, "", `- קודם \`${file}:1-5\` בודק את המוצר`, "- אחר כך היא **נשמרת** במסד"]
@@ -188,17 +202,20 @@ for (const viewport of [
       await useLanguage(language);
       await openMap(page, viewport);
 
+      // The answer waits until the thinking state has been checked.
+      hold();
       const shownAfter = await ask(page, language === "he" ? "איך נשמרת הזמנה?" : "How is an order saved?");
       expect(shownAfter, "the question shows with its working line within 100ms").toBeLessThan(100);
       await expect(page.getByTestId("composer-answer-question")).toHaveText(language === "he" ? "איך נשמרת הזמנה?" : "How is an order saved?");
       // The stages move on: from sending it to asking the model, by its name.
       const phase = page.getByTestId("answer-working-phase");
       await expect(phase).toHaveText(
-        t("composer.answer.stages.asking", { provider: t("composer.answer.providers.custom") }),
+        t("composer.answer.stages.asking", { provider: t("settings.ai.providers.custom.title") }),
         { timeout: 5_000 }
       );
       await expectFlushWithBar(page, `${viewport.width} ${language} thinking`);
       await page.screenshot({ path: path.join(ARTIFACT_DIR, `ask-thinking-${viewport.width}-${language}.png`) });
+      release();
 
       await expect(panel(page)).toHaveAttribute("data-status", "answered", { timeout: 10_000 });
       const text = page.getByTestId("answer-text");
@@ -213,9 +230,13 @@ for (const viewport of [
       expect(style.li).toBe(style.direction);
       // The layer in bold and the module in backticks are links back to the map.
       await expect(text.locator("[data-testid='answer-map-link'][data-link-kind='layer']")).toHaveCount(1);
-      await expect(text.locator("[data-testid='answer-map-link'][data-link-kind='node']")).toHaveText("orders.ts");
+      // A module is shown by the map's name for it, and opens where the answer cited it.
+      const moduleLink = text.locator("[data-testid='answer-map-link'][data-link-kind='node']");
+      await expect(moduleLink).toHaveCount(1);
+      await expect(moduleLink).toHaveAttribute("title", /orders\.ts:1-5/);
+      await expect(moduleLink).not.toHaveText(/orders\.ts/);
       expect(stripBidiIsolates((await page.getByTestId("composer-answer-provider").textContent()) ?? "")).toBe(
-        stripBidiIsolates(t("composer.answer.via", { provider: t("composer.answer.providers.custom") }))
+        stripBidiIsolates(t("composer.answer.via", { provider: t("settings.ai.providers.custom.title") }))
       );
       await expectFlushWithBar(page, `${viewport.width} ${language} answered`);
       await page.screenshot({ path: path.join(ARTIFACT_DIR, `ask-answer-${viewport.width}-${language}.png`) });
@@ -223,6 +244,10 @@ for (const viewport of [
       // A layer link shows that layer where it sits, and the answer stays open.
       await text.locator("[data-testid='answer-map-link'][data-link-kind='layer']").click();
       await expect(page.getByTestId("context-card")).toBeVisible();
+      await expect(panel(page)).toBeVisible();
+      // That card is newer than the answer: Esc closes it first, and the answer stays.
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("context-card")).toHaveCount(0);
       await expect(panel(page)).toBeVisible();
 
       // A long answer scrolls under its header: × stays in reach, and a hairline marks the edge.
@@ -253,10 +278,14 @@ test("Stop ends the model's work, Try again asks again, Esc closes, and a failur
   await expect(page.getByTestId("answer-working-retry")).toBeFocused();
   // Stopping closed the request, and the server stopped the model.
   await expect.poll(() => stopped.includes("A slow question")).toBe(true);
+  hold();
   await page.getByTestId("answer-working-retry").click();
+  // Try again went away under the pointer: focus is on Stop; when the answer comes, on ×.
+  await expect(panel(page).getByRole("button", { name: t("workingLine.stop") })).toBeFocused();
+  release();
   await expect(panel(page)).toHaveAttribute("data-status", "answered", { timeout: 10_000 });
+  await expect(page.getByTestId("composer-answer-close")).toBeFocused();
 
-  await page.getByTestId("composer-answer-close").focus();
   await page.keyboard.press("Escape");
   await expect(panel(page)).toHaveCount(0);
   await expect(page.getByTestId("composer-input")).toBeFocused();
@@ -276,4 +305,27 @@ test("the answer panel shares the bar's edges at 1380 too, in both directions", 
     await expect(panel(page)).toHaveAttribute("data-status", "answered", { timeout: 10_000 });
     await expectFlushWithBar(page, `1380 ${language}`);
   }
+});
+
+test("switching to another branch drops a pending answer and stops its model", async ({ page }) => {
+  await useLanguage("en");
+  await openMap(page, { width: 1520, height: 920 });
+  await ask(page, "A waiting question");
+  await expect(page.getByTestId("answer-working-phase")).toBeVisible();
+
+  const res = await fetch(`${server!.url}api/target`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ kind: "branch", branch: "main" })
+  });
+  expect(res.ok).toBe(true);
+  // The new map is not the one the question was about: the answer goes, and so does its model call.
+  await expect(panel(page)).toHaveCount(0, { timeout: 30_000 });
+  await expect.poll(() => stopped.includes("A waiting question")).toBe(true);
+
+  await fetch(`${server!.url}api/target`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ kind: "working", input: "" })
+  });
 });

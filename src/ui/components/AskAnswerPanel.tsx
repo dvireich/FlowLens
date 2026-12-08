@@ -36,29 +36,36 @@ export interface AskAnswerPanelProps {
   onOpenFlow: (flow: { scenarioId: string; stepId?: string }) => void;
 }
 
-/** Models said by their product name; anything unknown keeps its id. */
-type ProviderKey = "copilot" | "claude" | "codex" | "gemini" | "cursor" | "aider" | "openai" | "ollama" | "custom";
-const PROVIDER_KEYS: Record<string, ProviderKey> = {
-  copilot: "copilot",
-  claude: "claude",
-  codex: "codex",
-  "gemini-cli": "gemini",
-  gemini: "gemini",
-  cursor: "cursor",
-  aider: "aider",
-  openai: "openai",
-  anthropic: "claude",
-  ollama: "ollama",
-  "custom-cli": "custom",
-  "custom-agent": "custom"
-};
+/** A model is said by the name Settings gives it (by its card); anything unknown keeps its id. */
+type ProviderTitleKey =
+  | "copilot" | "claude" | "codex" | "geminiCli" | "cursor" | "aider" | "openai" | "anthropic" | "gemini" | "ollama" | "custom";
+const PROVIDER_TITLE_KEYS = new Set<string>([
+  "copilot", "claude", "codex", "geminiCli", "cursor", "aider", "openai", "anthropic", "gemini", "ollama", "custom"
+]);
+
+function providerName(t: Translator, provider: string): string {
+  const key = provider === "gemini-cli" ? "geminiCli" : provider.startsWith("custom") ? "custom" : provider;
+  return PROVIDER_TITLE_KEYS.has(key) ? t(`settings.ai.providers.${key as ProviderTitleKey}.title`) : provider;
+}
 const FROM_THE_MAP = "deterministic-structural";
 /** Quick answers show no clock; a slow one says how long it has been. */
 const ELAPSED_AFTER_SECONDS = 5;
+const MIN_STAGE_MS = 300;
 
-function providerName(t: Translator, provider: string): string {
-  const key = PROVIDER_KEYS[provider];
-  return key ? t(`composer.answer.providers.${key}`) : provider;
+/** Follows `value`, but holds each value it shows for at least `minMs`. */
+function useSteady(value: string, minMs: number): string {
+  const [shown, setShown] = useState(value);
+  const shownAtRef = useRef(Date.now());
+  useEffect(() => {
+    if (value === shown) return;
+    const wait = Math.max(0, shownAtRef.current + minMs - Date.now());
+    const id = window.setTimeout(() => {
+      shownAtRef.current = Date.now();
+      setShown(value);
+    }, wait);
+    return () => window.clearTimeout(id);
+  }, [value, shown, minMs]);
+  return shown;
 }
 
 function stageText(t: Translator, ask: AskAnswer): string {
@@ -102,9 +109,20 @@ export function AskAnswerPanel({ ask, linkFor, onLink, onStop, onRetry, onClose,
     focusNextRef.current = true;
     onRetry();
   };
+  // Where focus last was: a button that disappears under it (Stop once the answer is in) hands focus on.
+  const focusInsideRef = useRef(false);
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      focusInsideRef.current = Boolean(panelRef.current?.contains(e.target as Node));
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, []);
   useEffect(() => {
     const panel = panelRef.current;
-    if (!panel || !focusNextRef.current) return;
+    if (!panel) return;
+    const focusLost = focusInsideRef.current && !panel.contains(document.activeElement);
+    if (!focusNextRef.current && !focusLost) return;
     focusNextRef.current = false;
     const next =
       panel.querySelector<HTMLElement>("[data-testid='answer-working'] button") ??
@@ -127,11 +145,19 @@ export function AskAnswerPanel({ ask, linkFor, onLink, onStop, onRetry, onClose,
     };
   }, [setAnswerPanelHeight]);
 
-  // Esc closes the answer (and stops it), unless a menu or dialog is open: that one closes first.
+  // A card opened after the question (its journey chip, a click on the map) is newer than the answer.
+  const cardBeforeRef = useRef(false);
+  useLayoutEffect(() => {
+    cardBeforeRef.current = Boolean(document.querySelector("[data-testid='context-card']"));
+  }, [ask.startedAt]);
+
+  // Esc closes the newest surface first: a menu or dialog, then a card opened after the question,
+  // then the answer (which stops it).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      // The first-run coach is a dialog that never takes Esc; it doesn't hold the answer open.
+      if (!cardBeforeRef.current && document.querySelector("[data-testid='context-card']")) return;
+      // The first-run coach is a dialog in the corner, not over the answer: it doesn't hold the answer open.
       const popup = Array.from(
         document.querySelectorAll("[role='menu'], [role='dialog']:not([data-testid='coach-overlay']), [role='listbox']")
       ).some((el) => !panelRef.current?.contains(el));
@@ -144,6 +170,8 @@ export function AskAnswerPanel({ ask, linkFor, onLink, onStop, onRetry, onClose,
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [onClose]);
 
+  // Each stage stays long enough to be read; quick ones never flash past.
+  const steadyStage = useSteady(stageText(t, ask), MIN_STAGE_MS);
   const fromTheMap = ask.provider === FROM_THE_MAP;
   return (
     <section
@@ -175,6 +203,7 @@ export function AskAnswerPanel({ ask, linkFor, onLink, onStop, onRetry, onClose,
         data-testid="composer-answer-scroll"
         // A long answer scrolls with the keyboard too.
         tabIndex={0}
+        role="region"
         aria-label={ask.question}
         onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
       >
@@ -183,7 +212,7 @@ export function AskAnswerPanel({ ask, linkFor, onLink, onStop, onRetry, onClose,
             placement="inline"
             testId="answer-working"
             title={t("composer.answer.thinking")}
-            phase={stageText(t, ask)}
+            phase={steadyStage}
             startedAt={ask.startedAt}
             elapsedAfter={ELAPSED_AFTER_SECONDS}
             onStop={stop}

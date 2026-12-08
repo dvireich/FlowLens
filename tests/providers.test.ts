@@ -1456,7 +1456,7 @@ describe("Track A — Pluggable AI Providers, Safe Custom CLI & Structured Workt
 });
 
 describe("Stopping a model call", () => {
-  it("ends the CLI itself, not only the shell that started it (a .cmd shim on Windows)", async () => {
+  it("ends the CLI itself, not only the shell that started it (a .cmd shim on Windows, a wrapper script elsewhere)", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "molecode-stop-"));
     const pidFile = path.join(dir, "cli.pid");
     const sleeper = path.join(dir, "cli.mjs");
@@ -1465,7 +1465,7 @@ describe("Stopping a model call", () => {
     const shim = path.join(dir, isWindows ? "fake-cli.cmd" : "fake-cli.sh");
     fs.writeFileSync(
       shim,
-      isWindows ? `@echo off\r\n"${process.execPath}" "${sleeper}"\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${sleeper}"\n`,
+      isWindows ? `@echo off\r\n"${process.execPath}" "${sleeper}"\r\n` : `#!/bin/sh\n"${process.execPath}" "${sleeper}" &\nwait\n`,
       { mode: 0o755 }
     );
     const stop = new AbortController();

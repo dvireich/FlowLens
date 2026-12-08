@@ -547,7 +547,7 @@ export const he: typeof en = {
         map: "קורא מה המפה יודעת",
         mapAbout: "קורא מה המפה יודעת על {label}",
         asking: "שואל את {provider}",
-        fallback: "כותב את התשובה מהמפה"
+        fallback: "עונה ממה שהמפה יודעת"
       },
       ready: "התשובה מוכנה",
       noAnswer: "הפעם לא התקבלה תשובה",
@@ -558,18 +558,7 @@ export const he: typeof en = {
       stopped: "נעצר",
       stoppedHint: "אפשר לשאול שוב מתי שרוצים",
       showLayer: "הצגת {name} במפה",
-      openModule: "פתיחת {name}",
-      providers: {
-        copilot: "Copilot",
-        claude: "Claude",
-        codex: "Codex",
-        gemini: "Gemini",
-        cursor: "Cursor",
-        aider: "Aider",
-        openai: "OpenAI",
-        ollama: "Ollama",
-        custom: "הסוכן שלך"
-      }
+      openModule: "פתיחת {name}"
     }
   },
   contextCard: {
@@ -2048,10 +2037,7 @@ export const he: typeof en = {
       outboundDependencies: "תלויות יוצאות ({count})",
       noneLeaf: "אין (רכיב עלה)",
       methods: "מתודות ({count})",
-      structuralContext: "ההקשר המבני של {id} ב-{repo}, לפי MoleCode.",
-      question: "השאלה",
-      synthesizedNote:
-        "נבנה ישירות מהניתוח הסטטי של MoleCode: ה-AST, גרף הקריאות וה-DI, וה-diff ב-Git."
+      structuralContext: "ההקשר המבני של {id} ב-{repo}, לפי MoleCode."
     },
     decisions: {
       guardEmptySubject: "עוצר מוקדם כש-{subject} ריק או לא תקין",
