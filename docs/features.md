@@ -55,7 +55,7 @@ Right-click a layer, module, call arrow or empty space (or press Shift+F10 on a 
 | **Copy** | The name, the path, or a link that opens the map at this place. |
 | **Empty space** | Fit to view, Settings. |
 
-The menu works from the keyboard (arrows, first letter, Enter, Esc).
+The menu works from the keyboard (arrows, first letter, Enter, Esc). In a short window, Layers and Copy start folded to one row each (click or press the arrow to open them); if the menu is still taller than the window, the mouse wheel scrolls it, and only a wheel on the map closes it.
 
 ## Change the design
 

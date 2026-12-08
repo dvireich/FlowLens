@@ -6,16 +6,67 @@
   position: fixed;
   z-index: 140;
   box-sizing: border-box;
-  padding: 6px;
+  display: flex;
+  flex-direction: column;
   border-radius: 14px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
   color: var(--fl-text-primary);
   font-size: 13px;
   line-height: 18px;
   outline: none;
   user-select: none;
   /* Appears at once, like a system menu: fading a blurred panel re-blurs the map every frame. */
+}
+
+/* The part that scrolls when the menu is taller than the window; the map never scrolls with it. */
+.fl-map-menu-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fl-border-strong) transparent;
+}
+
+/* Soft fades at an edge with more to scroll to, so a cut-off menu reads as "there's more". */
+.fl-map-menu-fade {
+  position: absolute;
+  inset-inline: 0;
+  height: 18px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+  --fl-map-menu-fade-color: rgba(18, 24, 40, 0.98);
+}
+[data-theme="light"] .fl-map-menu-fade {
+  --fl-map-menu-fade-color: rgba(250, 251, 253, 0.98);
+}
+.fl-map-menu-fade.is-top {
+  top: 0;
+  background: linear-gradient(to bottom, var(--fl-map-menu-fade-color), transparent);
+  border-top: 1px solid var(--fl-border-subtle);
+  border-radius: 14px 14px 0 0;
+}
+.fl-map-menu-fade.is-bottom {
+  bottom: 0;
+  background: linear-gradient(to top, var(--fl-map-menu-fade-color), transparent);
+  border-bottom: 1px solid var(--fl-border-subtle);
+  border-radius: 0 0 14px 14px;
+}
+.fl-map-menu[data-more-above="true"] .fl-map-menu-fade.is-top,
+.fl-map-menu[data-more-below="true"] .fl-map-menu-fade.is-bottom {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fl-map-menu-fade {
+    transition: none;
+  }
+}
+
+/* A less-used group folded to one row when the whole menu wouldn't fit; it opens in place. */
+.fl-map-menu-unfold .fl-map-menu-label {
+  color: var(--fl-text-secondary);
 }
 
 .fl-map-menu-head {

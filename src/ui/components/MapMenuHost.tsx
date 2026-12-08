@@ -307,7 +307,13 @@ function OpenMapMenu(props: MapMenuHostProps & { request: MapContextMenuRequest 
   return (
     <>
       <TargetRing target={target} />
-      <MapContextMenu model={menu} at={{ x: request.x, y: request.y }} onSelect={run} onClose={close} />
+      <MapContextMenu
+        key={`${request.x},${request.y},${JSON.stringify(target)}`}
+        model={menu}
+        at={{ x: request.x, y: request.y }}
+        onSelect={run}
+        onClose={close}
+      />
     </>
   );
 }

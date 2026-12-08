@@ -67,6 +67,12 @@ export interface MapMenuGroup {
   items: MapMenuItem[];
 }
 
+/**
+ * Groups used less often than the rest. When the whole menu can't fit the window they start
+ * folded to one row each, so the menu fits without scrolling wherever it can.
+ */
+export const FOLDABLE_MENU_GROUPS: ReadonlySet<MapMenuGroup["id"]> = new Set(["layers", "copy"]);
+
 export interface MapMenuModel {
   /** Small label over the title, e.g. "Layer". */
   kindLabel: string;
@@ -443,8 +449,13 @@ export function placeContextMenu(params: {
   dir: "ltr" | "rtl";
   /** Breathing room kept from the safe zone's edges. */
   margin?: number;
+  /**
+   * Where the open menu already is, when it only changed size (a group unfolded): it stays put
+   * and moves only as far as it must to stay inside, instead of jumping to a new spot.
+   */
+  current?: ContextMenuPlacement;
 }): ContextMenuPlacement {
-  const { pointer, menu, viewport, insets, dir } = params;
+  const { pointer, menu, viewport, insets, dir, current } = params;
   const margin = params.margin ?? 4;
   const minX = insets.left + margin;
   const maxX = viewport.width - insets.right - margin;
@@ -453,6 +464,11 @@ export function placeContextMenu(params: {
   const maxHeight = Math.max(0, maxY - minY);
   const height = Math.min(menu.height, maxHeight);
   const width = menu.width;
+
+  if (current) {
+    const top = Math.max(minY, Math.min(current.top, maxY - height));
+    return { left: current.left, top: Math.round(top), maxHeight, side: current.side };
+  }
 
   const opensEnd = (x: number) => (dir === "rtl" ? x - width : x);
   const opensStart = (x: number) => (dir === "rtl" ? x : x - width);

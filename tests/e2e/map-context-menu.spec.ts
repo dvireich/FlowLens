@@ -268,6 +268,84 @@ for (const language of LANGUAGES) {
         });
       });
     }
+    for (const viewport of VIEWPORTS) {
+      test(`a menu taller than the window scrolls under the wheel and stays open @${viewport.width}`, async ({ page }) => {
+        await discardAllPlans();
+        await openMap(page, viewport);
+        const card = layerCards(page).first();
+        // Three proposals on the layer add their own group, so the whole menu no longer fits the window.
+        const layerId = (await card.getAttribute("data-layer-id"))!;
+        for (const name of ["Storefront", "Checkout", "Catalog"]) {
+          const res = await fetch(`${server!.url}api/plans`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ delta: { op: "rename-layer", layerId, name } })
+          });
+          expect(res.ok).toBe(true);
+        }
+        await page.reload({ waitUntil: "networkidle" });
+        await waitForArchMap(page);
+        await settle(page);
+
+        const at = await cardPoint(card);
+        await page.mouse.click(at.x, at.y, { button: "right" });
+        await expect(menu(page)).toBeVisible();
+        await expect(menu(page).locator("[data-group='proposal'] [data-menu-item]")).toHaveCount(3);
+        const scroller = page.getByTestId("map-context-menu-scroll");
+        // It first fits by folding the less-used groups; opening them makes it scroll.
+        const folded = menu(page).locator("[data-unfold]");
+        expect(await folded.count()).toBeGreaterThan(0);
+        expect(await scroller.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, `menu-folded-${language}-${viewport.width}.png`) });
+        while ((await folded.count()) > 0) await folded.first().click();
+        await expect(menu(page).locator("[data-group='copy'] [data-menu-item]")).toHaveCount(3);
+        expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(true);
+        await expectInsideWindow(page, (await menu(page).boundingBox())!);
+        await expect(menu(page)).toHaveAttribute("data-more-below", "true");
+
+        // The wheel over the menu scrolls it; the map under it doesn't move and the menu stays open.
+        const cardBefore = (await card.boundingBox())!;
+        const box = (await menu(page).boundingBox())!;
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.wheel(0, 120);
+        await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+        await page.mouse.wheel(0, 2000);
+        await page.waitForTimeout(300);
+        await expect(menu(page)).toBeVisible();
+        await expect(menu(page)).toHaveAttribute("data-more-above", "true");
+        await expect(menu(page)).toHaveAttribute("data-more-below", "false");
+        expect(await card.boundingBox()).toEqual(cardBefore);
+        await expect(page.getByTestId("world-map")).toHaveAttribute("data-focus-layer", "root");
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, `menu-scrolled-${language}-${viewport.width}.png`) });
+
+        // The last item is reachable: it is on screen and nothing covers it.
+        const last = item(page, t("mapMenu.items.copyLink"));
+        const lastBox = (await last.boundingBox())!;
+        await expectInsideWindow(page, lastBox);
+        const hit = await page.evaluate(
+          ({ x, y }) => (document.elementFromPoint(x, y)?.closest("[data-menu-item]") as HTMLElement | null)?.dataset.menuItem,
+          { x: lastBox.x + lastBox.width / 2, y: lastBox.y + lastBox.height / 2 }
+        );
+        expect(hit).toBe("copy:link");
+
+        // From the keyboard, the focused item is scrolled into view.
+        await page.keyboard.press("Home");
+        await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(0);
+        await page.keyboard.press("End");
+        await expect.poll(() => scroller.evaluate((el) => Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight - 1)).toBe(true);
+
+        // A wheel that starts on the map closes the menu (and moves the map as usual).
+        const vp = page.viewportSize()!;
+        const outside = rtl ? { x: vp.width - 60, y: vp.height / 2 } : { x: 60, y: vp.height / 2 };
+        const menuBox = (await menu(page).boundingBox())!;
+        expect(outside.x < menuBox.x || outside.x > menuBox.x + menuBox.width).toBe(true);
+        await page.mouse.move(outside.x, outside.y);
+        await page.mouse.wheel(0, 120);
+        await expect(menu(page)).toHaveCount(0);
+        await discardAllPlans();
+      });
+    }
+
     test("the menu is keyboard navigable: Shift+F10 on a focused card, arrows, Enter", async ({ page }) => {
       await openMap(page, VIEWPORTS[0]);
       const card = layerCards(page).first();
