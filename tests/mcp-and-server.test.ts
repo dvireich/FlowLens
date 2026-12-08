@@ -545,7 +545,8 @@ describe("MCP Stdio JSON-RPC 2.0 Server", () => {
     const contentText = (
       summaryResp.result as { content: Array<{ text: string }> }
     ).content[0].text;
-    expect(contentText).toContain("Main System Flow");
+    expect(contentText).toContain("## Layers");
+    expect(contentText).not.toContain("Main System Flow");
 
     child.stdin.end();
     await new Promise((resolve) => child.once("close", resolve));

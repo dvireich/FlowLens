@@ -10,6 +10,7 @@ import {
 import { sanitizePlainTextLabel } from "../../src/ui/layout.js";
 import {
   callMidpoint,
+  callPairsWithReason,
   diveToModules,
   drawnCallPairs,
   expectArchInvariants,
@@ -405,8 +406,8 @@ test("Architecture map, big picture first: one card per top-level layer, one arr
     const map = (await page.getByTestId("world-map").boundingBox())!;
     expect(map.width * map.height).toBeGreaterThanOrEqual(viewport.width * viewport.height * 0.85);
 
-    // Hovering an arrow says why the caller needs the callee.
-    const pairs = expectedCallPairs(top);
+    // Hovering an arrow says why the caller needs the callee (when the map has a reason for it).
+    const pairs = callPairsWithReason(top);
     if (pairs.length > 0) {
       const [from, to] = pairs[0]!.split("->") as [string, string];
       const why = top.find((l) => l.id === from)!.calls.find((c) => c.toLayerId === to)!.why;

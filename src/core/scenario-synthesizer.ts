@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createTranslator, DEFAULT_LANGUAGE, type LanguageCode, type Translator } from "../i18n/index.js";
-import { formatArchitecturalTitle } from "./analyzer/polyglot-parser.js";
+import { describeStructuralPurpose, formatArchitecturalTitle } from "./analyzer/polyglot-parser.js";
+import { CodeNames, readsWithoutCodeNames } from "./architecture-model.js";
 import type {
   ArchitectureLayer,
   ArchEdge,
@@ -325,15 +326,6 @@ function extractFirstCleanSentence(rawSummary: string | undefined): string {
   return first.endsWith(".") ? first : `${first}.`;
 }
 
-function summarizeNames(names: string[], t: Translator, max = 2): string {
-  const unique = Array.from(new Set(names.filter(Boolean)));
-  if (unique.length <= max) return joinHumanList(unique, t);
-  return t("fallback.common.namesAndOtherParts", {
-    names: unique.slice(0, max).join(", "),
-    count: unique.length - max
-  });
-}
-
 function describeDecisionHabit(
   decisions: DecisionFact[],
   hasBypassOut: boolean,
@@ -356,70 +348,64 @@ function describeDecisionHabit(
 
 /**
  * Pre-AI step story: the part's purpose (from the author's doc comment when available), then where
- * it sits in this journey, then at most one observed behaviour. Never a list of function names.
+ * it sits in this journey, then at most one observed behaviour. It never names other parts, files or
+ * functions: the steps around it are already on screen, and a list of their names explains nothing.
  */
 function buildStepStory(params: {
   node: ArchNode;
   stepIndex: number;
   totalSteps: number;
-  callerTitles: string[];
-  calleeTitles: string[];
   decisions: DecisionFact[];
   externalDeps: ExternalDependencyBadgeInfo[];
   hasBypassOut: boolean;
+  codeNames: CodeNames;
   t: Translator;
 }): string {
-  const {
-    node,
-    stepIndex,
-    totalSteps,
-    callerTitles,
-    calleeTitles,
-    decisions,
-    externalDeps,
-    hasBypassOut,
-    t
-  } = params;
-  const title = getCleanNodeTitle(node);
+  const { node, stepIndex, totalSteps, decisions, externalDeps, hasBypassOut, codeNames, t } = params;
 
   if (node.diffStatus === "removed") {
-    return t("fallback.journeys.steps.removed", { title });
+    return t("fallback.journeys.steps.removed");
   }
 
   const parts: string[] = [];
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === totalSteps - 1;
   const extNames = joinHumanList(externalDeps.slice(0, 3).map((e) => e.label), t);
-  const purpose = extractFirstCleanSentence(node.summary);
+  const summary = extractFirstCleanSentence(node.summary);
+  // An author's note that names other code ("keeps the layout worker bundle small") is for
+  // developers; the story then says only what the part's role proves.
+  const authorExplains = node.summarySource === "doc" && summary !== "" && readsWithoutCodeNames(summary, codeNames);
+  const purpose =
+    node.summarySource !== "doc" || authorExplains
+      ? summary
+      : describeStructuralPurpose(
+          {
+            kind: node.kind,
+            layer: node.layer,
+            triggerKind: node.triggerKind,
+            touchesExternalSystems: node.methods.some((m) => m.callsExternal.length > 0)
+          },
+          t
+        );
 
-  const callers = summarizeNames(callerTitles, t);
-  const callees = summarizeNames(calleeTitles, t);
-
-  if (node.summarySource === "doc" && purpose) {
+  if (authorExplains) {
     // The author explained this part; lead with their words, then place it in the journey.
     parts.push(purpose);
-    if (isFirst && callees) {
-      parts.push(t("fallback.journeys.steps.startsAndMovesOn", { callees }));
+    if (isFirst) {
+      parts.push(t("fallback.journeys.steps.startsHere"));
     } else if (isLast && extNames) {
       parts.push(t("fallback.journeys.steps.endsReaching", { systems: extNames }));
     }
   } else {
-    // No author explanation: say only what the call graph proves - who uses this part, what it
-    // calls on, and which outside systems it touches. Never invent a purpose.
+    // No author explanation: say only what the evidence proves - the part's role and which outside
+    // systems it touches. Never invent a purpose.
     if (isFirst) {
       parts.push(purpose || t("fallback.journeys.steps.startsHere"));
-      if (callees) parts.push(t("fallback.journeys.steps.handsWorkTo", { callees }));
-    } else if (callers && callees) {
-      parts.push(t("fallback.journeys.steps.usedByAndCalls", { callers, callees }));
-    } else if (callers) {
-      parts.push(t("fallback.journeys.steps.usedBy", { callers }));
-    } else if (callees) {
-      parts.push(t("fallback.journeys.steps.callsOn", { callees }));
+    } else if (purpose) {
+      parts.push(purpose);
     }
     if (extNames) {
       parts.push(t("fallback.journeys.steps.worksWith", { systems: extNames }));
-    } else if (!isFirst && purpose) {
-      parts.push(purpose);
     }
   }
   const habit = describeDecisionHabit(decisions, hasBypassOut, t);
@@ -707,6 +693,13 @@ export function synthesizeScenariosWithCoverage(
   for (const node of nodes) {
     nodeById.set(node.id, node);
   }
+  const codeNames = new CodeNames(
+    codeNodes.flatMap((n) => [
+      n.name,
+      path.basename(n.filePath ?? "").replace(/\.[^.]+$/, ""),
+      ...n.methods.map((m) => m.name)
+    ])
+  );
 
   const implsByInterface = new Map<string, ArchNode[]>();
   const interfacesByImpl = new Map<string, ArchNode[]>();
@@ -1330,25 +1323,6 @@ export function synthesizeScenariosWithCoverage(
       (e) => includedNodeIds.has(e.source) && includedNodeIds.has(e.target)
     );
 
-    const stepNodeIds = new Set(finalStepNodes.map((n) => n.id));
-    const titlesOfStepNeighbours = (
-      nodeId: string,
-      direction: "callers" | "callees"
-    ): string[] =>
-      scenarioEdges
-        .filter(
-          (e) =>
-            e.kind !== "implements" &&
-            e.kind !== "external_io" &&
-            e.source !== e.target &&
-            (direction === "callers" ? e.target === nodeId : e.source === nodeId)
-        )
-        .map((e) => (direction === "callers" ? e.source : e.target))
-        .filter((id) => stepNodeIds.has(id))
-        .map((id) => nodeById.get(id))
-        .filter((n): n is ArchNode => n !== undefined)
-        .map((n) => getCleanNodeTitle(n));
-
     // Build ScenarioStep[]
     const steps: ScenarioStep[] = finalStepNodes.map((stepNode, idx) => {
       const collabSet = collaboratorsByStepNode.get(stepNode.id) ?? new Set<string>();
@@ -1462,11 +1436,10 @@ export function synthesizeScenariosWithCoverage(
           node: stepNode,
           stepIndex: idx,
           totalSteps: finalStepNodes.length,
-          callerTitles: titlesOfStepNeighbours(stepNode.id, "callers"),
-          calleeTitles: titlesOfStepNeighbours(stepNode.id, "callees"),
           decisions: stepDecisions,
           externalDeps: externalBadgesByNode.get(stepNode.id) ?? [],
           hasBypassOut: bypassTargetTitles.length > 0,
+          codeNames,
           t
         }),
         diffStatus: stepNode.diffStatus,

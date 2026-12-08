@@ -155,8 +155,9 @@ function buildDynamicStageTitle(
   }
 }
 
-type CapabilityTheme = Exclude<keyof FallbackCatalog["stages"]["themes"], "stemProcessing">;
+type CapabilityTheme = keyof FallbackCatalog["stages"]["themes"];
 
+/** What a stage's parts are about, from the catalog's plain themes only; a file's own name is never one. */
 function inferCapabilityThemes(layerNodes: ArchNode[], t: Translator): string[] {
   const themes = new Set<string>();
   const add = (theme: CapabilityTheme): void => {
@@ -196,11 +197,6 @@ function inferCapabilityThemes(layerNodes: ArchNode[], t: Translator): string[] 
       add("ledger");
     } else if (lower.includes("git")) {
       add("gitInspection");
-    } else {
-      const stem = cleanConceptStem(n.name);
-      if (stem) {
-        themes.add(t("fallback.stages.themes.stemProcessing", { stem: stem.toLowerCase() }));
-      }
     }
   }
   return Array.from(themes).slice(0, 3);

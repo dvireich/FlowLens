@@ -10,8 +10,10 @@ import {
   validateArchitectureSubmission
 } from "../src/core/architecture-operation.js";
 import {
+  ARCHITECTURE_ROOT_ID,
   type ArchitectureEvidence,
   type ArchitectureModuleEvidence,
+  buildArchitectureLayerDetail,
   collectArchitectureEvidence,
   computeArchitectureSignature,
   EXTERNAL_SYSTEM_LABELS,
@@ -31,7 +33,7 @@ import { produceArchitectureLayerOverlays, withArchitectureOverlayCounts } from 
 import type { ArchitectureDraftLayer } from "../src/core/architecture-model.js";
 import type { ArchitectureLayerNode, MoleCodeSnapshot } from "../src/core/types.js";
 import { startMoleCodeServer } from "../src/server/http-server.js";
-import { stripBidiIsolates } from "../src/i18n/index.js";
+import { LANGUAGES, stripBidiIsolates } from "../src/i18n/index.js";
 
 process.env.MOLECODE_DISABLE_BG_AI = "1";
 process.env.MOLECODE_AI_LOG = "0";
@@ -61,6 +63,51 @@ function filesOf(layer: ArchitectureLayerNode): string[] {
 }
 
 let realSnapshot: MoleCodeSnapshot;
+
+/**
+ * Finds the code names a sentence spells: a file name ("render.mjs"), a camelCase identifier, or any
+ * module, type or function name of the repository said word by word ("chrome safe zone").
+ */
+function codeNameFinder(evidence: ReturnType<typeof collectArchitectureEvidence>): (text: string) => string[] {
+  // Product names (the project, the outside systems) are proper nouns, not code.
+  const properNames = new Set(
+    [evidence.repoName, ...Object.values(EXTERNAL_SYSTEM_LABELS)].flatMap((n) => n.split(/\s+/))
+  );
+  const fileNames = evidence.modules.map((m) => path.posix.basename(m.path).toLowerCase());
+  const codeNames = evidence.modules
+    .flatMap((m) => [
+      m.title,
+      path.posix.basename(m.path).replace(/\.[^.]+$/, ""),
+      ...m.symbols,
+      ...m.operations,
+      ...m.actions.map((a) => a.name)
+    ])
+    .map((name) => splitWords(name))
+    .filter((words) => words.length >= 2);
+  const spells = (words: string[], at: number, name: string[]): boolean =>
+    name.every((w, k) => words[at + k] !== undefined && sameWordFamily(words[at + k]!, w));
+  // A run of words the catalog itself writes ("AI agent tool calls") is plain words, whatever a file is called.
+  const catalogTexts: string[][] = [];
+  const collect = (value: unknown): void => {
+    if (typeof value === "string") catalogTexts.push(splitWords(value));
+    else if (value && typeof value === "object") Object.values(value).forEach(collect);
+  };
+  collect(LANGUAGES.en.catalog.fallback);
+  const writtenByCatalog = (name: string[]): boolean =>
+    catalogTexts.some((words) => words.some((_, at) => spells(words, at, name)));
+  return (text) => {
+    const files = fileNames.filter((f) => text.toLowerCase().includes(f));
+    const identifiers = text
+      .split(/[^A-Za-z0-9]+/)
+      .filter((token) => /[a-z][A-Z]/.test(token) && !properNames.has(token));
+    // Articles are dropped so "invalidates the capabilities cache" still spells invalidateCapabilitiesCache.
+    const words = splitWords(text).filter((w) => !["the", "an"].includes(w));
+    const spelled = codeNames
+      .filter((name) => words.some((_, at) => spells(words, at, name)) && !writtenByCatalog(name))
+      .map((n) => n.join(" "));
+    return [...files, ...identifiers, ...spelled];
+  };
+}
 
 beforeAll(async () => {
   process.env.MOLECODE_HOME = createTempDir("home");
@@ -153,37 +200,30 @@ describe("Architecture layers of the real MoleCode repository (no AI)", () => {
 
   it("writes every purpose as one short plain sentence with no code names in it", () => {
     const model = realSnapshot.architecture!;
-    const evidence = collectArchitectureEvidence(realSnapshot);
-    // Product names (the project, the outside systems) are proper nouns, not code.
-    const properNames = new Set(
-      [evidence.repoName, ...Object.values(EXTERNAL_SYSTEM_LABELS)].flatMap((n) => n.split(/\s+/))
-    );
-    // Every module, type and function name of the repository, as word sequences.
-    const codeNames = evidence.modules
-      .flatMap((m) => [
-        m.title,
-        path.posix.basename(m.path).replace(/\.[^.]+$/, ""),
-        ...m.symbols,
-        ...m.operations,
-        ...m.actions.map((a) => a.name)
-      ])
-      .map((name) => splitWords(name))
-      .filter((words) => words.length >= 2);
-    const spells = (words: string[], at: number, name: string[]): boolean =>
-      name.every((w, k) => words[at + k] !== undefined && sameWordFamily(words[at + k]!, w));
-
+    const namesCode = codeNameFinder(collectArchitectureEvidence(realSnapshot));
     for (const layer of walkArchitecture(model.layers)) {
       const purpose = layer.purpose;
       expect(purpose.length, purpose).toBeLessThanOrEqual(140);
       expect(purpose, purpose).not.toMatch(/[`_(){}<>]|\w\.\w/);
-      const identifiers = purpose
-        .split(/[^A-Za-z0-9]+/)
-        .filter((token) => /[a-z][A-Z]/.test(token) && !properNames.has(token));
-      expect(identifiers, purpose).toEqual([]);
-      // Articles are dropped so "invalidates the capabilities cache" still spells invalidateCapabilitiesCache.
-      const words = splitWords(purpose).filter((w) => !["the", "an"].includes(w));
-      const spelled = codeNames.filter((name) => words.some((_, at) => spells(words, at, name)));
-      expect(spelled.map((n) => n.join(" ")), purpose).toEqual([]);
+      expect(namesCode(purpose), purpose).toEqual([]);
+    }
+  });
+
+  it("never names a file or function in any fallback sentence: purposes, call reasons, journeys and stages", () => {
+    const evidence = collectArchitectureEvidence(realSnapshot);
+    const namesCode = codeNameFinder(evidence);
+    const model = realSnapshot.architecture!;
+    const sentences: string[] = [];
+    for (const layer of walkArchitecture(model.tooling ? [...model.layers, model.tooling] : model.layers)) {
+      sentences.push(layer.purpose, ...layer.calls.map((c) => c.why));
+    }
+    for (const scenario of realSnapshot.scenarios ?? []) {
+      sentences.push(scenario.story, scenario.outcome, ...scenario.steps.map((s) => s.story));
+    }
+    sentences.push(...realSnapshot.mainFlow.stages.map((s) => s.description));
+    expect(sentences.length).toBeGreaterThan(20);
+    for (const sentence of sentences.filter(Boolean)) {
+      expect(namesCode(sentence), sentence).toEqual([]);
     }
   });
 
@@ -221,7 +261,10 @@ describe("Architecture layers of the real MoleCode repository (no AI)", () => {
     const drawn = new Set(top.flatMap((l) => l.calls.map((c) => `${l.id}->${c.toLayerId}`)));
     expect(drawn).toEqual(realEdges);
     expect(drawn.size).toBeGreaterThan(0);
-    for (const l of top) for (const c of l.calls) expect(c.why.length).toBeGreaterThan(3);
+    // A reason is a plain sentence about what the caller gets, or nothing when that can't be said.
+    const reasons = top.flatMap((l) => l.calls.map((c) => c.why));
+    for (const why of reasons) expect(why === "" || /^[A-Z].{8,}\.$/.test(why), why).toBe(true);
+    expect(reasons.some(Boolean)).toBe(true);
 
     // The entry layer (CLI, HTTP server, MCP) calls into the engine; the engine never calls back up.
     const entry = top.find((l) => filesOf(l).includes("src/cli.ts"))!;
@@ -229,6 +272,13 @@ describe("Architecture layers of the real MoleCode repository (no AI)", () => {
     expect(entry.id).not.toBe(engine.id);
     expect(entry.calls.some((c) => c.toLayerId === engine.id)).toBe(true);
     expect(engine.calls.some((c) => c.toLayerId === entry.id)).toBe(false);
+  });
+
+  it("names the package entry file in the snapshot's language", () => {
+    const titleOfIndex = (snap: MoleCodeSnapshot): string | undefined =>
+      buildArchitectureLayerDetail(snap, ARCHITECTURE_ROOT_ID, [])?.modules.find((m) => m.path === "src/index.ts")?.title;
+    expect(titleOfIndex({ ...realSnapshot, language: "en" })).toBe("Package index");
+    expect(stripBidiIsolates(titleOfIndex({ ...realSnapshot, language: "he" }) ?? "")).toBe("חבילת index");
   });
 
   it("lists the journeys that run through each layer", () => {
@@ -864,8 +914,9 @@ describe("Explanations in the chosen language", () => {
     }
     expect(purposesOf(hebrew).every((p) => HEBREW_LETTER.test(p))).toBe(true);
     expect(hebrew.architecture!.tooling!.name).toBe("כלי עזר");
-    // Code names stay exactly as the code writes them.
-    expect(stripBidiIsolates(hebrew.architecture!.tooling!.purpose)).toContain("render.mjs");
+    // Plain words in the chosen language: the tooling purpose names no file.
+    expect(hebrew.architecture!.tooling!.purpose).toMatch(HEBREW_LETTER);
+    expect(stripBidiIsolates(hebrew.architecture!.tooling!.purpose)).not.toContain("render.mjs");
 
     expect(english.language).toBe("en");
     for (const sc of english.scenarios!) expect(sc.story).not.toMatch(HEBREW_LETTER);

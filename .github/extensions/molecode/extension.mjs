@@ -958,7 +958,7 @@ var en = {
     layerBypass: {
       shortTip: "A shortcut where a top-level UI or API controller skips the business layer and writes straight to a database or repository.",
       detailedExplanation: "Clean architectures separate HTTP/UI handling from business rules and database storage. When a controller bypasses the orchestration layer to touch storage directly, validation rules, retries, and audit logs get skipped.",
-      concreteExample: "If `CheckoutController` calls `SqlLedgerRepository` directly instead of going through `OrderOrchestrator`, MoleCode flags it as a Violet Improvement Hotspot."
+      concreteExample: "If `CheckoutController` calls `SqlLedgerRepository` directly instead of going through `OrderOrchestrator`, MoleCode shows it on the Improvements layer."
     },
     blastRadius: {
       shortTip: "The set of flows, components, and immediate neighbors that could be affected by a code change.",
@@ -1381,13 +1381,6 @@ var en = {
     }
   },
   fallback: {
-    common: {
-      namesAndMore: plural({ one: "{names} and {count} more", other: "{names} and {count} more" }),
-      namesAndOtherParts: plural({
-        one: "{names} and {count} other part",
-        other: "{names} and {count} other parts"
-      })
-    },
     system: {
       handlesTwo: "{repo} \u2014 Handles {first} and {second} end to end.",
       runsOne: "{repo} \u2014 Runs {first} end to end.",
@@ -1452,9 +1445,9 @@ var en = {
       orchestrator: "other code"
     },
     architecture: {
-      usesIts: "Uses its {names}.",
+      packageEntry: "Package {stem}",
       toolingName: "Tooling",
-      toolingPurpose: "Support files outside the product that nothing in it depends on: {files}.",
+      toolingPurpose: "Support files outside the product that nothing in it depends on.",
       integrationsName: "Integrations",
       integrationsNameWithKinds: "Integrations ({kinds})",
       uiName: "{name} UI",
@@ -1551,8 +1544,7 @@ var en = {
         payments: "checkout and payment processing",
         orders: "order lifecycle and invoice calculation",
         ledger: "durable ledger and database persistence",
-        gitInspection: "non-destructive Git object and diff inspection",
-        stemProcessing: "{stem} processing"
+        gitInspection: "non-destructive Git object and diff inspection"
       },
       defaultStems: {
         request: "Request",
@@ -1733,14 +1725,9 @@ var en = {
         tryCatch: "It catches failures so one error does not stop the whole run."
       },
       steps: {
-        removed: "{title} used to take part in this journey; this change removes it.",
-        startsAndMovesOn: "The journey starts here and moves on to {callees}.",
+        removed: "This step used to run in this journey; this change removes it.",
         endsReaching: "The journey ends here, where it reaches {systems}.",
         startsHere: "The journey starts here.",
-        handsWorkTo: "It hands the work to {callees}.",
-        usedByAndCalls: "Used by {callers}, it calls on {callees}.",
-        usedBy: "Used by {callers}.",
-        callsOn: "It calls on {callees}.",
         worksWith: "It works with {systems}."
       },
       triggers: {
@@ -3215,7 +3202,7 @@ var he = {
     layerBypass: {
       shortTip: "\u05E7\u05D9\u05E6\u05D5\u05E8 \u05D3\u05E8\u05DA \u05E9\u05D1\u05D5 controller \u05E9\u05DC UI \u05D0\u05D5 \u05E9\u05DC API \u05DE\u05D3\u05DC\u05D2 \u05E2\u05DC \u05D4\u05E9\u05DB\u05D1\u05D4 \u05D4\u05E2\u05E1\u05E7\u05D9\u05EA \u05D5\u05DB\u05D5\u05EA\u05D1 \u05D9\u05E9\u05E8 \u05DC\u05D3\u05D0\u05D8\u05D4\u05D1\u05D9\u05D9\u05E1 \u05D0\u05D5 \u05DC-repository.",
       detailedExplanation: "\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4 \u05E0\u05E7\u05D9\u05D9\u05D4 \u05DE\u05E4\u05E8\u05D9\u05D3\u05D4 \u05D1\u05D9\u05DF \u05D4\u05D8\u05D9\u05E4\u05D5\u05DC \u05D1-HTTP/UI, \u05D4\u05D7\u05D5\u05E7\u05D9\u05DD \u05D4\u05E2\u05E1\u05E7\u05D9\u05D9\u05DD \u05D5\u05D4\u05D0\u05D7\u05E1\u05D5\u05DF \u05D1\u05D3\u05D0\u05D8\u05D4\u05D1\u05D9\u05D9\u05E1. \u05DB\u05E9-controller \u05E2\u05D5\u05E7\u05E3 \u05D0\u05EA \u05E9\u05DB\u05D1\u05EA \u05D4\u05EA\u05D6\u05DE\u05D5\u05E8 \u05D5\u05E0\u05D9\u05D2\u05E9 \u05D9\u05E9\u05E8 \u05DC\u05D0\u05D7\u05E1\u05D5\u05DF, \u05DB\u05DC\u05DC\u05D9 \u05D4\u05D5\u05D5\u05DC\u05D9\u05D3\u05E6\u05D9\u05D4, \u05D4-retries \u05D5\u05DC\u05D5\u05D2\u05D9 \u05D4-audit \u05E4\u05E9\u05D5\u05D8 \u05DC\u05D0 \u05E8\u05E6\u05D9\u05DD.",
-      concreteExample: "\u05D0\u05DD `CheckoutController` \u05E7\u05D5\u05E8\u05D0 \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05DC-`SqlLedgerRepository` \u05D1\u05DE\u05E7\u05D5\u05DD \u05DC\u05E2\u05D1\u05D5\u05E8 \u05D3\u05E8\u05DA `OrderOrchestrator`, MoleCode \u05DE\u05E1\u05DE\u05DF \u05D0\u05EA \u05D6\u05D4 \u05DB\u05E0\u05E7\u05D5\u05D3\u05D4 \u05D7\u05DE\u05D4 \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8 (\u05D1\u05E1\u05D2\u05D5\u05DC)."
+      concreteExample: "\u05D0\u05DD `CheckoutController` \u05E7\u05D5\u05E8\u05D0 \u05D9\u05E9\u05D9\u05E8\u05D5\u05EA \u05DC-`SqlLedgerRepository` \u05D1\u05DE\u05E7\u05D5\u05DD \u05DC\u05E2\u05D1\u05D5\u05E8 \u05D3\u05E8\u05DA `OrderOrchestrator`, MoleCode \u05DE\u05E6\u05D9\u05D2 \u05D0\u05EA \u05D6\u05D4 \u05D1\u05E9\u05DB\u05D1\u05EA \u05D4\u05E9\u05D9\u05E4\u05D5\u05E8\u05D9\u05DD."
     },
     blastRadius: {
       shortTip: "\u05DB\u05DC \u05D4\u05D6\u05E8\u05D9\u05DE\u05D5\u05EA, \u05D4\u05E8\u05DB\u05D9\u05D1\u05D9\u05DD \u05D5\u05D4\u05E9\u05DB\u05E0\u05D9\u05DD \u05D4\u05E7\u05E8\u05D5\u05D1\u05D9\u05DD \u05E9\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D1\u05E7\u05D5\u05D3 \u05E2\u05DC\u05D5\u05DC \u05DC\u05D4\u05E9\u05E4\u05D9\u05E2 \u05E2\u05DC\u05D9\u05D4\u05DD.",
@@ -3642,14 +3629,6 @@ var he = {
     }
   },
   fallback: {
-    common: {
-      namesAndMore: plural({ one: "{names} \u05D5\u05E2\u05D5\u05D3 \u05D0\u05D7\u05D3", other: "{names} \u05D5\u05E2\u05D5\u05D3 {count}" }),
-      namesAndOtherParts: plural({
-        one: "{names} \u05D5\u05E8\u05DB\u05D9\u05D1 \u05E0\u05D5\u05E1\u05E3",
-        two: "{names} \u05D5\u05E2\u05D5\u05D3 \u05E9\u05E0\u05D9 \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD",
-        other: "{names} \u05D5\u05E2\u05D5\u05D3 {count} \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD"
-      })
-    },
     system: {
       handlesTwo: "{repo} \u2014 \u05DE\u05D0\u05E4\u05E9\u05E8 {first} \u05D5\u05D2\u05DD {second}, \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4.",
       runsOne: "{repo} \u2014 \u05DE\u05D0\u05E4\u05E9\u05E8 {first}, \u05DE\u05E7\u05E6\u05D4 \u05DC\u05E7\u05E6\u05D4.",
@@ -3715,9 +3694,9 @@ var he = {
       orchestrator: "\u05E7\u05D5\u05D3 \u05D0\u05D7\u05E8"
     },
     architecture: {
-      usesIts: "\u05E0\u05E2\u05D6\u05E8\u05EA \u05D1\u05D7\u05DC\u05E7\u05D9\u05DD \u05E9\u05DC\u05D4: {terms}.",
+      packageEntry: "\u05D7\u05D1\u05D9\u05DC\u05EA {stem}",
       toolingName: "\u05DB\u05DC\u05D9 \u05E2\u05D6\u05E8",
-      toolingPurpose: "\u05E7\u05D1\u05E6\u05D9 \u05E2\u05D6\u05E8 \u05DE\u05D7\u05D5\u05E5 \u05DC\u05DE\u05D5\u05E6\u05E8, \u05E9\u05D0\u05E3 \u05D7\u05DC\u05E7 \u05D1\u05D5 \u05DC\u05D0 \u05EA\u05DC\u05D5\u05D9 \u05D1\u05D4\u05DD: {files}.",
+      toolingPurpose: "\u05E7\u05D1\u05E6\u05D9 \u05E2\u05D6\u05E8 \u05DE\u05D7\u05D5\u05E5 \u05DC\u05DE\u05D5\u05E6\u05E8, \u05E9\u05D0\u05E3 \u05D7\u05DC\u05E7 \u05D1\u05D5 \u05DC\u05D0 \u05EA\u05DC\u05D5\u05D9 \u05D1\u05D4\u05DD.",
       integrationsName: "\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D5\u05EA",
       integrationsNameWithKinds: "\u05D0\u05D9\u05E0\u05D8\u05D2\u05E8\u05E6\u05D9\u05D5\u05EA ({kinds})",
       uiName: "\u05DE\u05DE\u05E9\u05E7 {name}",
@@ -3814,8 +3793,7 @@ var he = {
         payments: "checkout \u05D5\u05E2\u05D9\u05D1\u05D5\u05D3 \u05EA\u05E9\u05DC\u05D5\u05DE\u05D9\u05DD",
         orders: "\u05DE\u05D7\u05D6\u05D5\u05E8 \u05D4\u05D7\u05D9\u05D9\u05DD \u05E9\u05DC \u05D4\u05D6\u05DE\u05E0\u05D5\u05EA \u05D5\u05D7\u05D9\u05E9\u05D5\u05D1 \u05D7\u05E9\u05D1\u05D5\u05E0\u05D9\u05D5\u05EA",
         ledger: "\u05E9\u05DE\u05D9\u05E8\u05D4 \u05E2\u05DE\u05D9\u05D3\u05D4 \u05E9\u05DC \u05D4-ledger \u05D1\u05DE\u05E1\u05D3 \u05D4\u05E0\u05EA\u05D5\u05E0\u05D9\u05DD",
-        gitInspection: "\u05E7\u05E8\u05D9\u05D0\u05EA \u05D0\u05D5\u05D1\u05D9\u05D9\u05E7\u05D8\u05D9\u05DD \u05D5-diff \u05DE-Git \u05D1\u05DC\u05D9 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D3\u05D1\u05E8",
-        stemProcessing: "\u05E2\u05D9\u05D1\u05D5\u05D3 {stem}"
+        gitInspection: "\u05E7\u05E8\u05D9\u05D0\u05EA \u05D0\u05D5\u05D1\u05D9\u05D9\u05E7\u05D8\u05D9\u05DD \u05D5-diff \u05DE-Git \u05D1\u05DC\u05D9 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D3\u05D1\u05E8"
       },
       defaultStems: {
         request: "API",
@@ -3996,14 +3974,9 @@ var he = {
         tryCatch: "\u05EA\u05D5\u05E4\u05E1 \u05DB\u05E9\u05DC\u05D9\u05DD, \u05DB\u05DA \u05E9\u05E9\u05D2\u05D9\u05D0\u05D4 \u05D0\u05D7\u05EA \u05DC\u05D0 \u05E2\u05D5\u05E6\u05E8\u05EA \u05D0\u05EA \u05DB\u05DC \u05D4\u05E8\u05D9\u05E6\u05D4."
       },
       steps: {
-        removed: "{title} \u05D4\u05D9\u05D4 \u05D7\u05DC\u05E7 \u05DE\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D4\u05D6\u05D5; \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4 \u05DE\u05E1\u05D9\u05E8 \u05D0\u05D5\u05EA\u05D5.",
-        startsAndMovesOn: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05D0\u05DF \u05D5\u05DE\u05DE\u05E9\u05D9\u05DB\u05D4 \u05D0\u05DC {callees}.",
+        removed: "\u05D4\u05E9\u05DC\u05D1 \u05D4\u05D6\u05D4 \u05D4\u05D9\u05D4 \u05D7\u05DC\u05E7 \u05DE\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4; \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4 \u05DE\u05E1\u05D9\u05E8 \u05D0\u05D5\u05EA\u05D5.",
         endsReaching: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05DE\u05E1\u05EA\u05D9\u05D9\u05DE\u05EA \u05DB\u05D0\u05DF, \u05DB\u05E9\u05D4\u05D9\u05D0 \u05DE\u05D2\u05D9\u05E2\u05D4 \u05D0\u05DC {systems}.",
         startsHere: "\u05D4\u05D6\u05E8\u05D9\u05DE\u05D4 \u05DE\u05EA\u05D7\u05D9\u05DC\u05D4 \u05DB\u05D0\u05DF.",
-        handsWorkTo: "\u05DE\u05DB\u05D0\u05DF \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4 \u05E2\u05D5\u05D1\u05E8\u05EA \u05D0\u05DC {callees}.",
-        usedByAndCalls: "\u05DE\u05E9\u05DE\u05E9 \u05D0\u05EA {callers} \u05D5\u05E0\u05E2\u05D6\u05E8 \u05D1-{callees}.",
-        usedBy: "\u05DE\u05E9\u05DE\u05E9 \u05D0\u05EA {callers}.",
-        callsOn: "\u05E0\u05E2\u05D6\u05E8 \u05D1-{callees}.",
         worksWith: "\u05E2\u05D5\u05D1\u05D3 \u05DE\u05D5\u05DC {systems}."
       },
       triggers: {
@@ -9003,11 +8976,11 @@ function inSentence(name) {
   return first.length > 1 && first === first.toUpperCase() ? name : name.charAt(0).toLowerCase() + name.slice(1);
 }
 var SOURCE_ROOT_DIRS = /* @__PURE__ */ new Set(["", ".", "src", "lib", "source", "app", "pkg"]);
-function moduleTitle(filePath) {
+function moduleTitle(filePath, t) {
   const stem = path7.posix.basename(filePath).replace(/\.[^.]+$/, "");
   if (/^(index|main|mod|__init__|program)$/i.test(stem)) {
     const dir = path7.posix.basename(path7.posix.dirname(filePath));
-    return SOURCE_ROOT_DIRS.has(dir.toLowerCase()) ? `Package ${stem.toLowerCase()}` : `${humanizeName(dir)} ${stem.toLowerCase()}`;
+    return SOURCE_ROOT_DIRS.has(dir.toLowerCase()) ? t("fallback.architecture.packageEntry", { stem: stem.toLowerCase() }) : `${humanizeName(dir)} ${stem.toLowerCase()}`;
   }
   return humanizeName(stem);
 }
@@ -9071,6 +9044,7 @@ function collectArchitectureEvidence(snapshot) {
   const fileOfNode = /* @__PURE__ */ new Map();
   const byPath = /* @__PURE__ */ new Map();
   const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
+  const codeWords = createTranslator(DEFAULT_LANGUAGE);
   const typeOnlyByPath = /* @__PURE__ */ new Map();
   const presentationVotes = /* @__PURE__ */ new Map();
   for (const node of snapshot.nodes) {
@@ -9082,7 +9056,7 @@ function collectArchitectureEvidence(snapshot) {
       mod = {
         path: filePath,
         nodeIds: [],
-        title: moduleTitle(filePath),
+        title: moduleTitle(filePath, codeWords),
         symbols: [],
         diffStatus: node.diffStatus,
         operations: [],
@@ -9181,14 +9155,6 @@ function countDependencies(dependencies, fromFiles, toFiles) {
   }
   return usedTargets;
 }
-function joinNames(names, t, maxNamed = 2) {
-  if (names.length <= maxNamed) return t.formatList(names);
-  return t("fallback.common.namesAndMore", { names: names.slice(0, maxNamed).join(", "), count: names.length - maxNamed });
-}
-function joinTerms(names, t, maxNamed = 2) {
-  if (names.length <= maxNamed) return names.join(", ");
-  return t("fallback.common.namesAndMore", { names: names.slice(0, maxNamed).join(", "), count: names.length - maxNamed });
-}
 function splitWords(text) {
   return text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 2);
 }
@@ -9229,10 +9195,31 @@ var GroundingVocabulary = class {
     return false;
   }
 };
-function describeCall(evidence, usedTargets, t) {
-  const titleByPath = new Map(evidence.modules.map((m) => [m.path, m.title]));
-  const names = Array.from(usedTargets.entries()).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([p]) => inSentence(titleByPath.get(p) ?? p));
-  return t("fallback.architecture.usesIts", { names: joinNames(names, t), terms: joinTerms(names, t) });
+var CodeNames = class {
+  names = [];
+  constructor(rawNames) {
+    const seen = /* @__PURE__ */ new Set();
+    for (const raw of rawNames) {
+      const words = splitWords(raw);
+      const key = words.join(" ");
+      if (words.length >= 2 && !seen.has(key)) {
+        seen.add(key);
+        this.names.push(words);
+      }
+    }
+  }
+  /** Whether the text, leaving out `skipped` words (articles by default), says one of the names word by word. */
+  spelledIn(text, skipped = ARTICLES) {
+    const words = splitWords(text).filter((w) => !skipped.has(w));
+    return this.names.some(
+      (name) => words.some((_, at) => name.every((part, k) => words[at + k] !== void 0 && sameWordFamily(words[at + k], part)))
+    );
+  }
+};
+var ARTICLES = /* @__PURE__ */ new Set(["the", "an"]);
+function readsWithoutCodeNames(text, names) {
+  if (/[`_]|\w\.\w|\b[a-z]+[A-Z]/.test(text)) return false;
+  return !names.spelledIn(text);
 }
 function toolingDraft(evidence, t) {
   const tooling = evidence.modules.filter((m) => m.tooling);
@@ -9240,18 +9227,12 @@ function toolingDraft(evidence, t) {
   return {
     id: TOOLING_LAYER_ID,
     name: t("fallback.architecture.toolingName"),
-    purpose: t("fallback.architecture.toolingPurpose", {
-      files: joinNames(
-        tooling.map((m) => path7.posix.basename(m.path)),
-        t,
-        3
-      )
-    }),
+    purpose: t("fallback.architecture.toolingPurpose"),
     kind: "tooling",
     units: tooling.map((m) => m.path)
   };
 }
-function finalizeArchitecture(productDraft, evidence, productUnitFiles, source) {
+function finalizeArchitecture(productDraft, evidence, productUnitFiles, source, describeCall) {
   const t = createTranslator(evidence.language ?? DEFAULT_LANGUAGE);
   const tooling = toolingDraft(evidence, t);
   const draft = productDraft;
@@ -9281,7 +9262,7 @@ function finalizeArchitecture(productDraft, evidence, productUnitFiles, source) 
         for (const n of used.values()) weight += n;
         calls.push({
           toLayerId: other.id,
-          why: draftedWhy.get(other.id) || describeCall(evidence, used, t),
+          why: draftedWhy.get(other.id) || describeCall(fileSet, Array.from(used.keys())),
           weight
         });
       });
@@ -9349,6 +9330,7 @@ function buildArchitectureLayerDetail(snapshot, layerId, overlays) {
   const model = snapshot.architecture;
   if (!model) return null;
   const isRoot = layerId === ARCHITECTURE_ROOT_ID;
+  const t = createTranslator(isLanguageCode(snapshot.language) ? snapshot.language : DEFAULT_LANGUAGE);
   const layer = isRoot ? void 0 : findArchitectureLayer(model, layerId);
   if (!isRoot && !layer) return null;
   const scopeLayers = isRoot ? model.layers : layer.children;
@@ -9371,7 +9353,7 @@ function buildArchitectureLayerDetail(snapshot, layerId, overlays) {
         const fileNodes = nodesByFile.get(p) ?? [];
         modules.push({
           path: p,
-          title: moduleTitle(p),
+          title: moduleTitle(p, t),
           nodeIds: fileNodes.map((n) => n.id),
           diffStatus: fileNodes.find((n) => n.diffStatus !== "unchanged")?.diffStatus ?? "unchanged",
           leafId: l.id
@@ -9596,7 +9578,7 @@ function buildElementContext(snapshot, req, t) {
   const referencedFiles = /* @__PURE__ */ new Set();
   const sections = [
     `Repository: ${snapshot.target.repoName} (${snapshot.target.displayLabel})`,
-    `Main System Flow: ${snapshot.mainFlow.narrative}`
+    `System overview: ${snapshot.mainFlow.narrative}`
   ];
   let deterministicSummary = "";
   const scenario = (snapshot.scenarios ?? []).find((sc) => sc.id === req.elementId);
@@ -15291,6 +15273,7 @@ var ResponsibilityNamer = class {
         }
       }
     }
+    this.spelledCodeNames = new CodeNames(this.codeNames);
     for (const m of evidence.modules) {
       const weights = /* @__PURE__ */ new Map();
       const add = (text, weight) => {
@@ -15320,6 +15303,8 @@ var ResponsibilityNamer = class {
   leadingWordCount = /* @__PURE__ */ new Map();
   /** Every module, type and function name of the repository as plain words ("world map canvas"). */
   codeNames = /* @__PURE__ */ new Set();
+  /** The same names, to find them said word by word in a sentence. */
+  spelledCodeNames;
   /** Words some function or type name is about (its last word): things, not descriptions of them. */
   thingWords = /* @__PURE__ */ new Set();
   /** Names of the project and of the outside systems: proper nouns, not code. */
@@ -15605,6 +15590,16 @@ var ResponsibilityNamer = class {
     const topics = this.topicsOf(modules, dependencies, depth);
     return modules.map((ms, i) => this.describe(ms, topics[i], dependencies, depth));
   }
+  /**
+   * Why one layer calls another, in plain words: what the callee's functions that the caller really
+   * calls do ("Loads and saves your settings."). When that can't be said without naming code, it
+   * says nothing: the arrow already shows that one relies on the other, and a list of the callee's
+   * files or functions says where code lives, not what the caller gets.
+   */
+  describeUse(callerFiles, calleeFiles) {
+    const used = calleeFiles.map((f) => this.moduleByPath.get(f)).filter((m) => Boolean(m)).map((m) => ({ ...m, operations: [], actions: m.actions.filter((a) => a.callerFiles.some((f) => callerFiles.has(f))) })).filter((m) => m.actions.length > 0);
+    return (used.length > 0 ? this.actionSentence(used, 1) : void 0) ?? "";
+  }
   behaviourModules(files) {
     const all = files.map((f) => this.moduleByPath.get(f)).filter((m) => Boolean(m));
     return all.some((m) => !m.sharedKernel) ? all.filter((m) => !m.sharedKernel) : all;
@@ -15681,7 +15676,7 @@ var ResponsibilityNamer = class {
    * acted on (by distinct verbs, by how many modules and by calls from outside the layer) is the
    * object, said with the catalog's words for it or, in the code's language, the code's own words.
    */
-  actionSentence(ms) {
+  actionSentence(ms, minVerbs = 2) {
     const inGroup = new Set(ms.map((m) => m.path));
     const things = /* @__PURE__ */ new Map();
     for (const m of ms) {
@@ -15707,7 +15702,7 @@ var ResponsibilityNamer = class {
         things.set(key, entry);
       }
     }
-    const candidates = Array.from(things.values()).filter((e) => (e.verbs.size >= 2 || e.ownThing) && (e.noun || this.speaksCodeWords && !this.namesCode(e))).map((e) => ({ e, score: e.verbs.size * e.modules.size * (1 + Math.log(1 + e.outsideCalls)) })).sort((a, b) => b.score - a.score).map(({ e }) => e);
+    const candidates = Array.from(things.values()).filter((e) => (e.verbs.size >= minVerbs || e.ownThing) && (e.noun || this.speaksCodeWords && !this.namesCode(e))).map((e) => ({ e, score: e.verbs.size * e.modules.size * (1 + Math.log(1 + e.outsideCalls)) })).sort((a, b) => b.score - a.score).map(({ e }) => e);
     for (const thing of candidates) {
       const ranked = Array.from(thing.verbs.keys()).sort((a, b) => VERB_ORDER.indexOf(a) - VERB_ORDER.indexOf(b));
       const takesTo = VERB_TO_KEYS.has(ranked[0]);
@@ -15735,14 +15730,7 @@ var ResponsibilityNamer = class {
   }
   /** Whether a sentence, articles aside, spells one of the repository's names word by word ("applies the changes"). */
   spellsCodeName(sentence) {
-    const words = splitWords(sentence).filter((w) => !DETERMINERS.has(w));
-    for (const name of this.codeNames) {
-      const parts = name.split(" ");
-      for (let at = 0; at + parts.length <= words.length; at += 1) {
-        if (parts.every((p, k) => sameWordFamily(words[at + k], p))) return true;
-      }
-    }
-    return false;
+    return this.spelledCodeNames.spelledIn(sentence, DETERMINERS);
   }
   /** The words the code most often uses for a thing it acts on ("parsed file"). */
   commonPhrase(thing) {
@@ -15933,9 +15921,19 @@ function buildDeterministicSubLayers(evidence, files, parentId, parentName) {
   const children = new DeterministicArchitectureBuilder(evidence).buildSubLayers(files, parentId, parentName);
   return children.length >= 2 ? children : [];
 }
+function plainCallReasons(evidence) {
+  const namer = new ResponsibilityNamer(evidence);
+  return (callerFiles, calleeFiles) => namer.describeUse(callerFiles, calleeFiles);
+}
 function buildDeterministicArchitecture(evidence) {
   const unitFiles = new Map(evidence.modules.map((m) => [m.path, [m.path]]));
-  return finalizeArchitecture(buildDeterministicArchitectureDraft(evidence), evidence, unitFiles, "deterministic");
+  return finalizeArchitecture(
+    buildDeterministicArchitectureDraft(evidence),
+    evidence,
+    unitFiles,
+    "deterministic",
+    plainCallReasons(evidence)
+  );
 }
 function entryFileStem(filePath) {
   const stem = path14.posix.basename(filePath).replace(/\.[^.]+$/, "").toLowerCase();
@@ -16416,7 +16414,7 @@ function readCachedArchitecture(signature, language) {
 }
 function loadCachedArchitecture(evidence) {
   const cached = readCachedArchitecture(evidence.signature, evidence.language ?? DEFAULT_LANGUAGE);
-  return cached ? finalizeArchitecture(cached.layers, evidence, new Map(cached.unitFiles), "ai") : null;
+  return cached ? finalizeArchitecture(cached.layers, evidence, new Map(cached.unitFiles), "ai", plainCallReasons(evidence)) : null;
 }
 async function refineArchitectureWithAi(evidence, runner, options) {
   const cached = loadCachedArchitecture(evidence);
@@ -16443,7 +16441,7 @@ async function refineArchitectureWithAi(evidence, runner, options) {
   const cacheKey = architectureCacheKey(evidence.signature, input.language);
   acceptedInMemory.set(cacheKey, payload);
   writeJsonCacheAtomic(cacheFileFor(cacheKey), payload);
-  return finalizeArchitecture(layers, evidence, unitFiles, "ai");
+  return finalizeArchitecture(layers, evidence, unitFiles, "ai", plainCallReasons(evidence));
 }
 
 // src/core/design-plan-store.ts
@@ -16933,11 +16931,6 @@ function inferCapabilityThemes(layerNodes, t) {
       add("ledger");
     } else if (lower.includes("git")) {
       add("gitInspection");
-    } else {
-      const stem = cleanConceptStem(n.name);
-      if (stem) {
-        themes.add(t("fallback.stages.themes.stemProcessing", { stem: stem.toLowerCase() }));
-      }
     }
   }
   return Array.from(themes).slice(0, 3);
@@ -18862,14 +18855,6 @@ function extractFirstCleanSentence(rawSummary) {
   const first = (match ? match[1] : trimmed).trim();
   return first.endsWith(".") ? first : `${first}.`;
 }
-function summarizeNames(names, t, max = 2) {
-  const unique = Array.from(new Set(names.filter(Boolean)));
-  if (unique.length <= max) return joinHumanList(unique, t);
-  return t("fallback.common.namesAndOtherParts", {
-    names: unique.slice(0, max).join(", "),
-    count: unique.length - max
-  });
-}
 function describeDecisionHabit(decisions, hasBypassOut, t) {
   if (hasBypassOut) {
     return t("fallback.journeys.habits.bypass");
@@ -18886,50 +18871,40 @@ function describeDecisionHabit(decisions, hasBypassOut, t) {
   return "";
 }
 function buildStepStory(params) {
-  const {
-    node,
-    stepIndex,
-    totalSteps,
-    callerTitles,
-    calleeTitles,
-    decisions,
-    externalDeps,
-    hasBypassOut,
-    t
-  } = params;
-  const title = getCleanNodeTitle(node);
+  const { node, stepIndex, totalSteps, decisions, externalDeps, hasBypassOut, codeNames, t } = params;
   if (node.diffStatus === "removed") {
-    return t("fallback.journeys.steps.removed", { title });
+    return t("fallback.journeys.steps.removed");
   }
   const parts = [];
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === totalSteps - 1;
   const extNames = joinHumanList(externalDeps.slice(0, 3).map((e) => e.label), t);
-  const purpose = extractFirstCleanSentence(node.summary);
-  const callers = summarizeNames(callerTitles, t);
-  const callees = summarizeNames(calleeTitles, t);
-  if (node.summarySource === "doc" && purpose) {
+  const summary = extractFirstCleanSentence(node.summary);
+  const authorExplains = node.summarySource === "doc" && summary !== "" && readsWithoutCodeNames(summary, codeNames);
+  const purpose = node.summarySource !== "doc" || authorExplains ? summary : describeStructuralPurpose(
+    {
+      kind: node.kind,
+      layer: node.layer,
+      triggerKind: node.triggerKind,
+      touchesExternalSystems: node.methods.some((m) => m.callsExternal.length > 0)
+    },
+    t
+  );
+  if (authorExplains) {
     parts.push(purpose);
-    if (isFirst && callees) {
-      parts.push(t("fallback.journeys.steps.startsAndMovesOn", { callees }));
+    if (isFirst) {
+      parts.push(t("fallback.journeys.steps.startsHere"));
     } else if (isLast && extNames) {
       parts.push(t("fallback.journeys.steps.endsReaching", { systems: extNames }));
     }
   } else {
     if (isFirst) {
       parts.push(purpose || t("fallback.journeys.steps.startsHere"));
-      if (callees) parts.push(t("fallback.journeys.steps.handsWorkTo", { callees }));
-    } else if (callers && callees) {
-      parts.push(t("fallback.journeys.steps.usedByAndCalls", { callers, callees }));
-    } else if (callers) {
-      parts.push(t("fallback.journeys.steps.usedBy", { callers }));
-    } else if (callees) {
-      parts.push(t("fallback.journeys.steps.callsOn", { callees }));
+    } else if (purpose) {
+      parts.push(purpose);
     }
     if (extNames) {
       parts.push(t("fallback.journeys.steps.worksWith", { systems: extNames }));
-    } else if (!isFirst && purpose) {
-      parts.push(purpose);
     }
   }
   const habit = describeDecisionHabit(decisions, hasBypassOut, t);
@@ -19106,6 +19081,13 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
   for (const node of nodes) {
     nodeById.set(node.id, node);
   }
+  const codeNames = new CodeNames(
+    codeNodes.flatMap((n) => [
+      n.name,
+      path18.basename(n.filePath ?? "").replace(/\.[^.]+$/, ""),
+      ...n.methods.map((m) => m.name)
+    ])
+  );
   const implsByInterface = /* @__PURE__ */ new Map();
   const interfacesByImpl = /* @__PURE__ */ new Map();
   for (const edge of edges) {
@@ -19545,10 +19527,6 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
     const scenarioEdges = edges.filter(
       (e) => includedNodeIds.has(e.source) && includedNodeIds.has(e.target)
     );
-    const stepNodeIds = new Set(finalStepNodes.map((n) => n.id));
-    const titlesOfStepNeighbours = (nodeId, direction) => scenarioEdges.filter(
-      (e) => e.kind !== "implements" && e.kind !== "external_io" && e.source !== e.target && (direction === "callers" ? e.target === nodeId : e.source === nodeId)
-    ).map((e) => direction === "callers" ? e.source : e.target).filter((id) => stepNodeIds.has(id)).map((id) => nodeById.get(id)).filter((n) => n !== void 0).map((n) => getCleanNodeTitle(n));
     const steps = finalStepNodes.map((stepNode, idx) => {
       const collabSet = collaboratorsByStepNode.get(stepNode.id) ?? /* @__PURE__ */ new Set();
       const collaboratorIds = Array.from(collabSet).filter(
@@ -19629,11 +19607,10 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
           node: stepNode,
           stepIndex: idx,
           totalSteps: finalStepNodes.length,
-          callerTitles: titlesOfStepNeighbours(stepNode.id, "callers"),
-          calleeTitles: titlesOfStepNeighbours(stepNode.id, "callees"),
           decisions: stepDecisions,
           externalDeps: externalBadgesByNode.get(stepNode.id) ?? [],
           hasBypassOut: bypassTargetTitles.length > 0,
+          codeNames,
           t
         }),
         diffStatus: stepNode.diffStatus,
@@ -22761,7 +22738,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "9e294bc26a91" : "dev";
+var BUILD_ID = true ? "42340b7e2151" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {
@@ -23420,6 +23397,9 @@ data: ${JSON.stringify(toClientSnapshot(currentSnap))}
 }
 
 // src/extension.ts
+function mapOverview(snap) {
+  return { overview: snap.mainFlow.narrative, architecture: trimArchitecture(snap.architecture, 2) };
+}
 function isShadowedByProjectExtension() {
   try {
     const norm = (p) => path26.resolve(p.replace(/^\\\\\?\\/, "")).toLowerCase();
@@ -23481,7 +23461,7 @@ async function getSharedServer() {
 var molecodeCanvas = createCanvas({
   id: "molecode",
   displayName: "MoleCode",
-  description: "Interactive Main System Flow, Visual Architecture Diff, Violet Improvement Hotspots, Deep Q&A, and Click-to-Change PR Canvas for repositories, branches, and GitHub/Azure DevOps PRs.",
+  description: "The repository as a map of architecture layers (Layer-Driven Design): dive into any layer, and see changes, planned work, improvements and dead code as glass layers over it, for repositories, branches and GitHub/Azure DevOps PRs.",
   inputSchema: {
     type: "object",
     properties: {
@@ -23541,7 +23521,7 @@ var molecodeCanvas = createCanvas({
     },
     {
       name: "get_snapshot",
-      description: "Return the current Main System Flow, diff summary, and Violet Improvement Recommendations from this MoleCode canvas.",
+      description: "Return the current map (overview and top two levels of layers with their calls), diff stats and improvements from this MoleCode canvas.",
       inputSchema: {
         type: "object",
         properties: {},
@@ -23560,7 +23540,7 @@ var molecodeCanvas = createCanvas({
           target: snap.target.displayLabel,
           forge: snap.target.forge,
           stats: snap.stats,
-          mainFlow: snap.mainFlow,
+          ...mapOverview(snap),
           improvements: snap.improvements,
           pinnedChanges: snap.pinnedChanges
         };
@@ -23646,7 +23626,7 @@ if (isShadowedByProjectExtension()) {
       definitions: [
         {
           name: "molecode_open",
-          description: "Start MoleCode for a repository path, branch, comparison, GitHub PR, or Azure DevOps PR and return its live loopback URL + Main System Flow overview. Also use open_canvas with canvasId 'molecode' to embed directly in the Copilot side panel.",
+          description: "Start MoleCode for a repository path, branch, comparison, GitHub PR, or Azure DevOps PR and return its live loopback URL and an overview of its architecture layers. Also use open_canvas with canvasId 'molecode' to embed directly in the Copilot side panel.",
           parameters: {
             type: "object",
             properties: {
@@ -23675,13 +23655,8 @@ if (isShadowedByProjectExtension()) {
                 target: snap.target.displayLabel,
                 forge: snap.target.forge,
                 stats: snap.stats,
-                mainFlowNarrative: snap.mainFlow.narrative,
-                stages: snap.mainFlow.stages.map((s) => ({
-                  id: s.id,
-                  title: s.title,
-                  diffCounts: s.diffCounts,
-                  improvements: s.improvementIds.length
-                })),
+                overview: snap.mainFlow.narrative,
+                layers: (snap.architecture?.layers ?? []).map((l) => ({ id: l.id, name: l.name, purpose: l.purpose })),
                 improvementsCount: snap.improvements.length
               },
               null,
@@ -23691,7 +23666,7 @@ if (isShadowedByProjectExtension()) {
         },
         {
           name: "molecode_summary",
-          description: "Extract the grounded Main System Flow, architectural Git/PR diff blast radius, and Violet Improvement Recommendations for a repository, branch, or Pull Request.",
+          description: "Return the architecture layers (top two levels, with why each calls the other), diff stats and improvements for a repository, branch, or Pull Request.",
           parameters: {
             type: "object",
             properties: {
@@ -23714,7 +23689,7 @@ if (isShadowedByProjectExtension()) {
                 target: snap.target.displayLabel,
                 forge: snap.target.forge,
                 stats: snap.stats,
-                mainFlow: snap.mainFlow,
+                ...mapOverview(snap),
                 improvements: snap.improvements
               },
               null,

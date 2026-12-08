@@ -55,14 +55,13 @@ const BASE_BRANCH = "main";
 const FEATURE_BRANCH = "feature/perf-diff";
 
 const SELECTORS = {
-  map: ['[data-testid="world-map"]', ".react-flow"],
-  node: ['[data-testid="arch-layer"][data-open="false"]', '[data-testid="map-node"]', ".react-flow__node"],
+  map: ['[data-testid="world-map"]'],
+  node: ['[data-testid="arch-layer"][data-open="false"]', '[data-testid="map-node"]'],
   diveTarget: [
     '[data-testid="arch-layer"][data-open="false"]',
     '[data-testid="map-node"][data-flow-region-id]',
     '[data-testid="map-node"]',
-    ".fl-scenario-card .fl-scenario-title",
-    ".react-flow__node"
+    ".fl-scenario-card .fl-scenario-title"
   ]
 };
 const MAP_NODE_QUERY = SELECTORS.node.join(", ");

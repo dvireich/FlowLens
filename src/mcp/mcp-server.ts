@@ -12,7 +12,7 @@ const MCP_TOOLS = [
   {
     name: "molecode_open",
     description:
-      "Start or update the interactive MoleCode visual server for a repository path, branch, branch comparison, GitHub PR URL, or Azure DevOps PR URL, returning the live loopback URL and Main System Flow summary.",
+      "Start or update the interactive MoleCode visual server for a repository path, branch, branch comparison, GitHub PR URL, or Azure DevOps PR URL, returning the live loopback URL and a summary of its architecture layers.",
     inputSchema: {
       type: "object",
       properties: {
@@ -31,7 +31,7 @@ const MCP_TOOLS = [
   {
     name: "molecode_summary",
     description:
-      "Analyze a repository, branch, or Pull Request (GitHub or Azure DevOps) and return its Main System Flow stages, architectural diff blast radius (+added / ~modified / -removed), and Violet Improvement Recommendations.",
+      "Analyze a repository, branch, or Pull Request (GitHub or Azure DevOps) and return its top-level architecture layers with why each calls the other, the diff stats (+added / ~modified / -removed), and improvement recommendations.",
     inputSchema: {
       type: "object",
       properties: {
@@ -102,16 +102,17 @@ function formatSnapshotSummaryMarkdown(snap: MoleCodeSnapshot, url?: string): st
     `Forge: ${snap.target.forge.provider.toUpperCase()} (${snap.target.forge.fullName})`,
     `Stats: ${snap.stats.totalNodes} components, ${snap.stats.totalEdges} edges | Diff: +${snap.stats.addedNodes} added, ~${snap.stats.modifiedNodes} modified, -${snap.stats.removedNodes} removed | ✨ ${snap.stats.improvementsCount} improvements`,
     "",
-    "## Main System Flow",
     snap.mainFlow.narrative,
-    ...snap.mainFlow.stages.map(
-      (s) =>
-        `${s.order}. **${s.title}** (${s.layer}) — ${s.description} [diff: +${s.diffCounts.added}/~${s.diffCounts.modified}/-${s.diffCounts.removed}, ✨ ${s.improvementIds.length}]`
-    )
+    ...(snap.architecture?.layers.length ? ["", "## Layers"] : []),
+    ...(snap.architecture?.layers ?? []).map((layer) => {
+      const nameOf = (id: string) => snap.architecture!.layers.find((l) => l.id === id)?.name ?? id;
+      const calls = layer.calls.map((c) => `\n  - → ${nameOf(c.toLayerId)}${c.why ? `: ${c.why}` : ""}`).join("");
+      return `- **${layer.name}** (\`${layer.id}\`, ${layer.moduleCount} modules) — ${layer.purpose}${calls}`;
+    })
   ];
 
   if (snap.improvements.length > 0) {
-    lines.push("", "## ✨ Violet Improvement Recommendations");
+    lines.push("", "## Improvements");
     for (const imp of snap.improvements) {
       lines.push(
         `- **[${imp.severity.toUpperCase()}] ${imp.title}** (\`${imp.id}\`)\n  - What to change: ${imp.whatToChange}\n  - Why it matters: ${imp.whyItMatters}`

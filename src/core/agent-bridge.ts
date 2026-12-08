@@ -278,7 +278,7 @@ function buildElementContext(
   const referencedFiles = new Set<string>();
   const sections: string[] = [
     `Repository: ${snapshot.target.repoName} (${snapshot.target.displayLabel})`,
-    `Main System Flow: ${snapshot.mainFlow.narrative}`
+    `System overview: ${snapshot.mainFlow.narrative}`
   ];
 
   let deterministicSummary = "";

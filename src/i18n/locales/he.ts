@@ -890,7 +890,7 @@ export const he: typeof en = {
       detailedExplanation:
         "ארכיטקטורה נקייה מפרידה בין הטיפול ב-HTTP/UI, החוקים העסקיים והאחסון בדאטהבייס. כש-controller עוקף את שכבת התזמור וניגש ישר לאחסון, כללי הוולידציה, ה-retries ולוגי ה-audit פשוט לא רצים.",
       concreteExample:
-        "אם `CheckoutController` קורא ישירות ל-`SqlLedgerRepository` במקום לעבור דרך `OrderOrchestrator`, MoleCode מסמן את זה כנקודה חמה לשיפור (בסגול)."
+        "אם `CheckoutController` קורא ישירות ל-`SqlLedgerRepository` במקום לעבור דרך `OrderOrchestrator`, MoleCode מציג את זה בשכבת השיפורים."
     },
     blastRadius: {
       shortTip: "כל הזרימות, הרכיבים והשכנים הקרובים ששינוי בקוד עלול להשפיע עליהם.",
@@ -1378,14 +1378,6 @@ export const he: typeof en = {
     }
   },
   fallback: {
-    common: {
-      namesAndMore: plural({ one: "{names} ועוד אחד", other: "{names} ועוד {count}" }),
-      namesAndOtherParts: plural({
-        one: "{names} ורכיב נוסף",
-        two: "{names} ועוד שני רכיבים",
-        other: "{names} ועוד {count} רכיבים"
-      })
-    },
     system: {
       handlesTwo: "{repo} — מאפשר {first} וגם {second}, מקצה לקצה.",
       runsOne: "{repo} — מאפשר {first}, מקצה לקצה.",
@@ -1451,9 +1443,9 @@ export const he: typeof en = {
       orchestrator: "קוד אחר"
     },
     architecture: {
-      usesIts: "נעזרת בחלקים שלה: {terms}.",
+      packageEntry: "חבילת {stem}",
       toolingName: "כלי עזר",
-      toolingPurpose: "קבצי עזר מחוץ למוצר, שאף חלק בו לא תלוי בהם: {files}.",
+      toolingPurpose: "קבצי עזר מחוץ למוצר, שאף חלק בו לא תלוי בהם.",
       integrationsName: "אינטגרציות",
       integrationsNameWithKinds: "אינטגרציות ({kinds})",
       uiName: "ממשק {name}",
@@ -1551,8 +1543,7 @@ export const he: typeof en = {
         payments: "checkout ועיבוד תשלומים",
         orders: "מחזור החיים של הזמנות וחישוב חשבוניות",
         ledger: "שמירה עמידה של ה-ledger במסד הנתונים",
-        gitInspection: "קריאת אובייקטים ו-diff מ-Git בלי לשנות דבר",
-        stemProcessing: "עיבוד {stem}"
+        gitInspection: "קריאת אובייקטים ו-diff מ-Git בלי לשנות דבר"
       },
       defaultStems: {
         request: "API",
@@ -1748,14 +1739,9 @@ export const he: typeof en = {
         tryCatch: "תופס כשלים, כך ששגיאה אחת לא עוצרת את כל הריצה."
       },
       steps: {
-        removed: "{title} היה חלק מהזרימה הזו; השינוי הזה מסיר אותו.",
-        startsAndMovesOn: "הזרימה מתחילה כאן וממשיכה אל {callees}.",
+        removed: "השלב הזה היה חלק מהזרימה; השינוי הזה מסיר אותו.",
         endsReaching: "הזרימה מסתיימת כאן, כשהיא מגיעה אל {systems}.",
         startsHere: "הזרימה מתחילה כאן.",
-        handsWorkTo: "מכאן העבודה עוברת אל {callees}.",
-        usedByAndCalls: "משמש את {callers} ונעזר ב-{callees}.",
-        usedBy: "משמש את {callers}.",
-        callsOn: "נעזר ב-{callees}.",
         worksWith: "עובד מול {systems}."
       },
       triggers: {
