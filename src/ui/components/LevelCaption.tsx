@@ -7,7 +7,7 @@ import "./LevelCaption.css";
 /** A zoom gesture that just crossed a level: the map sets it right before it dives or goes up. */
 export type ZoomGesture = { direction: "in" | "out"; at: number } | null;
 /** A gesture that has not changed the level by then (a failed or ignored dive) no longer counts. */
-const GESTURE_TTL_MS = 3000;
+const GESTURE_TTL_MS = 1000;
 
 /** Captions teach what a zoom gesture did; after a few the user knows, so they stop. */
 export const LEVEL_CAPTION_LIMIT = 4;
@@ -29,7 +29,10 @@ export function captionKindOf(from: readonly string[], to: readonly string[]): C
   return null;
 }
 
+/** Captions shown in this session; one counts only once it has actually been placed on screen. */
 let captionsShown = 0;
+/** Every caption gets its own id, so a new one can never reuse an older one's placement. */
+let nextCaptionId = 0;
 
 interface LevelCaptionProps {
   viewportRef: RefObject<HTMLElement | null>;
@@ -43,8 +46,9 @@ interface LevelCaptionProps {
 
 /**
  * Says where a zoom gesture took you ("Inside Engine", "Back to the whole system"), because a
- * pinch that crosses a level is easy to miss. It appears once the camera has arrived, in free space. Buttons, Esc, the navigator and links say where they
- * go themselves, so only gestures get a caption, and only the first few in a session.
+ * pinch that crosses a level is easy to miss. It appears once the camera has arrived, in free space.
+ * Buttons, Esc, the navigator and links say where they go themselves, so only gestures get a
+ * caption, and only the first few in a session.
  */
 export function LevelCaption({ viewportRef, focusPath, focusName, gestureRef }: LevelCaptionProps) {
   const t = useT();
@@ -70,8 +74,8 @@ export function LevelCaption({ viewportRef, focusPath, focusName, gestureRef }: 
       setCaption(null);
       return;
     }
-    captionsShown += 1;
-    setCaption((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind }));
+    nextCaptionId += 1;
+    setCaption({ seq: nextCaptionId, kind });
     // focusPath changes together with its key, which is what the effect follows.
   }, [levelKey]);
 
@@ -84,16 +88,22 @@ export function LevelCaption({ viewportRef, focusPath, focusName, gestureRef }: 
     const viewport = viewportRef.current;
     if (seq === undefined || !viewport) return;
     let frame: number | undefined;
+    const giveUp = window.setTimeout(() => setCaption(null), ARRIVAL_TIMEOUT_MS);
     const place = () => {
       if (frame !== undefined) window.cancelAnimationFrame(frame);
       frame = window.requestAnimationFrame(() => {
         frame = undefined;
         const el = elRef.current;
         if (!el || viewport.classList.contains("is-interacting")) return;
-        const found = findCaptionSpot(viewport, el, insetsRef.current);
-        if (found) setSpot({ seq, ...found });
-        else setCaption(null);
         observer.disconnect();
+        window.clearTimeout(giveUp);
+        const found = findCaptionSpot(viewport, el, insetsRef.current);
+        if (!found || captionsShown >= LEVEL_CAPTION_LIMIT) {
+          setCaption(null);
+          return;
+        }
+        captionsShown += 1;
+        setSpot({ seq, ...found });
       });
     };
     const observer = new MutationObserver(() => {
@@ -101,7 +111,6 @@ export function LevelCaption({ viewportRef, focusPath, focusName, gestureRef }: 
     });
     observer.observe(viewport, { attributes: true, attributeFilter: ["class"] });
     place();
-    const giveUp = window.setTimeout(() => setCaption(null), ARRIVAL_TIMEOUT_MS);
     return () => {
       observer.disconnect();
       window.clearTimeout(giveUp);
@@ -110,6 +119,9 @@ export function LevelCaption({ viewportRef, focusPath, focusName, gestureRef }: 
   }, [seq, viewportRef]);
 
   const placed = spot !== null && spot.seq === seq;
+  useEffect(() => {
+    if (seq === undefined) setSpot(null);
+  }, [seq]);
   useEffect(() => {
     if (!placed) return;
     const timer = window.setTimeout(() => setCaption(null), CAPTION_MS);

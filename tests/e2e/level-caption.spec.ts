@@ -44,17 +44,23 @@ async function openMap(browser: Browser, viewport: { width: number; height: numb
   await context.addInitScript(() => window.localStorage.setItem("molecode.coach.dismissed.v1", "1"));
   // Every caption the page shows, in order: a short caption can come and go between two polls.
   await context.addInitScript(() => {
-    const seen: Array<{ kind: string; text: string }> = [];
-    (window as unknown as { __captions: typeof seen }).__captions = seen;
+    const seen: Array<{ kind: string; text: string; placedAtStart: boolean }> = [];
+    const shown: string[] = [];
+    (window as unknown as { __captions: typeof seen; __captionsShown: string[] }).__captions = seen;
+    (window as unknown as { __captionsShown: string[] }).__captionsShown = shown;
     new MutationObserver((records) => {
       for (const r of records) {
+        const target = r.target as HTMLElement;
+        if (r.type === "attributes" && target.dataset.testid === "level-caption" && target.dataset.placed === "1") {
+          shown.push(target.dataset.kind ?? "");
+        }
         for (const n of Array.from(r.addedNodes)) {
           if (n instanceof HTMLElement && n.dataset.testid === "level-caption") {
-            seen.push({ kind: n.dataset.kind ?? "", text: n.textContent ?? "" });
+            seen.push({ kind: n.dataset.kind ?? "", text: n.textContent ?? "", placedAtStart: n.dataset.placed === "1" });
           }
         }
       }
-    }).observe(document, { childList: true, subtree: true });
+    }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-placed"] });
   });
   const page = await context.newPage();
   await page.goto(server!.url, { waitUntil: "networkidle" });
@@ -64,6 +70,15 @@ async function openMap(browser: Browser, viewport: { width: number; height: numb
 
 const captionsSeen = (page: Page) =>
   page.evaluate(() => (window as unknown as { __captions: Array<{ kind: string; text: string }> }).__captions.map((c) => c.kind));
+
+/** A caption must never arrive already placed: it waits for the camera, then measures. */
+const captionsPlacedAtStart = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { __captions: Array<{ placedAtStart: boolean }> }).__captions.filter((c) => c.placedAtStart).length
+  );
+
+const captionsShown = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __captionsShown: string[] }).__captionsShown.slice());
 
 const focusOf = (page: Page) => page.getByTestId("world-map").getAttribute("data-focus-layer");
 
@@ -144,6 +159,7 @@ for (const language of ["en", "he"] as const) {
       const inside = await page.evaluate(() => (window as unknown as { __captions: Array<{ text: string }> }).__captions[0]!.text);
       expect(plain(inside)).toBe(plain(t("architecture.levelCaption.in", { name: plain(name) })));
       await expect(caption).toHaveAttribute("data-placed", "1");
+      expect(await caption.evaluate((el) => getComputedStyle(el).animationName), `${label}: reduced motion only fades`).toBe("fl-level-caption-static");
       expect(await page.evaluate(captionIssues), `${label}: caption placement`).toEqual([]);
       const chrome = await page.evaluate(collectChromeSafeZoneReport, [...CHROME_SURFACES, "[data-testid='level-caption']"]);
       expect(
@@ -172,32 +188,48 @@ for (const language of ["en", "he"] as const) {
       expect(plain(top)).toBe(plain(t("architecture.levelCaption.top")));
       await page.screenshot({ path: path.join(ARTIFACT_DIR, `level-caption-top-${label.replace(" ", "-")}.png`) });
       await expect(caption).toHaveCount(0, { timeout: 4000 });
+      expect(await captionsPlacedAtStart(page), `${label}: each caption placed fresh`).toBe(0);
       await context.close();
     }
   });
 }
 
-test("Level captions stop after the first few, and reduced motion only fades them", async ({ browser }) => {
-  test.setTimeout(150_000);
+test("Level captions: four shown in a session, one that never got to show doesn't count, each placed fresh", async ({ browser }) => {
+  test.setTimeout(180_000);
   await saveLanguage("en");
-  const { context, page } = await openMap(browser, VIEWPORTS[0]!, "reduce");
+  const { context, page } = await openMap(browser, VIEWPORTS[0]!);
   const caption = page.getByTestId("level-caption");
-  const layerId = (await firstRootCard(page).getAttribute("data-layer-id"))!;
+  const cards = page.locator("[data-testid='arch-layer'][data-parent-id='root'][data-open='false']");
+  const first = (await cards.nth(0).getAttribute("data-layer-id"))!;
 
-  await pinchInto(page, layerId);
-  await expect(caption).toHaveAttribute("data-placed", "1");
-  expect(await caption.evaluate((el) => getComputedStyle(el).animationName)).toBe("fl-level-caption-static");
-
-  // Four captions in all; the fifth crossing is quiet.
-  await pinchOutToTop(page);
-  await pinchInto(page, layerId);
-  await pinchOutToTop(page);
-  await pinchInto(page, layerId);
+  // No free space anywhere: the caption stays quiet, and one that never showed is not spent.
+  await page.evaluate(() => {
+    const wall = document.createElement("div");
+    wall.id = "test-wall";
+    wall.className = "fl-arch-section-caption";
+    wall.style.cssText = "position:fixed;inset:0;pointer-events:none;opacity:0";
+    document.querySelector("[data-testid='world-map']")!.appendChild(wall);
+  });
+  await pinchInto(page, first);
   await settle(page, 300);
-  expect(await captionsSeen(page)).toEqual(["in", "top", "in", "top"]);
+  await expect(caption).toHaveCount(0, { timeout: 4000 });
+  expect(await captionsShown(page), "never shown").toEqual([]);
+  await page.evaluate(() => document.getElementById("test-wall")?.remove());
+  for (let i = 0; i < 2; i += 1) {
+    await pinchOutToTop(page);
+    await expect(caption).toHaveAttribute("data-placed", "1");
+    await expect(caption).toHaveCount(0, { timeout: 4000 });
+    await pinchInto(page, first);
+    await expect(caption).toHaveAttribute("data-placed", "1");
+    await expect(caption).toHaveCount(0, { timeout: 4000 });
+  }
+  // The fifth crossing that would show is quiet.
+  await pinchOutToTop(page);
+  await settle(page, 2800);
+  expect(await captionsShown(page)).toEqual(["top", "in", "top", "in"]);
+  expect(await captionsPlacedAtStart(page), "every caption waited for its own placement").toBe(0);
   await context.close();
 });
-
 test("The coach says how to zoom in: pinch, or the platform's key with the wheel", async ({ browser }) => {
   await saveLanguage("en");
   const context = await browser.newContext({ viewport: VIEWPORTS[1]! });

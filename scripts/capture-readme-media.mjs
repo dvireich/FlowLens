@@ -310,14 +310,14 @@ function installNarration() {
   const style = document.createElement("style");
   style.textContent = `
     #demo-caption { position: fixed; left: 50%; bottom: 104px; z-index: 2147483640; pointer-events: none;
-      max-width: 1100px; padding: 11px 26px; border-radius: 999px; white-space: nowrap;
-      font: 650 24px/1.25 Inter, system-ui, sans-serif; color: #f8fafc; letter-spacing: .005em;
+      max-width: 1300px; padding: 12px 30px; border-radius: 999px; white-space: nowrap;
+      font: 650 30px/1.25 Inter, system-ui, sans-serif; color: #f8fafc; letter-spacing: .005em;
       background: linear-gradient(145deg, rgba(24,32,54,.9), rgba(12,17,30,.94));
       border: 1px solid rgba(255,255,255,.18); box-shadow: 0 18px 42px -12px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.22);
       transform: translateX(-50%); opacity: 0; transition: opacity 260ms ease; }
     #demo-caption.is-shown { opacity: 1; }
     #demo-bubble { position: fixed; left: 0; top: 0; z-index: 2147483641; pointer-events: none; max-width: 420px;
-      padding: 10px 16px; border-radius: 14px; font: 650 20px/1.3 Inter, system-ui, sans-serif; color: #f8fafc;
+      padding: 10px 16px; border-radius: 14px; font: 650 24px/1.3 Inter, system-ui, sans-serif; color: #f8fafc;
       background: linear-gradient(150deg, rgba(67,56,202,.62), rgba(30,27,75,.95) 45%, rgba(15,23,42,.97));
       border: 1px solid rgba(129,140,248,.6); box-shadow: 0 18px 36px -14px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.28);
       opacity: 0; transform: scale(.92); transition: opacity 220ms ease, transform 320ms cubic-bezier(.22,1,.36,1); }
