@@ -1919,7 +1919,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
         {closedLayers.map((item) => {
           if (item.parentId !== focusId || projection.ghosts.has(item.id)) return null;
           const steps = journeyActive ? journey?.stepOf.get(item.id) : undefined;
-          if (!steps && (!item.entry || journeyActive)) return null;
+          if (!steps) return null;
           return (
             <div
               key={`entry-mark:${item.id}`}
