@@ -50,18 +50,37 @@ Right-click a layer, module, call arrow or empty space (or press Shift+F10 on a 
 | Group | Items |
 |---|---|
 | **Navigate** | Dive in or go up, View code, Ask about this. On a call: ask about it, or go to either end. |
+| **Design** | Add a sub-layer, Split, Merge with, Rename, Move a module, Remove the layer, Add a call. On a call: Remove it. On empty space: Add a layer here. See [Change the design](#change-the-design). |
 | **Layers** | Show or hide Changes, Improvements and Dead code here, with their counts. |
 | **Copy** | The name, the path, or a link that opens the map at this place. |
 | **Empty space** | Fit to view, Settings. |
 
 The menu works from the keyboard (arrows, first letter, Enter, Esc).
 
+## Change the design
+
+Design changes from the menu are **proposals**: nothing in the code changes until an agent implements them. Each one opens a small form, then shows at once on the map as the amber **Planned** glass layer.
+
+| Change | How it shows |
+|---|---|
+| **Add a layer** (or a sub-layer) | A ghost card with its name and purpose, and dashed arrows for the layers it calls and is called by. |
+| **Split a layer** | Two ghost halves on the card. The form suggests the halves from the calls and imports between its parts; drag a part, or use its arrow, to move it across. |
+| **Merge layers** | A dashed outline around them, named after the merged layer. |
+| **Rename** | The new name on the card. |
+| **Move a module** | The module leaves one card and joins another. |
+| **Remove a layer** | Its name struck through. |
+| **Add or remove a call** | A dashed amber arrow, or an existing arrow crossed out. |
+
+- **Kept with the repository.** Proposals are saved in `.molecode/plans/` and come back next time. Right-click a card or ghost to edit or discard one.
+- **Checked against the real layers.** A change that no longer fits the map (a call that already exists, a split that leaves a module out) says why in the form.
+- **Implement with agent → PR.** Offered right after you add a proposal, on a ghost's menu, and on the planned layer's *Run → PR* chip. The agent gets the exact change and the modules it touches, works in an isolated copy of the repository and opens a pull request that lists each change in plain words. The pull request comes back as the Changes layer, and the implemented proposals leave the plan.
+
 ## Glass layers
 
 | Glass layer | What it shows |
 |---|---|
 | **Changes** | What a branch, pull request or working tree changed, and why, on the layers it touched. |
-| **Planned** | Proposals and running agent changes, anchored where they will land. |
+| **Planned** | Design changes you proposed, pinned changes and running agent work, anchored where they will land. |
 | **Improvements** | Where the design could be better, what to change and why it matters. |
 | **Possibly dead code** | Modules no flow reaches, with the evidence. |
 

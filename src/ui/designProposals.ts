@@ -290,7 +290,8 @@ export function suggestSplit(
     .filter((id) => id !== seedA)
     .sort((a, b) => w(seedA, a) - w(seedA, b) || degree(b) - degree(a) || ids.indexOf(b) - ids.indexOf(a))[0]!;
   const halves: [string[], string[]] = [[seedA], [seedB]];
-  const cap = Math.ceil(ids.length * 0.75);
+  // Neither half takes more than about three fifths, so a split reads as two real layers.
+  const cap = Math.max(1, Math.ceil(ids.length * 0.6));
   for (const id of byDegree) {
     if (id === seedA || id === seedB) continue;
     const pull = (half: string[]) => half.reduce((s, m) => s + w(id, m), 0);
