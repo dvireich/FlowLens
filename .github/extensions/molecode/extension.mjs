@@ -535,10 +535,6 @@ var en = {
       folderTag: "folder"
     },
     staleBuild: "MoleCode was updated, but this window still runs the old version. Close it and open it again to finish the update.",
-    back: {
-      label: "Back to {target}",
-      dismiss: "Dismiss"
-    },
     prList: {
       empty: "No open PRs listed \u2014 paste any PR URL above."
     },
@@ -682,11 +678,8 @@ var en = {
       close: "Close card"
     },
     sections: {
-      calls: "Calls",
-      callsOut: "Calls",
-      callsIn: "Called by",
-      callsOutArrow: "\u2192",
-      callsInArrow: "\u2190",
+      uses: "Uses",
+      usedBy: "Used by",
       whatChanged: "What changed",
       why: "Why",
       couldBeBetter: "Could be better"
@@ -1115,10 +1108,6 @@ var en = {
       improvements: {
         count: plural({ one: "{count} hotspot", other: "{count} hotspots" }),
         title: "Improvement hotspots"
-      },
-      coverage: {
-        count: plural({ one: "{count} unreached", other: "{count} unreached" }),
-        title: "Modules no flow reaches"
       }
     },
     diveInto: "Dive into {name}",
@@ -1131,11 +1120,32 @@ var en = {
       top: "Back to the whole system"
     },
     relations: {
-      calls: "Calls",
-      calledBy: "Called by",
+      calls: "Used here",
+      calledBy: "Uses this",
       beside: "Beside"
     },
     flyTo: "Fly to {name}",
+    callUses: "{from} uses {to}",
+    reading: {
+      title: "Reading {repo} with AI",
+      phase: plural({
+        one: "Understanding what its one file does",
+        other: "Understanding how its {count} files fit together"
+      }),
+      waitNote: "The map appears once the AI has understood {repo}'s real parts, so you never see a guess.",
+      revising: "Improving its draft (round {attempt} of {max})",
+      showRough: "Show a rough map meanwhile",
+      longer: "Taking longer than usual; the map appears as soon as it is ready",
+      roughMeanwhile: "A rough map meanwhile; its names are guesses",
+      updatingTitle: "Updating the map with AI",
+      updatingPhase: "This map stays until the AI's new reading is ready",
+      ready: "The map is ready: AI understood {repo}'s real parts.",
+      roughTitle: "Rough map without AI",
+      roughTag: "Rough map",
+      retryFailed: "The AI can't read the code right now. Check the AI tool in Settings.",
+      roughUnavailable: "No AI tool is set up, so its names are guesses",
+      roughFailed: "The AI couldn't read {repo} this time"
+    },
     neighbouringLayers: "Neighbouring layers",
     zoomControls: "Map Zoom Controls",
     zoomOut: "Zoom out",
@@ -1536,7 +1546,6 @@ var en = {
       sharedPartsName: "Shared parts",
       integrations: "Lets you use {repo} from {audiences}.",
       drawsTopic: "Draws the {topic} on screen.",
-      drawsScreen: "Draws what you see on screen.",
       startsScreen: "Starts the app from its {file} file and draws it on screen.",
       starts: "Starts {repo} from its {file} file.",
       talks: "Talks to {systems} for the rest of {repo}.",
@@ -2890,10 +2899,6 @@ var he = {
       folderTag: "\u05EA\u05D9\u05E7\u05D9\u05D9\u05D4"
     },
     staleBuild: "MoleCode \u05E2\u05D5\u05D3\u05DB\u05DF, \u05D0\u05D1\u05DC \u05D4\u05D7\u05DC\u05D5\u05DF \u05D4\u05D6\u05D4 \u05E2\u05D3\u05D9\u05D9\u05DF \u05DE\u05E8\u05D9\u05E5 \u05D0\u05EA \u05D4\u05D2\u05E8\u05E1\u05D4 \u05D4\u05E7\u05D5\u05D3\u05DE\u05EA. \u05DB\u05D3\u05D9 \u05DC\u05E1\u05D9\u05D9\u05DD \u05D0\u05EA \u05D4\u05E2\u05D3\u05DB\u05D5\u05DF \u05E6\u05E8\u05D9\u05DA \u05DC\u05E1\u05D2\u05D5\u05E8 \u05D0\u05D5\u05EA\u05D5 \u05D5\u05DC\u05E4\u05EA\u05D5\u05D7 \u05E9\u05D5\u05D1.",
-    back: {
-      label: "\u05D7\u05D6\u05E8\u05D4 \u05D0\u05DC {target}",
-      dismiss: "\u05E1\u05D2\u05D9\u05E8\u05D4"
-    },
     prList: {
       empty: "\u05D0\u05D9\u05DF PR-\u05D9\u05DD \u05E4\u05EA\u05D5\u05D7\u05D9\u05DD \u2014 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05D3\u05D1\u05D9\u05E7 \u05DC\u05DE\u05E2\u05DC\u05D4 URL \u05E9\u05DC \u05DB\u05DC PR."
     },
@@ -3038,11 +3043,8 @@ var he = {
       close: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05DB\u05E8\u05D8\u05D9\u05E1"
     },
     sections: {
-      calls: "\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA",
-      callsOut: "\u05E7\u05D5\u05E8\u05D0 \u05D0\u05DC",
-      callsIn: "\u05E0\u05E7\u05E8\u05D0 \u05E2\u05DC \u05D9\u05D3\u05D9",
-      callsOutArrow: "\u2190",
-      callsInArrow: "\u2192",
+      uses: "\u05DE\u05E9\u05EA\u05DE\u05E9\u05EA \u05D1-",
+      usedBy: "\u05DE\u05E9\u05DE\u05E9\u05EA \u05D0\u05EA",
       whatChanged: "\u05DE\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4",
       why: "\u05DC\u05DE\u05D4",
       couldBeBetter: "\u05DE\u05D4 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05E4\u05E8"
@@ -3475,10 +3477,6 @@ var he = {
       improvements: {
         count: plural({ one: "{count} \u05E0\u05E7\u05D5\u05D3\u05D4 \u05D7\u05DE\u05D4", other: "{count} \u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA" }),
         title: "\u05E0\u05E7\u05D5\u05D3\u05D5\u05EA \u05D7\u05DE\u05D5\u05EA \u05DC\u05E9\u05D9\u05E4\u05D5\u05E8"
-      },
-      coverage: {
-        count: plural({ one: "{count} \u05DC\u05DC\u05D0 \u05D6\u05E8\u05D9\u05DE\u05D4", other: "{count} \u05DC\u05DC\u05D0 \u05D6\u05E8\u05D9\u05DE\u05D4" }),
-        title: "\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05D0\u05E3 \u05D6\u05E8\u05D9\u05DE\u05D4 \u05DC\u05D0 \u05DE\u05D2\u05D9\u05E2\u05D4 \u05D0\u05DC\u05D9\u05D4\u05DD"
       }
     },
     diveInto: "\u05E6\u05DC\u05D9\u05DC\u05D4 \u05D0\u05DC {name}",
@@ -3491,11 +3489,33 @@ var he = {
       top: "\u05D7\u05D6\u05E8\u05D4 \u05D0\u05DC \u05DB\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA"
     },
     relations: {
-      calls: "\u05E0\u05E7\u05E8\u05D0\u05EA \u05DE\u05DB\u05D0\u05DF",
-      calledBy: "\u05E7\u05D5\u05E8\u05D0\u05EA \u05DC\u05DB\u05D0\u05DF",
+      calls: "\u05DE\u05E9\u05DE\u05E9\u05EA \u05DB\u05D0\u05DF",
+      calledBy: "\u05DE\u05E9\u05EA\u05DE\u05E9\u05EA \u05D1\u05D6\u05D5",
       beside: "\u05E9\u05DB\u05E0\u05D4"
     },
     flyTo: "\u05DE\u05E2\u05D1\u05E8 \u05D0\u05DC {name}",
+    callUses: "{from} \u05DE\u05E9\u05EA\u05DE\u05E9\u05EA \u05D1-{to}",
+    reading: {
+      title: "\u05E7\u05D5\u05E8\u05D0\u05D9\u05DD \u05D0\u05EA {repo} \u05D1\u05E2\u05D6\u05E8\u05EA AI",
+      phase: plural({
+        one: "\u05DE\u05D1\u05D9\u05E0\u05D9\u05DD \u05DE\u05D4 \u05D4\u05E7\u05D5\u05D1\u05E5 \u05E9\u05DC\u05D5 \u05E2\u05D5\u05E9\u05D4",
+        two: "\u05DE\u05D1\u05D9\u05E0\u05D9\u05DD \u05D0\u05D9\u05DA \u05E9\u05E0\u05D9 \u05D4\u05E7\u05D1\u05E6\u05D9\u05DD \u05E9\u05DC\u05D5 \u05DE\u05EA\u05D7\u05D1\u05E8\u05D9\u05DD",
+        other: "\u05DE\u05D1\u05D9\u05E0\u05D9\u05DD \u05D0\u05D9\u05DA {count} \u05D4\u05E7\u05D1\u05E6\u05D9\u05DD \u05E9\u05DC\u05D5 \u05DE\u05EA\u05D7\u05D1\u05E8\u05D9\u05DD \u05D6\u05D4 \u05DC\u05D6\u05D4"
+      }),
+      waitNote: "\u05D4\u05DE\u05E4\u05D4 \u05EA\u05D5\u05E4\u05D9\u05E2 \u05D1\u05E8\u05D2\u05E2 \u05E9\u05D4-AI \u05D9\u05D1\u05D9\u05DF \u05D0\u05EA \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05D4\u05D0\u05DE\u05D9\u05EA\u05D9\u05D9\u05DD \u05E9\u05DC {repo}, \u05DB\u05D3\u05D9 \u05E9\u05DC\u05D0 \u05EA\u05E8\u05D0\u05D5 \u05E0\u05D9\u05D7\u05D5\u05E9.",
+      revising: "\u05DE\u05E9\u05E4\u05E8\u05D9\u05DD \u05D0\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 (\u05E1\u05D1\u05D1 {attempt} \u05DE\u05EA\u05D5\u05DA {max})",
+      showRough: "\u05DC\u05D4\u05E6\u05D9\u05D2 \u05DE\u05E4\u05D4 \u05D2\u05E1\u05D4 \u05D1\u05D9\u05E0\u05EA\u05D9\u05D9\u05DD",
+      longer: "\u05D6\u05D4 \u05DC\u05D5\u05E7\u05D7 \u05D9\u05D5\u05EA\u05E8 \u05D6\u05DE\u05DF \u05DE\u05D4\u05E8\u05D2\u05D9\u05DC, \u05D5\u05D4\u05DE\u05E4\u05D4 \u05EA\u05D5\u05E4\u05D9\u05E2 \u05D1\u05E8\u05D2\u05E2 \u05E9\u05EA\u05D4\u05D9\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4",
+      roughMeanwhile: "\u05DE\u05E4\u05D4 \u05D2\u05E1\u05D4 \u05D1\u05D9\u05E0\u05EA\u05D9\u05D9\u05DD, \u05D5\u05D4\u05E9\u05DE\u05D5\u05EA \u05D1\u05D4 \u05D4\u05DD \u05E0\u05D9\u05D7\u05D5\u05E9\u05D9\u05DD",
+      updatingTitle: "\u05DE\u05E2\u05D3\u05DB\u05E0\u05D9\u05DD \u05D0\u05EA \u05D4\u05DE\u05E4\u05D4 \u05D1\u05E2\u05D6\u05E8\u05EA AI",
+      updatingPhase: "\u05D4\u05DE\u05E4\u05D4 \u05D4\u05D6\u05D5 \u05E0\u05E9\u05D0\u05E8\u05EA \u05E2\u05D3 \u05E9\u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D4\u05D7\u05D3\u05E9\u05D4 \u05E9\u05DC \u05D4-AI \u05EA\u05D4\u05D9\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4",
+      ready: "\u05D4\u05DE\u05E4\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4: \u05D4-AI \u05D4\u05D1\u05D9\u05DF \u05D0\u05EA \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05D4\u05D0\u05DE\u05D9\u05EA\u05D9\u05D9\u05DD \u05E9\u05DC {repo}.",
+      roughTitle: "\u05DE\u05E4\u05D4 \u05D2\u05E1\u05D4, \u05D1\u05DC\u05D9 AI",
+      roughTag: "\u05DE\u05E4\u05D4 \u05D2\u05E1\u05D4",
+      retryFailed: "\u05D4-AI \u05DC\u05D0 \u05D9\u05DB\u05D5\u05DC \u05DC\u05E7\u05E8\u05D5\u05D0 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05DB\u05E8\u05D2\u05E2. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05DB\u05DC\u05D9 \u05D4-AI \u05D1\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA.",
+      roughUnavailable: "\u05DC\u05D0 \u05D4\u05D5\u05D2\u05D3\u05E8 \u05DB\u05DC\u05D9 AI, \u05D5\u05DC\u05DB\u05DF \u05D4\u05E9\u05DE\u05D5\u05EA \u05D1\u05D4 \u05D4\u05DD \u05E0\u05D9\u05D7\u05D5\u05E9\u05D9\u05DD",
+      roughFailed: "\u05D4-AI \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05D0\u05EA {repo} \u05D4\u05E4\u05E2\u05DD"
+    },
     neighbouringLayers: "\u05E9\u05DB\u05D1\u05D5\u05EA \u05E9\u05DB\u05E0\u05D5\u05EA",
     zoomControls: "\u05E9\u05DC\u05D9\u05D8\u05D4 \u05D1\u05D6\u05D5\u05DD \u05E9\u05DC \u05D4\u05DE\u05E4\u05D4",
     zoomOut: "\u05D4\u05E7\u05D8\u05E0\u05D4",
@@ -3898,7 +3918,6 @@ var he = {
       sharedPartsName: "\u05D7\u05DC\u05E7\u05D9\u05DD \u05DE\u05E9\u05D5\u05EA\u05E4\u05D9\u05DD",
       integrations: "\u05DE\u05D0\u05E4\u05E9\u05E8\u05EA \u05DC\u05E2\u05D1\u05D5\u05D3 \u05E2\u05DD {repo} \u05D3\u05E8\u05DA {audiences}.",
       drawsTopic: "\u05DE\u05E6\u05D9\u05D2\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA: {terms}.",
-      drawsScreen: "\u05DE\u05E6\u05D9\u05D2\u05D4 \u05D0\u05EA \u05DE\u05D4 \u05E9\u05E8\u05D5\u05D0\u05D9\u05DD \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA.",
       startsScreen: "\u05DE\u05E4\u05E2\u05D9\u05DC\u05D4 \u05D0\u05EA \u05D4\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4 \u05DE\u05E7\u05D5\u05D1\u05E5 \u05D4-{file} \u05E9\u05DC\u05D4 \u05D5\u05DE\u05E6\u05D9\u05D2\u05D4 \u05D0\u05D5\u05EA\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E1\u05DA.",
       starts: "\u05DE\u05E4\u05E2\u05D9\u05DC\u05D4 \u05D0\u05EA {repo} \u05DE\u05E7\u05D5\u05D1\u05E5 \u05D4-{file} \u05E9\u05DC\u05D4.",
       talks: "\u05DE\u05EA\u05E7\u05E9\u05E8\u05EA \u05E2\u05DD {systems} \u05E2\u05D1\u05D5\u05E8 \u05E9\u05D0\u05E8 \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05E9\u05DC {repo}.",
@@ -8111,14 +8130,14 @@ async function findMatchingLocalCheckout(targetForge, cwd) {
       }
     }
   }
-  const targetKey = `${targetForge.provider}:${targetForge.fullName}`.toLowerCase();
+  const targetKey2 = `${targetForge.provider}:${targetForge.fullName}`.toLowerCase();
   for (const dir of candidateRoots) {
     if (!fs5.existsSync(path6.join(dir, ".git"))) {
       continue;
     }
     const forge = await detectRepoForge(dir);
     const key = `${forge.provider}:${forge.fullName}`.toLowerCase();
-    if (key === targetKey) {
+    if (key === targetKey2) {
       return dir;
     }
   }
@@ -16106,9 +16125,10 @@ var ResponsibilityNamer = class {
     if (screens / ms.length >= 0.5 || screens > 0 && presentation / ms.length >= 0.6) {
       if (!this.speaksCodeWords) {
         const shown = this.conceptsOf(topics).map((k) => t(`fallback.nouns.${k}.the`, { repo }));
-        return shown.length > 0 ? t("fallback.architecture.showsObjects", { objects: t.formatList(shown) }) : t("fallback.architecture.drawsScreen");
+        if (shown.length > 0) return t("fallback.architecture.showsObjects", { objects: t.formatList(shown) });
+      } else if (topic) {
+        return t("fallback.architecture.drawsTopic", { topic, terms });
       }
-      return topic ? t("fallback.architecture.drawsTopic", { topic, terms }) : t("fallback.architecture.drawsScreen");
     }
     const systemPurpose = this.systemPurpose();
     const runsMainWork = depth === 0 && ms.some((m) => m.triggerKind === "orchestrator");
@@ -17050,6 +17070,7 @@ async function runArchitectureOperation(input, runner, options) {
       log(`architecture read: stopped before attempt ${attempt}, no longer wanted`);
       return { approved: false, attempts: attempt - 1, output: lastSubmission, issues };
     }
+    options?.onAttempt?.(attempt, MAX_ATTEMPTS2);
     const fixFields = lastSubmission !== null && fieldRequests !== null ? { tree: lastSubmission, requests: fieldRequests } : null;
     const scope = fixFields ? `${fixFields.requests.reduce((n, r) => n + r.fields.length, 0)} field(s) of ${fixFields.requests.length} layer(s)` : "whole tree";
     const startedAt = Date.now();
@@ -17121,7 +17142,8 @@ function loadCachedArchitecture(evidence) {
 async function refineArchitectureWithAi(evidence, runner, options) {
   const cached = loadCachedArchitecture(evidence);
   if (cached) return cached;
-  if (!evidence.modules.some((m) => !m.tooling && !m.sharedKernel)) return null;
+  if (!architectureNeedsAi(evidence)) return null;
+  const startedAt = Date.now();
   const { input, unitFiles } = buildArchitectureOperationInput(evidence, buildDeterministicArchitectureDraft(evidence));
   const result = await runArchitectureOperation(
     input,
@@ -17130,7 +17152,7 @@ async function refineArchitectureWithAi(evidence, runner, options) {
       jsonMode: true,
       timeoutMs: opts?.timeoutMs ?? AI_CALL_TIMEOUT_MS2
     }),
-    { log: options?.log, beforeEachCall: options?.beforeEachCall }
+    { log: options?.log, beforeEachCall: options?.beforeEachCall, onAttempt: options?.onAttempt }
   );
   if (!result.approved || !result.output) return null;
   const layers = splitOversizedLeaves(result.output.layers, evidence, unitFiles);
@@ -17144,8 +17166,36 @@ async function refineArchitectureWithAi(evidence, runner, options) {
   const cacheKey = architectureCacheKey(evidence.signature, input.language);
   acceptedInMemory.set(cacheKey, payload);
   writeJsonCacheAtomic(cacheFileFor(cacheKey), payload);
+  recordArchitectureDuration(evidence.modules.length, Date.now() - startedAt);
   return finalizeArchitecture(layers, evidence, unitFiles, "ai", plainCallReasons(evidence));
 }
+function architectureNeedsAi(evidence) {
+  return evidence.modules.some((m) => !m.tooling && !m.sharedKernel);
+}
+var MAX_TIMINGS = 12;
+function timingsFile() {
+  return path15.join(getCacheDir(), "architecture-timings.json");
+}
+function readTimings() {
+  try {
+    const raw = JSON.parse(fs10.readFileSync(timingsFile(), "utf8"));
+    return Array.isArray(raw) ? raw.filter((t) => typeof t?.modules === "number" && typeof t?.ms === "number" && t.modules > 0 && t.ms > 0) : [];
+  } catch {
+    return [];
+  }
+}
+function recordArchitectureDuration(modules, ms) {
+  if (modules <= 0 || ms <= 0) return;
+  writeJsonCacheAtomic(timingsFile(), [...readTimings(), { modules, ms }].slice(-MAX_TIMINGS));
+}
+function estimateArchitectureDuration(modules) {
+  if (modules <= 0) return void 0;
+  const perModule = readTimings().map((t) => t.ms / t.modules).sort((a, b) => a - b);
+  const rate = perModule.length > 0 ? perModule[Math.floor(perModule.length / 2)] : TYPICAL_MS_PER_MODULE;
+  return Math.max(MIN_ESTIMATE_MS, Math.round(rate * modules));
+}
+var TYPICAL_MS_PER_MODULE = 500;
+var MIN_ESTIMATE_MS = 45e3;
 
 // src/core/shared-ai-run.ts
 var SharedAiRun = class {
@@ -17166,6 +17216,17 @@ var SharedAiRun = class {
     return this.wanters.some((w) => w());
   }
 };
+
+// src/core/target-key.ts
+function targetKey(target) {
+  return [
+    target.repoPath,
+    target.kind,
+    target.branchName ?? "",
+    target.baseRef ?? "",
+    target.prMetadata?.number ?? ""
+  ].join("|");
+}
 
 // src/core/design-draft-store.ts
 import crypto7 from "node:crypto";
@@ -22394,6 +22455,9 @@ function extractHumanProjectPurpose(description, repoName, scenarios, t) {
   }
   return "";
 }
+function architectureRunKey(evidence) {
+  return `${evidence.signature}:${evidence.language ?? ""}`;
+}
 var MoleCodeEngine = class extends EventEmitter {
   currentTargetOpts;
   snapshot = null;
@@ -22435,7 +22499,13 @@ var MoleCodeEngine = class extends EventEmitter {
   /** Signature (with language) of the semantic explanations the snapshot on screen should carry. */
   currentSemanticSignature = "";
   architectureRuns = /* @__PURE__ */ new Map();
+  /** When each running architecture read started and how long it is likely to take. */
+  architectureRunClock = /* @__PURE__ */ new Map();
   architectureFailures = /* @__PURE__ */ new Set();
+  /** Whether the AI can refine the architecture of what is on screen. */
+  architectureAiAvailable = false;
+  /** The deterministic tree of what is on screen, shown as the rough map if the AI read fails. */
+  deterministicArchitecture;
   semanticRuns = /* @__PURE__ */ new Map();
   /** The architecture read of the view on screen; other AI calls wait for it (`yieldToForegroundArchitecture`). */
   foregroundArchitectureRead = Promise.resolve();
@@ -22745,14 +22815,20 @@ var MoleCodeEngine = class extends EventEmitter {
    * AI explanations it does not have yet start in the background and stream in when they land.
    */
   present(view, options) {
+    const previous = this.architecture;
+    const sameTarget = this.snapshot !== null && targetKey(this.snapshot.target) === targetKey(view.analysis.target);
+    const sameLanguage = this.snapshot?.language === view.language;
     this.latestArchitectureEvidence = view.evidence;
-    this.architecture = view.architecture;
     this.currentSemanticSignature = view.semanticSignature;
+    this.architectureAiAvailable = this.aiAvailable(view.analysis) && !(process.env.MOLECODE_DISABLE_BG_AI === "1" && !this.aiCompleteFn);
+    if (!sameTarget || !sameLanguage) this.architectureFailures.delete(architectureRunKey(view.evidence));
+    const keepPrevious = sameTarget && previous?.source === "ai" && view.architecture.source === "deterministic" && this.architectureAiAvailable && architectureNeedsAi(view.evidence) && !this.architectureFailures.has(architectureRunKey(view.evidence));
+    this.architecture = keepPrevious ? previous : view.architecture;
+    this.deterministicArchitecture = view.architecture;
     const primary = [];
     if (this.aiAvailable(view.analysis)) {
       const evidence = view.evidence;
-      const architectureOnScreen = () => this.latestArchitectureEvidence?.signature === evidence.signature && this.latestArchitectureEvidence.language === evidence.language;
-      const architectureRead = view.architecture.source === "deterministic" ? this.refineArchitectureInBackground(evidence, view.analysis.target.repoPath, architectureOnScreen) : Promise.resolve();
+      const architectureRead = view.architecture.source === "deterministic" ? this.refineArchitectureInBackground(evidence, view.analysis.target.repoPath, this.architectureOnScreen(evidence)) : Promise.resolve();
       this.foregroundArchitectureRead = architectureRead;
       primary.push(architectureRead);
       if (!view.enriched) {
@@ -22868,11 +22944,12 @@ var MoleCodeEngine = class extends EventEmitter {
     this.emit("snapshot", this.snapshot);
   }
   compose(base) {
+    const refinement = this.architectureRefinement();
     const composed = {
       ...base,
       pinnedChanges: [...this.pinnedChanges],
       activeAgentRun: this.activeAgentRun,
-      architecture: this.architecture,
+      architecture: this.architecture && refinement ? { ...this.architecture, refinement } : this.architecture,
       designDraft: this.draftOf(base.target.repoPath)
     };
     const reading = this.readings.get(base) ?? (this.analysis && (this.sameReading.get(this.analysis) ?? this.analysis));
@@ -22887,24 +22964,71 @@ var MoleCodeEngine = class extends EventEmitter {
     return composed;
   }
   /**
+   * Whether the AI is still reading the code for the tree on screen, or can't. Only a deterministic
+   * tree that has behaviour to organise gets one; an AI tree, or one with nothing to organise, is final.
+   */
+  architectureRefinement() {
+    const model = this.architecture;
+    const evidence = this.latestArchitectureEvidence;
+    if (!model || !evidence || !architectureNeedsAi(evidence)) return void 0;
+    const key = architectureRunKey(evidence);
+    const updating = model.source === "ai" && (model.signature !== evidence.signature || model.language !== void 0 && evidence.language !== void 0 && model.language !== evidence.language);
+    if (model.source === "ai" && !updating) return void 0;
+    const clock = this.architectureRunClock.get(key);
+    if (clock) {
+      return { state: "reading", ...clock, moduleCount: evidence.modules.length, ...updating ? { updating } : {} };
+    }
+    if (updating) return void 0;
+    if (this.architectureFailures.has(key)) return { state: "failed" };
+    return this.architectureAiAvailable ? void 0 : { state: "unavailable" };
+  }
+  /** Whether the architecture of this evidence is the one on screen (a read for it is still wanted). */
+  architectureOnScreen(evidence) {
+    return () => this.latestArchitectureEvidence?.signature === evidence.signature && this.latestArchitectureEvidence.language === evidence.language;
+  }
+  /**
+   * Reads the architecture with AI again after it failed: the failure is forgotten and the read
+   * starts over, ahead of the other AI calls. Returns false when no AI can read it.
+   */
+  retryArchitecture() {
+    const evidence = this.latestArchitectureEvidence;
+    if (!evidence || !this.architectureAiAvailable || !this.snapshot) return false;
+    this.architectureFailures.delete(architectureRunKey(evidence));
+    const read = this.refineArchitectureInBackground(
+      evidence,
+      this.snapshot.target.repoPath,
+      this.architectureOnScreen(evidence)
+    );
+    this.foregroundArchitectureRead = read;
+    this.publish(this.snapshot);
+    return true;
+  }
+  /**
    * Runs the AI architecture operation once per module set and language, shared by whoever asks
    * for it, and swaps the refined tree in when it lands, as long as the repository still has the
    * same modules and that language is the one on screen. It makes no further attempt once nobody
    * wants the tree (the view left the screen and no prefetch waits for it); a read stopped that
-   * way is not a failure, so asking again starts a fresh one.
+   * way is not a failure, so asking again starts a fresh one. While it runs, the map's progress
+   * line reads its clock: when it started, about how long it takes, the round it is on.
    */
   refineArchitectureInBackground(evidence, repoPath, stillWanted) {
-    const runKey = `${evidence.signature}:${evidence.language ?? ""}`;
+    const runKey = architectureRunKey(evidence);
     const running = this.architectureRuns.get(runKey);
     if (running) return running.join(stillWanted);
-    if (process.env.MOLECODE_DISABLE_BG_AI === "1" && !this.aiCompleteFn || this.architectureFailures.has(runKey)) {
+    if (process.env.MOLECODE_DISABLE_BG_AI === "1" && !this.aiCompleteFn || this.architectureFailures.has(runKey) || !architectureNeedsAi(evidence)) {
       return Promise.resolve();
     }
     const shared = new SharedAiRun(stillWanted);
     let stopped = false;
     const leave = () => {
-      if (this.architectureRuns.get(runKey) === shared) this.architectureRuns.delete(runKey);
+      if (this.architectureRuns.get(runKey) !== shared) return;
+      this.architectureRuns.delete(runKey);
+      this.architectureRunClock.delete(runKey);
     };
+    this.architectureRunClock.set(runKey, {
+      startedAt: Date.now(),
+      estimateMs: estimateArchitectureDuration(evidence.modules.length)
+    });
     const run = refineArchitectureWithAi(evidence, this.aiCompleteFn ?? completePrompt, {
       cwd: repoPath,
       log: (message) => {
@@ -22915,17 +23039,31 @@ var MoleCodeEngine = class extends EventEmitter {
         stopped = this.disposed || !shared.wanted();
         if (stopped) leave();
         return !stopped;
+      },
+      // A second round means the AI is fixing its own draft: the progress line says so.
+      onAttempt: (attempt, maxAttempts) => {
+        const clock = this.architectureRunClock.get(runKey);
+        if (!clock || attempt === 1) return;
+        this.architectureRunClock.set(runKey, { ...clock, attempt, maxAttempts });
+        const latest = this.latestArchitectureEvidence;
+        if (latest && this.snapshot && architectureRunKey(latest) === runKey) this.publish(this.snapshot);
       }
     }).catch(() => null).then((model) => {
       leave();
-      if (!model) {
-        if (!stopped) this.architectureFailures.add(runKey);
-        return;
-      }
       const latest = this.latestArchitectureEvidence;
-      if (!latest || latest.signature !== model.signature || latest.language !== evidence.language || !this.snapshot) {
+      const onScreen = Boolean(latest && this.snapshot && architectureRunKey(latest) === runKey);
+      if (!model) {
+        if (stopped) return;
+        this.architectureFailures.add(runKey);
+        if (onScreen) {
+          if (this.deterministicArchitecture?.signature === latest.signature) {
+            this.architecture = this.deterministicArchitecture;
+          }
+          this.publish(this.snapshot);
+        }
         return;
       }
+      if (!onScreen || latest.signature !== model.signature) return;
       this.architecture = loadCachedArchitecture(latest) ?? model;
       this.publish(this.snapshot);
     });
@@ -23443,7 +23581,7 @@ var MoleCodeEngine = class extends EventEmitter {
       builtOn = draft.baseCommit ?? commit;
     }
     const place = builtDraft ? { startPoint: builtOn, targetBranch: reviewedPlace(snap.target).targetBranch } : void 0;
-    const targetKey = this.targetKey();
+    const targetKey2 = this.targetKey();
     const publishRun = (progress) => {
       this.activeAgentRun = progress;
       if (this.snapshot) this.snapshot = this.compose(this.snapshot);
@@ -23464,7 +23602,7 @@ var MoleCodeEngine = class extends EventEmitter {
     };
     if (result.status === "succeeded") {
       try {
-        await this.afterBuild(result, snap, req, builtDraft, place, targetKey, switches);
+        await this.afterBuild(result, snap, req, builtDraft, place, targetKey2, switches);
       } catch (err) {
         if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode] after the build: ${String(err)}
 `);
@@ -23472,7 +23610,7 @@ var MoleCodeEngine = class extends EventEmitter {
     }
     return finish();
   }
-  async afterBuild(result, snap, req, builtDraft, place, targetKey, switches) {
+  async afterBuild(result, snap, req, builtDraft, place, targetKey2, switches) {
     {
       const usedPins = (req.items?.length ?? 0) > 0 || !req.directInstruction && !req.improvementId && !builtDraft;
       if (usedPins) {
@@ -23483,7 +23621,7 @@ var MoleCodeEngine = class extends EventEmitter {
         deleteDesignDraft(snap.target.repoPath);
         if (this.designDraftRepo === snap.target.repoPath) this.designDraft = void 0;
       }
-      if (this.targetKey() !== targetKey || this.readGeneration !== switches) {
+      if (this.targetKey() !== targetKey2 || this.readGeneration !== switches) {
         if (this.designDraftRepo === snap.target.repoPath) this.publishDraft();
         return;
       }
@@ -25191,7 +25329,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "6eef922e7f5e" : "dev";
+var BUILD_ID = true ? "fae2e76e0251" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {
@@ -25585,6 +25723,10 @@ data: ${JSON.stringify({ connected: true })}
       if (req.method === "POST" && pathname === "/api/refresh") {
         const snap = await engine.refresh();
         sendJson(res, 200, toLeanClientSnapshot(snap), { headers: snapshotHeaders(snap) });
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/architecture/retry") {
+        sendJson(res, engine.retryArchitecture() ? 202 : 409, {});
         return;
       }
       if (req.method === "POST" && pathname === "/api/ask") {
