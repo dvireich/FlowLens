@@ -4875,6 +4875,10 @@ textarea {
 }
 
 /* Target switcher: why a switch failed, the Local tab, the folder browser and "Back to …". */
+/* Notices under the top bar sit below the working line's band when it shows. */
+.fl-map-omnibar-zone > .fl-target-inline-error {
+  margin-top: var(--fl-chrome-working-band, 0px);
+}
 .fl-target-inline-error {
   margin: 0;
   padding: 7px 9px;

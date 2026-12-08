@@ -1421,7 +1421,7 @@ export function App() {
             title={t("targets.loading.title", { target: targetLoad.label })}
             phase={t(`targets.loading.phases.${targetLoad.step}`)}
             count={
-              targetLoad.total ? { done: targetLoad.done ?? 0, total: targetLoad.total } : undefined
+              targetLoad.done !== undefined ? { done: targetLoad.done, total: targetLoad.total } : undefined
             }
             startedAt={targetLoad.startedAt}
           />

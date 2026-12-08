@@ -315,7 +315,7 @@ export class MoleCodeEngine extends EventEmitter {
       if (analysis.graph.nodes.length === 0 && (this.snapshot?.nodes.length ?? 0) > 0) {
         throw emptyTarget(analysis.target.repoPath);
       }
-      progress.report({ phase: "analysing" });
+      progress.report({ phase: "analysing", done: undefined, total: undefined });
       this.currentTargetOpts = next;
       this.commitAnalysis(analysis);
       const snap = this.present(this.buildView(analysis, this.getLanguage()), {
@@ -430,7 +430,17 @@ export class MoleCodeEngine extends EventEmitter {
     const [analysis, capabilities] = await Promise.all([
       analyzeRepositoryGraph(resolvedTarget, {
         forceWorkers: this.forceWorkers,
-        onProgress: progress ? (done, total) => progress.report({ done, total }) : undefined
+        onProgress: progress ? (done, total) => progress.report({ phase: "reading", done, total }) : undefined,
+        onComparing: progress
+          ? () => progress.report({ phase: "comparing", done: undefined, total: undefined })
+          : undefined,
+        onBuilding: progress
+          ? async () => {
+              progress.report({ phase: "analysing", done: undefined, total: undefined });
+              // Working out the map holds the event loop for a while: let the step go out first.
+              await new Promise<void>((resolve) => setImmediate(resolve));
+            }
+          : undefined
       }),
       detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge)
     ]);

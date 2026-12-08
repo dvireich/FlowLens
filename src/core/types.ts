@@ -217,7 +217,7 @@ export interface ResolvedTarget {
 }
 
 /** Steps of opening a target the server reports; drawing the map is the browser's own last step. */
-export type TargetLoadPhase = "resolving" | "reading" | "analysing";
+export type TargetLoadPhase = "resolving" | "reading" | "comparing" | "analysing";
 
 /** How far a target switch is, sent to every open map while it runs. */
 export interface TargetLoadProgress {

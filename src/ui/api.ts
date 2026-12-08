@@ -1732,7 +1732,7 @@ export async function switchTarget(payload: TargetSwitchPayload): Promise<MoleCo
   return normalizeSnapshot(data);
 }
 
-const TARGET_LOAD_PHASES = new Set(["resolving", "reading", "analysing", "finished"]);
+const TARGET_LOAD_PHASES = new Set(["resolving", "reading", "comparing", "analysing", "finished"]);
 
 function normalizeTargetProgress(raw: Record<string, unknown>): TargetLoadProgress | null {
   const phase = asString(raw.phase);

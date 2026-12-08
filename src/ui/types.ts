@@ -244,7 +244,7 @@ export interface TargetSwitchPayload {
 }
 
 /** Steps of opening a target the server reports (`progress` events); `finished` ends it. */
-export type TargetLoadPhase = "resolving" | "reading" | "analysing" | "finished";
+export type TargetLoadPhase = "resolving" | "reading" | "comparing" | "analysing" | "finished";
 
 /** How far a target switch is, as the server reports it to every open map. */
 export interface TargetLoadProgress {

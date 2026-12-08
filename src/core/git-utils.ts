@@ -32,7 +32,12 @@ export interface IndexedSourceFileEntry {
 export interface ReadIndexedSourceTreeOptions {
   onlyPaths?: Set<string>;
   manifestPathsOut?: string[];
+  /** Source files found so far while a working tree is read (the total is not known yet). */
+  onFound?: (found: number) => void;
 }
+
+/** A working-tree read gives the event loop back this often, so the server stays responsive. */
+const WALK_SLICE_MS = 8;
 
 export async function runCmd(
   cmd: string,
@@ -601,13 +606,23 @@ export async function readIndexedSourceTree(
       }
     };
 
+    // Reading a large tree takes seconds: it yields every WALK_SLICE_MS so the server keeps
+    // answering (and says how far it is) instead of freezing for the whole read.
+    let sliceStart = Date.now();
+    const yieldNow = async (): Promise<void> => {
+      if (Date.now() - sliceStart < WALK_SLICE_MS) return;
+      options?.onFound?.(entries.length);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      sliceStart = Date.now();
+    };
     if (normalizedOnlyPaths) {
       for (const relPath of normalizedOnlyPaths) {
         const absPath = path.join(repoPath, ...relPath.split("/"));
         inspectWorkingFile(relPath, absPath);
+        await yieldNow();
       }
     } else {
-      const walk = (dir: string, relPrefix = ""): void => {
+      const walk = async (dir: string, relPrefix = ""): Promise<void> => {
         let dirEntries: fs.Dirent[];
         try {
           dirEntries = fs.readdirSync(dir, { withFileTypes: true });
@@ -619,7 +634,7 @@ export async function readIndexedSourceTree(
             if (IGNORED_DIRS.has(entry.name.toLowerCase()) || IGNORED_DIRS.has(entry.name)) {
               continue;
             }
-            walk(
+            await walk(
               path.join(dir, entry.name),
               relPrefix ? `${relPrefix}/${entry.name}` : entry.name
             );
@@ -629,10 +644,11 @@ export async function readIndexedSourceTree(
               options.manifestPathsOut.push(relPath);
             }
             inspectWorkingFile(relPath, path.join(dir, entry.name));
+            await yieldNow();
           }
         }
       };
-      walk(repoPath);
+      await walk(repoPath);
     }
 
     entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));

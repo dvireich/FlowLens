@@ -174,7 +174,9 @@ describe("Switching what the map shows", () => {
     engine.on("load-progress", (p: TargetLoadProgress) => events.push(p));
 
     await engine.loadTarget({ kind: "working", input: repoB });
-    expect(events.map((e) => e.phase).filter((p, i, all) => p !== all[i - 1])).toEqual([
+    // "comparing" shows only while git is still working out the changes after the files are read.
+    const steps = events.map((e) => e.phase).filter((p) => p !== "comparing");
+    expect(steps.filter((p, i, all) => p !== all[i - 1])).toEqual([
       "resolving",
       "reading",
       "analysing",

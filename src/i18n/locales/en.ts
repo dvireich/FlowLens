@@ -458,6 +458,7 @@ export const en = {
       phases: {
         resolving: "Finding the repository",
         reading: "Reading its files",
+        comparing: "Checking what changed since the last commit",
         analysing: "Working out how the parts fit together",
         drawing: "Drawing the map"
       }
@@ -473,6 +474,7 @@ export const en = {
   },
   workingLine: {
     count: "{done} of {total}",
+    countOpen: "{done} so far",
     elapsed: "{seconds}s",
     remaining: "about {seconds}s left",
     remainingMinutes: "about {minutes} min left",

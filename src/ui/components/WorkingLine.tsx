@@ -6,7 +6,8 @@ import "./WorkingLine.css";
 
 export interface WorkingLineCount {
   done: number;
-  total: number;
+  /** Without a total the count reads "120 so far" and the bar keeps moving. */
+  total?: number;
 }
 
 export interface WorkingLineProps {
@@ -19,7 +20,7 @@ export interface WorkingLineProps {
   title: string;
   /** The step it is on now, already translated ("Reading its files"). */
   phase?: string;
-  /** How far the step is, shown as "120 of 574" with a filling bar. */
+  /** How far the step is: "120 of 574" with a filling bar, or "120 so far" without a total. */
   count?: WorkingLineCount;
   /** When the work started (epoch ms); without it no elapsed time is shown. */
   startedAt?: number;
@@ -79,7 +80,7 @@ export function WorkingLine({
       ? Math.ceil((startedAt + estimateMs - now) / 1000)
       : 0;
   const fraction =
-    count && count.total > 0 ? Math.min(1, Math.max(0, count.done / count.total)) : null;
+    count?.total ? Math.min(1, Math.max(0, count.done / count.total)) : null;
   const detail = failed ? error! : phase;
   // Past a minute the elapsed time reads like a clock ("4:43"), left to right in every language.
   const duration = (seconds: number, key: "elapsed" | "remaining"): string =>
@@ -109,11 +110,13 @@ export function WorkingLine({
         <span className="fl-working-line-title">{title}</span>
         {detail && <span className="fl-working-line-phase">{detail}</span>}
       </span>
-      {working && count && count.total > 0 && (
+      {working && count && (count.total || count.done > 0) ? (
         <span className="fl-working-line-meta" data-testid={`${testId}-count`}>
-          {t("workingLine.count", { done: count.done, total: count.total })}
+          {count.total
+            ? t("workingLine.count", { done: count.done, total: count.total })
+            : t("workingLine.countOpen", { done: count.done })}
         </span>
-      )}
+      ) : null}
       {working && remainingSeconds > 0 ? (
         <span className="fl-working-line-meta">{duration(remainingSeconds, "remaining")}</span>
       ) : (

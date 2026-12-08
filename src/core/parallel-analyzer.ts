@@ -20,8 +20,15 @@ export interface UncachedFileInput {
 export interface ParallelAnalyzeOptions {
   forceWorkers?: boolean;
   maxWorkers?: number;
-  /** Files read so far out of all the files to read, reported as they are parsed. */
-  onProgress?: (done: number, total: number) => void;
+  /**
+   * Files read so far: first while they are found (no total yet), then out of all of them as they
+   * are parsed.
+   */
+  onProgress?: (done: number, total?: number) => void;
+  /** The files are read and git is still working out what changed since the base. */
+  onComparing?: () => void;
+  /** Everything is read; the map is about to be worked out in one go. */
+  onBuilding?: () => void | Promise<void>;
 }
 
 export interface ParallelParseOutcome {
@@ -31,6 +38,8 @@ export interface ParallelParseOutcome {
 }
 
 const WORKER_FILE_THRESHOLD = 24;
+/** Reading cached parses gives the event loop back this often. */
+const LOOKUP_SLICE_MS = 8;
 /** How often a parse worker says how far it is, in files. */
 const WORKER_PROGRESS_EVERY = 8;
 
@@ -240,12 +249,20 @@ export async function analyzeIndexedFiles(
   const cachedResults: ParsedFileResult[] = [];
   const missingEntries: IndexedSourceFileEntry[] = [];
 
+  // Each cached file is read from disk: on a large tree that takes seconds, so the loop gives the
+  // event loop back every LOOKUP_SLICE_MS and says how far it is.
+  let sliceStart = Date.now();
   for (const entry of entries) {
     const cached = getCachedParsedFile(entry.path, entry.blobSha);
     if (cached) {
       cachedResults.push(cached);
     } else {
       missingEntries.push(entry);
+    }
+    if (Date.now() - sliceStart >= LOOKUP_SLICE_MS) {
+      options?.onProgress?.(cachedResults.length, total);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      sliceStart = Date.now();
     }
   }
 
