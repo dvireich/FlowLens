@@ -22,6 +22,7 @@ import {
   fetchAuthStatus,
   fetchFlowDetail,
   fetchNodeDetail,
+  keepSnapshotIdentity,
   setDetailScope,
   fetchLayerDetail,
   fetchSettings,
@@ -74,6 +75,7 @@ import { SheetControlChips } from "./components/SheetControlChips";
 import { WorldMapCanvas } from "./components/WorldMapCanvas";
 import { WorkingLine } from "./components/WorkingLine";
 import { useTargetLoad } from "./useTargetLoad";
+import { keepLoadedStepCode } from "./keepLoadedStepCode";
 import { registerDynamicConcepts } from "./concepts";
 import {
   findNodeForFile,
@@ -91,7 +93,6 @@ import type {
   AgentRunState,
   ApplyChangesRequest,
   ArchNode,
-  FlowScenario,
   ArchitectureLayerDetail,
   AuthStatusPayload,
   CodeSheetState,
@@ -133,33 +134,6 @@ function applyDocumentTheme(theme: UiTheme): void {
     // Ignore storage quota errors
   }
 }
-
-/**
- * A snapshot of the same target read again (a live update, a refresh) arrives lean: steps whose
- * code was already loaded keep it, so an open journey sheet never goes blank while it reloads.
- */
-function keepLoadedStepCode(prev: MoleCodeSnapshot, next: MoleCodeSnapshot): MoleCodeSnapshot {
-  const loaded = new Map<string, FlowScenario["steps"][number]>();
-  for (const sc of prev.scenarios ?? []) {
-    for (const st of sc.steps) if (st.codeSnippet) loaded.set(st.id, st);
-  }
-  if (loaded.size === 0) return next;
-  let changed = false;
-  const scenarios = (next.scenarios ?? []).map((sc) => {
-    if (!sc.steps.some((st) => !st.codeSnippet && loaded.has(st.id))) return sc;
-    changed = true;
-    return {
-      ...sc,
-      steps: sc.steps.map((st) => {
-        const had = !st.codeSnippet ? loaded.get(st.id) : undefined;
-        return had
-          ? { ...st, codeSnippet: had.codeSnippet, diffHunk: had.diffHunk, decisions: had.decisions, contracts: had.contracts }
-          : st;
-      })
-    };
-  });
-  return changed ? { ...next, scenarios } : next;
-}
 export function App() {
   const { t, dir, language, setLanguage } = useI18n();
   const applyLanguagePreference = useCallback(
@@ -181,6 +155,8 @@ export function App() {
     clear: clearTargetLoad,
     abandonForeign: abandonForeignTargetLoad
   } = useTargetLoad(snapshot);
+  /** Journeys whose code was carried over from the map before: loaded afresh when opened. */
+  const carriedFlowsRef = useRef<Set<string>>(new Set());
   /** Code, methods and fields of nodes opened on a lean map, beside the snapshot (never in it). */
   const [nodeDetails, setNodeDetails] = useState<Record<string, ArchNode>>({});
   const switchInFlightRef = useRef(false);
@@ -273,7 +249,10 @@ export function App() {
     const prev = snapshotRef.current;
     const targetChanged = !prev || targetKey(prev.target) !== targetKey(incoming.target);
     // The same place, read again: code already loaded for journeys stays until it loads afresh.
-    const next = targetChanged || !prev ? incoming : keepLoadedStepCode(prev, incoming);
+    const kept = targetChanged || !prev ? null : keepLoadedStepCode(prev, incoming);
+    const next = kept?.snapshot ?? incoming;
+    // Carried code is a placeholder: an open journey sheet loads it afresh for this snapshot.
+    carriedFlowsRef.current = kept?.carried ?? new Set();
     setDetailScope(targetKey(next.target), incoming);
     clearClientFlowDetailCache();
     clearClientLayerDetailCache();
@@ -618,7 +597,8 @@ export function App() {
           ...prev,
           [flowId]: detail.layers
         }));
-        if (!alreadyHasCode) {
+        // A forced reload replaces code carried over from the map before (it may be stale).
+        if (!alreadyHasCode || forceReload) {
           setSnapshot((prev) => {
             if (!prev) return prev;
             const nextScenarios = (prev.scenarios ?? []).map((sc) =>
@@ -628,11 +608,11 @@ export function App() {
             const nextNodes = prev.nodes.map(
               (n) => detailNodeById.get(n.id) ?? n
             );
-            return {
+            return keepSnapshotIdentity(prev, {
               ...prev,
               scenarios: nextScenarios,
               nodes: nextNodes
-            };
+            });
           });
         }
       });
@@ -749,12 +729,15 @@ export function App() {
     };
   }, [codeSheetNodeId, snapshot]);
 
-  // An open journey code sheet on a lean map: its flow's code loads again after a live update.
+  // An open journey code sheet on a lean map: its flow's code loads again after each update (the
+  // code carried over from the map before stays on screen until it arrives).
   const codeSheetFlowId = codeSheet?.lens === "scenarios" ? codeSheet.scenarioId ?? null : null;
   useEffect(() => {
     if (!codeSheetFlowId || !snapshot) return;
     const flow = (snapshot.scenarios ?? []).find((s) => s.id === codeSheetFlowId);
-    if (!flow || flow.steps.every((st) => Boolean(st.codeSnippet))) return;
+    if (!flow) return;
+    const carried = carriedFlowsRef.current.delete(codeSheetFlowId);
+    if (!carried && flow.steps.every((st) => Boolean(st.codeSnippet))) return;
     void hydrateFlowDetail(codeSheetFlowId, true);
   }, [codeSheetFlowId, snapshot, hydrateFlowDetail]);
 
@@ -1075,11 +1058,12 @@ export function App() {
     try {
       clearClientFlowDetailCache();
       clearClientLayerDetailCache();
-      // The map goes on screen as soon as it is read (unless a newer one overtook it); the
-      // accounts come on their own.
+      // The map goes on screen as soon as it is read (unless a newer one overtook it, or a switch
+      // is under way: its map decides); the accounts come on their own.
       void fetchAuthStatus().then(setAuthStatus).catch(() => undefined);
+      if (switchInFlightRef.current) return;
       const nextSnap = await refreshSnapshot();
-      if (nextSnap) showSnapshot(nextSnap);
+      if (nextSnap && !switchInFlightRef.current) showSnapshot(nextSnap);
     } catch (err) {
       showTransientError(
         err instanceof Error ? err.message : translate("app.errors.refresh")
@@ -1095,14 +1079,14 @@ export function App() {
       try {
         const { item, snapshot: nextSnap } = await addPinnedChange(draft);
         if (nextSnap) {
-          setSnapshot(nextSnap);
+          showSnapshot(nextSnap);
         } else if (item) {
           setSnapshot((prev) =>
             prev
-              ? {
+              ? keepSnapshotIdentity(prev, {
                   ...prev,
                   pinnedChanges: [...prev.pinnedChanges, item]
-                }
+                })
               : prev
           );
         }
@@ -1153,11 +1137,11 @@ export function App() {
         setAgentRun(run);
       }
       if (nextSnap) {
-        setSnapshot(nextSnap);
+        showSnapshot(nextSnap);
       } else {
         const refreshed = await refreshSnapshot().catch(() => null);
         if (refreshed) {
-          setSnapshot(refreshed);
+          showSnapshot(refreshed);
         }
       }
     } catch (err) {
@@ -1203,7 +1187,7 @@ export function App() {
         setAuthStatus(nextAuth);
         const refreshed = await refreshSnapshot().catch(() => null);
         if (refreshed) {
-          setSnapshot(refreshed);
+          showSnapshot(refreshed);
         }
       } catch (err) {
         showTransientError(
@@ -1221,7 +1205,7 @@ export function App() {
         setAuthStatus(nextAuth);
         const refreshed = await refreshSnapshot().catch(() => null);
         if (refreshed) {
-          setSnapshot(refreshed);
+          showSnapshot(refreshed);
         }
       } catch (err) {
         showTransientError(
@@ -1240,11 +1224,11 @@ export function App() {
           mergeMethod
         });
         if (res.snapshot) {
-          setSnapshot(res.snapshot);
+          showSnapshot(res.snapshot);
         } else {
           const nextSnap = await refreshSnapshot().catch(() => null);
           if (nextSnap) {
-            setSnapshot(nextSnap);
+            showSnapshot(nextSnap);
           }
         }
       } catch (err) {

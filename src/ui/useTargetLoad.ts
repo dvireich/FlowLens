@@ -80,6 +80,11 @@ export function useTargetLoad(snapshotOnScreen: unknown) {
   const loadRef = useRef<TargetLoad | null>(null);
   const snapshotOnScreenRef = useRef(snapshotOnScreen);
   snapshotOnScreenRef.current = snapshotOnScreen;
+  /** The map actually committed to the screen (a render in progress is not it yet). */
+  const committedRef = useRef(snapshotOnScreen);
+  useEffect(() => {
+    committedRef.current = snapshotOnScreen;
+  }, [snapshotOnScreen]);
   /** While drawing: the map that was on screen before, and who waits for the new one. */
   const drawingRef = useRef<{ before: unknown; done: () => void } | null>(null);
   /** Switches (server ids and own request ids) that are over. */
@@ -143,7 +148,7 @@ export function useTargetLoad(snapshotOnScreen: unknown) {
       if (!prev) return;
       const awaited = progress.snapshotId ?? "";
       // Already on screen (or it failed and the old map stays): over now. Otherwise wait for it.
-      if (!awaited || !isNewerSnapshotId(awaited, snapshotIdOf(snapshotOnScreenRef.current))) {
+      if (!awaited || !isNewerSnapshotId(awaited, snapshotIdOf(committedRef.current))) {
         end();
         return;
       }

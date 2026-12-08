@@ -12,7 +12,6 @@ import {
   SYSTEM_SCOPE_ID
 } from "../core/map-layers.js";
 import type { MoleCodeSnapshot, LayerDepthLevel, TargetLoadProgress } from "../core/types.js";
-import { targetKey } from "../core/target-key.js";
 import {
   invalidateConnectedAccountsCache,
   mergeForgePullRequest,
@@ -133,7 +132,7 @@ function sendJson(
           "Access-Control-Allow-Origin": "*",
           "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type",
-          "Access-Control-Expose-Headers": SNAPSHOT_ID_HEADER
+          "Access-Control-Expose-Headers": `${SNAPSHOT_ID_HEADER}, ${ANALYSIS_ID_HEADER}`
         })
   });
   res.end(body);
@@ -190,6 +189,8 @@ function toLeanClientSnapshot(snap: MoleCodeSnapshot): MoleCodeSnapshot {
 
 /** Header that carries the id of the snapshot a switch answered with (see `snapshotSseFrame`). */
 export const SNAPSHOT_ID_HEADER = "X-MoleCode-Snapshot-Id";
+/** Header naming the reading of the code a snapshot or a detail comes from (see `registerSnapshot`). */
+export const ANALYSIS_ID_HEADER = "X-MoleCode-Analysis";
 
 /** Two stored settings that differ at most in the explanation language. */
 function sameApartFromLanguage(
@@ -254,31 +255,48 @@ export async function startMoleCodeServer(
     }
     return id;
   };
-  /** The target each recent snapshot id was of, so a detail request can be checked against it. */
-  const snapshotTargets = new Map<string, string>();
-  const SNAPSHOT_TARGETS_KEPT = 256;
+  // Every reading of the code (a switch, a refresh) is one analysis; the AI's explanations re-publish
+  // the same analysis. Details (code, lines, members) belong to one analysis: a detail asked for from
+  // a map of another one is refused (409), so old lines never meet new code, nor one repository
+  // another's.
+  let analysisSeq = 0;
+  engine.on("analysis", () => {
+    analysisSeq++;
+  });
+  const latestAnalysisId = (): string => `${serverStart}.${analysisSeq.toString(36)}`;
+  /** The analysis each recent snapshot id came from. */
+  const snapshotAnalyses = new Map<string, string>();
+  const SNAPSHOT_IDS_KEPT = 256;
   const registerSnapshot = (snap: MoleCodeSnapshot): string => {
     const id = snapshotIdOf(snap);
-    if (!snapshotTargets.has(id)) {
-      snapshotTargets.set(id, targetKey(snap.target));
-      if (snapshotTargets.size > SNAPSHOT_TARGETS_KEPT) {
-        snapshotTargets.delete(snapshotTargets.keys().next().value!);
+    if (!snapshotAnalyses.has(id)) {
+      snapshotAnalyses.set(id, latestAnalysisId());
+      if (snapshotAnalyses.size > SNAPSHOT_IDS_KEPT) {
+        snapshotAnalyses.delete(snapshotAnalyses.keys().next().value!);
       }
     }
     return id;
   };
+  const snapshotHeaders = (snap: MoleCodeSnapshot): Record<string, string> => {
+    const id = registerSnapshot(snap);
+    return { [SNAPSHOT_ID_HEADER]: id, [ANALYSIS_ID_HEADER]: snapshotAnalyses.get(id)! };
+  };
   /**
-   * A detail asked for from a map of another target than the one the server now holds: answering
-   * would put another repository's data on that map, so it is refused (409) and asked again later.
+   * The snapshot a detail is read from, checked against the one the asking map shows: the same
+   * analysis, or 409 (null). The answer is built from this very snapshot, never a later one.
    */
-  const refuseStaleDetail = async (reqUrl: URL, res: http.ServerResponse): Promise<boolean> => {
+  const detailSnapshot = async (
+    reqUrl: URL,
+    res: http.ServerResponse
+  ): Promise<{ snap: MoleCodeSnapshot; analysis: string } | null> => {
+    const snap = await engine.getSnapshot();
+    const analysis = snapshotAnalyses.get(registerSnapshot(snap))!;
     const asked = reqUrl.searchParams.get("snapshot");
-    if (!asked) return false;
-    const current = await engine.getSnapshot();
-    registerSnapshot(current);
-    if (snapshotTargets.get(asked) === targetKey(current.target)) return false;
-    sendJson(res, 409, { error: "The map changed while this was asked.", code: "stale_snapshot" });
-    return true;
+    if (asked && snapshotAnalyses.get(asked) !== analysis) {
+      sendJson(res, 409, { error: "The map changed while this was asked.", code: "stale_snapshot" });
+      return null;
+    }
+    return { snap, analysis };
   };
 
   const snapshotSseFrame = (snap: MoleCodeSnapshot): string => {
@@ -359,22 +377,23 @@ export async function startMoleCodeServer(
         const snap = await engine.getSnapshot();
         const lean = reqUrl.searchParams.get("lod") === "0";
         sendJson(res, 200, lean ? toLeanClientSnapshot(snap) : toClientSnapshot(snap), {
-          headers: { [SNAPSHOT_ID_HEADER]: registerSnapshot(snap) }
+          headers: snapshotHeaders(snap)
         });
         return;
       }
 
       if (req.method === "GET" && pathname === "/api/layers") {
-        if (await refuseStaleDetail(reqUrl, res)) return;
+        const read = await detailSnapshot(reqUrl, res);
+        if (!read) return;
+        const { snap, analysis } = read;
         const level = Number(reqUrl.searchParams.get("level") ?? "0");
         const scopeId = reqUrl.searchParams.get("scope") ?? SYSTEM_SCOPE_ID;
         if (![0, 1, 2, 3].includes(level)) {
           sendJson(res, 400, { error: "Query 'level' must be 0, 1, 2 or 3." });
           return;
         }
-        const snap = await engine.getSnapshot();
         const layers = produceScopedLayers(snap, level as LayerDepthLevel, scopeId);
-        sendJson(res, 200, { level, scopeId, layers });
+        sendJson(res, 200, { level, scopeId, layers }, { headers: { [ANALYSIS_ID_HEADER]: analysis } });
         return;
       }
 
@@ -388,8 +407,9 @@ export async function startMoleCodeServer(
           pathname.length - "/detail".length
         );
         const flowId = decodeURIComponent(rawId);
-        if (await refuseStaleDetail(reqUrl, res)) return;
-        const snap = await engine.getSnapshot();
+        const read = await detailSnapshot(reqUrl, res);
+        if (!read) return;
+        const { snap, analysis } = read;
         const flow = (snap.scenarios ?? []).find((s) => s.id === flowId);
         if (!flow) {
           sendJson(res, 404, { error: `Flow '${flowId}' not found.` });
@@ -404,15 +424,16 @@ export async function startMoleCodeServer(
         }
         const nodes = snap.nodes.filter((n) => refNodeIds.has(n.id));
         const layers = produceScopedFlowLayers(snap, flow.id);
-        sendJson(res, 200, { flow, nodes, layers });
+        sendJson(res, 200, { flow, nodes, layers }, { headers: { [ANALYSIS_ID_HEADER]: analysis } });
         return;
       }
 
       // Architecture layer, lazily: its sub-layers, calls, flows, modules and scoped overlays.
       if (req.method === "GET" && pathname.startsWith("/api/layer/")) {
         const layerId = decodeURIComponent(pathname.slice("/api/layer/".length));
-        if (await refuseStaleDetail(reqUrl, res)) return;
-        const snap = await engine.getSnapshot();
+        const read = await detailSnapshot(reqUrl, res);
+        if (!read) return;
+        const { snap, analysis } = read;
         const detail = buildArchitectureLayerDetail(
           snap,
           layerId,
@@ -422,7 +443,7 @@ export async function startMoleCodeServer(
           sendJson(res, 404, { error: `Layer '${layerId}' not found.` });
           return;
         }
-        sendJson(res, 200, detail);
+        sendJson(res, 200, detail, { headers: { [ANALYSIS_ID_HEADER]: analysis } });
         return;
       }
 
@@ -436,14 +457,15 @@ export async function startMoleCodeServer(
           pathname.length - "/detail".length
         );
         const nodeId = decodeURIComponent(rawId);
-        if (await refuseStaleDetail(reqUrl, res)) return;
-        const snap = await engine.getSnapshot();
+        const read = await detailSnapshot(reqUrl, res);
+        if (!read) return;
+        const { snap, analysis } = read;
         const node = snap.nodes.find((n) => n.id === nodeId);
         if (!node) {
           sendJson(res, 404, { error: `Node '${nodeId}' not found.` });
           return;
         }
-        sendJson(res, 200, { node });
+        sendJson(res, 200, { node }, { headers: { [ANALYSIS_ID_HEADER]: analysis } });
         return;
       }
 
@@ -471,7 +493,7 @@ export async function startMoleCodeServer(
             cwd: body.repoPath?.trim() ? body.repoPath : undefined
           }, { requestId: typeof body.requestId === "string" ? body.requestId.slice(0, 64) : undefined });
           sendJson(res, 200, toLeanClientSnapshot(snap), {
-            headers: { [SNAPSHOT_ID_HEADER]: registerSnapshot(snap) }
+            headers: snapshotHeaders(snap)
           });
         } catch (err) {
           if (!(err instanceof TargetResolutionError)) throw err;
@@ -505,9 +527,7 @@ export async function startMoleCodeServer(
 
       if (req.method === "POST" && pathname === "/api/refresh") {
         const snap = await engine.refresh();
-        sendJson(res, 200, toLeanClientSnapshot(snap), {
-          headers: { [SNAPSHOT_ID_HEADER]: registerSnapshot(snap) }
-        });
+        sendJson(res, 200, toLeanClientSnapshot(snap), { headers: snapshotHeaders(snap) });
         return;
       }
 

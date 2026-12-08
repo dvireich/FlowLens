@@ -1439,26 +1439,48 @@ const inFlightFlowDetail = new Map<
  */
 let detailScope = "";
 let shownSnapshotId = "";
+/** The reading of the code the map on screen comes from; details from another are never shown. */
+let shownAnalysis = "";
+const ANALYSIS_ID_HEADER = "X-MoleCode-Analysis";
 
-/** The id the server gave a snapshot (from its answer), or "" for one it did not name. */
-const snapshotIds = new WeakMap<object, string>();
+/** The id and analysis the server gave a snapshot (from its answer). */
+const snapshotIdentity = new WeakMap<object, { id: string; analysis: string }>();
 
 export function snapshotIdOf(snapshot: unknown): string {
-  return snapshot && typeof snapshot === "object" ? snapshotIds.get(snapshot) ?? "" : "";
+  return snapshot && typeof snapshot === "object" ? snapshotIdentity.get(snapshot)?.id ?? "" : "";
 }
 
-function withSnapshotId(snapshot: MoleCodeSnapshot, id: string): MoleCodeSnapshot {
-  if (id) snapshotIds.set(snapshot, id);
+function withSnapshotId(snapshot: MoleCodeSnapshot, id: string, headers?: Headers): MoleCodeSnapshot {
+  if (id) snapshotIdentity.set(snapshot, { id, analysis: headers?.get(ANALYSIS_ID_HEADER) ?? "" });
   return snapshot;
 }
 
-/** Call with the snapshot put on screen; a new target empties every detail cache. */
+/** A copy of a snapshot (code merged in, a hydrated flow) is still that snapshot. */
+export function keepSnapshotIdentity<T extends object>(from: object, copy: T): T {
+  const identity = snapshotIdentity.get(from);
+  if (identity && copy !== from) snapshotIdentity.set(copy, identity);
+  return copy;
+}
+
+/**
+ * Call with the snapshot put on screen. Another analysis (a switch, a refresh, another target)
+ * empties every detail cache; the AI re-publishing the same analysis keeps them.
+ */
 export function setDetailScope(scope: string, snapshot: MoleCodeSnapshot): void {
-  shownSnapshotId = snapshotIdOf(snapshot) || shownSnapshotId;
-  if (scope === detailScope) return;
-  detailScope = scope;
+  const identity = snapshotIdentity.get(snapshot);
+  shownSnapshotId = identity?.id || shownSnapshotId;
+  shownAnalysis = identity?.analysis ?? "";
+  const nextScope = `${scope}#${shownAnalysis}`;
+  if (nextScope === detailScope) return;
+  detailScope = nextScope;
   clearClientFlowDetailCache();
   clearClientLayerDetailCache();
+}
+
+/** A detail answer belongs on the map on screen: same scope, and the same analysis. */
+function answersShownMap(scope: string, headers: Headers): boolean {
+  const analysis = headers.get(ANALYSIS_ID_HEADER) ?? "";
+  return scope === detailScope && (!analysis || !shownAnalysis || analysis === shownAnalysis);
 }
 
 /** A detail URL that names the snapshot on screen, so the server can refuse another target's. */
@@ -1493,7 +1515,7 @@ export function fetchNodeDetail(nodeId: string): Promise<ArchNode | null> {
   const req: Promise<ArchNode | null> = requestJson<{ node?: unknown }>(
     detailUrl(`/api/node/${encodeURIComponent(nodeId)}/detail`)
   )
-    .then(({ data }) => (scope === detailScope && data?.node ? normalizeNode(data.node, 0) : null))
+    .then(({ data, headers }) => (answersShownMap(scope, headers) && data?.node ? normalizeNode(data.node, 0) : null))
     .catch(() => {
       if (nodeDetailCache.get(nodeId) === req) nodeDetailCache.delete(nodeId);
       return null;
@@ -1526,8 +1548,8 @@ export async function fetchFlowDetail(
     nodes?: unknown[];
     layers?: unknown[];
   }>(detailUrl(`/api/flow/${encodeURIComponent(flowId)}/detail`))
-    .then(({ data }) => {
-      if (scope !== detailScope) return null;
+    .then(({ data, headers }) => {
+      if (!answersShownMap(scope, headers)) return null;
       if (!data?.flow) return null;
       const normalized = {
         flow: normalizeScenario(data.flow, 0),
@@ -1557,8 +1579,8 @@ export async function fetchScopedLayers(
   const query = `level=${level}&scope=${encodeURIComponent(scopeId)}`;
   const scope = detailScope;
   try {
-    const { data } = await requestJson<{ layers?: unknown[] }>(detailUrl(`/api/layers?${query}`));
-    if (scope !== detailScope) return null;
+    const { data, headers } = await requestJson<{ layers?: unknown[] }>(detailUrl(`/api/layers?${query}`));
+    if (!answersShownMap(scope, headers)) return null;
     return Array.isArray(data?.layers) ? (data.layers as MapLayer[]) : [];
   } catch {
     return null;
@@ -1593,8 +1615,8 @@ export async function fetchLayerDetail(
   const req: Promise<ArchitectureLayerDetail | null> = requestJson<Record<string, unknown>>(
     detailUrl(`/api/layer/${encodeURIComponent(layerId)}`)
   )
-    .then(({ data }) => {
-      if (scope !== detailScope) return null;
+    .then(({ data, headers }) => {
+      if (!answersShownMap(scope, headers)) return null;
       const layer = data.layer ? normalizeArchitectureLayer(data.layer) : null;
       const children = Array.isArray(data.children)
         ? data.children
@@ -1641,7 +1663,7 @@ export async function fetchSnapshot(options?: {
       const { data, headers } = await requestJson<unknown>(`/api/snapshot${query}`);
       const id = headers.get(SNAPSHOT_ID_HEADER) ?? "";
       acceptSnapshotId(id);
-      return { snapshot: withSnapshotId(normalizeSnapshot(data), id), isDemo: false };
+      return { snapshot: withSnapshotId(normalizeSnapshot(data), id, headers), isDemo: false };
     } finally {
       window.setTimeout(endOwnLoad, 0);
     }
@@ -1730,7 +1752,7 @@ async function pullAnnouncedSnapshot(): Promise<void> {
       // With nobody to show it to, it is not taken as seen: the next subscriber fetches it.
       if (!snapshotGate.deliver) break;
       if (!acceptSnapshotId(id)) continue;
-      snapshotGate.deliver(withSnapshotId(normalizeSnapshot(data), id));
+      snapshotGate.deliver(withSnapshotId(normalizeSnapshot(data), id, headers));
     } while (snapshotGate.refetch);
   } catch {
     // After unsubscribing nobody waits for it: no retry.
@@ -1792,7 +1814,7 @@ export async function switchTarget(
   });
   const id = headers.get(SNAPSHOT_ID_HEADER) ?? "";
   acceptSnapshotId(id);
-  return withSnapshotId(normalizeSnapshot(data), id);
+  return withSnapshotId(normalizeSnapshot(data), id, headers);
 }
 
 const TARGET_LOAD_PHASES = new Set(["resolving", "reading", "comparing", "analysing", "finished"]);
@@ -1805,6 +1827,7 @@ function normalizeTargetProgress(raw: Record<string, unknown>): TargetLoadProgre
   return {
     startedAt: raw.startedAt,
     requestId: asString(raw.requestId) || undefined,
+    snapshotId: asString(raw.snapshotId) || undefined,
     phase: phase as TargetLoadProgress["phase"],
     input: asString(raw.input),
     repoName: asString(raw.repoName) || undefined,
@@ -1894,7 +1917,7 @@ export async function refreshSnapshot(): Promise<MoleCodeSnapshot | null> {
   });
   const id = headers.get(SNAPSHOT_ID_HEADER) ?? "";
   if (!acceptSnapshotId(id)) return null;
-  return withSnapshotId(normalizeSnapshot(data), id);
+  return withSnapshotId(normalizeSnapshot(data), id, headers);
 }
 
 export async function askDeepQuestion(

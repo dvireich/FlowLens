@@ -15,6 +15,7 @@ import type { TargetLoadProgress } from "../src/core/types.js";
 import { targetLoadLabel } from "../src/ui/useTargetLoad.js";
 import { isNewerSnapshotId } from "../src/ui/api.js";
 import { targetKey } from "../src/core/target-key.js";
+import { keepLoadedStepCode } from "../src/ui/keepLoadedStepCode.js";
 
 process.env.MOLECODE_DISABLE_BG_AI = "1";
 
@@ -226,6 +227,17 @@ describe("Switching what the map shows", () => {
     );
   });
 
+  it("keeps a journey's loaded code on screen across an update, marked for a fresh load", () => {
+    const step = (id: string, code?: string) => ({ id, title: id, codeSnippet: code }) as never;
+    const snap = (code?: string) =>
+      ({ scenarios: [{ id: "flow", steps: [step("s1", code), step("s2", code)] }] }) as never;
+    const { snapshot, carried } = keepLoadedStepCode(snap("old code"), snap(undefined));
+    expect((snapshot as { scenarios: Array<{ steps: Array<{ codeSnippet?: string }> }> }).scenarios[0]!.steps[0]!.codeSnippet).toBe("old code");
+    expect([...carried]).toEqual(["flow"]);
+    // A map that brings its own code keeps it, and nothing is marked.
+    expect([...keepLoadedStepCode(snap("old code"), snap("new code")).carried]).toEqual([]);
+  });
+
   it("names a target in a few words before the server knows it", () => {
     expect(targetLoadLabel({ kind: "working", input: "C:\\Repositories\\miq" })).toBe("miq");
     expect(targetLoadLabel({ input: "/home/me/code/shop/" })).toBe("shop");
@@ -350,6 +362,17 @@ describe("Target and folder endpoints", () => {
     const partId = snap.nodes.find((n) => n.name === "Part1") as unknown as { id: string };
     const current = await fetch(`${srv.url}api/node/${encodeURIComponent(partId.id)}/detail?snapshot=${id}`);
     expect(current.status).toBe(200);
+    expect(current.headers.get("x-molecode-analysis")).toBe(lean.headers.get("x-molecode-analysis"));
+
+    // Reading it again unchanged keeps the snapshot (and its details valid)...
+    const same = await fetch(`${srv.url}api/refresh`, { method: "POST", body: "{}" });
+    expect(same.headers.get("x-molecode-snapshot-id")).toBe(id);
+    // ...an edit makes a new analysis: lines and code from before no longer match.
+    write(repoB, "src/parts/Part1.ts", "export class Part1 {\n  run(): number {\n    return 1001;\n  }\n}\n");
+    const refreshed = await fetch(`${srv.url}api/refresh`, { method: "POST", body: "{}" });
+    expect(refreshed.headers.get("x-molecode-analysis")).not.toBe(lean.headers.get("x-molecode-analysis"));
+    const afterRefresh = await fetch(`${srv.url}api/node/${encodeURIComponent(part1!.id)}/detail?snapshot=${id}`);
+    expect(afterRefresh.status).toBe(409);
   }, 120_000);
 
   it("lists folders only, git repositories marked, to the same origin only", async () => {
