@@ -531,8 +531,7 @@ html.fl-map-interacting .fl-arch-plane * {
 /* A start guessed from the calls, or a way into a layer the level does not mainly start from: drawn
    quieter. Dashes cost a repaint of every tile they cross in software compositing, so the map uses none. */
 .fl-arch-entry-link.is-quiet .fl-arch-entry-line {
-  stroke-width: 1.6px;
-  stroke-opacity: 0.5;
+  stroke-width: 1.4px;
 }
 .fl-arch-entry-link.is-dimmed .fl-arch-entry-line {
   stroke-opacity: 0.3;
