@@ -17,7 +17,11 @@ process.env.MOLECODE_DISABLE_BG_AI = "1";
 
 let server: RunningMoleCodeServer | null = null;
 const tempDirs: string[] = [];
-const savedEnv = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+const savedEnv = {
+  HOME: process.env.HOME,
+  USERPROFILE: process.env.USERPROFILE,
+  MOLECODE_SETTINGS_PATH: process.env.MOLECODE_SETTINGS_PATH
+};
 
 let home = "";
 let scratch = "";
@@ -81,6 +85,8 @@ test.beforeAll(async () => {
   home = tempDir("home");
   process.env.HOME = home;
   process.env.USERPROFILE = home;
+  // Recent targets are what this spec opened, nothing else this worker opened before it.
+  process.env.MOLECODE_SETTINGS_PATH = path.join(home, ".molecode", "settings.json");
 
   scratch = tempDir("scratch");
   repoA = path.join(tempDir("a"), "alpha-shop");
@@ -110,6 +116,7 @@ test.afterAll(async () => {
   await server?.close();
   process.env.HOME = savedEnv.HOME;
   process.env.USERPROFILE = savedEnv.USERPROFILE;
+  process.env.MOLECODE_SETTINGS_PATH = savedEnv.MOLECODE_SETTINGS_PATH;
   for (const dir of tempDirs) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
