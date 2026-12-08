@@ -33,6 +33,8 @@ export interface ContextCardModel {
   sentence: string;
   whatChanged?: string;
   why?: string;
+  /** For a call between two layers that call each other: both calls, to pick the one meant. */
+  directions?: CallDirection[];
   /** For an architecture layer: the sibling layers it calls and is called by. */
   calls?: {
     out: LayerCallSummary[];
@@ -42,6 +44,14 @@ export interface ContextCardModel {
   canDive: boolean;
   canViewCode: boolean;
   scope: ComposerScope;
+}
+
+export interface CallDirection {
+  fromId: string;
+  toId: string;
+  label: string;
+  why: string;
+  active: boolean;
 }
 
 export interface LayerCallSummary {
@@ -349,11 +359,26 @@ export function resolveContextCard(
       if (archCall) {
         // A call between layers is asked about from its caller, whose context lists what it calls and why.
         const index = snapshot.architecture ? indexArchitecture(snapshot.architecture.layers) : null;
-        if (!index?.byId.has(archCall.fromId) || !index.byId.has(archCall.toId)) return null;
+        const from = index?.byId.get(archCall.fromId);
+        const to = index?.byId.get(archCall.toId);
+        if (!from || !to) return null;
+        // Two layers that call each other share one arrow: the card names the call meant, and offers the other.
+        const there = from.calls.find((c) => c.toLayerId === to.id);
+        const back = to.calls.find((c) => c.toLayerId === from.id);
+        const direction = (a: typeof from, b: typeof to, why: string, active: boolean): CallDirection => ({
+          fromId: a.id,
+          toId: b.id,
+          label: translate("mapMenu.callTitle", { from: a.name, to: b.name }),
+          why,
+          active
+        });
         return {
           kindLabel: translate("contextCard.kinds.call"),
           title,
           sentence: firstSentence(selected.summary) || translate("contextCard.call.sentence"),
+          ...(there && back
+            ? { directions: [direction(from, to, there.why, true), direction(to, from, back.why, false)] }
+            : {}),
           improvements: [],
           canDive: false,
           canViewCode: false,

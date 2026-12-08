@@ -686,7 +686,8 @@ var en = {
       }
     },
     call: {
-      sentence: "One layer uses the other here."
+      sentence: "One layer uses the other here.",
+      which: "Which call"
     },
     handoff: {
       title: "Handoff",
@@ -3092,7 +3093,8 @@ var he = {
       }
     },
     call: {
-      sentence: "\u05DB\u05D0\u05DF \u05E9\u05DB\u05D1\u05D4 \u05D0\u05D7\u05EA \u05E0\u05E2\u05D6\u05E8\u05EA \u05D1\u05E9\u05E0\u05D9\u05D9\u05D4."
+      sentence: "\u05DB\u05D0\u05DF \u05E9\u05DB\u05D1\u05D4 \u05D0\u05D7\u05EA \u05E0\u05E2\u05D6\u05E8\u05EA \u05D1\u05E9\u05E0\u05D9\u05D9\u05D4.",
+      which: "\u05D0\u05D9\u05D6\u05D5 \u05E7\u05E8\u05D9\u05D0\u05D4"
     },
     handoff: {
       title: "\u05D4\u05E2\u05D1\u05E8\u05D4",
@@ -9896,6 +9898,27 @@ function renderLanguageInstruction(code) {
   ].join(" ");
 }
 
+// src/core/flow-starts.ts
+function startsFromDetectedTrigger(s, topLevel) {
+  return Boolean(s && !s.parentFlowId && !s.inferred && (topLevel || s.triggerKind !== "orchestrator"));
+}
+function entryOf(s) {
+  return s.entrypointId ?? [...s.steps ?? []].sort((a, b) => a.order - b.order)[0]?.nodeId ?? s.id;
+}
+function detectedStarts(siblings, scenarioById, topLevel) {
+  const starts = [];
+  for (const layer of siblings) {
+    for (const [flowId, steps] of Object.entries(layer.flowSteps ?? {})) {
+      const s = scenarioById.get(flowId);
+      if (steps[0] === 0 && startsFromDetectedTrigger(s, topLevel)) starts.push({ layerId: layer.id, journey: s });
+    }
+  }
+  const startedByTrigger = new Set(
+    starts.filter(({ journey }) => journey.triggerKind !== "orchestrator").map(({ journey }) => entryOf(journey))
+  );
+  return starts.filter(({ journey }) => journey.triggerKind !== "orchestrator" || !startedByTrigger.has(entryOf(journey)));
+}
+
 // src/core/skill-loader.ts
 import fs6 from "node:fs";
 import path8 from "node:path";
@@ -10096,7 +10119,9 @@ ${evidence.join("\n\n")}` : ""
   return { contextMarkdown, referencedFiles, deterministicSummary };
 }
 function waysIn(snapshot, layer) {
-  const starts = (snapshot.scenarios ?? []).filter((sc) => !sc.parentFlowId && !sc.inferred && layer.flowSteps?.[sc.id]?.[0] === 0).slice(0, 6).map((sc) => `- starts here: ${sc.title} (${sc.triggerLabel})`);
+  const byId = new Map((snapshot.scenarios ?? []).map((sc) => [sc.id, sc]));
+  const siblings = (layer.parentId ? findArchitectureLayer(snapshot.architecture, layer.parentId)?.children : snapshot.architecture?.layers) ?? [layer];
+  const starts = detectedStarts(siblings, byId, !layer.parentId).filter((s) => s.layerId === layer.id).slice(0, 6).map(({ journey }) => `- starts here: ${journey.title} (${journey.triggerLabel})`);
   const callers = (layer.enteredFrom ?? []).slice(0, 6).map((e) => `- called from ${findArchitectureLayer(snapshot.architecture, e.fromLayerId)?.name ?? e.fromLayerId}`);
   return [...starts, ...callers];
 }
@@ -25611,7 +25636,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "60fea2fd5230" : "dev";
+var BUILD_ID = true ? "b5b33c433cb4" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {

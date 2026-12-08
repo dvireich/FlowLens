@@ -592,7 +592,8 @@ export const he: typeof en = {
       }
     },
     call: {
-      sentence: "כאן שכבה אחת נעזרת בשנייה."
+      sentence: "כאן שכבה אחת נעזרת בשנייה.",
+      which: "איזו קריאה"
     },
     handoff: {
       title: "העברה",

@@ -1,3 +1,4 @@
+import { detectedStarts, startsFromDetectedTrigger } from "../core/flow-starts";
 import type { ArchEdge, ArchNode, ArchitectureLayerNode, FlowScenario, ScenarioStep, TriggerKind } from "./types";
 
 /**
@@ -54,14 +55,7 @@ export function startsIn(layer: ArchitectureLayerNode, flowId: string): boolean 
   return firstStep(layer, flowId) === 0;
 }
 
-/**
- * A journey that starts from something detected in the code (a route, a command, a timer, a person
- * on screen), even when another journey also reaches it. Guessed starts are left out, and so is
- * "the app starts" (found from a name pattern) below the top level.
- */
-export function startsFromDetectedTrigger(s: FlowScenario | undefined, topLevel: boolean): s is FlowScenario {
-  return Boolean(s && !s.parentFlowId && !s.inferred && (topLevel || s.triggerKind !== "orchestrator"));
-}
+export { startsFromDetectedTrigger };
 
 /** The journeys that start in `layer` the way `kind` says, best ranked first. */
 export function journeysStartingWith(
@@ -73,11 +67,6 @@ export function journeysStartingWith(
   return scenarios
     .filter((s) => s.triggerKind === kind && startsFromDetectedTrigger(s, topLevel) && startsIn(layer, s.id))
     .sort((a, b) => a.rank - b.rank);
-}
-
-/** The code a journey starts in: its entry point, else its first step. */
-function entryOf(s: FlowScenario): string {
-  return s.entrypointId ?? [...(s.steps ?? [])].sort((a, b) => a.order - b.order)[0]?.nodeId ?? s.id;
 }
 
 function sortedTargets(
@@ -152,26 +141,12 @@ export function entrySources(
   const order = new Map(siblings.map((s, i) => [s.id, i]));
   const byKind = new Map<TriggerKind, Map<string, number>>();
   const byCaller = new Map<string, Map<string, number>>();
-  // "The app starts" is found from a name pattern: it only counts where no route, command, timer or
-  // screen found in the code starts the same code.
-  const startedByTrigger = new Set<string>();
-  for (const layer of siblings) {
-    for (const [flowId, steps] of Object.entries(layer.flowSteps ?? {})) {
-      const s = scenarioById.get(flowId);
-      if (steps[0] === 0 && startsFromDetectedTrigger(s, topLevel) && s.triggerKind !== "orchestrator") {
-        startedByTrigger.add(entryOf(s));
-      }
-    }
+  for (const { layerId, journey } of detectedStarts(siblings, scenarioById, topLevel)) {
+    const targets = byKind.get(journey.triggerKind) ?? new Map<string, number>();
+    targets.set(layerId, (targets.get(layerId) ?? 0) + 1);
+    byKind.set(journey.triggerKind, targets);
   }
   for (const layer of siblings) {
-    for (const [flowId, steps] of Object.entries(layer.flowSteps ?? {})) {
-      const s = scenarioById.get(flowId);
-      if (steps[0] !== 0 || !startsFromDetectedTrigger(s, topLevel)) continue;
-      if (s.triggerKind === "orchestrator" && startedByTrigger.has(entryOf(s))) continue;
-      const targets = byKind.get(s.triggerKind) ?? new Map<string, number>();
-      targets.set(layer.id, (targets.get(layer.id) ?? 0) + 1);
-      byKind.set(s.triggerKind, targets);
-    }
     for (const e of layer.enteredFrom ?? []) {
       if (order.has(e.fromLayerId)) continue;
       const targets = byCaller.get(e.fromLayerId) ?? new Map<string, number>();

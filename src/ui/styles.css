@@ -6085,6 +6085,33 @@ textarea {
 .fl-context-card-call:focus-visible > b {
   color: var(--fl-violet-bright);
 }
+.fl-context-card-directions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.fl-context-card-direction {
+  all: unset;
+  box-sizing: border-box;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--fl-border-subtle);
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+  color: var(--fl-text-secondary);
+}
+.fl-context-card-direction[aria-pressed="true"] {
+  border-color: var(--fl-violet-border);
+  background: var(--fl-violet-bg);
+  color: var(--fl-text-primary);
+  cursor: default;
+}
+.fl-context-card-direction:not([aria-pressed="true"]):hover,
+.fl-context-card-direction:focus-visible {
+  border-color: var(--fl-violet-border);
+  color: var(--fl-violet-bright);
+}
 .fl-context-card-improvements {
   display: flex;
   flex-direction: column;

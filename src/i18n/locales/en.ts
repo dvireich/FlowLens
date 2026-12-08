@@ -587,7 +587,8 @@ export const en = {
       }
     },
     call: {
-      sentence: "One layer uses the other here."
+      sentence: "One layer uses the other here.",
+      which: "Which call"
     },
     handoff: {
       title: "Handoff",

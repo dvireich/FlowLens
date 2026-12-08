@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  archCallSelectionId,
   mergeLayerDetails,
   indexArchitecture,
   layerPathIds
@@ -431,18 +432,21 @@ describe("where each level starts", () => {
     ];
     for (const rtl of [false, true]) {
       const before = computeArchitectureLayout({ layers: twoWay, focusPath: [], screen, scenarioById, rtl });
-      const after = computeArchitectureLayout({
-        layers: twoWay,
-        focusPath: [],
-        screen,
-        scenarioById,
-        rtl,
-        separateCalls: new Set(["a->d"])
-      });
-      const boxes = (r: ArchitectureLayoutResult) => [...r.layers, ...r.sources].map((x) => [x.id, x.bounds]);
-      expect(boxes(after)).toEqual(boxes(before));
-      expect(after.calls.filter((c) => [c.fromId, c.toId].sort().join() === "a,d")).toHaveLength(2);
-      expectCallsClearOfCards(after);
+      // One direction, or both of them, marked by the proposal.
+      for (const marked of [["a->d"], ["d->a"], ["a->d", "d->a"]]) {
+        const after = computeArchitectureLayout({
+          layers: twoWay,
+          focusPath: [],
+          screen,
+          scenarioById,
+          rtl,
+          separateCalls: new Set(marked)
+        });
+        const boxes = (r: ArchitectureLayoutResult) => [...r.layers, ...r.sources].map((x) => [x.id, x.bounds]);
+        expect(boxes(after), marked.join()).toEqual(boxes(before));
+        expect(after.calls.filter((c) => [c.fromId, c.toId].sort().join() === "a,d")).toHaveLength(2);
+        expectCallsClearOfCards(after);
+      }
     }
   });
 
@@ -463,6 +467,10 @@ describe("where each level starts", () => {
       expect(next.x > prev.x || next.y > prev.y, `${i}`).toBe(true);
     }
     expect(result.calls.find((c) => c.fromId === "c" && c.toId === "a")!.back).toBe(true);
+    // A layer nothing reaches that calls into the cycle never decides where it is entered.
+    const withStray = computeArchitectureLayout({ layers: [...loop, layer("u", ["b"])], focusPath: [], screen, scenarioById });
+    expect(withStray.calls.find((c) => c.fromId === "c" && c.toId === "a")!.back).toBe(true);
+    expect(withStray.calls.find((c) => c.fromId === "a" && c.toId === "b")!.back).toBe(false);
   });
 
   it("tags where a journey starts, the busiest outside call when nothing starts there, and never every card", () => {
@@ -491,6 +499,14 @@ describe("where each level starts", () => {
     const laid = computeArchitectureLayout({ layers: callersOnly, focusPath: [], screen, scenarioById: new Map() });
     expect(laid.layers.filter((l) => l.entry).map((l) => l.id)).toEqual(["a"]);
     expect(laid.entryLinks.filter((l) => !l.quiet).map((l) => l.toId)).toEqual(["a"]);
+    // A card the draft adds never changes which real cards are tagged.
+    const bothStart = [layer("api", [], { flowSteps: { checkout: [0] } }), layer("jobs", [], { flowSteps: { nightly: [0] } })];
+    const tagged = (layers: ArchitectureLayerNode[], draftLayers?: Set<string>) =>
+      computeArchitectureLayout({ layers, focusPath: [], screen, scenarioById, draftLayers })
+        .layers.filter((l) => l.entry)
+        .map((l) => l.id);
+    expect(tagged(bothStart)).toEqual([]);
+    expect(tagged([...bothStart, layer("new", ["api"])], new Set(["new"]))).toEqual([]);
   });
 
   it("drops the app start only when a route, command, timer or screen starts the same code", () => {
@@ -688,6 +704,30 @@ describe("context card for a layer", () => {
     expect(model.canDive).toBe(true);
     expect(model.canViewCode).toBe(true);
     expect(model.scope).toMatchObject({ targetId: "api", label: "api" });
+  });
+});
+
+describe("context card for one arrow that stands for two calls", () => {
+  it("names the call meant, scopes it to its caller, and offers the other one", () => {
+    const snapshot = {
+      nodes: [],
+      improvements: [],
+      scenarios: [],
+      architecture: { source: "deterministic", signature: "s", layers: [layer("web", ["api"]), layer("api", ["web"]), layer("db")] }
+    } as unknown as MoleCodeSnapshot;
+    const card = (fromId: string, toId: string) =>
+      resolveContextCard(snapshot, { kind: "edge", id: archCallSelectionId(fromId, toId), label: `${fromId} → ${toId}` }, [])!;
+    const back = card("api", "web");
+    expect(back.scope).toMatchObject({ targetId: "api" });
+    expect(back.directions!.map((d) => [d.fromId, d.toId, d.active, d.why])).toEqual([
+      ["api", "web", true, "api needs web"],
+      ["web", "api", false, "web needs api"]
+    ]);
+    const oneWay = {
+      ...snapshot,
+      architecture: { source: "deterministic", signature: "s", layers: [layer("web", ["api"]), layer("api")] }
+    } as unknown as MoleCodeSnapshot;
+    expect(resolveContextCard(oneWay, { kind: "edge", id: archCallSelectionId("web", "api") }, [])!.directions).toBeUndefined();
   });
 });
 

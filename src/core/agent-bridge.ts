@@ -14,6 +14,7 @@ import { createForgePullRequest, resolveAzdoAuth, resolveGitHubAuth } from "./fo
 import { filesInLayer, findArchitectureLayer } from "./architecture-model.js";
 import { runCmd } from "./git-utils.js";
 import { renderLanguageInstruction } from "./language.js";
+import { detectedStarts } from "./flow-starts.js";
 import { loadSkillMarkdown } from "./skill-loader.js";
 import { createTranslator, type LanguageCode, type Translator } from "../i18n/index.js";
 import type {
@@ -289,10 +290,14 @@ function buildScenarioContext(
  * it (a route, a command, a timer, a person on screen), and layers further out that call into it.
  */
 function waysIn(snapshot: MoleCodeSnapshot, layer: ArchitectureLayerNode): string[] {
-  const starts = (snapshot.scenarios ?? [])
-    .filter((sc) => !sc.parentFlowId && !sc.inferred && layer.flowSteps?.[sc.id]?.[0] === 0)
+  // The same rule the map draws its ways in by.
+  const byId = new Map((snapshot.scenarios ?? []).map((sc) => [sc.id, sc]));
+  const siblings =
+    (layer.parentId ? findArchitectureLayer(snapshot.architecture, layer.parentId)?.children : snapshot.architecture?.layers) ?? [layer];
+  const starts = detectedStarts(siblings, byId, !layer.parentId)
+    .filter((s) => s.layerId === layer.id)
     .slice(0, 6)
-    .map((sc) => `- starts here: ${sc.title} (${sc.triggerLabel})`);
+    .map(({ journey }) => `- starts here: ${journey.title} (${journey.triggerLabel})`);
   const callers = (layer.enteredFrom ?? [])
     .slice(0, 6)
     .map((e) => `- called from ${findArchitectureLayer(snapshot.architecture, e.fromLayerId)?.name ?? e.fromLayerId}`);

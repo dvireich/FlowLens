@@ -394,6 +394,16 @@ function flowOrder(
     add(e.from, e.to, e.weight);
     if (e.both) add(e.to, e.from, e.weight);
   }
+  // What the ways in reach: only those layers say where a cycle is entered.
+  const reach = new Set<string>(first);
+  for (const queue = [...first]; queue.length > 0; ) {
+    for (const v of out.get(queue.shift()!)?.keys() ?? []) {
+      if (!reach.has(v)) {
+        reach.add(v);
+        queue.push(v);
+      }
+    }
+  }
   const left = new Set(ids);
   const head: string[] = [];
   const tail: string[] = [];
@@ -427,14 +437,15 @@ function flowOrder(
     let best = "";
     let bestScore = Number.NEGATIVE_INFINITY;
     let bestReached = Number.NEGATIVE_INFINITY;
-    // Breaking a cycle: start it at a layer a way in enters; else where the layers already read call
-    // into it (Entry -> A -> B -> C -> A reads A, B, C); else at the one that calls out most.
+    // Breaking a cycle: start it at a layer a way in enters; else where the layers already read, and
+    // reached from the ways in, call into it (Entry -> A -> B -> C -> A reads A, B, C, even when an
+    // unreached U calls B); else at the one that calls out most.
     const candidates = ids.filter((id) => left.has(id));
     const pool = candidates.some((id) => preferred.has(id)) ? candidates.filter((id) => preferred.has(id)) : candidates;
     const readSoFar = new Set(head);
     const calledFromRead = (id: string) => {
       let w = 0;
-      for (const [other, n] of inc.get(id) ?? []) if (readSoFar.has(other)) w += n;
+      for (const [other, n] of inc.get(id) ?? []) if (readSoFar.has(other) && (first.length === 0 || reach.has(other))) w += n;
       return w;
     };
     for (const id of pool) {
@@ -996,14 +1007,20 @@ function groupEdgesOf(
 ): GroupEdge[] {
   const drawn = siblingCalls(siblings, marks.keepApart);
   const drawnIds = new Set(drawn.map((c) => c.id));
+  const routedOver = (c: SiblingCall) => {
+    const reverse = `${c.to}->${c.from}`;
+    if (!marks.keepApart.has(c.id) || marks.draft.has(reverse)) return false;
+    return !marks.keepApart.has(reverse) || c.id > reverse;
+  };
   const calls: GroupEdge[] = drawn.map((c) => ({
     id: c.id,
     from: c.from,
     to: c.to,
     weight: c.weight + (c.back?.weight ?? 0),
     both: Boolean(c.back),
-    // A two-way call a proposal splits: the touched direction is routed over the fixed cards.
-    draft: marks.draft.has(c.id) || (marks.keepApart.has(c.id) && drawnIds.has(`${c.to}->${c.from}`))
+    // A two-way call a proposal splits: one direction stays in the layout where the folded arrow
+    // was, and the other is routed over the fixed cards (when the proposal touches both, the later).
+    draft: marks.draft.has(c.id) || (drawnIds.has(`${c.to}->${c.from}`) && routedOver(c))
   }));
   const real = siblings.map((s) => ({ ...s, calls: s.calls.filter((c) => !marks.draft.has(`${s.id}->${c.toLayerId}`)) }));
   const ranking: GroupEdge[] = siblingCalls(real).map((c) => ({
@@ -1302,7 +1319,8 @@ export function computeArchitectureLayout(input: ArchitectureLayoutInput): Archi
         labelAt: at(route.labelAt)
       });
     }
-    const entered = startLayers(sources, measured.length);
+    // Cards a draft adds are drawn, but never change which real cards say where the level starts.
+    const entered = startLayers(sources, measured.filter((m) => !opts.marks.draftLayers.has(m.layer.id)).length);
     for (const source of sources) {
       const pos = group.positions.get(source.id);
       if (!pos) continue;

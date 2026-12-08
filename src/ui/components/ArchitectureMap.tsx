@@ -1473,20 +1473,12 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   const handleSelectCall = useCallback(
     (call: PositionedCall) => {
       const name = (id: string) => modelIndex.byId.get(id)?.name ?? id;
-      const there = translate("mapMenu.callTitle", { from: name(call.fromId), to: name(call.toId) });
-      if (!call.both) {
-        onSelectElement({ kind: "edge", id: archCallSelectionId(call.fromId, call.toId), label: there, summary: call.why });
-        return;
-      }
-      // One arrow for two calls: the selection names both, each with its own reason.
-      const back = translate("mapMenu.callTitle", { from: name(call.toId), to: name(call.fromId) });
+      // On a two-way arrow this is one of its calls; the card offers the other.
       onSelectElement({
         kind: "edge",
         id: archCallSelectionId(call.fromId, call.toId),
-        label: `${there} · ${back}`,
-        summary: [call.why && `${there}: ${call.why}`, call.whyBack && `${back}: ${call.whyBack}`]
-          .filter(Boolean)
-          .join("\n")
+        label: translate("mapMenu.callTitle", { from: name(call.fromId), to: name(call.toId) }),
+        summary: call.why
       });
     },
     [modelIndex, onSelectElement]
@@ -1534,7 +1526,9 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     const kind = scenarioById.get(journeyFlowId)?.triggerKind;
     let sourceId: string | null = null;
     if (first && startsIn(first, journeyFlowId)) {
-      sourceId = visibleSources.find((s) => s.source.kind === kind && s.source.targets.includes(first.id))?.id ?? null;
+      // Its own chip, or the "more" chip it is folded into.
+      const holds = (src: EntrySource) => src.kind === kind && src.targets.includes(first.id);
+      sourceId = visibleSources.find((s) => holds(s.source) || (s.source.members ?? []).some(holds))?.id ?? null;
     } else if (first) {
       // It came in from the layer outside the level its step just before ran in, when that layer is
       // a way in here (on its own chip, or folded into the "more" chip).
@@ -1897,7 +1891,10 @@ export const ArchitectureMap = memo(function ArchitectureMap({
                 key={call.id}
                 call={call}
                 hovered={litCallId === call.id || callTouches(call, hoveredLayerId)}
-                selected={selectedCallId === `${call.fromId}->${call.toId}`}
+                selected={
+                  selectedCallId === `${call.fromId}->${call.toId}` ||
+                  (call.both && selectedCallId === `${call.toId}->${call.fromId}`)
+                }
                 dimmed={
                   litCallId
                     ? litCallId !== call.id
