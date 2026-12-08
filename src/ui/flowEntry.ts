@@ -110,7 +110,7 @@ export function startLayers(sources: readonly EntrySource[], siblingCount: numbe
       ranked.filter(([, w], i) => i === 0 || (i === 1 && w >= ranked[0]![1] * CLOSE_BEHIND)).map(([id]) => id)
     );
   }
-  return siblingCount > 1 && tags.size >= siblingCount ? new Set() : tags;
+  return new Set(ways.filter((s) => s.kind !== "outside").flatMap((s) => s.targets));
 }
 
 /**
