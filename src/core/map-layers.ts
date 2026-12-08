@@ -24,6 +24,7 @@ import type {
   ScenarioStep
 } from "./types.js";
 import { createTranslator, DEFAULT_LANGUAGE, type Translator } from "../i18n/index.js";
+import { designAnchorIds } from "./design-plans.js";
 
 export type MapLayerProducer = (snapshot: MoleCodeSnapshot) => MapLayer | null;
 
@@ -1172,6 +1173,15 @@ interface ArchitectureOverlayItem {
   id: string;
   files: string[];
   annotation: Omit<LayerNodeAnnotationItem, "id">;
+  /**
+   * A design proposal is drawn on the map at one level (drawnAt); there its note sits on the
+   * cards it names (nchorsWhereDrawn), including the ghost card of a new layer, not on every
+   * card that shares its files.
+   */
+  drawnAt?: string;
+  anchorsWhereDrawn?: string[];
+  /** Design proposals are counted on cards by the map itself, so their changes stay cheap. */
+  designPlan?: true;
 }
 
 const ARCHITECTURE_OVERLAY_KINDS: readonly ArchitectureOverlayKind[] = [
@@ -1265,6 +1275,18 @@ function collectArchitectureOverlayItems(
     const { id: _id, ...annotation } = planAnnotation(snapshot, status, pin.id, pin.instruction, pin.id);
     return { id: pin.id, files: pinFiles(pin), annotation };
   });
+  for (const plan of snapshot.designPlans ?? []) {
+    if (plan.stale) continue;
+    const { id: _id, ...annotation } = planAnnotation(snapshot, status, plan.id, plan.summary, plan.id);
+    planned.push({
+      id: plan.id,
+      files: plan.affectedFiles,
+      annotation: plan.note ? { ...annotation, rationale: plan.note } : annotation,
+      drawnAt: plan.scopeId,
+      anchorsWhereDrawn: designAnchorIds(plan),
+      designPlan: true
+    });
+  }
 
   const improvementItems: ArchitectureOverlayItem[] = improvements.map((imp) => ({
     id: imp.id,
@@ -1314,7 +1336,8 @@ function itemIdsTouching(
 export function withArchitectureOverlayCounts(snapshot: MoleCodeSnapshot): ArchitectureModel | undefined {
   const model = snapshot.architecture;
   if (!model) return undefined;
-  const items = collectArchitectureOverlayItems(snapshot);
+  const collected = collectArchitectureOverlayItems(snapshot);
+  const items = { ...collected, planned: collected.planned.filter((item) => !item.designPlan) };
   const annotate = (layer: ArchitectureLayerNode): ArchitectureLayerNode => {
     const ids = itemIdsTouching(items, new Set(filesInLayer(layer)));
     const overlayCounts: ArchitectureLayerNode["overlayCounts"] = {};
@@ -1396,6 +1419,13 @@ export function produceArchitectureLayerOverlays(snapshot: MoleCodeSnapshot, lay
     const nodeAnnotations: Record<string, LayerNodeAnnotationItem[]> = {};
     const itemIds = new Set<string>();
     for (const item of items[kind]) {
+      if (item.drawnAt === layerId && item.anchorsWhereDrawn) {
+        itemIds.add(item.id);
+        for (const anchorId of item.anchorsWhereDrawn) {
+          pushAnnotation(nodeAnnotations, anchorId, { id: `-arch:${item.id}:${anchorId}`, ...item.annotation });
+        }
+        continue;
+      }
       for (const anchor of anchors) {
         if (!item.files.some((f) => anchor.files.has(f))) continue;
         itemIds.add(item.id);

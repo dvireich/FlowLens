@@ -25,6 +25,9 @@ import type {
   DecisionKind,
   DeepQuestionRequest,
   DeepQuestionResponse,
+  DesignDelta,
+  DesignError,
+  DesignPlan,
   DiffStatus,
   ExternalDependencyBadgeInfo,
   MoleCodeSettings,
@@ -1184,6 +1187,7 @@ export function normalizeSnapshot(payload: unknown): MoleCodeSnapshot {
       : undefined,
     improvements,
     pinnedChanges,
+    designPlans: Array.isArray(root.designPlans) ? (root.designPlans as DesignPlan[]) : [],
     activeAgentRun: normalizeAgentRun(root.activeAgentRun)
   };
 }
@@ -1497,13 +1501,20 @@ export function clearClientLayerDetailCache(): void {
   inFlightLayerDetail.clear();
 }
 
-/** One architecture layer (or `root`) with its sub-layers and scoped overlays; null in demo mode or on failure. */
-export async function fetchLayerDetail(layerId: string): Promise<ArchitectureLayerDetail | null> {
+/**
+ * One architecture layer (or `root`) with its sub-layers and scoped overlays; null in demo mode or
+ * on failure. `fresh` skips the cache (the overlays changed but the layers did not).
+ */
+export async function fetchLayerDetail(
+  layerId: string,
+  options: { fresh?: boolean } = {}
+): Promise<ArchitectureLayerDetail | null> {
   if (!layerId || isDemoModeRequested()) {
     return null;
   }
-  const cached = layerDetailCache.get(layerId);
+  const cached = options.fresh ? undefined : layerDetailCache.get(layerId);
   if (cached) return cached;
+  if (options.fresh) inFlightLayerDetail.delete(layerId);
   const inflight = inFlightLayerDetail.get(layerId);
   if (inflight) return inflight;
   const req = requestJson<Record<string, unknown>>(`/api/layer/${encodeURIComponent(layerId)}`)
@@ -1752,6 +1763,64 @@ export async function clearAllPinnedChanges(): Promise<void> {
     return;
   }
   await requestJson<unknown>("/api/changes", { method: "DELETE" });
+}
+
+/** A design proposal the server refused, with every reason (translated on screen from `code`). */
+export class DesignPlanRejected extends Error {
+  constructor(
+    message: string,
+    readonly errors: DesignError[]
+  ) {
+    super(message);
+  }
+}
+
+let demoPlans: DesignPlan[] = [];
+
+/** Saves a design proposal (a new one, or the plan `id`) and returns every plan of the repository. */
+export async function saveDesignPlan(
+  input: { delta: DesignDelta; note?: string; summary?: string },
+  id?: string
+): Promise<{ plan: DesignPlan; plans: DesignPlan[] }> {
+  if (isDemoModeRequested()) {
+    const now = new Date().toISOString();
+    const plan: DesignPlan = {
+      id: id ?? `plan-${Math.random().toString(36).slice(2, 10).padEnd(8, "0")}`,
+      delta: input.delta,
+      note: input.note,
+      summary: input.summary ?? "",
+      affectedFiles: [],
+      createdAt: now,
+      updatedAt: now
+    };
+    demoPlans = id ? demoPlans.map((p) => (p.id === id ? plan : p)) : [...demoPlans, plan];
+    return { plan, plans: demoPlans };
+  }
+  const response = await fetch(id ? `/api/plans/${encodeURIComponent(id)}` : "/api/plans", {
+    method: id ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ delta: input.delta, note: input.note })
+  });
+  const data: unknown = await response.json().catch(() => ({}));
+  const obj = isRecord(data) ? data : {};
+  if (!response.ok) {
+    const errors = Array.isArray(obj.errors) ? (obj.errors as DesignError[]) : [];
+    throw new DesignPlanRejected(asString(obj.error, translate("design.errors.saveFailed")), errors);
+  }
+  return {
+    plan: obj.plan as DesignPlan,
+    plans: Array.isArray(obj.plans) ? (obj.plans as DesignPlan[]) : []
+  };
+}
+
+/** Discards a design proposal and returns the plans left. */
+export async function deleteDesignPlan(id: string): Promise<DesignPlan[]> {
+  if (isDemoModeRequested()) {
+    demoPlans = demoPlans.filter((p) => p.id !== id);
+    return demoPlans;
+  }
+  const { data } = await requestJson<unknown>(`/api/plans/${encodeURIComponent(id)}`, { method: "DELETE" });
+  return isRecord(data) && Array.isArray(data.plans) ? (data.plans as DesignPlan[]) : [];
 }
 
 export async function applyChanges(
@@ -2145,6 +2214,8 @@ export interface LiveEventHandlers {
   onSnapshot: (snapshot: MoleCodeSnapshot) => void;
   onAgentRun: (run: AgentRunState) => void;
   onStatus?: (message: string) => void;
+  /** Design proposals changed; the rest of the snapshot did not. */
+  onPlans?: (plans: DesignPlan[]) => void;
   onConnectionChange: (connected: boolean) => void;
 }
 
@@ -2166,6 +2237,11 @@ export function subscribeToLiveEvents(handlers: LiveEventHandlers): () => void {
       const parsed: unknown = JSON.parse(rawData);
       const obj = isRecord(parsed) ? parsed : {};
       const resolvedType = asString(obj.type, eventType);
+
+      if (resolvedType === "plans") {
+        if (Array.isArray(obj.plans)) handlers.onPlans?.(obj.plans as DesignPlan[]);
+        return;
+      }
 
       if (
         resolvedType === "snapshot" ||
@@ -2220,6 +2296,9 @@ export function subscribeToLiveEvents(handlers: LiveEventHandlers): () => void {
       });
       es.addEventListener("status", (evt) => {
         handlePayload("status", (evt as MessageEvent).data);
+      });
+      es.addEventListener("plans", (evt) => {
+        handlePayload("plans", (evt as MessageEvent).data);
       });
       es.onerror = () => {
         handlers.onConnectionChange(false);

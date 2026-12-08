@@ -1,8 +1,16 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDownRight, Code2, Layers, Maximize2, Minus, Plus } from "lucide-react";
+import { ArrowDownRight, Code2, Layers, Maximize2, Minus, Plus, X } from "lucide-react";
 import { getChromeSafeInsets, useChromeSafeZone } from "../chromeSafeZone";
-import { fileBaseName } from "../architecture";
+import { fileBaseName, indexArchitecture } from "../architecture";
+import {
+  countPlansOnLayer,
+  GHOST_PREFIX,
+  isGhostLayerId,
+  projectDesignPlans,
+  type CardMark,
+  type PlannedCallKind
+} from "../designProposals";
 import { translate, useT } from "../i18n";
 import {
   callPathD,
@@ -27,7 +35,7 @@ import { NeighbourPillList, type NeighbourPillItem } from "./NeighbourPills";
 import { ArchitectureLayerSheets } from "./LayerSheets";
 import type { LayerVisibilityState } from "./StrataNavigator";
 import type { AnchorBox, MapObstacle } from "../layerSheetModel";
-import type { MapContextMenuRequest } from "../mapContextMenu";
+import type { MapContextMenuRequest, MapMenuTarget } from "../mapContextMenu";
 import {
   createSpringCameraController,
   type CameraState,
@@ -46,6 +54,7 @@ import type {
   ArchitectureLayerNode,
   ArchitectureModel,
   ArchitectureOverlayKind,
+  DesignPlan,
   DiffStatus,
   MoleCodeSnapshot,
   FlowScenario,
@@ -85,6 +94,9 @@ function useDocumentTheme(): string | null {
   return theme;
 }
 
+const NO_PLANS: readonly DesignPlan[] = [];
+const MERGE_OUTLINE_PAD = 10;
+
 const OVERLAY_BADGES: ArchitectureOverlayKind[] = ["change", "planned", "improvements", "coverage"];
 
 export interface ArchitectureMapProps {
@@ -104,8 +116,9 @@ export interface ArchitectureMapProps {
   layerState: LayerVisibilityState;
   /** Opens the map's context menu (right-click, the menu key or Shift+F10 on a focused card). */
   onContextMenu?: (request: MapContextMenuRequest) => void;
-  /** Key of the place a context menu is open for (`menuTargetKey`), to mark its card or call. */
-  menuTargetKey?: string | null;
+  /** Design proposals, drawn as the planned layer when `showPlans` is on. */
+  designPlans?: readonly DesignPlan[];
+  showPlans?: boolean;
 }
 
 /** True for the keys that open a context menu from the keyboard. */
@@ -120,9 +133,20 @@ function keyboardMenuPoint(el: Element): { x: number; y: number } {
   return { x: Math.round(rtl ? r.right - 24 : r.left + 24), y: Math.round(r.top + Math.min(40, r.height / 2)) };
 }
 
-function LayerCounts({ layer, flowCount }: { layer: ArchitectureLayerNode; flowCount: number }) {
+function LayerCounts({
+  layer,
+  flowCount,
+  plannedDesigns = 0
+}: {
+  layer: ArchitectureLayerNode;
+  flowCount: number;
+  /** Design proposals on this card, counted by the map (the server counts pinned changes). */
+  plannedDesigns?: number;
+}) {
   const t = useT();
-  const overlays = OVERLAY_BADGES.filter((kind) => (layer.overlayCounts?.[kind] ?? 0) > 0);
+  const countOf = (kind: ArchitectureOverlayKind) =>
+    (layer.overlayCounts?.[kind] ?? 0) + (kind === "planned" ? plannedDesigns : 0);
+  const overlays = OVERLAY_BADGES.filter((kind) => countOf(kind) > 0);
   return (
     <div className="fl-arch-counts" data-testid="arch-layer-counts">
       <span className="fl-arch-count">{t("architecture.counts.modules", { count: layer.moduleCount })}</span>
@@ -131,7 +155,7 @@ function LayerCounts({ layer, flowCount }: { layer: ArchitectureLayerNode; flowC
         <span className="fl-arch-count">{t("architecture.counts.layers", { count: layer.childCount })}</span>
       )}
       {overlays.map((kind) => {
-        const n = layer.overlayCounts![kind]!;
+        const n = countOf(kind);
         return (
           <span
             key={kind}
@@ -156,8 +180,10 @@ interface LayerCardProps {
   onSelect: (id: string) => void;
   onDive: (id: string) => void;
   onHover: (id: string | null) => void;
-  menuOpen: boolean;
   onKeyboardMenu: (id: string, el: HTMLElement) => void;
+  /** A proposal removes this layer: its name is struck through. */
+  plannedRemove?: boolean;
+  plannedDesigns?: number;
 }
 
 const LayerCard = memo(function LayerCard({
@@ -168,8 +194,9 @@ const LayerCard = memo(function LayerCard({
   onSelect,
   onDive,
   onHover,
-  menuOpen,
-  onKeyboardMenu
+  onKeyboardMenu,
+  plannedRemove = false,
+  plannedDesigns = 0
 }: LayerCardProps) {
   const { layer, bounds } = item;
   const t = useT();
@@ -189,7 +216,7 @@ const LayerCard = memo(function LayerCard({
         item.parentId ? "is-nested" : "is-top",
         selected ? "is-selected" : "",
         onFlow ? "is-on-flow" : "",
-        menuOpen ? "is-menu-target" : ""
+        plannedRemove ? "is-planned-remove" : ""
       ]
         .filter(Boolean)
         .join(" ")}
@@ -263,7 +290,7 @@ const LayerCard = memo(function LayerCard({
         <p className="fl-arch-layer-purpose" title={layer.purpose} dir="auto">
           {layer.purpose}
         </p>
-        <LayerCounts layer={layer} flowCount={flowCount} />
+        <LayerCounts layer={layer} flowCount={flowCount} plannedDesigns={plannedDesigns} />
       </div>
     </div>
   );
@@ -273,12 +300,14 @@ function OpenLayerFrame({
   item,
   flowCount,
   selected,
-  onSelect
+  onSelect,
+  plannedDesigns = 0
 }: {
   item: PositionedLayer;
   flowCount: number;
   selected: boolean;
   onSelect: (id: string) => void;
+  plannedDesigns?: number;
 }) {
   const { layer, bounds } = item;
   return (
@@ -317,9 +346,126 @@ function OpenLayerFrame({
             {layer.purpose}
           </p>
         </div>
-        <LayerCounts layer={layer} flowCount={flowCount} />
+        <LayerCounts layer={layer} flowCount={flowCount} plannedDesigns={plannedDesigns} />
       </header>
     </div>
+  );
+}
+
+/** A layer a proposal adds: a ghost card in amber glass until an agent builds it. */
+function GhostLayerCard({
+  item,
+  planId,
+  onKeyboardMenu
+}: {
+  item: PositionedLayer;
+  planId: string;
+  onKeyboardMenu: (id: string, el: HTMLElement) => void;
+}) {
+  const t = useT();
+  const { layer, bounds } = item;
+  return (
+    <div
+      className="fl-arch-layer-card is-ghost"
+      data-testid="arch-planned-layer"
+      data-layer-id={layer.id}
+      data-plan-id={planId}
+      data-parent-id={item.parentId ?? "root"}
+      tabIndex={0}
+      aria-label={`${t("design.overlay.newLayer")}: ${layer.name}`}
+      aria-haspopup="menu"
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && isMenuKey(e)) {
+          e.preventDefault();
+          onKeyboardMenu(layer.id, e.currentTarget);
+        }
+      }}
+      style={{
+        left: `${bounds.x}px`,
+        top: `${bounds.y}px`,
+        width: `${bounds.width}px`,
+        height: `${bounds.height}px`
+      }}
+    >
+      <div className="fl-arch-card-face">
+        <span className="fl-plan-badge">
+          {t("design.overlay.badge")} · {t("design.overlay.newLayer")}
+        </span>
+        <h3 className="fl-arch-layer-name" title={layer.name} dir="auto">
+          {layer.name}
+        </h3>
+        {layer.purpose && (
+          <p className="fl-arch-layer-purpose" title={layer.purpose} dir="auto">
+            {layer.purpose}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** What proposals say about one card: a split into ghost halves, and tags for the rest. */
+function PlanMarks({ bounds, layerId, marks }: { bounds: Box; layerId: string; marks: CardMark[] }) {
+  const t = useT();
+  const split = marks.find((m): m is Extract<CardMark, { kind: "split" }> => m.kind === "split");
+  const tags = marks.flatMap((m): Array<{ key: string; kind: CardMark["kind"]; text: string }> => {
+    switch (m.kind) {
+      case "rename":
+        return [{ key: `${m.plan.id}:rename`, kind: m.kind, text: t("design.overlay.rename", { name: m.name }) }];
+      case "remove":
+        return [{ key: `${m.plan.id}:remove`, kind: m.kind, text: t("design.overlay.remove") }];
+      case "merge":
+        return [{ key: `${m.plan.id}:merge`, kind: m.kind, text: t("design.overlay.merge", { name: m.name }) }];
+      case "moveIn":
+        return [{ key: `${m.plan.id}:in`, kind: m.kind, text: t("design.overlay.moveIn", { module: m.module }) }];
+      case "moveOut":
+        return [{ key: `${m.plan.id}:out`, kind: m.kind, text: t("design.overlay.moveOut", { module: m.module, to: m.to }) }];
+      default:
+        return [];
+    }
+  });
+  return (
+    <>
+      {(tags.length > 0 || split) && (
+        <div
+          className="fl-plan-tags"
+          data-testid="arch-plan-tags"
+          data-layer-id={layerId}
+          // On the card's bottom edge: its top edge carries the planned sheet's count bubble.
+          style={{ left: `${bounds.x + 14}px`, top: `${bounds.y + bounds.height - 11}px`, width: `${bounds.width - 28}px` }}
+        >
+          {split && <span className="fl-plan-tag is-split">{t("design.overlay.split")}</span>}
+          {tags.map((tag) => (
+            <span key={tag.key} className={`fl-plan-tag is-${tag.kind}`} data-testid={`arch-plan-${tag.kind}`} dir="auto">
+              {tag.text}
+            </span>
+          ))}
+        </div>
+      )}
+      {split && (
+        <div
+          className="fl-plan-split"
+          data-testid="arch-plan-split"
+          data-layer-id={layerId}
+          style={{
+            left: `${bounds.x + 10}px`,
+            top: `${bounds.y + 52}px`,
+            width: `${bounds.width - 20}px`,
+            height: `${Math.max(44, bounds.height - 62)}px`
+          }}
+        >
+          {split.parts.map((part, i) => (
+            <div key={`${part.name}:${i}`} className="fl-plan-ghost" data-testid="arch-plan-ghost">
+              <span className="fl-plan-ghost-name" dir="auto" title={part.name}>
+                {part.name}
+              </span>
+              <span className="fl-plan-ghost-count">{t("design.overlay.members", { count: part.count })}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -327,21 +473,30 @@ function CallEdge({
   call,
   hovered,
   dimmed,
-  onHover
+  onHover,
+  planned
 }: {
   call: PositionedCall;
   hovered: boolean;
   dimmed: boolean;
   onHover: (id: string | null) => void;
+  /** A proposal adds this call (drawn dashed) or removes it (drawn struck). */
+  planned?: PlannedCallKind;
 }) {
   const d = callPathD(call.points, call.axis);
   const width = Math.min(4.2, 1.6 + Math.log2(1 + call.weight) * 0.6);
   return (
     <g
-      className={["fl-arch-call", hovered ? "is-hovered" : "", dimmed ? "is-dimmed" : ""]
+      className={[
+        "fl-arch-call",
+        hovered ? "is-hovered" : "",
+        dimmed ? "is-dimmed" : "",
+        planned ? `is-planned-${planned}` : ""
+      ]
         .filter(Boolean)
         .join(" ")}
-      data-testid="arch-call"
+      data-testid={planned === "add" ? "arch-planned-call" : "arch-call"}
+      data-planned={planned}
       data-from={call.fromId}
       data-to={call.toId}
       data-parent-id={call.parentId ?? "root"}
@@ -354,9 +509,9 @@ function CallEdge({
         className="fl-arch-call-line"
         d={d}
         strokeWidth={width}
-        markerEnd="url(#flArchArrow)"
+        markerEnd={planned === "add" ? "url(#flArchArrowPlanned)" : "url(#flArchArrow)"}
       />
-      <title>{call.why}</title>
+      {call.why && <title>{call.why}</title>}
     </g>
   );
 }
@@ -473,7 +628,7 @@ function resolveSelectionFocus(
   return null;
 }
 
-export function ArchitectureMap({
+export const ArchitectureMap = memo(function ArchitectureMap({
   snapshot,
   model,
   scenarios,
@@ -487,7 +642,8 @@ export function ArchitectureMap({
   overlays,
   layerState,
   onContextMenu,
-  menuTargetKey = null
+  designPlans = NO_PLANS,
+  showPlans = true
 }: ArchitectureMapProps) {
   const t = useT();
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -523,6 +679,13 @@ export function ArchitectureMap({
     return map;
   }, [snapshot.nodes]);
 
+  // Design proposals join the drawn tree: ghost layers and proposed calls get a real place.
+  const modelIndex = useMemo(() => indexArchitecture(model.layers), [model.layers]);
+  const projection = useMemo(
+    () => projectDesignPlans(model.layers, showPlans ? designPlans : NO_PLANS, modelIndex),
+    [model.layers, designPlans, showPlans, modelIndex]
+  );
+
   const maxPerRow = viewportWidth < NARROW_VIEWPORT ? 2 : 4;
   // The map area between the chrome rows (without the panels that open on demand), rounded so
   // small resizes keep the layout.
@@ -536,14 +699,14 @@ export function ArchitectureMap({
   const layout: ArchitectureLayoutResult = useMemo(
     () =>
       computeArchitectureLayout({
-        layers: model.layers,
+        layers: projection.layers,
         focusPath,
         knownFlowIds,
         allFlowsLayerIds,
         maxPerRow,
         screen
       }),
-    [model.layers, focusPath, knownFlowIds, allFlowsLayerIds, maxPerRow, screen]
+    [projection.layers, focusPath, knownFlowIds, allFlowsLayerIds, maxPerRow, screen]
   );
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -792,6 +955,7 @@ export function ArchitectureMap({
           (l) =>
             l.parentId === lay.focusId &&
             !l.open &&
+            !isGhostLayerId(l.id) &&
             wx >= l.bounds.x &&
             wx <= l.bounds.x + l.bounds.width &&
             wy >= l.bounds.y &&
@@ -890,7 +1054,10 @@ export function ArchitectureMap({
   const handleKeyboardMenu = useCallback((layerId: string, el: HTMLElement) => {
     lastKeyboardMenuRef.current = performance.now();
     const at = keyboardMenuPoint(el);
-    onContextMenuRef.current?.({ target: { kind: "layer", layerId }, ...at, invoker: el });
+    const target: MapMenuTarget = isGhostLayerId(layerId)
+      ? { kind: "proposal", planId: layerId.slice(GHOST_PREFIX.length) }
+      : { kind: "layer", layerId };
+    onContextMenuRef.current?.({ target, ...at, invoker: el });
   }, []);
   const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;
@@ -900,6 +1067,17 @@ export function ArchitectureMap({
     e.preventDefault();
     // The menu key also fires a native contextmenu right after the keydown that already opened it.
     if (performance.now() - lastKeyboardMenuRef.current < 400) return;
+    const ghost = target.closest<HTMLElement>("[data-testid='arch-planned-layer']");
+    const plannedCall = target.closest<SVGElement>("[data-testid='arch-planned-call']");
+    const proposalId =
+      ghost?.dataset.planId ??
+      (plannedCall ? projection.plannedCalls.get(`${plannedCall.dataset.from}->${plannedCall.dataset.to}`)?.planId : undefined);
+    if (proposalId) {
+      const el = ghost ?? plannedCall!;
+      const at = e.clientX === 0 && e.clientY === 0 ? keyboardMenuPoint(el) : { x: e.clientX, y: e.clientY };
+      onContextMenu({ target: { kind: "proposal", planId: proposalId }, ...at, invoker: ghost });
+      return;
+    }
     const frame = target.closest<HTMLElement>("[data-testid='arch-layer']");
     // Inside the frame of the layer you are in, only its header stands for the layer itself.
     const card = frame?.dataset.open === "true" && !target.closest(".fl-arch-open-head") ? null : frame;
@@ -908,7 +1086,9 @@ export function ArchitectureMap({
     const element = mod ?? card ?? call;
     const fromKeyboard = e.clientX === 0 && e.clientY === 0 && element;
     const at = fromKeyboard ? keyboardMenuPoint(element) : { x: e.clientX, y: e.clientY };
-    const invoker = card ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    // Focus goes back where it was before the menu opened (the card itself only from the keyboard).
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const invoker = fromKeyboard ? (card ?? active) : active;
     if (mod?.dataset.modulePath && mod.dataset.layerId) {
       onContextMenu({
         target: { kind: "module", layerId: mod.dataset.layerId, path: mod.dataset.modulePath },
@@ -1011,7 +1191,9 @@ export function ArchitectureMap({
     if (!focusId) return [];
     const focus = layout.layers.find((l) => l.id === focusId);
     if (!focus) return [];
-    const siblings = layout.layers.filter((l) => l.parentId === focus.parentId && l.id !== focusId);
+    const siblings = layout.layers.filter(
+      (l) => l.parentId === focus.parentId && l.id !== focusId && !isGhostLayerId(l.id)
+    );
     const callsOut = new Set(focus.layer.calls.map((c) => c.toLayerId));
     const relation = (s: PositionedLayer): "calls" | "calledBy" | "beside" =>
       callsOut.has(s.id)
@@ -1150,6 +1332,7 @@ export function ArchitectureMap({
             flowCount={flowCountOf(item.layer)}
             selected={selectedLayerId === item.id}
             onSelect={handleSelectLayer}
+            plannedDesigns={showPlans ? countPlansOnLayer(designPlans, item.layer, modelIndex) : 0}
           />
         ))}
 
@@ -1180,7 +1363,7 @@ export function ArchitectureMap({
         <svg className="fl-world-edges-svg fl-arch-calls" aria-hidden="true">
           <defs>
             {/* One arrow per call state (CSS picks it): calls fade without SVG opacity. */}
-            {["flArchArrow", "flArchArrowHot", "flArchArrowDim"].map((id) => (
+            {["flArchArrow", "flArchArrowHot", "flArchArrowDim", "flArchArrowPlanned"].map((id) => (
               <marker
                 key={id}
                 id={id}
@@ -1199,22 +1382,27 @@ export function ArchitectureMap({
             <CallEdge
               key={call.id}
               call={call}
-              hovered={
-                hoveredCallId === call.id ||
-                callTouches(call, hoveredLayerId) ||
-                menuTargetKey === `call:${call.fromId}->${call.toId}`
-              }
+              hovered={hoveredCallId === call.id || callTouches(call, hoveredLayerId)}
               dimmed={
                 hoveredCallId
                   ? hoveredCallId !== call.id
                   : Boolean(hoveredLayerId) && !callTouches(call, hoveredLayerId)
               }
               onHover={setHoveredCallId}
+              planned={projection.plannedCalls.get(`${call.fromId}->${call.toId}`)?.kind}
             />
           ))}
         </svg>
 
-        {closedLayers.map((item) => (
+        {closedLayers.map((item) =>
+          projection.ghosts.has(item.id) ? (
+            <GhostLayerCard
+              key={item.id}
+              item={item}
+              planId={projection.ghosts.get(item.id)!.id}
+              onKeyboardMenu={handleKeyboardMenu}
+            />
+          ) : (
           <LayerCard
             key={item.id}
             item={item}
@@ -1224,10 +1412,49 @@ export function ArchitectureMap({
             onSelect={handleSelectLayer}
             onDive={onDive}
             onHover={setHoveredLayerId}
-            menuOpen={menuTargetKey === `layer:${item.id}`}
             onKeyboardMenu={handleKeyboardMenu}
+            plannedRemove={projection.marks.get(item.id)?.some((m) => m.kind === "remove")}
+            plannedDesigns={showPlans ? countPlansOnLayer(designPlans, item.layer, modelIndex) : 0}
           />
-        ))}
+          )
+        )}
+
+        {closedLayers.map((item) => {
+          const marks = projection.marks.get(item.id);
+          return marks ? <PlanMarks key={`plan-marks:${item.id}`} bounds={item.bounds} layerId={item.id} marks={marks} /> : null;
+        })}
+        {projection.merges.map((merge) => {
+          const boxes = closedLayers.filter((l) => merge.layerIds.includes(l.id)).map((l) => l.bounds);
+          const union = unionBoxes(boxes);
+          if (!union) return null;
+          return (
+            <div
+              key={`plan-merge:${merge.plan.id}`}
+              aria-hidden="true"
+              className="fl-plan-merge"
+              data-testid="arch-plan-merge"
+              style={{
+                left: `${union.x - MERGE_OUTLINE_PAD}px`,
+                top: `${union.y - MERGE_OUTLINE_PAD}px`,
+                width: `${union.width + MERGE_OUTLINE_PAD * 2}px`,
+                height: `${union.height + MERGE_OUTLINE_PAD * 2}px`
+              }}
+            />
+          );
+        })}
+        {visibleCalls.map((call) =>
+          projection.plannedCalls.get(`${call.fromId}->${call.toId}`)?.kind === "remove" ? (
+            <span
+              key={`plan-remove-call:${call.id}`}
+              className="fl-plan-call-x"
+              data-testid="arch-plan-remove-call"
+              aria-hidden="true"
+              style={{ left: `${call.labelAt.x}px`, top: `${call.labelAt.y}px` }}
+            >
+              <X size={11} strokeWidth={3} />
+            </span>
+          ) : null
+        )}
 
         {visibleChips.map((chip) => {
           const box = {
@@ -1376,4 +1603,4 @@ export function ArchitectureMap({
       {zoomSlot ? createPortal(zoomControls, zoomSlot) : zoomControls}
     </div>
   );
-}
+});

@@ -1,15 +1,25 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import {
   ArrowDownRight,
+  ArrowRightLeft,
   ArrowUpLeft,
+  Bot,
   Check,
   Code2,
+  Combine,
   Copy,
   Crosshair,
   Link2,
   Maximize2,
   MessageSquare,
+  Pencil,
+  PencilLine,
+  Plus,
   Settings,
+  Spline,
+  SplitSquareHorizontal,
+  Trash2,
+  X,
   type LucideIcon
 } from "lucide-react";
 import { useChromeSafeZone } from "../chromeSafeZone";
@@ -35,11 +45,21 @@ const ICONS: Record<MapMenuIcon, LucideIcon> = {
   copy: Copy,
   link: Link2,
   fit: Maximize2,
-  settings: Settings
+  settings: Settings,
+  add: Plus,
+  split: SplitSquareHorizontal,
+  merge: Combine,
+  rename: PencilLine,
+  move: ArrowRightLeft,
+  remove: Trash2,
+  call: Spline,
+  edit: Pencil,
+  discard: X,
+  agent: Bot
 };
 
 /** Icons that point along the reading direction and mirror in right-to-left. */
-const DIRECTIONAL_ICONS = new Set<MapMenuIcon>(["dive", "up"]);
+const DIRECTIONAL_ICONS = new Set<MapMenuIcon>(["dive", "up", "move"]);
 
 export interface MapContextMenuProps {
   model: MapMenuModel;
@@ -58,23 +78,8 @@ export function MapContextMenu({ model, at, onSelect, onClose }: MapContextMenuP
   const { t, dir } = useI18n();
   const { insets, viewportWidth, viewportHeight } = useChromeSafeZone();
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const [placement, setPlacement] = useState<ContextMenuPlacement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-
-  useLayoutEffect(() => {
-    const el = menuRef.current;
-    if (!el) return;
-    setPlacement(
-      placeContextMenu({
-        pointer: at,
-        menu: { width: el.offsetWidth || MENU_WIDTH, height: el.scrollHeight },
-        viewport: { width: window.innerWidth, height: window.innerHeight },
-        insets,
-        dir
-      })
-    );
-  }, [at, insets, dir, model, viewportWidth, viewportHeight]);
 
   const enabledItems = useCallback(
     () =>
@@ -84,13 +89,25 @@ export function MapContextMenu({ model, at, onSelect, onClose }: MapContextMenuP
     []
   );
 
-  // The first action takes focus as soon as the menu is placed, so arrows work at once.
-  useEffect(() => {
-    if (!placement) return;
-    const active = document.activeElement;
-    if (active && menuRef.current?.contains(active)) return;
-    enabledItems()[0]?.focus({ preventScroll: true });
-  }, [placement, enabledItems]);
+  // Placed and focused in one pass, written straight to the element: opening the menu costs one
+  // render, and the first action takes focus at once so arrows work.
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!el) return;
+    const placement: ContextMenuPlacement = placeContextMenu({
+      pointer: at,
+      menu: { width: el.offsetWidth || MENU_WIDTH, height: el.scrollHeight },
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      insets,
+      dir
+    });
+    el.style.left = `${placement.left}px`;
+    el.style.top = `${placement.top}px`;
+    el.style.maxHeight = `${placement.maxHeight}px`;
+    el.style.visibility = "visible";
+    el.dataset.side = placement.side;
+    if (!el.contains(document.activeElement)) enabledItems()[0]?.focus({ preventScroll: true });
+  }, [at, insets, dir, model, viewportWidth, viewportHeight, enabledItems]);
 
   // Esc closes the menu before anything else on the page reacts to it (the selection, a dive).
   useEffect(() => {
@@ -166,18 +183,11 @@ export function MapContextMenu({ model, at, onSelect, onClose }: MapContextMenuP
       ref={menuRef}
       className="fl-map-menu fl-glass-surface"
       data-testid="map-context-menu"
-      data-side={placement?.side ?? "end"}
       role="menu"
       aria-label={t("mapMenu.ariaLabel", { name: model.title })}
       onKeyDown={onKeyDown}
       onContextMenu={(e) => e.preventDefault()}
-      style={{
-        width: `${MENU_WIDTH}px`,
-        left: placement ? `${placement.left}px` : `${at.x}px`,
-        top: placement ? `${placement.top}px` : `${at.y}px`,
-        maxHeight: placement ? `${placement.maxHeight}px` : undefined,
-        visibility: placement ? "visible" : "hidden"
-      }}
+      style={{ width: `${MENU_WIDTH}px`, left: `${at.x}px`, top: `${at.y}px`, visibility: "hidden" }}
     >
       <div className="fl-map-menu-head" aria-hidden="true">
         <span className="fl-map-menu-kind">{model.kindLabel}</span>

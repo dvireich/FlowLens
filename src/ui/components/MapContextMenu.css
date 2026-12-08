@@ -15,28 +15,7 @@
   line-height: 18px;
   outline: none;
   user-select: none;
-  transform-origin: top left;
-  animation: flMapMenuIn 110ms ease-out;
-}
-.fl-map-menu[data-side="start"] {
-  transform-origin: top right;
-}
-[dir="rtl"] .fl-map-menu {
-  transform-origin: top right;
-}
-[dir="rtl"] .fl-map-menu[data-side="start"] {
-  transform-origin: top left;
-}
-@keyframes flMapMenuIn {
-  from {
-    opacity: 0;
-    transform: scale(0.97);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .fl-map-menu {
-    animation: none;
-  }
+  /* Appears at once, like a system menu: fading a blurred panel re-blurs the map every frame. */
 }
 
 .fl-map-menu-head {
@@ -156,23 +135,33 @@
 .fl-map-menu-item.is-coverage .fl-map-menu-check.is-on { background: var(--fl-rose); border-color: var(--fl-rose); }
 .fl-map-menu-item:disabled .fl-map-menu-check { color: var(--fl-text-muted); }
 
-/* The card or call a menu is open for keeps a quiet ring while it is open. */
-.fl-arch-layer-card.is-menu-target .fl-arch-card-face {
-  border-color: var(--fl-violet-bright);
-  box-shadow: 0 0 0 2px var(--fl-violet-halo), var(--fl-shadow-card);
+/* What a menu is open for: a quiet ring over the map (see TargetRing in MapMenuHost.tsx). */
+.fl-map-menu-target-ring {
+  position: fixed;
+  z-index: 139;
+  box-sizing: border-box;
+  border: 2px solid var(--fl-violet-bright);
+  border-radius: 20px;
+  pointer-events: none;
+  visibility: hidden;
+  transform: translateZ(0);
 }
 .fl-arch-layer-card:focus {
   outline: none;
 }
+.fl-arch-layer-card:focus-visible {
+  outline: 2px solid var(--fl-violet-bright);
+  outline-offset: 3px;
+}
 .fl-arch-layer-card:focus-visible .fl-arch-card-face {
   border-color: var(--fl-violet-bright);
-  box-shadow: 0 0 0 3px var(--fl-violet-halo), var(--fl-shadow-card);
 }
 
 .fl-toast-info {
   position: fixed;
-  bottom: 18px;
-  inset-inline-end: 18px;
+  /* Above the bottom bar, never over it. */
+  bottom: calc(var(--fl-safe-bottom, 76px) + 4px);
+  inset-inline-end: var(--fl-chrome-edge, 16px);
   z-index: 130;
   display: inline-flex;
   align-items: center;
@@ -184,4 +173,28 @@
   color: var(--fl-text-primary);
   box-shadow: var(--fl-shadow-popover);
   font-size: 12.5px;
+}
+
+/*
+ * Pre-tinted glass instead of a live blur: the menu repaints on every arrow key, and a backdrop
+ * blur re-blurs the map under it each time (dropped frames in software compositing).
+ */
+.fl-map-menu.fl-glass-surface,
+.fl-design-dialog.fl-glass-surface {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: linear-gradient(145deg, rgba(26, 34, 56, 0.985) 0%, rgba(14, 19, 33, 0.99) 100%) !important;
+}
+[data-theme="light"] .fl-map-menu.fl-glass-surface,
+[data-theme="light"] .fl-design-dialog.fl-glass-surface {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.99) 0%, rgba(246, 248, 252, 0.99) 100%) !important;
+}
+
+/* Its own small layer: moving focus repaints only the menu, never the map tiles under it. */
+.fl-map-menu {
+  transform: translateZ(0);
+  contain: layout paint;
+}
+.fl-map-menu.fl-glass-surface {
+  box-shadow: 0 12px 28px -10px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
 }

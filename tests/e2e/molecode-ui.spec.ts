@@ -542,8 +542,10 @@ test("Diving into a layer opens it in place with its sub-layers, their calls and
 
       // Three levels deep the stairs stay compact: one line per row, nothing clipped or
       // overlapping, only structure and sheet toggles (no sliders or compare buttons).
+      // A level lists up to six layers before folding into "All N" (LAYER_ROWS_LISTED), so the
+      // budget fits three levels with a six-row level on MoleCode itself.
       const panel = page.getByTestId("map-layers-popover");
-      expect((await panel.boundingBox())!.height, `${size} 3-level navigator height`).toBeLessThanOrEqual(340);
+      expect((await panel.boundingBox())!.height, `${size} 3-level navigator height`).toBeLessThanOrEqual(352);
       expect(await page.evaluate(collectMultiLineNavigatorRows), `${size} 3-level rows`).toEqual([]);
       expect(await page.evaluate(collectNavigatorLayoutIssues), `${size} 3-level layout`).toEqual([]);
       await expect(panel.locator("input, [role='slider']")).toHaveCount(0);

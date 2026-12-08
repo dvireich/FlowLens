@@ -22,6 +22,7 @@ import {
   splitWords,
   walkArchitecture
 } from "../src/core/architecture-model.js";
+import { validateDesignDelta } from "../src/core/design-plans.js";
 import { MoleCodeEngine } from "../src/core/engine.js";
 import { getParseCacheDir } from "../src/core/parse-cache.js";
 import { keepProductNames, readProductNames } from "../src/core/scenario-synthesizer.js";
@@ -1179,3 +1180,109 @@ function hebrewProseOf(snap: MoleCodeSnapshot): string[] {
   for (const imp of snap.improvements ?? []) texts.push(imp.title, imp.whyItMatters, imp.whatToChange);
   return texts.filter((t) => HEBREW_LETTER.test(t));
 }
+describe("Design proposals: checked against the real layers, kept with the repository", () => {
+  const model = () => realSnapshot.architecture!;
+  const withChildren = () => model().layers.find((l) => l.children.length >= 2)!;
+
+  it("accepts a split that puts every sub-layer in exactly one named part, and says why when it does not", () => {
+    const layer = withChildren();
+    const ids = layer.children.map((c) => c.id);
+    const half = Math.ceil(ids.length / 2);
+    const ok = validateDesignDelta(
+      { op: "split-layer", layerId: layer.id, parts: [{ name: "  Front  ", members: ids.slice(0, half) }, { name: "Back", members: ids.slice(half) }] },
+      model()
+    );
+    expect(ok.ok && ok.delta.op === "split-layer" && ok.delta.parts[0]!.name).toBe("Front");
+
+    const codes = (raw: unknown) => {
+      const r = validateDesignDelta(raw, model());
+      return r.ok ? [] : r.errors.map((e) => e.code);
+    };
+    expect(codes({ op: "split-layer", layerId: layer.id, parts: [{ name: "A", members: ids.slice(0, 1) }, { name: "B", members: ids.slice(1, 2) }] })).toEqual(
+      ids.length > 2 ? ["splitIncomplete"] : []
+    );
+    expect(codes({ op: "split-layer", layerId: layer.id, parts: [{ name: "A", members: ids }, { name: "B", members: ids.slice(0, 1) }] })).toContain("splitOverlap");
+    expect(codes({ op: "split-layer", layerId: layer.id, parts: [{ name: "A", members: [...ids, "nope"] }, { name: "B", members: [] }] })).toEqual(
+      expect.arrayContaining(["splitEmptyPart", "splitUnknownMember"])
+    );
+    expect(codes({ op: "split-layer", layerId: "root", parts: [] })).toEqual(expect.arrayContaining(["rootNotAllowed", "splitNeedsTwo"]));
+  });
+
+  it("rejects calls that exist, are missing or cross levels, and names that change nothing or clash", () => {
+    const codes = (raw: unknown) => {
+      const r = validateDesignDelta(raw, model());
+      return r.ok ? [] : r.errors.map((e) => e.code);
+    };
+    const caller = model().layers.find((l) => l.calls.length > 0)!;
+    const callee = caller.calls[0]!.toLayerId;
+    const stranger = model().layers.find((l) => l.id !== caller.id && !caller.calls.some((c) => c.toLayerId === l.id));
+    expect(codes({ op: "add-call", fromId: caller.id, toId: callee })).toEqual(["callExists"]);
+    expect(codes({ op: "remove-call", fromId: caller.id, toId: callee })).toEqual([]);
+    if (stranger) expect(codes({ op: "remove-call", fromId: caller.id, toId: stranger.id })).toEqual(["callMissing"]);
+    expect(codes({ op: "add-call", fromId: caller.id, toId: caller.id })).toEqual(["sameLayer"]);
+    expect(codes({ op: "add-call", fromId: caller.id, toId: withChildren().children[0]!.id })).toEqual(["notSiblings"]);
+
+    const [first, second] = model().layers;
+    expect(codes({ op: "rename-layer", layerId: first!.id, name: first!.name })).toEqual(["renameUnchanged"]);
+    expect(codes({ op: "rename-layer", layerId: first!.id, name: second!.name.toUpperCase() })).toEqual(["nameTaken"]);
+    expect(codes({ op: "add-layer", parentId: "root", name: "", purpose: "", calls: ["nope"], calledBy: [] })).toEqual(
+      expect.arrayContaining(["nameRequired", "notSiblings"])
+    );
+    expect(codes({ op: "merge-layers", layerIds: [first!.id], name: "Both" })).toEqual(["mergeNeedsTwo"]);
+    expect(codes({ op: "teleport" })).toEqual(["unknownOp"]);
+
+    const file = filesOf(first!)[0]!;
+    expect(codes({ op: "move-module", module: file, toLayerId: first!.id })).toEqual(["moduleAlreadyThere"]);
+    expect(codes({ op: "move-module", module: "src/nowhere.ts", toLayerId: second!.id })).toEqual(["moduleUnknown"]);
+    expect(codes({ op: "move-module", module: file, toLayerId: second!.id })).toEqual([]);
+  });
+
+  it("saves a proposal under .molecode/plans, draws it as the planned layer on the card it names, and forgets it on discard", async () => {
+    const repo = createTempDir("plans");
+    for (const [rel, text] of Object.entries({
+      "src/api/routes.ts": `import { placeOrder } from "../domain/orders";\nexport const post = (sku: string) => placeOrder(sku);\n`,
+      "src/api/server.ts": `import { post } from "./routes";\nexport const start = () => post("x");\n`,
+      "src/domain/orders.ts": `import { save } from "../data/db";\nexport function placeOrder(sku: string) {\n  return save(sku);\n}\n`,
+      "src/data/db.ts": `export function save(row: string) {\n  return row;\n}\n`
+    })) {
+      fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+      fs.writeFileSync(path.join(repo, rel), text);
+    }
+    await runCmd("git", ["init", "-b", "main"], repo);
+    await runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", "add", "-A"], repo);
+    await runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "init"], repo);
+
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, language: "en" });
+    let snap = await engine.initialize();
+    const layer = snap.architecture!.layers.find((l) => filesOf(l).length >= 2) ?? snap.architecture!.layers[0]!;
+    const refused = engine.saveDesignPlan({ delta: { op: "remove-layer", layerId: "ghost" } });
+    expect(refused.ok).toBe(false);
+    expect(!refused.ok && refused.message).toContain("ghost");
+
+    const saved = engine.saveDesignPlan({ delta: { op: "remove-layer", layerId: layer.id, reason: "Folded into Domain" }, note: "Keep the tests" });
+    expect(saved.ok).toBe(true);
+    const plan = saved.ok ? saved.plan : undefined;
+    expect(plan?.summary).toBe(`Remove “${layer.name}”`);
+    expect(plan?.scopeId).toBe("root");
+    expect(plan?.affectedFiles).toEqual([...filesOf(layer)].sort());
+    const file = path.join(repo, ".molecode", "plans", `${plan!.id}.json`);
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).delta).toEqual({ op: "remove-layer", layerId: layer.id, reason: "Folded into Domain" });
+
+    snap = await engine.getSnapshot();
+    expect(snap.designPlans?.map((p) => p.id)).toEqual([plan!.id]);
+    const planned = produceArchitectureLayerOverlays(snap, "root").find((o) => o.kind === "planned")!;
+    expect(Object.keys(planned.nodeAnnotations)).toEqual([layer.id]);
+    expect(planned.nodeAnnotations[layer.id]![0]!.headline).toBe(plan!.summary);
+    // Cards count proposals on the map itself, so a proposal never re-sends the whole snapshot.
+    expect(snap.architecture!.layers.find((l) => l.id === layer.id)!.overlayCounts?.planned).toBe(0);
+    engine.dispose();
+
+    const reopened = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, language: "en" });
+    await reopened.initialize();
+    expect(reopened.getDesignPlans().map((p) => p.id)).toEqual([plan!.id]);
+    expect(reopened.removeDesignPlan(plan!.id)).toBe(true);
+    expect(fs.existsSync(file)).toBe(false);
+    expect(reopened.getDesignPlans()).toEqual([]);
+    reopened.dispose();
+  }, 60_000);
+});

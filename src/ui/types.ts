@@ -1,4 +1,15 @@
 import type { LanguageCode, LanguagePreference } from "../i18n/types";
+import type { DesignPlan } from "../core/types";
+
+/** Design proposals are one model shared with the server (type-only, so nothing of it is bundled). */
+export type {
+  DesignDelta,
+  DesignError,
+  DesignErrorCode,
+  DesignOp,
+  DesignPlan,
+  DesignSplitPart
+} from "../core/types";
 
 export type DiffStatus = "added" | "modified" | "removed" | "unchanged";
 
@@ -710,6 +721,8 @@ export interface MoleCodeSnapshot {
   concepts?: DiscoveredConcept[];
   improvements: ImprovementRecommendation[];
   pinnedChanges: PinnedChangeItem[];
+  /** Design proposals saved for this repository. */
+  designPlans?: DesignPlan[];
   activeAgentRun?: AgentRunState;
 }
 

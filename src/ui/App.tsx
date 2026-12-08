@@ -16,14 +16,17 @@ import {
   clearClientFlowDetailCache,
   clearClientLayerDetailCache,
   connectAccount,
+  deleteDesignPlan,
   disconnectAccount,
   fetchAuthStatus,
   fetchFlowDetail,
   fetchLayerDetail,
   fetchSettings,
   fetchSnapshot,
+  isDemoModeRequested,
   mergePullRequest,
   refreshSnapshot,
+  saveDesignPlan,
   saveSettings,
   subscribeToLiveEvents,
   switchTarget,
@@ -49,7 +52,10 @@ import {
 } from "./components/CommandComposer";
 import { ContextCard } from "./components/ContextCard";
 import { MapMenuHost } from "./components/MapMenuHost";
-import { menuTargetKey, parsePlaceHash, type MapContextMenuRequest } from "./mapContextMenu";
+import { DesignDialog, requestForPlan, type DesignDialogRequest } from "./components/DesignDialog";
+import { summarizeDeltaLocally } from "./designProposals";
+import { parsePlaceHash } from "./mapContextMenu";
+import { createMapMenuStore } from "./mapMenuStore";
 import {
   closeConceptPopup,
   ConceptOverlayHost,
@@ -82,6 +88,8 @@ import type {
   ArchitectureLayerDetail,
   AuthStatusPayload,
   CodeSheetState,
+  DesignDelta,
+  DesignPlan,
   MoleCodeSettings,
   MoleCodeSnapshot,
   MapLayer,
@@ -141,7 +149,8 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toastError, setToastError] = useState<string | null>(null);
   const [toastInfo, setToastInfo] = useState<string | null>(null);
-  const [mapMenu, setMapMenu] = useState<MapContextMenuRequest | null>(null);
+  const mapMenuStore = useMemo(createMapMenuStore, []);
+  const [designDialog, setDesignDialog] = useState<{ request: DesignDialogRequest; planId?: string } | null>(null);
 
   // Two Orthogonal Axes:
   // 1. Depth: the architecture layers you dived through (or, without an architecture, the flow map's levels)
@@ -154,6 +163,20 @@ export function App() {
   >({});
   const layerDetailsRef = useRef(layerDetails);
   layerDetailsRef.current = layerDetails;
+  // Design proposals live beside the snapshot: changing one never re-sends or re-reads the whole
+  // map; only the planned overlays of the level on screen are fetched again (`plansVersion`).
+  const [designPlans, setDesignPlans] = useState<DesignPlan[]>([]);
+  const [plansVersion, setPlansVersion] = useState(0);
+  const [scopeOverlays, setScopeOverlays] = useState<Record<string, { version: number; overlays: MapLayer[] }>>({});
+  const plansSignatureRef = useRef("");
+  /** `withOverlays` is false when the plans came with a whole snapshot, whose overlays are current. */
+  const applyDesignPlans = useCallback((plans: DesignPlan[], withOverlays = true) => {
+    const signature = plans.map((p) => `${p.id}@${p.updatedAt}`).join("|");
+    if (signature === plansSignatureRef.current) return;
+    plansSignatureRef.current = signature;
+    setDesignPlans(plans);
+    if (withOverlays) setPlansVersion((v) => v + 1);
+  }, []);
   const [currentDepth, setCurrentDepth] = useState<StrataDepthLevel>(0);
   const [expandedFlowIds, setExpandedFlowIds] = useState<Set<string>>(
     () => new Set()
@@ -262,6 +285,8 @@ export function App() {
         clearClientLayerDetailCache();
         setScopedLayersByFlowId({});
         setLayerDetails({});
+        setScopeOverlays({});
+        setPlansVersion(0);
         setSnapshot(nextSnap);
         if (nextSnap.activeAgentRun) {
           setAgentRun(nextSnap.activeAgentRun);
@@ -270,6 +295,7 @@ export function App() {
       onAgentRun: (run) => {
         setAgentRun(run);
       },
+      onPlans: (plans) => applyDesignPlans(plans),
       onConnectionChange: (connected) => {
         setSseConnected(connected);
       }
@@ -368,8 +394,37 @@ export function App() {
   const archOverlays = useMemo(() => {
     if (!archModel) return [];
     const key = focusPath[focusPath.length - 1] ?? ARCHITECTURE_ROOT_ID;
-    return layerDetails[key]?.overlays ?? [];
-  }, [archModel, focusPath, layerDetails]);
+    const fresh = scopeOverlays[key];
+    return fresh && fresh.version === plansVersion ? fresh.overlays : (layerDetails[key]?.overlays ?? []);
+  }, [archModel, focusPath, layerDetails, scopeOverlays, plansVersion]);
+
+  // After a proposal changes, the level on screen fetches its overlays again (only them).
+  const hasArchModel = Boolean(archModel);
+  const scopeOverlaysRef = useRef(scopeOverlays);
+  scopeOverlaysRef.current = scopeOverlays;
+  const focusScopeKey = focusPath[focusPath.length - 1] ?? ARCHITECTURE_ROOT_ID;
+  useEffect(() => {
+    if (!hasArchModel || plansVersion === 0) return;
+    if (scopeOverlaysRef.current[focusScopeKey]?.version === plansVersion) return;
+    let cancelled = false;
+    void fetchLayerDetail(focusScopeKey, { fresh: true }).then((detail) => {
+      if (cancelled || !detail) return;
+      setScopeOverlays((prev) => ({ ...prev, [focusScopeKey]: { version: plansVersion, overlays: detail.overlays } }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasArchModel, focusScopeKey, plansVersion]);
+
+  useEffect(() => {
+    if (snapshot?.designPlans) applyDesignPlans(snapshot.designPlans, false);
+  }, [snapshot?.designPlans, applyDesignPlans]);
+
+  /** Proposals show with the planned layer, and are on unless the reader hid it. */
+  const showPlans = useMemo(() => {
+    const planned = archOverlays.find((o) => o.kind === "planned");
+    return layerState.visibleById.planned ?? (planned ? layerState.visibleById[planned.id] : undefined) ?? true;
+  }, [archOverlays, layerState.visibleById]);
 
   const goToLayer = useCallback(
     (layerId: string | null) => {
@@ -416,13 +471,43 @@ export function App() {
     return () => window.removeEventListener("hashchange", applyPlace);
   }, [hasArchIndex]);
 
-  const mapMenuRef = useRef(mapMenu);
-  mapMenuRef.current = mapMenu;
-  const closeMapMenu = useCallback((restoreFocus: boolean) => {
-    const invoker = mapMenuRef.current?.invoker;
-    setMapMenu(null);
-    if (restoreFocus && invoker?.isConnected) invoker.focus({ preventScroll: true });
-  }, []);
+
+  const showDesignPlans = useCallback((plans: DesignPlan[]) => {
+    applyDesignPlans(plans);
+    setLayerState((prev) =>
+      prev.visibleById.planned === true ? prev : { ...prev, visibleById: { ...prev.visibleById, planned: true } }
+    );
+  }, [applyDesignPlans]);
+  const handleSubmitDesign = useCallback(
+    async (delta: DesignDelta, note: string) => {
+      const planId = designDialog?.planId;
+      const summary = isDemoModeRequested() && archIndex ? summarizeDeltaLocally(delta, archIndex, t) : undefined;
+      const { plans } = await saveDesignPlan({ delta, note: note || undefined, summary }, planId);
+      showDesignPlans(plans);
+      setDesignDialog(null);
+      showTransientInfo(t("design.dialog.added"));
+    },
+    [designDialog?.planId, archIndex, t, showDesignPlans, showTransientInfo]
+  );
+  const handleDiscardPlan = useCallback(
+    async (planId: string) => {
+      try {
+        showDesignPlans(await deleteDesignPlan(planId));
+        setDesignDialog((prev) => (prev?.planId === planId ? null : prev));
+        showTransientInfo(t("design.dialog.discarded"));
+      } catch (err) {
+        showTransientError(err instanceof Error ? err.message : t("design.errors.saveFailed"));
+      }
+    },
+    [t, showDesignPlans, showTransientInfo, showTransientError]
+  );
+  const handleEditPlan = useCallback(
+    (planId: string) => {
+      const plan = designPlans.find((p) => p.id === planId);
+      if (plan) setDesignDialog({ request: requestForPlan(plan), planId });
+    },
+    [designPlans]
+  );
 
   useEffect(() => {
     if (!snapshot?.concepts) return;
@@ -1231,8 +1316,9 @@ export function App() {
             onOpenNodeCode={handleOpenNodeCode}
             overlays={archOverlays}
             layerState={layerState}
-            onContextMenu={setMapMenu}
-            menuTargetKey={mapMenu ? menuTargetKey(mapMenu.target) : null}
+            onContextMenu={mapMenuStore.open}
+            designPlans={designPlans}
+            showPlans={showPlans}
           />
         ) : (
         <WorldMapCanvas
@@ -1401,16 +1487,15 @@ export function App() {
           />
         )}
 
-        {mapMenu && archModel && (
+        {archModel && (
           <MapMenuHost
-            request={mapMenu}
+            store={mapMenuStore}
             snapshot={viewSnapshot ?? snapshot}
             model={archModel}
             scenarios={scenarios}
             focusPath={focusPath}
             overlays={archOverlays}
             layerState={layerState}
-            onClose={closeMapMenu}
             onDive={goToLayer}
             onGoUp={goUpLayer}
             onViewCode={handleOpenCodeFromElement}
@@ -1422,6 +1507,23 @@ export function App() {
             onNotify={(message, isError) =>
               isError ? showTransientError(message) : showTransientInfo(message)
             }
+            designPlans={designPlans}
+            onDesign={(request) => setDesignDialog({ request })}
+            onEditPlan={handleEditPlan}
+            onDiscardPlan={(planId) => void handleDiscardPlan(planId)}
+          />
+        )}
+
+        {designDialog && archModel && (
+          <DesignDialog
+            key={designDialog.planId ?? JSON.stringify(designDialog.request)}
+            request={designDialog.request}
+            plan={designPlans.find((p) => p.id === designDialog.planId)}
+            model={archModel}
+            snapshot={viewSnapshot ?? snapshot}
+            onSubmit={handleSubmitDesign}
+            onDiscard={designDialog.planId ? () => void handleDiscardPlan(designDialog.planId!) : undefined}
+            onClose={() => setDesignDialog(null)}
           />
         )}
       </main>
