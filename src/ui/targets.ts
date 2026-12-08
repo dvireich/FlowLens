@@ -49,3 +49,8 @@ export function isCurrentTarget(recent: RecentTarget, target: ResolvedTarget): b
       return true;
   }
 }
+
+/** One string per target the map can show: a repository, folder, branch, comparison or PR. */
+export function targetKey(target: ResolvedTarget): string {
+  return [target.repoPath, target.kind, target.baseRef ?? "", target.headRef, target.prMetadata?.number ?? ""].join("|");
+}

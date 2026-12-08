@@ -1431,6 +1431,27 @@ const inFlightFlowDetail = new Map<
   Promise<{ flow: FlowScenario; nodes: ArchNode[]; layers: MapLayer[] } | null>
 >();
 
+/**
+ * Which map the detail caches belong to (its target). Details are fetched by ids that another
+ * repository can share, so an answer that lands after the target changed is dropped, never cached
+ * or shown on the new map.
+ */
+let detailScope = "";
+
+/** Call with the target of the map on screen; a new target empties every detail cache. */
+export function setDetailScope(scope: string): void {
+  if (scope === detailScope) return;
+  detailScope = scope;
+  clearClientFlowDetailCache();
+  clearClientLayerDetailCache();
+}
+
+/** Resolves to null when the target changed while `request` ran. */
+function inScope<T>(request: Promise<T | null>): Promise<T | null> {
+  const scope = detailScope;
+  return request.then((value) => (scope === detailScope ? value : null));
+}
+
 export function clearClientFlowDetailCache(): void {
   flowDetailCache.clear();
   inFlightFlowDetail.clear();
@@ -1447,14 +1468,15 @@ export function fetchNodeDetail(nodeId: string): Promise<ArchNode | null> {
   if (!nodeId || isDemoModeRequested()) return Promise.resolve(null);
   const cached = nodeDetailCache.get(nodeId);
   if (cached) return cached;
+  const scope = detailScope;
   const req = requestJson<{ node?: unknown }>(`/api/node/${encodeURIComponent(nodeId)}/detail`)
-    .then(({ data }) => (data?.node ? normalizeNode(data.node, 0) : null))
+    .then(({ data }) => (scope === detailScope && data?.node ? normalizeNode(data.node, 0) : null))
     .catch(() => {
       nodeDetailCache.delete(nodeId);
       return null;
     });
   nodeDetailCache.set(nodeId, req);
-  return req;
+  return inScope(req);
 }
 
 export async function fetchFlowDetail(
@@ -1475,12 +1497,14 @@ export async function fetchFlowDetail(
   if (inflight) {
     return inflight;
   }
+  const scope = detailScope;
   const req = requestJson<{
     flow?: unknown;
     nodes?: unknown[];
     layers?: unknown[];
   }>(`/api/flow/${encodeURIComponent(flowId)}/detail`)
     .then(({ data }) => {
+      if (scope !== detailScope) return null;
       if (!data?.flow) return null;
       const normalized = {
         flow: normalizeScenario(data.flow, 0),
@@ -1495,7 +1519,7 @@ export async function fetchFlowDetail(
       inFlightFlowDetail.delete(flowId);
     });
   inFlightFlowDetail.set(flowId, req);
-  return req;
+  return inScope(req);
 }
 
 /** The overlays of exactly one (level, scope) from `/api/layers`; null in demo mode or on failure. */
@@ -1539,8 +1563,10 @@ export async function fetchLayerDetail(
   if (options.fresh) inFlightLayerDetail.delete(layerId);
   const inflight = inFlightLayerDetail.get(layerId);
   if (inflight) return inflight;
+  const scope = detailScope;
   const req = requestJson<Record<string, unknown>>(`/api/layer/${encodeURIComponent(layerId)}`)
     .then(({ data }) => {
+      if (scope !== detailScope) return null;
       const layer = data.layer ? normalizeArchitectureLayer(data.layer) : null;
       const children = Array.isArray(data.children)
         ? data.children
@@ -1567,7 +1593,7 @@ export async function fetchLayerDetail(
       inFlightLayerDetail.delete(layerId);
     });
   inFlightLayerDetail.set(layerId, req);
-  return req;
+  return inScope(req);
 }
 
 export async function fetchSnapshot(options?: {
@@ -1672,8 +1698,10 @@ async function pullAnnouncedSnapshot(): Promise<void> {
         announceSnapshot(id);
         break;
       }
+      // With nobody to show it to, it is not taken as seen: the next subscriber fetches it.
+      if (!snapshotGate.deliver) break;
       if (!acceptSnapshotId(id)) continue;
-      snapshotGate.deliver?.(normalizeSnapshot(data));
+      snapshotGate.deliver(normalizeSnapshot(data));
     } while (snapshotGate.refetch);
   } catch {
     snapshotGate.retryTimer = window.setTimeout(
@@ -1709,7 +1737,10 @@ export function beginOwnSnapshotLoad(): () => void {
  * Switches the server to another target. Call between `beginOwnSnapshotLoad()` and its end, so a
  * live snapshot cannot overtake the answer on screen.
  */
-export async function switchTarget(payload: TargetSwitchPayload): Promise<MoleCodeSnapshot> {
+export async function switchTarget(
+  payload: TargetSwitchPayload,
+  requestId?: string
+): Promise<MoleCodeSnapshot> {
   if (isDemoModeRequested()) {
     const demo = createDemoSnapshot();
     const label =
@@ -1726,7 +1757,7 @@ export async function switchTarget(payload: TargetSwitchPayload): Promise<MoleCo
   }
   const { data, headers } = await requestJson<unknown>("/api/target", {
     method: "POST",
-    body: JSON.stringify(payload)
+    body: JSON.stringify({ ...payload, requestId })
   });
   acceptSnapshotId(headers.get(SNAPSHOT_ID_HEADER) ?? "");
   return normalizeSnapshot(data);
@@ -1741,6 +1772,7 @@ function normalizeTargetProgress(raw: Record<string, unknown>): TargetLoadProgre
     typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
   return {
     startedAt: raw.startedAt,
+    requestId: asString(raw.requestId) || undefined,
     phase: phase as TargetLoadProgress["phase"],
     input: asString(raw.input),
     repoName: asString(raw.repoName) || undefined,
@@ -2489,6 +2521,7 @@ export function subscribeToLiveEvents(handlers: LiveEventHandlers): () => void {
   return () => {
     disposed = true;
     snapshotGate.deliver = null;
+    window.clearTimeout(snapshotGate.retryTimer);
     if (reconnectTimer !== null) {
       window.clearTimeout(reconnectTimer);
     }

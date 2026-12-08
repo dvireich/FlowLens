@@ -5147,6 +5147,13 @@ textarea {
   cursor: pointer;
   transition: border-color 0.16s ease;
 }
+/* The dock's own box spans that band too: only its surfaces take the pointer, never the gap. */
+.fl-strata-dock.is-topleft {
+  pointer-events: none;
+}
+.fl-strata-dock.is-topleft > * {
+  pointer-events: auto;
+}
 .fl-strata-mini-pill:hover,
 .fl-strata-dock.is-expanded .fl-strata-mini-pill {
   border-color: rgba(129, 140, 248, 0.6) !important;

@@ -22,6 +22,7 @@ import {
   fetchAuthStatus,
   fetchFlowDetail,
   fetchNodeDetail,
+  setDetailScope,
   fetchLayerDetail,
   fetchSettings,
   fetchSnapshot,
@@ -89,6 +90,7 @@ import {
 import type {
   AgentRunState,
   ApplyChangesRequest,
+  ArchNode,
   ArchitectureLayerDetail,
   AuthStatusPayload,
   CodeSheetState,
@@ -104,7 +106,7 @@ import type {
   TriggerKind,
   UiTheme
 } from "./types";
-import { isCurrentTarget, targetSummaryLabel, targetSwitchPayloadFor } from "./targets";
+import { isCurrentTarget, targetKey, targetSummaryLabel, targetSwitchPayloadFor } from "./targets";
 import { resolveFallbackLayersFromSnapshot } from "./worldLayoutEngine";
 
 const SettingsModal = lazy(() =>
@@ -150,8 +152,11 @@ export function App() {
     onServerProgress: onTargetLoadProgress,
     drawing: drawTargetLoad,
     clear: clearTargetLoad,
-    endForeign: endForeignTargetLoad
+    endForeign: endForeignTargetLoad,
+    abandonForeign: abandonForeignTargetLoad
   } = useTargetLoad(snapshot);
+  /** Code, methods and fields of nodes opened on a lean map, beside the snapshot (never in it). */
+  const [nodeDetails, setNodeDetails] = useState<Record<string, ArchNode>>({});
   const switchInFlightRef = useRef(false);
   const [recentTargets, setRecentTargets] = useState<RecentTarget[]>([]);
   const [backTarget, setBackTarget] = useState<BackTarget | null>(null);
@@ -233,6 +238,34 @@ export function App() {
   const [composerTrigger, setComposerTrigger] =
     useState<ComposerModeTrigger | null>(null);
 
+  /**
+   * Puts a snapshot on screen and drops everything derived from the one before (details, overlays,
+   * scoped layers): the one path for the first load, a switch, a refresh and live updates. Another
+   * target (a switch here or in another window) also resets the place on the map and the details.
+   */
+  const showSnapshot = useCallback((next: MoleCodeSnapshot) => {
+    const prev = snapshotRef.current;
+    const targetChanged = !prev || targetKey(prev.target) !== targetKey(next.target);
+    setDetailScope(targetKey(next.target));
+    clearClientFlowDetailCache();
+    clearClientLayerDetailCache();
+    setScopedLayersByFlowId({});
+    setLayerDetails({});
+    setScopeOverlays({});
+    setPlansVersion(0);
+    setSnapshot(next);
+    if (!targetChanged) return;
+    setNodeDetails({});
+    setFocusPath([]);
+    setSelected(null);
+    setCodeSheet(null);
+    setExpandedFlowIds(new Set());
+    setExpandedDesignStepIds(new Set());
+    setCurrentDepth(0);
+    setActiveTriggerFilter("all");
+    setNavigationSeq((s) => s + 1);
+  }, []);
+
   const showTransientError = useCallback((msg: string) => {
     setToastError(msg);
     window.setTimeout(() => {
@@ -253,7 +286,7 @@ export function App() {
     setLoadError(null);
     try {
       const { snapshot: snap } = await fetchSnapshot({ lod: 0 });
-      setSnapshot(snap);
+      showSnapshot(snap);
       void fetchRecentTargets().then(setRecentTargets).catch(() => undefined);
       void fetchServerIsStale().then(setStaleServer).catch(() => undefined);
       if (snap.activeAgentRun) {
@@ -296,16 +329,10 @@ export function App() {
   useEffect(() => {
     const unsubscribe = subscribeToLiveEvents({
       onSnapshot: (nextSnap) => {
-        clearClientFlowDetailCache();
-        clearClientLayerDetailCache();
         endForeignTargetLoad();
         // A live map (another window's switch, the AI's explanations) renders without freezing.
         startTransition(() => {
-          setScopedLayersByFlowId({});
-          setLayerDetails({});
-          setScopeOverlays({});
-          setPlansVersion(0);
-          setSnapshot(nextSnap);
+          showSnapshot(nextSnap);
           if (nextSnap.activeAgentRun) {
             setAgentRun(nextSnap.activeAgentRun);
           }
@@ -318,7 +345,7 @@ export function App() {
       onTargetProgress: onTargetLoadProgress,
       onConnectionChange: (connected) => {
         // A switch another map started cannot be followed without the live events.
-        if (!connected) endForeignTargetLoad();
+        if (!connected) abandonForeignTargetLoad();
         setSseConnected(connected);
       }
     });
@@ -679,24 +706,24 @@ export function App() {
     [expandedFlowIds.size, hydrateFlowDetail]
   );
 
-  /** Large maps arrive lean: a node's code, methods and fields load when it is opened. */
-  const hydrateNodeDetail = useCallback(async (nodeId: string) => {
-    const lean = snapshotRef.current?.nodes.find((n) => n.id === nodeId);
-    if (!lean || lean.codeSnippet || lean.methods.length > 0 || lean.fields.length > 0) return;
-    const detail = await fetchNodeDetail(nodeId);
-    if (!detail) return;
-    startTransition(() => {
-      setSnapshot((prev) =>
-        prev && prev.nodes.some((n) => n.id === nodeId)
-          ? { ...prev, nodes: prev.nodes.map((n) => (n.id === nodeId ? detail : n)) }
-          : prev
-      );
+  // Large maps arrive lean: the open code sheet's node loads its code beside the snapshot, and
+  // again after a live update (it keeps showing what it had meanwhile).
+  const codeSheetNodeId = codeSheet?.nodeId ?? null;
+  useEffect(() => {
+    if (!codeSheetNodeId || !snapshot) return;
+    const onMap = snapshot.nodes.find((n) => n.id === codeSheetNodeId);
+    if (!onMap || onMap.codeSnippet) return;
+    let current = true;
+    void fetchNodeDetail(codeSheetNodeId).then((detail) => {
+      if (current && detail) setNodeDetails((prev) => ({ ...prev, [detail.id]: detail }));
     });
-  }, []);
+    return () => {
+      current = false;
+    };
+  }, [codeSheetNodeId, snapshot]);
 
   const handleOpenNodeCode = useCallback(
     (nodeId: string, methodId?: string | null) => {
-      void hydrateNodeDetail(nodeId);
       setCodeSheet({
         lens: "system-map",
         nodeId,
@@ -708,7 +735,7 @@ export function App() {
             : translate("app.codeSheet.backToMap")
       });
     },
-    [expandedFlowIds.size, hydrateNodeDetail]
+    [expandedFlowIds.size]
   );
 
   const handleOpenCodeFromElement = useCallback(
@@ -966,23 +993,12 @@ export function App() {
       const endOwnLoad = beginOwnSnapshotLoad();
       const leaving = snapshotRef.current;
       try {
-        beginTargetLoad(payload);
+        const requestId = beginTargetLoad(payload);
         setSwitchingTarget(true);
-        const nextSnap = await switchTarget(payload);
-        clearClientFlowDetailCache();
-        clearClientLayerDetailCache();
+        const nextSnap = await switchTarget(payload, requestId);
         // Rendered as a transition: React draws the new map in slices and the page stays responsive.
         await drawTargetLoad(() => startTransition(() => {
-          setSnapshot(nextSnap);
-          setLayerDetails({});
-          setFocusPath([]);
-          setSelected(null);
-          setCodeSheet(null);
-          setExpandedFlowIds(new Set());
-          setExpandedDesignStepIds(new Set());
-          setCurrentDepth(0);
-          setActiveTriggerFilter("all");
-          setNavigationSeq((s) => s + 1);
+          showSnapshot(nextSnap);
           // One click takes you back to where you were, unless that was an empty map.
           const leftSomewhere =
             leaving &&
@@ -1010,7 +1026,7 @@ export function App() {
         setSwitchingTarget(false);
       }
     },
-    [showTransientError, beginTargetLoad, drawTargetLoad, clearTargetLoad]
+    [showTransientError, beginTargetLoad, drawTargetLoad, clearTargetLoad, showSnapshot]
   );
 
   const handleSwitchTargetInline = useCallback(
@@ -1027,8 +1043,7 @@ export function App() {
         refreshSnapshot(),
         fetchAuthStatus()
       ]);
-      setSnapshot(nextSnap);
-      setLayerDetails({});
+      showSnapshot(nextSnap);
       setAuthStatus(nextAuth);
     } catch (err) {
       showTransientError(
@@ -1529,6 +1544,7 @@ export function App() {
         {codeSheet && (
           <CodeSheet
             snapshot={snapshot}
+            nodeDetails={nodeDetails}
             state={codeSheet}
             onUpdateState={(patch) =>
               setCodeSheet((prev) => (prev ? { ...prev, ...patch } : null))

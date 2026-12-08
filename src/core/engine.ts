@@ -268,6 +268,7 @@ export class MoleCodeEngine extends EventEmitter {
   private disposed = false;
   /** Bumped by every switch: a read that started before it is stale and is not shown. */
   private readGeneration = 0;
+  private lastLoadStartedAt = 0;
   constructor(options: MoleCodeEngineOptions = {}) {
     super();
     this.currentTargetOpts = options.initialTarget ?? { cwd: process.cwd() };
@@ -299,7 +300,10 @@ export class MoleCodeEngine extends EventEmitter {
    * repository (never the process's folder), and a target that fails to open, or has no code
    * where the map on screen has some, leaves the map on screen as it is.
    */
-  async loadTarget(opts: ResolveTargetOptions): Promise<MoleCodeSnapshot> {
+  async loadTarget(
+    opts: ResolveTargetOptions,
+    request: { requestId?: string } = {}
+  ): Promise<MoleCodeSnapshot> {
     const previous = this.currentTargetOpts;
     const next: ResolveTargetOptions = {
       cacheDir: previous.cacheDir,
@@ -308,7 +312,11 @@ export class MoleCodeEngine extends EventEmitter {
     };
     // Any read already under way (a watcher refresh, an earlier switch) is now stale.
     const generation = ++this.readGeneration;
-    const progress = this.createLoadProgress(opts);
+    const progress = this.createLoadProgress(
+      opts,
+      request.requestId,
+      () => generation === this.readGeneration
+    );
     try {
       const analysis = await this.readCode(next, progress);
       if (generation !== this.readGeneration && this.snapshot) {
@@ -338,15 +346,23 @@ export class MoleCodeEngine extends EventEmitter {
    * Says how far a switch is (`load-progress`): every step as it starts, and the file count at
    * most every PROGRESS_INTERVAL_MS, so a large repository does not flood the open maps.
    */
-  private createLoadProgress(opts: ResolveTargetOptions): LoadProgressReporter {
+  private createLoadProgress(
+    opts: ResolveTargetOptions,
+    requestId: string | undefined,
+    isCurrent: () => boolean
+  ): LoadProgressReporter {
+    // Strictly increasing, so two switches in the same millisecond still have their own id.
+    this.lastLoadStartedAt = Math.max(Date.now(), this.lastLoadStartedAt + 1);
     const base = {
-      startedAt: Date.now(),
+      startedAt: this.lastLoadStartedAt,
+      requestId,
       input: opts.input?.trim() || opts.branch || (opts.pr !== undefined ? `#${opts.pr}` : "")
     };
     let current: TargetLoadProgress = { ...base, phase: "resolving" };
     let lastCountAt = 0;
+    // A switch a later one replaced says nothing more, except that it is over.
     const emit = (): void => {
-      this.emit("load-progress", current);
+      if (isCurrent() || current.phase === "finished") this.emit("load-progress", current);
     };
     emit();
     return {

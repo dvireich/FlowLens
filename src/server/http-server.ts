@@ -152,9 +152,10 @@ function toClientSnapshot(snap: MoleCodeSnapshot): MoleCodeSnapshot {
 const LEAN_SNAPSHOT_MIN_NODES = 120;
 
 /**
- * The snapshot a map is drawn from: without code, diffs, decisions, fields or methods, which the
+ * The snapshot a map is drawn from: every node with its fields and methods (names, signatures and
+ * lines, so search, previews and cards work), but without code, diffs or decisions, which the
  * browser loads for one element when it is opened (`/api/node/:id/detail`, `/api/flow/:id/detail`).
- * For a 600-file repository this is a third of the whole snapshot, and the browser parses it once.
+ * For a 600-file repository this is under half of the whole snapshot, and the browser parses it once.
  */
 function toLeanClientSnapshot(snap: MoleCodeSnapshot): MoleCodeSnapshot {
   const client = toClientSnapshot(snap);
@@ -166,8 +167,12 @@ function toLeanClientSnapshot(snap: MoleCodeSnapshot): MoleCodeSnapshot {
       codeSnippet: undefined,
       diffHunk: undefined,
       decisions: undefined,
-      fields: [],
-      methods: []
+      methods: n.methods.map((m) => ({
+        ...m,
+        codeSnippet: undefined,
+        diffHunk: undefined,
+        decisions: undefined
+      }))
     })),
     scenarios: (client.scenarios ?? []).map((sc) => ({
       ...sc,
@@ -419,6 +424,7 @@ export async function startMoleCodeServer(
           pr?: number | string;
           kind?: TargetKind;
           repoPath?: string;
+          requestId?: string;
         }>(req);
         try {
           const snap = await engine.loadTarget({
@@ -429,7 +435,7 @@ export async function startMoleCodeServer(
             kind: body.kind,
             // Read in the loaded repository unless the request names one; never the server's folder.
             cwd: body.repoPath?.trim() ? body.repoPath : undefined
-          });
+          }, { requestId: typeof body.requestId === "string" ? body.requestId.slice(0, 64) : undefined });
           sendJson(res, 200, toLeanClientSnapshot(snap), {
             headers: { [SNAPSHOT_ID_HEADER]: snapshotIdOf(snap) }
           });

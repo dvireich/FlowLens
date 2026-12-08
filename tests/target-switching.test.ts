@@ -194,6 +194,28 @@ describe("Switching what the map shows", () => {
     engine.dispose();
   });
 
+  it("lets a switch a later one replaced say nothing more but that it is over", async () => {
+    const repoA = await createRepo("super-a");
+    const repoB = await createRepo("super-b");
+    const repoC = await createRepo("super-c");
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repoA } });
+    await engine.initialize();
+    const events: TargetLoadProgress[] = [];
+    engine.on("load-progress", (p: TargetLoadProgress) => events.push(p));
+
+    const first = engine.loadTarget({ kind: "working", input: repoB }, { requestId: "b" });
+    const second = engine.loadTarget({ kind: "working", input: repoC }, { requestId: "c" });
+    await Promise.all([first, second]);
+    expect((await engine.getSnapshot()).target.repoPath).toBe(repoC);
+
+    const firstC = events.findIndex((e) => e.requestId === "c");
+    const lateB = events.slice(firstC + 1).filter((e) => e.requestId === "b" && e.phase !== "finished");
+    expect(lateB).toEqual([]);
+    const ids = events.filter((e) => e.phase === "resolving").map((e) => e.startedAt);
+    expect(ids[1]).toBeGreaterThan(ids[0]!);
+    engine.dispose();
+  });
+
   it("names a target in a few words before the server knows it", () => {
     expect(targetLoadLabel({ kind: "working", input: "C:\\Repositories\\miq" })).toBe("miq");
     expect(targetLoadLabel({ input: "/home/me/code/shop/" })).toBe("shop");
@@ -273,28 +295,37 @@ describe("Target and folder endpoints", () => {
         frames.push(decoder.decode(value));
       }
     }).catch(() => undefined);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    const until = async (seen: (text: string) => boolean): Promise<void> => {
+      for (let i = 0; i < 200 && !seen(frames.join("")); i++) await new Promise((r) => setTimeout(r, 25));
+    };
+    await until((text) => text.includes("event: status"));
 
     const res = await fetch(`${srv.url}api/target`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "working", input: repoB })
+      body: JSON.stringify({ kind: "working", input: repoB, requestId: "switch-1" })
     });
     expect(res.status).toBe(200);
     const id = res.headers.get("x-molecode-snapshot-id");
     expect(id).toBeTruthy();
-    const snap = (await res.json()) as { nodes: Array<{ name: string; methods: unknown[] }> };
+    const snap = (await res.json()) as {
+      nodes: Array<{ name: string; codeSnippet?: string; methods: Array<{ name: string; codeSnippet?: string }> }>;
+    };
     expect(snap.nodes.length).toBeGreaterThan(120);
-    expect(snap.nodes.every((n) => n.methods.length === 0)).toBe(true);
+    // Names stay (search, previews and cards need them); code loads when a node is opened.
+    const part1 = snap.nodes.find((n) => n.name === "Part1");
+    expect(part1?.methods.map((m) => m.name)).toContain("run");
+    expect(snap.nodes.every((n) => !n.codeSnippet && n.methods.every((m) => !m.codeSnippet))).toBe(true);
     const full = (await srv.engine.getSnapshot()).nodes.find((n) => n.name === "Part1");
-    expect(full?.methods.length).toBeGreaterThan(0);
+    expect(full?.methods[0]?.codeSnippet).toBeTruthy();
 
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await until((text) => text.includes(`id: ${id}\n`) && text.includes('"phase":"finished"'));
     sse.abort();
     await stream;
     const text = frames.join("");
     expect(text).toContain(`event: snapshot\nid: ${id}\ndata: {"type":"snapshot","id":"${id}"}`);
     expect(text).toContain("event: progress");
+    expect(text).toContain('"requestId":"switch-1"');
     expect(text.length).toBeLessThan(20_000);
 
     const lean = await fetch(`${srv.url}api/snapshot?lod=0`);

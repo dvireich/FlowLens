@@ -1294,9 +1294,8 @@ test("opening a ~600-file repository answers the click at once and never freezes
         });
       }, REPO_ROOT);
     }
-    const best = runs.find((r) => r.passed) ?? [...runs].sort((a, b) => a.drawMs - b.drawMs)[0]!;
     let stacks: TraceSummary | null = null;
-    if (!best.passed || TRACE_ALWAYS) {
+    if (runs.some((r) => !r.passed) || TRACE_ALWAYS) {
       // One more switch with tracing on: the stacks inside its long tasks explain a failure.
       const tracePath = testInfo.outputPath("chrome-target-switch-trace.json");
       await loadMap(page, server.url);
@@ -1333,9 +1332,13 @@ test("opening a ~600-file repository answers the click at once and never freezes
     await attachFile(testInfo, "target-switch-report.md", report, "text/markdown");
     await context.close();
 
-    expect.soft(best.feedbackMs, "click on Open to the working line (ms)").toBeLessThanOrEqual(SWITCH_FEEDBACK_BUDGET_MS);
-    expect.soft(best.drawMs, "server answer to the new map (ms)").toBeLessThanOrEqual(SWITCH_DRAW_BUDGET_MS);
-    expect.soft(best.longTasks, "main-thread tasks over 50ms while switching").toEqual([]);
+    // Every run counts: the first opens the repository cold (nothing cached), the next warm.
+    for (const run of runs) {
+      const which = run.run === 1 ? "cold" : "warm";
+      expect.soft(run.feedbackMs, `${which} run ${run.run}: click on Open to the working line (ms)`).toBeLessThanOrEqual(SWITCH_FEEDBACK_BUDGET_MS);
+      expect.soft(run.drawMs, `${which} run ${run.run}: server answer to the new map (ms)`).toBeLessThanOrEqual(SWITCH_DRAW_BUDGET_MS);
+      expect.soft(run.longTasks, `${which} run ${run.run}: main-thread tasks over 50ms while switching`).toEqual([]);
+    }
   } finally {
     await server.stop();
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 });

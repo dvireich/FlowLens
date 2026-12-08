@@ -3,6 +3,7 @@ import { ArrowLeft, Code2, X } from "lucide-react";
 import { humanizeArchTitle, resolveSnapshotScenarios, sanitizePlainTextLabel } from "../layout";
 import { useT } from "../i18n";
 import type {
+  ArchNode,
   CodeSheetState,
   MoleCodeSnapshot,
   SelectedElement
@@ -11,6 +12,8 @@ import { PrecisionMicroscopeView } from "./PrecisionMicroscopeView";
 
 export interface CodeSheetProps {
   snapshot: MoleCodeSnapshot;
+  /** Nodes loaded with their code (a lean map leaves it out); preferred over the snapshot's. */
+  nodeDetails?: Record<string, ArchNode>;
   state: CodeSheetState;
   onUpdateState: (patch: Partial<CodeSheetState>) => void;
   onClose: () => void;
@@ -22,6 +25,7 @@ export interface CodeSheetProps {
 
 export function CodeSheet({
   snapshot,
+  nodeDetails,
   state,
   onUpdateState,
   onClose,
@@ -53,10 +57,12 @@ export function CodeSheet({
 
   const selectedNode = useMemo(() => {
     if (state.nodeId) {
-      return snapshot.nodes.find((n) => n.id === state.nodeId) ?? null;
+      return (
+        nodeDetails?.[state.nodeId] ?? snapshot.nodes.find((n) => n.id === state.nodeId) ?? null
+      );
     }
     return null;
-  }, [snapshot.nodes, state.nodeId]);
+  }, [nodeDetails, snapshot.nodes, state.nodeId]);
 
   const selectedMethod = useMemo(() => {
     if (selectedNode && state.methodId) {

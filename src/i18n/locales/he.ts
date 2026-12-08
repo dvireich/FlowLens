@@ -461,7 +461,7 @@ export const he: typeof en = {
       phases: {
         resolving: "מאתרים את המאגר",
         reading: "קוראים את הקבצים",
-        comparing: "בודקים מה השתנה מאז ה-commit האחרון",
+        comparing: "בודקים מה השתנה",
         analysing: "מבינים איך החלקים מתחברים",
         drawing: "מציירים את המפה"
       }
@@ -478,7 +478,6 @@ export const he: typeof en = {
   workingLine: {
     count: "{done} מתוך {total}",
     countOpen: "{done} עד עכשיו",
-    elapsed: "{seconds} שניות",
     remaining: "עוד כ-{seconds} שניות",
     remainingMinutes: "עוד כ-{minutes} דקות",
     retry: "לנסות שוב",
