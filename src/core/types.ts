@@ -858,6 +858,27 @@ export interface ArchitectureModel {
    * part of the big picture) and hidden unless a reader asks for it.
    */
   tooling?: ArchitectureLayerNode;
+  /**
+   * Only on a deterministic tree that the AI should refine: whether it is reading the code now (the
+   * map waits for it, the deterministic tree is not shown as the map), or can't (no AI tool set up,
+   * or it failed), in which case the tree is shown labelled as a rough map.
+   */
+  refinement?: ArchitectureRefinement;
+}
+
+export interface ArchitectureRefinement {
+  state: "reading" | "unavailable" | "failed";
+  /** Epoch ms the AI started reading. */
+  startedAt?: number;
+  /** How long the whole read is likely to take, from earlier reads on this machine. */
+  estimateMs?: number;
+  /** Files it reads, for the progress line. */
+  moduleCount?: number;
+  /** The tree shown is the previous AI tree, kept while the AI reads files that were added or removed. */
+  updating?: boolean;
+  /** From the second round on: the AI is fixing its own draft (round `attempt` of `maxAttempts`). */
+  attempt?: number;
+  maxAttempts?: number;
 }
 
 export interface MoleCodeSnapshot {

@@ -51,6 +51,14 @@ export interface StrataNavigatorProps {
   onOpenRecent: (target: RecentTarget) => void;
   /** When set, the outline is the real layer path instead of journeys and steps. */
   architecture?: StrataArchitecture;
+  /** The AI is still reading the code: there is no map to outline yet, only the system's name. */
+  waitingForMap?: boolean;
+  /**
+   * The map on screen is the rough one drawn without the AI's reading: the pill says so for as long
+   * as it shows, and why when no AI tool is set up (
+oAi).
+   */
+  roughMap?: { noAi: boolean };
   scenarios: FlowScenario[];
   currentDepth: StrataDepthLevel;
   activeFlow: FlowScenario | null;
@@ -642,6 +650,8 @@ export function StrataNavigator({
   recentTargets,
   onOpenRecent,
   architecture,
+  waitingForMap = false,
+  roughMap,
   scenarios,
   currentDepth,
   activeFlow,
@@ -668,9 +678,8 @@ export function StrataNavigator({
   const [isExpanded, setIsExpanded] = useState(false);
   const [showAll, setShowAll] = useState<Record<string, boolean>>({});
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const isEmpty = architecture
-    ? architecture.model.layers.length === 0
-    : scenarios.length === 0;
+  const isEmpty =
+    !waitingForMap && (architecture ? architecture.model.layers.length === 0 : scenarios.length === 0);
 
   // An empty map has nothing to explore: the outline opens by itself to say why and offer a way out.
   useEffect(() => {
@@ -860,14 +869,25 @@ export function StrataNavigator({
         />
 
         <span className="fl-strata-mini-copy">
-          <span className="fl-strata-mini-eyebrow">
-            <span
-              className="fl-strata-mole-inline"
-              data-testid="strata-here-marker"
-              data-current-depth={pillDepth}
-            >
-              {t("navigator.whereYouAre")}
+          <span className="fl-strata-mini-top">
+            <span className="fl-strata-mini-eyebrow">
+              <span
+                className="fl-strata-mole-inline"
+                data-testid="strata-here-marker"
+                data-current-depth={pillDepth}
+              >
+                {t("navigator.whereYouAre")}
+              </span>
             </span>
+            {roughMap && (
+              <span
+                className="fl-strata-rough-tag"
+                data-testid="navigator-rough-tag"
+                title={roughMap.noAi ? t("architecture.reading.roughUnavailable") : undefined}
+              >
+                {t(roughMap.noAi ? "architecture.reading.roughTitle" : "architecture.reading.roughTag")}
+              </span>
+            )}
           </span>
           <OneLine className="fl-strata-mini-place" text={pillPlace} />
         </span>
@@ -915,7 +935,7 @@ export function StrataNavigator({
               onOpenRecent={onOpenRecent}
             />
           )}
-          {!isEmpty && (architecture ? (
+          {!isEmpty && !waitingForMap && (architecture ? (
             <LayerStaircase
               systemName={systemName}
               architecture={architecture}

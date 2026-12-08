@@ -58,7 +58,7 @@ Pull requests on **GitHub** and **Azure DevOps**. One command adds MoleCode to e
   <tr>
     <td width="50%" valign="top">
       <img alt="A selected layer with its card: what it does, what it calls, what changed, and buttons to dive in, view code, ask about it or change it." src="docs/media/molecode-context-card.png">
-      <br><sub><b>Select anything.</b> Its card says what it does, what it calls and what changed. Ask about it, or change it with a click.</sub>
+      <br><sub><b>Select anything.</b> Its card says what it does, what it uses and what changed. Ask about it, or change it with a click.</sub>
     </td>
     <td width="50%" valign="top">
       <img alt="The same map in Hebrew: the interface mirrored right to left, with the layer names, purposes and card written in Hebrew." src="docs/media/molecode-hebrew-rtl.png">

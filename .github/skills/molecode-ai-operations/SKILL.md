@@ -35,7 +35,7 @@ Each attempt logs its scope, duration, verdict and the *kinds* of issues and rep
 
 ## 5. A humane deterministic fallback always exists
 
-Without AI, or until it answers, the map is fully usable: `src/core/architecture-clustering.ts` and `src/core/architecture-model.ts` build the layer tree and its sentences, and fallback prose comes from catalog templates (`fallback*` keys in `src/i18n/locales/en.ts` and `he.ts`) built from behaviour evidence. Fallback text follows the same principles as the product skills that guide the model (`skills/molecode-architecture/SKILL.md`, `skills/molecode-comprehension/SKILL.md`): when the evidence is thin it says less; it never strings function or file names together or uses a "serves X and builds on Y" template.
+Without AI, or until it answers, the map is fully usable: `src/core/architecture-clustering.ts` and `src/core/architecture-model.ts` build the layer tree and its sentences, and fallback prose comes from catalog templates (`fallback*` keys in `src/i18n/locales/en.ts` and `he.ts`) built from behaviour evidence. Fallback text follows the same principles as the product skills that guide the model (`skills/molecode-architecture/SKILL.md`, `skills/molecode-comprehension/SKILL.md`): when the evidence is thin it says less; it never strings function or file names together or uses a "serves X and builds on Y" template, and it never makes a claim that is true of any part of its kind ("draws what you see on screen" says nothing about which screen).
 
 *Why:* the README promises the map needs no AI at all, and the fallback is what every user sees first.
 
@@ -47,9 +47,9 @@ Results are cached under `~/.molecode/cache` (`getCacheDir` in `src/core/ai-enri
 
 ## 7. Publish progressively
 
-Publish the deterministic result immediately, then stream AI results over SSE (`/api/events` in `src/server/http-server.ts`) as each operation finishes: small, high-value calls first (journeys before the full enrichment, #5). After the active language is done, other languages are prepared in the background (`MOLECODE_DISABLE_LANGUAGE_PREFETCH=1` turns this off). Each call logs one `[molecode:ai]` line with size, result, duration and rejection reasons (`MOLECODE_AI_LOG=0` silences it).
+Publish the deterministic result immediately, then stream AI results over SSE (`/api/events` in `src/server/http-server.ts`) as each operation finishes: small, high-value calls first (journeys before the full enrichment, #5). After the active language is done, other languages are prepared in the background (`MOLECODE_DISABLE_LANGUAGE_PREFETCH=1` turns this off). Each call logs one `[molecode:ai]` line with size, result, duration and rejection reasons (`MOLECODE_AI_LOG=0` silences it). One exception: the layer tree. While the AI reads it, the deterministic tree is not shown as the map; the UI shows an honest wait with real progress (`architecture.refinement`), and the deterministic tree appears only when no AI can read it, labelled as a rough map.
 
-*Why:* the user should see a useful map in about a second and watch it get better, never stare at a spinner while a 10-minute pass finishes.
+*Why:* the user should see useful things in about a second and watch them get better, never stare at a spinner while a 10-minute pass finishes. But the map is what everything else is read against: a confident guess there, silently replaced minutes later, cost the user's trust more than an honest wait (the user asked for "loading" over "inaccurate").
 
 ## 8. Work with every agent CLI
 

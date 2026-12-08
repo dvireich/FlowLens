@@ -26,8 +26,14 @@ import {
 import type { ParsedFileResult } from "./analyzer/polyglot-parser.js";
 import { buildDeterministicArchitecture } from "./architecture-clustering.js";
 import { type ArchitectureEvidence, collectArchitectureEvidence } from "./architecture-model.js";
-import { loadCachedArchitecture, refineArchitectureWithAi } from "./architecture-operation.js";
+import {
+  architectureNeedsAi,
+  estimateArchitectureDuration,
+  loadCachedArchitecture,
+  refineArchitectureWithAi
+} from "./architecture-operation.js";
 import { SharedAiRun } from "./shared-ai-run.js";
+import { targetKey } from "./target-key.js";
 import {
   deleteDesignDraft as deleteDesignDraftFile,
   loadDesignDraft,
@@ -84,6 +90,7 @@ import type {
   ApplyChangesRequest,
   ArchitectureLayerNode,
   ArchitectureModel,
+  ArchitectureRefinement,
   DeepQuestionRequest,
   DeepQuestionResponse,
   DesignDraft,
@@ -292,6 +299,11 @@ function extractHumanProjectPurpose(
   return "";
 }
 
+/** One architecture read per module set and language. */
+function architectureRunKey(evidence: ArchitectureEvidence): string {
+  return `${evidence.signature}:${evidence.language ?? ""}`;
+}
+
 export class MoleCodeEngine extends EventEmitter {
   private currentTargetOpts: ResolveTargetOptions;
   private snapshot: MoleCodeSnapshot | null = null;
@@ -333,7 +345,16 @@ export class MoleCodeEngine extends EventEmitter {
   /** Signature (with language) of the semantic explanations the snapshot on screen should carry. */
   private currentSemanticSignature = "";
   private readonly architectureRuns = new Map<string, SharedAiRun>();
+  /** When each running architecture read started and how long it is likely to take. */
+  private readonly architectureRunClock = new Map<
+    string,
+    { startedAt: number; estimateMs?: number; attempt?: number; maxAttempts?: number }
+  >();
   private readonly architectureFailures = new Set<string>();
+  /** Whether the AI can refine the architecture of what is on screen. */
+  private architectureAiAvailable = false;
+  /** The deterministic tree of what is on screen, shown as the rough map if the AI read fails. */
+  private deterministicArchitecture?: ArchitectureModel;
   private readonly semanticRuns = new Map<string, SharedAiRun>();
   /** The architecture read of the view on screen; other AI calls wait for it (`yieldToForegroundArchitecture`). */
   private foregroundArchitectureRead: Promise<unknown> = Promise.resolve();
@@ -705,21 +726,37 @@ export class MoleCodeEngine extends EventEmitter {
    * AI explanations it does not have yet start in the background and stream in when they land.
    */
   private present(view: LanguageView, options: { skipIfUnchanged: boolean }): MoleCodeSnapshot {
+    const previous = this.architecture;
+    const sameTarget =
+      this.snapshot !== null && targetKey(this.snapshot.target) === targetKey(view.analysis.target);
+    const sameLanguage = this.snapshot?.language === view.language;
     this.latestArchitectureEvidence = view.evidence;
-    this.architecture = view.architecture;
     this.currentSemanticSignature = view.semanticSignature;
+    this.architectureAiAvailable =
+      this.aiAvailable(view.analysis) && !(process.env.MOLECODE_DISABLE_BG_AI === "1" && !this.aiCompleteFn);
+    // A read that failed in the background (another language, prepared ahead) gets a real try once
+    // it is the one on screen.
+    if (!sameTarget || !sameLanguage) this.architectureFailures.delete(architectureRunKey(view.evidence));
+    // When an edit adds or removes files, or the language changes, the AI map on screen stays
+    // while the AI reads again, instead of the map turning into a wait or a rough guess.
+    const keepPrevious =
+      sameTarget &&
+      previous?.source === "ai" &&
+      view.architecture.source === "deterministic" &&
+      this.architectureAiAvailable &&
+      architectureNeedsAi(view.evidence) &&
+      !this.architectureFailures.has(architectureRunKey(view.evidence));
+    this.architecture = keepPrevious ? previous : view.architecture;
+    this.deterministicArchitecture = view.architecture;
 
     const primary: Array<Promise<unknown>> = [];
     if (this.aiAvailable(view.analysis)) {
       // The first map waits for the architecture tree, so its call goes first and alone: the
       // semantic enrichment starts only once it lands, instead of competing with it for the provider.
       const evidence = view.evidence;
-      const architectureOnScreen = (): boolean =>
-        this.latestArchitectureEvidence?.signature === evidence.signature &&
-        this.latestArchitectureEvidence.language === evidence.language;
       const architectureRead =
         view.architecture.source === "deterministic"
-          ? this.refineArchitectureInBackground(evidence, view.analysis.target.repoPath, architectureOnScreen)
+          ? this.refineArchitectureInBackground(evidence, view.analysis.target.repoPath, this.architectureOnScreen(evidence))
           : Promise.resolve();
       this.foregroundArchitectureRead = architectureRead;
       primary.push(architectureRead);
@@ -865,11 +902,12 @@ export class MoleCodeEngine extends EventEmitter {
   }
 
   private compose(base: MoleCodeSnapshot): MoleCodeSnapshot {
+    const refinement = this.architectureRefinement();
     const composed: MoleCodeSnapshot = {
       ...base,
       pinnedChanges: [...this.pinnedChanges],
       activeAgentRun: this.activeAgentRun,
-      architecture: this.architecture,
+      architecture: this.architecture && refinement ? { ...this.architecture, refinement } : this.architecture,
       designDraft: this.draftOf(base.target.repoPath)
     };
     // A snapshot re-composed from one on screen (a draft, a build's progress) belongs to the same
@@ -889,31 +927,89 @@ export class MoleCodeEngine extends EventEmitter {
   }
 
   /**
+   * Whether the AI is still reading the code for the tree on screen, or can't. Only a deterministic
+   * tree that has behaviour to organise gets one; an AI tree, or one with nothing to organise, is final.
+   */
+  private architectureRefinement(): ArchitectureRefinement | undefined {
+    const model = this.architecture;
+    const evidence = this.latestArchitectureEvidence;
+    if (!model || !evidence || !architectureNeedsAi(evidence)) return undefined;
+    const key = architectureRunKey(evidence);
+    // An AI tree is final unless it is the previous one, kept on screen while the AI reads again
+    // (files were added or removed, or the language changed).
+    const updating =
+      model.source === "ai" &&
+      (model.signature !== evidence.signature ||
+        (model.language !== undefined && evidence.language !== undefined && model.language !== evidence.language));
+    if (model.source === "ai" && !updating) return undefined;
+    const clock = this.architectureRunClock.get(key);
+    if (clock) {
+      return { state: "reading", ...clock, moduleCount: evidence.modules.length, ...(updating ? { updating } : {}) };
+    }
+    if (updating) return undefined;
+    if (this.architectureFailures.has(key)) return { state: "failed" };
+    return this.architectureAiAvailable ? undefined : { state: "unavailable" };
+  }
+
+  /** Whether the architecture of this evidence is the one on screen (a read for it is still wanted). */
+  private architectureOnScreen(evidence: ArchitectureEvidence): () => boolean {
+    return () =>
+      this.latestArchitectureEvidence?.signature === evidence.signature &&
+      this.latestArchitectureEvidence.language === evidence.language;
+  }
+
+  /**
+   * Reads the architecture with AI again after it failed: the failure is forgotten and the read
+   * starts over, ahead of the other AI calls. Returns false when no AI can read it.
+   */
+  retryArchitecture(): boolean {
+    const evidence = this.latestArchitectureEvidence;
+    if (!evidence || !this.architectureAiAvailable || !this.snapshot) return false;
+    this.architectureFailures.delete(architectureRunKey(evidence));
+    const read = this.refineArchitectureInBackground(
+      evidence,
+      this.snapshot.target.repoPath,
+      this.architectureOnScreen(evidence)
+    );
+    this.foregroundArchitectureRead = read;
+    this.publish(this.snapshot);
+    return true;
+  }
+
+  /**
    * Runs the AI architecture operation once per module set and language, shared by whoever asks
    * for it, and swaps the refined tree in when it lands, as long as the repository still has the
    * same modules and that language is the one on screen. It makes no further attempt once nobody
    * wants the tree (the view left the screen and no prefetch waits for it); a read stopped that
-   * way is not a failure, so asking again starts a fresh one.
+   * way is not a failure, so asking again starts a fresh one. While it runs, the map's progress
+   * line reads its clock: when it started, about how long it takes, the round it is on.
    */
   private refineArchitectureInBackground(
     evidence: ArchitectureEvidence,
     repoPath: string,
     stillWanted: () => boolean
   ): Promise<void> {
-    const runKey = `${evidence.signature}:${evidence.language ?? ""}`;
+    const runKey = architectureRunKey(evidence);
     const running = this.architectureRuns.get(runKey);
     if (running) return running.join(stillWanted) as Promise<void>;
     if (
       (process.env.MOLECODE_DISABLE_BG_AI === "1" && !this.aiCompleteFn) ||
-      this.architectureFailures.has(runKey)
+      this.architectureFailures.has(runKey) ||
+      !architectureNeedsAi(evidence)
     ) {
       return Promise.resolve();
     }
     const shared = new SharedAiRun(stillWanted);
     let stopped = false;
     const leave = (): void => {
-      if (this.architectureRuns.get(runKey) === shared) this.architectureRuns.delete(runKey);
+      if (this.architectureRuns.get(runKey) !== shared) return;
+      this.architectureRuns.delete(runKey);
+      this.architectureRunClock.delete(runKey);
     };
+    this.architectureRunClock.set(runKey, {
+      startedAt: Date.now(),
+      estimateMs: estimateArchitectureDuration(evidence.modules.length)
+    });
     const run = refineArchitectureWithAi(evidence, this.aiCompleteFn ?? completePrompt, {
       cwd: repoPath,
       log: (message) => {
@@ -923,26 +1019,38 @@ export class MoleCodeEngine extends EventEmitter {
         stopped = this.disposed || !shared.wanted();
         if (stopped) leave();
         return !stopped;
+      },
+      // A second round means the AI is fixing its own draft: the progress line says so.
+      onAttempt: (attempt, maxAttempts) => {
+        const clock = this.architectureRunClock.get(runKey);
+        if (!clock || attempt === 1) return;
+        this.architectureRunClock.set(runKey, { ...clock, attempt, maxAttempts });
+        const latest = this.latestArchitectureEvidence;
+        if (latest && this.snapshot && architectureRunKey(latest) === runKey) this.publish(this.snapshot);
       }
     })
       .catch(() => null)
       .then((model) => {
         leave();
-        if (!model) {
-          if (!stopped) this.architectureFailures.add(runKey);
-          return;
-        }
         const latest = this.latestArchitectureEvidence;
-        if (
-          !latest ||
-          latest.signature !== model.signature ||
-          latest.language !== evidence.language ||
-          !this.snapshot
-        ) {
+        const onScreen = Boolean(latest && this.snapshot && architectureRunKey(latest) === runKey);
+        if (!model) {
+          if (stopped) return;
+          this.architectureFailures.add(runKey);
+          // The map was waiting for this read, or showed the previous AI map meanwhile (which lacks
+          // the files added since): show the rough map of the code as it is, said to be rough,
+          // with Try again.
+          if (onScreen) {
+            if (this.deterministicArchitecture?.signature === latest!.signature) {
+              this.architecture = this.deterministicArchitecture;
+            }
+            this.publish(this.snapshot!);
+          }
           return;
         }
-        this.architecture = loadCachedArchitecture(latest) ?? model;
-        this.publish(this.snapshot);
+        if (!onScreen || latest!.signature !== model.signature) return;
+        this.architecture = loadCachedArchitecture(latest!) ?? model;
+        this.publish(this.snapshot!);
       });
     this.architectureRuns.set(runKey, shared.start(run));
     return run;

@@ -1,4 +1,4 @@
-import type { RecentTarget, ResolvedTarget, TargetSwitchPayload } from "./types";
+import type { RecentTarget, ResolvedTarget } from "./types";
 
 /** The short name of a target the top bar shows: repo · branch, PR or range; a folder alone. */
 export function targetSummaryLabel(target: ResolvedTarget): string {
@@ -10,24 +10,6 @@ export function targetSummaryLabel(target: ResolvedTarget): string {
   }
   const branch = target.branchName || target.currentBranch;
   return target.isGitRepository && branch ? `${target.repoName} · ${branch}` : target.repoName;
-}
-
-/** What reopens a loaded target exactly as it is, read in its own repository. */
-export function targetSwitchPayloadFor(target: ResolvedTarget): TargetSwitchPayload {
-  const repoPath = target.repoPath;
-  if (target.kind === "pr" && target.prMetadata?.number) {
-    const pr = target.prMetadata.number;
-    return { kind: "pr", pr, input: target.prMetadata.url || `#${pr}`, repoPath };
-  }
-  if (target.kind === "compare") {
-    const base = target.baseRef || target.defaultBranch;
-    const branch = target.branchName || target.headRef;
-    return { kind: "compare", base, branch, input: `${base}...${branch}`, repoPath };
-  }
-  if (target.kind === "branch" && target.branchName) {
-    return { kind: "branch", branch: target.branchName, input: target.branchName, repoPath };
-  }
-  return { kind: "working", input: repoPath, repoPath };
 }
 
 function samePath(a: string, b: string): boolean {

@@ -175,7 +175,7 @@ test("A path with nothing to map keeps the map and says why", async ({ page }) =
   await expect(chip(page)).toContainText("alpha-shop", { timeout: SWITCH_TIMEOUT_MS });
 });
 
-test("Open a git repository by path, then go back in one click", async ({ page }) => {
+test("Open a git repository by path; the previous one waits in Recent, with no pill on the map", async ({ page }) => {
   await openMap(page);
   await waitForArchMap(page);
 
@@ -183,9 +183,10 @@ test("Open a git repository by path, then go back in one click", async ({ page }
   await expect(chip(page)).toContainText("beta-shop", { timeout: SWITCH_TIMEOUT_MS });
   await waitForArchMap(page);
 
-  const back = page.getByTestId("target-back");
-  await expect(back).toContainText("alpha-shop");
-  await back.click();
+  await expect(page.getByTestId("target-back")).toHaveCount(0);
+  await openSwitcher(page);
+  await page.getByTestId("target-tab-recent").click();
+  await page.getByTestId("recent-target-row").filter({ hasText: "alpha-shop" }).click();
   await expect(chip(page)).toContainText("alpha-shop", { timeout: SWITCH_TIMEOUT_MS });
   await waitForArchMap(page);
 });

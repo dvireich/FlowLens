@@ -705,6 +705,19 @@ export interface ArchitectureModel {
   source: "deterministic" | "ai";
   signature: string;
   layers: ArchitectureLayerNode[];
+  /** Only on a deterministic tree: whether the AI is still reading the code, or can't. */
+  refinement?: ArchitectureRefinement;
+}
+
+/** See the server's `ArchitectureRefinement`. */
+export interface ArchitectureRefinement {
+  state: "reading" | "unavailable" | "failed";
+  startedAt?: number;
+  estimateMs?: number;
+  moduleCount?: number;
+  updating?: boolean;
+  attempt?: number;
+  maxAttempts?: number;
 }
 
 /** What `/api/layer/:id` returns: a layer with its direct sub-layers and scoped overlays. */

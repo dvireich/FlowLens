@@ -18,6 +18,7 @@ import type {
   ArchitectureLayerDetail,
   ArchitectureLayerNode,
   ArchitectureModel,
+  ArchitectureRefinement,
   ArchNode,
   AuthStatusPayload,
   ConnectedAccountProfile,
@@ -892,7 +893,24 @@ export function normalizeArchitecture(raw: unknown): ArchitectureModel | undefin
   return {
     source: asString(raw.source) === "ai" ? "ai" : "deterministic",
     signature: asString(raw.signature, ""),
-    layers
+    layers,
+    refinement: normalizeRefinement(raw.refinement)
+  };
+}
+
+function normalizeRefinement(raw: unknown): ArchitectureRefinement | undefined {
+  if (!isRecord(raw)) return undefined;
+  const state = asString(raw.state);
+  if (state !== "reading" && state !== "unavailable" && state !== "failed") return undefined;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+  return {
+    state,
+    startedAt: num(raw.startedAt),
+    estimateMs: num(raw.estimateMs),
+    moduleCount: num(raw.moduleCount),
+    updating: raw.updating === true ? true : undefined,
+    attempt: num(raw.attempt),
+    maxAttempts: num(raw.maxAttempts)
   };
 }
 
@@ -1938,6 +1956,11 @@ export async function refreshSnapshot(): Promise<MoleCodeSnapshot | null> {
 /** Takes a snapshot as the one on screen; false when a newer one already is (drop it). */
 export function takeSnapshot(snapshot: MoleCodeSnapshot): boolean {
   return acceptSnapshotId(snapshotIdOf(snapshot));
+}
+
+/** Asks the server to read the architecture with AI again; the result arrives as a snapshot. */
+export async function retryArchitectureRead(): Promise<void> {
+  await requestJson<unknown>("/api/architecture/retry", { method: "POST", body: JSON.stringify({}) });
 }
 
 export async function askDeepQuestion(

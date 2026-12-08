@@ -8,6 +8,7 @@ import {
   type RunningMoleCodeServer
 } from "../../src/server/http-server.js";
 import { sanitizePlainTextLabel } from "../../src/ui/layout.js";
+import { createTranslator } from "../../src/i18n/index.js";
 import {
   callMidpoint,
   callPairsWithReason,
@@ -406,16 +407,21 @@ test("Architecture map, big picture first: one card per top-level layer, one arr
     const map = (await page.getByTestId("world-map").boundingBox())!;
     expect(map.width * map.height).toBeGreaterThanOrEqual(viewport.width * viewport.height * 0.85);
 
-    // Hovering an arrow says why the caller needs the callee (when the map has a reason for it).
+    // Hovering an arrow says in words which way it goes, then why the caller needs the callee.
     const pairs = callPairsWithReason(top);
     if (pairs.length > 0) {
       const [from, to] = pairs[0]!.split("->") as [string, string];
       const why = top.find((l) => l.id === from)!.calls.find((c) => c.toLayerId === to)!.why;
+      const nameOf = (id: string) => top.find((l) => l.id === id)!.name;
       const mid = await callMidpoint(page, from, to);
       await page.mouse.move(mid.x, mid.y);
-      await expect(page.getByTestId("arch-call-why")).toHaveText(why);
+      const label = page.getByTestId("arch-call-why");
+      await expect(label.locator(".fl-arch-call-label-uses")).toHaveText(
+        createTranslator("en")("architecture.callUses", { from: nameOf(from), to: nameOf(to) })
+      );
+      await expect(label.locator(".fl-arch-call-label-why")).toHaveText(why);
       await page.mouse.move(4, viewport.height / 2);
-      await expect(page.getByTestId("arch-call-why")).toHaveCount(0);
+      await expect(label).toHaveCount(0);
     }
 
     await expectNoOldDepthLabels(page, `${size} L0`);
@@ -809,6 +815,8 @@ test("Context card for a layer: name, purpose, calls in and out, Dive / View cod
     const inc = top.filter((o) => o.calls.some((c) => c.toLayerId === layer.id));
     await expect(card.getByTestId("context-card-call-out")).toHaveCount(out.length);
     await expect(card.getByTestId("context-card-call-in")).toHaveCount(inc.length);
+    if (out.length > 0) await expect(card.getByTestId("context-card-uses").locator("h3")).toHaveText("Uses");
+    if (inc.length > 0) await expect(card.getByTestId("context-card-used-by").locator("h3")).toHaveText("Used by");
     for (const action of ["Dive in", "View code", "Ask about this", "Change this"]) {
       await expect(card.getByRole("button", { name: action })).toBeVisible();
     }

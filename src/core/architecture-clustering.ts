@@ -913,14 +913,16 @@ class ResponsibilityNamer {
         ? t("fallback.architecture.startsScreen", { file: entryStem })
         : t("fallback.architecture.starts", { file: entryStem, repo });
     }
+    // A screen is said to show something only when the evidence names what it shows: "draws what
+    // you see on screen" is true of any screen and tells the reader nothing, so then the other
+    // evidence below speaks instead.
     if (screens / ms.length >= 0.5 || (screens > 0 && presentation / ms.length >= 0.6)) {
       if (!this.speaksCodeWords) {
         const shown = this.conceptsOf(topics).map((k) => t(`fallback.nouns.${k}.the`, { repo }));
-        return shown.length > 0
-          ? t("fallback.architecture.showsObjects", { objects: t.formatList(shown) })
-          : t("fallback.architecture.drawsScreen");
+        if (shown.length > 0) return t("fallback.architecture.showsObjects", { objects: t.formatList(shown) });
+      } else if (topic) {
+        return t("fallback.architecture.drawsTopic", { topic, terms });
       }
-      return topic ? t("fallback.architecture.drawsTopic", { topic, terms }) : t("fallback.architecture.drawsScreen");
     }
 
     // The layer that runs the system's main work does what the system does.

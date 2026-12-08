@@ -458,12 +458,13 @@ export async function expectCallLabelClear(page: Page, from: string, to: string,
   await expect.poll(hoveredWhy, { message: `${label}: a call is hovered` }).not.toBeNull();
   const reason = (await hoveredWhy()) ?? "";
   const why = page.getByTestId("arch-call-why");
-  // A call the map has no reason for shows no label.
+  // Every hovered call says which way it goes; the reason follows when the map has one.
+  await expect(why, `${label}: the hovered call is labelled`).toHaveCount(1);
   if (!reason) {
-    await expect(why, `${label}: no label without a reason`).toHaveCount(0);
+    await expect(why.locator(".fl-arch-call-label-why"), `${label}: no reason line without a reason`).toHaveCount(0);
     return;
   }
-  await expect(why).toHaveText(reason);
+  await expect(why.locator(".fl-arch-call-label-why")).toHaveText(reason);
   const report = await page.evaluate(() => {
     const el = document.querySelector<HTMLElement>("[data-testid='arch-call-why']")!;
     const r = el.getBoundingClientRect();
@@ -482,7 +483,7 @@ export async function expectCallLabelClear(page: Page, from: string, to: string,
       .map((c) => c.getAttribute("data-layer-id") ?? c.getAttribute("data-flow-id") ?? "item");
     return { lines, covered, placed: el.dataset.placed === "1", zoom, clipped: el.scrollHeight > el.clientHeight + 1 };
   });
-  expect(report.lines, `${label}: label lines`).toBeLessThanOrEqual(2);
+  expect(report.lines, `${label}: label lines`).toBeLessThanOrEqual(3);
   if (report.placed) expect(report.covered, `${label}: label covers`).toEqual([]);
 }
 

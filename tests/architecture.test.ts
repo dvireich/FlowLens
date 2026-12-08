@@ -1013,6 +1013,156 @@ describe("Engine: deterministic tree first, AI tree progressively, then from cac
   });
 });
 
+describe("Engine: the map waits for the AI instead of showing a guess", () => {
+  it("says the AI is reading (with when it started and how many files) until its tree lands", async () => {
+    const repo = await createLayeredRepo();
+    const model = draftRenamingModel();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const gated = async (prompt: string) => {
+      if (prompt.includes("# Skill: molecode-architecture")) await gate;
+      return model.fn(prompt);
+    };
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: gated });
+    const refined = new Promise<MoleCodeSnapshot>((resolve) => {
+      engine.on("snapshot", (s: MoleCodeSnapshot) => {
+        if (s.architecture?.source === "ai") resolve(s);
+      });
+    });
+    const before = Date.now();
+    const first = await engine.initialize();
+    expect(first.architecture?.source).toBe("deterministic");
+    expect(first.architecture?.refinement?.state).toBe("reading");
+    expect(first.architecture!.refinement!.startedAt).toBeGreaterThanOrEqual(before);
+    expect(first.architecture!.refinement!.moduleCount).toBeGreaterThan(0);
+    release();
+    const later = await refined;
+    engine.dispose();
+    expect(later.architecture?.refinement).toBeUndefined();
+  });
+
+  it("says the map is rough when the AI fails, and Try again reads it once more", async () => {
+    const repo = await createLayeredRepo();
+    const model = draftRenamingModel();
+    let fail = true;
+    const flaky = async (prompt: string) => {
+      if (fail && prompt.includes("# Skill: molecode-architecture")) throw new Error("model offline");
+      return model.fn(prompt);
+    };
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: flaky });
+    const failed = new Promise<MoleCodeSnapshot>((resolve) => {
+      engine.on("snapshot", (s: MoleCodeSnapshot) => {
+        if (s.architecture?.refinement?.state === "failed") resolve(s);
+      });
+    });
+    await engine.initialize();
+    const rough = await failed;
+    expect(rough.architecture?.source).toBe("deterministic");
+
+    fail = false;
+    const refined = new Promise<MoleCodeSnapshot>((resolve) => {
+      engine.on("snapshot", (s: MoleCodeSnapshot) => {
+        if (s.architecture?.source === "ai") resolve(s);
+      });
+    });
+    expect(engine.retryArchitecture()).toBe(true);
+    expect((await engine.getSnapshot()).architecture?.refinement?.state).toBe("reading");
+    expect((await refined).architecture?.refinement).toBeUndefined();
+    engine.dispose();
+  });
+
+  it("keeps the AI map on screen while files added by an edit are read", async () => {
+    const repo = await createLayeredRepo();
+    const model = draftRenamingModel();
+    let gate: Promise<void> = Promise.resolve();
+    let release = () => undefined as void;
+    const gated = async (prompt: string) => {
+      if (prompt.includes("# Skill: molecode-architecture")) await gate;
+      return model.fn(prompt);
+    };
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: gated });
+    const aiTrees: string[] = [];
+    engine.on("snapshot", (s: MoleCodeSnapshot) => {
+      const sig = s.architecture?.signature;
+      if (s.architecture?.source === "ai" && !s.architecture.refinement && sig && !aiTrees.includes(sig)) aiTrees.push(sig);
+    });
+    await engine.initialize();
+    await expect.poll(() => aiTrees.length).toBe(1);
+    const firstSignature = aiTrees[0]!;
+
+    gate = new Promise<void>((resolve) => (release = resolve));
+    fs.writeFileSync(
+      path.join(repo, "src/orders/refunds.ts"),
+      `import { OrderStore } from "../storage/order-store";\nexport function refund(sku: string): void {\n  new OrderStore().save({ sku });\n}\n`
+    );
+    const updating = await engine.refresh();
+    expect(updating.architecture?.source).toBe("ai");
+    expect(updating.architecture?.signature).toBe(firstSignature);
+    expect(updating.architecture?.refinement).toMatchObject({ state: "reading", updating: true });
+
+    release();
+    await expect.poll(() => aiTrees.length).toBe(2);
+    expect(aiTrees[1]).not.toBe(firstSignature);
+    engine.dispose();
+  });
+
+  it("shows the rough map of the new files, with Try again, when reading them fails", async () => {
+    const repo = await createLayeredRepo();
+    const model = draftRenamingModel();
+    let fail = false;
+    const flaky = async (prompt: string) => {
+      if (fail && prompt.includes("# Skill: molecode-architecture")) throw new Error("model offline");
+      return model.fn(prompt);
+    };
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: flaky });
+    const states: string[] = [];
+    engine.on("snapshot", (s: MoleCodeSnapshot) => states.push(`${s.architecture?.source}:${s.architecture?.refinement?.state ?? ""}`));
+    await engine.initialize();
+    await expect.poll(() => states.includes("ai:")).toBe(true);
+    const aiSignature = (await engine.getSnapshot()).architecture!.signature;
+
+    fail = true;
+    fs.writeFileSync(path.join(repo, "src/orders/refunds.ts"), `export function refund(sku: string): string {\n  return sku;\n}\n`);
+    await engine.refresh();
+    await expect.poll(async () => (await engine.getSnapshot()).architecture?.refinement?.state).toBe("failed");
+    const after = await engine.getSnapshot();
+    engine.dispose();
+    // The AI map lacked the new file; the rough map has it and says it is rough.
+    expect(after.architecture?.source).toBe("deterministic");
+    expect(after.architecture?.signature).not.toBe(aiSignature);
+    expect(after.architecture!.layers.flatMap(filesOf)).toContain("src/orders/refunds.ts");
+  });
+
+  it("keeps the AI map on screen while it is explained in another language", async () => {
+    const repo = await createLayeredRepo();
+    const model = draftRenamingModel();
+    let gate: Promise<void> = Promise.resolve();
+    const gated = async (prompt: string) => {
+      if (prompt.includes("# Skill: molecode-architecture")) await gate;
+      return model.fn(prompt);
+    };
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, aiCompleteFn: gated, language: "en" });
+    await engine.initialize();
+    await expect.poll(async () => (await engine.getSnapshot()).architecture?.source).toBe("ai");
+
+    gate = new Promise<void>(() => undefined);
+    const hebrew = await engine.switchLanguage("he");
+    engine.dispose();
+    expect(hebrew.architecture?.source).toBe("ai");
+    expect(hebrew.architecture?.language).toBe("en");
+    expect(hebrew.architecture?.refinement).toMatchObject({ state: "reading", updating: true });
+  });
+
+  it("says the map is rough when no AI tool can read the code", async () => {
+    const repo = await createLayeredRepo();
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo } });
+    const snap = await engine.initialize();
+    engine.dispose();
+    expect(snap.architecture?.refinement?.state).toBe("unavailable");
+    expect(engine.retryArchitecture()).toBe(false);
+  });
+});
+
 describe("HTTP API: top two levels in the snapshot, deeper levels lazily", () => {
   it("serves a trimmed tree in /api/snapshot and a layer's details from /api/layer/:id", async () => {
     const srv = await startMoleCodeServer({ port: 0, watch: false, initialTarget: { cwd: process.cwd() } });
