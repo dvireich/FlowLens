@@ -1,13 +1,14 @@
 /* ---------------------------------------------------------------------------
-   Level caption: where a zoom gesture took you, top centre of the safe area.
-   Screen space, outside the moving world plane; only transform and opacity
-   animate, and with reduced motion it only fades.
+   Level caption: where a zoom gesture took you. Screen space, outside the moving
+   world plane, placed in measured free space once the camera has arrived (see
+   LevelCaption.tsx). Only transform and opacity animate; with reduced motion it
+   only fades.
    --------------------------------------------------------------------------- */
 .fl-level-caption {
   position: absolute;
   z-index: 41;
-  top: calc(var(--fl-safe-top, 76px) + 10px);
-  left: calc(var(--fl-safe-left, 16px) + (100% - var(--fl-safe-left, 16px) - var(--fl-safe-right, 16px)) / 2);
+  left: 0;
+  top: 0;
   max-width: min(560px, calc(100% - var(--fl-safe-left, 16px) - var(--fl-safe-right, 16px) - 24px));
   padding: 8px 16px;
   border-radius: 999px;
@@ -19,25 +20,33 @@
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
-  transform: translateX(-50%);
+}
+.fl-level-caption[data-placed="0"] {
+  visibility: hidden;
+}
+.fl-level-caption[data-placed="1"] {
   animation: fl-level-caption 1.6s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .fl-level-caption strong {
   font-weight: 760;
 }
+/* One voice at a time: while the map says "Keep zooming…", the caption steps aside. */
+.fl-zoom-resistance-pill[data-active="1"] ~ .fl-level-caption {
+  visibility: hidden;
+}
 @keyframes fl-level-caption {
   0% {
     opacity: 0;
-    transform: translateX(-50%) scale(0.92);
+    transform: scale(0.92);
   }
   15%,
   75% {
     opacity: 1;
-    transform: translateX(-50%) scale(1);
+    transform: scale(1);
   }
   100% {
     opacity: 0;
-    transform: translateX(-50%) scale(1);
+    transform: scale(1);
   }
 }
 @keyframes fl-level-caption-static {
@@ -50,7 +59,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .fl-level-caption {
+  .fl-level-caption[data-placed="1"] {
     animation: fl-level-caption-static 1.6s linear both;
   }
 }

@@ -22880,7 +22880,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "875543fbbaf2" : "dev";
+var BUILD_ID = true ? "cae06cd38f6a" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {

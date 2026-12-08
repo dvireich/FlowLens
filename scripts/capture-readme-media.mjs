@@ -598,13 +598,12 @@ async function runStory(page, url, { hold, shot, narrate = false }) {
 
   // 1. The big picture.
   await shot("molecode-overview");
-  await say.caption("The map of this repo: each box is a real layer");
+  await say.caption("Your repo as a map: each box is a real layer");
   await hold(800);
 
   // 2. Hover a call: why does this layer call that one?
   await pointer.glide(await callMidpoint(page, call.from, call.to), 650);
   await page.getByTestId("arch-call-why").waitFor();
-  await say.caption("Each arrow says why one layer calls another");
   await hold(1000);
 
   // 3. Pinch-zoom into a layer: it opens in place and the world around it blurs. Keep going one
@@ -616,7 +615,6 @@ async function runStory(page, url, { hold, shot, narrate = false }) {
   await cameraStill(page);
   if (sub) {
     await pointer.glide(await centerOf(layer(sub.id).locator(".fl-arch-layer-purpose")), 450);
-    await say.caption("Every layer opens into smaller layers");
     await hold(600);
     await pinch(page, -24, focusIs(page, sub.id));
     await cameraStill(page);
@@ -628,7 +626,6 @@ async function runStory(page, url, { hold, shot, narrate = false }) {
   const flowChip = page.locator(`[data-testid='arch-flow-chip'][data-layer-id="${here.id}"]`).first();
   if (await flowChip.isVisible()) {
     await pointer.glide(await centerOf(flowChip), 450);
-    await say.caption("The journeys that run through this layer");
     await hold(900);
   } else {
     log(`no flow chip drawn in ${here.name}`);
@@ -639,7 +636,6 @@ async function runStory(page, url, { hold, shot, narrate = false }) {
   await page.getByTestId("map-layers-popover").waitFor();
   await cameraStill(page);
   await shot("molecode-where-you-are");
-  await say.caption("Where you are: the path back up");
   await hold(500);
 
   // 6. The Changes glass layer.
@@ -648,7 +644,6 @@ async function runStory(page, url, { hold, shot, narrate = false }) {
     await say.caption("The Changes layer shows what this branch touched");
     await pointer.click(await centerOf(changesToggle), 500);
     await cameraStill(page);
-    await say.bubble("[data-testid='arch-overlay-count-change']", "Changed in this branch");
     await hold(1100);
   } else {
     log("no Changes toggle on this map: changes show only as card badges");
@@ -663,12 +658,11 @@ async function runStory(page, url, { hold, shot, narrate = false }) {
   await cameraStill(page);
   await shot("molecode-context-card");
   await say.bubble(null);
-  await say.caption("Select a layer to read what it does");
   await hold(1000);
 
   // 8. Ask about it.
   const card = page.getByTestId("context-card");
-  await say.caption("Ask anything about the selected layer");
+  await say.caption("Select a layer and ask anything about it");
   await pointer.click(await centerOf(card.getByRole("button", { name: "Ask about this" })), 550);
   await page.getByTestId("composer-input").waitFor();
   await wait(200);
@@ -710,6 +704,12 @@ async function runStory(page, url, { hold, shot, narrate = false }) {
     log(`${dive.name} has nothing to split`);
     await page.keyboard.press("Escape");
   }
+}
+
+/** Discards every design proposal, so each pass starts from the real map. */
+async function discardProposals(request, url) {
+  const { plans = [] } = await (await request.get(`${url}api/plans`)).json();
+  for (const plan of plans) await request.delete(`${url}api/plans/${plan.id}`);
 }
 
 /** Switches the explanation language and waits until the map's prose is in it (AI text when used). */
@@ -849,7 +849,12 @@ function encode(listFile, masterFile) {
     { width: 800, fps: 15, colors: 128 },
     { width: 760, fps: 15, colors: 128 },
     { width: 720, fps: 15, colors: 128 },
-    { width: 760, fps: 12, colors: 128 }
+    { width: 760, fps: 12, colors: 128 },
+    // The narrated story is longer: mostly still frames with a subtitle, so fewer frames and
+    // colours cost little in clarity.
+    { width: 800, fps: 10, colors: 96 },
+    { width: 760, fps: 10, colors: 80 },
+    { width: 720, fps: 8, colors: 72 }
   ]) {
     // Dropping near-duplicate frames (the camera's sub-pixel settle) keeps the size for real motion.
     ffmpeg([
@@ -901,6 +906,7 @@ async function main() {
 
     if (only === "all" || only === "stills") {
       const context = await newContext();
+      await discardProposals(context.request, server.url);
       const page = await openMap(context, server.url);
       await runStory(page, server.url, {
         hold: async () => {},
@@ -916,6 +922,7 @@ async function main() {
 
     if (only === "all" || only === "gif") {
       const context = await newContext(videoScale);
+      await discardProposals(context.request, server.url);
       await context.addInitScript(installTimeWarp, 1 / slowmo);
       await context.addInitScript(installNarration);
       pace = slowmo;
@@ -939,6 +946,7 @@ async function main() {
     // Last, because the server stays in Hebrew afterwards.
     if (only === "all" || only === "stills") {
       const hebrew = await newContext(DEVICE_SCALE, "he-IL");
+      await discardProposals(hebrew.request, server.url);
       log("switching the map to Hebrew...");
       await switchLanguage(hebrew.request, server.url, "he");
       const page = await openMap(hebrew, server.url);

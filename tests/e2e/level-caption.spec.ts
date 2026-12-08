@@ -132,7 +132,8 @@ for (const language of ["en", "he"] as const) {
     await saveLanguage(language);
     for (const viewport of VIEWPORTS) {
       const label = `${language} ${viewport.width}x${viewport.height}`;
-      const { context, page } = await openMap(browser, viewport);
+      // Reduced motion: the camera arrives at once, so the caption is measured where it rests.
+      const { context, page } = await openMap(browser, viewport, "reduce");
       await expect(page.locator("html")).toHaveAttribute("dir", language === "he" ? "rtl" : "ltr");
       const caption = page.getByTestId("level-caption");
       const layerId = (await firstRootCard(page).getAttribute("data-layer-id"))!;
@@ -142,8 +143,7 @@ for (const language of ["en", "he"] as const) {
       await expect.poll(() => captionsSeen(page)).toEqual(["in"]);
       const inside = await page.evaluate(() => (window as unknown as { __captions: Array<{ text: string }> }).__captions[0]!.text);
       expect(plain(inside)).toBe(plain(t("architecture.levelCaption.in", { name: plain(name) })));
-      await settle(page, 100);
-      await expect(caption).toBeVisible();
+      await expect(caption).toHaveAttribute("data-placed", "1");
       expect(await page.evaluate(captionIssues), `${label}: caption placement`).toEqual([]);
       const chrome = await page.evaluate(collectChromeSafeZoneReport, [...CHROME_SURFACES, "[data-testid='level-caption']"]);
       expect(
@@ -185,7 +185,7 @@ test("Level captions stop after the first few, and reduced motion only fades the
   const layerId = (await firstRootCard(page).getAttribute("data-layer-id"))!;
 
   await pinchInto(page, layerId);
-  await expect(caption).toHaveAttribute("data-kind", "in");
+  await expect(caption).toHaveAttribute("data-placed", "1");
   expect(await caption.evaluate((el) => getComputedStyle(el).animationName)).toBe("fl-level-caption-static");
 
   // Four captions in all; the fifth crossing is quiet.

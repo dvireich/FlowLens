@@ -1328,6 +1328,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
         aria-live="polite"
       />
       <LevelCaption
+        viewportRef={viewportRef}
         focusPath={focusPath}
         focusName={layout.layers.find((l) => l.id === layout.focusId)?.layer.name ?? null}
         gestureRef={zoomGestureRef}
