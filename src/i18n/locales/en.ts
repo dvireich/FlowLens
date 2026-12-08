@@ -1134,7 +1134,8 @@ export const en = {
         "No AI tool is set up, so its names are guesses",
       roughFailed:
         "The AI couldn't read {repo} this time"
-    },    neighbouringLayers: "Neighbouring layers",
+    },
+    neighbouringLayers: "Neighbouring layers",
     zoomControls: "Map Zoom Controls",
     zoomOut: "Zoom out",
     zoomIn: "Zoom in",

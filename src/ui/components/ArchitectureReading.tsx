@@ -58,21 +58,21 @@ export function ArchitectureSkeleton({
 /**
  * The one line that says how far the map is from the AI's understanding: reading (the round it is
  * on, the time so far and about how long is left), updating an AI map after files changed, a rough
- * map shown meanwhile, or a rough map because no AI could read it (Try again when it failed).
+ * map shown meanwhile, or a rough map because the AI couldn't read it, with Try again (kept on
+ * screen, so trying again is always one click away; with no AI tool set up, the navigator's tag
+ * says it instead).
  */
 export function ArchitectureReadStatus({
   refinement,
   repoName,
   roughMeanwhile,
-  onRetry,
-  onDismiss
+  onRetry
 }: {
   refinement: ArchitectureRefinement;
   repoName: string;
   /** The user chose to look at the rough map while the AI reads. */
   roughMeanwhile: boolean;
   onRetry: () => void;
-  onDismiss: () => void;
 }) {
   const { t } = useI18n();
   const overdue = useOverdue(
@@ -109,13 +109,8 @@ export function ArchitectureReadStatus({
       testId="arch-rough-notice"
       tone="notice"
       title={t("architecture.reading.roughTitle")}
-      phase={
-        refinement.state === "failed"
-          ? t("architecture.reading.roughFailed", { repo: repoName })
-          : t("architecture.reading.roughUnavailable")
-      }
-      onRetry={refinement.state === "failed" ? onRetry : undefined}
-      onDismiss={onDismiss}
+      phase={t("architecture.reading.roughFailed", { repo: repoName })}
+      onRetry={onRetry}
     />
   );
 }

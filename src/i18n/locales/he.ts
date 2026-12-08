@@ -1139,7 +1139,8 @@ export const he: typeof en = {
       roughUnavailable:
         "לא הוגדר כלי AI, ולכן השמות בה הם ניחושים",
       roughFailed: "ה-AI לא הצליח לקרוא את {repo} הפעם"
-    },    neighbouringLayers: "שכבות שכנות",
+    },
+    neighbouringLayers: "שכבות שכנות",
     zoomControls: "שליטה בזום של המפה",
     zoomOut: "הקטנה",
     zoomIn: "הגדלה",

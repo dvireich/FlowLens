@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MoleCodeEngine } from "../src/core/engine.js";
 import { runCmd } from "../src/core/git-utils.js";
 import { loadRecentTargets } from "../src/core/recent-targets.js";
@@ -13,7 +13,7 @@ import { isStaleServer } from "../src/build-id.js";
 import { startMoleCodeServer, type RunningMoleCodeServer } from "../src/server/http-server.js";
 import type { TargetLoadProgress } from "../src/core/types.js";
 import { targetLoadLabel } from "../src/ui/useTargetLoad.js";
-import { isNewerSnapshotId } from "../src/ui/api.js";
+import { fetchLayerDetail, isNewerSnapshotId, normalizeSnapshot, setDetailScope } from "../src/ui/api.js";
 import { targetKey } from "../src/core/target-key.js";
 import { keepLoadedStepCode, mergeFlowCode } from "../src/ui/keepLoadedStepCode.js";
 
@@ -483,5 +483,41 @@ describe("Target and folder endpoints", () => {
     );
     expect(notFolder.status).toBe(422);
     expect((await notFolder.json()).code).toBe("not_a_directory");
+  });
+});
+
+describe("Layer details follow the layer tree on screen", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const tree = (source: "deterministic" | "ai", name: string) =>
+    normalizeSnapshot({
+      target: { repoPath: "/r", repoName: "r", kind: "working" },
+      architecture: {
+        source,
+        signature: "sig",
+        layers: [{ id: "a", name, purpose: "", depth: 0, children: [], childCount: 0, modules: [], moduleCount: 0, flows: [], calls: [] }]
+      }
+    });
+
+  it("drops a layer answer for the rough tree that lands after the AI's tree took its place", async () => {
+    let answer!: (value: Response) => void;
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", (url: string) => {
+      calls.push(url);
+      return calls.length === 1
+        ? new Promise<Response>((resolve) => (answer = resolve))
+        : Promise.resolve(new Response(JSON.stringify({ layer: null, children: [], modules: [], overlays: [] })));
+    });
+    setDetailScope("scope", tree("deterministic", "Packages"));
+    const stale = fetchLayerDetail("root");
+    // The AI's tree lands on the same analysis: same target, same files, another tree.
+    setDetailScope("scope", tree("ai", "Conversation gateway"));
+    answer(new Response(JSON.stringify({ layer: null, children: [{ id: "old", name: "Packages" }], modules: [], overlays: [] })));
+    expect(await stale).toBeNull();
+    // Nothing from the rough tree was kept: the next read asks the server again.
+    await fetchLayerDetail("root");
+    expect(calls).toHaveLength(2);
   });
 });

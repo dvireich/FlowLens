@@ -479,14 +479,10 @@ export function App() {
   }, [architectureSource, architectureSignature, refinement?.state, viewKey]);
 
   // A rough map is always labelled by the navigator's tag. The line under the top bar speaks only
-  // while there is something to follow or do: the AI reading, or a failed read to try again. With
-  // no AI tool set up the tag alone says it (a strip that never leaves would cost the map its room
-  // and a repaint on every dive). Dismissing a failure's line holds for that view.
-  const [roughNoticeDismissed, setRoughNoticeDismissed] = useState<string | null>(null);
-  const roughNoticeKey = `${viewKey}:${refinement?.state ?? ""}`;
-  const showReadStatus =
-    refinement !== undefined && refinement.state !== "unavailable" && roughNoticeDismissed !== roughNoticeKey;
-  const dismissRoughNotice = useCallback(() => setRoughNoticeDismissed(roughNoticeKey), [roughNoticeKey]);
+  // while there is something to follow or do: the AI reading, or a failed read to try again (it
+  // stays, so Try again is always one click away). With no AI tool set up the tag alone says it:
+  // a strip that never leaves would cost the map its room and a repaint on every dive.
+  const showReadStatus = refinement !== undefined && refinement.state !== "unavailable";
   const handleRetryArchitecture = useCallback(() => {
     void retryArchitectureRead().catch(() => showTransientError(t("architecture.reading.retryFailed")));
   }, [showTransientError, t]);
@@ -1885,7 +1881,6 @@ export function App() {
             repoName={snapshot.target.repoName}
             roughMeanwhile={roughMeanwhile}
             onRetry={handleRetryArchitecture}
-            onDismiss={dismissRoughNotice}
           />
         )}
 

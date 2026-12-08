@@ -1492,18 +1492,26 @@ export function keepSnapshotIdentity<T extends object>(from: object, copy: T): T
 }
 
 /**
- * Call with the snapshot put on screen. Another analysis (a switch, a refresh, another target)
- * empties every detail cache; the AI re-publishing the same analysis keeps them.
+ * Call with the snapshot put on screen. Another analysis (a switch, a refresh, another target) or
+ * another layer tree (the AI's tree landing in place of the rough one, a fall back to it, another
+ * language) empties every detail cache: layer details name the layers of the tree they came from.
+ * The AI re-publishing explanations on the same analysis and tree keeps them.
  */
 export function setDetailScope(scope: string, snapshot: MoleCodeSnapshot): void {
   const identity = snapshotIdentity.get(snapshot);
   shownSnapshotId = identity?.id || shownSnapshotId;
   shownAnalysis = identity?.analysis ?? "";
-  const nextScope = `${scope}#${shownAnalysis}`;
+  const nextScope = `${scope}#${shownAnalysis}#${architectureTreeKey(snapshot.architecture)}`;
   if (nextScope === detailScope) return;
   detailScope = nextScope;
   clearClientFlowDetailCache();
   clearClientLayerDetailCache();
+}
+
+/** Which layer tree a map shows: who drew it, for which files, and its top-level names (their language). */
+export function architectureTreeKey(model: ArchitectureModel | undefined): string {
+  if (!model) return "";
+  return `${model.source}:${model.signature}:${model.layers.map((l) => `${l.id}=${l.name}`).join("|")}`;
 }
 
 /** A detail answer belongs on the map on screen: same scope, and the same analysis. */
