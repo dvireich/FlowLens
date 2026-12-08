@@ -424,6 +424,13 @@ describe("Target and folder endpoints", () => {
       body: JSON.stringify({ question: "Where is the order saved?", elementType: "stage", elementId: "system" })
     });
     expect(staleAsk.status).toBe(409);
+    // So is one about a part the map on screen doesn't have (another layer tree of the same reading).
+    const goneAsk = await fetch(`${srv.url}api/ask?snapshot=${id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+      body: JSON.stringify({ question: "What does it do?", elementType: "node", elementId: "layer-from-an-older-tree" })
+    });
+    expect(goneAsk.status).toBe(409);
     const partId = snap.nodes.find((n) => n.name === "Part1") as unknown as { id: string };
     const current = await fetch(`${srv.url}api/node/${encodeURIComponent(partId.id)}/detail?snapshot=${id}`);
     expect(current.status).toBe(200);

@@ -283,6 +283,29 @@ function buildScenarioContext(
   return { contextMarkdown, referencedFiles, deterministicSummary };
 }
 
+/**
+ * Whether the map a question is answered from holds what it was asked about: the whole system, a
+ * journey, a layer of this tree, a stage, an improvement, a call or a part. A question about
+ * something this map doesn't have (an older layer tree, another target) is refused, never answered
+ * with unrelated context.
+ */
+export function knowsQuestionElement(snapshot: MoleCodeSnapshot, req: DeepQuestionRequest): boolean {
+  const id = req.elementId;
+  if (id === "system") return true;
+  if ((snapshot.scenarios ?? []).some((sc) => sc.id === id || sc.steps.some((st) => st.id === id))) return true;
+  if ((snapshot.mainFlow.subFlows ?? []).some((sf) => sf.id === id)) return true;
+  if (findArchitectureLayer(snapshot.architecture, id)) return true;
+  switch (req.elementType) {
+    case "stage":
+      return snapshot.mainFlow.stages.some((s) => s.id === id);
+    case "improvement":
+      return snapshot.improvements.some((i) => i.id === id);
+    case "edge":
+      return snapshot.edges.some((e) => e.id === id) || snapshot.mainFlow.edges.some((e) => e.id === id);
+    default:
+      return snapshot.nodes.some((n) => n.id === id || n.methods.some((m) => m.id === id));
+  }
+}
 function buildElementContext(
   snapshot: MoleCodeSnapshot,
   req: DeepQuestionRequest,

@@ -1477,6 +1477,11 @@ const ANALYSIS_ID_HEADER = "X-MoleCode-Analysis";
 /** The id and analysis the server gave a snapshot (from its answer). */
 const snapshotIdentity = new WeakMap<object, { id: string; analysis: string }>();
 
+/** The reading of the code a snapshot came from, as the server named it. */
+export function snapshotAnalysisOf(snapshot: unknown): string {
+  return snapshot && typeof snapshot === "object" ? snapshotIdentity.get(snapshot)?.analysis ?? "" : "";
+}
+
 export function snapshotIdOf(snapshot: unknown): string {
   return snapshot && typeof snapshot === "object" ? snapshotIdentity.get(snapshot)?.id ?? "" : "";
 }
@@ -1973,6 +1978,13 @@ export async function retryArchitectureRead(): Promise<void> {
   await requestJson<unknown>("/api/architecture/retry", { method: "POST", body: JSON.stringify({}) });
 }
 
+/** An answer belongs to the map that asked: the same reading of the code (or, unnamed, the map on screen). */
+function answersMap(scope: string, from: AskFollow["from"], headers: Headers): boolean {
+  if (!from?.analysis) return answersShownMap(scope, headers);
+  const analysis = headers.get(ANALYSIS_ID_HEADER) ?? "";
+  return !analysis || analysis === from.analysis;
+}
+
 /** Why a question got no answer, said on screen in plain words (`composer.answer.failures.*`). */
 export type AskFailure = "offline" | "server" | "moved";
 
@@ -1991,6 +2003,11 @@ export interface AskFollow {
   onStage?: (stage: AskStage) => void;
   /** Stop: the request is closed, which stops the model call on the server. */
   signal?: AbortSignal;
+  /**
+   * The map that asked, as it was on screen: the server answers from it or refuses, and an answer
+   * from another reading of the code is dropped. Without it, the map last put on screen.
+   */
+  from?: { snapshotId: string; analysis: string };
 }
 
 const DEMO_STAGE_MS = 450;
@@ -2019,7 +2036,7 @@ export async function askDeepQuestion(
   req: DeepQuestionRequest,
   follow: AskFollow = {}
 ): Promise<DeepQuestionResponse> {
-  const { onStage, signal } = follow;
+  const { onStage, signal, from } = follow;
   if (isDemoModeRequested()) {
     onStage?.({ stage: "map" });
     await pause(DEMO_STAGE_MS, signal);
@@ -2039,7 +2056,8 @@ export async function askDeepQuestion(
   const scope = detailScope;
   let response: Response;
   try {
-    response = await fetch(detailUrl("/api/ask"), {
+    const url = from?.snapshotId ? `/api/ask?snapshot=${encodeURIComponent(from.snapshotId)}` : detailUrl("/api/ask");
+    response = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: ASK_STREAM_TYPE },
       // Answer in the language the interface is showing, unless the caller asked for another one.
@@ -2068,7 +2086,7 @@ export async function askDeepQuestion(
         const line = JSON.parse(raw) as AskStreamLine;
         if (line.type === "stage") onStage?.(line);
         else if (line.type === "error") throw new AskFailed("server", line.message);
-        else if (!answersShownMap(scope, response.headers)) throw new AskFailed("moved", translate("api.ask.noResponse"));
+        else if (!answersMap(scope, from, response.headers)) throw new AskFailed("moved", translate("api.ask.noResponse"));
         else
           return {
             answer: asString(line.answer, translate("api.ask.noResponse")),

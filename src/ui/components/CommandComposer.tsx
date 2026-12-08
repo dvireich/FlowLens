@@ -14,7 +14,7 @@ import type { ComposerScope } from "../contextCard";
 import { useI18n, type Translator } from "../i18n";
 import { useFittingPlaceholder } from "../useFittingPlaceholder";
 import { targetKey } from "../targets";
-import { AskFailed, type AskFollow } from "../api";
+import { AskFailed, snapshotAnalysisOf, snapshotIdOf, type AskFollow } from "../api";
 import type { AnswerLink, AnswerLinkLookup } from "../answerLinks";
 import type { DeepQuestionRequest, DeepQuestionResponse, MoleCodeSnapshot } from "../types";
 import { AskAnswerPanel, type AskAnswer } from "./AskAnswerPanel";
@@ -207,6 +207,9 @@ export function CommandComposer({
   // The matcher reads the journeys on screen now, not the ones when the question was sent.
   const findMatchRef = useRef(findMatchingScenarioForAnswer);
   findMatchRef.current = findMatchingScenarioForAnswer;
+  // The map this composer shows: a question is asked from it, whatever was put on screen since.
+  const shownSnapshotRef = useRef(snapshot);
+  shownSnapshotRef.current = snapshot;
 
   /**
    * Asks a question and shows it at once, with its answer's stages as the server reports them.
@@ -223,7 +226,9 @@ export function CommandComposer({
       const current = () => controllerRef.current === controller;
       setAsk({ question, status: "thinking", startedAt: Date.now(), scopeLabel, matchedFlowTitle });
       try {
+        const shown = shownSnapshotRef.current;
         const res = await onAskSystem(req, {
+          from: { snapshotId: snapshotIdOf(shown), analysis: snapshotAnalysisOf(shown) },
           signal: controller.signal,
           onStage: (stage) => {
             if (current()) setAsk((prev) => (prev ? { ...prev, stage } : prev));

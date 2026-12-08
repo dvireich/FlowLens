@@ -172,8 +172,13 @@ interface SubprocessOptions {
 
 const IS_WINDOWS = process.platform === "win32";
 const KILL_GRACE_MS = 2_000;
-/** Process groups of CLIs still running (macOS and Linux), ended with the server if it exits first. */
+/**
+ * Process groups of CLIs that may still be running (macOS and Linux): those working, and those
+ * told to stop until they are killed for good. Whatever is left when the server exits is killed.
+ */
 const liveProcessGroups = new Set<number>();
+/** Groups told to stop: they stay tracked after the CLI itself exits, until the final kill. */
+const stoppingProcessGroups = new Set<number>();
 let processGroupsHooked = false;
 
 function trackProcessGroup(child: ChildProcess): void {
@@ -184,7 +189,7 @@ function trackProcessGroup(child: ChildProcess): void {
     process.on("exit", () => {
       for (const group of liveProcessGroups) {
         try {
-          process.kill(-group, "SIGTERM");
+          process.kill(-group, "SIGKILL");
         } catch {
           // Already gone.
         }
@@ -210,7 +215,7 @@ function killProcessTree(child: ChildProcess): void {
     return;
   }
   const group = child.pid;
-  liveProcessGroups.delete(group);
+  stoppingProcessGroups.add(group);
   try {
     process.kill(-group, "SIGTERM");
   } catch {
@@ -224,6 +229,8 @@ function killProcessTree(child: ChildProcess): void {
     } catch {
       // Already gone.
     }
+    stoppingProcessGroups.delete(group);
+    liveProcessGroups.delete(group);
   }, KILL_GRACE_MS).unref();
 }
 
@@ -352,7 +359,7 @@ export async function runSafeSubprocess(
     child.on("error", (err) => {
       clearTimeout(timer);
       options?.signal?.removeEventListener("abort", onAbort);
-      if (child.pid !== undefined) liveProcessGroups.delete(child.pid);
+      if (child.pid !== undefined && !stoppingProcessGroups.has(child.pid)) liveProcessGroups.delete(child.pid);
       if (!settled) {
         settled = true;
         reject(err);
@@ -361,7 +368,7 @@ export async function runSafeSubprocess(
 
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (child.pid !== undefined) liveProcessGroups.delete(child.pid);
+      if (child.pid !== undefined && !stoppingProcessGroups.has(child.pid)) liveProcessGroups.delete(child.pid);
       options?.signal?.removeEventListener("abort", onAbort);
       if (settled) {
         return;

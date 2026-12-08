@@ -85,6 +85,9 @@ export function PrecisionMicroscopeView({
   onOpenImprovement
 }: PrecisionMicroscopeViewProps) {
   const t = useT();
+  // The line a part was opened at (an answer's citation), kept while the same part is open.
+  const openedAtRef = useRef<{ node: unknown; line: number | null }>({ node: undefined, line: null });
+  if (openedAtRef.current.node !== selectedNode) openedAtRef.current = { node: selectedNode, line: activeLine };
   const targetData = useMemo(() => {
     if (lens === "scenarios" && activeScenario && activeStep) {
       const collaborators = resolveStepCollaborators(activeStep, snapshot);
@@ -123,7 +126,15 @@ export function PrecisionMicroscopeView({
       return null;
     }
 
-    const method = selectedMethod ?? fallbackNode.methods[0] ?? null;
+    // Opened at a line outside every method (a field, the head of a class): the whole part shows.
+    const openedAt = openedAtRef.current.line;
+    const lineOutsideMethods =
+      !selectedMethod &&
+      openedAt !== null &&
+      openedAt >= fallbackNode.startLine &&
+      openedAt <= fallbackNode.endLine &&
+      !fallbackNode.methods.some((m) => m.startLine <= openedAt && openedAt <= m.endLine);
+    const method = selectedMethod ?? (lineOutsideMethods ? null : fallbackNode.methods[0] ?? null);
     const decisions: DecisionFact[] =
       method?.decisions && method.decisions.length > 0
         ? method.decisions

@@ -161,9 +161,7 @@ export function AskAnswerPanel({ ask, linkFor, onLink, onStop, onRetry, onClose,
   }, []);
   const cardAtAskRef = useRef<string | null>(null);
   const shownCard = () =>
-    document.querySelector("[data-testid='context-card']")
-      ? (document.querySelector("[data-testid='context-card-title']")?.textContent ?? "")
-      : null;
+    document.querySelector("[data-testid='context-card']")?.getAttribute("data-selected") ?? null;
   useLayoutEffect(() => {
     escapeRef.current?.raise();
     cardAtAskRef.current = shownCard();

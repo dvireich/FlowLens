@@ -109,7 +109,8 @@ const EMPHASIS = new RegExp([STRONG_STARS, STRONG_UNDERS, EM_STAR, EM_UNDER, LIN
 
 export function parseInline(text: string): AnswerInline[] {
   const codes: string[] = [];
-  const masked = text.replace(CODE_SPAN, (_all, _ticks: string, code: string) => {
+  // The marks are MoleCode's own: any already in the answer are dropped, never read as code.
+  const masked = text.replace(/[\uE000\uE001]/g, "").replace(CODE_SPAN, (_all, _ticks: string, code: string) => {
     codes.push(code.trim() || code);
     return `\uE000${codes.length - 1}\uE001`;
   });
@@ -121,8 +122,10 @@ function parseMasked(text: string, codes: string[]): AnswerInline[] {
   const pushText = (value: string): void => {
     let last = 0;
     for (const mark of value.matchAll(CODE_MARK)) {
+      const code = codes[Number(mark[1])];
+      if (code === undefined) continue;
       pushPlain(value.slice(last, mark.index));
-      out.push({ kind: "code", text: codes[Number(mark[1])]! });
+      out.push({ kind: "code", text: code });
       last = (mark.index ?? 0) + mark[0].length;
     }
     pushPlain(value.slice(last));

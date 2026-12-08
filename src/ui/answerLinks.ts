@@ -55,13 +55,15 @@ export function indexAnswerLinks(snapshot: MoleCodeSnapshot): AnswerLinkLookup {
       files.set(key, known === undefined || known === path ? path : null);
     }
   }
-  const inFile = (path: string, line?: number): AnswerLink => {
+  // A line no part of the file holds is not linked: it would open the wrong code.
+  const inFile = (path: string, line?: number): AnswerLink | undefined => {
     const nodes = nodesByFile.get(path)!;
     const holding = line
       ? nodes
           .filter((n) => n.startLine <= line && line <= n.endLine)
           .sort((a, b) => a.endLine - a.startLine - (b.endLine - b.startLine))[0]
       : undefined;
+    if (line && !holding) return undefined;
     const node = holding ?? nodes[0]!;
     const method = line ? node.methods?.find((m) => m.startLine <= line && line <= m.endLine) : undefined;
     return { ...linkTo(node), ...(line ? { line } : {}), ...(method ? { methodId: method.id } : {}) };

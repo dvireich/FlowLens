@@ -550,7 +550,7 @@ export const en = {
       failures: {
         offline: "MoleCode can't be reached. Check that it's still running, then try again.",
         server: "Something went wrong while answering. Try again.",
-        moved: "The map changed while you asked. Ask again to get an answer about this one."
+        moved: "MoleCode read the code again while you asked. Ask again to get an answer about the map you see now."
       },
       stopped: "Stopped",
       stoppedHint: "Ask again whenever you like",

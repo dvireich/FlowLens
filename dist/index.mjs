@@ -630,7 +630,7 @@ var en = {
       failures: {
         offline: "MoleCode can't be reached. Check that it's still running, then try again.",
         server: "Something went wrong while answering. Try again.",
-        moved: "The map changed while you asked. Ask again to get an answer about this one."
+        moved: "MoleCode read the code again while you asked. Ask again to get an answer about the map you see now."
       },
       stopped: "Stopped",
       stoppedHint: "Ask again whenever you like",
@@ -3011,7 +3011,7 @@ var he = {
       failures: {
         offline: "\u05D0\u05D9\u05DF \u05D7\u05D9\u05D1\u05D5\u05E8 \u05DC-MoleCode. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05E9\u05D4\u05D5\u05D0 \u05E2\u05D3\u05D9\u05D9\u05DF \u05E4\u05D5\u05E2\u05DC \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
         server: "\u05DE\u05E9\u05D4\u05D5 \u05D4\u05E9\u05EA\u05D1\u05E9 \u05D1\u05D6\u05DE\u05DF \u05D4\u05DB\u05EA\u05D9\u05D1\u05D4 \u05E9\u05DC \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
-        moved: "\u05D4\u05DE\u05E4\u05D4 \u05D4\u05E9\u05EA\u05E0\u05EA\u05D4 \u05D1\u05D6\u05DE\u05DF \u05D4\u05E9\u05D0\u05DC\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D5\u05D1 \u05DB\u05D3\u05D9 \u05DC\u05E7\u05D1\u05DC \u05EA\u05E9\u05D5\u05D1\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4 \u05D4\u05D6\u05D5."
+        moved: "MoleCode \u05E7\u05E8\u05D0 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05DE\u05D7\u05D3\u05E9 \u05D1\u05D6\u05DE\u05DF \u05D4\u05E9\u05D0\u05DC\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D5\u05D1 \u05DB\u05D3\u05D9 \u05DC\u05E7\u05D1\u05DC \u05EA\u05E9\u05D5\u05D1\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4 \u05E9\u05DE\u05D5\u05E6\u05D2\u05EA \u05E2\u05DB\u05E9\u05D9\u05D5."
       },
       stopped: "\u05E0\u05E2\u05E6\u05E8",
       stoppedHint: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D5\u05D1 \u05DE\u05EA\u05D9 \u05E9\u05E8\u05D5\u05E6\u05D9\u05DD",
@@ -14809,6 +14809,7 @@ function escapeWinCmdArgument(arg) {
 var IS_WINDOWS = process.platform === "win32";
 var KILL_GRACE_MS = 2e3;
 var liveProcessGroups = /* @__PURE__ */ new Set();
+var stoppingProcessGroups = /* @__PURE__ */ new Set();
 var processGroupsHooked = false;
 function trackProcessGroup(child) {
   if (IS_WINDOWS || child.pid === void 0) return;
@@ -14818,7 +14819,7 @@ function trackProcessGroup(child) {
     process.on("exit", () => {
       for (const group of liveProcessGroups) {
         try {
-          process.kill(-group, "SIGTERM");
+          process.kill(-group, "SIGKILL");
         } catch {
         }
       }
@@ -14836,7 +14837,7 @@ function killProcessTree(child) {
     return;
   }
   const group = child.pid;
-  liveProcessGroups.delete(group);
+  stoppingProcessGroups.add(group);
   try {
     process.kill(-group, "SIGTERM");
   } catch {
@@ -14848,6 +14849,8 @@ function killProcessTree(child) {
       process.kill(-group, "SIGKILL");
     } catch {
     }
+    stoppingProcessGroups.delete(group);
+    liveProcessGroups.delete(group);
   }, KILL_GRACE_MS).unref();
 }
 function withStop(timeout, stop) {
@@ -14948,7 +14951,7 @@ async function runSafeSubprocess(executable, args, options) {
     child.on("error", (err) => {
       clearTimeout(timer);
       options?.signal?.removeEventListener("abort", onAbort);
-      if (child.pid !== void 0) liveProcessGroups.delete(child.pid);
+      if (child.pid !== void 0 && !stoppingProcessGroups.has(child.pid)) liveProcessGroups.delete(child.pid);
       if (!settled) {
         settled = true;
         reject(err);
@@ -14956,7 +14959,7 @@ async function runSafeSubprocess(executable, args, options) {
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (child.pid !== void 0) liveProcessGroups.delete(child.pid);
+      if (child.pid !== void 0 && !stoppingProcessGroups.has(child.pid)) liveProcessGroups.delete(child.pid);
       options?.signal?.removeEventListener("abort", onAbort);
       if (settled) {
         return;
@@ -16260,6 +16263,23 @@ ${firstLines(
 ${evidence.join("\n\n")}` : ""
   ].filter(Boolean).join("\n\n");
   return { contextMarkdown, referencedFiles, deterministicSummary };
+}
+function knowsQuestionElement(snapshot, req) {
+  const id = req.elementId;
+  if (id === "system") return true;
+  if ((snapshot.scenarios ?? []).some((sc) => sc.id === id || sc.steps.some((st) => st.id === id))) return true;
+  if ((snapshot.mainFlow.subFlows ?? []).some((sf) => sf.id === id)) return true;
+  if (findArchitectureLayer(snapshot.architecture, id)) return true;
+  switch (req.elementType) {
+    case "stage":
+      return snapshot.mainFlow.stages.some((s) => s.id === id);
+    case "improvement":
+      return snapshot.improvements.some((i) => i.id === id);
+    case "edge":
+      return snapshot.edges.some((e) => e.id === id) || snapshot.mainFlow.edges.some((e) => e.id === id);
+    default:
+      return snapshot.nodes.some((n) => n.id === id || n.methods.some((m) => m.id === id));
+  }
 }
 function buildElementContext(snapshot, req, t) {
   const referencedFiles = /* @__PURE__ */ new Set();
@@ -25574,7 +25594,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "95a57c2d530e" : "dev";
+var BUILD_ID = true ? "974f171b7cc9" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {
@@ -25983,6 +26003,10 @@ data: ${JSON.stringify({ connected: true })}
         }
         const read = await detailSnapshot(reqUrl, res);
         if (!read) return;
+        if (!knowsQuestionElement(read.snap, body)) {
+          sendJson(res, 409, { error: "The map changed while this was asked.", code: "stale_snapshot" });
+          return;
+        }
         const question = { ...body, language: isLanguageCode(body.language) ? body.language : void 0 };
         const stop = new AbortController();
         activeAsks.add(stop);
@@ -26813,6 +26837,7 @@ export {
   isInAnalysisIgnoredDir,
   isSupportedSourceFile,
   keepProductNames,
+  knowsQuestionElement,
   listBranches,
   listForgeOpenPullRequests,
   listIntegrationTools,

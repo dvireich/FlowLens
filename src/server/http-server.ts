@@ -2,7 +2,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { invalidateCapabilitiesCache } from "../core/agent-bridge.js";
+import { invalidateCapabilitiesCache, knowsQuestionElement } from "../core/agent-bridge.js";
 import { ASK_STREAM_TYPE, type AskStreamLine } from "../core/ask-stream.js";
 import { MoleCodeEngine, type MoleCodeEngineOptions } from "../core/engine.js";
 import { buildArchitectureLayerDetail, trimArchitecture } from "../core/architecture-model.js";
@@ -575,6 +575,12 @@ export async function startMoleCodeServer(
         // shows another reading of the code (a switch from another window, a refresh).
         const read = await detailSnapshot(reqUrl, res);
         if (!read) return;
+        // The same reading can carry another layer tree (the AI's in place of the rough one): a
+        // question about a part this map no longer has is refused the same way.
+        if (!knowsQuestionElement(read.snap, body)) {
+          sendJson(res, 409, { error: "The map changed while this was asked.", code: "stale_snapshot" });
+          return;
+        }
         // A language sent with the question wins over the settings; anything else falls back to them.
         const question = { ...body, language: isLanguageCode(body.language) ? body.language : undefined };
         // The canvas follows the answer as it is written: one JSON line per stage, then the answer.

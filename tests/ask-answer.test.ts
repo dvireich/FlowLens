@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { askDeepQuestion } from "../src/ui/api.js";
 import { indexAnswerLinks } from "../src/ui/answerLinks.js";
 import { parseAnswerMarkdown, parseInline } from "../src/ui/answerMarkdown.js";
 import type { MoleCodeSnapshot } from "../src/ui/types.js";
@@ -67,6 +68,10 @@ describe("An answer's markdown", () => {
     ]);
   });
 
+  it("reads private-use characters in an answer as nothing, never as code it set aside", () => {
+    expect(parseInline("a \uE0007\uE001 b `c`")).toEqual([{ kind: "text", text: "a 7 b " }, { kind: "code", text: "c" }]);
+  });
+
   it("reads a long answer full of unclosed markers at once, not in time that grows with its square", () => {
     const started = performance.now();
     for (const marker of ["__a ", "**a ", "*a ", "`a "]) parseAnswerMarkdown(marker.repeat(6000));
@@ -108,6 +113,8 @@ describe("Names in an answer that are on the map", () => {
       methodId: "m-refund"
     });
     expect(linkFor("orders.ts", "code")?.id).toBe("n-orders");
+    // A line no part of the file holds opens nothing rather than the wrong code.
+    expect(linkFor("src/domain/orders.ts:400", "code")).toBeUndefined();
   });
 
   it("links nothing for a name two different things share, or a word that isn't on the map", () => {
@@ -119,5 +126,31 @@ describe("Names in an answer that are on the map", () => {
   it("never takes a bold name for code or a code name for a layer", () => {
     expect(linkFor("placeOrder", "bold")).toBeUndefined();
     expect(linkFor("Orders", "code")).toBeUndefined();
+  });
+});
+
+describe("A question asked from a map", () => {
+  it("names the map that asked, not the one put on screen since, and drops an answer about another reading", async () => {
+    const urls: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      urls.push(String(url));
+      return new Response('{"type":"stage","stage":"map"}\n{"type":"answer","answer":"ok","provider":"copilot","referencedFiles":[]}\n', {
+        status: 200,
+        headers: { "X-MoleCode-Analysis": "reading-2" }
+      });
+    }) as typeof fetch;
+    const req = { question: "Where is the order saved?", elementType: "stage" as const, elementId: "system" };
+    try {
+      await expect(askDeepQuestion(req, { from: { snapshotId: "map-1", analysis: "reading-1" } })).rejects.toMatchObject({
+        kind: "moved"
+      });
+      expect(urls[0]).toBe("/api/ask?snapshot=map-1");
+      await expect(askDeepQuestion(req, { from: { snapshotId: "map-2", analysis: "reading-2" } })).resolves.toMatchObject({
+        answer: "ok"
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });
