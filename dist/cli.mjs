@@ -10333,7 +10333,7 @@ var init_text_fit = __esm({
     BIDI_FORMAT_CHARACTERS = /[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069]/gu;
     TRAILING_LABEL_PUNCTUATION = /[\s.,:;!?…·\-–—/&|]+$/u;
     PART_SEPARATORS = [" \u2014 ", " \u2013 ", " - ", ": ", " (", " | "];
-    SENTENCE_END = new RegExp(`[.!?\u2026](?:["'\u201D\u2019)\\]]*)(?=\\s+(?!\\p{Ll})|$)`, "gu");
+    SENTENCE_END = new RegExp(`(?<!(?:^|[\\s(.])\\p{L})[.!?\u2026](?:["'\u201D\u2019)\\]]*)(?=\\s+(?!\\p{Ll})|$)`, "gu");
   }
 });
 
@@ -10411,8 +10411,9 @@ function validateComprehensionSubmission(input, raw) {
     if (fitted !== value) repaired("prose-fitted");
     return fitted;
   };
-  const fitShortLabel = (label, value, max, maxWords) => {
+  const fitShortLabel = (label, value, max, maxWords, draft) => {
     if (!value) return void 0;
+    if (draft && normalizeForComparison(value) === normalizeForComparison(draft)) return value;
     const fitted = fitLabel(value, { min: 2, max, ...maxWords ? { maxWords } : {} });
     if (fitted === null) {
       addIssue("length", `${label} must be a short label of at most ${max} characters${maxWords ? ` and ${maxWords} words` : ""}.`);
@@ -10449,7 +10450,7 @@ function validateComprehensionSubmission(input, raw) {
     return acceptProse(`${label} role`, role);
   };
   const acceptTitle = (label, value, draft) => {
-    const title = fitShortLabel(`${label} title`, value, MAX_TITLE_LENGTH);
+    const title = fitShortLabel(`${label} title`, value, MAX_TITLE_LENGTH, void 0, draft);
     if (!title) return void 0;
     return acceptProse(`${label} title`, title, draft);
   };
@@ -16690,8 +16691,14 @@ function validateArchitectureSubmission(input, raw) {
         message: `${parent} has ${siblings.length} children; a layer splits into at most ${max} sub-layers, so group them.`
       });
     }
+    const siblingNames = /* @__PURE__ */ new Set();
     for (const l of siblings) {
       const label = `Layer '${l.id}'`;
+      const nameKey = l.name.toLocaleLowerCase();
+      if (l.name && siblingNames.has(nameKey)) {
+        fieldIssue("name-duplicate", l.id, "name", `${label} name '${l.name}' is the same as a layer beside it; give it a name of its own.`);
+      }
+      siblingNames.add(nameKey);
       if (l.name.length < MIN_NAME_LENGTH || l.name.length > MAX_NAME_LENGTH) {
         fieldIssue("name-length", l.id, "name", `${label} name must be ${MIN_NAME_LENGTH}..${MAX_NAME_LENGTH} characters.`);
       } else if (/[\\/]|\.(?:[cm]?[jt]sx?|py|cs|go|rs|java)\b/i.test(l.name)) {
@@ -23501,7 +23508,7 @@ init_recent_targets();
 init_target_errors();
 
 // src/build-id.ts
-var BUILD_ID = true ? "a8ba38ac10fc" : "dev";
+var BUILD_ID = true ? "fa7fcb1404dd" : "dev";
 
 // src/server/http-server.ts
 init_i18n();

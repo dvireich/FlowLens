@@ -114,6 +114,7 @@ export type ArchitectureIssueKind =
   | "unplaced-units"
   | "name-length"
   | "name-is-path"
+  | "name-duplicate"
   | "name-ungrounded"
   | "purpose-length"
   | "purpose-code-names"
@@ -700,8 +701,14 @@ export function validateArchitectureSubmission(
         message: `${parent} has ${siblings.length} children; a layer splits into at most ${max} sub-layers, so group them.`
       });
     }
+    const siblingNames = new Set<string>();
     for (const l of siblings) {
       const label = `Layer '${l.id}'`;
+      const nameKey = l.name.toLocaleLowerCase();
+      if (l.name && siblingNames.has(nameKey)) {
+        fieldIssue("name-duplicate", l.id, "name", `${label} name '${l.name}' is the same as a layer beside it; give it a name of its own.`);
+      }
+      siblingNames.add(nameKey);
       if (l.name.length < MIN_NAME_LENGTH || l.name.length > MAX_NAME_LENGTH) {
         fieldIssue("name-length", l.id, "name", `${label} name must be ${MIN_NAME_LENGTH}..${MAX_NAME_LENGTH} characters.`);
       } else if (/[\\/]|\.(?:[cm]?[jt]sx?|py|cs|go|rs|java)\b/i.test(l.name)) {

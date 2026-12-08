@@ -631,6 +631,18 @@ describe("Architecture operation with a scripted model", () => {
     expect(prompts[2]).toContain("with the listed ids");
   });
 
+  it("asks for a new name only for a layer named the same as the one beside it", async () => {
+    const tree = validTree() as { layers: Array<Record<string, unknown>> };
+    tree.layers[2]!.name = "Orders & billing";
+    const fixed = { layers: [{ id: "storage", name: "Order storage" }] };
+    const { runner, prompts } = scripted([JSON.stringify(tree), JSON.stringify(fixed)]);
+    const result = await runArchitectureOperation(sampleInput(), runner);
+    expect(result.approved).toBe(true);
+    expect(result.attempts).toBe(2);
+    expect(prompts[1]).toContain("is the same as a layer beside it");
+    expect(result.output!.layers.map((l) => l.name)).toEqual(["Integrations (CLI, HTTP)", "Orders & billing", "Order storage"]);
+  });
+
   it("folds layers nested past the depth limit into their ancestor instead of rejecting the tree", () => {
     const verdict = validateArchitectureSubmission({ ...sampleInput(), limits: { ...sampleInput().limits, maxDepth: 1 } }, validTree());
     expect(verdict.approved).toBe(true);

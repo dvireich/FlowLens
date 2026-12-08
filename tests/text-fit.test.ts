@@ -44,5 +44,7 @@ describe("Fitting model-written text into its limits", () => {
   it("does not take an abbreviation for the end of a sentence", () => {
     const purpose = `Handles orders from the storefront e.g. carts and refunds ${"and sends them on to the warehouse ".repeat(8)}.`;
     expect(fitSentences(purpose, 10, 240)).toBeNull();
+    const initials = `Routes orders to the U.S. Postal Service after ${"the buyer pays and the warehouse packs them ".repeat(6)}.`;
+    expect(fitSentences(initials, 10, 240)).toBeNull();
   });
 });

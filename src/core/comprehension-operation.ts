@@ -350,8 +350,16 @@ export function validateComprehensionSubmission(
     return fitted;
   };
   /** A label tidied or cut to its head; when that can't be done, the model rewrites it. */
-  const fitShortLabel = (label: string, value: string | undefined, max: number, maxWords?: number): string | undefined => {
+  const fitShortLabel = (
+    label: string,
+    value: string | undefined,
+    max: number,
+    maxWords?: number,
+    draft?: string
+  ): string | undefined => {
     if (!value) return undefined;
+    // A copy of the draft is judged as written, so shortening it can't hide the copy.
+    if (draft && normalizeForComparison(value) === normalizeForComparison(draft)) return value;
     const fitted = fitLabel(value, { min: 2, max, ...(maxWords ? { maxWords } : {}) });
     if (fitted === null) {
       addIssue("length", `${label} must be a short label of at most ${max} characters${maxWords ? ` and ${maxWords} words` : ""}.`);
@@ -404,7 +412,7 @@ export function validateComprehensionSubmission(
     value: string | undefined,
     draft?: string
   ): string | undefined => {
-    const title = fitShortLabel(`${label} title`, value, MAX_TITLE_LENGTH);
+    const title = fitShortLabel(`${label} title`, value, MAX_TITLE_LENGTH, undefined, draft);
     if (!title) return undefined;
     return acceptProse(`${label} title`, title, draft);
   };

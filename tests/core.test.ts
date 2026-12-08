@@ -1518,6 +1518,16 @@ describe("Comprehension and fallback text in the chosen language", () => {
     expect(written.title).toBe("Paying for the basket");
   });
 
+  it("catches a copied draft title even when it is too long, instead of shortening it into a pass", () => {
+    const input = journeysInput("en", "Starts when a request arrives.");
+    const draftTitle = `Checkout — ${"the basket is paid and the order saved ".repeat(3)}`;
+    input.scenarios![0]!.currentTitle = draftTitle;
+    const verdict = validateComprehensionSubmission(input, {
+      scenarios: { "flow-a": { title: draftTitle, story: "Customers pay for the basket and the order is saved at once." } }
+    });
+    expect(verdict.issues.join("\n")).toMatch(/title repeats the machine draft/);
+  });
+
   it("catches a copied draft story even when it is too long, instead of shortening it into a pass", () => {
     const draft = `Starts when a request arrives. ${"Then it checks the basket and the card before paying. ".repeat(12)}`;
     const verdict = validateComprehensionSubmission(journeysInput("en", draft), {

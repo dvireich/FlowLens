@@ -14,8 +14,9 @@ const BIDI_FORMAT_CHARACTERS = /[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069]/g
 const TRAILING_LABEL_PUNCTUATION = /[\s.,:;!?…·\-–—/&|]+$/u;
 // Separators after which a label only adds detail, so the part before them is a whole label.
 const PART_SEPARATORS = [" — ", " – ", " - ", ": ", " (", " | "];
-// A stop ends a sentence only when what follows does not go on in lower case ("e.g. carts").
-const SENTENCE_END = /[.!?…](?:["'”’)\]]*)(?=\s+(?!\p{Ll})|$)/gu;
+// A stop ends a sentence only when what follows does not go on in lower case ("e.g. carts") and it
+// does not close a one-letter token ("U.S. Postal", "J. Smith"), which reads as an abbreviation.
+const SENTENCE_END = /(?<!(?:^|[\s(.])\p{L})[.!?…](?:["'”’)\]]*)(?=\s+(?!\p{Ll})|$)/gu;
 
 /** Direction marks removed and whitespace collapsed to single spaces and trimmed. */
 export function collapseWhitespace(text: string): string {
