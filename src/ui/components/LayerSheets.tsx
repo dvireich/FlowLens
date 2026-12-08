@@ -62,6 +62,8 @@ const CHROME_SELECTOR = [
   "[data-testid='layers-button']",
   "[data-testid='map-layers-popover']",
   "[data-testid='coach-overlay']",
+  "[data-testid='run-strip']",
+  "[data-testid='draft-popover']",
   ".fl-code-sheet-panel",
   "[data-testid='peripheral-neighbor'][data-placed='1']"
 ].join(", ");
@@ -70,7 +72,8 @@ const KIND_LABEL_KEYS: Record<string, TranslationKey> = {
   change: "architecture.sheets.kinds.change",
   planned: "architecture.sheets.kinds.planned",
   improvements: "architecture.sheets.kinds.improvements",
-  coverage: "architecture.sheets.kinds.coverage"
+  coverage: "architecture.sheets.kinds.coverage",
+  draft: "architecture.sheets.kinds.draft"
 };
 
 export interface LayerSheetsProps {
@@ -228,7 +231,8 @@ function useLeavingSheets(sheets: LayerSheetModel[]): LayerSheetModel[] {
 
   useEffect(() => {
     const currentKeys = new Set(sheets.map((s) => s.key));
-    const gone = previousRef.current.filter((s) => !currentKeys.has(s.key));
+    // The draft is compared with Now in place: it goes at once, never lifting away.
+    const gone = previousRef.current.filter((s) => !currentKeys.has(s.key) && s.kind !== "draft");
     previousRef.current = sheets;
     setLeaving((prev) => {
       const stillLeaving = prev.filter((s) => !currentKeys.has(s.key));
@@ -266,7 +270,11 @@ function GlassSheet({
 }) {
   const t = useT();
   const { bounds } = sheet;
-  const itemCount = sheet.anchors.reduce((n, a) => n + a.items.length, 0);
+  // A draft edit can sit on several cards (a call on both ends); it still counts once.
+  const itemCount =
+    sheet.kind === "draft"
+      ? new Set(sheet.anchors.flatMap((a) => a.items.map((i) => i.linkedId ?? i.id))).size
+      : sheet.anchors.reduce((n, a) => n + a.items.length, 0);
   const placement = {
     left: `${bounds.x}px`,
     top: `${bounds.y}px`,
@@ -293,7 +301,7 @@ function GlassSheet({
       </div>
       {!leaving && (
         <div
-          className={`fl-layer-sheet is-floaters is-${sheet.tint} ${motion}`}
+          className={`fl-layer-sheet is-floaters is-${sheet.tint} is-kind-${sheet.kind} ${motion}`}
           data-testid="layer-sheet-floaters"
           data-layer-key={sheet.key}
           style={{ ...placement, zIndex: 100 + stackIndex } as CSSProperties}
@@ -325,6 +333,8 @@ function stateOf(items: LayerNodeAnnotationItem[]): string {
  * anchor, and every anchor on a map whose cards stay drawn, gets a callout.
  */
 function hasCallout(sheet: LayerSheetModel, anchor: SheetAnchor): boolean {
+  // The draft's marks carry their own words on the cards; its glass only shows where it reaches.
+  if (sheet.kind === "draft") return false;
   if (sheet.cardsOnBase) return true;
   const state = stateOf(anchor.items);
   return !(sheet.kind === "change" && (state === "added" || state === "removed"));
@@ -345,6 +355,9 @@ function SheetAnchorMark({ sheet, anchor }: { sheet: LayerSheetModel; anchor: Sh
     "data-anchor-id": anchor.id,
     "data-anchor-state": state
   };
+
+  // The draft's own marks sit on its cards; a ring around them as well would only add noise.
+  if (sheet.kind === "draft") return null;
 
   if (sheet.cardsOnBase) {
     return (
@@ -685,6 +698,8 @@ export const ArchitectureLayerSheets = memo(function ArchitectureLayerSheets({
       data-testid="layer-sheets"
       data-level={depth}
       data-scope={scopeId}
+      // While a draft is open the other glass steps back, so the draft reads first.
+      data-has-draft={sheets.some((s) => s.kind === "draft") ? "1" : undefined}
       aria-hidden="true"
     >
       {leavingSheets.map((sheet) => (

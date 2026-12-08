@@ -33,6 +33,8 @@ const CHROME_SELECTOR = [
   "[data-testid='layers-button']",
   "[data-testid='map-layers-popover']",
   "[data-testid='coach-overlay']",
+  "[data-testid='run-strip']",
+  "[data-testid='draft-popover']",
   ".fl-code-sheet-panel"
 ].join(", ");
 

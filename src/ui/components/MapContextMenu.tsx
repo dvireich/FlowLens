@@ -1,26 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   ArrowDownRight,
-  ArrowRightLeft,
   ArrowUpLeft,
-  Bot,
   Check,
   ChevronRight,
   Code2,
-  Combine,
   Copy,
   Crosshair,
   Link2,
   Maximize2,
   MessageSquare,
-  Pencil,
-  PencilLine,
-  Plus,
   Settings,
-  Spline,
-  SplitSquareHorizontal,
-  Trash2,
-  X,
   type LucideIcon
 } from "lucide-react";
 import { useChromeSafeZone } from "../chromeSafeZone";
@@ -49,21 +39,11 @@ const ICONS: Record<MapMenuIcon, LucideIcon> = {
   copy: Copy,
   link: Link2,
   fit: Maximize2,
-  settings: Settings,
-  add: Plus,
-  split: SplitSquareHorizontal,
-  merge: Combine,
-  rename: PencilLine,
-  move: ArrowRightLeft,
-  remove: Trash2,
-  call: Spline,
-  edit: Pencil,
-  discard: X,
-  agent: Bot
+  settings: Settings
 };
 
 /** Icons that point along the reading direction and mirror in right-to-left. */
-const DIRECTIONAL_ICONS = new Set<MapMenuIcon>(["dive", "up", "move"]);
+const DIRECTIONAL_ICONS = new Set<MapMenuIcon>(["dive", "up"]);
 
 export interface MapContextMenuProps {
   model: MapMenuModel;

@@ -5,7 +5,7 @@ import type { RectBox, WorldMapLayoutResult } from "./worldLayoutEngine";
 export type SheetDepth = 0 | 1 | 2 | 3;
 
 /** Kinds drawn as floating glass sheets, in stacking order (first sits lowest). */
-export const SHEET_KINDS = ["change", "planned", "improvements", "coverage"] as const;
+export const SHEET_KINDS = ["change", "planned", "improvements", "coverage", "draft"] as const;
 export type SheetKind = (typeof SHEET_KINDS)[number];
 
 export type SheetTint = "cyan" | "amber" | "violet" | "rose";
@@ -14,7 +14,8 @@ export const SHEET_TINT: Record<SheetKind, SheetTint> = {
   change: "cyan",
   planned: "amber",
   improvements: "violet",
-  coverage: "rose"
+  coverage: "rose",
+  draft: "amber"
 };
 
 export const SYSTEM_SCOPE = "system";

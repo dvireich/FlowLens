@@ -753,29 +753,31 @@ const INTERACTIONS: Interaction[] = [
     }
   },
   {
-    // A design proposal: split a layer from its menu, see it drawn as the planned layer and pan
-    // with it on the map. The proposal is discarded afterwards, outside the measured window.
-    phase: "design-proposal",
+    // Point -> Say -> See: select a layer, describe a change, see the draft drawn on the map,
+    // compare Now and Draft with `\`, and pan with it. The draft is discarded afterwards, outside
+    // the measured window. Without an AI (as here) the draft keeps the words on the selected layer.
+    phase: "design-draft",
     run: async (page, measure) => {
-      const cards = await visibleCenters(page, '[data-testid="arch-layer"][data-open="false"]', 8);
-      let opened = false;
-      for (const card of cards) {
-        await page.mouse.click(card.x, card.y, { button: "right" });
-        await page.waitForTimeout(150);
-        if (await controlCenter(page, ['[data-menu-item="design:split"]:not([disabled])'])) {
-          opened = true;
-          break;
-        }
-        await page.keyboard.press("Escape");
-      }
-      if (!opened) return "no layer to split";
-      const split = (await controlCenter(page, ['[data-menu-item="design:split"]']))!;
+      const card = await controlCenter(page, ['[data-testid="arch-layer"][data-open="false"]']);
+      const changeTab = await controlCenter(page, [".fl-composer-mode-btn.is-build"]);
+      if (!card || !changeTab) return "no layer card or no Change mode";
       try {
+        await page.mouse.click(card.x, card.y);
+        await page.waitForTimeout(500);
+        await page.mouse.click(changeTab.x, changeTab.y);
+        await page.locator('[data-testid="composer-input"]').fill("Cache what this layer reads");
         await measure(async () => {
-          await page.mouse.click(split.x, split.y);
-          await page.waitForTimeout(400);
-          await page.locator('[data-testid="design-submit"]').click();
+          await page.locator('[data-testid="composer-submit"]').click();
+          await page.locator('[data-testid="draft-bar"]').waitFor({ timeout: 10_000 });
           await page.waitForTimeout(1500);
+        });
+        const away = await emptyPanePoint(page);
+        await page.mouse.click(away.x, away.y);
+        await measure(async () => {
+          for (let i = 0; i < 4; i++) {
+            await page.keyboard.press("\\");
+            await page.waitForTimeout(250);
+          }
         });
         const start = await emptyPanePoint(page);
         await page.mouse.move(start.x, start.y);
@@ -787,14 +789,12 @@ const INTERACTIONS: Interaction[] = [
         });
       } finally {
         await page.evaluate(async () => {
-          const { plans } = (await (await fetch("/api/plans")).json()) as { plans: Array<{ id: string }> };
-          for (const plan of plans) await fetch(`/api/plans/${plan.id}`, { method: "DELETE" });
+          await fetch("/api/draft", { method: "DELETE" });
         });
         await page.waitForTimeout(800);
       }
     }
-  }
-];
+  }];
 
 async function runInteractions(page: Page): Promise<{ skipped: Map<string, string> }> {
   const skipped = new Map<string, string>();

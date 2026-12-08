@@ -1,16 +1,13 @@
 import type { Translator } from "../i18n";
 import type { ArchitectureIndex } from "./architecture";
 import type { ChromeSafeInsets } from "./chromeSafeZone";
-import { plansTouchingLayer } from "./designProposals";
-import type { DesignPlan } from "./types";
 
 /** What a right-click (or Shift+F10) on the architecture map was about. */
 export type MapMenuTarget =
   | { kind: "layer"; layerId: string }
   | { kind: "module"; layerId: string; path: string }
   | { kind: "call"; fromId: string; toId: string }
-  | { kind: "empty"; parentId: string | null }
-  | { kind: "proposal"; planId: string };
+  | { kind: "empty"; parentId: string | null };
 
 /** A request from the map to open its menu at a screen point. */
 export interface MapContextMenuRequest {
@@ -35,17 +32,7 @@ export type MapMenuIcon =
   | "copy"
   | "link"
   | "fit"
-  | "settings"
-  | "add"
-  | "split"
-  | "merge"
-  | "rename"
-  | "move"
-  | "remove"
-  | "call"
-  | "edit"
-  | "discard"
-  | "agent";
+  | "settings";
 
 export interface MapMenuItem {
   /** Action id handed back to the owner when the item is chosen. */
@@ -62,7 +49,7 @@ export interface MapMenuItem {
 }
 
 export interface MapMenuGroup {
-  id: "navigate" | "design" | "proposal" | "layers" | "copy" | "map";
+  id: "navigate" | "layers" | "copy" | "map";
   label: string;
   items: MapMenuItem[];
 }
@@ -90,20 +77,6 @@ export interface MapMenuContext {
   /** Each overlay kind: whether the level you are in has it, and whether it is shown. */
   overlays: Record<MenuOverlayKind, { available: boolean; on: boolean }>;
   canViewCode: (target: MapMenuTarget) => boolean;
-  /** Design proposals of the repository; design items appear only when this is set. */
-  design?: MapMenuDesignContext;
-}
-
-export interface MapMenuDesignContext {
-  plans: readonly DesignPlan[];
-  /** True when the layer has at least two sub-layers or modules to divide. */
-  canSplit: (layerId: string) => boolean;
-  /** Siblings of a layer (not itself), and which of them it already calls. */
-  siblings: (layerId: string) => Array<{ id: string; called: boolean }>;
-  /** True when the layer has modules loaded on the map. */
-  hasModules: (layerId: string) => boolean;
-  /** True while an agent can be asked to implement proposals. */
-  canImplement?: boolean;
 }
 
 const OVERLAY_LABEL_KEYS = {
@@ -142,61 +115,6 @@ export function menuTitle(target: MapMenuTarget, ctx: MapMenuContext): string {
       return ctx.t("mapMenu.callTitle", { from: nameOf(ctx, target.fromId), to: nameOf(ctx, target.toId) });
     case "empty":
       return nameOf(ctx, target.parentId);
-    case "proposal":
-      return ctx.design?.plans.find((p) => p.id === target.planId)?.summary ?? "";
-  }
-}
-
-/** The Design items for a place, or none when design editing is off. */
-function designGroup(target: MapMenuTarget, ctx: MapMenuContext): MapMenuGroup[] {
-  const design = ctx.design;
-  if (!design) return [];
-  const { t } = ctx;
-  const group = (items: MapMenuItem[]): MapMenuGroup[] =>
-    items.length > 0 ? [{ id: "design", label: t("design.menu.group"), items }] : [];
-  switch (target.kind) {
-    case "layer": {
-      const id = target.layerId;
-      if (id === ctx.focusId) {
-        return group([{ id: "design:add-sub", label: t("design.menu.addSubLayer"), icon: "add" }]);
-      }
-      const siblings = design.siblings(id);
-      const items: MapMenuItem[] = [
-        { id: "design:add-sub", label: t("design.menu.addSubLayer"), icon: "add" },
-        { id: "design:split", label: t("design.menu.split"), icon: "split", disabled: !design.canSplit(id) },
-        { id: "design:merge", label: t("design.menu.merge"), icon: "merge", disabled: siblings.length === 0 },
-        { id: "design:rename", label: t("design.menu.rename"), icon: "rename" },
-        { id: "design:move", label: t("design.menu.moveModule"), icon: "move", disabled: !design.hasModules(id) },
-        { id: "design:remove", label: t("design.menu.remove"), icon: "remove" },
-        {
-          id: "design:add-call",
-          label: t("design.menu.addCall"),
-          icon: "call",
-          disabled: !siblings.some((s) => !s.called)
-        }
-      ];
-      const touching = plansTouchingLayer(design.plans, id).slice(-3);
-      return [
-        ...group(items),
-        ...(touching.length > 0
-          ? [
-              {
-                id: "proposal" as const,
-                label: t("design.menu.proposalGroup"),
-                items: touching.map((p) => ({ id: `plan:edit:${p.id}`, label: p.summary, icon: "edit" as const }))
-              }
-            ]
-          : [])
-      ];
-    }
-    case "module":
-      return group([{ id: "design:move", label: t("design.menu.moveModule"), icon: "move" }]);
-    case "call":
-      return group([{ id: "design:remove-call", label: t("design.menu.removeCall"), icon: "remove" }]);
-    case "empty":
-      return group([{ id: "design:add-here", label: t("design.menu.addLayerHere"), icon: "add" }]);
-    case "proposal":
-      return [];
   }
 }
 
@@ -248,7 +166,6 @@ export function buildMapMenu(target: MapMenuTarget, ctx: MapMenuContext): MapMen
         title,
         groups: [
           { id: "navigate", label: t("mapMenu.groups.navigate"), items: navigate },
-          ...designGroup(target, ctx),
           { id: "layers", label: t("mapMenu.groups.layers"), items: overlayItems(target, ctx) },
           copy([
             { id: "copy:name", label: t("mapMenu.items.copyName"), icon: "copy" },
@@ -276,7 +193,6 @@ export function buildMapMenu(target: MapMenuTarget, ctx: MapMenuContext): MapMen
               { id: "ask", label: t("mapMenu.items.ask"), icon: "ask" }
             ]
           },
-          ...designGroup(target, ctx),
           copy([
             { id: "copy:name", label: t("mapMenu.items.copyName"), icon: "copy" },
             { id: "copy:path", label: t("mapMenu.items.copyFilePath"), icon: "copy" },
@@ -306,7 +222,6 @@ export function buildMapMenu(target: MapMenuTarget, ctx: MapMenuContext): MapMen
               }
             ]
           },
-          ...designGroup(target, ctx),
           copy([{ id: "copy:name", label: t("mapMenu.items.copyCall"), icon: "copy" }, copyLink])
         ]
       };
@@ -323,24 +238,9 @@ export function buildMapMenu(target: MapMenuTarget, ctx: MapMenuContext): MapMen
               { id: "settings", label: t("mapMenu.items.settings"), icon: "settings" }
             ]
           },
-          ...designGroup(target, ctx),
           copy([copyLink])
         ]
       };
-    case "proposal": {
-      const items: MapMenuItem[] = [
-        { id: "plan:edit:" + target.planId, label: t("design.menu.editProposal"), icon: "edit" },
-        { id: "plan:discard:" + target.planId, label: t("design.menu.discardProposal"), icon: "discard" }
-      ];
-      if (ctx.design?.canImplement) {
-        items.push({ id: "plan:implement:" + target.planId, label: t("design.menu.implement"), icon: "agent" });
-      }
-      return {
-        kindLabel: t("design.menu.plannedKind"),
-        title,
-        groups: [{ id: "proposal", label: t("design.menu.proposalGroup"), items }]
-      };
-    }
   }
 }
 
@@ -355,8 +255,6 @@ export function menuTargetKey(target: MapMenuTarget): string {
       return `call:${target.fromId}->${target.toId}`;
     case "empty":
       return `empty:${target.parentId ?? ""}`;
-    case "proposal":
-      return `plan:${target.planId}`;
   }
 }
 
@@ -376,8 +274,6 @@ export function menuCopyText(
       return `${name(target.fromId)} → ${name(target.toId)}`;
     case "empty":
       return layerTrail(ctx, target.parentId).join(" / ");
-    case "proposal":
-      return "";
   }
 }
 
@@ -423,8 +319,7 @@ export function placeOfTarget(target: MapMenuTarget, index: ArchitectureIndex): 
     case "call":
       return { focus: pathTo(index.parentOf.get(target.fromId) ?? null) };
     case "empty":
-    case "proposal":
-      return { focus: pathTo(target.kind === "empty" ? target.parentId : null) };
+      return { focus: pathTo(target.parentId) };
   }
 }
 

@@ -476,10 +476,6 @@ export interface PinnedChangeItem {
   createdAt: string;
 }
 
-/**
- * A design proposal drawn on the architecture map: a change to the layers, not to the code. It
- * stays a planned change layer until an agent turns it into a pull request.
- */
 /** One half of a split: a name and the members (sub-layer ids, or module paths of a leaf) it keeps. */
 export interface DesignSplitPart {
   name: string;
@@ -487,6 +483,10 @@ export interface DesignSplitPart {
   members: string[];
 }
 
+/**
+ * A change to the design drawn on the architecture map: to the layers and calls, not to the code.
+ * It stays in the draft until an agent turns the draft into a pull request.
+ */
 export type DesignDelta =
   | {
       op: "add-layer";
@@ -504,29 +504,86 @@ export type DesignDelta =
   | { op: "move-module"; module: string; toLayerId: string }
   | { op: "remove-layer"; layerId: string; reason?: string }
   | { op: "add-call"; fromId: string; toId: string; why?: string }
-  | { op: "remove-call"; fromId: string; toId: string; why?: string };
+  | { op: "remove-call"; fromId: string; toId: string; why?: string }
+  /** The layer keeps its shape; what it does changes (one plain line). */
+  | {
+      op: "change-behaviour";
+      layerId: string;
+      what: string;
+      /** The module the user pointed at inside that layer, when they pointed at one. */
+      module?: string;
+    };
 
-/** A design proposal kept for a repository in `.molecode/plans/<id>.json`. */
-export interface DesignPlan {
+/** What a draft is pointed at on its level: the whole level, one layer, one module or one call. */
+export type DraftScope =
+  | { kind: "level" }
+  | { kind: "layer"; layerId: string }
+  | { kind: "module"; layerId: string; path: string }
+  | { kind: "call"; fromId: string; toId: string };
+
+/** One change in a draft: a design delta and the reason it is there. */
+export interface DesignDraftEdit {
   id: string;
   delta: DesignDelta;
-  /** Anything else the engineer wants the agent to know. */
-  note?: string;
-  /** Plain-language one-liner, in the language of the snapshot that saved it. */
+  /** Why this edit serves what the user asked, in the draft's language. */
+  reason: string;
+  /** Plain one-liner of the edit, in the draft's language. */
   summary: string;
-  /** The modules the change touches (for the planned overlay and the agent's brief). */
+  /** The modules the edit touches (for the agent's brief). */
   affectedFiles: string[];
+  /** The user looked at it and kept it. */
+  kept?: boolean;
+}
+
+/**
+ * The one design change being shaped for a repository: what the user asked for, what MoleCode
+ * understood, and the edits it drew on one level of the map. Kept in MoleCode's folder (`~/.molecode/drafts`), never in the repository.
+ */
+export interface DesignDraft {
+  id: string;
+  /** The level the draft is drawn on (`root` for the top level). */
+  levelId: string;
+  scope: DraftScope;
+  /** What the user typed, newest request last. */
+  intents: string[];
+  /** "I understood: …" in plain words, in the draft's language. */
+  understood: string;
+  edits: DesignDraftEdit[];
+  /** Changes the user dropped: never drawn or built again, even when the draft is redrawn. */
+  dropped?: Array<{ summary: string; delta: DesignDelta }>;
+  /** The commit the map showed when the draft was drawn: the agent builds on exactly this code. */
+  baseCommit?: string;
+  /** The layer tree it was drawn on (ids, modules, calls): another grouping makes it stale. */
+  mapPrint?: string;
+  /** How the draft was written: by the AI operation, or kept as the user's words without AI. */
+  source: "ai" | "words";
+  language?: string;
   createdAt: string;
   updatedAt: string;
-  /** Filled in by the engine: the level the change is drawn at (`root` for the top level). */
-  scopeId?: string;
-  /** Filled in by the engine: true when the map no longer has a layer the change names. */
+  /** Filled in by the engine: true when the map no longer has a layer the draft names. */
   stale?: boolean;
 }
 
 export type DesignErrorCode =
   | "unknownOp"
-  | "unknownPlan"
+  | "unknownEdit"
+  | "noDraft"
+  | "draftEmpty"
+  | "intentEmpty"
+  | "draftChanged"
+  | "draftCancelled"
+  | "draftUnclear"
+  | "draftFailed"
+  | "scopeOffLevel"
+  | "codeMoved"
+  | "noCommit"
+  | "mapRegrouped"
+  | "draftStale"
+  | "draftElsewhere"
+  | "mapChanged"
+  | "badRequest"
+  | "editsConflict"
+  | "behaviourEmpty"
   | "unknownLayer"
   | "rootNotAllowed"
   | "nameRequired"
@@ -563,6 +620,12 @@ export interface AgentRunState {
   startedAt: string;
   finishedAt?: string;
   step: string;
+  /** Where the run is, for a plain progress line: a copy, the agent, the checks, the pull request. */
+  phase?: "preparing" | "changing" | "checking" | "publishing" | "done" | "failed";
+  /** Why a failed run stopped, for one plain sentence (the technical error stays in `error`). */
+  failure?: "nothingChanged" | "agent" | "git" | "draft" | "destination" | "prNotOpened" | "busy";
+  /** The branch the pull request went into when it is not the one the map showed (that one is not on the repository). */
+  intoDefault?: string;
   branchName?: string;
   prUrl?: string;
   prNumber?: number;
@@ -608,7 +671,7 @@ export type BuiltInMapLayerKind =
   | "journeys"
   | "external-services"
   | "coverage"
-  | "proposed-design";
+  | "draft";
 
 export type MapLayerKind = BuiltInMapLayerKind | (string & {});
 
@@ -742,7 +805,7 @@ export interface ArchitectureLayerCall {
 }
 
 /** Overlay kinds that can be scoped to an architecture layer. */
-export type ArchitectureOverlayKind = "change" | "planned" | "improvements" | "coverage";
+export type ArchitectureOverlayKind = "change" | "improvements" | "coverage";
 
 /**
  * One layer of the codebase as an engineer would draw it in a design doc. The top level is the big
@@ -832,8 +895,8 @@ export interface MoleCodeSnapshot {
   concepts?: DiscoveredConcept[];
   improvements: ImprovementRecommendation[];
   pinnedChanges: PinnedChangeItem[];
-  /** Design proposals saved for this repository (see `DesignPlan`). */
-  designPlans?: DesignPlan[];
+  /** The design change being drafted for this repository, if any (see `DesignDraft`). */
+  designDraft?: DesignDraft;
   activeAgentRun?: AgentRunState;
 }
 
@@ -859,8 +922,12 @@ export interface ApplyChangesRequest {
   title?: string;
   items?: PinnedChangeItem[];
   improvementId?: string;
-  /** Design proposals (`DesignPlan` ids) for the agent to implement. */
-  designPlanIds?: string[];
+  /** Build the repository's design draft (its edits, checked again against the map). */
+  draft?: boolean;
+  /** The draft revision the user reviewed (`id@updatedAt`); any other revision is refused. */
+  draftRevision?: string;
+  /** The view it was reviewed on (`repoPath|displayLabel`): a build from any other view is refused. */
+  reviewedTarget?: string;
   directInstruction?: {
     targetType: PinnedChangeItem["targetType"];
     targetId: string;

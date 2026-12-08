@@ -4,14 +4,14 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent
 } from "react";
-import { Eye, Rocket } from "lucide-react";
+import { Eye } from "lucide-react";
 import { useT } from "../i18n";
 import type { MapLayer } from "../types";
 import type { LayerVisibilityState } from "./StrataNavigator";
 import "./SheetControlChips.css";
 
-/** Sheets whose glass has controls of its own: how strong it is, and peek / run. */
-const CONTROLLED_KINDS = ["change", "planned"] as const;
+/** Sheets whose glass has controls of its own: how strong it is, and peek at the base. */
+const CONTROLLED_KINDS = ["change"] as const;
 
 /** A press shorter than this toggles the peek; a longer one peeks only while held. */
 const HOLD_MS = 260;
@@ -25,6 +25,8 @@ const CHROME_SELECTOR = [
   "[data-testid='layers-button']",
   "[data-testid='map-layers-popover']",
   "[data-testid='coach-overlay']",
+  "[data-testid='run-strip']",
+  "[data-testid='draft-popover']",
   "[data-testid='context-card']",
   ".fl-code-sheet-panel",
   "[data-testid='peripheral-neighbor'][data-placed='1']"
@@ -45,10 +47,8 @@ export interface SheetControlChipsProps {
   /** Overlays of the level you are on. */
   layers: MapLayer[];
   layerState: LayerVisibilityState;
-  applyingAgent: boolean;
   onChangeLayerOpacity: (kind: string, opacity: number) => void;
   onSetPeekingBase: (peeking: boolean) => void;
-  onExecutePlannedChanges: (mode: "pr" | "local") => void;
 }
 
 interface Rect {
@@ -165,17 +165,15 @@ function placeChips(chips: HTMLElement[], peeking: boolean): void {
 }
 
 /**
- * Small glass chips on the map, one per active change or planned sheet, sitting next to the
- * sheet's label: how strong the glass is, hold (or click) to compare with the base, and run the
- * planned changes. They hide while the camera moves and come back once it settles.
+ * Small glass chips on the map, one per active change sheet, sitting next to the sheet's label:
+ * how strong the glass is, and hold (or click) to compare with the base. They hide while the
+ * camera moves and come back once it settles.
  */
 export function SheetControlChips({
   layers,
   layerState,
-  applyingAgent,
   onChangeLayerOpacity,
-  onSetPeekingBase,
-  onExecutePlannedChanges
+  onSetPeekingBase
 }: SheetControlChipsProps) {
   const t = useT();
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -261,7 +259,7 @@ export function SheetControlChips({
       {chips.map((layer) => {
         const opacity =
           layerState.opacityById[layer.kind] ?? layerState.opacityById[layer.id] ?? layer.defaultOpacity;
-        const name = t(layer.kind === "change" ? "navigator.overlayShort.change" : "navigator.overlayShort.planned");
+        const name = t("navigator.overlayShort.change");
         const percent = Math.round(opacity * 100);
         const peeking = layer.kind === "change" && layerState.peekingBase;
         return (
@@ -287,48 +285,31 @@ export function SheetControlChips({
               style={{ "--fill": `${((opacity * 100 - 20) / 80) * 100}%` } as CSSProperties}
             />
             <span className="fl-sheet-chip-divider" aria-hidden="true" />
-            {layer.kind === "change" ? (
-              <button
-                type="button"
-                className="fl-sheet-chip-btn"
-                aria-pressed={peeking}
-                aria-label={peeking ? t("navigator.peekingBase") : t("navigator.compareWithBase")}
-                title={t("navigator.peekHint")}
-                onPointerDown={startPeek}
-                onPointerUp={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect();
-                  const inside =
-                    e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-                  endPeek(!inside);
-                }}
-                onPointerCancel={() => endPeek(true)}
-                onLostPointerCapture={() => endPeek(true)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onSetPeekingBase(!layerState.peekingBase);
-                  }
-                }}
-              >
-                <Eye size={12} />
-                <span>{peeking ? t("navigator.peekShort") : t("navigator.compare")}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="fl-sheet-chip-btn"
-                disabled={applyingAgent}
-                onClick={() => onExecutePlannedChanges("pr")}
-                title={t("navigator.runPlannedHint", { count: layer.count })}
-              >
-                <Rocket size={12} />
-                <span>
-                  {applyingAgent
-                    ? t("navigator.agentRunning")
-                    : t("navigator.runPlannedShort", { count: layer.count })}
-                </span>
-              </button>
-            )}
+            <button
+              type="button"
+              className="fl-sheet-chip-btn"
+              aria-pressed={peeking}
+              aria-label={peeking ? t("navigator.peekingBase") : t("navigator.compareWithBase")}
+              title={t("navigator.peekHint")}
+              onPointerDown={startPeek}
+              onPointerUp={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                const inside =
+                  e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+                endPeek(!inside);
+              }}
+              onPointerCancel={() => endPeek(true)}
+              onLostPointerCapture={() => endPeek(true)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSetPeekingBase(!layerState.peekingBase);
+                }
+              }}
+            >
+              <Eye size={12} />
+              <span>{peeking ? t("navigator.peekShort") : t("navigator.compare")}</span>
+            </button>
           </div>
         );
       })}

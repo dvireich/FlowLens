@@ -12,7 +12,6 @@ import {
 } from "../providers/settings-store.js";
 import { createForgePullRequest, resolveAzdoAuth, resolveGitHubAuth } from "./forge.js";
 import { filesInLayer, findArchitectureLayer } from "./architecture-model.js";
-import { isDesignPlanId } from "./design-plan-store.js";
 import { runCmd } from "./git-utils.js";
 import { renderLanguageInstruction } from "./language.js";
 import { createTranslator, type LanguageCode, type Translator } from "../i18n/index.js";
@@ -626,30 +625,25 @@ export async function answerDeepQuestion(
   };
 }
 
-/** Items made from design proposals (`DesignPlan` ids), as opposed to pins and typed instructions. */
+/** Items made from the edits of a design draft, as opposed to pins and typed instructions. */
 function isDesignItem(item: PinnedChangeItem): boolean {
-  return isDesignPlanId(item.id);
+  return item.id.startsWith("design-");
 }
 
 /**
- * The design proposals in plain words, each followed by the exact brief the agent worked from, so
+ * The design edits in plain words, each followed by the exact brief the agent worked from, so
  * the review happens at the level of the decision.
  */
 function designSection(items: PinnedChangeItem[]): string[] {
-  const design = items.filter(isDesignItem);
+  // The engineer's own words and what they dropped are a private brief for the agent, not for PR readers.
+  const design = items.filter((item) => isDesignItem(item) && !item.id.startsWith("design-request-"));
   if (design.length === 0) return [];
   return [
     "### Design changes",
     "",
-    ...design.flatMap((item) => [
-      `- ${item.targetLabel}`,
-      "  <details><summary>Brief for the agent</summary>",
-      "",
-      "  ```text",
-      ...item.instruction.split("\n").map((line) => `  ${line}`),
-      "  ```",
-      "  </details>"
-    ]),
+    // Public: the reviewed changes in plain words only. The agent's briefs (which may carry the
+    // engineer's own words) stay in its prompt.
+    ...design.map((item) => `- ${item.targetLabel}`),
     ""
   ];
 }
@@ -703,8 +697,8 @@ function slugifyBranchSegment(text: string): string {
   const clean = text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 28);
+    .slice(0, 28)
+    .replace(/^-+|-+$/g, "");
   return clean || "graph-update";
 }
 
@@ -712,7 +706,9 @@ export async function executeAgentChanges(
   snapshot: MoleCodeSnapshot,
   req: ApplyChangesRequest,
   onProgress: (state: AgentRunState) => void,
-  customApplier?: CustomChangeApplier
+  customApplier?: CustomChangeApplier,
+  /** Where the copy starts and which branch the PR targets: the code the user reviewed, when known. */
+  place?: { startPoint: string; targetBranch: string }
 ): Promise<AgentRunState> {
   const runId = randomUUID().slice(0, 8);
   const items: PinnedChangeItem[] = [];
@@ -756,10 +752,12 @@ export async function executeAgentChanges(
     mode: req.mode,
     startedAt: new Date().toISOString(),
     step: "Preparing architectural context...",
+    phase: "preparing",
     logs: [`Queued ${items.length} graph change instruction(s).`]
   };
-  const emit = (step: string, logLine?: string): void => {
+  const emit = (step: string, logLine?: string, phase?: AgentRunState["phase"]): void => {
     state.step = step;
+    if (phase) state.phase = phase;
     if (logLine) state.logs.push(logLine);
     onProgress({ ...state, logs: [...state.logs] });
   };
@@ -771,7 +769,7 @@ export async function executeAgentChanges(
     ...(items.some(isDesignItem)
       ? [
           "Some of them are design changes drawn on MoleCode's architecture map (layers are groups of modules; calls are imports between them).",
-          "Restructure the code so a map built from it shows the new design: move, rename, split or merge modules and folders and update every import, without changing behaviour."
+          "Restructure the code so a map built from it shows the new design: move, rename, split or merge modules and folders and update every import. Change what the code does only where an edit says so."
         ]
       : []),
     "",
@@ -807,31 +805,33 @@ export async function executeAgentChanges(
 
   if (req.mode === "local") {
     try {
-      emit("Running coding agent on working tree...", "Invoking coding agent in local checkout.");
+      emit("Running coding agent on working tree...", "Invoking coding agent in local checkout.", "changing");
       await runCodingCliInDir(snapshot.target.repoPath);
       state.status = "succeeded";
       state.finishedAt = new Date().toISOString();
-      emit("Changes applied to local working tree", "Working tree updated successfully.");
+      emit("Changes applied to local working tree", "Working tree updated successfully.", "done");
       return state;
     } catch (err: unknown) {
       state.status = "failed";
       state.finishedAt = new Date().toISOString();
       state.error = err instanceof Error ? err.message : String(err);
-      emit("Agent execution failed", state.error);
+      state.failure = "agent";
+      emit("Agent execution failed", state.error, "failed");
       return state;
     }
   }
 
   // Isolated Git Worktree -> Branch -> Commit -> Push -> Pull Request flow
   const repoPath = snapshot.target.repoPath;
-  const baseBranch =
-    snapshot.target.prMetadata?.baseRefName ?? snapshot.target.defaultBranch;
+  let baseBranch =
+    place?.targetBranch ?? snapshot.target.prMetadata?.baseRefName ?? snapshot.target.defaultBranch;
   const branchName = `molecode/${slugifyBranchSegment(
     req.title ?? items[0].targetLabel
   )}-${runId}`;
   const worktreeDir = path.join(os.tmpdir(), "molecode-worktrees", `wt-${runId}`);
 
   fs.mkdirSync(path.dirname(worktreeDir), { recursive: true });
+  let failure: NonNullable<AgentRunState["failure"]> = "git";
 
   try {
     emit(
@@ -839,12 +839,49 @@ export async function executeAgentChanges(
       `Creating worktree at ${worktreeDir} from ${baseBranch}`
     );
 
+    // The reviewed code is built on exactly; if it cannot be found, nothing is guessed in its place.
+    const reviewed = place
+      ? (await runCmd("git", ["rev-parse", "--verify", `${place.startPoint}^{commit}`], repoPath)).stdout.trim()
+      : "";
+    if (place && !reviewed) {
+      throw new Error(`The reviewed commit ${place.startPoint} is not in this repository.`);
+    }
+
+    // A pull request goes into a branch the repository has: the one the map showed (a pushed branch,
+    // a pull request in this repository), else the branch it would merge into, said so on screen.
+    const hasRemote = (await runCmd("git", ["remote", "get-url", "origin"], repoPath)).code === 0;
+    if (place && hasRemote && snapshot.target.forge.provider !== "local") {
+      // One listing of the repository's branches, matched exactly (no suffix or pattern matches);
+      // a repository that cannot be reached is a Git failure, not a missing branch.
+      const listing = await runCmd("git", ["ls-remote", "--heads", "origin"], repoPath, 20000);
+      if (listing.code !== 0) throw new Error(`Could not reach origin: ${listing.stderr.trim()}`);
+      const heads = new Set(
+        listing.stdout
+          .split("\n")
+          .map((line) => line.split("\t")[1]?.trim() ?? "")
+          .filter((ref) => ref.startsWith("refs/heads/"))
+          .map((ref) => ref.slice("refs/heads/".length))
+      );
+      const onRemote = async (branch: string) => heads.has(branch);
+      baseBranch = baseBranch.replace(/^origin\//, "");
+      if (!(await onRemote(baseBranch))) {
+        const fallback = snapshot.target.defaultBranch;
+        if (!(await onRemote(fallback))) {
+          failure = "destination";
+          throw new Error(`Neither ${baseBranch} nor ${fallback} is a branch on origin to open a pull request into.`);
+        }
+        state.logs.push(`${baseBranch} is not on origin; the pull request goes into ${fallback}.`);
+        baseBranch = fallback;
+        state.intoDefault = fallback;
+      }
+    }
+
     const startRefCheck = await runCmd(
       "git",
       ["rev-parse", "--verify", `origin/${baseBranch}`],
       repoPath
     );
-    const startPoint = startRefCheck.code === 0 ? `origin/${baseBranch}` : baseBranch;
+    const startPoint = reviewed || (startRefCheck.code === 0 ? `origin/${baseBranch}` : baseBranch);
 
     const wtAdd = await runCmd(
       "git",
@@ -856,11 +893,18 @@ export async function executeAgentChanges(
       throw new Error(`Failed to create Git worktree: ${wtAdd.stderr}`);
     }
 
-    emit("Running autonomous coding agent in isolated worktree...", "Agent modifying files...");
-    await runCodingCliInDir(worktreeDir);
+    emit("Running autonomous coding agent in isolated worktree...", "Agent modifying files...", "changing");
+    try {
+      await runCodingCliInDir(worktreeDir);
+    } catch (err) {
+      failure = "agent";
+      throw err;
+    }
 
+    emit("Checking the changes...", undefined, "checking");
     const statusRes = await runCmd("git", ["status", "--porcelain"], worktreeDir);
     if (!statusRes.stdout.trim()) {
+      failure = "nothingChanged";
       throw new Error("Agent finished without producing any file changes.");
     }
 
@@ -894,11 +938,8 @@ export async function executeAgentChanges(
     state.commitSha = commitSha;
 
     // If the repository has an origin remote, push and open PR (GitHub or Azure DevOps)
-    const hasOrigin =
-      (await runCmd("git", ["remote", "get-url", "origin"], worktreeDir)).code === 0;
-
-    if (hasOrigin) {
-      emit(`Pushing branch ${branchName} to origin...`, `Pushing ${branchName}...`);
+    if (hasRemote) {
+      emit(`Pushing branch ${branchName} to origin...`, `Pushing ${branchName}...`, "publishing");
       const pushRes = await runCmd(
         "git",
         ["push", "-u", "origin", branchName],
@@ -912,6 +953,8 @@ export async function executeAgentChanges(
           items,
           snapshot.target.forge
         );
+        // The branch is pushed by now: a pull request that will not open is its own, plain failure.
+        failure = "prNotOpened";
         const createdPr = await createForgePullRequest({
           repoPath: worktreeDir,
           forge: snapshot.target.forge,
@@ -920,13 +963,13 @@ export async function executeAgentChanges(
           title: commitTitle,
           body: prBody
         });
+        failure = "git";
         state.prNumber = createdPr.number;
         state.prUrl = createdPr.url;
         state.logs.push(`Created Pull Request #${createdPr.number}: ${createdPr.url}`);
       } else if (pushRes.code !== 0) {
-        state.logs.push(
-          `Branch committed locally as ${branchName} (push skipped/failed: ${pushRes.stderr.trim()}).`
-        );
+        // Not published: the run stops here, so the draft stays to build again.
+        throw new Error(`Branch committed locally as ${branchName}, but the push failed: ${pushRes.stderr.trim()}`);
       }
     }
 
@@ -935,14 +978,17 @@ export async function executeAgentChanges(
     emit(
       state.prUrl
         ? `Pull Request #${state.prNumber} created — refreshing graph diff!`
-        : `Branch ${branchName} committed — refreshing graph diff!`
+        : `Branch ${branchName} committed — refreshing graph diff!`,
+      undefined,
+      "done"
     );
     return state;
   } catch (err: unknown) {
     state.status = "failed";
     state.finishedAt = new Date().toISOString();
     state.error = err instanceof Error ? err.message : String(err);
-    emit("Agent PR workflow failed", state.error);
+    state.failure = failure;
+    emit("Agent PR workflow failed", state.error, "failed");
     return state;
   } finally {
     await runCmd("git", ["worktree", "remove", "--force", worktreeDir], repoPath, 15000);

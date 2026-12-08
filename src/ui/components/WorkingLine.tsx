@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useState } from "react";
-import { AlertCircle, Info, RotateCcw, Square, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { AlertCircle, CheckCircle2, Info, RotateCcw, Square, X } from "lucide-react";
 import { useChromeSafeZone } from "../chromeSafeZone";
 import { useT } from "../i18n";
 import "./WorkingLine.css";
@@ -14,8 +14,9 @@ export interface WorkingLineProps {
   /**
    * `working` (default) shows that something is under way: a pulse, a moving bar, the time.
    * `notice` is a still statement about the map (nothing is under way): an info icon, no bar.
+   * `done` says the work finished well: a check, no bar.
    */
-  tone?: "working" | "notice";
+  tone?: "working" | "notice" | "done";
   /** What is being done, already translated ("Opening miq"). */
   title: string;
   /** The step it is on now, already translated ("Reading its files"). */
@@ -31,6 +32,8 @@ export interface WorkingLineProps {
   onRetry?: () => void;
   onStop?: () => void;
   onDismiss?: () => void;
+  /** Buttons of its own (open the result, show details), before Retry, Stop and close. */
+  actions?: ReactNode;
   testId?: string;
 }
 
@@ -64,6 +67,7 @@ export function WorkingLine({
   onRetry,
   onStop,
   onDismiss,
+  actions,
   testId = "working-line"
 }: WorkingLineProps) {
   const t = useT();
@@ -101,6 +105,8 @@ export function WorkingLine({
         <AlertCircle size={14} className="fl-working-line-icon" aria-hidden="true" />
       ) : tone === "notice" ? (
         <Info size={14} className="fl-working-line-icon is-info" aria-hidden="true" />
+      ) : tone === "done" ? (
+        <CheckCircle2 size={14} className="fl-working-line-icon is-done" aria-hidden="true" />
       ) : (
         <span className="fl-working-line-pulse" aria-hidden="true" />
       )}
@@ -113,7 +119,11 @@ export function WorkingLine({
         aria-live={failed ? "assertive" : "polite"}
       >
         <span className="fl-working-line-title">{title}</span>
-        {detail && <span className="fl-working-line-phase">{detail}</span>}
+        {detail && (
+          <span className="fl-working-line-phase" data-testid={`${testId}-phase`}>
+            {detail}
+          </span>
+        )}
       </span>
       {working && count && (count.total || count.done > 0) ? (
         <span className="fl-working-line-meta" data-testid={`${testId}-count`}>
@@ -132,10 +142,11 @@ export function WorkingLine({
           </span>
         )
       )}
-      {(onRetry || onStop || onDismiss) && (
+      {(actions || onRetry || onStop || onDismiss) && (
         <span className="fl-working-line-actions">
+          {actions}
           {onRetry && (
-            <button type="button" className="fl-working-line-btn" onClick={onRetry}>
+            <button type="button" className="fl-working-line-btn" data-testid={`${testId}-retry`} onClick={onRetry}>
               <RotateCcw size={12} aria-hidden="true" />
               <span>{t("workingLine.retry")}</span>
             </button>

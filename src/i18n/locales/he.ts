@@ -86,7 +86,6 @@ export const he: typeof en = {
     errors: {
       switchTarget: "החלפת היעד נכשלה.",
       refresh: "רענון תמונת המצב נכשל.",
-      pinChange: "הוספת השינוי לתוכנית נכשלה.",
       agentRun: "הרצת הסוכן נכשלה.",
       connectAccount: "חיבור החשבון נכשל.",
       signOut: "ההתנתקות נכשלה.",
@@ -492,9 +491,9 @@ export const he: typeof en = {
         short: "שאלה על כל זרימה…",
         minimal: "שאלה…"
       },
-      build: {
-        long: "תיאור של פיצ׳ר או שינוי ארכיטקטוני שסוכן ה-AI יבנה…",
-        medium: "תיאור של פיצ׳ר או שינוי לבנייה…",
+      change: {
+        long: "איך הרמה הזו צריכה להשתנות? למשל לפצל שכבה או להוסיף שכבה חדשה…",
+        medium: "איך הרמה הזו צריכה להשתנות…",
         short: "תיאור השינוי…",
         minimal: "תיאור…"
       },
@@ -504,8 +503,8 @@ export const he: typeof en = {
         short: "שאלה על זה…",
         minimal: "שאלה…"
       },
-      scopedBuild: {
-        long: "איך זה צריך להשתנות? הסוכן יבנה את השינוי…",
+      scopedChange: {
+        long: "איך זה צריך להשתנות? למשל לפצל לשניים ולשמור על ה-API…",
         medium: "איך זה צריך להשתנות…",
         short: "תיאור השינוי…",
         minimal: "תיאור…"
@@ -514,41 +513,30 @@ export const he: typeof en = {
     modes: {
       ask: "שאלה",
       askTitle: "לשאול שאלה",
-      build: "בנייה",
-      buildTitle: "לתת לסוכן לבנות שינוי"
-    },
-    buildTargets: {
-      groupLabel: "מה הסוכן יעשה עם זה",
-      pr: {
-        label: "PR",
-        submit: "בנייה",
-        tooltip: "לבנות ולפתוח pull request"
-      },
-      local: {
-        label: "מקומי",
-        submit: "החלה",
-        tooltip: "להחיל על הקוד המקומי"
-      },
-      queue: {
-        label: "תור",
-        submit: "הוספה לתור",
-        tooltip: "להוסיף לתוכנית ולבנות אחר כך"
-      }
+      build: "שינוי",
+      buildTitle: "לתאר שינוי בעיצוב ולראות אותו מצויר על המפה לפני שבונים"
     },
     scope: {
-      clear: "לשאול על כל המערכת במקום על הפריט הזה"
+      clear: "לשאול על כל המערכת במקום על הפריט הזה",
+      thisLevel: "הרמה הזו",
+      thisLevelHint: "השינוי נוגע לכל הרמה שעל המסך. אפשר לבחור שכבה או קריאה כדי לכוון אליה.",
+      pointed: "{label}",
+      clearPoint: "לשנות את כל הרמה במקום"
     },
     input: {
       askAboutScope: "שאלה על {label}",
-      changeScope: "שינוי ב-{label}",
+      changeScope: "איך לשנות את {label}",
       askAboutSystem: "שאלה על המערכת",
-      describeChange: "תיאור שינוי"
+      describeChange: "איך הרמה הזו צריכה להשתנות"
     },
     submit: {
       thinking: "חושב",
       thinkingProgress: "חושב…",
-      building: "בונה",
-      buildingProgress: "בונה…"
+      draft: "שרטוט השינוי",
+      updateDraft: "עדכון הטיוטה",
+      drafting: "משרטטים…",
+      stop: "עצירה",
+      stopHint: "לעצור את שרטוט הטיוטה"
     },
     answer: {
       dismiss: "סגירת התשובה",
@@ -569,6 +557,7 @@ export const he: typeof en = {
       file: "קובץ",
       method: "מתודה",
       handoff: "העברה",
+      call: "קריאה",
       suggestion: "הצעה"
     },
     layer: {
@@ -585,6 +574,9 @@ export const he: typeof en = {
         modified: "הכלל הזה השתנה בשינוי הזה.",
         removed: "הכלל הזה הוסר בשינוי הזה."
       }
+    },
+    call: {
+      sentence: "כאן שכבה אחת נעזרת בשנייה."
     },
     handoff: {
       title: "העברה",
@@ -814,17 +806,36 @@ export const he: typeof en = {
   },
   banners: {
     agentRun: {
-      titleRunning: "הסוכן מבצע שינויים בארכיטקטורה",
-      titlePrReadyNumbered: "Pull Request #{number} מוכן",
-      titlePrReady: "ה-Pull Request מוכן",
-      titleApplied: "השינויים הוחלו בהצלחה",
-      titleStopped: "ריצת הסוכן נעצרה",
-      viewingPrDiff: "ה-diff החי של ה-PR מוצג בגרף",
-      viewPrDiff: "הצגת ה-diff של ה-PR בגרף",
-      prOpenedNumbered: "PR #{number} נפתח",
-      prOpened: "ה-PR נפתח",
-      logs: "לוגים ({count})",
-      dismissAria: "סגירת ההודעה של הסוכן"
+      building: "בונים את השינוי",
+      prReadyNumbered: "PR #{number} מוכן",
+      prReady: "ה-PR מוכן",
+      appliedLocally: "השינוי נמצא בעותק המקומי שלך",
+      savedOnBranch: "השינוי נשמר ב-branch חדש",
+      stopped: "הבנייה נעצרה",
+      phases: {
+        preparing: "מכינים עותק של הקוד…",
+        changing: "הסוכן משנה את הקוד…",
+        checking: "בודקים את השינויים…",
+        publishing: "פותחים את ה-PR…"
+      },
+      failures: {
+        nothingChanged: "הסוכן סיים בלי לשנות אף שורת קוד.",
+        agent: "סוכן הקוד נעצר לפני שסיים.",
+        git: "MoleCode לא הצליח להכין או לשמור את העותק של הקוד.",
+        draft: "הטיוטה כבר לא מתאימה למפה.",
+        destination: "אין במאגר שלך branch שאפשר לפתוח אליו pull request.",
+        prNotOpened: "השינוי נשמר ב-branch חדש, אבל לא הצלחנו לפתוח את ה-pull request. בפרטים כתוב למה.",
+        busy: "בנייה אחרת עדיין רצה. כדאי לחכות שתסתיים.",
+        unknown: "משהו השתבש לפני שהבנייה הסתיימה."
+      },
+      showingChanges: "השינויים שלו מוצגים על המפה.",
+      intoDefault: "הוא נפתח אל {branch}, כי ה-branch שעבדת עליו לא נמצא במאגר: ה-pull request כולל גם את ה-commits של ה-branch הזה.",
+      showChanges: "הצגת השינויים שלו",
+      openPr: "פתיחת ה-PR",
+      retry: "לנסות שוב",
+      details: "פרטים",
+      hideDetails: "הסתרת הפרטים",
+      dismissAria: "סגירה"
     },
     system: {
       coverage: "{covered}/{total} מודולים מכוסים"
@@ -1133,7 +1144,8 @@ export const he: typeof en = {
         change: "שינויים",
         planned: "מתוכנן",
         improvements: "שיפורים",
-        coverage: "קוד מת"
+        coverage: "קוד מת",
+        draft: "טיוטה"
       },
       addedBadge: "+ נוסף",
       removedBadge: "− הוסר",
@@ -1182,18 +1194,24 @@ export const he: typeof en = {
     summary: {
       topLevel: "הרמה העליונה",
       addLayer: "הוספת \"{name}\" אל {parent}",
-      splitLayer: "פיצול \"{name}\" ל-{parts}",
+      splitLayer: "פיצול \"{name}\" לשכבות: {parts}",
       mergeLayers: "איחוד {layers} לשכבה \"{name}\"",
-      renameLayer: "שינוי השם \"{from}\" ל-\"{to}\"",
+      renameLayer: "שינוי השם מ-\"{from}\" ל-\"{to}\"",
       moveModule: "העברת {module} אל {to}",
       removeLayer: "הסרת \"{name}\"",
       addCall: "{from} תקרא ל-{to}",
-      removeCall: "{from} תפסיק לקרוא ל-{to}"
+      removeCall: "{from} תפסיק לקרוא ל-{to}",
+      changeBehaviour: "{name}: {what}",
+      behaviourPublic: "שינוי בהתנהגות של {name}"
     },
     errors: {
       unknownOp: "MoleCode לא מכיר את שינוי העיצוב הזה.",
-      unknownPlan: "ההצעה הזו כבר לא בתוכנית.",
-      unknownLayer: "במפה כבר אין שכבה \"{subject}\".",
+      unknownEdit: "השינוי הזה כבר לא בטיוטה.",
+      noDraft: "אין טיוטה לבנייה.",
+      draftEmpty: "לא נשארו שינויים בטיוטה.",
+      intentEmpty: "קודם צריך לתאר את השינוי.",
+      behaviourEmpty: "צריך לומר בכמה מילים מה משתנה.",
+      unknownLayer: "במפה כבר אין שכבה בשם \"{subject}\".",
       rootNotAllowed: "אי אפשר לשנות כך את המערכת כולה.",
       nameRequired: "צריך לתת שם.",
       nameTooLong: "השם צריך להיות קצר מ-60 תווים.",
@@ -1212,77 +1230,68 @@ export const he: typeof en = {
       moduleUnknown: "אף שכבה לא מחזיקה את {subject}.",
       moduleAlreadyThere: "{subject} כבר נמצא בשכבה הזו.",
       renameUnchanged: "זה כבר השם שלה.",
-      saveFailed: "לא הצלחנו לשמור את ההצעה."
+      draftFailed: "לא הצלחנו לשרטט את הטיוטה. אפשר לנסות שוב.",
+      draftCancelled: "נעצר. שום דבר לא השתנה.",
+      draftUnclear: "MoleCode לא הצליח להפוך את זה לשינויים ברמה הזו. אפשר לנסות לנסח את זה אחרת.",
+      scopeOffLevel: "מה שבחרת לא נמצא ברמה הזו. אפשר לבחור משהו כאן, או לעבור לרמה שבה הוא נמצא.",
+      draftStale: "הטיוטה הזו כבר לא מתאימה למפה. אפשר לשרטט אותה שוב, או לבטל אותה ולהתחיל טיוטה חדשה.",
+      mapRegrouped: "השכבות במפה סודרו מחדש מאז שהטיוטה שורטטה. כדי לבנות אותה על המפה כפי שהיא עכשיו, צריך לשרטט אותה שוב.",
+      noCommit: "MoleCode לא מוצא את ה-commit שהמפה מציגה, אז אין על מה לבנות. אפשר לפתוח את המאגר שוב ולנסות שוב.",
+      codeMoved: "הקוד השתנה מאז שהטיוטה שורטטה. כדי לבנות אותה על הקוד העדכני, צריך לשרטט אותה שוב.",
+      draftChanged: "הטיוטה השתנתה בזמן שעבדנו עליה. כדאי להסתכל עליה שוב ולנסות עוד פעם.",
+      draftElsewhere: "הטיוטה שלך נמצאת ב-{subject}. אפשר לעבור לשם כדי לשנות אותה, או לבטל אותה ולהתחיל כאן טיוטה חדשה.",
+      mapChanged: "המפה השתנתה בזמן שהטיוטה שורטטה. אפשר לנסות שוב.",
+      badRequest: "MoleCode לא הצליח לקרוא את הבקשה.",
+      editsConflict: "שני שינויים בטיוטה סותרים זה את זה. צריך לוותר על אחד מהם."
     },
-    menu: {
-      group: "עיצוב",
-      addSubLayer: "הוספת תת-שכבה…",
-      addLayerHere: "הוספת שכבה כאן…",
-      split: "פיצול השכבה…",
-      merge: "איחוד עם…",
-      rename: "שינוי שם…",
-      moveModule: "העברת מודול אל…",
-      remove: "הסרת השכבה…",
-      addCall: "הוספת קריאה אל…",
-      removeCall: "הסרת הקריאה…",
-      proposalGroup: "הצעה",
-      editProposal: "עריכת ההצעה…",
-      discardProposal: "ביטול ההצעה",
-      implement: "מימוש עם סוכן ← PR",
-      plannedKind: "שכבה מתוכננת"
-    },
-    dialog: {
-      titles: {
-        addLayer: "הוספת שכבה",
-        addSubLayer: "הוספת תת-שכבה אל {name}",
-        split: "פיצול {name}",
-        merge: "איחוד {name} עם…",
-        rename: "שינוי השם של {name}",
-        moveModule: "העברת מודול",
-        remove: "הסרת {name}",
-        addCall: "{name} קוראת אל…",
-        removeCall: "הסרת הקריאה {from} ← {to}"
-      },
-      intro: "זו הצעה: הקוד לא משתנה עד שסוכן מממש אותה.",
-      name: "שם",
-      purpose: "תפקיד",
-      purposeHint: "משפט אחד: על מה השכבה הזו אחראית.",
-      calls: "קוראת אל",
-      calledBy: "נקראת מ",
-      noSiblings: "אין כאן עדיין שכבות אחרות.",
-      splitHint: "הצעה לפי הקריאות בין הרכיבים. אפשר לגרור רכיב, או ללחוץ על החץ שלו, כדי להעביר אותו לחלק השני.",
-      partLabel: "חלק {n}",
-      partName: "{name} {n}",
-      moveMember: "העברת {name} אל {part}",
+    marks: {
+      newLayer: "+ שכבה חדשה",
+      splitPart: "+ מתוך {name}",
+      merged: "+ מאוחדת",
       members: plural({ one: "רכיב אחד", two: "שני רכיבים", other: "{count} רכיבים" }),
-      mergeWith: "איחוד עם",
-      mergedName: "שם השכבה המאוחדת",
-      module: "מודול",
-      moveTo: "העברה אל",
-      removeWarning: "המודולים שלה נשארים בקוד; הסוכן יחליט לאן הם עוברים או מה מחליף אותם.",
-      reason: "למה (לא חובה)",
-      why: "למה (לא חובה)",
-      callTarget: "קוראת אל",
-      note: "עוד משהו שהסוכן צריך לדעת (לא חובה)",
-      submit: "הוספה לתוכנית",
-      save: "שמירת השינויים",
-      cancel: "ביטול",
-      saving: "שומרים…",
-      added: "נוסף לתוכנית",
-      discarded: "ההצעה בוטלה",
-      discard: "ביטול ההצעה",
-      close: "סגירה"
-    },
-    overlay: {
-      badge: "מתוכנן",
-      split: "פיצול",
-      merge: "איחוד לשכבה {name}",
-      rename: "שם חדש: {name}",
-      remove: "הסרה",
+      rename: "{from} ← {to}",
+      remove: "להסרה",
+      split: plural({ one: "פיצול", two: "פיצול לשתיים", other: "פיצול ל-{count}" }),
+      merge: "מתאחדת לתוך {name}",
       moveIn: "+ {module}",
-      moveOut: "{module} עובר אל {to}",
-      newLayer: "שכבה חדשה",
-      members: plural({ one: "רכיב אחד", two: "שני רכיבים", other: "{count} רכיבים" })
+      moveOut: "{module} ← {to}",
+      openReason: "{summary}. אפשר לפתוח כדי לראות למה, ולהשאיר או להסיר."
+    },
+    draft: {
+      fromEarlierProposals: "ההצעות הקודמות שלך, מקובצות בטיוטה אחת."
+    },
+    bar: {
+      label: "טיוטת עיצוב",
+      understood: "הבנתי:",
+      inYourWords: "נשמרה במילים שלך. כדי לשרטט אותה על המפה, אפשר להגדיר ספק AI בהגדרות.",
+      revising: "משרטטים את הטיוטה…",
+      changes: plural({ one: "שינוי אחד", two: "שני שינויים", other: "{count} שינויים" }),
+      reviewCue: "אפשר לבחור סימון על המפה כדי לראות למה, ולהשאיר או להסיר אותו",
+      showOn: "הצגה ב-{name}",
+      compare: "השוואה למפה כפי שהיא",
+      compareHint: "השוואה של הטיוטה למפה כפי שהיא עכשיו (\\)",
+      now: "עכשיו",
+      draft: "טיוטה",
+      build: "יצירת PR",
+      building: "בונים…",
+      buildHint: "סוכן בונה בדיוק את הטיוטה הזו ופותח PR (Ctrl+Enter)",
+      buildBranch: "בנייה ב-branch",
+      buildBranchHint: "למאגר הזה אין לאן לפתוח PR: סוכן בונה בדיוק את הטיוטה הזו ב-branch חדש (Ctrl+Enter)",
+      discard: "מחיקת הטיוטה",
+      discarded: "הטיוטה נמחקה",
+      stale: "המפה שורטטה מחדש, ולכן הטיוטה כבר לא מתאימה לה.",
+      redraw: "לשרטט שוב"
+    },
+    popover: {
+      why: "למה:",
+      noReason: "ביקשת את זה במילים שלך.",
+      takes: " מקבלת את ",
+      listSeparator: ", ",
+      keep: "להשאיר",
+      kept: "הושאר",
+      drop: "להסיר",
+      dropHint: "הסרת השינוי הזה (Delete)",
+      close: "סגירה"
     }
   },
   navigator: {
@@ -1316,11 +1325,6 @@ export const he: typeof en = {
     opacityLabel: "שקיפות: {name}",
     peekingBase: "מוצג הבסיס",
     compareWithBase: "השוואה לבסיס",
-    agentRunning: "ה-agent עובד…",
-    runPlanned: plural({
-      one: "להריץ שינוי מתוכנן אחד ← PR",
-      other: "להריץ {count} שינויים מתוכננים ← PR"
-    }),
     whereYouAreLabel: "המיקום שלך: {path}",
     whereYouAre: "המיקום שלך",
     howToExplore: "איך לנווט",
@@ -1345,12 +1349,7 @@ export const he: typeof en = {
     glassStrength: "זכוכית {name}: {percent}%",
     peekHint: "לחיצה ממושכת להצצה בבסיס; לחיצה קצרה להשארתו",
     compare: "השוואה",
-    peekShort: "בסיס",
-    runPlannedShort: plural({ one: "הרצה ← PR", other: "הרצת {count} ← PR" }),
-    runPlannedHint: plural({
-      one: "הרצת השינוי המתוכנן ופתיחת PR",
-      other: "הרצת {count} השינויים המתוכננים ופתיחת PR"
-    })
+    peekShort: "בסיס"
   },
   api: {
     errors: {
@@ -2290,6 +2289,7 @@ export const he: typeof en = {
       prOpen: "PR #{number} פתוח",
       merged: "✓ מוזג",
       planned: "מתוכנן",
+      draft: "טיוטה",
       diff: "DIFF",
       insight: "תובנה",
       journey: "מסע",
@@ -2397,6 +2397,7 @@ export const he: typeof en = {
     architecture: {
       changeTitle: "שינויים · {scope}",
       plannedTitle: "מתוכנן · {scope}",
+      draftTitle: "טיוטה · {scope}",
       improvementsTitle: "שיפורים · {scope}",
       coverageTitle: "אולי קוד מת · {scope}",
       changeSubtitle: plural({

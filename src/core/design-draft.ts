@@ -1,26 +1,29 @@
 import type { Translator } from "../i18n/index.js";
 import { ARCHITECTURE_ROOT_ID, filesInLayer, findArchitectureLayer } from "./architecture-model.js";
+import { ghostLayerId } from "./draft-ids.js";
 import type {
   ArchitectureLayerNode,
   ArchitectureModel,
   DesignDelta,
+  DesignDraft,
+  DesignDraftEdit,
   DesignError,
   DesignOp,
-  DesignPlan,
-  DesignSplitPart
+  DesignSplitPart,
+  DraftScope
 } from "./types.js";
 
 /**
- * Design proposals: changes an engineer draws on the architecture map (add, split, merge, rename,
- * move, remove a layer; add or remove a call). They are not code edits. Each one is a planned
- * change layer over the map until an agent turns it into a pull request.
+ * Design edits: changes to the architecture map (add, split, merge, rename, move, remove a layer;
+ * add or remove a call; change what a layer does). They are not code edits. A draft holds the
+ * edits for one request until an agent turns them into a pull request.
  */
 
 export type DesignValidation = { ok: true; delta: DesignDelta } | { ok: false; errors: DesignError[] };
 
 export const MAX_NAME_LENGTH = 60;
 export const MAX_PURPOSE_LENGTH = 240;
-export const MAX_NOTE_LENGTH = 2000;
+export const MAX_INTENT_LENGTH = 2000;
 
 const clean = (text: unknown): string => (typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "");
 const cleanList = (list: unknown): string[] =>
@@ -66,11 +69,21 @@ function checkPurpose(purpose: string, errors: DesignError[]): void {
 
 const sameName = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
 
+/** What a split divides: a layer's sub-layers, or a leaf's modules. */
+export function splitMemberIds(layer: ArchitectureLayerNode): string[] {
+  return layer.children.length > 0 ? layer.children.map((c) => c.id) : layer.modules;
+}
+
 /**
- * Checks a proposed design change against the real architecture and returns it normalized
- * (trimmed names, de-duplicated lists), or every reason it cannot apply.
+ * Checks a design edit against the real architecture and returns it normalized (trimmed names,
+ * de-duplicated lists), or every reason it cannot apply.
  */
-export function validateDesignDelta(raw: unknown, model: ArchitectureModel): DesignValidation {
+export function validateDesignDelta(
+  raw: unknown,
+  model: ArchitectureModel,
+  /** Modules other edits of the same draft move away: a split may leave them out of its parts. */
+  movedAway: ReadonlySet<string> = new Set()
+): DesignValidation {
   const view = designModelView(model);
   const input = (raw ?? {}) as Record<string, unknown>;
   const errors: DesignError[] = [];
@@ -123,7 +136,7 @@ export function validateDesignDelta(raw: unknown, model: ArchitectureModel): Des
         names.add(part.name.toLocaleLowerCase());
       }
       if (layer) {
-        const members = layer.children.length > 0 ? layer.children.map((c) => c.id) : layer.modules;
+        const members = splitMemberIds(layer);
         const known = new Set(members);
         const seen = new Set<string>();
         for (const m of parts.flatMap((p) => p.members)) {
@@ -131,7 +144,7 @@ export function validateDesignDelta(raw: unknown, model: ArchitectureModel): Des
           else if (seen.has(m)) errors.push({ code: "splitOverlap", subject: m });
           seen.add(m);
         }
-        const missing = members.filter((m) => !seen.has(m));
+        const missing = members.filter((m) => !seen.has(m) && !movedAway.has(m));
         if (missing.length > 0) errors.push({ code: "splitIncomplete", subject: missing.join(", ") });
       }
       return done({ op, layerId, parts });
@@ -196,6 +209,24 @@ export function validateDesignDelta(raw: unknown, model: ArchitectureModel): Des
       }
       return done({ op, fromId, toId, ...(why ? { why } : {}) });
     }
+    case "change-behaviour": {
+      // The level itself (the whole system at the top) can change what it does too.
+      const layerId = clean(input.layerId) || ARCHITECTURE_ROOT_ID;
+      if (layerId !== ARCHITECTURE_ROOT_ID) layerOf(layerId);
+      const what = clean(input.what);
+      if (!what) errors.push({ code: "behaviourEmpty" });
+      // The user's own words can be the whole change, so they are kept in full; only the summary is short.
+      if (what.length > MAX_INTENT_LENGTH) errors.push({ code: "purposeTooLong" });
+      // A module the user pointed at stays with the change, as long as it is in that layer.
+      const module = clean(input.module);
+      if (module) {
+        const owner = findOwningLeaf(model, module);
+        const inLayer = (l: ArchitectureLayerNode): boolean => l.id === owner?.id || l.children.some(inLayer);
+        const layer = layerId === ARCHITECTURE_ROOT_ID ? undefined : view.layer(layerId);
+        if (!owner || (layer && !inLayer(layer))) errors.push({ code: "moduleUnknown", subject: module });
+      }
+      return done({ op, layerId, what, ...(module ? { module } : {}) });
+    }
     default:
       return { ok: false, errors: [{ code: "unknownOp", subject: String(input.op ?? "") }] };
   }
@@ -214,8 +245,8 @@ export function findOwningLeaf(model: ArchitectureModel, module: string): Archit
   return walk(model.layers);
 }
 
-/** The level a delta is drawn at: the layer whose sub-layers it changes (`root` for the top). */
-export function designScopeId(delta: DesignDelta, model: ArchitectureModel): string {
+/** The level an edit is drawn at: the layer whose sub-layers it changes (`root` for the top). */
+export function designLevelOf(delta: DesignDelta, model: ArchitectureModel): string {
   const view = designModelView(model);
   switch (delta.op) {
     case "add-layer":
@@ -223,6 +254,7 @@ export function designScopeId(delta: DesignDelta, model: ArchitectureModel): str
     case "split-layer":
     case "rename-layer":
     case "remove-layer":
+    case "change-behaviour":
       return view.parentOf(delta.layerId);
     case "merge-layers":
       return view.parentOf(delta.layerIds[0] ?? "");
@@ -234,7 +266,7 @@ export function designScopeId(delta: DesignDelta, model: ArchitectureModel): str
   }
 }
 
-/** The modules a delta touches, sorted. */
+/** The modules an edit touches, sorted. */
 export function designAffectedFiles(delta: DesignDelta, model: ArchitectureModel): string[] {
   const files = new Set<string>();
   const addLayer = (id: string) => {
@@ -248,6 +280,7 @@ export function designAffectedFiles(delta: DesignDelta, model: ArchitectureModel
     case "split-layer":
     case "rename-layer":
     case "remove-layer":
+    case "change-behaviour":
       addLayer(delta.layerId);
       break;
     case "merge-layers":
@@ -274,7 +307,7 @@ function baseName(path: string): string {
   return path.split("/").pop() || path;
 }
 
-/** One plain sentence saying what the change does, for the map, the plan list and the PR. */
+/** One plain sentence saying what the edit does, for the map and the pull request. */
 export function summarizeDesignDelta(delta: DesignDelta, model: ArchitectureModel, t: Translator): string {
   const name = (id: string) => layerName(model, id, t);
   switch (delta.op) {
@@ -300,17 +333,19 @@ export function summarizeDesignDelta(delta: DesignDelta, model: ArchitectureMode
       return t("design.summary.addCall", { from: name(delta.fromId), to: name(delta.toId) });
     case "remove-call":
       return t("design.summary.removeCall", { from: name(delta.fromId), to: name(delta.toId) });
+    case "change-behaviour":
+      return t("design.summary.changeBehaviour", { name: name(delta.layerId), what: fitSentence(delta.what, MAX_PURPOSE_LENGTH) });
   }
 }
 
-/** The error codes as English sentences, for API responses and logs. */
+/** The error codes as sentences, for API responses and logs. */
 export function describeDesignErrors(errors: DesignError[], t: Translator): string {
   return errors
     .map((e) => t(`design.errors.${e.code}`, { subject: e.subject ?? "" }))
     .join(" ");
 }
 
-/** Every layer id a delta names (other than the top level). */
+/** Every layer id an edit names (other than the top level). */
 export function referencedLayerIds(delta: DesignDelta): string[] {
   switch (delta.op) {
     case "add-layer":
@@ -319,6 +354,8 @@ export function referencedLayerIds(delta: DesignDelta): string[] {
     case "rename-layer":
     case "remove-layer":
       return [delta.layerId];
+    case "change-behaviour":
+      return delta.layerId === ARCHITECTURE_ROOT_ID ? [] : [delta.layerId];
     case "merge-layers":
       return delta.layerIds;
     case "move-module":
@@ -329,36 +366,238 @@ export function referencedLayerIds(delta: DesignDelta): string[] {
   }
 }
 
-/** The plan as the map shows it: where it is drawn and whether the map still has what it names. */
-export function withDesignPlanPlacement(plan: DesignPlan, model: ArchitectureModel | undefined): DesignPlan {
-  if (!model) return { ...plan, stale: true };
-  const missing =
-    referencedLayerIds(plan.delta).some((id) => !findArchitectureLayer(model, id)) ||
-    (plan.delta.op === "move-module" && !findOwningLeaf(model, plan.delta.module));
-  return { ...plan, scopeId: missing ? undefined : designScopeId(plan.delta, model), stale: missing };
+/**
+ * What the user pointed at, read from a request: `undefined` when nothing was sent (the whole
+ * level), `null` when it was sent in a shape MoleCode does not know.
+ */
+export function parseDraftScope(value: unknown): DraftScope | undefined | null {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "object") return null;
+  const s = value as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+  switch (s.kind) {
+    case "level":
+      return { kind: "level" };
+    case "layer": {
+      const layerId = text(s.layerId);
+      return layerId ? { kind: "layer", layerId } : null;
+    }
+    case "module": {
+      const layerId = text(s.layerId);
+      const p = text(s.path);
+      return layerId && p ? { kind: "module", layerId, path: p } : null;
+    }
+    case "call": {
+      const fromId = text(s.fromId);
+      const toId = text(s.toId);
+      return fromId && toId ? { kind: "call", fromId, toId } : null;
+    }
+    default:
+      return null;
+  }
 }
-/** Prefix of the ghost card a new layer is drawn as on the map (the UI uses the same ids). */
-export const GHOST_LAYER_PREFIX = "plan:";
 
-/** The cards a proposal's note sits on at the level it is drawn. */
-export function designAnchorIds(plan: Pick<DesignPlan, "id" | "delta">): string[] {
-  const delta = plan.delta;
+/** The modules a set of edits moves to another layer. */
+export function movedAwayBy(deltas: readonly DesignDelta[]): Set<string> {
+  return new Set(deltas.flatMap((d) => (d.op === "move-module" ? [d.module] : [])));
+}
+
+/** The files a split member stands for: a sub-layer's modules, or the module itself. */
+export function memberModules(model: ArchitectureModel): (member: string) => string[] {
+  return (member) => {
+    const layer = findArchitectureLayer(model, member);
+    return layer ? filesInLayer(layer) : [member];
+  };
+}
+
+/** The layers a draft on `levelId` reshapes: the top-level layers, or the sub-layers of that layer. */
+export function layersOnLevel(model: ArchitectureModel, levelId: string): ArchitectureLayerNode[] {
+  return levelId === ARCHITECTURE_ROOT_ID ? model.layers : (findArchitectureLayer(model, levelId)?.children ?? []);
+}
+
+/** Shortens a sentence at a word boundary to at most `max` characters, the ellipsis included. */
+export function fitSentence(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trim()}…`;
+}
+
+/** The draft as the map shows it: whether every edit still applies to the map as it is. */
+export function withDraftPlacement(draft: DesignDraft, model: ArchitectureModel | undefined): DesignDraft {
+  if (!model) return { ...draft, stale: true };
+  const levelMissing = draft.levelId !== ARCHITECTURE_ROOT_ID && !findArchitectureLayer(model, draft.levelId);
+  // Not only that the ids exist: a split whose layer gained a member, or a call that is already
+  // there, no longer applies, and Build would refuse it.
+  const missing =
+    levelMissing ||
+    draft.edits.some((e) => !validateDesignDelta(e.delta, model, movedAwayBy(draft.edits.map((x) => x.delta))).ok) ||
+    findDraftConflicts(draft.edits.map((e) => e.delta), layersOnLevel(model, draft.levelId), memberModules(model)).length > 0;
+  return { ...draft, stale: missing };
+}
+
+/**
+ * What an edit is about, without its prose: two edits with the same key ask for the same change
+ * (a call added twice with two reasons, a merge with its layers listed in another order).
+ */
+export function designEditKey(delta: DesignDelta): string {
   switch (delta.op) {
     case "add-layer":
-      return [`${GHOST_LAYER_PREFIX}${plan.id}`];
+      return `add-layer:${delta.parentId}:${delta.name.toLocaleLowerCase()}`;
     case "split-layer":
     case "rename-layer":
     case "remove-layer":
+      return `${delta.op}:${delta.layerId}`;
+    case "merge-layers":
+      return `merge-layers:${[...delta.layerIds].sort().join(",")}`;
+    case "move-module":
+      return `move-module:${delta.module}`;
+    case "add-call":
+    case "remove-call":
+      return `${delta.op}:${delta.fromId}->${delta.toId}`;
+    case "change-behaviour":
+      return `change-behaviour:${delta.layerId}:${delta.what.toLocaleLowerCase()}`;
+  }
+}
+
+/**
+ * What an edit does, without why: two edits with the same effect are the same change, whatever
+ * reason each gives (a new layer's purpose is part of what it does). A drop holds this, so a reworded reason never brings it back, while
+ * a rename to another name is a new change.
+ */
+export function designEffectKey(delta: DesignDelta): string {
+  return JSON.stringify(delta, (key, value) => {
+    // Why a change is made is prose; what a new layer is for (its purpose) is part of the change.
+    if (key === "why" || key === "reason") return undefined;
+    // Lists whose order changes nothing (the layers merged, a new layer's calls, a part's members,
+    // the parts of a split) compare in one order.
+    if (Array.isArray(value)) {
+      return value.every((v) => typeof v === "string")
+        ? [...value].sort()
+        : [...value].sort((a, b) => designEffectKey(a as DesignDelta).localeCompare(designEffectKey(b as DesignDelta)));
+    }
+    return value;
+  });
+}
+
+/** Every layer an edit leans on besides the one it reshapes (calls, moves, behaviour). */
+function layersLeanedOn(delta: DesignDelta): string[] {
+  switch (delta.op) {
+    case "add-layer":
+      return [...delta.calls, ...delta.calledBy];
+    case "add-call":
+    case "remove-call":
+      return [delta.fromId, delta.toId];
+    case "move-module":
+      return [delta.toLayerId];
+    case "change-behaviour":
+    case "rename-layer":
+    case "split-layer":
+      return [delta.layerId];
+    default:
+      return [];
+  }
+}
+
+/**
+ * Whether a set of edits has one consistent end state: a layer reshaped (split, merged, renamed,
+ * removed) at most once, a module moved at most once, and nothing leaning on a layer another edit
+ * removes or merges away. Each conflict is one plain line naming the ids involved.
+ */
+export function findDraftConflicts(
+  deltas: readonly DesignDelta[],
+  /** The layers on the draft's level: a new name may not be one that an unchanged layer keeps. */
+  siblings: ReadonlyArray<{ id: string; name: string }> = [],
+  /** The modules a split member stands for (a sub-layer's files), when the map is at hand. */
+  modulesOf: (member: string) => string[] = (member) => [member]
+): string[] {
+  const conflicts: string[] = [];
+  const reshaped = new Map<string, number>();
+  const moved = new Map<string, number>();
+  const gone = new Map<string, string>();
+  for (const d of deltas) {
+    if (d.op === "split-layer" || d.op === "rename-layer" || d.op === "remove-layer") {
+      reshaped.set(d.layerId, (reshaped.get(d.layerId) ?? 0) + 1);
+    }
+    if (d.op === "merge-layers") for (const id of d.layerIds) reshaped.set(id, (reshaped.get(id) ?? 0) + 1);
+    if (d.op === "move-module") moved.set(d.module, (moved.get(d.module) ?? 0) + 1);
+    if (d.op === "remove-layer") gone.set(d.layerId, "removed");
+    if (d.op === "merge-layers") for (const id of d.layerIds) gone.set(id, "merged");
+    if (d.op === "split-layer") gone.set(d.layerId, "split");
+  }
+  // Every layer the draft names anew (added, renamed, merged, the parts of a split) needs its own name.
+  const named = new Map<string, number>();
+  for (const d of deltas) {
+    const names =
+      d.op === "add-layer" || d.op === "rename-layer" || d.op === "merge-layers"
+        ? [d.name]
+        : d.op === "split-layer"
+          ? d.parts.map((part) => part.name)
+          : [];
+    for (const n of names) named.set(n.toLocaleLowerCase(), (named.get(n.toLocaleLowerCase()) ?? 0) + 1);
+  }
+  for (const [n, count] of named) {
+    if (count > 1) conflicts.push(`The name "${n}" is given to more than one layer; give each its own name.`);
+  }
+  for (const s of siblings) {
+    const keeps = !reshaped.has(s.id);
+    if (keeps && named.has(s.name.toLocaleLowerCase())) {
+      conflicts.push(`The name "${s.name}" is already the name of layer ${s.id}, which stays; choose another name.`);
+    }
+  }
+  for (const [id, count] of reshaped) {
+    if (count > 1) conflicts.push(`Layer ${id} is split, merged, renamed or removed by more than one edit; keep one of them.`);
+  }
+  for (const [module, count] of moved) {
+    if (count > 1) conflicts.push(`Module ${module} is moved by more than one edit; keep one of them.`);
+  }
+  // A module has one place in the end: a split that puts it in a part and a move that sends it
+  // elsewhere cannot both happen.
+  const placedBySplit = new Set(
+    deltas.flatMap((d) => (d.op === "split-layer" ? d.parts.flatMap((part) => part.members.flatMap(modulesOf)) : []))
+  );
+  for (const module of moved.keys()) {
+    if (placedBySplit.has(module)) conflicts.push(`Module ${module} is placed by a split and moved by another edit; keep one of them.`);
+  }
+  for (const d of deltas) {
+    if (d.op === "remove-layer" || d.op === "merge-layers") continue;
+    for (const id of layersLeanedOn(d)) {
+      // A split names its own layer; that is the edit doing the splitting, not one leaning on it.
+      if (d.op === "split-layer" && id === d.layerId) continue;
+      const why = gone.get(id);
+      if (why && !(d.op === "remove-call" && why === "removed")) {
+        conflicts.push(`A ${d.op} edit uses layer ${id}, which another edit ${why}; drop one of them.`);
+      }
+    }
+  }
+  return Array.from(new Set(conflicts));
+}
+
+/** Prefix of the ghost card a new layer is drawn as on the map (the UI uses the same ids). */
+export { GHOST_LAYER_PREFIX } from "./draft-ids.js";
+
+/** The cards an edit is drawn on at its level. */
+export function draftAnchorIds(edit: Pick<DesignDraftEdit, "id" | "delta">): string[] {
+  const delta = edit.delta;
+  switch (delta.op) {
+    case "add-layer":
+      return [ghostLayerId(edit.id)];
+    case "split-layer":
+      return [delta.layerId, ...delta.parts.map((_, i) => ghostLayerId(edit.id, i))];
+    case "rename-layer":
+    case "remove-layer":
+    case "change-behaviour":
       return [delta.layerId];
     case "merge-layers":
-      return delta.layerIds;
+      return [...delta.layerIds, ghostLayerId(edit.id)];
     case "move-module":
       return [delta.toLayerId];
     case "add-call":
     case "remove-call":
-      return [delta.fromId];
+      return [delta.fromId, delta.toId];
   }
 }
+
 /** A layer as the agent should find it: its name, id and the modules it owns. */
 function describeLayerForAgent(model: ArchitectureModel, id: string): string {
   if (id === ARCHITECTURE_ROOT_ID) return "the top level of the system";
@@ -370,11 +609,11 @@ function describeLayerForAgent(model: ArchitectureModel, id: string): string {
 }
 
 /**
- * The precise brief an agent gets for one proposal: what to change in the design, which modules
- * it touches, and the delta itself as JSON, so nothing is lost in a summary.
+ * The precise brief an agent gets for one edit: what to change in the design, which modules it
+ * touches, why, and the edit itself as JSON, so nothing is lost in a summary.
  */
-export function designPlanInstruction(plan: DesignPlan, model: ArchitectureModel): string {
-  const d = plan.delta;
+export function designEditInstruction(edit: DesignDraftEdit, model: ArchitectureModel): string {
+  const d = edit.delta;
   const layer = (id: string) => describeLayerForAgent(model, id);
   const name = (id: string) => findArchitectureLayer(model, id)?.name ?? id;
   const lines: string[] = [];
@@ -418,30 +657,57 @@ export function designPlanInstruction(plan: DesignPlan, model: ArchitectureModel
     case "remove-call":
       lines.push(`Remove every dependency of ${layer(d.fromId)} on ${layer(d.toId)}${d.why ? ` (${d.why})` : ""}: route the work through the right layer or move the code that needs it.`);
       break;
+    case "change-behaviour":
+      lines.push(
+        d.module
+          ? `Change what ${layer(d.layerId)} does, in the module ${d.module} the engineer pointed at, keeping its place in the design: ${d.what}`
+          : `Change what ${layer(d.layerId)} does, keeping its place in the design: ${d.what}`
+      );
+      break;
   }
-  if (plan.note) lines.push(`Note from the engineer: ${plan.note}`);
-  if (plan.affectedFiles.length > 0) lines.push(`Modules involved: ${plan.affectedFiles.slice(0, 40).join(", ")}${plan.affectedFiles.length > 40 ? ", …" : ""}`);
-  lines.push("Design delta (JSON):", JSON.stringify(d));
+  if (edit.reason) lines.push(`Why: ${edit.reason}`);
+  if (edit.affectedFiles.length > 0) lines.push(`Modules involved: ${edit.affectedFiles.slice(0, 40).join(", ")}${edit.affectedFiles.length > 40 ? ", …" : ""}`);
+  lines.push("Design edit (JSON):", JSON.stringify(d));
   return lines.filter(Boolean).join("\n");
 }
 
-/** The proposals an apply request names, each checked again against the map as it is now. */
-export function resolveDesignPlansForAgent(
-  plans: readonly DesignPlan[],
-  ids: readonly string[],
+/** The draft's edits for an agent, each checked again against the map as it is now. */
+export function resolveDraftForAgent(
+  draft: DesignDraft | undefined,
   model: ArchitectureModel | undefined
-): { ok: true; plans: DesignPlan[] } | { ok: false; errors: DesignError[] } {
+): { ok: true; edits: DesignDraftEdit[] } | { ok: false; errors: DesignError[] } {
+  if (!draft || !model) return { ok: false, errors: [{ code: "noDraft" }] };
+  if (draft.edits.length === 0) return { ok: false, errors: [{ code: "draftEmpty" }] };
   const errors: DesignError[] = [];
-  const chosen: DesignPlan[] = [];
-  for (const id of ids) {
-    const plan = plans.find((p) => p.id === id);
-    if (!plan || !model) {
-      errors.push({ code: "unknownPlan", subject: id });
-      continue;
-    }
-    const check = validateDesignDelta(plan.delta, model);
+  const edits: DesignDraftEdit[] = [];
+  const movedAway = movedAwayBy(draft.edits.map((e) => e.delta));
+  for (const edit of draft.edits) {
+    const check = validateDesignDelta(edit.delta, model, movedAway);
     if (!check.ok) errors.push(...check.errors);
-    else chosen.push(plan);
+    else edits.push({ ...edit, delta: check.delta });
   }
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, plans: chosen };
+  if (errors.length === 0 && findDraftConflicts(edits.map((e) => e.delta), layersOnLevel(model, draft.levelId), memberModules(model)).length > 0) {
+    errors.push({ code: "editsConflict" });
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, edits };
+}
+
+/**
+ * What the agent reads before the edits: the reviewed edits are the change, the engineer's words
+ * only constrain how it is made, and what they dropped stays out even if their words asked for it.
+ */
+export function draftBriefInstruction(draft: DesignDraft): string {
+  const lines = [
+    "The engineer reviewed the design edits that follow on their architecture map and approved them. Build exactly those edits: they are the whole change."
+  ];
+  if (draft.intents.length > 0) {
+    lines.push(
+      "What the engineer said, in their own words (oldest first). Use it only for the constraints it states, such as what must stay unchanged, never to add a change that is not one of the edits:",
+      ...draft.intents.map((intent) => `- ${intent}`)
+    );
+  }
+  if (draft.dropped && draft.dropped.length > 0) {
+    lines.push("The engineer looked at these changes and dropped them. Do not make them:", ...draft.dropped.map((d) => `- ${d.summary}`));
+  }
+  return lines.join("\n");
 }

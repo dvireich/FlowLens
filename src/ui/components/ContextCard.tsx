@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownRight, Code2, MessageSquare, Sparkles, Wrench, X } from "lucide-react";
+import { ArrowDownRight, Code2, MessageSquare, PenLine, Sparkles, X } from "lucide-react";
 import { CHROME_GAP, useChromeSafeZone } from "../chromeSafeZone";
 import {
   placeContextCard,
@@ -290,7 +290,7 @@ export function ContextCard({
           className="fl-context-card-action is-change"
           onClick={() => onChange(model.scope)}
         >
-          <Wrench size={14} />
+          <PenLine size={14} />
           <span>{t("contextCard.actions.change")}</span>
         </button>
       </footer>

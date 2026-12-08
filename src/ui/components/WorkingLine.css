@@ -169,6 +169,9 @@
   background: rgba(15, 23, 42, 0.04);
 }
 
+.fl-working-line-icon.is-done {
+  color: var(--fl-emerald);
+}
 .fl-working-line-icon.is-info {
   color: #a5b4fc;
 }

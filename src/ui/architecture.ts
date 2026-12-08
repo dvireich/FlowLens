@@ -7,6 +7,20 @@ import type {
 /** Id the server uses for the whole system (the parent of the top-level layers). */
 export const ARCHITECTURE_ROOT_ID = "root";
 
+/** A call between two layers, selected on the map, is an `edge` selection with this id prefix. */
+export const ARCH_CALL_PREFIX = "arch-call:";
+
+export function archCallSelectionId(fromId: string, toId: string): string {
+  return `${ARCH_CALL_PREFIX}${fromId}->${toId}`;
+}
+
+/** The two layers of a selected call, or null when the id is not one. */
+export function parseArchCallSelection(id: string): { fromId: string; toId: string } | null {
+  if (!id.startsWith(ARCH_CALL_PREFIX)) return null;
+  const [fromId, toId] = id.slice(ARCH_CALL_PREFIX.length).split("->");
+  return fromId && toId ? { fromId, toId } : null;
+}
+
 export interface ArchitectureIndex {
   byId: Map<string, ArchitectureLayerNode>;
   parentOf: Map<string, string | null>;

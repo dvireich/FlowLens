@@ -2,6 +2,7 @@ import {
   hasArchitecture,
   incomingCalls,
   indexArchitecture,
+  parseArchCallSelection,
   siblingLayers
 } from "./architecture";
 import {
@@ -344,6 +345,21 @@ export function resolveContextCard(
 
     case "edge": {
       const title = selected.label || translate("contextCard.handoff.title");
+      const archCall = parseArchCallSelection(selected.id);
+      if (archCall) {
+        // A call between layers is asked about from its caller, whose context lists what it calls and why.
+        const index = snapshot.architecture ? indexArchitecture(snapshot.architecture.layers) : null;
+        if (!index?.byId.has(archCall.fromId) || !index.byId.has(archCall.toId)) return null;
+        return {
+          kindLabel: translate("contextCard.kinds.call"),
+          title,
+          sentence: firstSentence(selected.summary) || translate("contextCard.call.sentence"),
+          improvements: [],
+          canDive: false,
+          canViewCode: false,
+          scope: { targetType: "stage", targetId: archCall.fromId, label: title }
+        };
+      }
       return {
         kindLabel: translate("contextCard.kinds.handoff"),
         title,

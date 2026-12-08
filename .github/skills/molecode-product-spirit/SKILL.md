@@ -37,7 +37,7 @@ Every sentence a user reads (layer purposes, call reasons, change summaries, ans
 
 The product enforces this in two places: the principles live in the product skills (`skills/molecode-architecture/SKILL.md`, `skills/molecode-comprehension/SKILL.md`), and validators check prose **against the evidence itself** (for example `findUngroundedProse` in `src/core/architecture-operation.ts`). Never add a list of banned or required words.
 
-The same goes for names on screen. The UI says *layer*, *Dive in*, *Where you are*, *Changes*, *Planned*, *Improvements*, *Dead code*; internal names (strata, scenario, hotspot, L0, overlay, shard) stay in code, and `expectNoOldDepthLabels` in `tests/e2e/archMapHelpers.ts` guards retired labels. Name a new control by what it does for the user, reusing a word the catalog already has before coining one.
+The same goes for names on screen. The UI says *layer*, *Dive in*, *Where you are*, *Changes*, *Draft*, *Improvements*, *Dead code*; internal names (strata, scenario, hotspot, L0, overlay, shard) stay in code, and `expectNoOldDepthLabels` in `tests/e2e/archMapHelpers.ts` guards retired labels. Name a new control by what it does for the user, reusing a word the catalog already has before coining one.
 
 *Why:* a word list catches only the phrasings someone already thought of, breaks in other languages, and teaches the model to dodge the list instead of writing well. A principle with its reason generalises. And every internal word on screen is a word the user must decode before they can act.
 

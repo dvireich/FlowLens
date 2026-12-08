@@ -71,6 +71,30 @@ afterEach(async () => {
 });
 
 describe("Switching what the map shows", () => {
+  it("keeps the branch on screen when a watcher refresh of the old target finishes after the switch", async () => {
+    const repo = await createRepo("race");
+    await runCmd("git", ["checkout", "-q", "-b", "feature"], repo);
+    write(repo, "src/refunds.ts", "export function refund(id: string) {\n  return id;\n}\n");
+    await runCmd("git", ["add", "-A"], repo);
+    await runCmd("git", ["commit", "-q", "-m", "refunds"], repo);
+    await runCmd("git", ["checkout", "-q", "main"], repo);
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo } });
+    await engine.initialize();
+    // The working tree reads slowly, so the refresh that started during the switch ends after it.
+    const internals = engine as unknown as { readCode: (opts: { kind?: string }) => Promise<unknown> };
+    const readCode = internals.readCode.bind(engine);
+    internals.readCode = async (opts) => {
+      const result = await readCode(opts);
+      if (opts.kind !== "branch") await new Promise((r) => setTimeout(r, 400));
+      return result;
+    };
+    const switching = engine.loadTarget({ kind: "branch", branch: "feature", base: "main", input: "" });
+    const refreshing = engine.refresh();
+    await Promise.all([switching, refreshing]);
+    expect((await engine.getSnapshot()).target.kind).toBe("branch");
+    engine.dispose();
+  }, 30_000);
+
   it("reads Local in the loaded repository, not the folder the process runs in", async () => {
     const repo = await createRepo("repo");
     // Copilot runs the extension in the chat's scratch folder: not a repository, no code.

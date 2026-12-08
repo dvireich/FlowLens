@@ -1,28 +1,22 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
   Crosshair,
+  Layers,
   MessageSquare,
-  Pin,
-  Rocket,
+  PenLine,
   Send,
-  Sparkles,
-  Wrench,
+  Square,
   X
 } from "lucide-react";
 import { useChromeSafeZone } from "../chromeSafeZone";
 import type { ComposerScope } from "../contextCard";
 import { resolveTextDir, useI18n, type Translator } from "../i18n";
 import { useFittingPlaceholder } from "../useFittingPlaceholder";
-import type {
-  ApplyChangesRequest,
-  DeepQuestionRequest,
-  MoleCodeSnapshot,
-  PinnedChangeItem
-} from "../types";
+import type { DeepQuestionRequest, MoleCodeSnapshot } from "../types";
 import { BilingualText } from "./BilingualText";
 
-type PlaceholderSet = "ask" | "build" | "scopedAsk" | "scopedBuild";
+type PlaceholderSet = "ask" | "change" | "scopedAsk" | "scopedChange";
 
 /** Placeholders from the longest to the shortest; the input shows the longest that fits. */
 function placeholderCandidates(t: Translator, set: PlaceholderSet): string[] {
@@ -33,14 +27,6 @@ function placeholderCandidates(t: Translator, set: PlaceholderSet): string[] {
     t(`composer.placeholders.${set}.minimal`)
   ];
 }
-
-type BuildTarget = "pr" | "local" | "queue";
-
-const BUILD_TARGETS: Array<{ id: BuildTarget; needsScope?: boolean }> = [
-  { id: "pr" },
-  { id: "local" },
-  { id: "queue", needsScope: true }
-];
 
 export interface ComposerModeTrigger {
   seq: number;
@@ -54,7 +40,6 @@ export interface CommandComposerProps {
   snapshot: MoleCodeSnapshot;
   codeSheetOpen?: boolean;
   applyingAgent: boolean;
-  submittingPin?: boolean;
   externalModeTrigger?: ComposerModeTrigger | null;
   onAskSystem: (req: DeepQuestionRequest) => Promise<{
     answer: string;
@@ -62,29 +47,44 @@ export interface CommandComposerProps {
     referencedFiles: string[];
   }>;
   onFocusMatchedScenario: (scenarioId: string, stepId?: string) => void;
-  onBuildFeature: (req: ApplyChangesRequest) => Promise<void>;
   /** Flow the user is looking at; Ask questions are grounded in it instead of the whole system. */
   askScope?: { flowId: string; title: string } | null;
-  onQueueChange?: (
-    item: Omit<PinnedChangeItem, "id" | "createdAt">
-  ) => Promise<void>;
+  /** False on a map without layers, where there is nothing to draw a change on. */
+  canChange: boolean;
+  /** What a change is pointed at: the selected layer or call, or null for the whole level. */
+  /** `fixed` when it follows from where you are (a leaf level), not from a selection to clear. */
+  changePoint?: { label: string; fixed?: boolean } | null;
+  onClearChangePoint?: () => void;
+  /** Stops waiting for a draft being written. */
+  onCancelDraft?: () => void;
+  /** Draws (or revises) the draft from what the user typed; resolves true once it is on the map. */
+  onDraftChange: (intent: string) => Promise<boolean>;
+  drafting: boolean;
+  hasDraft: boolean;
+  /** The draft's bar, shown right above the composer while a draft is open. */
+  draftBar?: ReactNode;
 }
 
 export function CommandComposer({
   snapshot,
   codeSheetOpen,
   applyingAgent,
-  submittingPin,
   externalModeTrigger,
   onAskSystem,
   onFocusMatchedScenario,
-  onBuildFeature,
   askScope,
-  onQueueChange
+  canChange,
+  changePoint = null,
+  onClearChangePoint,
+  onCancelDraft,
+  onDraftChange,
+  drafting,
+  hasDraft,
+  draftBar
 }: CommandComposerProps) {
   const [expanded, setExpanded] = useState(false);
-  const [mode, setMode] = useState<"ask" | "build">("ask");
-  const [buildTarget, setBuildTarget] = useState<BuildTarget>("pr");
+  const [modeState, setMode] = useState<"ask" | "build">("ask");
+  const mode = canChange ? modeState : "ask";
   const [scope, setScope] = useState<ComposerScope | null>(null);
   const [prompt, setPrompt] = useState("");
   const [asking, setAsking] = useState(false);
@@ -96,16 +96,12 @@ export function CommandComposer({
     scopeLabel?: string;
   } | null>(null);
 
-  const canQueue = Boolean(scope && onQueueChange);
-  const effectiveTarget: BuildTarget =
-    buildTarget === "queue" && !canQueue ? "pr" : buildTarget;
   const { t } = useI18n();
-  const submitLabel = t(`composer.buildTargets.${effectiveTarget}.submit`);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const { setZoomSlot } = useChromeSafeZone();
   const placeholderSet: PlaceholderSet =
-    mode === "ask" ? (scope ? "scopedAsk" : "ask") : scope ? "scopedBuild" : "build";
+    mode === "ask" ? (scope ? "scopedAsk" : "ask") : changePoint ? "scopedChange" : "change";
   const placeholders = useMemo(
     () => placeholderCandidates(t, placeholderSet),
     [t, placeholderSet]
@@ -239,57 +235,33 @@ export function CommandComposer({
       return;
     }
 
-    if (effectiveTarget === "queue") {
-      await handleQueue();
-      return;
-    }
-
-    // Build / Change Mode -> run autonomous agent across system & open PR (or apply locally)
-    const instruction = trimmed;
-    setPrompt("");
-    await onBuildFeature({
-      mode: effectiveTarget,
-      title: `MoleCode: ${(scope ? `${scope.label}: ${instruction}` : instruction).slice(0, 56)}`,
-      directInstruction: scope
-        ? {
-            targetType: scope.targetType,
-            targetId: scope.targetId,
-            targetLabel: scope.label,
-            filePath: scope.filePath,
-            line: scope.line,
-            instruction
-          }
-        : {
-            targetType: "stage",
-            targetId: "system",
-            targetLabel: snapshot.target.repoName,
-            instruction
-          }
-    });
-  };
-
-  const handleQueue = async () => {
-    const instruction = prompt.trim();
-    if (!scope || !instruction || !onQueueChange) return;
-    await onQueueChange({
-      targetType: scope.targetType,
-      targetId: scope.targetId,
-      targetLabel: scope.label,
-      filePath: scope.filePath,
-      line: scope.line,
-      instruction
-    });
-    setPrompt("");
+    // Change: draw the draft (or revise it); nothing is built until the user asks for it.
+    if (await onDraftChange(trimmed)) setPrompt("");
   };
 
   if (codeSheetOpen) {
     return null;
   }
 
+  const pointText = changePoint
+    ? t("composer.scope.pointed", { label: changePoint.label })
+    : t("composer.scope.thisLevel");
+  const submitText =
+    mode === "ask"
+      ? asking
+        ? t("composer.submit.thinkingProgress")
+        : t("composer.modes.ask")
+      : drafting
+        ? t("composer.submit.drafting")
+        : hasDraft
+          ? t("composer.submit.updateDraft")
+          : t("composer.submit.draft");
+
   return (
     <div
       className="fl-composer-dock is-permanent-glass"
       data-testid="chrome-composer-dock"
+      data-mode={mode}
     >
       {latestAnswer && (
         <div
@@ -340,12 +312,15 @@ export function CommandComposer({
         </div>
       )}
 
+      {draftBar}
+
       <form
         className={`fl-composer-bar fl-glass-surface ${
           expanded ? "is-focused" : ""
-        } ${scope ? "is-scoped" : ""}`}
+        } ${scope || mode === "build" ? "is-scoped" : ""}`}
         onSubmit={(e) => void handleSubmit(e)}
       >
+        {canChange && (
         <div className="fl-composer-mode-switch" role="tablist">
           <button
             type="button"
@@ -372,14 +347,15 @@ export function CommandComposer({
             title={t("composer.modes.buildTitle")}
             onClick={() => setMode("build")}
           >
-            <Wrench size={12} />
+            <PenLine size={12} />
             <span className="fl-composer-collapsible-label">
               {t("composer.modes.build")}
             </span>
           </button>
         </div>
+        )}
 
-        {scope && (
+        {mode === "ask" && scope && (
           <span
             className="fl-composer-scope-chip"
             data-testid="composer-scope-chip"
@@ -404,6 +380,30 @@ export function CommandComposer({
             </button>
           </span>
         )}
+        {mode === "build" && (
+          // Point: a change is about what is selected on the map, or the whole level you are on.
+          <span
+            className={`fl-composer-scope-chip is-change${changePoint ? "" : " is-level"}`}
+            data-testid="composer-scope-chip"
+            data-scope={changePoint ? "pointed" : "level"}
+            title={changePoint ? changePoint.label : t("composer.scope.thisLevelHint")}
+          >
+            {changePoint ? <Crosshair size={12} aria-hidden="true" /> : <Layers size={12} aria-hidden="true" />}
+            <span className="fl-composer-scope-label" data-truncate="tooltip" title={pointText}>
+              {pointText}
+            </span>
+            {changePoint && !changePoint.fixed && onClearChangePoint && (
+              <button
+                type="button"
+                className="fl-composer-scope-clear"
+                onClick={onClearChangePoint}
+                aria-label={t("composer.scope.clearPoint")}
+              >
+                <X size={11} />
+              </button>
+            )}
+          </span>
+        )}
 
         <input
           ref={inputRef}
@@ -412,83 +412,52 @@ export function CommandComposer({
           dir={prompt ? "auto" : undefined}
           data-testid="composer-input"
           aria-label={
-            scope
-              ? mode === "ask"
+            mode === "ask"
+              ? scope
                 ? t("composer.input.askAboutScope", { label: scope.label })
-                : t("composer.input.changeScope", { label: scope.label })
-              : mode === "ask"
-                ? t("composer.input.askAboutSystem")
+                : t("composer.input.askAboutSystem")
+              : changePoint
+                ? t("composer.input.changeScope", { label: changePoint.label })
                 : t("composer.input.describeChange")
           }
           value={prompt}
           onFocus={() => setExpanded(true)}
           onBlur={() => setExpanded(false)}
           onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            // Ctrl+Enter builds the open draft (the app handles it); it never sends the text.
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && hasDraft) e.preventDefault();
+          }}
           placeholder={placeholder}
-
           className="fl-composer-input"
-          disabled={asking || applyingAgent}
+          disabled={asking || applyingAgent || drafting}
         />
 
-        {mode === "build" && (
-          <div
-            className="fl-composer-mode-seg"
-            role="group"
-            aria-label={t("composer.buildTargets.groupLabel")}
+        {drafting && onCancelDraft ? (
+          <button
+            type="button"
+            className="fl-btn fl-btn-secondary fl-btn-sm fl-composer-submit"
+            data-testid="composer-stop"
+            aria-label={t("composer.submit.stopHint")}
+            title={t("composer.submit.stopHint")}
+            onClick={onCancelDraft}
           >
-            {BUILD_TARGETS.filter((bt) => !bt.needsScope || canQueue).map((bt) => (
-              <button
-                key={bt.id}
-                type="button"
-                className={`fl-composer-seg-item ${
-                  effectiveTarget === bt.id ? "is-active" : ""
-                }`}
-                aria-pressed={effectiveTarget === bt.id}
-                title={t(`composer.buildTargets.${bt.id}.tooltip`)}
-                onClick={() => setBuildTarget(bt.id)}
-              >
-                {t(`composer.buildTargets.${bt.id}.label`)}
-              </button>
-            ))}
-          </div>
-        )}
-
+            <Square size={11} aria-hidden="true" />
+            <span className="fl-composer-collapsible-label">{t("composer.submit.stop")}</span>
+          </button>
+        ) : (
         <button
           type="submit"
           className="fl-btn fl-btn-primary fl-btn-sm fl-composer-submit"
-          aria-label={
-            asking
-              ? t("composer.submit.thinking")
-              : applyingAgent
-                ? t("composer.submit.building")
-                : mode === "ask"
-                  ? t("composer.modes.ask")
-                  : submitLabel
-          }
-          disabled={
-            !prompt.trim() ||
-            asking ||
-            applyingAgent ||
-            (mode === "build" && effectiveTarget === "queue" && submittingPin)
-          }
+          data-testid="composer-submit"
+          aria-label={submitText}
+          title={submitText}
+          disabled={!prompt.trim() || asking || applyingAgent || drafting}
         >
-          {mode === "ask" ? (
-            <Send size={12} />
-          ) : effectiveTarget === "queue" ? (
-            <Pin size={12} />
-          ) : (
-            <Rocket size={12} />
-          )}
-          <span className="fl-composer-collapsible-label">
-            {asking
-              ? t("composer.submit.thinkingProgress")
-              : applyingAgent
-                ? t("composer.submit.buildingProgress")
-                : mode === "ask"
-                  ? t("composer.modes.ask")
-                  : submitLabel}
-          </span>
+          {mode === "ask" ? <Send size={12} /> : <PenLine size={12} />}
+          <span className="fl-composer-collapsible-label">{submitText}</span>
         </button>
+        )}
 
         <span className="fl-composer-divider" aria-hidden="true" />
         <div

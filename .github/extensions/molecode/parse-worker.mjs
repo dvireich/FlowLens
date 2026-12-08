@@ -162,7 +162,6 @@ var en = {
     errors: {
       switchTarget: "Failed to switch target.",
       refresh: "Failed to refresh snapshot.",
-      pinChange: "Failed to pin change.",
       agentRun: "Agent execution failed.",
       connectAccount: "Failed to connect account.",
       signOut: "Failed to sign out.",
@@ -560,10 +559,10 @@ var en = {
         short: "Ask about any journey\u2026",
         minimal: "Ask\u2026"
       },
-      build: {
-        long: "Describe a feature or architectural change for the AI agent to build\u2026",
-        medium: "Describe a feature or change to build\u2026",
-        short: "Describe a change\u2026",
+      change: {
+        long: "Describe how this level should change, e.g. split a layer or add a cache\u2026",
+        medium: "Describe how this level should change\u2026",
+        short: "Describe the change\u2026",
         minimal: "Describe\u2026"
       },
       scopedAsk: {
@@ -572,8 +571,8 @@ var en = {
         short: "Ask about this\u2026",
         minimal: "Ask\u2026"
       },
-      scopedBuild: {
-        long: "Describe how this should change for the agent to build\u2026",
+      scopedChange: {
+        long: "Describe how this should change, e.g. split it in two and keep its API\u2026",
         medium: "Describe how this should change\u2026",
         short: "Describe the change\u2026",
         minimal: "Describe\u2026"
@@ -582,41 +581,30 @@ var en = {
     modes: {
       ask: "Ask",
       askTitle: "Ask a question",
-      build: "Build",
-      buildTitle: "Have the agent build a change"
-    },
-    buildTargets: {
-      groupLabel: "What the agent does with it",
-      pr: {
-        label: "PR",
-        submit: "Build",
-        tooltip: "Build it and open a pull request"
-      },
-      local: {
-        label: "Local",
-        submit: "Apply",
-        tooltip: "Apply it to your working tree"
-      },
-      queue: {
-        label: "Queue",
-        submit: "Queue",
-        tooltip: "Pin it to the plan and build it later"
-      }
+      build: "Change",
+      buildTitle: "Describe a change to the design and see it drawn on the map first"
     },
     scope: {
-      clear: "Ask about the whole system instead"
+      clear: "Ask about the whole system instead",
+      thisLevel: "This level",
+      thisLevelHint: "The change is about the whole level on screen. Select a layer or a call to point at it.",
+      pointed: "@{label}",
+      clearPoint: "Change the whole level instead"
     },
     input: {
       askAboutScope: "Ask about {label}",
-      changeScope: "Change {label}",
+      changeScope: "Describe how {label} should change",
       askAboutSystem: "Ask about the system",
-      describeChange: "Describe a change"
+      describeChange: "Describe how this level should change"
     },
     submit: {
       thinking: "Thinking",
       thinkingProgress: "Thinking...",
-      building: "Building",
-      buildingProgress: "Building..."
+      draft: "Draft change",
+      updateDraft: "Update draft",
+      drafting: "Drafting\u2026",
+      stop: "Stop",
+      stopHint: "Stop drawing this draft"
     },
     answer: {
       dismiss: "Dismiss answer",
@@ -637,6 +625,7 @@ var en = {
       file: "File",
       method: "Method",
       handoff: "Handoff",
+      call: "Call",
       suggestion: "Suggestion"
     },
     layer: {
@@ -652,6 +641,9 @@ var en = {
         modified: "This rule was modified in this change.",
         removed: "This rule was removed in this change."
       }
+    },
+    call: {
+      sentence: "One layer uses the other here."
     },
     handoff: {
       title: "Handoff",
@@ -876,17 +868,36 @@ var en = {
   },
   banners: {
     agentRun: {
-      titleRunning: "Agent Executing Architectural Changes",
-      titlePrReadyNumbered: "Pull Request #{number} Ready",
-      titlePrReady: "Pull Request Ready",
-      titleApplied: "Changes Applied Cleanly",
-      titleStopped: "Agent Run Stopped",
-      viewingPrDiff: "Viewing Live PR Diff on Graph",
-      viewPrDiff: "View PR Diff on Graph",
-      prOpenedNumbered: "PR #{number} Opened",
-      prOpened: "PR Opened",
-      logs: "Logs ({count})",
-      dismissAria: "Dismiss agent banner"
+      building: "Building the change",
+      prReadyNumbered: "PR #{number} is ready",
+      prReady: "The PR is ready",
+      appliedLocally: "The change is in your working copy",
+      savedOnBranch: "The change is saved on a new branch",
+      stopped: "The build stopped",
+      phases: {
+        preparing: "Preparing a copy of your code\u2026",
+        changing: "The agent is changing the code\u2026",
+        checking: "Checking the changes\u2026",
+        publishing: "Opening the PR\u2026"
+      },
+      failures: {
+        nothingChanged: "The agent finished without changing any code.",
+        agent: "The coding agent stopped before it finished.",
+        git: "MoleCode could not prepare or save the copy of your code.",
+        draft: "The draft no longer fits the map.",
+        destination: "There is no branch on your repository to open a pull request into.",
+        prNotOpened: "The change is saved on a new branch, but the pull request could not be opened. Details says why.",
+        busy: "Another build is still running. Wait for it to finish.",
+        unknown: "Something went wrong before the build finished."
+      },
+      showingChanges: "Its changes are on the map.",
+      intoDefault: "It went into {branch}, because the branch you were on isn't on your repository: the pull request also carries that branch's own commits.",
+      showChanges: "Show its changes",
+      openPr: "Open PR",
+      retry: "Try again",
+      details: "Details",
+      hideDetails: "Hide details",
+      dismissAria: "Close"
     },
     system: {
       coverage: "{covered}/{total} modules covered"
@@ -1113,7 +1124,8 @@ var en = {
         change: "Changes",
         planned: "Planned",
         improvements: "Improvements",
-        coverage: "Dead code"
+        coverage: "Dead code",
+        draft: "Draft"
       },
       addedBadge: "+ Added",
       removedBadge: "\u2212 Removed",
@@ -1168,11 +1180,17 @@ var en = {
       moveModule: "Move {module} to {to}",
       removeLayer: "Remove \u201C{name}\u201D",
       addCall: "Let {from} call {to}",
-      removeCall: "Stop {from} calling {to}"
+      removeCall: "Stop {from} calling {to}",
+      changeBehaviour: "{name}: {what}",
+      behaviourPublic: "Change what {name} does"
     },
     errors: {
       unknownOp: "MoleCode does not know that design change.",
-      unknownPlan: "That proposal is no longer in the plan.",
+      unknownEdit: "That change is no longer in the draft.",
+      noDraft: "There is no draft to build.",
+      draftEmpty: "The draft has no changes left.",
+      intentEmpty: "Describe the change first.",
+      behaviourEmpty: "Say in a few words what should change.",
       unknownLayer: "The map has no layer \u201C{subject}\u201D any more.",
       rootNotAllowed: "The whole system cannot be changed this way.",
       nameRequired: "Give it a name.",
@@ -1192,77 +1210,68 @@ var en = {
       moduleUnknown: "No layer owns {subject}.",
       moduleAlreadyThere: "{subject} is already in that layer.",
       renameUnchanged: "That is already its name.",
-      saveFailed: "Could not save the proposal."
+      draftFailed: "Could not draw the draft. Try again.",
+      draftCancelled: "Stopped. Nothing was changed.",
+      draftUnclear: "MoleCode couldn't turn that into changes on this level. Try saying it another way.",
+      scopeOffLevel: "What you pointed at is not on this level. Select it here, or go to the level it is on.",
+      draftStale: "This draft no longer fits the map. Draw it again, or discard it to start a new one.",
+      mapRegrouped: "The map's layers were regrouped since this draft was drawn. Draw it again to build it on the map as it is now.",
+      noCommit: "MoleCode can't find the commit this map shows, so there is nothing to build on. Open the repository again and retry.",
+      codeMoved: "The code changed since this draft was drawn. Draw it again to build it on the code as it is now.",
+      draftChanged: "The draft changed while this was being worked on. Look at it again, then try once more.",
+      draftElsewhere: "Your draft is on {subject}. Go there to change it, or discard it to start a new one here.",
+      mapChanged: "The map changed while the draft was being drawn. Try again.",
+      badRequest: "MoleCode could not read that request.",
+      editsConflict: "Two changes in the draft contradict each other. Drop one of them."
     },
-    menu: {
-      group: "Design",
-      addSubLayer: "Add a sub-layer\u2026",
-      addLayerHere: "Add a layer here\u2026",
-      split: "Split this layer\u2026",
-      merge: "Merge with\u2026",
-      rename: "Rename\u2026",
-      moveModule: "Move module to\u2026",
-      remove: "Remove this layer\u2026",
-      addCall: "Add a call to\u2026",
-      removeCall: "Remove this call\u2026",
-      proposalGroup: "Proposal",
-      editProposal: "Edit proposal\u2026",
-      discardProposal: "Discard proposal",
-      implement: "Implement with agent \u2192 PR",
-      plannedKind: "Planned layer"
-    },
-    dialog: {
-      titles: {
-        addLayer: "Add a layer",
-        addSubLayer: "Add a sub-layer to {name}",
-        split: "Split {name}",
-        merge: "Merge {name} with\u2026",
-        rename: "Rename {name}",
-        moveModule: "Move a module",
-        remove: "Remove {name}",
-        addCall: "{name} calls\u2026",
-        removeCall: "Remove the call {from} \u2192 {to}"
-      },
-      intro: "A proposal: the code does not change until an agent implements it.",
-      name: "Name",
-      purpose: "Purpose",
-      purposeHint: "One sentence: what this layer is responsible for.",
-      calls: "It calls",
-      calledBy: "Called by",
-      noSiblings: "No other layers here yet.",
-      splitHint: "Suggested from the calls between its members. Drag a member, or use its arrow, to move it to the other part.",
-      partLabel: "Part {n}",
-      partName: "{name} {n}",
-      moveMember: "Move {name} to {part}",
+    marks: {
+      newLayer: "+ New layer",
+      splitPart: "+ From {name}",
+      merged: "+ Merged",
       members: plural({ one: "{count} member", other: "{count} members" }),
-      mergeWith: "Merge with",
-      mergedName: "Name of the merged layer",
-      module: "Module",
-      moveTo: "Move to",
-      removeWarning: "Its modules stay in the code; the agent works out where they go or what replaces them.",
-      reason: "Why (optional)",
-      why: "Why (optional)",
-      callTarget: "Calls",
-      note: "Anything else the agent should know (optional)",
-      submit: "Add to plan",
-      save: "Save changes",
-      cancel: "Cancel",
-      saving: "Saving\u2026",
-      added: "Added to the plan",
-      discarded: "Proposal discarded",
-      discard: "Discard proposal",
-      close: "Close"
-    },
-    overlay: {
-      badge: "Planned",
-      split: "Split",
-      merge: "Merge into {name}",
-      rename: "Rename to {name}",
-      remove: "Remove",
+      rename: "{from} \u2192 {to}",
+      remove: "Removed",
+      split: plural({ one: "Split", other: "Split in {count}" }),
+      merge: "Merges into {name}",
       moveIn: "+ {module}",
-      moveOut: "{module} moves to {to}",
-      newLayer: "New layer",
-      members: plural({ one: "{count} member", other: "{count} members" })
+      moveOut: "{module} \u2192 {to}",
+      openReason: "{summary}. Open to see why, and keep or drop it."
+    },
+    draft: {
+      fromEarlierProposals: "Your earlier proposals, gathered into one draft."
+    },
+    bar: {
+      label: "Design draft",
+      understood: "I understood:",
+      inYourWords: "Kept in your words. Set up an AI provider in Settings to have it drawn as a design.",
+      revising: "Drawing the draft\u2026",
+      changes: plural({ one: "{count} change", other: "{count} changes" }),
+      reviewCue: "Select a mark on the map to see why, and keep or drop it",
+      showOn: "Show on {name}",
+      compare: "Compare with the map as it is",
+      compareHint: "Compare the draft with the map as it is now (\\)",
+      now: "Now",
+      draft: "Draft",
+      build: "Build PR",
+      building: "Building\u2026",
+      buildHint: "An agent builds exactly this draft and opens a pull request (Ctrl+Enter)",
+      buildBranch: "Build on a branch",
+      buildBranchHint: "This repository has nowhere to open a pull request: an agent builds exactly this draft on a new branch (Ctrl+Enter)",
+      discard: "Discard draft",
+      discarded: "Draft discarded",
+      stale: "The map was drawn again, so this draft no longer fits it.",
+      redraw: "Draw again"
+    },
+    popover: {
+      why: "Why:",
+      noReason: "You asked for this in your own words.",
+      takes: " takes ",
+      listSeparator: ", ",
+      keep: "Keep",
+      kept: "Kept",
+      drop: "Drop",
+      dropHint: "Drop this change (Delete)",
+      close: "Close"
     }
   },
   navigator: {
@@ -1296,8 +1305,6 @@ var en = {
     opacityLabel: "{name} opacity",
     peekingBase: "Peeking base",
     compareWithBase: "Compare vs Base",
-    agentRunning: "Agent running...",
-    runPlanned: plural({ one: "Run {count} Planned \u2192 PR", other: "Run {count} Planned \u2192 PR" }),
     whereYouAreLabel: "Where you are: {path}",
     whereYouAre: "Where you are",
     howToExplore: "How to explore",
@@ -1322,12 +1329,7 @@ var en = {
     glassStrength: "{name} glass: {percent}%",
     peekHint: "Hold to peek at the base; click to keep it",
     compare: "Compare",
-    peekShort: "Base",
-    runPlannedShort: plural({ one: "Run {count} \u2192 PR", other: "Run {count} \u2192 PR" }),
-    runPlannedHint: plural({
-      one: "Run {count} planned change and open a PR",
-      other: "Run {count} planned changes and open a PR"
-    })
+    peekShort: "Base"
   },
   api: {
     errors: {
@@ -2233,6 +2235,7 @@ var en = {
       prOpen: "PR #{number} OPEN",
       merged: "\u2713 MERGED",
       planned: "PLANNED",
+      draft: "DRAFT",
       diff: "DIFF",
       insight: "INSIGHT",
       journey: "JOURNEY",
@@ -2331,6 +2334,7 @@ var en = {
     architecture: {
       changeTitle: "Changes in {scope}",
       plannedTitle: "Planned in {scope}",
+      draftTitle: "Draft for {scope}",
       improvementsTitle: "Improvements in {scope}",
       coverageTitle: "Possibly dead code in {scope}",
       changeSubtitle: plural({ one: "{count} changed module in this layer", other: "{count} changed modules in this layer" }),
@@ -2425,7 +2429,6 @@ var he = {
     errors: {
       switchTarget: "\u05D4\u05D7\u05DC\u05E4\u05EA \u05D4\u05D9\u05E2\u05D3 \u05E0\u05DB\u05E9\u05DC\u05D4.",
       refresh: "\u05E8\u05E2\u05E0\u05D5\u05DF \u05EA\u05DE\u05D5\u05E0\u05EA \u05D4\u05DE\u05E6\u05D1 \u05E0\u05DB\u05E9\u05DC.",
-      pinChange: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05DC\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA \u05E0\u05DB\u05E9\u05DC\u05D4.",
       agentRun: "\u05D4\u05E8\u05E6\u05EA \u05D4\u05E1\u05D5\u05DB\u05DF \u05E0\u05DB\u05E9\u05DC\u05D4.",
       connectAccount: "\u05D7\u05D9\u05D1\u05D5\u05E8 \u05D4\u05D7\u05E9\u05D1\u05D5\u05DF \u05E0\u05DB\u05E9\u05DC.",
       signOut: "\u05D4\u05D4\u05EA\u05E0\u05EA\u05E7\u05D5\u05EA \u05E0\u05DB\u05E9\u05DC\u05D4.",
@@ -2824,9 +2827,9 @@ var he = {
         short: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC \u05DB\u05DC \u05D6\u05E8\u05D9\u05DE\u05D4\u2026",
         minimal: "\u05E9\u05D0\u05DC\u05D4\u2026"
       },
-      build: {
-        long: "\u05EA\u05D9\u05D0\u05D5\u05E8 \u05E9\u05DC \u05E4\u05D9\u05E6\u05F3\u05E8 \u05D0\u05D5 \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E0\u05D9 \u05E9\u05E1\u05D5\u05DB\u05DF \u05D4-AI \u05D9\u05D1\u05E0\u05D4\u2026",
-        medium: "\u05EA\u05D9\u05D0\u05D5\u05E8 \u05E9\u05DC \u05E4\u05D9\u05E6\u05F3\u05E8 \u05D0\u05D5 \u05E9\u05D9\u05E0\u05D5\u05D9 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4\u2026",
+      change: {
+        long: "\u05D0\u05D9\u05DA \u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05DC\u05D4\u05E9\u05EA\u05E0\u05D5\u05EA? \u05DC\u05DE\u05E9\u05DC \u05DC\u05E4\u05E6\u05DC \u05E9\u05DB\u05D1\u05D4 \u05D0\u05D5 \u05DC\u05D4\u05D5\u05E1\u05D9\u05E3 \u05E9\u05DB\u05D1\u05D4 \u05D7\u05D3\u05E9\u05D4\u2026",
+        medium: "\u05D0\u05D9\u05DA \u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05DC\u05D4\u05E9\u05EA\u05E0\u05D5\u05EA\u2026",
         short: "\u05EA\u05D9\u05D0\u05D5\u05E8 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u2026",
         minimal: "\u05EA\u05D9\u05D0\u05D5\u05E8\u2026"
       },
@@ -2836,8 +2839,8 @@ var he = {
         short: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC \u05D6\u05D4\u2026",
         minimal: "\u05E9\u05D0\u05DC\u05D4\u2026"
       },
-      scopedBuild: {
-        long: "\u05D0\u05D9\u05DA \u05D6\u05D4 \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05E9\u05EA\u05E0\u05D5\u05EA? \u05D4\u05E1\u05D5\u05DB\u05DF \u05D9\u05D1\u05E0\u05D4 \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u2026",
+      scopedChange: {
+        long: "\u05D0\u05D9\u05DA \u05D6\u05D4 \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05E9\u05EA\u05E0\u05D5\u05EA? \u05DC\u05DE\u05E9\u05DC \u05DC\u05E4\u05E6\u05DC \u05DC\u05E9\u05E0\u05D9\u05D9\u05DD \u05D5\u05DC\u05E9\u05DE\u05D5\u05E8 \u05E2\u05DC \u05D4-API\u2026",
         medium: "\u05D0\u05D9\u05DA \u05D6\u05D4 \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05E9\u05EA\u05E0\u05D5\u05EA\u2026",
         short: "\u05EA\u05D9\u05D0\u05D5\u05E8 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u2026",
         minimal: "\u05EA\u05D9\u05D0\u05D5\u05E8\u2026"
@@ -2846,41 +2849,30 @@ var he = {
     modes: {
       ask: "\u05E9\u05D0\u05DC\u05D4",
       askTitle: "\u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D0\u05DC\u05D4",
-      build: "\u05D1\u05E0\u05D9\u05D9\u05D4",
-      buildTitle: "\u05DC\u05EA\u05EA \u05DC\u05E1\u05D5\u05DB\u05DF \u05DC\u05D1\u05E0\u05D5\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9"
-    },
-    buildTargets: {
-      groupLabel: "\u05DE\u05D4 \u05D4\u05E1\u05D5\u05DB\u05DF \u05D9\u05E2\u05E9\u05D4 \u05E2\u05DD \u05D6\u05D4",
-      pr: {
-        label: "PR",
-        submit: "\u05D1\u05E0\u05D9\u05D9\u05D4",
-        tooltip: "\u05DC\u05D1\u05E0\u05D5\u05EA \u05D5\u05DC\u05E4\u05EA\u05D5\u05D7 pull request"
-      },
-      local: {
-        label: "\u05DE\u05E7\u05D5\u05DE\u05D9",
-        submit: "\u05D4\u05D7\u05DC\u05D4",
-        tooltip: "\u05DC\u05D4\u05D7\u05D9\u05DC \u05E2\u05DC \u05D4\u05E7\u05D5\u05D3 \u05D4\u05DE\u05E7\u05D5\u05DE\u05D9"
-      },
-      queue: {
-        label: "\u05EA\u05D5\u05E8",
-        submit: "\u05D4\u05D5\u05E1\u05E4\u05D4 \u05DC\u05EA\u05D5\u05E8",
-        tooltip: "\u05DC\u05D4\u05D5\u05E1\u05D9\u05E3 \u05DC\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA \u05D5\u05DC\u05D1\u05E0\u05D5\u05EA \u05D0\u05D7\u05E8 \u05DB\u05DA"
-      }
+      build: "\u05E9\u05D9\u05E0\u05D5\u05D9",
+      buildTitle: "\u05DC\u05EA\u05D0\u05E8 \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D1\u05E2\u05D9\u05E6\u05D5\u05D1 \u05D5\u05DC\u05E8\u05D0\u05D5\u05EA \u05D0\u05D5\u05EA\u05D5 \u05DE\u05E6\u05D5\u05D9\u05E8 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4 \u05DC\u05E4\u05E0\u05D9 \u05E9\u05D1\u05D5\u05E0\u05D9\u05DD"
     },
     scope: {
-      clear: "\u05DC\u05E9\u05D0\u05D5\u05DC \u05E2\u05DC \u05DB\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05D1\u05DE\u05E7\u05D5\u05DD \u05E2\u05DC \u05D4\u05E4\u05E8\u05D9\u05D8 \u05D4\u05D6\u05D4"
+      clear: "\u05DC\u05E9\u05D0\u05D5\u05DC \u05E2\u05DC \u05DB\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05D1\u05DE\u05E7\u05D5\u05DD \u05E2\u05DC \u05D4\u05E4\u05E8\u05D9\u05D8 \u05D4\u05D6\u05D4",
+      thisLevel: "\u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5",
+      thisLevelHint: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E0\u05D5\u05D2\u05E2 \u05DC\u05DB\u05DC \u05D4\u05E8\u05DE\u05D4 \u05E9\u05E2\u05DC \u05D4\u05DE\u05E1\u05DA. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05D7\u05D5\u05E8 \u05E9\u05DB\u05D1\u05D4 \u05D0\u05D5 \u05E7\u05E8\u05D9\u05D0\u05D4 \u05DB\u05D3\u05D9 \u05DC\u05DB\u05D5\u05D5\u05DF \u05D0\u05DC\u05D9\u05D4.",
+      pointed: "{label}",
+      clearPoint: "\u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05EA \u05DB\u05DC \u05D4\u05E8\u05DE\u05D4 \u05D1\u05DE\u05E7\u05D5\u05DD"
     },
     input: {
       askAboutScope: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC {label}",
-      changeScope: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D1-{label}",
+      changeScope: "\u05D0\u05D9\u05DA \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05EA {label}",
       askAboutSystem: "\u05E9\u05D0\u05DC\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA",
-      describeChange: "\u05EA\u05D9\u05D0\u05D5\u05E8 \u05E9\u05D9\u05E0\u05D5\u05D9"
+      describeChange: "\u05D0\u05D9\u05DA \u05D4\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05DC\u05D4\u05E9\u05EA\u05E0\u05D5\u05EA"
     },
     submit: {
       thinking: "\u05D7\u05D5\u05E9\u05D1",
       thinkingProgress: "\u05D7\u05D5\u05E9\u05D1\u2026",
-      building: "\u05D1\u05D5\u05E0\u05D4",
-      buildingProgress: "\u05D1\u05D5\u05E0\u05D4\u2026"
+      draft: "\u05E9\u05E8\u05D8\u05D5\u05D8 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9",
+      updateDraft: "\u05E2\u05D3\u05DB\u05D5\u05DF \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4",
+      drafting: "\u05DE\u05E9\u05E8\u05D8\u05D8\u05D9\u05DD\u2026",
+      stop: "\u05E2\u05E6\u05D9\u05E8\u05D4",
+      stopHint: "\u05DC\u05E2\u05E6\u05D5\u05E8 \u05D0\u05EA \u05E9\u05E8\u05D8\u05D5\u05D8 \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4"
     },
     answer: {
       dismiss: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4",
@@ -2901,6 +2893,7 @@ var he = {
       file: "\u05E7\u05D5\u05D1\u05E5",
       method: "\u05DE\u05EA\u05D5\u05D3\u05D4",
       handoff: "\u05D4\u05E2\u05D1\u05E8\u05D4",
+      call: "\u05E7\u05E8\u05D9\u05D0\u05D4",
       suggestion: "\u05D4\u05E6\u05E2\u05D4"
     },
     layer: {
@@ -2917,6 +2910,9 @@ var he = {
         modified: "\u05D4\u05DB\u05DC\u05DC \u05D4\u05D6\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4 \u05D1\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4.",
         removed: "\u05D4\u05DB\u05DC\u05DC \u05D4\u05D6\u05D4 \u05D4\u05D5\u05E1\u05E8 \u05D1\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4."
       }
+    },
+    call: {
+      sentence: "\u05DB\u05D0\u05DF \u05E9\u05DB\u05D1\u05D4 \u05D0\u05D7\u05EA \u05E0\u05E2\u05D6\u05E8\u05EA \u05D1\u05E9\u05E0\u05D9\u05D9\u05D4."
     },
     handoff: {
       title: "\u05D4\u05E2\u05D1\u05E8\u05D4",
@@ -3145,17 +3141,36 @@ var he = {
   },
   banners: {
     agentRun: {
-      titleRunning: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05DE\u05D1\u05E6\u05E2 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05D0\u05E8\u05DB\u05D9\u05D8\u05E7\u05D8\u05D5\u05E8\u05D4",
-      titlePrReadyNumbered: "Pull Request #{number} \u05DE\u05D5\u05DB\u05DF",
-      titlePrReady: "\u05D4-Pull Request \u05DE\u05D5\u05DB\u05DF",
-      titleApplied: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D4\u05D5\u05D7\u05DC\u05D5 \u05D1\u05D4\u05E6\u05DC\u05D7\u05D4",
-      titleStopped: "\u05E8\u05D9\u05E6\u05EA \u05D4\u05E1\u05D5\u05DB\u05DF \u05E0\u05E2\u05E6\u05E8\u05D4",
-      viewingPrDiff: "\u05D4-diff \u05D4\u05D7\u05D9 \u05E9\u05DC \u05D4-PR \u05DE\u05D5\u05E6\u05D2 \u05D1\u05D2\u05E8\u05E3",
-      viewPrDiff: "\u05D4\u05E6\u05D2\u05EA \u05D4-diff \u05E9\u05DC \u05D4-PR \u05D1\u05D2\u05E8\u05E3",
-      prOpenedNumbered: "PR #{number} \u05E0\u05E4\u05EA\u05D7",
-      prOpened: "\u05D4-PR \u05E0\u05E4\u05EA\u05D7",
-      logs: "\u05DC\u05D5\u05D2\u05D9\u05DD ({count})",
-      dismissAria: "\u05E1\u05D2\u05D9\u05E8\u05EA \u05D4\u05D4\u05D5\u05D3\u05E2\u05D4 \u05E9\u05DC \u05D4\u05E1\u05D5\u05DB\u05DF"
+      building: "\u05D1\u05D5\u05E0\u05D9\u05DD \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9",
+      prReadyNumbered: "PR #{number} \u05DE\u05D5\u05DB\u05DF",
+      prReady: "\u05D4-PR \u05DE\u05D5\u05DB\u05DF",
+      appliedLocally: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E0\u05DE\u05E6\u05D0 \u05D1\u05E2\u05D5\u05EA\u05E7 \u05D4\u05DE\u05E7\u05D5\u05DE\u05D9 \u05E9\u05DC\u05DA",
+      savedOnBranch: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E0\u05E9\u05DE\u05E8 \u05D1-branch \u05D7\u05D3\u05E9",
+      stopped: "\u05D4\u05D1\u05E0\u05D9\u05D9\u05D4 \u05E0\u05E2\u05E6\u05E8\u05D4",
+      phases: {
+        preparing: "\u05DE\u05DB\u05D9\u05E0\u05D9\u05DD \u05E2\u05D5\u05EA\u05E7 \u05E9\u05DC \u05D4\u05E7\u05D5\u05D3\u2026",
+        changing: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05DE\u05E9\u05E0\u05D4 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3\u2026",
+        checking: "\u05D1\u05D5\u05D3\u05E7\u05D9\u05DD \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD\u2026",
+        publishing: "\u05E4\u05D5\u05EA\u05D7\u05D9\u05DD \u05D0\u05EA \u05D4-PR\u2026"
+      },
+      failures: {
+        nothingChanged: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05E1\u05D9\u05D9\u05DD \u05D1\u05DC\u05D9 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05E3 \u05E9\u05D5\u05E8\u05EA \u05E7\u05D5\u05D3.",
+        agent: "\u05E1\u05D5\u05DB\u05DF \u05D4\u05E7\u05D5\u05D3 \u05E0\u05E2\u05E6\u05E8 \u05DC\u05E4\u05E0\u05D9 \u05E9\u05E1\u05D9\u05D9\u05DD.",
+        git: "MoleCode \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05DC\u05D4\u05DB\u05D9\u05DF \u05D0\u05D5 \u05DC\u05E9\u05DE\u05D5\u05E8 \u05D0\u05EA \u05D4\u05E2\u05D5\u05EA\u05E7 \u05E9\u05DC \u05D4\u05E7\u05D5\u05D3.",
+        draft: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05EA\u05D0\u05D9\u05DE\u05D4 \u05DC\u05DE\u05E4\u05D4.",
+        destination: "\u05D0\u05D9\u05DF \u05D1\u05DE\u05D0\u05D2\u05E8 \u05E9\u05DC\u05DA branch \u05E9\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05DC\u05D9\u05D5 pull request.",
+        prNotOpened: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E0\u05E9\u05DE\u05E8 \u05D1-branch \u05D7\u05D3\u05E9, \u05D0\u05D1\u05DC \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05E0\u05D5 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05EA \u05D4-pull request. \u05D1\u05E4\u05E8\u05D8\u05D9\u05DD \u05DB\u05EA\u05D5\u05D1 \u05DC\u05DE\u05D4.",
+        busy: "\u05D1\u05E0\u05D9\u05D9\u05D4 \u05D0\u05D7\u05E8\u05EA \u05E2\u05D3\u05D9\u05D9\u05DF \u05E8\u05E6\u05D4. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D7\u05DB\u05D5\u05EA \u05E9\u05EA\u05E1\u05EA\u05D9\u05D9\u05DD.",
+        unknown: "\u05DE\u05E9\u05D4\u05D5 \u05D4\u05E9\u05EA\u05D1\u05E9 \u05DC\u05E4\u05E0\u05D9 \u05E9\u05D4\u05D1\u05E0\u05D9\u05D9\u05D4 \u05D4\u05E1\u05EA\u05D9\u05D9\u05DE\u05D4."
+      },
+      showingChanges: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05E9\u05DC\u05D5 \u05DE\u05D5\u05E6\u05D2\u05D9\u05DD \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4.",
+      intoDefault: "\u05D4\u05D5\u05D0 \u05E0\u05E4\u05EA\u05D7 \u05D0\u05DC {branch}, \u05DB\u05D9 \u05D4-branch \u05E9\u05E2\u05D1\u05D3\u05EA \u05E2\u05DC\u05D9\u05D5 \u05DC\u05D0 \u05E0\u05DE\u05E6\u05D0 \u05D1\u05DE\u05D0\u05D2\u05E8: \u05D4-pull request \u05DB\u05D5\u05DC\u05DC \u05D2\u05DD \u05D0\u05EA \u05D4-commits \u05E9\u05DC \u05D4-branch \u05D4\u05D6\u05D4.",
+      showChanges: "\u05D4\u05E6\u05D2\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05E9\u05DC\u05D5",
+      openPr: "\u05E4\u05EA\u05D9\u05D7\u05EA \u05D4-PR",
+      retry: "\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1",
+      details: "\u05E4\u05E8\u05D8\u05D9\u05DD",
+      hideDetails: "\u05D4\u05E1\u05EA\u05E8\u05EA \u05D4\u05E4\u05E8\u05D8\u05D9\u05DD",
+      dismissAria: "\u05E1\u05D2\u05D9\u05E8\u05D4"
     },
     system: {
       coverage: "{covered}/{total} \u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05DE\u05DB\u05D5\u05E1\u05D9\u05DD"
@@ -3382,7 +3397,8 @@ var he = {
         change: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD",
         planned: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF",
         improvements: "\u05E9\u05D9\u05E4\u05D5\u05E8\u05D9\u05DD",
-        coverage: "\u05E7\u05D5\u05D3 \u05DE\u05EA"
+        coverage: "\u05E7\u05D5\u05D3 \u05DE\u05EA",
+        draft: "\u05D8\u05D9\u05D5\u05D8\u05D4"
       },
       addedBadge: "+ \u05E0\u05D5\u05E1\u05E3",
       removedBadge: "\u2212 \u05D4\u05D5\u05E1\u05E8",
@@ -3431,18 +3447,24 @@ var he = {
     summary: {
       topLevel: "\u05D4\u05E8\u05DE\u05D4 \u05D4\u05E2\u05DC\u05D9\u05D5\u05E0\u05D4",
       addLayer: '\u05D4\u05D5\u05E1\u05E4\u05EA "{name}" \u05D0\u05DC {parent}',
-      splitLayer: '\u05E4\u05D9\u05E6\u05D5\u05DC "{name}" \u05DC-{parts}',
+      splitLayer: '\u05E4\u05D9\u05E6\u05D5\u05DC "{name}" \u05DC\u05E9\u05DB\u05D1\u05D5\u05EA: {parts}',
       mergeLayers: '\u05D0\u05D9\u05D7\u05D5\u05D3 {layers} \u05DC\u05E9\u05DB\u05D1\u05D4 "{name}"',
-      renameLayer: '\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05E9\u05DD "{from}" \u05DC-"{to}"',
+      renameLayer: '\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05E9\u05DD \u05DE-"{from}" \u05DC-"{to}"',
       moveModule: "\u05D4\u05E2\u05D1\u05E8\u05EA {module} \u05D0\u05DC {to}",
       removeLayer: '\u05D4\u05E1\u05E8\u05EA "{name}"',
       addCall: "{from} \u05EA\u05E7\u05E8\u05D0 \u05DC-{to}",
-      removeCall: "{from} \u05EA\u05E4\u05E1\u05D9\u05E7 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05DC-{to}"
+      removeCall: "{from} \u05EA\u05E4\u05E1\u05D9\u05E7 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05DC-{to}",
+      changeBehaviour: "{name}: {what}",
+      behaviourPublic: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D1\u05D4\u05EA\u05E0\u05D4\u05D2\u05D5\u05EA \u05E9\u05DC {name}"
     },
     errors: {
       unknownOp: "MoleCode \u05DC\u05D0 \u05DE\u05DB\u05D9\u05E8 \u05D0\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05E2\u05D9\u05E6\u05D5\u05D1 \u05D4\u05D6\u05D4.",
-      unknownPlan: "\u05D4\u05D4\u05E6\u05E2\u05D4 \u05D4\u05D6\u05D5 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05D1\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA.",
-      unknownLayer: '\u05D1\u05DE\u05E4\u05D4 \u05DB\u05D1\u05E8 \u05D0\u05D9\u05DF \u05E9\u05DB\u05D1\u05D4 "{subject}".',
+      unknownEdit: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05D1\u05D8\u05D9\u05D5\u05D8\u05D4.",
+      noDraft: "\u05D0\u05D9\u05DF \u05D8\u05D9\u05D5\u05D8\u05D4 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4.",
+      draftEmpty: "\u05DC\u05D0 \u05E0\u05E9\u05D0\u05E8\u05D5 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05D8\u05D9\u05D5\u05D8\u05D4.",
+      intentEmpty: "\u05E7\u05D5\u05D3\u05DD \u05E6\u05E8\u05D9\u05DA \u05DC\u05EA\u05D0\u05E8 \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9.",
+      behaviourEmpty: "\u05E6\u05E8\u05D9\u05DA \u05DC\u05D5\u05DE\u05E8 \u05D1\u05DB\u05DE\u05D4 \u05DE\u05D9\u05DC\u05D9\u05DD \u05DE\u05D4 \u05DE\u05E9\u05EA\u05E0\u05D4.",
+      unknownLayer: '\u05D1\u05DE\u05E4\u05D4 \u05DB\u05D1\u05E8 \u05D0\u05D9\u05DF \u05E9\u05DB\u05D1\u05D4 \u05D1\u05E9\u05DD "{subject}".',
       rootNotAllowed: "\u05D0\u05D9 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05E0\u05D5\u05EA \u05DB\u05DA \u05D0\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05DB\u05D5\u05DC\u05D4.",
       nameRequired: "\u05E6\u05E8\u05D9\u05DA \u05DC\u05EA\u05EA \u05E9\u05DD.",
       nameTooLong: "\u05D4\u05E9\u05DD \u05E6\u05E8\u05D9\u05DA \u05DC\u05D4\u05D9\u05D5\u05EA \u05E7\u05E6\u05E8 \u05DE-60 \u05EA\u05D5\u05D5\u05D9\u05DD.",
@@ -3461,77 +3483,68 @@ var he = {
       moduleUnknown: "\u05D0\u05E3 \u05E9\u05DB\u05D1\u05D4 \u05DC\u05D0 \u05DE\u05D7\u05D6\u05D9\u05E7\u05D4 \u05D0\u05EA {subject}.",
       moduleAlreadyThere: "{subject} \u05DB\u05D1\u05E8 \u05E0\u05DE\u05E6\u05D0 \u05D1\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5.",
       renameUnchanged: "\u05D6\u05D4 \u05DB\u05D1\u05E8 \u05D4\u05E9\u05DD \u05E9\u05DC\u05D4.",
-      saveFailed: "\u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05E0\u05D5 \u05DC\u05E9\u05DE\u05D5\u05E8 \u05D0\u05EA \u05D4\u05D4\u05E6\u05E2\u05D4."
+      draftFailed: "\u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05E0\u05D5 \u05DC\u05E9\u05E8\u05D8\u05D8 \u05D0\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
+      draftCancelled: "\u05E0\u05E2\u05E6\u05E8. \u05E9\u05D5\u05DD \u05D3\u05D1\u05E8 \u05DC\u05D0 \u05D4\u05E9\u05EA\u05E0\u05D4.",
+      draftUnclear: "MoleCode \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05DC\u05D4\u05E4\u05D5\u05DA \u05D0\u05EA \u05D6\u05D4 \u05DC\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E0\u05E1\u05D5\u05EA \u05DC\u05E0\u05E1\u05D7 \u05D0\u05EA \u05D6\u05D4 \u05D0\u05D7\u05E8\u05EA.",
+      scopeOffLevel: "\u05DE\u05D4 \u05E9\u05D1\u05D7\u05E8\u05EA \u05DC\u05D0 \u05E0\u05DE\u05E6\u05D0 \u05D1\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05D7\u05D5\u05E8 \u05DE\u05E9\u05D4\u05D5 \u05DB\u05D0\u05DF, \u05D0\u05D5 \u05DC\u05E2\u05D1\u05D5\u05E8 \u05DC\u05E8\u05DE\u05D4 \u05E9\u05D1\u05D4 \u05D4\u05D5\u05D0 \u05E0\u05DE\u05E6\u05D0.",
+      draftStale: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D4\u05D6\u05D5 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05EA\u05D0\u05D9\u05DE\u05D4 \u05DC\u05DE\u05E4\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05E8\u05D8\u05D8 \u05D0\u05D5\u05EA\u05D4 \u05E9\u05D5\u05D1, \u05D0\u05D5 \u05DC\u05D1\u05D8\u05DC \u05D0\u05D5\u05EA\u05D4 \u05D5\u05DC\u05D4\u05EA\u05D7\u05D9\u05DC \u05D8\u05D9\u05D5\u05D8\u05D4 \u05D7\u05D3\u05E9\u05D4.",
+      mapRegrouped: "\u05D4\u05E9\u05DB\u05D1\u05D5\u05EA \u05D1\u05DE\u05E4\u05D4 \u05E1\u05D5\u05D3\u05E8\u05D5 \u05DE\u05D7\u05D3\u05E9 \u05DE\u05D0\u05D6 \u05E9\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05D5\u05E8\u05D8\u05D8\u05D4. \u05DB\u05D3\u05D9 \u05DC\u05D1\u05E0\u05D5\u05EA \u05D0\u05D5\u05EA\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4 \u05DB\u05E4\u05D9 \u05E9\u05D4\u05D9\u05D0 \u05E2\u05DB\u05E9\u05D9\u05D5, \u05E6\u05E8\u05D9\u05DA \u05DC\u05E9\u05E8\u05D8\u05D8 \u05D0\u05D5\u05EA\u05D4 \u05E9\u05D5\u05D1.",
+      noCommit: "MoleCode \u05DC\u05D0 \u05DE\u05D5\u05E6\u05D0 \u05D0\u05EA \u05D4-commit \u05E9\u05D4\u05DE\u05E4\u05D4 \u05DE\u05E6\u05D9\u05D2\u05D4, \u05D0\u05D6 \u05D0\u05D9\u05DF \u05E2\u05DC \u05DE\u05D4 \u05DC\u05D1\u05E0\u05D5\u05EA. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05EA \u05D4\u05DE\u05D0\u05D2\u05E8 \u05E9\u05D5\u05D1 \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
+      codeMoved: "\u05D4\u05E7\u05D5\u05D3 \u05D4\u05E9\u05EA\u05E0\u05D4 \u05DE\u05D0\u05D6 \u05E9\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05D5\u05E8\u05D8\u05D8\u05D4. \u05DB\u05D3\u05D9 \u05DC\u05D1\u05E0\u05D5\u05EA \u05D0\u05D5\u05EA\u05D4 \u05E2\u05DC \u05D4\u05E7\u05D5\u05D3 \u05D4\u05E2\u05D3\u05DB\u05E0\u05D9, \u05E6\u05E8\u05D9\u05DA \u05DC\u05E9\u05E8\u05D8\u05D8 \u05D0\u05D5\u05EA\u05D4 \u05E9\u05D5\u05D1.",
+      draftChanged: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D4\u05E9\u05EA\u05E0\u05EA\u05D4 \u05D1\u05D6\u05DE\u05DF \u05E9\u05E2\u05D1\u05D3\u05E0\u05D5 \u05E2\u05DC\u05D9\u05D4. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D4\u05E1\u05EA\u05DB\u05DC \u05E2\u05DC\u05D9\u05D4 \u05E9\u05D5\u05D1 \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E2\u05D5\u05D3 \u05E4\u05E2\u05DD.",
+      draftElsewhere: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05DC\u05DA \u05E0\u05DE\u05E6\u05D0\u05EA \u05D1-{subject}. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E2\u05D1\u05D5\u05E8 \u05DC\u05E9\u05DD \u05DB\u05D3\u05D9 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05D5\u05EA\u05D4, \u05D0\u05D5 \u05DC\u05D1\u05D8\u05DC \u05D0\u05D5\u05EA\u05D4 \u05D5\u05DC\u05D4\u05EA\u05D7\u05D9\u05DC \u05DB\u05D0\u05DF \u05D8\u05D9\u05D5\u05D8\u05D4 \u05D7\u05D3\u05E9\u05D4.",
+      mapChanged: "\u05D4\u05DE\u05E4\u05D4 \u05D4\u05E9\u05EA\u05E0\u05EA\u05D4 \u05D1\u05D6\u05DE\u05DF \u05E9\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05D5\u05E8\u05D8\u05D8\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
+      badRequest: "MoleCode \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05D0\u05EA \u05D4\u05D1\u05E7\u05E9\u05D4.",
+      editsConflict: "\u05E9\u05E0\u05D9 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E1\u05D5\u05EA\u05E8\u05D9\u05DD \u05D6\u05D4 \u05D0\u05EA \u05D6\u05D4. \u05E6\u05E8\u05D9\u05DA \u05DC\u05D5\u05D5\u05EA\u05E8 \u05E2\u05DC \u05D0\u05D7\u05D3 \u05DE\u05D4\u05DD."
     },
-    menu: {
-      group: "\u05E2\u05D9\u05E6\u05D5\u05D1",
-      addSubLayer: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05EA\u05EA-\u05E9\u05DB\u05D1\u05D4\u2026",
-      addLayerHere: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05E9\u05DB\u05D1\u05D4 \u05DB\u05D0\u05DF\u2026",
-      split: "\u05E4\u05D9\u05E6\u05D5\u05DC \u05D4\u05E9\u05DB\u05D1\u05D4\u2026",
-      merge: "\u05D0\u05D9\u05D7\u05D5\u05D3 \u05E2\u05DD\u2026",
-      rename: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E9\u05DD\u2026",
-      moveModule: "\u05D4\u05E2\u05D1\u05E8\u05EA \u05DE\u05D5\u05D3\u05D5\u05DC \u05D0\u05DC\u2026",
-      remove: "\u05D4\u05E1\u05E8\u05EA \u05D4\u05E9\u05DB\u05D1\u05D4\u2026",
-      addCall: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05E7\u05E8\u05D9\u05D0\u05D4 \u05D0\u05DC\u2026",
-      removeCall: "\u05D4\u05E1\u05E8\u05EA \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4\u2026",
-      proposalGroup: "\u05D4\u05E6\u05E2\u05D4",
-      editProposal: "\u05E2\u05E8\u05D9\u05DB\u05EA \u05D4\u05D4\u05E6\u05E2\u05D4\u2026",
-      discardProposal: "\u05D1\u05D9\u05D8\u05D5\u05DC \u05D4\u05D4\u05E6\u05E2\u05D4",
-      implement: "\u05DE\u05D9\u05DE\u05D5\u05E9 \u05E2\u05DD \u05E1\u05D5\u05DB\u05DF \u2190 PR",
-      plannedKind: "\u05E9\u05DB\u05D1\u05D4 \u05DE\u05EA\u05D5\u05DB\u05E0\u05E0\u05EA"
-    },
-    dialog: {
-      titles: {
-        addLayer: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05E9\u05DB\u05D1\u05D4",
-        addSubLayer: "\u05D4\u05D5\u05E1\u05E4\u05EA \u05EA\u05EA-\u05E9\u05DB\u05D1\u05D4 \u05D0\u05DC {name}",
-        split: "\u05E4\u05D9\u05E6\u05D5\u05DC {name}",
-        merge: "\u05D0\u05D9\u05D7\u05D5\u05D3 {name} \u05E2\u05DD\u2026",
-        rename: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05E9\u05DD \u05E9\u05DC {name}",
-        moveModule: "\u05D4\u05E2\u05D1\u05E8\u05EA \u05DE\u05D5\u05D3\u05D5\u05DC",
-        remove: "\u05D4\u05E1\u05E8\u05EA {name}",
-        addCall: "{name} \u05E7\u05D5\u05E8\u05D0\u05EA \u05D0\u05DC\u2026",
-        removeCall: "\u05D4\u05E1\u05E8\u05EA \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 {from} \u2190 {to}"
-      },
-      intro: "\u05D6\u05D5 \u05D4\u05E6\u05E2\u05D4: \u05D4\u05E7\u05D5\u05D3 \u05DC\u05D0 \u05DE\u05E9\u05EA\u05E0\u05D4 \u05E2\u05D3 \u05E9\u05E1\u05D5\u05DB\u05DF \u05DE\u05DE\u05DE\u05E9 \u05D0\u05D5\u05EA\u05D4.",
-      name: "\u05E9\u05DD",
-      purpose: "\u05EA\u05E4\u05E7\u05D9\u05D3",
-      purposeHint: "\u05DE\u05E9\u05E4\u05D8 \u05D0\u05D7\u05D3: \u05E2\u05DC \u05DE\u05D4 \u05D4\u05E9\u05DB\u05D1\u05D4 \u05D4\u05D6\u05D5 \u05D0\u05D7\u05E8\u05D0\u05D9\u05EA.",
-      calls: "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D0\u05DC",
-      calledBy: "\u05E0\u05E7\u05E8\u05D0\u05EA \u05DE",
-      noSiblings: "\u05D0\u05D9\u05DF \u05DB\u05D0\u05DF \u05E2\u05D3\u05D9\u05D9\u05DF \u05E9\u05DB\u05D1\u05D5\u05EA \u05D0\u05D7\u05E8\u05D5\u05EA.",
-      splitHint: "\u05D4\u05E6\u05E2\u05D4 \u05DC\u05E4\u05D9 \u05D4\u05E7\u05E8\u05D9\u05D0\u05D5\u05EA \u05D1\u05D9\u05DF \u05D4\u05E8\u05DB\u05D9\u05D1\u05D9\u05DD. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D2\u05E8\u05D5\u05E8 \u05E8\u05DB\u05D9\u05D1, \u05D0\u05D5 \u05DC\u05DC\u05D7\u05D5\u05E5 \u05E2\u05DC \u05D4\u05D7\u05E5 \u05E9\u05DC\u05D5, \u05DB\u05D3\u05D9 \u05DC\u05D4\u05E2\u05D1\u05D9\u05E8 \u05D0\u05D5\u05EA\u05D5 \u05DC\u05D7\u05DC\u05E7 \u05D4\u05E9\u05E0\u05D9.",
-      partLabel: "\u05D7\u05DC\u05E7 {n}",
-      partName: "{name} {n}",
-      moveMember: "\u05D4\u05E2\u05D1\u05E8\u05EA {name} \u05D0\u05DC {part}",
+    marks: {
+      newLayer: "+ \u05E9\u05DB\u05D1\u05D4 \u05D7\u05D3\u05E9\u05D4",
+      splitPart: "+ \u05DE\u05EA\u05D5\u05DA {name}",
+      merged: "+ \u05DE\u05D0\u05D5\u05D7\u05D3\u05EA",
       members: plural({ one: "\u05E8\u05DB\u05D9\u05D1 \u05D0\u05D7\u05D3", two: "\u05E9\u05E0\u05D9 \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD", other: "{count} \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD" }),
-      mergeWith: "\u05D0\u05D9\u05D7\u05D5\u05D3 \u05E2\u05DD",
-      mergedName: "\u05E9\u05DD \u05D4\u05E9\u05DB\u05D1\u05D4 \u05D4\u05DE\u05D0\u05D5\u05D7\u05D3\u05EA",
-      module: "\u05DE\u05D5\u05D3\u05D5\u05DC",
-      moveTo: "\u05D4\u05E2\u05D1\u05E8\u05D4 \u05D0\u05DC",
-      removeWarning: "\u05D4\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05DC\u05D4 \u05E0\u05E9\u05D0\u05E8\u05D9\u05DD \u05D1\u05E7\u05D5\u05D3; \u05D4\u05E1\u05D5\u05DB\u05DF \u05D9\u05D7\u05DC\u05D9\u05D8 \u05DC\u05D0\u05DF \u05D4\u05DD \u05E2\u05D5\u05D1\u05E8\u05D9\u05DD \u05D0\u05D5 \u05DE\u05D4 \u05DE\u05D7\u05DC\u05D9\u05E3 \u05D0\u05D5\u05EA\u05DD.",
-      reason: "\u05DC\u05DE\u05D4 (\u05DC\u05D0 \u05D7\u05D5\u05D1\u05D4)",
-      why: "\u05DC\u05DE\u05D4 (\u05DC\u05D0 \u05D7\u05D5\u05D1\u05D4)",
-      callTarget: "\u05E7\u05D5\u05E8\u05D0\u05EA \u05D0\u05DC",
-      note: "\u05E2\u05D5\u05D3 \u05DE\u05E9\u05D4\u05D5 \u05E9\u05D4\u05E1\u05D5\u05DB\u05DF \u05E6\u05E8\u05D9\u05DA \u05DC\u05D3\u05E2\u05EA (\u05DC\u05D0 \u05D7\u05D5\u05D1\u05D4)",
-      submit: "\u05D4\u05D5\u05E1\u05E4\u05D4 \u05DC\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA",
-      save: "\u05E9\u05DE\u05D9\u05E8\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD",
-      cancel: "\u05D1\u05D9\u05D8\u05D5\u05DC",
-      saving: "\u05E9\u05D5\u05DE\u05E8\u05D9\u05DD\u2026",
-      added: "\u05E0\u05D5\u05E1\u05E3 \u05DC\u05EA\u05D5\u05DB\u05E0\u05D9\u05EA",
-      discarded: "\u05D4\u05D4\u05E6\u05E2\u05D4 \u05D1\u05D5\u05D8\u05DC\u05D4",
-      discard: "\u05D1\u05D9\u05D8\u05D5\u05DC \u05D4\u05D4\u05E6\u05E2\u05D4",
-      close: "\u05E1\u05D2\u05D9\u05E8\u05D4"
-    },
-    overlay: {
-      badge: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF",
-      split: "\u05E4\u05D9\u05E6\u05D5\u05DC",
-      merge: "\u05D0\u05D9\u05D7\u05D5\u05D3 \u05DC\u05E9\u05DB\u05D1\u05D4 {name}",
-      rename: "\u05E9\u05DD \u05D7\u05D3\u05E9: {name}",
-      remove: "\u05D4\u05E1\u05E8\u05D4",
+      rename: "{from} \u2190 {to}",
+      remove: "\u05DC\u05D4\u05E1\u05E8\u05D4",
+      split: plural({ one: "\u05E4\u05D9\u05E6\u05D5\u05DC", two: "\u05E4\u05D9\u05E6\u05D5\u05DC \u05DC\u05E9\u05EA\u05D9\u05D9\u05DD", other: "\u05E4\u05D9\u05E6\u05D5\u05DC \u05DC-{count}" }),
+      merge: "\u05DE\u05EA\u05D0\u05D7\u05D3\u05EA \u05DC\u05EA\u05D5\u05DA {name}",
       moveIn: "+ {module}",
-      moveOut: "{module} \u05E2\u05D5\u05D1\u05E8 \u05D0\u05DC {to}",
-      newLayer: "\u05E9\u05DB\u05D1\u05D4 \u05D7\u05D3\u05E9\u05D4",
-      members: plural({ one: "\u05E8\u05DB\u05D9\u05D1 \u05D0\u05D7\u05D3", two: "\u05E9\u05E0\u05D9 \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD", other: "{count} \u05E8\u05DB\u05D9\u05D1\u05D9\u05DD" })
+      moveOut: "{module} \u2190 {to}",
+      openReason: "{summary}. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05DB\u05D3\u05D9 \u05DC\u05E8\u05D0\u05D5\u05EA \u05DC\u05DE\u05D4, \u05D5\u05DC\u05D4\u05E9\u05D0\u05D9\u05E8 \u05D0\u05D5 \u05DC\u05D4\u05E1\u05D9\u05E8."
+    },
+    draft: {
+      fromEarlierProposals: "\u05D4\u05D4\u05E6\u05E2\u05D5\u05EA \u05D4\u05E7\u05D5\u05D3\u05DE\u05D5\u05EA \u05E9\u05DC\u05DA, \u05DE\u05E7\u05D5\u05D1\u05E6\u05D5\u05EA \u05D1\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D0\u05D7\u05EA."
+    },
+    bar: {
+      label: "\u05D8\u05D9\u05D5\u05D8\u05EA \u05E2\u05D9\u05E6\u05D5\u05D1",
+      understood: "\u05D4\u05D1\u05E0\u05EA\u05D9:",
+      inYourWords: "\u05E0\u05E9\u05DE\u05E8\u05D4 \u05D1\u05DE\u05D9\u05DC\u05D9\u05DD \u05E9\u05DC\u05DA. \u05DB\u05D3\u05D9 \u05DC\u05E9\u05E8\u05D8\u05D8 \u05D0\u05D5\u05EA\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4, \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D4\u05D2\u05D3\u05D9\u05E8 \u05E1\u05E4\u05E7 AI \u05D1\u05D4\u05D2\u05D3\u05E8\u05D5\u05EA.",
+      revising: "\u05DE\u05E9\u05E8\u05D8\u05D8\u05D9\u05DD \u05D0\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4\u2026",
+      changes: plural({ one: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D0\u05D7\u05D3", two: "\u05E9\u05E0\u05D9 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD", other: "{count} \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD" }),
+      reviewCue: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05D7\u05D5\u05E8 \u05E1\u05D9\u05DE\u05D5\u05DF \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4 \u05DB\u05D3\u05D9 \u05DC\u05E8\u05D0\u05D5\u05EA \u05DC\u05DE\u05D4, \u05D5\u05DC\u05D4\u05E9\u05D0\u05D9\u05E8 \u05D0\u05D5 \u05DC\u05D4\u05E1\u05D9\u05E8 \u05D0\u05D5\u05EA\u05D5",
+      showOn: "\u05D4\u05E6\u05D2\u05D4 \u05D1-{name}",
+      compare: "\u05D4\u05E9\u05D5\u05D5\u05D0\u05D4 \u05DC\u05DE\u05E4\u05D4 \u05DB\u05E4\u05D9 \u05E9\u05D4\u05D9\u05D0",
+      compareHint: "\u05D4\u05E9\u05D5\u05D5\u05D0\u05D4 \u05E9\u05DC \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05DC\u05DE\u05E4\u05D4 \u05DB\u05E4\u05D9 \u05E9\u05D4\u05D9\u05D0 \u05E2\u05DB\u05E9\u05D9\u05D5 (\\)",
+      now: "\u05E2\u05DB\u05E9\u05D9\u05D5",
+      draft: "\u05D8\u05D9\u05D5\u05D8\u05D4",
+      build: "\u05D9\u05E6\u05D9\u05E8\u05EA PR",
+      building: "\u05D1\u05D5\u05E0\u05D9\u05DD\u2026",
+      buildHint: "\u05E1\u05D5\u05DB\u05DF \u05D1\u05D5\u05E0\u05D4 \u05D1\u05D3\u05D9\u05D5\u05E7 \u05D0\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D4\u05D6\u05D5 \u05D5\u05E4\u05D5\u05EA\u05D7 PR (Ctrl+Enter)",
+      buildBranch: "\u05D1\u05E0\u05D9\u05D9\u05D4 \u05D1-branch",
+      buildBranchHint: "\u05DC\u05DE\u05D0\u05D2\u05E8 \u05D4\u05D6\u05D4 \u05D0\u05D9\u05DF \u05DC\u05D0\u05DF \u05DC\u05E4\u05EA\u05D5\u05D7 PR: \u05E1\u05D5\u05DB\u05DF \u05D1\u05D5\u05E0\u05D4 \u05D1\u05D3\u05D9\u05D5\u05E7 \u05D0\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D4\u05D6\u05D5 \u05D1-branch \u05D7\u05D3\u05E9 (Ctrl+Enter)",
+      discard: "\u05DE\u05D7\u05D9\u05E7\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4",
+      discarded: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E0\u05DE\u05D7\u05E7\u05D4",
+      stale: "\u05D4\u05DE\u05E4\u05D4 \u05E9\u05D5\u05E8\u05D8\u05D8\u05D4 \u05DE\u05D7\u05D3\u05E9, \u05D5\u05DC\u05DB\u05DF \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05EA\u05D0\u05D9\u05DE\u05D4 \u05DC\u05D4.",
+      redraw: "\u05DC\u05E9\u05E8\u05D8\u05D8 \u05E9\u05D5\u05D1"
+    },
+    popover: {
+      why: "\u05DC\u05DE\u05D4:",
+      noReason: "\u05D1\u05D9\u05E7\u05E9\u05EA \u05D0\u05EA \u05D6\u05D4 \u05D1\u05DE\u05D9\u05DC\u05D9\u05DD \u05E9\u05DC\u05DA.",
+      takes: " \u05DE\u05E7\u05D1\u05DC\u05EA \u05D0\u05EA ",
+      listSeparator: ", ",
+      keep: "\u05DC\u05D4\u05E9\u05D0\u05D9\u05E8",
+      kept: "\u05D4\u05D5\u05E9\u05D0\u05E8",
+      drop: "\u05DC\u05D4\u05E1\u05D9\u05E8",
+      dropHint: "\u05D4\u05E1\u05E8\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4 (Delete)",
+      close: "\u05E1\u05D2\u05D9\u05E8\u05D4"
     }
   },
   navigator: {
@@ -3565,11 +3578,6 @@ var he = {
     opacityLabel: "\u05E9\u05E7\u05D9\u05E4\u05D5\u05EA: {name}",
     peekingBase: "\u05DE\u05D5\u05E6\u05D2 \u05D4\u05D1\u05E1\u05D9\u05E1",
     compareWithBase: "\u05D4\u05E9\u05D5\u05D5\u05D0\u05D4 \u05DC\u05D1\u05E1\u05D9\u05E1",
-    agentRunning: "\u05D4-agent \u05E2\u05D5\u05D1\u05D3\u2026",
-    runPlanned: plural({
-      one: "\u05DC\u05D4\u05E8\u05D9\u05E5 \u05E9\u05D9\u05E0\u05D5\u05D9 \u05DE\u05EA\u05D5\u05DB\u05E0\u05DF \u05D0\u05D7\u05D3 \u2190 PR",
-      other: "\u05DC\u05D4\u05E8\u05D9\u05E5 {count} \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05DE\u05EA\u05D5\u05DB\u05E0\u05E0\u05D9\u05DD \u2190 PR"
-    }),
     whereYouAreLabel: "\u05D4\u05DE\u05D9\u05E7\u05D5\u05DD \u05E9\u05DC\u05DA: {path}",
     whereYouAre: "\u05D4\u05DE\u05D9\u05E7\u05D5\u05DD \u05E9\u05DC\u05DA",
     howToExplore: "\u05D0\u05D9\u05DA \u05DC\u05E0\u05D5\u05D5\u05D8",
@@ -3594,12 +3602,7 @@ var he = {
     glassStrength: "\u05D6\u05DB\u05D5\u05DB\u05D9\u05EA {name}: {percent}%",
     peekHint: "\u05DC\u05D7\u05D9\u05E6\u05D4 \u05DE\u05DE\u05D5\u05E9\u05DB\u05EA \u05DC\u05D4\u05E6\u05E6\u05D4 \u05D1\u05D1\u05E1\u05D9\u05E1; \u05DC\u05D7\u05D9\u05E6\u05D4 \u05E7\u05E6\u05E8\u05D4 \u05DC\u05D4\u05E9\u05D0\u05E8\u05EA\u05D5",
     compare: "\u05D4\u05E9\u05D5\u05D5\u05D0\u05D4",
-    peekShort: "\u05D1\u05E1\u05D9\u05E1",
-    runPlannedShort: plural({ one: "\u05D4\u05E8\u05E6\u05D4 \u2190 PR", other: "\u05D4\u05E8\u05E6\u05EA {count} \u2190 PR" }),
-    runPlannedHint: plural({
-      one: "\u05D4\u05E8\u05E6\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF \u05D5\u05E4\u05EA\u05D9\u05D7\u05EA PR",
-      other: "\u05D4\u05E8\u05E6\u05EA {count} \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D4\u05DE\u05EA\u05D5\u05DB\u05E0\u05E0\u05D9\u05DD \u05D5\u05E4\u05EA\u05D9\u05D7\u05EA PR"
-    })
+    peekShort: "\u05D1\u05E1\u05D9\u05E1"
   },
   api: {
     errors: {
@@ -4511,6 +4514,7 @@ var he = {
       prOpen: "PR #{number} \u05E4\u05EA\u05D5\u05D7",
       merged: "\u2713 \u05DE\u05D5\u05D6\u05D2",
       planned: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF",
+      draft: "\u05D8\u05D9\u05D5\u05D8\u05D4",
       diff: "DIFF",
       insight: "\u05EA\u05D5\u05D1\u05E0\u05D4",
       journey: "\u05DE\u05E1\u05E2",
@@ -4618,6 +4622,7 @@ var he = {
     architecture: {
       changeTitle: "\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \xB7 {scope}",
       plannedTitle: "\u05DE\u05EA\u05D5\u05DB\u05E0\u05DF \xB7 {scope}",
+      draftTitle: "\u05D8\u05D9\u05D5\u05D8\u05D4 \xB7 {scope}",
       improvementsTitle: "\u05E9\u05D9\u05E4\u05D5\u05E8\u05D9\u05DD \xB7 {scope}",
       coverageTitle: "\u05D0\u05D5\u05DC\u05D9 \u05E7\u05D5\u05D3 \u05DE\u05EA \xB7 {scope}",
       changeSubtitle: plural({

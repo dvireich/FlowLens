@@ -24,7 +24,7 @@ import type {
   ScenarioStep
 } from "./types.js";
 import { createTranslator, DEFAULT_LANGUAGE, type Translator } from "../i18n/index.js";
-import { designAnchorIds } from "./design-plans.js";
+import { draftAnchorIds } from "./design-draft.js";
 
 export type MapLayerProducer = (snapshot: MoleCodeSnapshot) => MapLayer | null;
 
@@ -239,7 +239,6 @@ function produceChangeLayer(snapshot: MoleCodeSnapshot): MapLayer {
 function producePlannedChangesLayer(snapshot: MoleCodeSnapshot): MapLayer {
   const nodeAnnotations: Record<string, LayerNodeAnnotationItem[]> = {};
   const pins = snapshot.pinnedChanges ?? [];
-  const run = snapshot.activeAgentRun;
   const status = resolvePlanStatus(snapshot);
   const t = translatorFor(snapshot);
   const scenarios = snapshot.scenarios ?? [];
@@ -280,25 +279,6 @@ function producePlannedChangesLayer(snapshot: MoleCodeSnapshot): MapLayer {
         subtitle: pin.instruction,
         filePath: pin.filePath
       });
-    }
-  }
-
-  if (pins.length === 0 && run && scenarios.length > 0) {
-    const targetFlow = scenarios.find((s) => s.diffStatus !== "unchanged");
-    if (targetFlow) {
-      pushAnnotation(
-        nodeAnnotations,
-        targetFlow.id,
-        planAnnotation(
-          snapshot,
-          status,
-          `plan-run:${run.runId}`,
-          run.step || t("mapLayers.planned.agentProposal"),
-          run.runId
-        )
-      );
-    } else {
-      unanchored.push({ id: run.runId, title: t("mapLayers.planned.agentRun"), subtitle: run.step });
     }
   }
 
@@ -618,7 +598,7 @@ function loadUserFileLayers(repoPath: string, t: Translator): MapLayer[] {
 
         loaded.push({
           id,
-          kind: typeof raw.kind === "string" ? raw.kind : "proposed-design",
+          kind: typeof raw.kind === "string" ? raw.kind : "custom",
           depthLevel:
             typeof raw.depthLevel === "number" &&
             [0, 1, 2, 3].includes(raw.depthLevel)
@@ -1164,7 +1144,7 @@ export function produceScopedFlowLayers(
   }
   return layers;
 }
-export function architectureLayerKey(kind: ArchitectureOverlayKind, layerId: string): string {
+export function architectureLayerKey(kind: ArchitectureOverlayKind | "draft", layerId: string): string {
   return `${kind}:layer:${layerId}`;
 }
 
@@ -1173,20 +1153,10 @@ interface ArchitectureOverlayItem {
   id: string;
   files: string[];
   annotation: Omit<LayerNodeAnnotationItem, "id">;
-  /**
-   * A design proposal is drawn on the map at one level (drawnAt); there its note sits on the
-   * cards it names (nchorsWhereDrawn), including the ghost card of a new layer, not on every
-   * card that shares its files.
-   */
-  drawnAt?: string;
-  anchorsWhereDrawn?: string[];
-  /** Design proposals are counted on cards by the map itself, so their changes stay cheap. */
-  designPlan?: true;
 }
 
 const ARCHITECTURE_OVERLAY_KINDS: readonly ArchitectureOverlayKind[] = [
   "change",
-  "planned",
   "improvements",
   "coverage"
 ];
@@ -1253,41 +1223,6 @@ function collectArchitectureOverlayItems(
     if (!imp) return [];
     return Array.from(new Set([...filesOfNodes(imp.affectedNodeIds), ...imp.affectedFiles.map(normalizeFilePath)]));
   };
-  const pinFiles = (pin: PinnedChangeItem): string[] => {
-    const files = new Set<string>();
-    if (pin.filePath) files.add(normalizeFilePath(pin.filePath));
-    filesOfNodes([pin.targetId]).forEach((f) => files.add(f));
-    const edge = snapshot.edges.find((e) => e.id === pin.targetId);
-    if (edge) filesOfNodes([edge.source, edge.target]).forEach((f) => files.add(f));
-    const stage = snapshot.mainFlow.stages.find((s) => s.id === pin.targetId);
-    if (stage) filesOfNodes(stage.nodeIds).forEach((f) => files.add(f));
-    for (const sc of snapshot.scenarios ?? []) {
-      if (sc.id === pin.targetId) filesOfNodes(sc.steps.map((st) => st.nodeId)).forEach((f) => files.add(f));
-      const step = sc.steps.find((st) => st.id === pin.targetId);
-      if (step) filesOfNodes([step.nodeId]).forEach((f) => files.add(f));
-    }
-    filesOfImprovement(pin.targetId).forEach((f) => files.add(f));
-    const layer = findArchitectureLayer(snapshot.architecture, pin.targetId);
-    if (layer) filesInLayer(layer).forEach((f) => files.add(f));
-    return Array.from(files);
-  };
-  const planned: ArchitectureOverlayItem[] = (snapshot.pinnedChanges ?? []).map((pin) => {
-    const { id: _id, ...annotation } = planAnnotation(snapshot, status, pin.id, pin.instruction, pin.id);
-    return { id: pin.id, files: pinFiles(pin), annotation };
-  });
-  for (const plan of snapshot.designPlans ?? []) {
-    if (plan.stale) continue;
-    const { id: _id, ...annotation } = planAnnotation(snapshot, status, plan.id, plan.summary, plan.id);
-    planned.push({
-      id: plan.id,
-      files: plan.affectedFiles,
-      annotation: plan.note ? { ...annotation, rationale: plan.note } : annotation,
-      drawnAt: plan.scopeId,
-      anchorsWhereDrawn: designAnchorIds(plan),
-      designPlan: true
-    });
-  }
-
   const improvementItems: ArchitectureOverlayItem[] = improvements.map((imp) => ({
     id: imp.id,
     files: filesOfImprovement(imp.id),
@@ -1313,7 +1248,7 @@ function collectArchitectureOverlayItems(
     }
   }));
 
-  return { change, planned, improvements: improvementItems, coverage };
+  return { change, improvements: improvementItems, coverage };
 }
 
 /** Item ids of each overlay kind that touch any of `files`. */
@@ -1336,8 +1271,7 @@ function itemIdsTouching(
 export function withArchitectureOverlayCounts(snapshot: MoleCodeSnapshot): ArchitectureModel | undefined {
   const model = snapshot.architecture;
   if (!model) return undefined;
-  const collected = collectArchitectureOverlayItems(snapshot);
-  const items = { ...collected, planned: collected.planned.filter((item) => !item.designPlan) };
+  const items = collectArchitectureOverlayItems(snapshot);
   const annotate = (layer: ArchitectureLayerNode): ArchitectureLayerNode => {
     const ids = itemIdsTouching(items, new Set(filesInLayer(layer)));
     const overlayCounts: ArchitectureLayerNode["overlayCounts"] = {};
@@ -1355,8 +1289,6 @@ function architectureOverlayStyle(kind: ArchitectureOverlayKind, t: Translator):
   switch (kind) {
     case "change":
       return changeStyle(t);
-    case "planned":
-      return { tint: "indigo", borderStyle: "dashed", badgeLabel: t("mapLayers.badges.planned") };
     case "improvements":
       return improvementStyle(t);
     default:
@@ -1368,8 +1300,6 @@ function architectureOverlayTitle(kind: ArchitectureOverlayKind, scopeName: stri
   switch (kind) {
     case "change":
       return t("mapLayers.architecture.changeTitle", { scope: scopeName });
-    case "planned":
-      return t("mapLayers.architecture.plannedTitle", { scope: scopeName });
     case "improvements":
       return t("mapLayers.architecture.improvementsTitle", { scope: scopeName });
     default:
@@ -1381,8 +1311,6 @@ function architectureOverlaySubtitle(kind: ArchitectureOverlayKind, count: numbe
   switch (kind) {
     case "change":
       return t("mapLayers.architecture.changeSubtitle", { count });
-    case "planned":
-      return t("mapLayers.architecture.plannedSubtitle", { count });
     case "improvements":
       return t("mapLayers.architecture.improvementsSubtitle", { count });
     default:
@@ -1419,13 +1347,6 @@ export function produceArchitectureLayerOverlays(snapshot: MoleCodeSnapshot, lay
     const nodeAnnotations: Record<string, LayerNodeAnnotationItem[]> = {};
     const itemIds = new Set<string>();
     for (const item of items[kind]) {
-      if (item.drawnAt === layerId && item.anchorsWhereDrawn) {
-        itemIds.add(item.id);
-        for (const anchorId of item.anchorsWhereDrawn) {
-          pushAnnotation(nodeAnnotations, anchorId, { id: `-arch:${item.id}:${anchorId}`, ...item.annotation });
-        }
-        continue;
-      }
       for (const anchor of anchors) {
         if (!item.files.some((f) => anchor.files.has(f))) continue;
         itemIds.add(item.id);
@@ -1463,10 +1384,7 @@ export function produceArchitectureLayerOverlays(snapshot: MoleCodeSnapshot, lay
 
     const count = itemIds.size;
     if (count === 0 && edgeOverlays.length === 0) continue;
-    const style =
-      kind === "planned"
-        ? { ...architectureOverlayStyle("planned", t), badgeLabel: status.badge }
-        : architectureOverlayStyle(kind, t);
+    const style = architectureOverlayStyle(kind, t);
     overlays.push({
       id: `layer-${kind}:layer:${layerId}`,
       kind,
@@ -1477,7 +1395,7 @@ export function produceArchitectureLayerOverlays(snapshot: MoleCodeSnapshot, lay
       title: architectureOverlayTitle(kind, scopeName, t),
       subtitle: architectureOverlaySubtitle(kind, count, t),
       source: "builtin",
-      defaultVisible: kind === "planned" || (kind === "change" && snapshot.target.kind === "pr"),
+      defaultVisible: kind === "change" && snapshot.target.kind === "pr",
       defaultOpacity: 1,
       style,
       count,
@@ -1486,5 +1404,52 @@ export function produceArchitectureLayerOverlays(snapshot: MoleCodeSnapshot, lay
       regionOverlays: []
     });
   }
+  const draft = draftOverlay(snapshot, layerId, anchors.map((a) => a.id), t);
+  if (draft) overlays.push(draft);
   return overlays;
+}
+
+/**
+ * The design draft as one amber glass layer over the level it is drawn on: each edit sits on the
+ * cards it names (a new layer on its ghost card); a change to the whole level covers every card.
+ */
+function draftOverlay(snapshot: MoleCodeSnapshot, layerId: string, cardIds: string[], t: Translator): MapLayer | null {
+  const draft = snapshot.designDraft;
+  if (!draft || draft.stale || draft.levelId !== layerId || draft.edits.length === 0) return null;
+  const nodeAnnotations: Record<string, LayerNodeAnnotationItem[]> = {};
+  for (const edit of draft.edits) {
+    const wholeLevel = edit.delta.op === "change-behaviour" && edit.delta.layerId === layerId;
+    for (const anchorId of wholeLevel ? cardIds : draftAnchorIds(edit)) {
+      pushAnnotation(nodeAnnotations, anchorId, {
+        id: `draft:${edit.id}:${anchorId}`,
+        state: "proposed",
+        badge: t("mapLayers.badges.draft"),
+        headline: edit.summary,
+        rationale: edit.reason || undefined,
+        linkedId: edit.id
+      });
+    }
+  }
+  const scopeName =
+    layerId === ARCHITECTURE_ROOT_ID
+      ? snapshot.target.repoName
+      : (findArchitectureLayer(snapshot.architecture, layerId)?.name ?? layerId);
+  return {
+    id: `layer-draft:layer:${layerId}`,
+    kind: "draft",
+    scopeId: layerId,
+    architectureLayerId: layerId,
+    key: architectureLayerKey("draft", layerId),
+    extent: { anchorIds: anchorIdsOf(nodeAnnotations) },
+    title: t("mapLayers.architecture.draftTitle", { scope: scopeName }),
+    subtitle: draft.understood,
+    source: "builtin",
+    defaultVisible: true,
+    defaultOpacity: 1,
+    style: { tint: "amber", borderStyle: "dashed", badgeLabel: t("mapLayers.badges.draft") },
+    count: draft.edits.length,
+    nodeAnnotations,
+    edgeOverlays: [],
+    regionOverlays: []
+  };
 }

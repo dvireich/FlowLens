@@ -1,0 +1,138 @@
+import { useLayoutEffect } from "react";
+import { Loader2, RefreshCw, Rocket, X } from "lucide-react";
+import { DRAFT_BAR_HEIGHT, useChromeSafeZone } from "../chromeSafeZone";
+import { useT } from "../i18n";
+import type { DesignDraft } from "../types";
+import "./DesignDraft.css";
+
+export type DraftView = "draft" | "now";
+
+export interface DraftBarProps {
+  draft: DesignDraft;
+  /** A request is being drawn (a first draft or a revision). */
+  drafting: boolean;
+  building: boolean;
+  view: DraftView;
+  onViewChange: (view: DraftView) => void;
+  onBuild: () => void;
+  onDiscard: () => void;
+  /** Draws a draft the map no longer fits again from what the user asked for. */
+  onRedraw: () => void;
+  /** The repository has nowhere to open a pull request: Build saves the change on a new branch. */
+  branchOnly?: boolean;
+  /** Set when the draft is drawn on another level than the one on screen. */
+  elsewhere?: { name: string; onShow: () => void };
+}
+
+/**
+ * The draft's one line, right above the composer it was asked from: what MoleCode understood,
+ * Now | Draft to compare, and the one button that builds it. It reserves its band in the safe
+ * zone, so the map never fits a card under it.
+ */
+export function DraftBar({ draft, drafting, building, view, onViewChange, onBuild, onDiscard, onRedraw, branchOnly, elsewhere }: DraftBarProps) {
+  const t = useT();
+  const { setDraftBarOpen } = useChromeSafeZone();
+  useLayoutEffect(() => {
+    setDraftBarOpen(true);
+    return () => setDraftBarOpen(false);
+  }, [setDraftBarOpen]);
+
+  const stale = Boolean(draft.stale);
+  const understood = stale
+    ? t("design.bar.stale")
+    : draft.source === "words" && draft.intents.length > 0
+      ? t("design.bar.inYourWords")
+      : draft.understood;
+  const busy = drafting || building;
+  return (
+    <div
+      className="fl-draft-bar fl-glass-surface"
+      data-testid="draft-bar"
+      role="region"
+      aria-label={t("design.bar.label")}
+      style={{ height: DRAFT_BAR_HEIGHT }}
+    >
+      <span className="fl-draft-bar-dot" aria-hidden="true" />
+      <p
+        className="fl-draft-bar-understood"
+        data-testid="draft-understood"
+        data-truncate="tooltip"
+        title={drafting ? t("design.bar.revising") : stale ? understood : `${t("design.bar.understood")} ${understood}`}
+      >
+        {drafting ? (
+          <span className="fl-draft-bar-busy">
+            <Loader2 size={12} className="fl-spin" aria-hidden="true" />
+            {t("design.bar.revising")}
+          </span>
+        ) : (
+          <>
+            {!stale && <b>{t("design.bar.understood")}</b>}{" "}
+            <span dir="auto">{understood}</span>
+          </>
+        )}
+      </p>
+      {!stale && (
+        <span className="fl-draft-bar-count" title={t("design.bar.reviewCue")}>
+          {t("design.bar.changes", { count: draft.edits.length })}
+        </span>
+      )}
+      {elsewhere && !stale && (
+        <button type="button" className="fl-draft-bar-link" data-testid="draft-show" onClick={elsewhere.onShow}>
+          <span dir="auto">{t("design.bar.showOn", { name: elsewhere.name })}</span>
+        </button>
+      )}
+      {stale ? (
+        draft.intents.length > 0 && (
+          <button
+            type="button"
+            className="fl-btn fl-btn-primary fl-btn-sm fl-draft-bar-build"
+            data-testid="draft-redraw"
+            disabled={busy}
+            onClick={onRedraw}
+          >
+            <RefreshCw size={12} aria-hidden="true" />
+            <span>{t("design.bar.redraw")}</span>
+          </button>
+        )
+      ) : (
+        <>
+          <div className="fl-draft-bar-toggle" role="group" aria-label={t("design.bar.compare")} title={t("design.bar.compareHint")}>
+            {(["now", "draft"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                className={view === v ? "is-active" : ""}
+                aria-pressed={view === v}
+                data-testid={`draft-view-${v}`}
+                onClick={() => onViewChange(v)}
+              >
+                {t(`design.bar.${v}`)}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="fl-btn fl-btn-primary fl-btn-sm fl-draft-bar-build"
+            data-testid="draft-build"
+            disabled={busy}
+            title={branchOnly ? t("design.bar.buildBranchHint") : t("design.bar.buildHint")}
+            onClick={onBuild}
+          >
+            {building ? <Loader2 size={12} className="fl-spin" aria-hidden="true" /> : <Rocket size={12} aria-hidden="true" />}
+            <span>{building ? t("design.bar.building") : branchOnly ? t("design.bar.buildBranch") : t("design.bar.build")}</span>
+          </button>
+        </>
+      )}      <button
+        type="button"
+        className="fl-icon-ghost-btn fl-draft-bar-discard"
+        data-testid="draft-discard"
+        disabled={busy}
+        aria-label={t("design.bar.discard")}
+        title={t("design.bar.discard")}
+        onClick={onDiscard}
+      >
+        <X size={14} />
+      </button>
+    </div>
+  );
+}

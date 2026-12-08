@@ -2,15 +2,14 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { createPortal } from "react-dom";
 import { ArrowDownRight, Code2, Layers, Maximize2, Minus, Plus, X } from "lucide-react";
 import { getChromeSafeInsets, useChromeSafeZone } from "../chromeSafeZone";
-import { fileBaseName, indexArchitecture } from "../architecture";
+import { ARCH_CALL_PREFIX, archCallSelectionId, fileBaseName, indexArchitecture, parseArchCallSelection } from "../architecture";
 import {
-  countPlansOnLayer,
-  GHOST_PREFIX,
   isGhostLayerId,
-  projectDesignPlans,
+  projectDraft,
   type CardMark,
-  type PlannedCallKind
-} from "../designProposals";
+  type DraftCallKind,
+  type GhostCard
+} from "../designDraft";
 import { translate, useT } from "../i18n";
 import {
   callPathD,
@@ -55,7 +54,7 @@ import type {
   ArchitectureLayerNode,
   ArchitectureModel,
   ArchitectureOverlayKind,
-  DesignPlan,
+  DesignDraft,
   DiffStatus,
   MoleCodeSnapshot,
   FlowScenario,
@@ -95,10 +94,14 @@ function useDocumentTheme(): string | null {
   return theme;
 }
 
-const NO_PLANS: readonly DesignPlan[] = [];
 const MERGE_OUTLINE_PAD = 10;
+/** Room above a level's cards for a note that changes the whole level. */
+const LEVEL_NOTE_HEIGHT = 28;
 
-const OVERLAY_BADGES: ArchitectureOverlayKind[] = ["change", "planned", "improvements", "coverage"];
+const OVERLAY_BADGES: ArchitectureOverlayKind[] = ["change", "improvements", "coverage"];
+
+/** What the user did to a draft mark: open its reason, or drop it (Delete). */
+export type DraftMarkAction = "open" | "drop";
 
 export interface ArchitectureMapProps {
   snapshot: MoleCodeSnapshot;
@@ -117,9 +120,13 @@ export interface ArchitectureMapProps {
   layerState: LayerVisibilityState;
   /** Opens the map's context menu (right-click, the menu key or Shift+F10 on a focused card). */
   onContextMenu?: (request: MapContextMenuRequest) => void;
-  /** Design proposals, drawn as the planned layer when `showPlans` is on. */
-  designPlans?: readonly DesignPlan[];
-  showPlans?: boolean;
+  /** The design draft, drawn on the level it belongs to. */
+  draft?: DesignDraft | null;
+  /** False compares with the map as it is now: the draft's marks hide, the cards keep their place. */
+  showDraft?: boolean;
+  /** The draft mark whose reason is open. */
+  activeEditId?: string | null;
+  onDraftMark?: (editId: string, action: DraftMarkAction, el: HTMLElement) => void;
 }
 
 /** True for the keys that open a context menu from the keyboard. */
@@ -136,17 +143,13 @@ function keyboardMenuPoint(el: Element): { x: number; y: number } {
 
 function LayerCounts({
   layer,
-  flowCount,
-  plannedDesigns = 0
+  flowCount
 }: {
   layer: ArchitectureLayerNode;
   flowCount: number;
-  /** Design proposals on this card, counted by the map (the server counts pinned changes). */
-  plannedDesigns?: number;
 }) {
   const t = useT();
-  const countOf = (kind: ArchitectureOverlayKind) =>
-    (layer.overlayCounts?.[kind] ?? 0) + (kind === "planned" ? plannedDesigns : 0);
+  const countOf = (kind: ArchitectureOverlayKind) => layer.overlayCounts?.[kind] ?? 0;
   const overlays = OVERLAY_BADGES.filter((kind) => countOf(kind) > 0);
   return (
     <div className="fl-arch-counts" data-testid="arch-layer-counts">
@@ -182,9 +185,9 @@ interface LayerCardProps {
   onDive: (id: string) => void;
   onHover: (id: string | null) => void;
   onKeyboardMenu: (id: string, el: HTMLElement) => void;
-  /** A proposal removes this layer: its name is struck through. */
-  plannedRemove?: boolean;
-  plannedDesigns?: number;
+  /** The draft replaces this card (split, merge) or removes it: it is drawn faded. */
+  draftFaded?: boolean;
+  draftRemoved?: boolean;
 }
 
 const LayerCard = memo(function LayerCard({
@@ -196,8 +199,8 @@ const LayerCard = memo(function LayerCard({
   onDive,
   onHover,
   onKeyboardMenu,
-  plannedRemove = false,
-  plannedDesigns = 0
+  draftFaded = false,
+  draftRemoved = false
 }: LayerCardProps) {
   const { layer, bounds } = item;
   const t = useT();
@@ -217,7 +220,8 @@ const LayerCard = memo(function LayerCard({
         item.parentId ? "is-nested" : "is-top",
         selected ? "is-selected" : "",
         onFlow ? "is-on-flow" : "",
-        plannedRemove ? "is-planned-remove" : ""
+        draftFaded ? "is-draft-faded" : "",
+        draftRemoved ? "is-draft-removed" : ""
       ]
         .filter(Boolean)
         .join(" ")}
@@ -291,7 +295,7 @@ const LayerCard = memo(function LayerCard({
         <p className="fl-arch-layer-purpose" title={layer.purpose} dir="auto">
           {layer.purpose}
         </p>
-        <LayerCounts layer={layer} flowCount={flowCount} plannedDesigns={plannedDesigns} />
+        <LayerCounts layer={layer} flowCount={flowCount} />
       </div>
     </div>
   );
@@ -301,14 +305,12 @@ function OpenLayerFrame({
   item,
   flowCount,
   selected,
-  onSelect,
-  plannedDesigns = 0
+  onSelect
 }: {
   item: PositionedLayer;
   flowCount: number;
   selected: boolean;
   onSelect: (id: string) => void;
-  plannedDesigns?: number;
 }) {
   const { layer, bounds } = item;
   return (
@@ -347,41 +349,69 @@ function OpenLayerFrame({
             {layer.purpose}
           </p>
         </div>
-        <LayerCounts layer={layer} flowCount={flowCount} plannedDesigns={plannedDesigns} />
+        <LayerCounts layer={layer} flowCount={flowCount} />
       </header>
     </div>
   );
 }
 
-/** A layer a proposal adds: a ghost card in amber glass until an agent builds it. */
+/** Opens a draft mark's reason with Enter or Space, and drops it with Delete. */
+function draftMarkKeyDown(
+  editId: string,
+  onDraftMark: ((editId: string, action: DraftMarkAction, el: HTMLElement) => void) | undefined
+) {
+  return (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.target !== e.currentTarget || !onDraftMark) return;
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      onDraftMark(editId, "drop", e.currentTarget);
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onDraftMark(editId, "open", e.currentTarget);
+    }
+  };
+}
+
+/** A card the draft adds (a new layer, a result of a split or merge): a dashed amber ghost. */
 function GhostLayerCard({
   item,
-  planId,
-  onKeyboardMenu
+  ghost,
+  sourceName,
+  active,
+  onDraftMark
 }: {
   item: PositionedLayer;
-  planId: string;
-  onKeyboardMenu: (id: string, el: HTMLElement) => void;
+  ghost: GhostCard;
+  /** The layer a split part comes from. */
+  sourceName?: string;
+  active: boolean;
+  onDraftMark?: (editId: string, action: DraftMarkAction, el: HTMLElement) => void;
 }) {
   const t = useT();
   const { layer, bounds } = item;
+  const badge =
+    ghost.role === "part"
+      ? t("design.marks.splitPart", { name: sourceName ?? "" })
+      : ghost.role === "merged"
+        ? t("design.marks.merged")
+        : t("design.marks.newLayer");
   return (
     <div
-      className="fl-arch-layer-card is-ghost"
-      data-testid="arch-planned-layer"
+      className={["fl-arch-layer-card", "is-ghost", "fl-draft-only", active ? "is-draft-active" : ""].filter(Boolean).join(" ")}
+      data-testid="arch-draft-layer"
       data-layer-id={layer.id}
-      data-plan-id={planId}
+      data-edit-id={ghost.edit.id}
+      data-ghost-role={ghost.role}
       data-parent-id={item.parentId ?? "root"}
+      role="button"
       tabIndex={0}
-      aria-label={`${t("design.overlay.newLayer")}: ${layer.name}`}
-      aria-haspopup="menu"
-      onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        if (e.target === e.currentTarget && isMenuKey(e)) {
-          e.preventDefault();
-          onKeyboardMenu(layer.id, e.currentTarget);
-        }
+      aria-label={t("design.marks.openReason", { summary: ghost.edit.summary })}
+      aria-expanded={active}
+      onClick={(e) => {
+        e.stopPropagation();
+        onDraftMark?.(ghost.edit.id, "open", e.currentTarget);
       }}
+      onKeyDown={draftMarkKeyDown(ghost.edit.id, onDraftMark)}
       style={{
         left: `${bounds.x}px`,
         top: `${bounds.y}px`,
@@ -390,99 +420,119 @@ function GhostLayerCard({
       }}
     >
       <div className="fl-arch-card-face">
-        <span className="fl-plan-badge">
-          {t("design.overlay.badge")} · {t("design.overlay.newLayer")}
+        <span className={`fl-draft-badge${ghost.edit.kept ? " is-kept" : ""}`}>
+          {badge}
         </span>
         <h3 className="fl-arch-layer-name" title={layer.name} dir="auto">
           {layer.name}
         </h3>
         {layer.purpose && (
-          <p className="fl-arch-layer-purpose" title={layer.purpose} dir="auto">
+          <p className="fl-arch-layer-purpose is-one-line" title={layer.purpose} dir="auto">
             {layer.purpose}
           </p>
+        )}
+        {ghost.members !== undefined && (
+          <div className="fl-arch-counts">
+            <span className="fl-arch-count">{t("design.marks.members", { count: ghost.members })}</span>
+          </div>
         )}
       </div>
     </div>
   );
 }
 
-/** What proposals say about one card: a split into ghost halves, and tags for the rest. */
-function PlanMarks({ bounds, layerId, marks }: { bounds: Box; layerId: string; marks: CardMark[] }) {
+/** What the draft says about one existing card: one small tag per edit, each opening its reason. */
+function DraftMarks({
+  bounds,
+  layerId,
+  marks,
+  activeEditId,
+  onDraftMark
+}: {
+  bounds: Box;
+  layerId: string;
+  marks: CardMark[];
+  activeEditId?: string | null;
+  onDraftMark?: (editId: string, action: DraftMarkAction, el: HTMLElement) => void;
+}) {
   const t = useT();
-  const split = marks.find((m): m is Extract<CardMark, { kind: "split" }> => m.kind === "split");
-  const tags = marks.flatMap((m): Array<{ key: string; kind: CardMark["kind"]; text: string }> => {
+  const textOf = (m: CardMark): string => {
     switch (m.kind) {
       case "rename":
-        return [{ key: `${m.plan.id}:rename`, kind: m.kind, text: t("design.overlay.rename", { name: m.name }) }];
+        return t("design.marks.rename", { from: m.from, to: m.to });
       case "remove":
-        return [{ key: `${m.plan.id}:remove`, kind: m.kind, text: t("design.overlay.remove") }];
+        return t("design.marks.remove");
+      case "split":
+        return t("design.marks.split", { count: m.parts });
       case "merge":
-        return [{ key: `${m.plan.id}:merge`, kind: m.kind, text: t("design.overlay.merge", { name: m.name }) }];
+        return t("design.marks.merge", { name: m.name });
+      case "behaviour":
+        return m.what;
       case "moveIn":
-        return [{ key: `${m.plan.id}:in`, kind: m.kind, text: t("design.overlay.moveIn", { module: m.module }) }];
+        return t("design.marks.moveIn", { module: m.module });
       case "moveOut":
-        return [{ key: `${m.plan.id}:out`, kind: m.kind, text: t("design.overlay.moveOut", { module: m.module, to: m.to }) }];
-      default:
-        return [];
+        return t("design.marks.moveOut", { module: m.module, to: m.to });
     }
-  });
+  };
   return (
-    <>
-      {(tags.length > 0 || split) && (
-        <div
-          className="fl-plan-tags"
-          data-testid="arch-plan-tags"
-          data-layer-id={layerId}
-          // On the card's bottom edge: its top edge carries the planned sheet's count bubble.
-          style={{ left: `${bounds.x + 14}px`, top: `${bounds.y + bounds.height - 11}px`, width: `${bounds.width - 28}px` }}
-        >
-          {split && <span className="fl-plan-tag is-split">{t("design.overlay.split")}</span>}
-          {tags.map((tag) => (
-            <span key={tag.key} className={`fl-plan-tag is-${tag.kind}`} data-testid={`arch-plan-${tag.kind}`} dir="auto">
-              {tag.text}
-            </span>
-          ))}
-        </div>
-      )}
-      {split && (
-        <div
-          className="fl-plan-split"
-          data-testid="arch-plan-split"
-          data-layer-id={layerId}
-          style={{
-            left: `${bounds.x + 10}px`,
-            top: `${bounds.y + 52}px`,
-            width: `${bounds.width - 20}px`,
-            height: `${Math.max(44, bounds.height - 62)}px`
+    <div
+      className="fl-draft-tags fl-draft-only"
+      data-testid="arch-draft-tags"
+      data-layer-id={layerId}
+      // Their own row inside the card, just above its counts: clear of the name, the counts and the
+      // glass sheets' count bubbles on top.
+      style={{ left: `${bounds.x + 18}px`, top: `${bounds.y + bounds.height - 58}px`, width: `${bounds.width - 36}px` }}
+    >
+      {marks.map((m) => (
+        <button
+          key={`${m.edit.id}:${m.kind}`}
+          type="button"
+          className={[
+            "fl-draft-tag",
+            "fl-draft-mark",
+            `is-${m.kind}`,
+            m.edit.kept ? "is-kept" : "",
+            activeEditId === m.edit.id ? "is-draft-active" : ""
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          data-testid={`arch-draft-${m.kind}`}
+          data-edit-id={m.edit.id}
+          // Only the engineer's own words take their own direction; catalog text follows the interface.
+          dir={m.kind === "behaviour" ? "auto" : undefined}
+          title={m.edit.summary}
+          aria-label={t("design.marks.openReason", { summary: m.edit.summary })}
+          aria-expanded={activeEditId === m.edit.id}
+          onClick={(e) => {
+            e.stopPropagation();
+            onDraftMark?.(m.edit.id, "open", e.currentTarget);
           }}
+          onKeyDown={draftMarkKeyDown(m.edit.id, onDraftMark)}
         >
-          {split.parts.map((part, i) => (
-            <div key={`${part.name}:${i}`} className="fl-plan-ghost" data-testid="arch-plan-ghost">
-              <span className="fl-plan-ghost-name" dir="auto" title={part.name}>
-                {part.name}
-              </span>
-              <span className="fl-plan-ghost-count">{t("design.overlay.members", { count: part.count })}</span>
-            </div>
-          ))}
-        </div>
-      )}
-    </>
+          {textOf(m)}
+        </button>
+      ))}
+    </div>
   );
 }
 
 function CallEdge({
   call,
   hovered,
+  selected,
   dimmed,
   onHover,
-  planned
+  onSelect,
+  draft
 }: {
   call: PositionedCall;
   hovered: boolean;
+  selected: boolean;
   dimmed: boolean;
   onHover: (id: string | null) => void;
-  /** A proposal adds this call (drawn dashed) or removes it (drawn struck). */
-  planned?: PlannedCallKind;
+  onSelect: (call: PositionedCall) => void;
+  /** The draft adds this call (drawn dashed amber) or takes it away (drawn struck). */
+  draft?: DraftCallKind;
 }) {
   const d = callPathD(call.points, call.axis);
   const width = Math.min(4.2, 1.6 + Math.log2(1 + call.weight) * 0.6);
@@ -490,33 +540,37 @@ function CallEdge({
     <g
       className={[
         "fl-arch-call",
-        hovered ? "is-hovered" : "",
-        dimmed ? "is-dimmed" : "",
-        planned ? `is-planned-${planned}` : ""
+        hovered || selected ? "is-hovered" : "",
+        selected ? "is-selected" : "",
+        dimmed && !selected ? "is-dimmed" : "",
+        draft ? `is-draft-${draft}` : ""
       ]
         .filter(Boolean)
         .join(" ")}
-      data-testid={planned === "add" ? "arch-planned-call" : "arch-call"}
-      data-planned={planned}
+      data-testid={draft === "add" ? "arch-draft-call" : "arch-call"}
+      data-draft={draft}
       data-from={call.fromId}
       data-to={call.toId}
       data-parent-id={call.parentId ?? "root"}
       data-points={call.points.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(" ")}
       onMouseEnter={() => onHover(call.id)}
       onMouseLeave={() => onHover(null)}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (draft !== "add") onSelect(call);
+      }}
     >
       <path className="fl-arch-call-hit" d={d} />
       <path
         className="fl-arch-call-line"
         d={d}
         strokeWidth={width}
-        markerEnd={planned === "add" ? "url(#flArchArrowPlanned)" : "url(#flArchArrow)"}
+        markerEnd={draft === "add" ? "url(#flArchArrowDraft)" : draft === "remove" ? "url(#flArchArrowDraftRemove)" : "url(#flArchArrow)"}
       />
       {call.why && <title>{call.why}</title>}
     </g>
   );
 }
-
 function diffClass(status: DiffStatus | undefined): string {
   return status && status !== "unchanged" ? `is-${status}` : "";
 }
@@ -626,6 +680,13 @@ function resolveSelectionFocus(
     );
     return chip ? { selected: chip.bounds, neighbours: [] } : null;
   }
+  const call = selected.kind === "edge" ? parseArchCallSelection(selected.id) : null;
+  if (call) {
+    // A call is shown with both of its ends.
+    const ends = layout.layers.filter((l) => l.id === call.fromId || l.id === call.toId).map((l) => l.bounds);
+    const union = unionBoxes(ends);
+    return union ? { selected: union, neighbours: [] } : null;
+  }
   return null;
 }
 
@@ -643,8 +704,10 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   overlays,
   layerState,
   onContextMenu,
-  designPlans = NO_PLANS,
-  showPlans = true
+  draft = null,
+  showDraft = true,
+  activeEditId = null,
+  onDraftMark
 }: ArchitectureMapProps) {
   const t = useT();
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -680,11 +743,12 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     return map;
   }, [snapshot.nodes]);
 
-  // Design proposals join the drawn tree: ghost layers and proposed calls get a real place.
+  // The draft joins the drawn tree: its new cards and calls get a real place. It stays in the
+  // layout while "Now" is shown, so comparing never moves a card or the camera.
   const modelIndex = useMemo(() => indexArchitecture(model.layers), [model.layers]);
   const projection = useMemo(
-    () => projectDesignPlans(model.layers, showPlans ? designPlans : NO_PLANS, modelIndex),
-    [model.layers, designPlans, showPlans, modelIndex]
+    () => projectDraft(model.layers, draft, modelIndex),
+    [model.layers, draft, modelIndex]
   );
 
   const maxPerRow = viewportWidth < NARROW_VIEWPORT ? 2 : 4;
@@ -1058,9 +1122,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   const handleKeyboardMenu = useCallback((layerId: string, el: HTMLElement) => {
     lastKeyboardMenuRef.current = performance.now();
     const at = keyboardMenuPoint(el);
-    const target: MapMenuTarget = isGhostLayerId(layerId)
-      ? { kind: "proposal", planId: layerId.slice(GHOST_PREFIX.length) }
-      : { kind: "layer", layerId };
+    const target: MapMenuTarget = { kind: "layer", layerId };
     onContextMenuRef.current?.({ target, ...at, invoker: el });
   }, []);
   const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1071,18 +1133,9 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     e.preventDefault();
     // The menu key also fires a native contextmenu right after the keydown that already opened it.
     if (performance.now() - lastKeyboardMenuRef.current < 400) return;
-    const ghost = target.closest<HTMLElement>("[data-testid='arch-planned-layer']");
-    const plannedCall = target.closest<SVGElement>("[data-testid='arch-planned-call']");
-    const proposalId =
-      ghost?.dataset.planId ??
-      (plannedCall ? projection.plannedCalls.get(`${plannedCall.dataset.from}->${plannedCall.dataset.to}`)?.planId : undefined);
-    if (proposalId) {
-      const el = ghost ?? plannedCall!;
-      const at = e.clientX === 0 && e.clientY === 0 ? keyboardMenuPoint(el) : { x: e.clientX, y: e.clientY };
-      onContextMenu({ target: { kind: "proposal", planId: proposalId }, ...at, invoker: ghost });
-      return;
-    }
-    const frame = target.closest<HTMLElement>("[data-testid='arch-layer']");
+    // A draft mark is not a place on the map: its menu is the level's.
+    const onDraftMark = target.closest(".fl-draft-only, [data-testid='arch-draft-call']");
+    const frame = onDraftMark ? null : target.closest<HTMLElement>("[data-testid='arch-layer']");
     // Inside the frame of the layer you are in, only its header stands for the layer itself.
     const card = frame?.dataset.open === "true" && !target.closest(".fl-arch-open-head") ? null : frame;
     const call = target.closest<SVGElement>("[data-testid='arch-call']");
@@ -1109,6 +1162,19 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   };
 
   const selectedLayerId = selected?.kind === "layer" ? selected.id : null;
+  const selectedCallId = selected?.kind === "edge" && selected.id.startsWith(ARCH_CALL_PREFIX) ? selected.id.slice(ARCH_CALL_PREFIX.length) : null;
+  const handleSelectCall = useCallback(
+    (call: PositionedCall) => {
+      const name = (id: string) => modelIndex.byId.get(id)?.name ?? id;
+      onSelectElement({
+        kind: "edge",
+        id: archCallSelectionId(call.fromId, call.toId),
+        label: translate("mapMenu.callTitle", { from: name(call.fromId), to: name(call.toId) }),
+        summary: call.why
+      });
+    },
+    [modelIndex, onSelectElement]
+  );
   const selectedFlowId = selected?.kind === "scenario" ? selected.id : null;
   const highlightFlowId = hoveredFlowId ?? selectedFlowId;
   const selectedNodeId = selected?.kind === "node" ? selected.id : null;
@@ -1170,6 +1236,18 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   }, [layout, focusId]);
   const openLayers = visibleLayers.filter((l) => l.open);
   const closedLayers = visibleLayers.filter((l) => !l.open);
+  // A change to what the whole level does sits in the free band right above its cards, or below.
+  const levelNotesBox = useMemo(() => {
+    if (projection.levelNotes.length === 0) return null;
+    const union = unionBoxes(closedLayers.map((l) => l.bounds));
+    if (!union) return null;
+    const above = { x: union.x, y: union.y - LEVEL_NOTE_HEIGHT - 8, width: union.width, height: LEVEL_NOTE_HEIGHT };
+    const below = { x: union.x, y: union.y + union.height + 14, width: union.width, height: LEVEL_NOTE_HEIGHT };
+    const clear = (b: Box) =>
+      !sheetGeometry.obstacles.some((o) => !o.id.startsWith("wall") && intersects(boxOf(b), boxOf(o.bounds)));
+    return clear(above) ? above : below;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projection.levelNotes.length, layout, focusId, sheetGeometry]);
   const hoveredCall = hoveredCallId ? visibleCalls.find((c) => c.id === hoveredCallId) : undefined;
   const sectionCaption = {
     flows: t("architecture.sections.flows"),
@@ -1334,7 +1412,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
         gestureRef={zoomGestureRef}
       />
 
-      <div ref={planeRef} className="fl-world-plane fl-arch-plane">
+      <div ref={planeRef} className={`fl-world-plane fl-arch-plane${showDraft ? "" : " is-draft-hidden"}`}>
         {openLayers.map((item) => (
           <OpenLayerFrame
             key={item.id}
@@ -1342,7 +1420,6 @@ export const ArchitectureMap = memo(function ArchitectureMap({
             flowCount={flowCountOf(item.layer)}
             selected={selectedLayerId === item.id}
             onSelect={handleSelectLayer}
-            plannedDesigns={showPlans ? countPlansOnLayer(designPlans, item.layer, modelIndex) : 0}
           />
         ))}
 
@@ -1373,7 +1450,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
         <svg className="fl-world-edges-svg fl-arch-calls" aria-hidden="true">
           <defs>
             {/* One arrow per call state (CSS picks it): calls fade without SVG opacity. */}
-            {["flArchArrow", "flArchArrowHot", "flArchArrowDim", "flArchArrowPlanned"].map((id) => (
+            {["flArchArrow", "flArchArrowHot", "flArchArrowDim", "flArchArrowDraft", "flArchArrowDraftRemove"].map((id) => (
               <marker
                 key={id}
                 id={id}
@@ -1393,79 +1470,136 @@ export const ArchitectureMap = memo(function ArchitectureMap({
               key={call.id}
               call={call}
               hovered={hoveredCallId === call.id || callTouches(call, hoveredLayerId)}
+              selected={selectedCallId === `${call.fromId}->${call.toId}`}
               dimmed={
                 hoveredCallId
                   ? hoveredCallId !== call.id
                   : Boolean(hoveredLayerId) && !callTouches(call, hoveredLayerId)
               }
               onHover={setHoveredCallId}
-              planned={projection.plannedCalls.get(`${call.fromId}->${call.toId}`)?.kind}
+              onSelect={handleSelectCall}
+              draft={projection.calls.get(`${call.fromId}->${call.toId}`)?.kind}
             />
           ))}
         </svg>
 
-        {closedLayers.map((item) =>
-          projection.ghosts.has(item.id) ? (
-            <GhostLayerCard
+        {closedLayers.map((item) => {
+          const ghost = projection.ghosts.get(item.id);
+          if (ghost) {
+            const delta = ghost.edit.delta;
+            return (
+              <GhostLayerCard
+                key={item.id}
+                item={item}
+                ghost={ghost}
+                sourceName={delta.op === "split-layer" ? (modelIndex.byId.get(delta.layerId)?.name ?? "") : undefined}
+                active={activeEditId === ghost.edit.id}
+                onDraftMark={onDraftMark}
+              />
+            );
+          }
+          return (
+            <LayerCard
               key={item.id}
               item={item}
-              planId={projection.ghosts.get(item.id)!.id}
+              flowCount={flowCountOf(item.layer)}
+              selected={selectedLayerId === item.id}
+              onFlow={Boolean(highlightFlowId && item.layer.flows.includes(highlightFlowId))}
+              onSelect={handleSelectLayer}
+              onDive={onDive}
+              onHover={setHoveredLayerId}
               onKeyboardMenu={handleKeyboardMenu}
-            />
-          ) : (
-          <LayerCard
-            key={item.id}
-            item={item}
-            flowCount={flowCountOf(item.layer)}
-            selected={selectedLayerId === item.id}
-            onFlow={Boolean(highlightFlowId && item.layer.flows.includes(highlightFlowId))}
-            onSelect={handleSelectLayer}
-            onDive={onDive}
-            onHover={setHoveredLayerId}
-            onKeyboardMenu={handleKeyboardMenu}
-            plannedRemove={projection.marks.get(item.id)?.some((m) => m.kind === "remove")}
-            plannedDesigns={showPlans ? countPlansOnLayer(designPlans, item.layer, modelIndex) : 0}
-          />
-          )
-        )}
-
-        {closedLayers.map((item) => {
-          const marks = projection.marks.get(item.id);
-          return marks ? <PlanMarks key={`plan-marks:${item.id}`} bounds={item.bounds} layerId={item.id} marks={marks} /> : null;
-        })}
-        {projection.merges.map((merge) => {
-          const boxes = closedLayers.filter((l) => merge.layerIds.includes(l.id)).map((l) => l.bounds);
-          const union = unionBoxes(boxes);
-          if (!union) return null;
-          return (
-            <div
-              key={`plan-merge:${merge.plan.id}`}
-              aria-hidden="true"
-              className="fl-plan-merge"
-              data-testid="arch-plan-merge"
-              style={{
-                left: `${union.x - MERGE_OUTLINE_PAD}px`,
-                top: `${union.y - MERGE_OUTLINE_PAD}px`,
-                width: `${union.width + MERGE_OUTLINE_PAD * 2}px`,
-                height: `${union.height + MERGE_OUTLINE_PAD * 2}px`
-              }}
+              draftFaded={projection.faded.has(item.id)}
+              draftRemoved={projection.marks.get(item.id)?.some((m) => m.kind === "remove")}
             />
           );
         })}
-        {visibleCalls.map((call) =>
-          projection.plannedCalls.get(`${call.fromId}->${call.toId}`)?.kind === "remove" ? (
-            <span
-              key={`plan-remove-call:${call.id}`}
-              className="fl-plan-call-x"
-              data-testid="arch-plan-remove-call"
-              aria-hidden="true"
-              style={{ left: `${call.labelAt.x}px`, top: `${call.labelAt.y}px` }}
-            >
-              <X size={11} strokeWidth={3} />
-            </span>
-          ) : null
-        )}
 
+        {closedLayers.map((item) => {
+          const marks = projection.marks.get(item.id);
+          return marks ? (
+            <DraftMarks
+              key={`draft-marks:${item.id}`}
+              bounds={item.bounds}
+              layerId={item.id}
+              marks={marks}
+              activeEditId={activeEditId}
+              onDraftMark={onDraftMark}
+            />
+          ) : null;
+        })}
+        {projection.levelNotes.length > 0 && levelNotesBox && (
+          <div
+            className="fl-draft-level-notes fl-draft-only"
+            data-testid="arch-draft-level-notes"
+            style={{
+              left: `${levelNotesBox.x}px`,
+              top: `${levelNotesBox.y}px`,
+              width: `${levelNotesBox.width}px`
+            }}
+          >
+            {projection.levelNotes.map(({ edit, what }) => (
+              <button
+                key={edit.id}
+                type="button"
+                className={[
+                  "fl-draft-tag",
+                  "fl-draft-mark",
+                  "is-behaviour",
+                  edit.kept ? "is-kept" : "",
+                  activeEditId === edit.id ? "is-draft-active" : ""
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                data-testid="arch-draft-level-note"
+                data-edit-id={edit.id}
+                dir="auto"
+                title={edit.summary}
+                aria-label={t("design.marks.openReason", { summary: edit.summary })}
+                aria-expanded={activeEditId === edit.id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDraftMark?.(edit.id, "open", e.currentTarget);
+                }}
+                onKeyDown={draftMarkKeyDown(edit.id, onDraftMark)}
+              >
+                {what}
+              </button>
+            ))}
+          </div>
+        )}
+        {visibleCalls.map((call) => {
+          const marked = projection.calls.get(`${call.fromId}->${call.toId}`);
+          if (!marked) return null;
+          return (
+            <button
+              key={`draft-call:${call.id}`}
+              type="button"
+              className={[
+                "fl-draft-call-chip",
+                "fl-draft-mark",
+                "fl-draft-only",
+                `is-${marked.kind}`,
+                activeEditId === marked.edit.id ? "is-draft-active" : ""
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              data-testid={`arch-draft-call-${marked.kind}`}
+              data-edit-id={marked.edit.id}
+              title={marked.edit.summary}
+              aria-label={t("design.marks.openReason", { summary: marked.edit.summary })}
+              aria-expanded={activeEditId === marked.edit.id}
+              style={{ left: `${call.labelAt.x}px`, top: `${call.labelAt.y}px` }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onDraftMark?.(marked.edit.id, "open", e.currentTarget);
+              }}
+              onKeyDown={draftMarkKeyDown(marked.edit.id, onDraftMark)}
+            >
+              {marked.kind === "add" ? <Plus size={12} strokeWidth={3} /> : <X size={11} strokeWidth={3} />}
+            </button>
+          );
+        })}
         {visibleChips.map((chip) => {
           const box = {
             left: `${chip.bounds.x}px`,
