@@ -57,9 +57,11 @@ export function CodeSheet({
 
   const selectedNode = useMemo(() => {
     if (state.nodeId) {
-      return (
-        nodeDetails?.[state.nodeId] ?? snapshot.nodes.find((n) => n.id === state.nodeId) ?? null
-      );
+      // The map's own node when it carries its code (or is gone); the loaded copy only fills in
+      // what a lean map left out.
+      const onMap = snapshot.nodes.find((n) => n.id === state.nodeId) ?? null;
+      if (!onMap || onMap.codeSnippet) return onMap;
+      return nodeDetails?.[state.nodeId] ?? onMap;
     }
     return null;
   }, [nodeDetails, snapshot.nodes, state.nodeId]);
