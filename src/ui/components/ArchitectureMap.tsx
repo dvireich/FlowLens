@@ -1955,7 +1955,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
               />
             );
           })}
-          {visibleEntryLinks.map((link) => (
+          {([] as PositionedEntryLink[]).map((link) => (
             <EntryLinkEdge
               key={link.id}
               link={link}
