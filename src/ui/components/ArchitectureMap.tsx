@@ -157,7 +157,6 @@ export interface ArchitectureMapProps {
   onOpenNodeCode: (nodeId: string) => void;
   /** Overlays of the layer you are in (glass sheets), from `/api/layer/:id`. */
   overlays: MapLayer[];
-  layerState: LayerVisibilityState;
   /** Opens the map's context menu (right-click, the menu key or Shift+F10 on a focused card). */
   onContextMenu?: (request: MapContextMenuRequest) => void;
   /** The design draft, drawn on the level it belongs to. */
@@ -963,7 +962,6 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   onSelectElement,
   onOpenNodeCode,
   overlays,
-  layerState,
   onContextMenu,
   draft = null,
   showDraft = true,
@@ -990,6 +988,16 @@ export const ArchitectureMap = memo(function ArchitectureMap({
 
   const [hoveredCallId, setHoveredCallId] = useState<string | null>(null);
   const [hoveredFlowId, setHoveredFlowId] = useState<string | null>(null);
+  // Where the pointer was at its last move, seen after the map's own handlers: a move reported at
+  // the same place is the map moving under the pointer, not the pointer moving.
+  const pointerAt = useRef({ x: Number.NaN, y: Number.NaN });
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      pointerAt.current = { x: e.clientX, y: e.clientY };
+    };
+    window.addEventListener("pointermove", onMove);
+    return () => window.removeEventListener("pointermove", onMove);
+  }, []);
   const [hoveredLayerId, setHoveredLayerId] = useState<string | null>(null);
   const [allFlowsLayerIds, setAllFlowsLayerIds] = useState<ReadonlySet<string>>(
     () => new Set()
@@ -1830,6 +1838,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
       data-testid="world-map"
       data-map-kind="architecture"
       data-focus-layer={layout.focusId ?? "root"}
+      data-lit-journey={highlightFlowId ?? undefined}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -2167,10 +2176,21 @@ export const ArchitectureMap = memo(function ArchitectureMap({
               data-layer-id={chip.layerId}
               style={box}
               title={title}
-              onMouseEnter={() => setHoveredFlowId(chip.flowId)}
-              onMouseLeave={() => setHoveredFlowId(null)}
+              onPointerMove={(e) => {
+                // Only a mouse or pen that moves points at a chip. One the map slides under a still
+                // pointer (the camera pans after a pick) would light its own journey over the one
+                // just picked; the browser reports it at the pointer's last position. A touch has
+                // no hover: a finger dragging across a chip is not a preview.
+                if (e.pointerType === "touch") return;
+                if (e.clientX === pointerAt.current.x && e.clientY === pointerAt.current.y) return;
+                if (hoveredFlowId !== chip.flowId) setHoveredFlowId(chip.flowId);
+              }}
+              onPointerLeave={() => setHoveredFlowId(null)}
+              onPointerCancel={() => setHoveredFlowId(null)}
               onClick={(e) => {
                 e.stopPropagation();
+                // The pick is what is lit now, not a preview left from before.
+                setHoveredFlowId(null);
                 onSelectElement({ kind: "scenario", id: chip.flowId!, fromLayerId: chip.layerId });
               }}
             >
@@ -2238,7 +2258,6 @@ export const ArchitectureMap = memo(function ArchitectureMap({
 
         <ArchitectureLayerSheets
           overlays={overlays}
-          layerState={layerState}
           scopeId={focusId ?? "root"}
           depth={Math.min(focusPath.length, 3) as 0 | 1 | 2 | 3}
           anchorBoxes={sheetGeometry.anchorBoxes}

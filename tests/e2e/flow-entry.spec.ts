@@ -181,6 +181,10 @@ async function expectJourneyNumbered(
   const expected = visits.map((id, i) => `${i + 1}:${id}`);
   await chip.click();
   await settle(page, 600);
+  await expect(page.getByTestId("world-map"), `${label}: the journey picked is the one lit`).toHaveAttribute(
+    "data-lit-journey",
+    flowId
+  );
   const steps = await page
     .getByTestId("arch-journey-step")
     .evaluateAll((els) =>
@@ -193,6 +197,42 @@ async function expectJourneyNumbered(
     );
   expect(expected.length, `${label}: the journey crosses this level`).toBeGreaterThan(0);
   expect(steps, `${label}: numbered in the order the journey reaches them`).toEqual(expected);
+  // The map moving under a still pointer (the camera pans after the pick) puts another journey's
+  // chip under it: the browser reports that at the pointer's last place. It must not take over.
+  const box = (await chip.boundingBox())!;
+  const other = page.locator(`[data-testid='arch-flow-chip'][data-layer-id="${layerId}"]:not([data-flow-id="${flowId}"])`).first();
+  if ((await other.count()) > 0) {
+    await page.evaluate(() => {
+      const w = window as unknown as { lastPointer?: { x: number; y: number } };
+      window.addEventListener("pointermove", (e) => (w.lastPointer = { x: e.clientX, y: e.clientY }), { once: true });
+    });
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await other.evaluate((el) => {
+      // Where the browser last saw the pointer: a still pointer is reported there again.
+      const at = (window as unknown as { lastPointer: { x: number; y: number } }).lastPointer;
+      const init = { bubbles: true, clientX: at.x, clientY: at.y };
+      el.dispatchEvent(new PointerEvent("pointerover", init));
+      el.dispatchEvent(new MouseEvent("mouseover", init));
+      el.dispatchEvent(new PointerEvent("pointermove", init));
+      el.dispatchEvent(new MouseEvent("mousemove", init));
+    });
+    await settle(page, 300);
+    const still = await page
+      .getByTestId("arch-journey-step")
+      .evaluateAll((els) =>
+        els
+          .flatMap((e) =>
+            (e.getAttribute("data-steps") ?? "").split(" ").map((n) => ({ n: Number(n), id: e.getAttribute("data-layer-id") }))
+          )
+          .sort((a, b) => a.n - b.n)
+          .map((s) => `${s.n}:${s.id}`)
+      );
+    expect(still, `${label}: a chip the map slides under the pointer does not take over`).toEqual(expected);
+    await expect(page.getByTestId("world-map"), `${label}: the journey picked is the one lit`).toHaveAttribute(
+      "data-lit-journey",
+      flowId
+    );
+  }
   // The layers the journey doesn't reach step back; at least one layer is lit as on it.
   await expect(page.locator(`[data-testid='arch-layer'][data-parent-id="${layerId}"].is-on-flow`).first()).toBeVisible();
 }

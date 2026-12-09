@@ -26256,7 +26256,7 @@ init_recent_targets();
 init_target_errors();
 
 // src/build-id.ts
-var BUILD_ID = true ? "323d556b94cc" : "dev";
+var BUILD_ID = true ? "67b8f970f785" : "dev";
 
 // src/server/http-server.ts
 init_i18n();

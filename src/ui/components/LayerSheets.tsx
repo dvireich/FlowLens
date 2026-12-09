@@ -1,6 +1,7 @@
 import {
   memo,
   startTransition,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -39,7 +40,10 @@ import {
 import type { LayerNodeAnnotationItem, MapLayer } from "../types";
 import type { WorldMapLayoutResult } from "../worldLayoutEngine";
 import type { LayerVisibilityState } from "./StrataNavigator";
+import { LayerVisibilityContext } from "./layerVisibilityContext";
 import "./LayerSheets.css";
+
+const NO_LAYERS_ON: LayerVisibilityState = { visibleById: {}, opacityById: {}, peekingBase: false };
 
 /** How long a sheet takes to lift away before it unmounts; matches `flSheetLift` in the CSS. */
 const LIFT_MS = 340;
@@ -282,12 +286,18 @@ function GlassSheet({
     height: `${bounds.height}px`,
     "--sheet-lift": `${sheet.lift}px`
   };
-  const motion = leaving ? "is-leaving" : "is-landing";
+  // Once landed the sheet leaves its own layer: it pans and zooms with the map, crisp.
+  const [landed, setLanded] = useState(false);
+  const motion = leaving ? "is-leaving" : landed ? "" : "is-landing";
+  const onLanded = (e: React.AnimationEvent) => {
+    if (e.target === e.currentTarget) setLanded(true);
+  };
   return (
     <>
       <div
         className={`fl-layer-sheet is-${sheet.tint} is-kind-${sheet.kind} ${motion}`}
         data-testid={leaving ? "layer-sheet-leaving" : "layer-sheet"}
+        onAnimationEnd={onLanded}
         data-layer-kind={sheet.kind}
         data-layer-level={sheet.level}
         data-layer-scope={sheet.scopeId}
@@ -303,6 +313,7 @@ function GlassSheet({
         <div
           className={`fl-layer-sheet is-floaters is-${sheet.tint} is-kind-${sheet.kind} ${motion}`}
           data-testid="layer-sheet-floaters"
+          onAnimationEnd={onLanded}
           data-layer-key={sheet.key}
           style={{ ...placement, zIndex: 100 + stackIndex } as CSSProperties}
         >
@@ -641,7 +652,6 @@ function sameBoxes(a: MapObstacle[], b: MapObstacle[]): boolean {
 export interface ArchitectureLayerSheetsProps {
   /** Overlays of the layer you are in, from `/api/layer/:id` (keyed `kind:layer:<id>`). */
   overlays: MapLayer[];
-  layerState: LayerVisibilityState;
   /** The layer you are in, or `root` for the top level. */
   scopeId: string;
   depth: SheetDepth;
@@ -658,13 +668,13 @@ export interface ArchitectureLayerSheetsProps {
  */
 export const ArchitectureLayerSheets = memo(function ArchitectureLayerSheets({
   overlays,
-  layerState,
   scopeId,
   depth,
   anchorBoxes,
   obstacles
 }: ArchitectureLayerSheetsProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const layerState = useContext(LayerVisibilityContext) ?? NO_LAYERS_ON;
   const sheets = useMemo(
     () =>
       buildArchitectureSheets({

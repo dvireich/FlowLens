@@ -22,6 +22,8 @@ import { fileURLToPath } from "node:url";
  * PERF_FRAME_TOLERANCE_MS on top (default 0.5ms locally, 1.5ms when CI is set). A single
  * dropped frame is ~33ms, so the gate still fails when more than 5% of frames are dropped.
  * The whole interaction sequence runs PERF_RUNS times (default 2) and the best run is judged.
+ * The targets run one after another (`npm run test:perf` passes --workers=1): two side by side
+ * would share one CPU and compositor and measure each other, not the map.
  * An ungated "idle" phase (no input) is reported first to separate always-on work, such as
  * infinite CSS animations, from the cost of the interactions themselves.
  *
