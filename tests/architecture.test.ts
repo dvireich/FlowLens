@@ -1990,6 +1990,11 @@ describe("Design drafts: checked against the real layers, kept per repository", 
       expect(guarded.map((p) => p.name)).toEqual([other.name]);
       expect(guarded[0]!.files).toEqual(expect.arrayContaining(filesInLayer(other)));
       // It can still be let in from Review, like any part.
+      const historic = engine as unknown as { designDraft: DesignDraft };
+      historic.designDraft = {
+        ...historic.designDraft,
+        alsoAffects: historic.designDraft.alsoAffects!.map((a) => (a.layerId === other.id ? { ...a, guard: { ...a.guard!, files: [...a.guard!.files, "src/was-here.ts"] } } : a))
+      };
       expect(engine.includeAlsoAffected({ layerId: other.id, include: true, seen: seen() }).ok).toBe(true);
       expect(keptOutParts(engine.getDesignDraft()!, snap.architecture!)).toEqual([]);
       expect(engine.includeAlsoAffected({ layerId: other.id, include: false, seen: seen() }).ok).toBe(true);
@@ -1997,6 +2002,8 @@ describe("Design drafts: checked against the real layers, kept per repository", 
       const again = engine.getDesignDraft()!.alsoAffects!.find((a) => a.layerId === other.id)!;
       expect([again.earlier, again.included, again.why]).toEqual([true, undefined, quiet.ok && quiet.draft.alsoAffects![0]!.why]);
       expect(again.guard?.files).toEqual(expect.arrayContaining(filesInLayer(other)));
+      // A file it guarded before, no longer in it, is still guarded after the answer.
+      expect(again.guard?.files).toContain("src/was-here.ts");
       // Two parts the map regrouped into one layer: one entry, guarding what both did.
       const leaf = (function find(layers: readonly ArchitectureLayerNode[]): ArchitectureLayerNode | undefined {
         for (const l of layers) {
@@ -2016,6 +2023,14 @@ describe("Design drafts: checked against the real layers, kept per repository", 
       );
       expect(merged.map((a) => a.layerId)).toEqual([leaf.id]);
       expect(merged[0]!.guard?.files).toEqual(expect.arrayContaining([...filesInLayer(leaf), "src/gone-a.ts", "src/gone-b.ts"]));
+      // A part regrouped onto a layer already listed is one row, in either order: the listed one's say, both guards.
+      const listed = { layerId: leaf.id, why: "Listed.", guard: { name: leaf.name, files: ["src/listed.ts"] } };
+      const vanished = { layerId: "gone-c", why: "C", earlier: true, guard: { name: "C", files: [first!, "src/gone-c.ts"] } };
+      for (const order of [[vanished, listed], [listed, vanished]]) {
+        const one = rehomeAlsoAffected(order, snap.architecture!, level.id);
+        expect(one.map((a) => [a.layerId, a.why, a.earlier])).toEqual([[leaf.id, "Listed.", undefined]]);
+        expect(one[0]!.guard?.files).toEqual(expect.arrayContaining(["src/listed.ts", "src/gone-c.ts", first!]));
+      }
       // Named again, it is the AI's to ask about once more: one entry, no longer "earlier".
       answer = JSON.stringify({ understood: "Rename the first part.", edits: [rename], alsoAffects: [{ layerId: other.id, why }] });
       const back = await engine.draftChange({ levelId: level.id, intent: "And pass the name on" });

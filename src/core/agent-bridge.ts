@@ -854,9 +854,9 @@ function contentPrint(repoPath: string, paths: Iterable<string>): Map<string, st
   const print = new Map<string, string | null>();
   for (const file of paths) {
     try {
-      print.set(pathKey(file), createHash("sha1").update(fs.readFileSync(path.join(repoPath, file))).digest("hex"));
+      print.set(slash(file), createHash("sha1").update(fs.readFileSync(path.join(repoPath, file))).digest("hex"));
     } catch {
-      print.set(pathKey(file), null);
+      print.set(slash(file), null);
     }
   }
   return print;
@@ -1031,9 +1031,10 @@ export async function executeAgentChanges(
         const committed = head === before.head ? [] : await committedPaths(root, before.head || null, head);
         // Read by the paths as they are (a case-sensitive disk), compared by pathKey.
         const now = contentPrint(root, before.watched);
+        const printed = new Set([...print.keys()].map(pathKey));
         const changed = [
           ...[...print].filter(([file, hash]) => now.get(file) !== hash).map(([file]) => file),
-          ...(after ?? []).filter((p) => !print.has(pathKey(p)) && !status.has(pathKey(p))),
+          ...(after ?? []).filter((p) => !printed.has(pathKey(p)) && !status.has(pathKey(p))),
           ...(committed ?? [])
         ];
         // Unreadable status, or commits that can't be read: not taken on trust.
@@ -1075,6 +1076,8 @@ export async function executeAgentChanges(
   let failure: NonNullable<AgentRunState["failure"]> = "git";
   // Set when the change is refused after it was committed: the branch then goes too.
   let dropBranch = false;
+  // The copy (and its new branch) exists: only then is there a branch of this run to take away.
+  let copied = false;
 
   try {
     emit(
@@ -1158,6 +1161,7 @@ export async function executeAgentChanges(
     if (wtAdd.code !== 0) {
       throw new Error(`Failed to create Git worktree: ${wtAdd.stderr}`);
     }
+    copied = true;
     // What the copy starts from: whatever the agent does (commits included), the change is measured from here.
     const startSha = (await runCmd("git", ["rev-parse", "HEAD"], worktreeDir)).stdout.trim();
 
@@ -1280,8 +1284,8 @@ export async function executeAgentChanges(
     );
     return state;
   } catch (err: unknown) {
-    // Stopped before anything was committed: the empty branch it started is not left behind.
-    if (!state.commitSha) dropBranch = true;
+    // Stopped before anything was committed: the empty branch its copy started is not left behind.
+    if (copied && !state.commitSha) dropBranch = true;
     state.status = "failed";
     state.finishedAt = new Date().toISOString();
     state.error = err instanceof Error ? err.message : String(err);
