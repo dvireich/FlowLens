@@ -39,7 +39,7 @@ import { keepProductNames, readProductNames } from "../src/core/scenario-synthes
 import { runCmd } from "../src/core/git-utils.js";
 import { produceArchitectureLayerOverlays, withArchitectureOverlayCounts } from "../src/core/map-layers.js";
 import type { ArchitectureDraftLayer } from "../src/core/architecture-model.js";
-import type { ArchitectureLayerNode, MoleCodeSnapshot } from "../src/core/types.js";
+import type { ArchitectureLayerNode, DesignDelta, MoleCodeSnapshot } from "../src/core/types.js";
 import { startMoleCodeServer } from "../src/server/http-server.js";
 import { LANGUAGES, stripBidiIsolates } from "../src/i18n/index.js";
 
@@ -1973,9 +1973,159 @@ describe("Design drafts: checked against the real layers, kept per repository", 
     expect(prompts[prompts.length - 1]).toContain('"current":');
     expect(revised.ok && revised.draft.intents).toEqual(["Rename it to Storefront", "Drop the cache"]);
 
-    expect(engine.dropDraftEdit(draft2!.edits[0]!.id)).toEqual({ ok: true });
+    // Dropping the last change keeps an empty draft until it is discarded.
+    const emptied = engine.dropDraftEdit(draft2!.edits[0]!.id);
+    expect(emptied.ok && emptied.draft.edits).toEqual([]);
+    expect(engine.discardDraftByUser()).toEqual({ ok: true });
     expect(fs.existsSync(file)).toBe(false);
     expect((await engine.getSnapshot()).designDraft).toBeUndefined();
+    engine.dispose();
+  }, 60_000);
+
+  it("takes changes drawn on the map, checked like the AI's, and steps back through them with Undo", async () => {
+    const repo = await draftRepo("draft-tweaks", SHOP);
+    let answer = "";
+    const engine = new MoleCodeEngine({
+      watch: false,
+      initialTarget: { cwd: repo },
+      language: "en",
+      draftCompleteFn: async () => ({ text: answer })
+    });
+    const snap = await engine.initialize();
+    // The draft on screen, as the map names it.
+    const seen = () => {
+      const d = engine.getDesignDraft()!;
+      return { revision: `${d.id}@${d.updatedAt}`, target: reviewedTargetOf(snap.target) };
+    };
+    const tweak = (delta: DesignDelta, replaceEditId?: string) => engine.tweakDraft({ delta, replaceEditId, seen: seen() });
+    const layers = snap.architecture!.layers;
+    const caller = layers.find((l) => l.calls.length > 0)!;
+    const callee = caller.calls[0]!.toLayerId;
+    answer = JSON.stringify({
+      understood: "Add an audit log.",
+      edits: [{ op: "add-layer", name: "Audit log", purpose: "Keeps who changed what.", calls: [], calledBy: [caller.id], reason: "So we know who changed an order." }]
+    });
+    const drawn = await engine.draftChange({ intent: "Add an audit log" });
+    expect(drawn.ok && drawn.draft.undoable).toBe(0);
+    const original = engine.getDesignDraft()!;
+    const audit = original.edits[0]!;
+    expect(engine.undoDraft(seen())).toMatchObject({ ok: false, errors: [{ code: "nothingToUndo" }] });
+
+    // Bound to the draft on screen: an older revision, or another view, is refused and changes nothing.
+    const shown = seen();
+    expect(engine.tweakDraft({ delta: { op: "remove-call", fromId: caller.id, toId: callee }, seen: { ...shown, target: "elsewhere|main" } })).toMatchObject({
+      ok: false,
+      errors: [{ code: "draftChanged" }]
+    });
+    expect(engine.undoDraft(undefined)).toMatchObject({ ok: false, errors: [{ code: "draftChanged" }] });
+
+    // × on a call: the user's own edit, already kept; the same click twice is one change.
+    const cut = tweak({ op: "remove-call", fromId: caller.id, toId: callee });
+    expect(cut.ok && cut.draft.edits.map((e) => [e.delta.op, e.byUser ?? false, e.kept ?? false])).toEqual([
+      ["add-layer", false, false],
+      ["remove-call", true, true]
+    ]);
+    expect(cut.ok && cut.draft.undoable).toBe(1);
+    const twice = tweak({ op: "remove-call", fromId: caller.id, toId: callee });
+    expect(twice.ok && [twice.draft.edits.length, twice.draft.undoable]).toEqual([2, 1]);
+    // The answer to a change made on an older revision is refused once a newer one exists.
+    expect(engine.tweakDraft({ delta: { op: "rename-layer", layerId: caller.id, name: "Shop" }, seen: shown }).ok).toBe(false);
+    // Drawing the same call again takes the removal back instead of stacking both.
+    const back = tweak({ op: "add-call", fromId: caller.id, toId: callee });
+    expect(back.ok && back.draft.edits.map((e) => e.delta.op)).toEqual(["add-layer"]);
+    // ...and a call the user drew by hand is not remembered as dropped.
+    expect(engine.getDesignDraft()!.dropped).toBeUndefined();
+    // A new name for the AI's new layer rewrites that edit and keeps its reason.
+    const renamed = tweak({ ...(audit.delta as Extract<DesignDelta, { op: "add-layer" }>), name: "Change trail" }, audit.id);
+    expect(renamed.ok && renamed.draft.edits.map((e) => [e.id, (e.delta as { name?: string }).name, e.reason])).toEqual([
+      [audit.id, "Change trail", "So we know who changed an order."]
+    ]);
+    // Checked like the AI's edits: a call to a layer that isn't there is refused and changes nothing.
+    const before = engine.getDesignDraft()!;
+    expect(tweak({ op: "add-call", fromId: caller.id, toId: "nowhere" }).ok).toBe(false);
+    expect(engine.getDesignDraft()).toEqual(before);
+    // The earlier revisions stay with the draft, never on the map.
+    expect((await engine.getSnapshot()).designDraft).not.toHaveProperty("history");
+
+    // Undo walks back one change at a time to the AI's draft, each with a new revision time.
+    expect(engine.undoDraft(seen()).ok).toBe(true);
+    expect(engine.undoDraft(seen()).ok).toBe(true);
+    const undone = engine.undoDraft(seen());
+    expect(undone.ok && undone.draft.edits).toEqual(original.edits);
+    expect(undone.ok && undone.draft.updatedAt).not.toBe(original.updatedAt);
+    expect(undone.ok && undone.draft.undoable).toBe(0);
+
+    // Dropping the last change leaves an empty draft (nothing to build) that Undo brings back.
+    const empty = engine.dropDraftEdit(audit.id);
+    expect(empty.ok && [empty.draft.edits.length, empty.draft.undoable]).toEqual([0, 1]);
+    expect(fs.existsSync(designDraftFile(repo))).toBe(true);
+    const restored = engine.undoDraft(seen());
+    expect(restored.ok && restored.draft.edits.map((e) => e.id)).toEqual([audit.id]);
+
+    // A change the user dropped and then draws again by hand is wanted again: no longer dropped.
+    answer = JSON.stringify({
+      understood: "Stop the call.",
+      edits: [{ op: "remove-call", fromId: caller.id, toId: callee, reason: "It goes through the log now." }]
+    });
+    const withCut = await engine.draftChange({ intent: "Stop that call too" });
+    const aiCut = withCut.ok ? withCut.draft.edits.find((e) => e.delta.op === "remove-call")! : undefined;
+    expect(engine.dropDraftEdit(aiCut!.id).ok).toBe(true);
+    expect(engine.getDesignDraft()!.dropped?.map((d) => d.delta.op)).toEqual(["remove-call"]);
+    expect(tweak({ op: "remove-call", fromId: caller.id, toId: callee }).ok).toBe(true);
+    expect(engine.getDesignDraft()!.dropped).toBeUndefined();
+
+    // Only the last revisions are kept.
+    for (let i = 0; i < 25; i += 1) {
+      expect(tweak({ op: "rename-layer", layerId: caller.id, name: `Shop ${i}` }).ok).toBe(true);
+    }
+    const many = engine.getDesignDraft()!;
+    expect(many.undoable).toBe(20);
+    // Renaming the same layer again replaces its rename rather than adding another.
+    expect(many.edits.filter((e) => e.delta.op === "rename-layer")).toHaveLength(1);
+    engine.dispose();
+  }, 60_000);
+
+  it("keeps the changes drawn by hand through a refine, unless the request is about them, and says which no longer fit", async () => {
+    const repo = await draftRepo("draft-carry", SHOP);
+    let answer = "";
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, language: "en", draftCompleteFn: async () => ({ text: answer }) });
+    const snap = await engine.initialize();
+    const seen = () => {
+      const d = engine.getDesignDraft()!;
+      return { revision: `${d.id}@${d.updatedAt}`, target: reviewedTargetOf(snap.target) };
+    };
+    const layers = snap.architecture!.layers;
+    const caller = layers.find((l) => l.calls.length > 0)!;
+    const callee = caller.calls[0]!.toLayerId;
+    const other = layers.find((l) => l.id !== caller.id && l.id !== callee)!;
+    const auditLog = { op: "add-layer", name: "Audit log", purpose: "Keeps who changed what.", calls: [], calledBy: [caller.id], reason: "Who changed what." };
+    answer = JSON.stringify({ understood: "Add an audit log.", edits: [auditLog] });
+    await engine.draftChange({ intent: "Add an audit log" });
+    const handCut = engine.tweakDraft({ delta: { op: "remove-call", fromId: caller.id, toId: callee }, seen: seen() });
+    expect(handCut.ok).toBe(true);
+
+    // The model leaves the hand-drawn cut out of its answer: it comes back as the user drew it.
+    answer = JSON.stringify({ understood: "Add an audit log and cache prices.", edits: [auditLog, { op: "change-behaviour", layerId: other.id, what: "Caches prices", reason: "Faster." }] });
+    const refined = await engine.draftChange({ intent: "Also cache prices" });
+    expect(refined.ok && refined.draft.edits.filter((e) => e.byUser).map((e) => e.delta)).toEqual([
+      { op: "remove-call", fromId: caller.id, toId: callee }
+    ]);
+    expect(refined.ok && refined.draft.lostHandEdits).toBeUndefined();
+
+    // A request that names a layer the cut touches decides about it: the model may take it back.
+    answer = JSON.stringify({ understood: "Keep the call after all.", edits: [auditLog] });
+    const takenBack = await engine.draftChange({ intent: `Keep ${caller.name} calling ${layers.find((l) => l.id === callee)!.name}` });
+    expect(takenBack.ok && takenBack.draft.edits.some((e) => e.byUser)).toBe(false);
+
+    // A hand change that no longer fits the model's new answer is left out, and said.
+    expect(engine.tweakDraft({ delta: { op: "rename-layer", layerId: other.id, name: "Price rules" }, seen: seen() }).ok).toBe(true);
+    answer = JSON.stringify({ understood: "Fold it away.", edits: [{ op: "remove-layer", layerId: other.id, reason: "Not needed." }] });
+    const lost = await engine.draftChange({ intent: "Simplify the design" });
+    expect(lost.ok && lost.draft.edits.some((e) => e.byUser)).toBe(false);
+    expect(lost.ok && lost.draft.lostHandEdits?.length).toBe(1);
+    // Said once: the next change does not repeat it.
+    const next = engine.keepDraftEdit(engine.getDesignDraft()!.edits[0]!.id);
+    expect(next.ok && next.draft.lostHandEdits).toBeUndefined();
     engine.dispose();
   }, 60_000);
 

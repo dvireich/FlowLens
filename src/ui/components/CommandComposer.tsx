@@ -19,6 +19,23 @@ import type { AnswerLink, AnswerLinkLookup } from "../answerLinks";
 import type { DeepQuestionRequest, DeepQuestionResponse, MoleCodeSnapshot } from "../types";
 import { AskAnswerPanel, type AskAnswer } from "./AskAnswerPanel";
 
+/** How long a question waits for the new map before it is asked again on whatever is on screen. */
+const NEW_MAP_WAIT_MS = 4_000;
+
+/** Resolves once the map on screen is another reading than `asked` (or after a short wait). */
+function untilMapMovesOn(shown: () => string, asked: string, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const check = () => {
+      if (signal.aborted || shown() !== asked || Date.now() - started > NEW_MAP_WAIT_MS) {
+        window.clearInterval(id);
+        resolve();
+      }
+    };
+    const id = window.setInterval(check, 100);
+    check();
+  });
+}
 /** A question as it was asked: what Try again asks again. */
 interface AskRequest {
   question: string;
@@ -227,9 +244,9 @@ export function CommandComposer({
       controllerRef.current = controller;
       const current = () => controllerRef.current === controller;
       setAsk({ question, status: "thinking", startedAt: Date.now(), scopeLabel, matchedFlowTitle });
-      try {
+      const askFromShownMap = () => {
         const shown = shownSnapshotRef.current;
-        const res = await onAskSystem(req, {
+        return onAskSystem(req, {
           from: {
             snapshotId: snapshotIdOf(shown),
             analysis: snapshotAnalysisOf(shown),
@@ -241,6 +258,18 @@ export function CommandComposer({
             if (current()) setAsk((prev) => (prev ? { ...prev, stage } : prev));
           }
         });
+      };
+      try {
+        let res: DeepQuestionResponse;
+        try {
+          res = await askFromShownMap();
+        } catch (err) {
+          // The code was read anew while it was asked: asked again, once, about the map now on screen.
+          if (!(err instanceof AskFailed) || err.kind !== "moved" || !current()) throw err;
+          await untilMapMovesOn(() => snapshotAnalysisOf(shownSnapshotRef.current), err.askedAnalysis, controller.signal);
+          if (!current()) return;
+          res = await askFromShownMap();
+        }
         if (!current()) return;
         // A grounded question is already about what the user sees. The answer never opens a card by
         // itself (a card the user closed must stay closed): its journey chip opens it when clicked.
@@ -348,6 +377,8 @@ export function CommandComposer({
       className="fl-composer-dock is-permanent-glass"
       data-testid="chrome-composer-dock"
       data-mode={mode}
+      // The map a question would be asked from (its snapshot), as committed on screen.
+      data-snapshot-id={snapshotIdOf(snapshot) || undefined}
     >
       {draftBar}
 

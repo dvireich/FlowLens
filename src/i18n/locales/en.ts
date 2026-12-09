@@ -550,7 +550,8 @@ export const en = {
       failures: {
         offline: "MoleCode can't be reached. Check that it's still running, then try again.",
         server: "Something went wrong while answering. Try again.",
-        moved: "MoleCode read the code again while you asked. Ask again to get an answer about the map you see now."
+        moved: "MoleCode read the code again while you asked. Ask again to get an answer about the map you see now.",
+        gone: "What you asked about isn't on the map any more. Select it again on the map you see now, then ask."
       },
       stopped: "Stopped",
       stoppedHint: "Ask again whenever you like",
@@ -1259,6 +1260,7 @@ export const en = {
     errors: {
       unknownOp: "MoleCode does not know that design change.",
       unknownEdit: "That change is no longer in the draft.",
+      nothingToUndo: "There is nothing to undo: this is how the draft started.",
       noDraft: "There is no draft to build.",
       draftEmpty: "The draft has no changes left.",
       intentEmpty: "Describe the change first.",
@@ -1332,7 +1334,20 @@ export const en = {
       discard: "Discard draft",
       discarded: "Draft discarded",
       stale: "The map was drawn again, so this draft no longer fits it.",
-      redraw: "Draw again"
+      redraw: "Draw again",
+      undo: "Undo",
+      undoHint: "Step back to the draft before your last change (Ctrl+Z)",
+      undone: "Back to the draft before your last change",
+      empty: "Every change is dropped. Undo brings the last one back, or describe a new change.",
+      nothingToBuild: "Nothing to build yet: every change is dropped",
+      handEditsLost: "A change you drew no longer fits, so it was left out: {list}"
+    },
+    tweaks: {
+      removeCall: "Take away the call from {from} to {to}",
+      connect: "Draw a call from {name}",
+      connectHint: "Drag to the layer {name} should call, or press here and then choose it",
+      connecting: "Choose the layer {name} should call. Esc stops.",
+      connectTo: "Make {from} call {to}"
     },
     popover: {
       why: "Why:",
@@ -1343,6 +1358,10 @@ export const en = {
       kept: "Kept",
       drop: "Drop",
       dropHint: "Drop this change (Delete)",
+      rename: "Rename",
+      renameLabel: "New name",
+      renameSave: "Save",
+      byUser: "You drew this on the map.",
       close: "Close"
     }
   },

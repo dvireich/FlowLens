@@ -1468,7 +1468,7 @@ describe("Stopping a model call", () => {
       () => undefined
     );
     groups.track(42);
-    expect(groups.stop(42)).toBe(false);
+    expect(groups.stop(42)).toBe("gone");
     expect(groups.has(42)).toBe(false);
     // The id comes back for another process: exiting kills only what is tracked, and it isn't.
     gone.clear();
@@ -1482,12 +1482,31 @@ describe("Stopping a model call", () => {
       (run) => (finalKill = run)
     );
     stubborn.track(7);
-    expect(stubborn.stop(7)).toBe(true);
+    expect(stubborn.stop(7)).toBe("sent");
     stubborn.exited(7);
     expect(stubborn.has(7)).toBe(true);
     finalKill!();
     expect(signals).toEqual(["-7:SIGTERM", "-7:SIGKILL"]);
     expect(stubborn.has(7)).toBe(false);
+
+    // A refusal other than "no such group" (EPERM) is reported, and SIGKILL still follows.
+    const reports: string[] = [];
+    let escalate: (() => void) | undefined;
+    const refused = new ProcessGroups(
+      (pid, signal) => {
+        signals.push(`${pid}:${signal}`);
+        if (signal === "SIGTERM") throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+      },
+      (run) => (escalate = run),
+      (message) => reports.push(message)
+    );
+    refused.track(9);
+    expect(refused.stop(9)).toBe("refused");
+    expect(refused.has(9)).toBe(true);
+    expect(reports).toEqual([expect.stringContaining("EPERM")]);
+    escalate!();
+    expect(signals.slice(-2)).toEqual(["-9:SIGTERM", "-9:SIGKILL"]);
+    expect(refused.has(9)).toBe(false);
   });
 
   it("ends the CLI itself, not only the shell that started it (a .cmd shim on Windows, a wrapper script elsewhere)", async () => {

@@ -806,6 +806,83 @@ html.fl-map-interacting .fl-arch-plane * {
   color: #fff;
 }
 
+/* ---- Changing the draft by hand: scissors on a call, a handle on a card's outgoing side ----------
+   Quiet until pointed at or focused (no opacity: colours only, nothing extra to composite), so the
+   draft's own marks stay the loudest thing on the level. */
+.fl-draft-tweak-cut,
+.fl-draft-tweak-handle {
+  position: absolute;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: var(--fl-bg-surface);
+  color: rgba(148, 163, 184, 0.55);
+  cursor: pointer;
+}
+[data-theme="light"] .fl-draft-tweak-cut,
+[data-theme="light"] .fl-draft-tweak-handle {
+  border-color: rgba(71, 85, 105, 0.2);
+  color: rgba(71, 85, 105, 0.5);
+}
+.fl-draft-tweak-cut:hover,
+.fl-draft-tweak-cut:focus-visible {
+  border-color: var(--fl-rose);
+  color: var(--fl-rose);
+}
+.fl-draft-tweak-handle {
+  cursor: crosshair;
+  touch-action: none;
+}
+.fl-draft-tweak-handle:hover,
+.fl-draft-tweak-handle:focus-visible,
+.fl-draft-tweak-handle.is-connecting {
+  border-color: var(--fl-amber);
+  color: var(--fl-amber);
+}
+.fl-draft-tweak-handle.is-connecting {
+  border-width: 2px;
+}
+.fl-draft-tweak-cut:focus-visible,
+.fl-draft-tweak-handle:focus-visible,
+.fl-draft-tweak-target:focus-visible {
+  outline: 2px solid var(--fl-amber);
+  outline-offset: 2px;
+}
+.fl-draft-tweak-target {
+  position: absolute;
+  z-index: 7;
+  padding: 0;
+  border-radius: 12px;
+  border: 2px dashed var(--fl-amber-border);
+  background: transparent;
+  cursor: pointer;
+}
+.fl-draft-tweak-target:hover,
+.fl-draft-tweak-target.is-over {
+  border-style: solid;
+  border-color: var(--fl-amber);
+}/* The call being drawn follows the pointer above everything. */
+.fl-draft-tweak-drag {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 60;
+  pointer-events: none;
+}
+.fl-draft-tweak-drag line {
+  stroke: #fbbf24;
+  stroke-width: 2;
+  stroke-dasharray: 7 6;
+}
+
 .fl-arch-plane.is-draft-hidden .fl-draft-only,
 .fl-arch-plane.is-draft-hidden .fl-arch-call.is-draft-add {
   visibility: hidden;

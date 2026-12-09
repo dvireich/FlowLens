@@ -630,7 +630,8 @@ var en = {
       failures: {
         offline: "MoleCode can't be reached. Check that it's still running, then try again.",
         server: "Something went wrong while answering. Try again.",
-        moved: "MoleCode read the code again while you asked. Ask again to get an answer about the map you see now."
+        moved: "MoleCode read the code again while you asked. Ask again to get an answer about the map you see now.",
+        gone: "What you asked about isn't on the map any more. Select it again on the map you see now, then ask."
       },
       stopped: "Stopped",
       stoppedHint: "Ask again whenever you like",
@@ -1251,6 +1252,7 @@ var en = {
     errors: {
       unknownOp: "MoleCode does not know that design change.",
       unknownEdit: "That change is no longer in the draft.",
+      nothingToUndo: "There is nothing to undo: this is how the draft started.",
       noDraft: "There is no draft to build.",
       draftEmpty: "The draft has no changes left.",
       intentEmpty: "Describe the change first.",
@@ -1324,7 +1326,20 @@ var en = {
       discard: "Discard draft",
       discarded: "Draft discarded",
       stale: "The map was drawn again, so this draft no longer fits it.",
-      redraw: "Draw again"
+      redraw: "Draw again",
+      undo: "Undo",
+      undoHint: "Step back to the draft before your last change (Ctrl+Z)",
+      undone: "Back to the draft before your last change",
+      empty: "Every change is dropped. Undo brings the last one back, or describe a new change.",
+      nothingToBuild: "Nothing to build yet: every change is dropped",
+      handEditsLost: "A change you drew no longer fits, so it was left out: {list}"
+    },
+    tweaks: {
+      removeCall: "Take away the call from {from} to {to}",
+      connect: "Draw a call from {name}",
+      connectHint: "Drag to the layer {name} should call, or press here and then choose it",
+      connecting: "Choose the layer {name} should call. Esc stops.",
+      connectTo: "Make {from} call {to}"
     },
     popover: {
       why: "Why:",
@@ -1335,6 +1350,10 @@ var en = {
       kept: "Kept",
       drop: "Drop",
       dropHint: "Drop this change (Delete)",
+      rename: "Rename",
+      renameLabel: "New name",
+      renameSave: "Save",
+      byUser: "You drew this on the map.",
       close: "Close"
     }
   },
@@ -3036,7 +3055,8 @@ var he = {
       failures: {
         offline: "\u05D0\u05D9\u05DF \u05D7\u05D9\u05D1\u05D5\u05E8 \u05DC-MoleCode. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05E9\u05D4\u05D5\u05D0 \u05E2\u05D3\u05D9\u05D9\u05DF \u05E4\u05D5\u05E2\u05DC \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
         server: "\u05DE\u05E9\u05D4\u05D5 \u05D4\u05E9\u05EA\u05D1\u05E9 \u05D1\u05D6\u05DE\u05DF \u05D4\u05DB\u05EA\u05D9\u05D1\u05D4 \u05E9\u05DC \u05D4\u05EA\u05E9\u05D5\u05D1\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
-        moved: "MoleCode \u05E7\u05E8\u05D0 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05DE\u05D7\u05D3\u05E9 \u05D1\u05D6\u05DE\u05DF \u05D4\u05E9\u05D0\u05DC\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D5\u05D1 \u05DB\u05D3\u05D9 \u05DC\u05E7\u05D1\u05DC \u05EA\u05E9\u05D5\u05D1\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4 \u05E9\u05DE\u05D5\u05E6\u05D2\u05EA \u05E2\u05DB\u05E9\u05D9\u05D5."
+        moved: "MoleCode \u05E7\u05E8\u05D0 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05DE\u05D7\u05D3\u05E9 \u05D1\u05D6\u05DE\u05DF \u05D4\u05E9\u05D0\u05DC\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D5\u05D1 \u05DB\u05D3\u05D9 \u05DC\u05E7\u05D1\u05DC \u05EA\u05E9\u05D5\u05D1\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4 \u05E9\u05DE\u05D5\u05E6\u05D2\u05EA \u05E2\u05DB\u05E9\u05D9\u05D5.",
+        gone: "\u05DE\u05D4 \u05E9\u05E9\u05D0\u05DC\u05EA \u05E2\u05DC\u05D9\u05D5 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05E0\u05DE\u05E6\u05D0 \u05D1\u05DE\u05E4\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05D7\u05D5\u05E8 \u05D0\u05D5\u05EA\u05D5 \u05E9\u05D5\u05D1 \u05D1\u05DE\u05E4\u05D4 \u05E9\u05DE\u05D5\u05E6\u05D2\u05EA \u05E2\u05DB\u05E9\u05D9\u05D5 \u05D5\u05D0\u05D6 \u05DC\u05E9\u05D0\u05D5\u05DC."
       },
       stopped: "\u05E0\u05E2\u05E6\u05E8",
       stoppedHint: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05D0\u05D5\u05DC \u05E9\u05D5\u05D1 \u05DE\u05EA\u05D9 \u05E9\u05E8\u05D5\u05E6\u05D9\u05DD",
@@ -3663,6 +3683,7 @@ var he = {
     },
     errors: {
       unknownOp: "MoleCode \u05DC\u05D0 \u05DE\u05DB\u05D9\u05E8 \u05D0\u05EA \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05E2\u05D9\u05E6\u05D5\u05D1 \u05D4\u05D6\u05D4.",
+      nothingToUndo: "\u05D0\u05D9\u05DF \u05DE\u05D4 \u05DC\u05D1\u05D8\u05DC: \u05DB\u05DA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D4\u05EA\u05D7\u05D9\u05DC\u05D4.",
       unknownEdit: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05D1\u05D8\u05D9\u05D5\u05D8\u05D4.",
       noDraft: "\u05D0\u05D9\u05DF \u05D8\u05D9\u05D5\u05D8\u05D4 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4.",
       draftEmpty: "\u05DC\u05D0 \u05E0\u05E9\u05D0\u05E8\u05D5 \u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D1\u05D8\u05D9\u05D5\u05D8\u05D4.",
@@ -3737,7 +3758,20 @@ var he = {
       discard: "\u05DE\u05D7\u05D9\u05E7\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4",
       discarded: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E0\u05DE\u05D7\u05E7\u05D4",
       stale: "\u05D4\u05DE\u05E4\u05D4 \u05E9\u05D5\u05E8\u05D8\u05D8\u05D4 \u05DE\u05D7\u05D3\u05E9, \u05D5\u05DC\u05DB\u05DF \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05EA\u05D0\u05D9\u05DE\u05D4 \u05DC\u05D4.",
-      redraw: "\u05DC\u05E9\u05E8\u05D8\u05D8 \u05E9\u05D5\u05D1"
+      redraw: "\u05DC\u05E9\u05E8\u05D8\u05D8 \u05E9\u05D5\u05D1",
+      undo: "\u05D1\u05D9\u05D8\u05D5\u05DC",
+      undoHint: "\u05D7\u05D6\u05E8\u05D4 \u05DC\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05DC\u05E4\u05E0\u05D9 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF (Ctrl+Z)",
+      undone: "\u05D7\u05D6\u05E8\u05E0\u05D5 \u05DC\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05DC\u05E4\u05E0\u05D9 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF",
+      empty: "\u05DB\u05DC \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D4\u05D5\u05E1\u05E8\u05D5. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05D8\u05DC \u05DB\u05D3\u05D9 \u05DC\u05D4\u05D7\u05D6\u05D9\u05E8 \u05D0\u05EA \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF, \u05D0\u05D5 \u05DC\u05EA\u05D0\u05E8 \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D7\u05D3\u05E9.",
+      nothingToBuild: "\u05D0\u05D9\u05DF \u05E2\u05D3\u05D9\u05D9\u05DF \u05DE\u05D4 \u05DC\u05D1\u05E0\u05D5\u05EA: \u05DB\u05DC \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D4\u05D5\u05E1\u05E8\u05D5",
+      handEditsLost: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E9\u05E9\u05E8\u05D8\u05D8\u05EA \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05EA\u05D0\u05D9\u05DD, \u05D5\u05DC\u05DB\u05DF \u05D4\u05D5\u05D0 \u05D4\u05D5\u05E1\u05E8: {list}"
+    },
+    tweaks: {
+      removeCall: "\u05DC\u05D4\u05E4\u05E1\u05D9\u05E7 \u05D0\u05EA \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 \u05DE-{from} \u05D0\u05DC {to}",
+      connect: "\u05DC\u05E9\u05E8\u05D8\u05D8 \u05E7\u05E8\u05D9\u05D0\u05D4 \u05DE-{name}",
+      connectHint: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D2\u05E8\u05D5\u05E8 \u05D0\u05DC \u05D4\u05E9\u05DB\u05D1\u05D4 \u05E9-{name} \u05E6\u05E8\u05D9\u05DB\u05D4 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05DC\u05D4, \u05D0\u05D5 \u05DC\u05DC\u05D7\u05D5\u05E5 \u05DB\u05D0\u05DF \u05D5\u05D0\u05D6 \u05DC\u05D1\u05D7\u05D5\u05E8 \u05D0\u05D5\u05EA\u05D4",
+      connecting: "\u05D1\u05D7\u05E8\u05D5 \u05D0\u05EA \u05D4\u05E9\u05DB\u05D1\u05D4 \u05E9-{name} \u05E6\u05E8\u05D9\u05DB\u05D4 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05DC\u05D4. Esc \u05DE\u05E4\u05E1\u05D9\u05E7.",
+      connectTo: "\u05E9-{from} \u05EA\u05E7\u05E8\u05D0 \u05DC-{to}"
     },
     popover: {
       why: "\u05DC\u05DE\u05D4:",
@@ -3748,6 +3782,10 @@ var he = {
       kept: "\u05D4\u05D5\u05E9\u05D0\u05E8",
       drop: "\u05DC\u05D4\u05E1\u05D9\u05E8",
       dropHint: "\u05D4\u05E1\u05E8\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D6\u05D4 (Delete)",
+      rename: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E9\u05DD",
+      renameLabel: "\u05E9\u05DD \u05D7\u05D3\u05E9",
+      renameSave: "\u05E9\u05DE\u05D9\u05E8\u05D4",
+      byUser: "\u05E9\u05E8\u05D8\u05D8\u05EA \u05D0\u05EA \u05D6\u05D4 \u05E2\u05DC \u05D4\u05DE\u05E4\u05D4.",
       close: "\u05E1\u05D2\u05D9\u05E8\u05D4"
     }
   },
@@ -14903,9 +14941,11 @@ function escapeWinCmdArgument(arg) {
 var IS_WINDOWS = process.platform === "win32";
 var KILL_GRACE_MS = 2e3;
 var ProcessGroups = class {
-  constructor(kill = (pid, signal) => process.kill(pid, signal), later = (run, ms) => setTimeout(run, ms).unref()) {
+  constructor(kill = (pid, signal) => process.kill(pid, signal), later = (run, ms) => setTimeout(run, ms).unref(), report = (message) => process.stderr.write(`[molecode:ai] ${message}
+`)) {
     this.kill = kill;
     this.later = later;
+    this.report = report;
   }
   live = /* @__PURE__ */ new Set();
   stopping = /* @__PURE__ */ new Set();
@@ -14916,15 +14956,18 @@ var ProcessGroups = class {
   exited(group) {
     if (!this.stopping.has(group)) this.live.delete(group);
   }
-  /** SIGTERM to the whole group, then SIGKILL a moment later; false when the group was already gone. */
+  /**
+   * SIGTERM to the whole group, then SIGKILL a moment later. Says whether the group got it, was
+   * already gone, or refused it (it stays tracked, so SIGKILL is still tried).
+   */
   stop(group) {
     this.stopping.add(group);
-    if (!this.signal(group, "SIGTERM")) return false;
+    const sent = this.signal(group, "SIGTERM");
+    if (sent === "gone") return sent;
     this.later(() => {
-      this.signal(group, "SIGKILL");
-      this.forget(group);
+      if (this.signal(group, "SIGKILL") !== "refused") this.forget(group);
     }, KILL_GRACE_MS);
-    return true;
+    return sent;
   }
   killAll() {
     for (const group of [...this.live]) this.signal(group, "SIGKILL");
@@ -14932,13 +14975,22 @@ var ProcessGroups = class {
   has(group) {
     return this.live.has(group) || this.stopping.has(group);
   }
+  /**
+   * Only a group that no longer exists (ESRCH) is forgotten at once, so its id is never signalled
+   * again once reused. Any other refusal is reported and the group kept, so SIGKILL still follows.
+   */
   signal(group, signal) {
     try {
       this.kill(-group, signal);
-      return true;
-    } catch {
-      this.forget(group);
-      return false;
+      return "sent";
+    } catch (err) {
+      const code = err.code;
+      if (code === "ESRCH") {
+        this.forget(group);
+        return "gone";
+      }
+      this.report(`could not send ${signal} to process group ${group}: ${code ?? err.message}`);
+      return "refused";
     }
   }
   forget(group) {
@@ -14966,7 +15018,7 @@ function killProcessTree(child) {
     killer.on("error", () => child.kill());
     return;
   }
-  if (!processGroups.stop(child.pid)) child.kill();
+  if (processGroups.stop(child.pid) !== "sent") child.kill();
 }
 function withStop(timeout, stop) {
   if (!stop) return timeout;
@@ -16444,6 +16496,12 @@ function buildElementContext(snapshot, req, t) {
     const flowContext = buildScenarioContext(snapshot, scenario, t);
     flowContext.referencedFiles.forEach((f) => referencedFiles.add(f));
     sections.push(flowContext.contextMarkdown);
+    const askedStep = scenario.id === req.elementId ? void 0 : scenario.steps.find((st) => st.id === req.elementId);
+    if (askedStep) {
+      sections.push(
+        `Selected step: ${askedStep.title} (step ${askedStep.order}). The question is about this step; the other steps are context.`
+      );
+    }
     deterministicSummary = flowContext.deterministicSummary;
   } else if (archLayer) {
     const files = filesInLayer(archLayer);
@@ -21675,7 +21733,8 @@ function isDraft(value) {
   return Boolean(
     d && typeof d.id === "string" && typeof d.levelId === "string" && typeof d.understood === "string" && typeof d.updatedAt === "string" && (d.source === "ai" || d.source === "words") && d.scope && SCOPE_KINDS.has(d.scope.kind) && Array.isArray(d.intents) && d.intents.every((i) => typeof i === "string") && Array.isArray(d.edits) && d.edits.every(
       (e) => e && typeof e.id === "string" && typeof e.summary === "string" && Array.isArray(e.affectedFiles) && isDelta(e.delta)
-    ) && (d.baseCommit === void 0 || typeof d.baseCommit === "string") && (d.mapPrint === void 0 || typeof d.mapPrint === "string") && (d.dropped === void 0 || Array.isArray(d.dropped) && d.dropped.every((x) => x && typeof x.summary === "string" && isDelta(x.delta)))
+    ) && (d.baseCommit === void 0 || typeof d.baseCommit === "string") && (d.mapPrint === void 0 || typeof d.mapPrint === "string") && (d.dropped === void 0 || Array.isArray(d.dropped) && d.dropped.every((x) => x && typeof x.summary === "string" && isDelta(x.delta))) && // Earlier revisions are drafts themselves, one level deep (they carry no history of their own).
+    (d.history === void 0 || Array.isArray(d.history) && d.history.every((h) => isDraft(h) && h.history === void 0))
   );
 }
 function loadDesignDraft(repoPath) {
@@ -21903,6 +21962,25 @@ function findOwningLeaf(model, module) {
     return void 0;
   };
   return walk(model.layers);
+}
+function designLevelOf(delta, model) {
+  const view = designModelView(model);
+  switch (delta.op) {
+    case "add-layer":
+      return delta.parentId;
+    case "split-layer":
+    case "rename-layer":
+    case "remove-layer":
+    case "change-behaviour":
+      return view.parentOf(delta.layerId);
+    case "merge-layers":
+      return view.parentOf(delta.layerIds[0] ?? "");
+    case "move-module":
+      return view.parentOf(delta.toLayerId);
+    case "add-call":
+    case "remove-call":
+      return view.parentOf(delta.fromId);
+  }
 }
 function designAffectedFiles(delta, model) {
   const files = /* @__PURE__ */ new Set();
@@ -24235,7 +24313,20 @@ function writeSimulationCache(signature, value) {
 }
 
 // src/core/engine.ts
+var MAX_DRAFT_REVISIONS = 20;
+function draftForScreen(draft) {
+  if (!draft) return void 0;
+  const { history, ...rest } = draft;
+  return { ...rest, undoable: history?.length ?? 0 };
+}
 var PROGRESS_INTERVAL_MS = 100;
+function sameCodeRead(a, b) {
+  if (targetKey(a.target) !== targetKey(b.target)) return false;
+  if (a.revision.head !== b.revision.head || a.revision.base !== b.revision.base) return false;
+  if (a.revision.files.size !== b.revision.files.size) return false;
+  for (const [file, content] of a.revision.files) if (b.revision.files.get(file) !== content) return false;
+  return true;
+}
 async function resolveCommits(target) {
   const commitOf = async (ref) => {
     if (!ref || ref === "WORKING") return ref;
@@ -24513,8 +24604,16 @@ var MoleCodeEngine = class extends EventEmitter {
     if (this.snapshot && this.snapshot.language === target) return this.snapshot;
     return this.present(this.buildView(this.analysis, target), { skipIfUnchanged: false });
   }
-  /** Makes an analysis the current one. */
+  /**
+   * Makes an analysis the current one. A reading of exactly the same code of the same target (the
+   * watcher reading again after a save that changed nothing, with the map republished meanwhile)
+   * is the same reading: what was asked or opened from the map before still belongs to it.
+   */
   commitAnalysis(analysis) {
+    const before = this.analysis;
+    if (before && before !== analysis && sameCodeRead(before, analysis)) {
+      this.sameReading.set(analysis, this.sameReading.get(before) ?? before);
+    }
     this.analysis = analysis;
     this.emit("analysis", { target: analysis.target });
   }
@@ -24790,7 +24889,7 @@ var MoleCodeEngine = class extends EventEmitter {
       pinnedChanges: [...this.pinnedChanges],
       activeAgentRun: this.activeAgentRun,
       architecture: this.architecture && refinement ? { ...this.architecture, refinement } : this.architecture,
-      designDraft: this.draftOf(base.target.repoPath)
+      designDraft: draftForScreen(this.draftOf(base.target.repoPath))
     };
     const reading = this.readings.get(base) ?? (this.analysis && (this.sameReading.get(this.analysis) ?? this.analysis));
     if (reading) this.readings.set(composed, reading);
@@ -25039,6 +25138,12 @@ var MoleCodeEngine = class extends EventEmitter {
       ];
       source = usable?.source ?? "words";
     }
+    const carried = this.carryHandEdits((usable ?? redraw)?.edits ?? [], edits, {
+      model,
+      levelId,
+      request: redraw ? void 0 : { intent, scope }
+    });
+    edits = carried.edits;
     const draft = {
       id: usable?.id ?? redraw?.id ?? `draft-${randomUUID4().replace(/-/g, "").slice(0, 8)}`,
       levelId,
@@ -25052,14 +25157,15 @@ var MoleCodeEngine = class extends EventEmitter {
       updatedAt: now,
       ...dropped.length > 0 ? { dropped } : {},
       ...baseCommit ? { baseCommit } : {},
+      ...carried.lost.length > 0 ? { lostHandEdits: carried.lost } : {},
       mapPrint: architectureFingerprint(model)
     };
     if (edits.length === 0) return this.draftError([{ code: "draftEmpty" }]);
     if (!usable && !redraw && this.activeAgentRun && this.activeAgentRun.status !== "running") {
       this.activeAgentRun = void 0;
     }
-    this.storeDraft(repoPath, draft);
-    return { ok: true, draft: withDraftPlacement(draft, model) };
+    this.storeDraft(repoPath, draft, usable ?? redraw);
+    return { ok: true, draft: withDraftPlacement(draftForScreen(this.draftOf(repoPath)), model) };
   }
   /**
    * Draws a draft the map no longer fits (its layers were renamed or regrouped, for example when the
@@ -25078,7 +25184,9 @@ var MoleCodeEngine = class extends EventEmitter {
     const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : void 0;
     if (!snapshot || !model || !draft) return this.draftError([{ code: "noDraft" }]);
     const moved = this.codeMovedUnder(draft);
-    if (!withDraftPlacement(draft, model).stale && !moved && !this.regrouped(draft)) return { ok: true, draft: withDraftPlacement(draft, model) };
+    if (!withDraftPlacement(draft, model).stale && !moved && !this.regrouped(draft)) {
+      return { ok: true, draft: withDraftPlacement(draftForScreen(draft), model) };
+    }
     const run = (async () => {
       if (moved) {
         const before = { epoch: this.draftEpoch, repo: snapshot.target.repoPath, view: reviewedTargetOf(snapshot.target), revision: `${draft.id}@${draft.updatedAt}` };
@@ -25148,23 +25256,164 @@ var MoleCodeEngine = class extends EventEmitter {
     this.drafting = null;
     return true;
   }
-  /** Drops one edit from the draft (the whole draft when it was the last one). */
+  /**
+   * Drops one edit from the draft. Dropping the last one leaves an empty draft (nothing to build)
+   * that Undo can still step back from; only Discard ends the draft.
+   */
   dropDraftEdit(editId) {
     const snapshot = this.snapshot;
     const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : void 0;
     if (!snapshot || !draft) return this.draftError([{ code: "noDraft" }]);
     if (this.drafting || this.building) return this.draftError([{ code: "draftChanged" }]);
+    if (!draft.edits.some((e) => e.id === editId)) return this.draftError([{ code: "unknownEdit", subject: editId }]);
+    this.storeDraft(snapshot.target.repoPath, this.withoutEdit(draft, editId), draft);
+    return { ok: true, draft: this.snapshot.designDraft };
+  }
+  /**
+   * The draft without one edit. One the AI proposed is remembered as dropped, so a refine or a
+   * redraw never brings it back and the agent is told to leave it out; one the user drew is just gone.
+   */
+  withoutEdit(draft, editId) {
     const gone = draft.edits.find((e) => e.id === editId);
-    if (!gone) return this.draftError([{ code: "unknownEdit", subject: editId }]);
-    const edits = draft.edits.filter((e) => e.id !== editId);
-    if (edits.length === 0) {
-      this.discardDraft();
-      return { ok: true };
-    }
-    const dropped = [...draft.dropped ?? [], { summary: gone.summary, delta: gone.delta }];
-    const next = { ...draft, edits, dropped, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+    const dropped = gone.byUser ? draft.dropped ?? [] : [...draft.dropped ?? [], { summary: gone.summary, delta: gone.delta }];
+    return {
+      ...draft,
+      edits: draft.edits.filter((e) => e.id !== editId),
+      ...dropped.length > 0 ? { dropped } : {},
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+  }
+  /** Whether the user changed the draft they see: the same revision, on the same view. */
+  seesDraft(draft, snapshot, seen) {
+    return seen !== void 0 && seen.revision === `${draft.id}@${draft.updatedAt}` && seen.target === reviewedTargetOf(snapshot.target);
+  }
+  /**
+   * Steps the draft back to the revision before the last change (a request, a drop or a tweak).
+   * Only the revision the user sees is stepped back: another tab's newer change, or another
+   * repository's draft after a switch, is refused (`draftChanged`).
+   */
+  undoDraft(seen) {
+    const snapshot = this.snapshot;
+    const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : void 0;
+    if (!snapshot || !draft) return this.draftError([{ code: "noDraft" }]);
+    if (this.drafting || this.building || !this.seesDraft(draft, snapshot, seen)) return this.draftError([{ code: "draftChanged" }]);
+    const history = draft.history ?? [];
+    const before = history[history.length - 1];
+    if (!before) return this.draftError([{ code: "nothingToUndo" }]);
+    const next = { ...before, history: history.slice(0, -1), updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
     this.storeDraft(snapshot.target.repoPath, next);
-    return { ok: true, draft: this.snapshot?.designDraft };
+    return { ok: true, draft: this.snapshot.designDraft };
+  }
+  /**
+   * A change the user draws on the map itself: a rename, a call drawn from one card to another or
+   * taken away. It is checked like a change the AI drew (it must fit this level and the rest of the
+   * draft) and becomes a revision Undo can step back from. Taking away a call the draft adds drops
+   * that edit, and drawing a call the draft takes away drops that one, rather than stacking both;
+   * drawing one the draft already has changes nothing. Bound to the revision the user sees.
+   */
+  tweakDraft(change) {
+    const snapshot = this.snapshot;
+    const model = this.architecture;
+    const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : void 0;
+    if (!snapshot || !model || !draft) return this.draftError([{ code: "noDraft" }]);
+    if (this.drafting || this.building || !this.seesDraft(draft, snapshot, change.seen)) {
+      return this.draftError([{ code: "draftChanged" }]);
+    }
+    if (withDraftPlacement(draft, model).stale || this.regrouped(draft) || this.codeMovedUnder(draft)) {
+      return this.draftError([{ code: "draftStale" }]);
+    }
+    const { delta, replaceEditId } = change;
+    if (replaceEditId !== void 0 && !draft.edits.some((e) => e.id === replaceEditId)) {
+      return this.draftError([{ code: "unknownEdit", subject: replaceEditId }]);
+    }
+    const repoPath = snapshot.target.repoPath;
+    if (delta.op === "add-call" || delta.op === "remove-call") {
+      const undoes = draft.edits.find(
+        (e) => e.delta.op === (delta.op === "add-call" ? "remove-call" : "add-call") && "fromId" in e.delta && e.delta.fromId === delta.fromId && e.delta.toId === delta.toId
+      );
+      if (undoes) {
+        this.storeDraft(repoPath, this.withoutEdit(draft, undoes.id), draft);
+        return { ok: true, draft: this.snapshot.designDraft };
+      }
+    }
+    const replaces = replaceEditId ?? (delta.op === "rename-layer" ? draft.edits.find((e) => e.delta.op === "rename-layer" && e.delta.layerId === delta.layerId)?.id : void 0);
+    const others = draft.edits.filter((e) => e.id !== replaces);
+    const checked = validateDesignDelta(delta, model, movedAwayBy(others.map((e) => e.delta)));
+    if (!checked.ok) return this.draftError(checked.errors);
+    if (designLevelOf(checked.delta, model) !== draft.levelId) return this.draftError([{ code: "scopeOffLevel" }]);
+    const key = designEditKey(checked.delta);
+    const exact = JSON.stringify(checked.delta);
+    if (others.some((e) => designEditKey(e.delta) === key && JSON.stringify(e.delta) === exact)) {
+      return { ok: true, draft: this.snapshot.designDraft };
+    }
+    const conflicts = findDraftConflicts(
+      [...others.map((e) => e.delta), checked.delta],
+      layersOnLevel(model, draft.levelId),
+      memberModules(model)
+    );
+    if (conflicts.length > 0) return this.draftError([{ code: "editsConflict", subject: conflicts[0] }]);
+    const t = createTranslator(this.getLanguage());
+    const replaced = replaces ? draft.edits.find((e) => e.id === replaces) : void 0;
+    const made = {
+      ...this.makeEdit(checked.delta, replaced?.reason ?? "", model, t),
+      ...replaces ? { id: replaces } : {},
+      kept: true,
+      byUser: true
+    };
+    const edits = replaces ? draft.edits.map((e) => e.id === replaces ? made : e) : [...draft.edits, made];
+    const effect = designEffectKey(checked.delta);
+    const dropped = (draft.dropped ?? []).filter((d) => designEffectKey(d.delta) !== effect);
+    const { dropped: _was, ...rest } = draft;
+    this.storeDraft(
+      repoPath,
+      { ...rest, edits, ...dropped.length > 0 ? { dropped } : {}, updatedAt: (/* @__PURE__ */ new Date()).toISOString() },
+      draft
+    );
+    return { ok: true, draft: this.snapshot.designDraft };
+  }
+  /**
+   * Keeps the changes the user drew by hand through a refine or a redraw: the model is shown them,
+   * but code makes sure of it. One the model left out or changed comes back as the user drew it,
+   * unless the new request names a layer it touches or points at one (then the request decides);
+   * a redraw asks nothing new, so it keeps them all. One that no longer fits the level or the rest
+   * of the draft is left out and reported by summary.
+   */
+  carryHandEdits(before, after, ctx) {
+    const { model, levelId, request } = ctx;
+    let edits = after;
+    const lost = [];
+    for (const hand of before.filter((e) => e.byUser)) {
+      const key = designEditKey(hand.delta);
+      const now = edits.find((e) => designEditKey(e.delta) === key);
+      if (now && JSON.stringify(now.delta) === JSON.stringify(hand.delta)) continue;
+      if (request && this.requestTouches(request, hand.delta, model)) continue;
+      const opposite = (e) => (hand.delta.op === "add-call" || hand.delta.op === "remove-call") && e.delta.op === (hand.delta.op === "add-call" ? "remove-call" : "add-call") && e.delta.fromId === hand.delta.fromId && e.delta.toId === hand.delta.toId;
+      const others = edits.filter((e) => designEditKey(e.delta) !== key && !opposite(e));
+      const check = validateDesignDelta(hand.delta, model, movedAwayBy(others.map((e) => e.delta)));
+      const fits = check.ok && designLevelOf(check.delta, model) === levelId && findDraftConflicts([...others.map((e) => e.delta), check.delta], layersOnLevel(model, levelId), memberModules(model)).length === 0;
+      if (!fits) {
+        lost.push(hand.summary);
+        continue;
+      }
+      edits = [...others, { ...hand, delta: check.delta }];
+    }
+    return { edits, lost };
+  }
+  /** Whether a request is about the layers a change touches: it points at one, or names one. */
+  requestTouches(request, delta, model) {
+    const ids = /* @__PURE__ */ new Set();
+    const d = delta;
+    for (const field of ["layerId", "fromId", "toId", "parentId", "toLayerId"]) if (typeof d[field] === "string") ids.add(d[field]);
+    for (const field of ["layerIds", "calls", "calledBy"]) if (Array.isArray(d[field])) {
+      for (const id of d[field]) if (typeof id === "string") ids.add(id);
+    }
+    const scope = request.scope;
+    const pointed = scope.kind === "layer" || scope.kind === "module" ? [scope.layerId] : scope.kind === "call" ? [scope.fromId, scope.toId] : [];
+    if (pointed.some((id) => ids.has(id))) return true;
+    const names = [...ids].map((id) => findArchitectureLayer(model, id)?.name).filter((n) => Boolean(n));
+    if (typeof d.name === "string") names.push(d.name);
+    const asked = request.intent.toLocaleLowerCase();
+    return names.some((name) => name.length >= 3 && asked.includes(name.toLocaleLowerCase()));
   }
   /** Marks an edit as looked at and kept. */
   keepDraftEdit(editId) {
@@ -25195,7 +25444,17 @@ var MoleCodeEngine = class extends EventEmitter {
     this.publishDraft();
     return true;
   }
-  storeDraft(repoPath, draft) {
+  /**
+   * Stores the repository's draft. Given the revision it replaces, that one is remembered (the last
+   * few), so Undo can step back to it; marking an edit as kept is no revision of its own.
+   */
+  storeDraft(repoPath, draft, replaces) {
+    const stored = this.draftOf(repoPath);
+    if (stored && draft.lostHandEdits === stored.lostHandEdits) draft = { ...draft, lostHandEdits: void 0 };
+    if (replaces) {
+      const before = { ...replaces, history: void 0, undoable: void 0, stale: void 0, lostHandEdits: void 0 };
+      draft = { ...draft, history: [...replaces.history ?? [], before].slice(-MAX_DRAFT_REVISIONS) };
+    }
     saveDesignDraft(repoPath, draft);
     this.designDraft = draft;
     this.designDraftRepo = repoPath;
@@ -25422,7 +25681,7 @@ var MoleCodeEngine = class extends EventEmitter {
       builtOn = draft.baseCommit ?? commit;
     }
     const place = builtDraft ? { startPoint: builtOn, targetBranch: reviewedPlace(snap.target).targetBranch } : void 0;
-    const targetKey2 = this.targetKey();
+    const targetKey2 = this.shownTargetKey();
     const publishRun = (progress) => {
       this.activeAgentRun = progress;
       if (this.snapshot) this.snapshot = this.compose(this.snapshot);
@@ -25462,7 +25721,7 @@ var MoleCodeEngine = class extends EventEmitter {
         deleteDesignDraft(snap.target.repoPath);
         if (this.designDraftRepo === snap.target.repoPath) this.designDraft = void 0;
       }
-      if (this.targetKey() !== targetKey2 || this.readGeneration !== switches) {
+      if (this.shownTargetKey() !== targetKey2 || this.readGeneration !== switches) {
         if (this.designDraftRepo === snap.target.repoPath) this.publishDraft();
         return;
       }
@@ -25506,10 +25765,10 @@ var MoleCodeEngine = class extends EventEmitter {
   }
   /** The map a draft is drawn on: what it shows, the layers it draws and its language. */
   mapKey() {
-    return `${this.targetKey()}|${this.architecture ? architectureFingerprint(this.architecture) : ""}|${this.getLanguage()}`;
+    return `${this.shownTargetKey()}|${this.architecture ? architectureFingerprint(this.architecture) : ""}|${this.getLanguage()}`;
   }
   /** What the map shows: the repository and the branch, comparison or pull request in it. */
-  targetKey() {
+  shownTargetKey() {
     const target = this.snapshot?.target;
     return target ? `${target.repoPath}|${target.kind}|${target.headRef}|${target.baseRef ?? ""}` : "";
   }
@@ -25746,7 +26005,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "b5b33c433cb4" : "dev";
+var BUILD_ID = true ? "323d556b94cc" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {
@@ -25779,6 +26038,12 @@ function draftErrorStatus(errors) {
   if (errors.some((e) => e.code === "draftChanged" || e.code === "mapChanged" || e.code === "draftElsewhere")) return 409;
   if (errors.some((e) => e.code === "noDraft" || e.code === "unknownEdit")) return 404;
   return 400;
+}
+function draftSeenOf(body) {
+  const seen = body && typeof body === "object" ? body.seen : void 0;
+  if (!seen || typeof seen !== "object") return void 0;
+  const { revision, target } = seen;
+  return typeof revision === "string" && typeof target === "string" ? { revision, target } : void 0;
 }
 function readJsonBody(req) {
   return new Promise((resolve2, reject) => {
@@ -26156,7 +26421,7 @@ data: ${JSON.stringify({ connected: true })}
         const read = await detailSnapshot(reqUrl, res);
         if (!read) return;
         if (!knowsQuestionElement(read.snap, body)) {
-          sendJson(res, 409, { error: "The map changed while this was asked.", code: "stale_snapshot" });
+          sendJson(res, 409, { error: "What this asks about is not on the map any more.", code: "unknown_element" });
           return;
         }
         const question = { ...body, language: isLanguageCode(body.language) ? body.language : void 0 };
@@ -26281,6 +26546,34 @@ data: ${JSON.stringify({ connected: true })}
           return;
         }
         sendJson(res, 200, { draft: engine.getDesignDraft() ?? null });
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/draft/undo") {
+        const result = engine.undoDraft(draftSeenOf(await readJsonBody(req)));
+        if (!result.ok) {
+          sendJson(res, draftErrorStatus(result.errors), { error: result.message, errors: result.errors });
+          return;
+        }
+        sendJson(res, 200, { draft: result.draft });
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/draft/edits") {
+        const raw = await readJsonBody(req);
+        const body = raw;
+        if (!body || typeof body !== "object" || !body.delta || typeof body.delta !== "object" || body.replaceEditId !== void 0 && typeof body.replaceEditId !== "string") {
+          sendJson(res, 400, { error: "Send { delta, replaceEditId?, seen } as JSON.", errors: [{ code: "badRequest" }] });
+          return;
+        }
+        const result = engine.tweakDraft({
+          delta: body.delta,
+          replaceEditId: body.replaceEditId,
+          seen: draftSeenOf(raw)
+        });
+        if (!result.ok) {
+          sendJson(res, draftErrorStatus(result.errors), { error: result.message, errors: result.errors });
+          return;
+        }
+        sendJson(res, 200, { draft: result.draft ?? null });
         return;
       }
       const editAction = req.method === "POST" ? /^\/api\/draft\/edits\/([^/]+)\/(keep|drop)$/.exec(pathname) : null;

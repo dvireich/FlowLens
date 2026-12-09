@@ -11,7 +11,7 @@ import { saveRecentTargets } from "../src/providers/settings-store.js";
 import { listDirectory } from "../src/server/directory-browser.js";
 import { isStaleServer } from "../src/build-id.js";
 import { startMoleCodeServer, type RunningMoleCodeServer } from "../src/server/http-server.js";
-import type { TargetLoadProgress } from "../src/core/types.js";
+import type { MoleCodeSnapshot, TargetLoadProgress } from "../src/core/types.js";
 import { targetLoadLabel } from "../src/ui/useTargetLoad.js";
 import { fetchLayerDetail, isNewerSnapshotId, normalizeSnapshot, setDetailScope } from "../src/ui/api.js";
 import { targetKey } from "../src/core/target-key.js";
@@ -469,6 +469,25 @@ describe("Target and folder endpoints", () => {
     expect(afterRefresh.status).toBe(409);
   }, 120_000);
 
+  it("keeps the same reading when the code read again is the same, even after the map was published anew", async () => {
+    const repo = await createRepo("same-reading");
+    const srv = await startMoleCodeServer({ port: 0, watch: false, initialTarget: { cwd: repo } });
+    servers.push(srv);
+    const first = await fetch(`${srv.url}api/snapshot?lod=0`);
+    const reading = first.headers.get("x-molecode-analysis");
+    // The AI's explanations or its layer tree landing republish the map...
+    const engine = srv.engine as unknown as { publish(base: MoleCodeSnapshot): void };
+    engine.publish({ ...(await srv.engine.getSnapshot()) });
+    // ...and the watcher then reads the unchanged code again: still the same reading of it.
+    await fetch(`${srv.url}api/refresh`, { method: "POST", body: "{}" });
+    const after = await fetch(`${srv.url}api/snapshot?lod=0`);
+    expect(after.headers.get("x-molecode-analysis")).toBe(reading);
+    // A real edit is a new reading.
+    write(repo, "src/orders.ts", "export function placeOrder(id: string) {\n  return id + '!';\n}\n");
+    await fetch(`${srv.url}api/refresh`, { method: "POST", body: "{}" });
+    const edited = await fetch(`${srv.url}api/snapshot?lod=0`);
+    expect(edited.headers.get("x-molecode-analysis")).not.toBe(reading);
+  }, 60_000);
   it("stops a question being answered when the server closes, instead of waiting for the model", async () => {
     const repo = await createRepo("ask-close");
     let stopped = false;

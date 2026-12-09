@@ -183,7 +183,8 @@ export class ProcessGroups {
 
   constructor(
     private readonly kill: (pid: number, signal: NodeJS.Signals) => void = (pid, signal) => process.kill(pid, signal),
-    private readonly later: (run: () => void, ms: number) => void = (run, ms) => setTimeout(run, ms).unref()
+    private readonly later: (run: () => void, ms: number) => void = (run, ms) => setTimeout(run, ms).unref(),
+    private readonly report: (message: string) => void = (message) => process.stderr.write(`[molecode:ai] ${message}\n`)
   ) {}
 
   track(group: number): void {
@@ -195,15 +196,19 @@ export class ProcessGroups {
     if (!this.stopping.has(group)) this.live.delete(group);
   }
 
-  /** SIGTERM to the whole group, then SIGKILL a moment later; false when the group was already gone. */
-  stop(group: number): boolean {
+  /**
+   * SIGTERM to the whole group, then SIGKILL a moment later. Says whether the group got it, was
+   * already gone, or refused it (it stays tracked, so SIGKILL is still tried).
+   */
+  stop(group: number): "sent" | "gone" | "refused" {
     this.stopping.add(group);
-    if (!this.signal(group, "SIGTERM")) return false;
+    const sent = this.signal(group, "SIGTERM");
+    if (sent === "gone") return sent;
     this.later(() => {
-      this.signal(group, "SIGKILL");
-      this.forget(group);
+      // Still refused: kept, so exiting tries once more.
+      if (this.signal(group, "SIGKILL") !== "refused") this.forget(group);
     }, KILL_GRACE_MS);
-    return true;
+    return sent;
   }
 
   killAll(): void {
@@ -214,13 +219,22 @@ export class ProcessGroups {
     return this.live.has(group) || this.stopping.has(group);
   }
 
-  private signal(group: number, signal: NodeJS.Signals): boolean {
+  /**
+   * Only a group that no longer exists (ESRCH) is forgotten at once, so its id is never signalled
+   * again once reused. Any other refusal is reported and the group kept, so SIGKILL still follows.
+   */
+  private signal(group: number, signal: NodeJS.Signals): "sent" | "gone" | "refused" {
     try {
       this.kill(-group, signal);
-      return true;
-    } catch {
-      this.forget(group);
-      return false;
+      return "sent";
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "ESRCH") {
+        this.forget(group);
+        return "gone";
+      }
+      this.report(`could not send ${signal} to process group ${group}: ${code ?? (err as Error).message}`);
+      return "refused";
     }
   }
 
@@ -258,7 +272,8 @@ function killProcessTree(child: ChildProcess): void {
     killer.on("error", () => child.kill());
     return;
   }
-  if (!processGroups.stop(child.pid)) child.kill();
+  // The group gone or refusing the signal: the CLI itself is still told to stop.
+  if (processGroups.stop(child.pid) !== "sent") child.kill();
 }
 /** A request's own time limit, joined with the caller's Stop when there is one (Node 20.0 has no `AbortSignal.any`). */
 function withStop(timeout: AbortSignal, stop?: AbortSignal): AbortSignal {

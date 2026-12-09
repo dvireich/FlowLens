@@ -361,6 +361,13 @@ function buildElementContext(
     const flowContext = buildScenarioContext(snapshot, scenario, t);
     flowContext.referencedFiles.forEach((f) => referencedFiles.add(f));
     sections.push(flowContext.contextMarkdown);
+    // A question about one step of the journey: the rest of the journey is only its setting.
+    const askedStep = scenario.id === req.elementId ? undefined : scenario.steps.find((st) => st.id === req.elementId);
+    if (askedStep) {
+      sections.push(
+        `Selected step: ${askedStep.title} (step ${askedStep.order}). The question is about this step; the other steps are context.`
+      );
+    }
     deterministicSummary = flowContext.deterministicSummary;
   } else if (archLayer) {
     const files = filesInLayer(archLayer);

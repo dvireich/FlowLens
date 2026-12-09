@@ -342,6 +342,96 @@ for (const language of LANGUAGES) {
         await page.screenshot({ path: path.join(ARTIFACT_DIR, `draft-built-${tag}.png`) });
         await resetToWorkingTree();
       });
+
+      test(`refine by hand: rename, take a call away, draw one, and undo @${viewport.width}`, async ({ page }) => {
+        await resetToWorkingTree();
+        await openMap(page, viewport);
+        const tag = `${language}-${viewport.width}`;
+        await page.locator(".fl-composer-mode-btn.is-build").click();
+        await page.getByTestId("composer-input").fill(language === "he" ? "להוסיף יומן ביקורת" : "Add an audit log");
+        await page.getByTestId("composer-submit").click();
+        await expect(page.getByTestId("draft-bar")).toBeVisible();
+        const undo = page.getByTestId("draft-undo");
+        await expect(undo).toHaveCount(0);
+        const popover = page.getByTestId("draft-popover");
+        const reason = page.getByTestId("draft-popover-reason");
+
+        // Rename a new layer in place; the AI's reason for it stays.
+        const ghost = page.getByTestId("arch-draft-layer");
+        await ghost.click();
+        await page.getByTestId("draft-rename").click();
+        const newName = language === "he" ? "מעקב שינויים" : "Change trail";
+        await page.getByTestId("draft-rename-input").fill(newName);
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, `draft-rename-${tag}.png`) });
+        await page.getByTestId("draft-rename-save").click();
+        await expect(popover).toHaveCount(0);
+        await expect(ghost).toContainText(newName);
+        await expect(undo).toBeVisible();
+        await ghost.click();
+        await expect(reason).toContainText(language === "he" ? "מי שינה הזמנה" : "who changed an order");
+        await page.keyboard.press("Escape");
+        await expect(popover).toHaveCount(0);
+
+        // × takes a call away; it is marked as the user's own.
+        const removed = page.getByTestId("arch-draft-call-remove");
+        const removedBefore = await removed.count();
+        const cut = page.getByTestId("draft-tweak-cut").first();
+        const cutCall = (await cut.getAttribute("data-call"))!;
+        await cut.click();
+        await expect(removed).toHaveCount(removedBefore + 1);
+        await expect(page.locator(`[data-testid='draft-tweak-cut'][data-call="${cutCall}"]`)).toHaveCount(0);
+        await page.locator(`[data-testid='arch-draft-call-remove'][data-call="${cutCall}"]`).click();
+        await expect(reason).toHaveText(t("design.popover.byUser"));
+        await page.keyboard.press("Escape");
+
+        // Ctrl+Z steps back one change.
+        await page.keyboard.press("Control+z");
+        await expect(removed).toHaveCount(removedBefore);
+        await expect(ghost).toContainText(newName);
+
+        // Drag from a card's edge handle to another card draws a call.
+        const added = page.getByTestId("arch-draft-call-add");
+        const addedBefore = await added.count();
+        const handle = (await page.getByTestId("draft-tweak-connect").first().boundingBox())!;
+        await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+        await page.mouse.down();
+        const target = page.getByTestId("draft-tweak-target").first();
+        await expect(target).toBeVisible();
+        const to = (await target.boundingBox())!;
+        await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+        await expect(target).toHaveClass(/is-over/);
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, `draft-connect-drag-${tag}.png`) });
+        await page.mouse.up();
+        await expect(added).toHaveCount(addedBefore + 1);
+        await expect(page.getByTestId("draft-tweak-target")).toHaveCount(0);
+
+        // The same from the keyboard: Enter on the handle, Esc stops, Enter on the card draws it.
+        const keyFrom = (await page.getByTestId("draft-tweak-connect").last().getAttribute("data-connect-from"))!;
+        const keyHandle = page.locator(`[data-testid='draft-tweak-connect'][data-connect-from="${keyFrom}"]`);
+        await keyHandle.focus();
+        await page.keyboard.press("Enter");
+        // The draft bar says how to finish, in place of what MoleCode understood.
+        await expect(page.getByTestId("draft-connecting")).toBeVisible();
+        await expect(page.getByTestId("draft-tweak-target").first()).toBeFocused();
+        await settle(page);
+        await expectChromeClear(page, `connecting ${tag}`);
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, `draft-connect-keys-${tag}.png`) });
+        await page.keyboard.press("Escape");
+        await expect(page.getByTestId("draft-connecting")).toHaveCount(0);
+        await expect(keyHandle).toBeFocused();
+        await expect(page.getByTestId("draft-bar")).toBeVisible();
+        await page.keyboard.press("Enter");
+        await page.keyboard.press("Enter");
+        await expect(added).toHaveCount(addedBefore + 2);
+
+        // The Undo button steps back too, one change at a time.
+        await undo.click();
+        await expect(added).toHaveCount(addedBefore + 1);
+        await settle(page);
+        await expectArchInvariants(page, `tweaked ${tag}`);
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, `draft-tweaked-${tag}.png`) });
+        await resetToWorkingTree();
+      });
     }
 
     test("a build that stops says why in one plain sentence, keeps the log behind Details, and tries again", async ({ page }) => {
