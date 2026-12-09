@@ -253,7 +253,10 @@ export function rehomeAlsoAffected(entries: AlsoAffected[], model: ArchitectureM
     }
     const base = had.moved && !moved ? entry : had.entry;
     const guard = joinGuards(had.entry.guard, entry.guard);
-    out.set(entry.layerId, { entry: guard ? { ...base, guard } : base, moved: had.moved && moved });
+    // A yes covers only what it was said to: a part kept out that lands here takes it back (asked again).
+    const { included: _yes, includedPrint: _print, ...unanswered } = base;
+    const merged = had.entry.included && entry.included ? base : unanswered;
+    out.set(entry.layerId, { entry: guard ? { ...merged, guard } : merged, moved: had.moved && moved });
   };
   for (const a of entries) {
     const holders = layersNowHolding(a, model, levelId);
@@ -1399,6 +1402,10 @@ export class MoleCodeEngine extends EventEmitter {
     const before = rehomeAlsoAffected((redraw ?? usable)?.alsoAffects ?? [], model, levelId);
     let alsoAffects = before;
     const askedAgain: string[] = [];
+    // A yes a regroup took back (a kept-out part landed on it, or the part itself moved) is asked again, out loud.
+    for (const a of (redraw ?? usable)?.alsoAffects ?? []) {
+      if (a.included && !before.some((b) => b.layerId === a.layerId && b.included)) askedAgain.push(findArchitectureLayer(model, a.layerId)?.name ?? a.guard?.name ?? a.layerId);
+    }
     // The model answered, but not with changes that fit this level: the draft stays as it was.
     if (result && !result.approved && !result.noModel) return this.draftError([{ code: "draftUnclear" }]);
     if (result?.approved && result.output) {

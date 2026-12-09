@@ -1020,7 +1020,7 @@ export async function executeAgentChanges(
           return state;
         }
         const watched = [...keepOut.flatMap((p) => p.files), ...status.filter((p) => partsTouched(keepOut, [p]).length > 0)];
-        before = { head, status: new Set(status.map(pathKey)), watched, print: contentPrint(root, watched) };
+        before = { head, status: new Set(status.map(slash)), watched, print: contentPrint(root, watched) };
       }
       await runCodingCliInDir(root);
       if (before) {
@@ -1029,12 +1029,12 @@ export async function executeAgentChanges(
         const headRes = await runCmd("git", ["rev-parse", "--verify", "-q", "HEAD"], root);
         const head = headRes.code === 0 ? headRes.stdout.trim() : "";
         const committed = head === before.head ? [] : await committedPaths(root, before.head || null, head);
-        // Read by the paths as they are (a case-sensitive disk), compared by pathKey.
+        // Read and compared by the paths as they are (a case-sensitive disk): only matching a kept-out part folds case.
         const now = contentPrint(root, before.watched);
-        const printed = new Set([...print.keys()].map(pathKey));
         const changed = [
           ...[...print].filter(([file, hash]) => now.get(file) !== hash).map(([file]) => file),
-          ...(after ?? []).filter((p) => !printed.has(pathKey(p)) && !status.has(pathKey(p))),
+          // New by its actual path (a DB.ts beside db.ts is new); only matching a kept-out part folds case.
+          ...(after ?? []).filter((p) => !print.has(slash(p)) && !status.has(slash(p))),
           ...(committed ?? [])
         ];
         // Unreadable status, or commits that can't be read: not taken on trust.

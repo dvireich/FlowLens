@@ -64,6 +64,7 @@ import {
   ArchitectureReadStatus,
   ArchitectureSkeleton
 } from "./components/ArchitectureReading";
+import { workingLineOwner } from "./workingLine";
 import { CodeSheet } from "./components/CodeSheet";
 import {
   CommandComposer,
@@ -524,9 +525,9 @@ export function App() {
   // stays, so Try again is always one click away). With no AI tool set up the tag alone says it:
   // a strip that never leaves would cost the map its room and a repaint on every dive.
   const showReadStatus = refinement !== undefined && refinement.state !== "unavailable";
-  // One working line at a time: a target opening, then a build that runs, then the map being read,
-  // then a finished build (why it stopped, with Retry), then how the map was read.
-  const runLine = Boolean(agentRun && !targetLoad && (agentRun.status === "running" || refinement?.state !== "reading"));
+  // One working line at a time (workingLineOwner says which, and in what order).
+  const lineOwner = workingLineOwner({ targetLoading: Boolean(targetLoad), run: agentRun?.status, read: refinement?.state });
+  const runLine = lineOwner === "run";
   const handleRetryArchitecture = useCallback(() => {
     void retryArchitectureRead().catch(() => showTransientError(t("architecture.reading.retryFailed")));
   }, [showTransientError, t]);
@@ -2116,8 +2117,8 @@ export function App() {
           onDisconnectAccount={handleDisconnectAccount}
         />
 
-        {/* One working line at a time (runLine says which). */}
-        {!targetLoad && !runLine && refinement && showReadStatus && (
+        {/* One working line at a time (lineOwner says which). */}
+        {lineOwner === "read" && refinement && showReadStatus && (
           <ArchitectureReadStatus
             refinement={refinement}
             repoName={snapshot.target.repoName}
