@@ -1,0 +1,129 @@
+| eshop (tune) | 75% / 100% | 1/1 ┬╖ 3/6 ┬╖ 0/1 | 43% (46% any dir) / 80% ┬╖ +2 merged | 79% | 38% | 11% | 0 |
+
+components:
+  Γ£ô mobile-app: Mobile and hybrid apps, Basket (99%)
+  Γ£ù mobile-bff: Event bus and hosting setup (0%)
+  Γ£ô webapp: Web store (100%)
+  Γ£ô identity-api: Identity (100%)
+  Γ£ô catalog-api: Catalog (100%)
+  Γ£ô ordering-api: Ordering (100%)
+  Γ£ô order-processor: Order and payment processors (100%)
+  Γ£ô basket-api: Basket (100%)
+  Γ£ù payment-processor: Order and payment processors (0%)
+  Γ£ô webhooks-api: Webhooks (100%)
+  Γ£ù webhook-client: Webhooks (0%)
+  Γ£ô observability: Event bus and hosting setup (100%)
+nodes mapped: {"basket-redis":"basket-redis","postgres-databases":"ordering-db","event-bus":"event-bus","customer-web":"browser"} 
+merged boxes: {"order-payment-processors":["payment-processor"],"webhooks":["webhook-client"],"shared-platform":["mobile-bff"],"postgres-databases":["catalog-db","webhooks-db","identity-db"]}
+edges (Γ£ô same direction, Γåö reversed, Γëê only through a merged box, Γ£ù missing):
+  Γ£ù mobile-app ΓåÆ mobile-bff (app API calls)
+      why: mobile-apps (mobile-app) and shared-platform (mobile-bff) are drawn, but no arrow joins them
+  Γ£ô browser ΓåÆ webapp (browse and shop)
+      matched customer-web ΓåÆ web-store "browse, basket, checkout"
+      why: browser = actor "Shopper on the website" by name; webapp = layer "Web store" holds 100% of webapp's files
+  Γ£ù mobile-bff ΓåÆ identity-api (sign-in)
+      why: shared-platform (mobile-bff) and identity (identity-api) are drawn, but no arrow joins them
+  Γ£ù mobile-bff ΓåÆ catalog-api (catalog requests)
+      why: shared-platform (mobile-bff) and catalog (catalog-api) are drawn, but no arrow joins them
+  Γ£ù mobile-bff ΓåÆ ordering-api (order requests)
+      why: shared-platform (mobile-bff) and ordering (ordering-api) are drawn, but no arrow joins them
+  Γ£ù mobile-bff ΓåÆ basket-api (basket calls (gRPC))
+      why: shared-platform (mobile-bff) and basket (basket-api) are drawn, but no arrow joins them
+  Γ£ô webapp ΓåÆ identity-api (sign-in)
+      matched web-store ΓåÆ identity "sign in"
+      why: webapp = layer "Web store" holds 100% of webapp's files; identity-api = layer "Identity" holds 100% of identity-api's files
+  Γ£ô webapp ΓåÆ catalog-api (catalog requests)
+      matched web-store ΓåÆ catalog "browse products"
+      why: webapp = layer "Web store" holds 100% of webapp's files; catalog-api = layer "Catalog" holds 100% of catalog-api's files
+  Γ£ô webapp ΓåÆ ordering-api (order requests)
+      matched web-store ΓåÆ ordering "place and view orders"
+      why: webapp = layer "Web store" holds 100% of webapp's files; ordering-api = layer "Ordering" holds 100% of ordering-api's files
+  Γ£ô webapp ΓåÆ basket-api (basket calls (gRPC))
+      matched web-store ΓåÆ basket "reads and updates basket"
+      why: webapp = layer "Web store" holds 100% of webapp's files; basket-api = layer "Basket" holds 100% of basket-api's files
+  Γ£ù identity-api ΓåÆ identity-db (users and logins)
+      why: identity (identity-api) and postgres-databases (identity-db) are drawn, but no arrow joins them
+  Γ£ù catalog-api ΓåÆ catalog-db (catalog items)
+      why: catalog (catalog-api) and postgres-databases (catalog-db) are drawn, but no arrow joins them
+  Γ£ô ordering-api ΓåÆ ordering-db (orders)
+      matched ordering ΓåÆ postgres-databases "reads and writes orders"
+      why: ordering-api = layer "Ordering" holds 100% of ordering-api's files; ordering-db = store "Shop databases (PostgreSQL)" by name
+  Γ£ù order-processor ΓåÆ ordering-db (orders)
+      why: order-payment-processors (order-processor) and postgres-databases (ordering-db) are drawn, but no arrow joins them
+  Γ£ô basket-api ΓåÆ basket-redis (baskets)
+      matched basket ΓåÆ basket-redis "reads and writes"
+      why: basket-api = layer "Basket" holds 100% of basket-api's files; basket-redis = store "Baskets (Redis)" by its files (100%)
+  Γ£ù webhook-client ΓåÆ webhooks-api (webhook subscriptions)
+      why: webhooks (webhook-client) and webhooks (webhooks-api) are drawn, but no arrow joins them
+  Γ£ù webhooks-api ΓåÆ webhooks-db (subscriptions)
+      why: webhooks (webhooks-api) and postgres-databases (webhooks-db) are drawn, but no arrow joins them
+  Γåö catalog-api ΓåÆ event-bus (integration events)
+      matched event-bus ΓåÆ catalog "orders to check stock"
+      why: catalog-api = layer "Catalog" holds 100% of catalog-api's files; event-bus = store "Event bus (RabbitMQ)" by name
+  Γ£ô ordering-api ΓåÆ event-bus (integration events)
+      matched ordering ΓåÆ event-bus "publishes order events"
+      why: ordering-api = layer "Ordering" holds 100% of ordering-api's files; event-bus = store "Event bus (RabbitMQ)" by name
+  Γ£ô event-bus ΓåÆ catalog-api (integration events)
+      matched event-bus ΓåÆ catalog "orders to check stock"
+      why: event-bus = store "Event bus (RabbitMQ)" by name; catalog-api = layer "Catalog" holds 100% of catalog-api's files
+  Γ£ô event-bus ΓåÆ ordering-api (integration events)
+      matched event-bus ΓåÆ ordering "stock, payment, grace results"
+      why: event-bus = store "Event bus (RabbitMQ)" by name; ordering-api = layer "Ordering" holds 100% of ordering-api's files
+  Γ£ô event-bus ΓåÆ basket-api (integration events)
+      matched event-bus ΓåÆ basket "order started"
+      why: event-bus = store "Event bus (RabbitMQ)" by name; basket-api = layer "Basket" holds 100% of basket-api's files
+  Γëê event-bus ΓåÆ payment-processor (integration events)
+      matched event-bus ΓåÆ order-payment-processors "stock confirmed"
+      why: event-bus = store "Event bus (RabbitMQ)" by name; payment-processor = merged layer "Order and payment processors" also holds 100% of payment-processor's files
+  Γëê payment-processor ΓåÆ event-bus (payment result events)
+      matched order-payment-processors ΓåÆ event-bus "grace and payment results"
+      why: payment-processor = merged layer "Order and payment processors" also holds 100% of payment-processor's files; event-bus = store "Event bus (RabbitMQ)" by name
+  Γ£ô event-bus ΓåÆ webapp (order status events)
+      matched event-bus ΓåÆ web-store "order status updates"
+      why: event-bus = store "Event bus (RabbitMQ)" by name; webapp = layer "Web store" holds 100% of webapp's files
+  Γ£ù event-bus ΓåÆ webhooks-api (integration events)
+      why: event-bus (event-bus) and webhooks (webhooks-api) are drawn, but no arrow joins them
+  Γ£ù catalog-api ΓåÆ openai (AI model calls (optional))
+      why: nothing drawn stands for openai
+  Γ£ù webapp ΓåÆ openai (AI model calls (optional))
+      why: nothing drawn stands for openai
+drawn arrows the authors did not draw:
+  customer-mobile ΓåÆ mobile-apps "shop and sign in" (= ? ΓåÆ mobile-app)
+  mobile-apps ΓåÆ basket "reads and updates basket" (= mobile-app ΓåÆ basket-api)
+sequence:
+  pred browser>webapp | webapp>ordering-api | ordering-api>ordering-db | ordering-api>event-bus | event-bus>basket-api | order-processor>event-bus | event-bus>ordering-api | ordering-api>event-bus | event-bus>catalog-api | catalog-api>event-bus | event-bus>ordering-api | ordering-api>event-bus | event-bus>order-processor | order-processor>event-bus | event-bus>ordering-api | event-bus>webapp
+  key  browser>webapp | webapp>identity-api | webapp>basket-api | webapp>ordering-api | ordering-api>ordering-db | ordering-api>event-bus | event-bus>basket-api | event-bus>catalog-api | order-processor>ordering-db | event-bus>payment-processor | payment-processor>event-bus | event-bus>ordering-api | event-bus>webapp
+grounded:
+  arrow customer-web ΓåÆ web-store ("browse, basket, checkout"): web entry src/WebApp
+  arrow customer-mobile ΓåÆ mobile-apps ("shop and sign in"): ui entry src/ClientApp
+  arrow web-store ΓåÆ basket ("reads and updates basket"): grpc call to src/Basket.API/Grpc/BasketService.cs
+  arrow mobile-apps ΓåÆ basket ("reads and updates basket"): grpc call to src/Basket.API/Grpc/BasketService.cs
+  arrow web-store ΓåÆ catalog ("browse products"): host wiring
+  arrow web-store ΓåÆ ordering ("place and view orders"): host wiring
+  arrow web-store ΓåÆ identity ("sign in"): host wiring
+  arrow basket ΓåÆ basket-redis ("reads and writes"): cache client in src/Basket.API/Repositories/RedisBasketRepository.cs
+  arrow ordering ΓåÆ postgres-databases ("reads and writes orders"): sql database client in src/Ordering.Infrastructure/OrderingContext.cs
+  arrow ordering ΓåÆ event-bus ("publishes order events"): publishes OrderStartedIntegrationEvent in src/Ordering.API/Application/Commands/CreateOrderCommandHandler.cs
+  arrow event-bus ΓåÆ basket ("order started"): consumes OrderStartedIntegrationEvent
+  arrow event-bus ΓåÆ catalog ("orders to check stock"): consumes OrderStatusChangedToAwaitingValidationIntegrationEvent
+  arrow event-bus ΓåÆ web-store ("order status updates"): consumes OrderStatusChangedToAwaitingValidationIntegrationEvent
+  arrow event-bus ΓåÆ ordering ("stock, payment, grace results"): consumes GracePeriodConfirmedIntegrationEvent
+  arrow event-bus ΓåÆ order-payment-processors ("stock confirmed"): consumes OrderStatusChangedToStockConfirmedIntegrationEvent
+  arrow order-payment-processors ΓåÆ event-bus ("grace and payment results"): publishes confirmGracePeriodEvent in src/OrderProcessor/Services/GracePeriodManagerService.cs
+  step customer-web ΓåÆ web-store ("Shopper checks out the basket in the web store"): web entry src/WebApp
+  step web-store ΓåÆ ordering ("Web store submits the order (POST /api/orders/)"): host wiring
+  step ordering ΓåÆ postgres-databases ("Ordering saves the new order"): sql database client in src/Ordering.Infrastructure/OrderingContext.cs
+  step ordering ΓåÆ event-bus ("Ordering announces that the order started"): publishes OrderStartedIntegrationEvent in src/Ordering.API/Application/Commands/CreateOrderCommandHandler.cs
+  step event-bus ΓåÆ basket ("Basket service hears it and clears the basket"): consumes OrderStartedIntegrationEvent
+  step order-payment-processors ΓåÆ event-bus ("Order processor announces the grace period is over"): publishes confirmGracePeriodEvent in src/OrderProcessor/Services/GracePeriodManagerService.cs
+  step event-bus ΓåÆ ordering ("Ordering receives the grace period confirmation"): consumes GracePeriodConfirmedIntegrationEvent
+  step ordering ΓåÆ event-bus ("Ordering announces the order awaits validation"): publishes OrderStartedIntegrationEvent in src/Ordering.API/Application/Commands/CreateOrderCommandHandler.cs
+  step event-bus ΓåÆ catalog ("Catalog receives the order to check stock"): consumes OrderStatusChangedToAwaitingValidationIntegrationEvent
+  step catalog ΓåÆ event-bus ("Catalog announces stock is confirmed"): publishes priceChangedEvent in src/Catalog.API/Apis/CatalogApi.cs
+  step event-bus ΓåÆ ordering ("Ordering receives the stock result"): consumes GracePeriodConfirmedIntegrationEvent
+  step ordering ΓåÆ event-bus ("Ordering announces the order is stock confirmed"): publishes OrderStartedIntegrationEvent in src/Ordering.API/Application/Commands/CreateOrderCommandHandler.cs
+  step event-bus ΓåÆ order-payment-processors ("Payment processor receives it and handles payment"): consumes OrderStatusChangedToStockConfirmedIntegrationEvent
+  step order-payment-processors ΓåÆ event-bus ("Payment processor announces payment result"): publishes confirmGracePeriodEvent in src/OrderProcessor/Services/GracePeriodManagerService.cs
+  step event-bus ΓåÆ ordering ("Ordering receives the payment result"): consumes GracePeriodConfirmedIntegrationEvent
+  step event-bus ΓåÆ web-store ("Web store gets status changes for the shopper"): consumes OrderStatusChangedToAwaitingValidationIntegrationEvent
+  zone eShop services (Aspire app host): every part is deployed by a manifest

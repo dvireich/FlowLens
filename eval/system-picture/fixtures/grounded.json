@@ -1,0 +1,193 @@
+{
+  "about": "Every statement is backed: a POST route for the customer, a SQL client for the database, a call to api.openai.com, a shared message, and one process in the frame.",
+  "expect": {
+    "grounded": true
+  },
+  "layers": [
+    {
+      "id": "orders-api",
+      "name": "Orders API",
+      "zoneId": "orders-container",
+      "files": [
+        "src/Orders/Api.cs",
+        "src/Orders/OrderRepo.cs",
+        "src/Orders/AiAdvisor.cs"
+      ]
+    },
+    {
+      "id": "mailer",
+      "name": "Mailer",
+      "files": [
+        "src/Mailer/Worker.cs"
+      ]
+    }
+  ],
+  "system": {
+    "nodes": [
+      {
+        "id": "customer",
+        "kind": "actor",
+        "name": "Customer"
+      },
+      {
+        "id": "orders-db",
+        "kind": "store",
+        "name": "Orders database (PostgreSQL)",
+        "zoneId": "orders-container",
+        "modules": [
+          "src/Orders/OrderRepo.cs"
+        ]
+      },
+      {
+        "id": "openai",
+        "kind": "external",
+        "name": "OpenAI",
+        "modules": [
+          "src/Orders/AiAdvisor.cs"
+        ]
+      }
+    ],
+    "zones": [
+      {
+        "id": "orders-container",
+        "name": "Orders container"
+      }
+    ],
+    "links": [
+      {
+        "from": "customer",
+        "to": "orders-api",
+        "label": "places an order"
+      },
+      {
+        "from": "orders-api",
+        "to": "orders-db",
+        "label": "saves orders"
+      },
+      {
+        "from": "orders-api",
+        "to": "openai",
+        "label": "asks the AI model for suggestions"
+      },
+      {
+        "from": "orders-api",
+        "to": "mailer",
+        "label": "order placed event"
+      }
+    ],
+    "centralFlow": {
+      "title": "A customer places an order",
+      "steps": [
+        {
+          "from": "customer",
+          "to": "orders-api",
+          "label": "sends the order",
+          "modules": [
+            "src/Orders/Api.cs"
+          ]
+        },
+        {
+          "from": "orders-api",
+          "to": "orders-db",
+          "label": "saves it",
+          "modules": [
+            "src/Orders/OrderRepo.cs"
+          ]
+        },
+        {
+          "from": "orders-api",
+          "to": "mailer",
+          "label": "announces it",
+          "modules": [
+            "src/Mailer/Worker.cs"
+          ]
+        }
+      ]
+    }
+  },
+  "facts": {
+    "calls": [
+      {
+        "file": "src/Orders/AiAdvisor.cs",
+        "via": "http",
+        "host": "api.openai.com"
+      }
+    ],
+    "hostLinks": [],
+    "units": [
+      {
+        "id": "src/Orders",
+        "kind": "web"
+      },
+      {
+        "id": "src/Mailer",
+        "kind": "worker"
+      }
+    ],
+    "processes": {
+      "src/Orders": [
+        "src/Orders"
+      ],
+      "src/Mailer": [
+        "src/Mailer"
+      ]
+    },
+    "unitOfFile": {
+      "src/Orders/Api.cs": "src/Orders",
+      "src/Orders/OrderRepo.cs": "src/Orders",
+      "src/Orders/AiAdvisor.cs": "src/Orders",
+      "src/Mailer/Worker.cs": "src/Mailer"
+    },
+    "messages": [
+      {
+        "file": "src/Orders/Api.cs",
+        "role": "publishes",
+        "topic": "OrderPlaced"
+      },
+      {
+        "file": "src/Mailer/Worker.cs",
+        "role": "consumes",
+        "topic": "OrderPlaced"
+      }
+    ],
+    "stores": [
+      {
+        "file": "src/Orders/OrderRepo.cs",
+        "kind": "sql database"
+      }
+    ],
+    "endpoints": [
+      {
+        "file": "src/Orders/Api.cs",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "file": "src/Orders/Api.cs",
+        "method": "POST",
+        "path": "/orders"
+      }
+    ],
+    "workers": [
+      {
+        "file": "src/Mailer/Worker.cs",
+        "kind": "background"
+      }
+    ],
+    "resources": [
+      {
+        "id": "postgres",
+        "name": "postgres",
+        "kind": "database",
+        "usedBy": [
+          "orders"
+        ]
+      }
+    ],
+    "outsideSystems": {
+      "src/Orders/AiAdvisor.cs": [
+        "ai-provider"
+      ]
+    }
+  }
+}

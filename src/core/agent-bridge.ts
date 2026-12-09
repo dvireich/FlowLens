@@ -286,18 +286,23 @@ function buildScenarioContext(
 }
 
 /**
- * Where control enters a layer, the way the map draws it: journeys found in the code that start in
- * it (a route, a command, a timer, a person on screen), and layers further out that call into it.
+ * Where control enters a layer: the ways in its code handles (a route group, a message, a timer, a
+ * worker; the model's `waysIn`, one rule for every reader), or, where the code shows none, the
+ * journeys the map draws starting in it; and layers further out that call into it.
  */
-function waysIn(snapshot: MoleCodeSnapshot, layer: ArchitectureLayerNode): string[] {
-  // The same rule the map draws its ways in by.
+function whereControlComesIn(snapshot: MoleCodeSnapshot, layer: ArchitectureLayerNode): string[] {
+  const fromCode = (layer.waysIn ?? []).slice(0, 6).map((w) => `- ${w.kind} ${w.group}: ${w.evidence}`);
+  // Otherwise the same rule the map draws its ways in by.
   const byId = new Map((snapshot.scenarios ?? []).map((sc) => [sc.id, sc]));
   const siblings =
     (layer.parentId ? findArchitectureLayer(snapshot.architecture, layer.parentId)?.children : snapshot.architecture?.layers) ?? [layer];
-  const starts = detectedStarts(siblings, byId, !layer.parentId)
-    .filter((s) => s.layerId === layer.id)
-    .slice(0, 6)
-    .map(({ journey }) => `- starts here: ${journey.title} (${journey.triggerLabel})`);
+  const starts =
+    fromCode.length > 0
+      ? fromCode
+      : detectedStarts(siblings, byId, !layer.parentId)
+          .filter((s) => s.layerId === layer.id)
+          .slice(0, 6)
+          .map(({ journey }) => `- starts here: ${journey.title} (${journey.triggerLabel})`);
   const callers = (layer.enteredFrom ?? [])
     .slice(0, 6)
     .map((e) => `- called from ${findArchitectureLayer(snapshot.architecture, e.fromLayerId)?.name ?? e.fromLayerId}`);
@@ -395,7 +400,7 @@ function buildElementContext(
     sections.push(
       `Selected Architecture Layer: ${archLayer.name}`,
       `Purpose: ${archLayer.purpose}`,
-      `Where control comes in:\n${waysIn(snapshot, archLayer).join("\n") || "- only from the layers beside it"}`,
+      `Where control comes in:\n${whereControlComesIn(snapshot, archLayer).join("\n") || "- only from the layers beside it"}`,
       `Calls:\n${[...callsOut, ...callsIn].join("\n") || "- none"}`,
       `Modules (${files.length}): ${files.slice(0, 40).join(", ")}`,
       `Flows through it (${flows.length}):\n` +

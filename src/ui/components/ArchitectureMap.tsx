@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowDownRight,
@@ -17,6 +17,9 @@ import {
   Plus,
   SquareTerminal,
   X,
+  User,
+  Database,
+  Cloud,
   type LucideIcon
 } from "lucide-react";
 import { getChromeSafeInsets, useChromeSafeZone } from "../chromeSafeZone";
@@ -44,6 +47,7 @@ import {
 import {
   callPathD,
   computeArchitectureLayout,
+  LAYER_CARD_HEIGHT,
   MAX_FIT_ZOOM,
   unionBoxes,
   type ArchitectureLayoutResult,
@@ -51,8 +55,13 @@ import {
   type PositionedCall,
   type PositionedEntryLink,
   type PositionedLayer,
-  type PositionedSource
+  type PositionedSource,
+  type PositionedSystemLink,
+  type PositionedSystemNode,
+  type PositionedZone
 } from "../architectureLayout";
+import { liveSystemHover, systemPathD, ZONE_CAPTION, type SystemHover } from "../systemLayout";
+import { onSystemLayout } from "../systemLayoutClient";
 import { sanitizePlainTextLabel } from "../layout";
 import {
   boxOf,
@@ -94,7 +103,8 @@ import type {
   MoleCodeSnapshot,
   FlowScenario,
   MapLayer,
-  SelectedElement
+  SelectedElement,
+  SystemFlow
 } from "../types";
 import "./ArchitectureMap.css";
 
@@ -301,6 +311,7 @@ const LayerCard = memo(function LayerCard({
       className={[
         "fl-arch-layer-card",
         item.parentId ? "is-nested" : "is-top",
+        bounds.height < LAYER_CARD_HEIGHT ? "is-compact" : "",
         selected ? "is-selected" : "",
         onFlow ? "is-on-flow" : "",
         offJourney ? "is-off-journey" : "",
@@ -683,6 +694,146 @@ function CallEdge({
   );
 }
 
+const SYSTEM_ICONS: Record<PositionedSystemNode["node"]["kind"], LucideIcon> = {
+  actor: User,
+  store: Database,
+  external: Cloud
+};
+
+/** A zone of the system picture: a quiet frame around what runs inside one boundary, named at its top. */
+function ZoneFrame({ zone }: { zone: PositionedZone }) {
+  const t = useT();
+  const { bounds } = zone;
+  const place = { left: `${bounds.x}px`, top: `${bounds.y}px`, width: `${bounds.width}px`, height: `${bounds.height}px` };
+  return (
+    <>
+      <div
+        className={`fl-arch-zone is-depth-${Math.min(zone.depth, 2)}`}
+        data-testid="arch-zone"
+        data-zone-id={zone.id}
+        title={t("architecture.system.zoneTitle", { name: zone.name })}
+        style={place}
+      />
+      {/* The caption sits above the arrows (an arrow passes behind it, never through its words). */}
+      <div className="fl-arch-zone-label-frame" aria-hidden="true" style={place}>
+        <span className="fl-arch-zone-caption" dir="auto">
+          {zone.name}
+        </span>
+      </div>
+    </>
+  );
+}
+
+/** An actor, a store or an outside service on the system picture. */
+function SystemNodeCard({
+  item,
+  lit,
+  dimmed,
+  numbers,
+  selected,
+  onHover,
+  onSelect
+}: {
+  item: PositionedSystemNode;
+  lit: boolean;
+  dimmed: boolean;
+  /** Steps of the central flow this part takes part in, while the flow is shown. */
+  numbers?: string;
+  selected: boolean;
+  onHover: (id: string | null) => void;
+  onSelect: (id: string) => void;
+}) {
+  const t = useT();
+  const { node, bounds } = item;
+  const Icon = SYSTEM_ICONS[node.kind];
+  const kind = t(`architecture.system.kinds.${node.kind}`);
+  const title = [t("architecture.system.nodeTitle", { kind, name: node.name }), node.purpose].filter(Boolean).join("\n");
+  return (
+    <div
+      className={["fl-arch-sysnode", `is-${node.kind}`, lit ? "is-lit" : "", dimmed ? "is-dimmed" : "", selected ? "is-selected" : ""]
+        .filter(Boolean)
+        .join(" ")}
+      data-testid="arch-system-node"
+      data-node-id={node.id}
+      data-node-kind={node.kind}
+      title={title}
+      aria-label={title}
+      aria-pressed={selected}
+      role="button"
+      tabIndex={0}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect(node.id);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        onSelect(node.id);
+      }}
+      onMouseEnter={() => onHover(node.id)}
+      onMouseLeave={() => onHover(null)}
+      style={{ left: `${bounds.x}px`, top: `${bounds.y}px`, width: `${bounds.width}px`, height: `${bounds.height}px` }}
+    >
+      <Icon size={16} className="fl-arch-sysnode-icon" aria-hidden="true" />
+      {numbers && (
+        <span className="fl-walk-step-badge" data-testid="arch-flow-step" aria-hidden="true" dir="ltr">
+          {numbers}
+        </span>
+      )}
+      <span className="fl-arch-sysnode-text">
+        <span className="fl-arch-sysnode-name" dir="auto">
+          {node.name}
+        </span>
+        <span className="fl-arch-sysnode-kind">{kind}</span>
+      </span>
+    </div>
+  );
+}
+
+function SystemLinkEdge({ item, lit, dimmed }: { item: PositionedSystemLink; lit: boolean; dimmed: boolean }) {
+  const { link } = item;
+  return (
+    <g
+      className={["fl-arch-syslink", link.async ? "is-async" : "", lit ? "is-lit" : "", dimmed ? "is-dimmed" : ""].filter(Boolean).join(" ")}
+      data-testid="arch-system-link"
+      data-from={link.from}
+      data-to={link.to}
+      data-evidence={link.evidence}
+      data-points={item.points.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(" ")}
+    >
+      <path className="fl-arch-syslink-line" d={systemPathD(item.points)} markerEnd="url(#flArchArrowSystem)" />
+    </g>
+  );
+}
+
+/** What flows along a runtime arrow, always shown, in the space the layout kept for it. */
+function SystemLinkLabel({
+  item,
+  lit,
+  dimmed,
+  title
+}: {
+  item: PositionedSystemLink;
+  lit: boolean;
+  dimmed: boolean;
+  title: string;
+}) {
+  const { labelBox } = item;
+  return (
+    <span
+      className={["fl-arch-syslink-label", lit ? "is-lit" : "", dimmed ? "is-dimmed" : ""].filter(Boolean).join(" ")}
+      data-testid="arch-system-link-label"
+      data-from={item.link.from}
+      data-to={item.link.to}
+      title={title}
+      dir="auto"
+      style={{ left: `${labelBox.x}px`, top: `${labelBox.y}px`, width: `${labelBox.width}px`, height: `${labelBox.height}px` }}
+    >
+      {item.link.label}
+    </span>
+  );
+}
+
 const SOURCE_ICONS: Record<EntrySourceKind, LucideIcon> = {
   http_route: Globe,
   ui_action: MousePointerClick,
@@ -906,7 +1057,8 @@ function placeCallLabel(
 /** The selected item's box and the boxes of the layers it calls or is called by. */
 function resolveSelectionFocus(
   selected: SelectedElement,
-  layout: ArchitectureLayoutResult
+  layout: ArchitectureLayoutResult,
+  centralFlow?: SystemFlow
 ): { selected: Box; neighbours: Box[]; softNeighbours?: boolean; lead?: Box[] } | null {
   if (selected.kind === "layer") {
     const item = layout.layers.find((l) => l.id === selected.id);
@@ -946,6 +1098,27 @@ function resolveSelectionFocus(
     // A call is shown with both of its ends.
     const ends = layout.layers.filter((l) => l.id === call.fromId || l.id === call.toId).map((l) => l.bounds);
     const union = unionBoxes(ends);
+    return union ? { selected: union, neighbours: [] } : null;
+  }
+  if (selected.kind === "system-node" && layout.focusId === null) {
+    // A store or outside service is shown with what it is joined to.
+    const node = layout.systemNodes.find((n) => n.node.id === selected.id);
+    if (!node) return null;
+    const joined = new Set(layout.systemLinks.filter((l) => l.link.from === selected.id || l.link.to === selected.id).flatMap((l) => [l.link.from, l.link.to]));
+    const neighbours = [...layout.layers.filter((l) => joined.has(l.id)).map((l) => l.bounds), ...layout.systemNodes.filter((n) => n !== node && joined.has(n.node.id)).map((n) => n.bounds)];
+    return { selected: node.bounds, neighbours, softNeighbours: true };
+  }
+  if (selected.kind === "system-flow" && centralFlow && layout.focusId === null) {
+    // The step shown is kept clear of the card: both of its ends, and its arrow's label.
+    const step = centralFlow.steps[Math.max(0, Math.min(centralFlow.steps.length - 1, selected.step))];
+    if (!step) return null;
+    const ids = new Set([step.from, step.to]);
+    const ends = [
+      ...layout.layers.filter((l) => ids.has(l.id)).map((l) => l.bounds),
+      ...layout.systemNodes.filter((n) => ids.has(n.node.id)).map((n) => n.bounds)
+    ];
+    const label = layout.systemLinks.find((l) => ids.has(l.link.from) && ids.has(l.link.to) && l.link.from !== l.link.to)?.labelBox;
+    const union = unionBoxes(label ? [...ends, label] : ends);
     return union ? { selected: union, neighbours: [] } : null;
   }
   return null;
@@ -1056,6 +1229,9 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     () => ({ width: Math.max(320, screenWidth), height: Math.max(240, screenHeight) }),
     [screenWidth, screenHeight]
   );
+  // The system picture is laid out off the main thread; the map lays itself out again when it lands.
+  const [systemLayoutVersion, systemLayoutLanded] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => onSystemLayout(systemLayoutLanded), []);
   const layout: ArchitectureLayoutResult = useMemo(
     () =>
       computeArchitectureLayout({
@@ -1069,7 +1245,8 @@ export const ArchitectureMap = memo(function ArchitectureMap({
         rtl,
         separateCalls: plannedCallKeys,
         draftCalls: draftCallKeys,
-        draftLayers: draftLayerIds
+        draftLayers: draftLayerIds,
+        system: model.system
       }),
     [
       projection.layers,
@@ -1082,7 +1259,9 @@ export const ArchitectureMap = memo(function ArchitectureMap({
       rtl,
       plannedCallKeys,
       draftCallKeys,
-      draftLayerIds
+      draftLayerIds,
+      model.system,
+      systemLayoutVersion
     ]
   );
   const layoutRef = useRef(layout);
@@ -1245,7 +1424,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     lastRevealKeyRef.current = revealKey;
     const cam = cameraRef.current;
     if (!cam || !selected || !didInitialFitRef.current) return;
-    const focus = resolveSelectionFocus(selected, layoutRef.current);
+    const focus = resolveSelectionFocus(selected, layoutRef.current, model.system?.centralFlow);
     if (!focus) return;
     rememberCameraBeforeCard(cardCameraRef.current, cam);
     const vw = viewportWidth || window.innerWidth;
@@ -1400,7 +1579,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest("button, a, input, textarea, .fl-arch-layer-card, .fl-arch-open-head")) {
+    if (target?.closest("button, a, input, textarea, .fl-arch-layer-card, .fl-arch-open-head, .fl-arch-sysnode")) {
       return;
     }
     dragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY, moved: false };
@@ -1440,6 +1619,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     (id: string) => onSelectElement({ kind: "layer", id }),
     [onSelectElement]
   );
+  const selectSystemNode = useCallback((id: string) => onSelectElement({ kind: "system-node", id }), [onSelectElement]);
 
   // Context menu: right-click anywhere on the map, or the menu key / Shift+F10 on a focused card.
   const onContextMenuRef = useRef(onContextMenu);
@@ -1527,6 +1707,50 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   const visibleEntryLinks = useMemo(
     () => layout.entryLinks.filter((l) => l.parentId === focusId),
     [layout, focusId]
+  );
+  // The system picture belongs to the top level: while dived it recedes with the rest of the map.
+  const [hoveredSystem, setHoveredSystem] = useState<SystemHover | null>(null);
+  const systemNodes = focusId ? [] : layout.systemNodes;
+  const systemLinks = focusId ? [] : layout.systemLinks;
+  const zones = focusId ? [] : layout.zones;
+  // A pointer that left a node during a switch, a refresh or a dive never sent its leave: a hover
+  // counts only on the picture it was made on, so a stale one can't dim the whole picture.
+  const pictureIdentity = `${model.signature}:${model.systemFingerprint ?? ""}:${focusId ?? ""}`;
+  const hoveredSystemNode = liveSystemHover(hoveredSystem, pictureIdentity, systemNodes.map((n) => n.node.id));
+  const onSystemHover = useCallback(
+    (id: string | null) => setHoveredSystem(id ? { id, picture: pictureIdentity } : null),
+    [pictureIdentity]
+  );
+  const systemFocus = hoveredSystemNode ?? hoveredLayerId ?? selectedLayerId ?? null;
+  // The central flow, told on the picture: each part numbered with its steps, the shown hand-off lit.
+  const centralFlow = focusId ? undefined : model.system?.centralFlow;
+  const flowStep =
+    selected?.kind === "system-flow" && centralFlow && centralFlow.steps.length > 0
+      ? centralFlow.steps[Math.max(0, Math.min(centralFlow.steps.length - 1, selected.step))]
+      : undefined;
+  const flowNumbers = useMemo(() => {
+    const numbers = new Map<string, number[]>();
+    if (!flowStep || !centralFlow) return numbers;
+    centralFlow.steps.forEach((s, i) => {
+      for (const id of new Set([s.from, s.to])) numbers.set(id, [...(numbers.get(id) ?? []), i + 1]);
+    });
+    return numbers;
+  }, [flowStep, centralFlow]);
+  const onFlowStep = (id: string) => Boolean(flowStep) && (flowStep!.from === id || flowStep!.to === id);
+  const linkLit = (item: PositionedSystemLink) =>
+    flowStep
+      ? (item.link.from === flowStep.from && item.link.to === flowStep.to) || (item.link.from === flowStep.to && item.link.to === flowStep.from)
+      : linkTouches(item, systemFocus);
+  const linkDimmed = (item: PositionedSystemLink) => (flowStep ? !linkLit(item) : Boolean(systemFocus) && !linkTouches(item, systemFocus));
+  const nodeLit = (id: string) =>
+    flowStep
+      ? onFlowStep(id)
+      : systemFocus === id || systemLinks.some((l) => linkTouches(l, systemFocus) && (l.link.from === id || l.link.to === id));
+  const nodeDimmed = (id: string) => (flowStep || systemFocus ? !nodeLit(id) : false);
+  const linkTouches = (item: PositionedSystemLink, id: string | null) => Boolean(id) && (item.link.from === id || item.link.to === id);
+  const systemNameOf = useCallback(
+    (id: string) => layout.systemNodes.find((n) => n.node.id === id)?.node.name ?? modelIndex.byId.get(id)?.name ?? id,
+    [layout.systemNodes, modelIndex]
   );
 
   // The journey a level reads by: the one you point at or picked. At rest nothing is lit but the
@@ -1623,6 +1847,15 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     for (const s of layout.sources) {
       if (s.parentId !== focusId) continue;
       obstacles.push({ id: s.id, bounds: s.bounds });
+    }
+    if (!focusId) {
+      // The system picture's nodes, arrow labels and zone captions are as much in the way as cards.
+      for (const n of layout.systemNodes) obstacles.push({ id: `system:${n.node.id}`, bounds: n.bounds });
+      for (const l of layout.systemLinks) obstacles.push({ id: `system-label:${l.link.id}`, bounds: l.labelBox });
+      for (const z of layout.zones) {
+        obstacles.push({ id: `zone-caption:${z.id}`, bounds: { x: z.bounds.x, y: z.bounds.y, width: z.bounds.width, height: ZONE_CAPTION } });
+      }
+      if (layout.centralFlowChip) obstacles.push({ id: "central-flow", bounds: layout.centralFlowChip.bounds });
     }
     for (const l of layout.layers) {
       // "Starts here", or a journey's step numbers, sit on the top edge of the level's cards.
@@ -1840,7 +2073,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   return (
     <div
       ref={viewportRef}
-      className={["fl-world-viewport", "fl-arch-viewport", layout.focusId ? "is-dived-focus" : ""]
+      className={["fl-world-viewport", "fl-arch-viewport", layout.focusId ? "is-dived-focus" : "", layout.pendingSystem ? "is-awaiting-picture" : ""]
         .filter(Boolean)
         .join(" ")}
       data-testid="world-map"
@@ -1885,6 +2118,35 @@ export const ArchitectureMap = memo(function ArchitectureMap({
       />
 
       <div ref={planeRef} className={`fl-world-plane fl-arch-plane${showDraft ? "" : " is-draft-hidden"}`}>
+        {zones.map((zone) => (
+          <ZoneFrame key={zone.id} zone={zone} />
+        ))}
+
+        {!focusId && layout.centralFlowChip && (
+          <button
+            type="button"
+            className={`fl-arch-flow-chip${flowStep ? " is-active" : ""}`}
+            data-testid="arch-central-flow"
+            title={t("architecture.system.flowChipTitle", { title: layout.centralFlowChip.title })}
+            aria-pressed={Boolean(flowStep)}
+            style={{
+              left: `${layout.centralFlowChip.bounds.x}px`,
+              top: `${layout.centralFlowChip.bounds.y}px`,
+              width: `${layout.centralFlowChip.bounds.width}px`,
+              height: `${layout.centralFlowChip.bounds.height}px`
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectElement({ kind: "system-flow", step: 0 });
+            }}
+          >
+            <Play size={13} className="fl-arch-flow-chip-icon fl-flip-rtl" aria-hidden="true" />
+            <span className="fl-arch-flow-chip-label" dir="auto">
+              {layout.centralFlowChip.title}
+            </span>
+          </button>
+        )}
+
         {openLayers.map((item) => (
           <OpenLayerFrame
             key={item.id}
@@ -1922,7 +2184,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
         <svg className="fl-world-edges-svg fl-arch-calls" aria-hidden="true">
           <defs>
             {/* One arrow per call state (CSS picks it): calls fade without SVG opacity. */}
-            {["flArchArrow", "flArchArrowHot", "flArchArrowDim", "flArchArrowDraft", "flArchArrowDraftRemove", "flArchArrowEntry"].map((id) => (
+            {["flArchArrow", "flArchArrowHot", "flArchArrowDim", "flArchArrowDraft", "flArchArrowDraftRemove", "flArchArrowEntry", "flArchArrowSystem"].map((id) => (
               <marker
                 key={id}
                 id={id}
@@ -1963,6 +2225,14 @@ export const ArchitectureMap = memo(function ArchitectureMap({
               />
             );
           })}
+          {systemLinks.map((item) => (
+            <SystemLinkEdge
+              key={item.link.id}
+              item={item}
+              lit={linkLit(item)}
+              dimmed={linkDimmed(item)}
+            />
+          ))}
           {visibleEntryLinks.map((link) => (
             <EntryLinkEdge
               key={link.id}
@@ -1979,6 +2249,28 @@ export const ArchitectureMap = memo(function ArchitectureMap({
             />
           ))}
         </svg>
+
+        {systemNodes.map((item) => (
+          <SystemNodeCard
+            key={item.node.id}
+            item={item}
+            lit={nodeLit(item.node.id)}
+            dimmed={nodeDimmed(item.node.id)}
+            numbers={flowNumbers.has(item.node.id) ? formatStepNumbers(flowNumbers.get(item.node.id)!) : undefined}
+            selected={selected?.kind === "system-node" && selected.id === item.node.id}
+            onHover={onSystemHover}
+            onSelect={selectSystemNode}
+          />
+        ))}
+        {systemLinks.map((item) => (
+          <SystemLinkLabel
+            key={item.link.id}
+            item={item}
+            lit={linkLit(item)}
+            dimmed={linkDimmed(item)}
+            title={t("architecture.system.linkTitle", { from: systemNameOf(item.link.from), to: systemNameOf(item.link.to), label: item.link.label })}
+          />
+        ))}
 
         {visibleSources.map((item) => (
           <SourceChip
@@ -2033,8 +2325,14 @@ export const ArchitectureMap = memo(function ArchitectureMap({
               onKeyboardMenu={handleKeyboardMenu}
               draftFaded={projection.faded.has(item.id)}
               draftRemoved={projection.marks.get(item.id)?.some((m) => m.kind === "remove")}
-              walkNumbers={walk ? formatStepNumbers(walk.numbersByLayer[item.id] ?? []) || undefined : undefined}
-              walkActive={walk?.activeLayerId === item.id}
+              walkNumbers={
+                walk
+                  ? formatStepNumbers(walk.numbersByLayer[item.id] ?? []) || undefined
+                  : flowNumbers.has(item.id)
+                    ? formatStepNumbers(flowNumbers.get(item.id)!)
+                    : undefined
+              }
+              walkActive={walk ? walk.activeLayerId === item.id : onFlowStep(item.id)}
             />
           );
         })}

@@ -1,0 +1,66 @@
+| file-flow (heldout) | 100% / 100% | 1/1 ┬╖ 3/3 ┬╖ 0/0 | 70% (90% any dir) / 78% | 57% | 60% | 25% | 0 |
+
+components:
+  Γ£ô frontend: Web app (100%)
+  Γ£ô api: Backend API (100%)
+  Γ£ô worker: Processing worker (100%)
+nodes mapped: {"job-queues":"redis","app-database":"postgres","file-storage":"object-storage","user":"user"} 
+merged boxes: {"file-storage":["postgres"]}
+edges (Γ£ô same direction, Γåö reversed, Γëê only through a merged box, Γ£ù missing):
+  Γ£ô user ΓåÆ frontend (uploads and downloads files)
+      matched user ΓåÆ web-app "uploads files, checks progress"
+      why: user = actor "Signed-in user" by name; frontend = layer "Web app" holds 100% of frontend's files
+  Γ£ô frontend ΓåÆ api (POST /uploads/start, POST /uploads/complete)
+      matched web-app ΓåÆ backend-api "authorized requests"
+      why: frontend = layer "Web app" holds 100% of frontend's files; api = layer "Backend API" holds 100% of api's files
+  Γåö api ΓåÆ frontend (returns presigned URL, pushes real-time status (SSE))
+      matched web-app ΓåÆ backend-api "authorized requests"
+      why: api = layer "Backend API" holds 100% of api's files; frontend = layer "Web app" holds 100% of frontend's files
+  Γ£ù frontend ΓåÆ object-storage (direct PUT via presigned URL)
+      why: web-app (frontend) and file-storage (object-storage) are drawn, but no arrow joins them
+  Γ£ô api ΓåÆ postgres (writes metadata)
+      matched backend-api ΓåÆ app-database "reads and writes records"
+      why: api = layer "Backend API" holds 100% of api's files; postgres = store "App database (PostgreSQL)" by name
+  Γ£ô api ΓåÆ redis (enqueues job)
+      matched backend-api ΓåÆ job-queues "queues files for processing"
+      why: api = layer "Backend API" holds 100% of api's files; redis = store "Job queues (Redis, BullMQ)" by name
+  Γ£ô redis ΓåÆ worker (polls queue)
+      matched job-queues ΓåÆ processing-worker "image, PDF and video jobs"
+      why: redis = store "Job queues (Redis, BullMQ)" by name; worker = layer "Processing worker" holds 100% of worker's files
+  Γ£ô worker ΓåÆ object-storage (downloads file, uploads processed file)
+      matched processing-worker ΓåÆ file-storage "reads and writes files"
+      why: worker = layer "Processing worker" holds 100% of worker's files; object-storage = store "Uploaded files (MinIO, S3 API)" by name
+  Γ£ô worker ΓåÆ postgres (updates status)
+      matched processing-worker ΓåÆ app-database "records outcome"
+      why: worker = layer "Processing worker" holds 100% of worker's files; postgres = store "App database (PostgreSQL)" by name
+  Γåö postgres ΓåÆ api (polls status for SSE)
+      matched backend-api ΓåÆ app-database "reads and writes records"
+      why: postgres = store "App database (PostgreSQL)" by name; api = layer "Backend API" holds 100% of api's files
+drawn arrows the authors did not draw:
+  admin ΓåÆ web-app "watches queues and uploads" (= ? ΓåÆ frontend)
+sequence:
+  pred user>frontend | frontend>api | api>postgres | frontend>api | api>redis | redis>worker | worker>object-storage | worker>postgres | frontend>api
+  key  user>frontend | frontend>api | api>postgres | frontend>object-storage | frontend>api | api>object-storage | api>postgres | api>redis | redis>worker | worker>postgres | worker>object-storage | worker>postgres | api>frontend | frontend>api | api>object-storage
+grounded:
+  arrow user ΓåÆ web-app ("uploads files, checks progress"): 4 web routes in Web app
+  arrow admin ΓåÆ web-app ("watches queues and uploads"): 4 web routes in Web app
+  arrow web-app ΓåÆ backend-api ("authorized requests"): http call to Backend/index.js
+  arrow backend-api ΓåÆ app-database ("reads and writes records"): PostgreSQL database client in Backend/index.js
+  arrow backend-api ΓåÆ file-storage ("reads and writes files"): Redis job queue (BullMQ) client in Backend/src/queue.js
+  arrow backend-api ΓåÆ job-queues ("queues files for processing"): cache client in Backend/index.js
+  arrow job-queues ΓåÆ processing-worker ("image, PDF and video jobs"): Redis job queue (BullMQ) client in worker/index.js
+  arrow processing-worker ΓåÆ file-storage ("reads and writes files"): bucket client in worker/src/s3.js
+  arrow processing-worker ΓåÆ app-database ("records outcome"): PostgreSQL database client in worker/index.js
+  arrow processing-worker ΓåÆ job-queues ("moves failed jobs to DLQ"): Redis job queue (BullMQ) client in worker/index.js
+  step user ΓåÆ web-app ("Chooses a file to upload on the upload screen"): 4 web routes in Web app
+  step web-app ΓåÆ backend-api ("Starts the upload with the user's credentials"): http call to Backend/index.js
+  step backend-api ΓåÆ app-database ("Records the new upload"): PostgreSQL database client in Backend/index.js
+  step web-app ΓåÆ backend-api ("Reports the upload as complete"): http call to Backend/index.js
+  step backend-api ΓåÆ job-queues ("Queues the file for image, PDF or video processing"): cache client in Backend/index.js
+  step job-queues ΓåÆ processing-worker ("Worker takes the job from its queue"): Redis job queue (BullMQ) client in worker/index.js
+  step processing-worker ΓåÆ file-storage ("Reads the file and writes the result"): bucket client in worker/src/s3.js
+  step processing-worker ΓåÆ app-database ("Records the processing outcome"): PostgreSQL database client in worker/index.js
+  step web-app ΓåÆ backend-api ("Asks for upload status"): http call to Backend/index.js
+  zone Frontend (UI): one process: frontend
+  zone Backend service: one process: Backend
+  zone Worker service: one process: worker

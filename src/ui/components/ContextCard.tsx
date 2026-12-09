@@ -38,10 +38,12 @@ export interface ContextCardProps {
   onHoverCall?: (call: LayerCallRef | null) => void;
   /** A Uses / Used by row is clicked: go to that layer, keeping the arrow between them lit. */
   onOpenCall?: (call: LayerCallRef, layerId: string) => void;
-  /** Selects something else from the card: the other call of a two-way arrow. */
+  /** Selects something else from the card: the other call of a two-way arrow, or another step of the central flow. */
   onSelect?: (el: SelectedElement) => void;
   /** One of a layer's parts is clicked: a sub-layer shows on the map, a module opens its code. */
   onOpenPart?: (part: LayerExplanationPart, layerId: string) => void;
+  /** Opens one file's code (a step of the central flow lists the files that do it). */
+  onOpenFile?: (filePath: string) => void;
 }
 
 /** One arrow between two sibling layers, by the ids of its ends. */
@@ -144,7 +146,9 @@ function isRevealedByMap(selected: SelectedElement): boolean {
     selected.kind === "layer" ||
     selected.kind === "scenario" ||
     selected.kind === "step" ||
-    selected.kind === "rule"
+    selected.kind === "rule" ||
+    selected.kind === "system-flow" ||
+    selected.kind === "system-node"
   );
 }
 
@@ -182,7 +186,8 @@ export function ContextCard({
   onHoverCall,
   onOpenCall,
   onSelect,
-  onOpenPart
+  onOpenPart,
+  onOpenFile
 }: ContextCardProps) {
   const { t, language } = useI18n();
   const model = useMemo(
@@ -223,6 +228,14 @@ export function ContextCard({
     setRightPanelWidth(cardWidth);
     return () => setRightPanelWidth(0);
   }, [cardWidth, setRightPanelWidth, hasModel]);
+
+  // Following a long flow keeps the step being told in view (once the card has its place).
+  const activeStep = model?.sequence?.active;
+  const placed = placement !== null;
+  useLayoutEffect(() => {
+    if (activeStep === undefined || !placed) return;
+    cardRef.current?.querySelector("[data-testid='context-card-sequence-step'][aria-current='step']")?.scrollIntoView({ block: "nearest" });
+  }, [activeStep, placed]);
 
   const reposition = useCallback(() => {
     const card = cardRef.current;
@@ -537,6 +550,90 @@ export function ContextCard({
               </details>
             )
           )}
+
+        {model.sequence && selected.kind === "system-flow" && (
+          <section className="fl-context-card-section fl-context-card-sequence" data-testid="context-card-sequence">
+            <h3>{t("contextCard.systemFlow.steps")}</h3>
+            <ol className="fl-context-card-steps">
+              {model.sequence.steps.map((s, i) => {
+                const active = i === model.sequence!.active;
+                return (
+                  <li key={i}>
+                    <button
+                      type="button"
+                      className={`fl-context-card-step${active ? " is-active" : ""}`}
+                      data-testid="context-card-sequence-step"
+                      data-step={i}
+                      aria-current={active ? "step" : undefined}
+                      title={t("contextCard.systemFlow.stepTitle", { number: i + 1, from: s.from, to: s.to })}
+                      onClick={() => onSelect?.({ kind: "system-flow", step: i })}
+                    >
+                      <span className="fl-context-card-step-number" dir="ltr">
+                        {i + 1}
+                      </span>
+                      <span className="fl-context-card-step-text">
+                        <b>
+                          <bdi>{s.from}</bdi> {dir === "rtl" ? "←" : "→"} <bdi>{s.to}</bdi>
+                        </b>
+                        <span dir={resolveTextDir(s.label)}>{s.label}</span>
+                      </span>
+                    </button>
+                    {active && s.files.length > 0 && (
+                      <div className="fl-context-card-step-files" data-testid="context-card-sequence-files">
+                        <span className="fl-context-card-step-files-title">{t("contextCard.systemFlow.code")}</span>
+                        {s.files.slice(0, 6).map((f) => (
+                          <button
+                            key={f}
+                            type="button"
+                            className="fl-context-card-step-file"
+                            dir="ltr"
+                            title={f}
+                            onClick={() => onOpenFile?.(f)}
+                          >
+                            {f.split("/").pop()}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+            <div className="fl-context-card-step-nav">
+              <button
+                type="button"
+                className="fl-context-card-action"
+                data-testid="context-card-sequence-previous"
+                disabled={model.sequence.active === 0}
+                onClick={() => onSelect?.({ kind: "system-flow", step: model.sequence!.active - 1 })}
+              >
+                {t("contextCard.systemFlow.previous")}
+              </button>
+              <button
+                type="button"
+                className="fl-context-card-action"
+                data-testid="context-card-sequence-next"
+                disabled={model.sequence.active >= model.sequence.steps.length - 1}
+                onClick={() => onSelect?.({ kind: "system-flow", step: model.sequence!.active + 1 })}
+              >
+                {t("contextCard.systemFlow.next")}
+              </button>
+            </div>
+          </section>
+        )}
+
+        {model.usedByFiles && model.usedByFiles.length > 0 && (
+          <section className="fl-context-card-section" data-testid="context-card-used-by-files">
+            <h3>{t("contextCard.systemNode.usedBy")}</h3>
+            <div className="fl-context-card-step-files">
+              {model.usedByFiles.slice(0, 8).map((f) => (
+                <button key={f} type="button" className="fl-context-card-step-file" dir="ltr" title={f} onClick={() => onOpenFile?.(f)}>
+                  {f.split("/").pop()}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         {model.whatChanged && (
           <section className="fl-context-card-section" data-testid="context-card-changed">

@@ -1,0 +1,317 @@
+{
+  "repo": "immich",
+  "split": "heldout",
+  "components": {
+    "recall": 0.4444444444444444,
+    "precision": 0.8,
+    "extraLayers": [],
+    "report": [
+      {
+        "key": "web-app",
+        "layers": [
+          "Web app",
+          "API server"
+        ],
+        "share": 0.9923954372623575,
+        "found": true
+      },
+      {
+        "key": "mobile-app",
+        "layers": [],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "immich-cli",
+        "layers": [
+          "Command-line client"
+        ],
+        "share": 1,
+        "found": true
+      },
+      {
+        "key": "api-controllers",
+        "layers": [
+          "API server"
+        ],
+        "share": 1,
+        "found": true
+      },
+      {
+        "key": "core-services",
+        "layers": [
+          "API server"
+        ],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "repositories",
+        "layers": [
+          "API server"
+        ],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "jobs",
+        "layers": [
+          "API server"
+        ],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "cron",
+        "layers": [
+          "API server"
+        ],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "machine-learning",
+        "layers": [
+          "Machine learning service",
+          "SDK, plugins and test tools"
+        ],
+        "share": 0.972972972972973,
+        "found": true
+      }
+    ]
+  },
+  "actors": {
+    "found": 1,
+    "of": 1
+  },
+  "stores": {
+    "found": 2,
+    "of": 3
+  },
+  "externals": {
+    "found": 0,
+    "of": 0
+  },
+  "mapping": {
+    "direct": {
+      "cli-client": "immich-cli",
+      "web-app": "web-app",
+      "machine-learning": "machine-learning",
+      "api-server": "api-controllers",
+      "postgres-db": "postgres",
+      "redis-queue": "redis",
+      "photo-user": "user"
+    },
+    "merged": {
+      "api-server": [
+        "core-services",
+        "repositories",
+        "jobs",
+        "cron"
+      ]
+    }
+  },
+  "edges": {
+    "recall": 0.2,
+    "recallUndirected": 0.2,
+    "precision": 0.6,
+    "mergedMatches": 2,
+    "mergedMatchesReversed": 1,
+    "precisionWithMerged": 1,
+    "labelAgreement": 0.5,
+    "labelsJudged": true,
+    "report": [
+      {
+        "key": "user ΓåÆ web-app (uses)",
+        "mark": "Γ£ô",
+        "matched": [
+          "photo-user ΓåÆ web-app \"browse and manage photos\""
+        ],
+        "why": "user = a model judged the names the same; web-app = layer \"Web app\" holds 99% of web-app's files"
+      },
+      {
+        "key": "user ΓåÆ mobile-app (uses)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for mobile-app"
+      },
+      {
+        "key": "user ΓåÆ immich-cli (bulk upload)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "photo-user (user) and cli-client (immich-cli) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "web-app ΓåÆ api-controllers (HTTP (OpenAPI))",
+        "mark": "Γ£ô",
+        "matched": [
+          "web-app ΓåÆ api-server \"API requests through the SDK\""
+        ],
+        "why": "web-app = layer \"Web app\" holds 99% of web-app's files; api-controllers = layer \"API server\" holds 100% of api-controllers's files"
+      },
+      {
+        "key": "mobile-app ΓåÆ api-controllers (HTTP (OpenAPI))",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for mobile-app"
+      },
+      {
+        "key": "immich-cli ΓåÆ api-controllers (HTTP (OpenAPI))",
+        "mark": "Γ£ô",
+        "matched": [
+          "cli-client ΓåÆ api-server \"uploads and server info\""
+        ],
+        "why": "immich-cli = layer \"Command-line client\" holds 100% of immich-cli's files; api-controllers = layer \"API server\" holds 100% of api-controllers's files"
+      },
+      {
+        "key": "api-controllers ΓåÆ core-services (requests to domain logic)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "api-server (api-controllers) and api-server (core-services) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "cron ΓåÆ core-services (scheduled work)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "api-server (cron) and api-server (core-services) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "core-services ΓåÆ repositories (through repository interfaces)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "api-server (core-services) and api-server (repositories) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "repositories ΓåÆ machine-learning (HTTP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "api-server (repositories) and machine-learning (machine-learning) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "repositories ΓåÆ file-system (files)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for file-system"
+      },
+      {
+        "key": "repositories ΓåÆ postgres (persistent data)",
+        "mark": "Γëê",
+        "matched": [
+          "api-server ΓåÆ postgres-db \"reads and writes records\""
+        ],
+        "why": "repositories = merged layer \"API server\" also holds 100% of repositories's files; postgres = store \"Main database (PostgreSQL)\" by name"
+      },
+      {
+        "key": "repositories ΓåÆ redis (queue jobs)",
+        "mark": "Γëê",
+        "matched": [
+          "api-server ΓåÆ redis-queue \"queues background jobs\""
+        ],
+        "why": "repositories = merged layer \"API server\" also holds 100% of repositories's files; redis = store \"Job queue (Redis, BullMQ)\" by name"
+      },
+      {
+        "key": "redis ΓåÆ jobs (Queue)",
+        "mark": "ΓëêΓåö",
+        "matched": [
+          "api-server ΓåÆ redis-queue \"queues background jobs\""
+        ],
+        "why": "redis = store \"Job queue (Redis, BullMQ)\" by name; jobs = merged layer \"API server\" also holds 100% of jobs's files"
+      },
+      {
+        "key": "jobs ΓåÆ core-services (job requests)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "api-server (jobs) and api-server (core-services) are drawn, but no arrow joins them"
+      }
+    ]
+  },
+  "sequence": {
+    "similarity": 0,
+    "predicted": [
+      "user>web-app",
+      "web-app>api-controllers",
+      "api-controllers>api-controllers",
+      "api-controllers>postgres",
+      "api-controllers>redis"
+    ],
+    "key": [
+      "user>mobile-app",
+      "mobile-app>api-controllers",
+      "api-controllers>core-services",
+      "core-services>repositories",
+      "repositories>file-system",
+      "repositories>postgres",
+      "repositories>redis",
+      "api-controllers>mobile-app",
+      "redis>jobs",
+      "jobs>core-services",
+      "core-services>repositories",
+      "repositories>postgres",
+      "repositories>machine-learning",
+      "repositories>redis"
+    ]
+  },
+  "zones": {
+    "meanBestJaccard": 0.26666666666666666,
+    "predicted": 3,
+    "key": 2
+  },
+  "grounding": {
+    "ungrounded": 0,
+    "items": [],
+    "grounded": [
+      {
+        "what": "arrow photo-user ΓåÆ web-app (\"browse and manage photos\")",
+        "how": "ui entry web"
+      },
+      {
+        "what": "arrow web-app ΓåÆ api-server (\"API requests through the SDK\")",
+        "how": "client of server"
+      },
+      {
+        "what": "arrow cli-client ΓåÆ api-server (\"uploads and server info\")",
+        "how": "client of server"
+      },
+      {
+        "what": "arrow cli-client ΓåÆ github-host (\"outside web requests\")",
+        "how": "calls github.com from packages/cli/src/commands/asset.ts"
+      },
+      {
+        "what": "arrow api-server ΓåÆ postgres-db (\"reads and writes records\")",
+        "how": "sql database client in server/src/constants.ts"
+      },
+      {
+        "what": "arrow api-server ΓåÆ redis-queue (\"queues background jobs\")",
+        "how": "Redis job queue (BullMQ) client in server/src/app.module.ts"
+      },
+      {
+        "what": "step photo-user ΓåÆ web-app (\"Opens a page, such as the albums list\")",
+        "how": "ui entry web"
+      },
+      {
+        "what": "step web-app ΓåÆ api-server (\"Sends an API request through the SDK client\")",
+        "how": "client of server"
+      },
+      {
+        "what": "step api-server ΓåÆ postgres-db (\"Reads or writes the album records\")",
+        "how": "sql database client in server/src/constants.ts"
+      },
+      {
+        "what": "step api-server ΓåÆ redis-queue (\"Queues follow-up background jobs\")",
+        "how": "Redis job queue (BullMQ) client in server/src/app.module.ts"
+      },
+      {
+        "what": "zone Immich server container",
+        "how": "one process: server"
+      },
+      {
+        "what": "zone Machine learning container",
+        "how": "named for deployed machine"
+      },
+      {
+        "what": "zone Command-line container",
+        "how": "one process: packages/cli"
+      }
+    ]
+  }
+}

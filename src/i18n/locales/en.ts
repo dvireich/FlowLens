@@ -571,7 +571,22 @@ export const en = {
       method: "Method",
       handoff: "Handoff",
       call: "Call",
-      suggestion: "Suggestion"
+      suggestion: "Suggestion",
+      systemFlow: "How a request flows"
+    },
+    systemFlow: {
+      sentence: plural({ one: "{count} step from start to finish, each read from the code.", other: "{count} steps from start to finish, each read from the code." }),
+      steps: "Step by step",
+      stepTitle: "Step {number}: {from} to {to}",
+      code: "The code that does it",
+      previous: "Previous step",
+      next: "Next step"
+    },
+    systemNode: {
+      actor: "Starts work in the system.",
+      store: "Where the system keeps data.",
+      external: "A service outside this code that it calls.",
+      usedBy: "The code that uses it"
     },
     layer: {
       modulesChanged: plural({
@@ -1156,6 +1171,17 @@ export const en = {
       beside: "Beside"
     },
     flyTo: "Fly to {name}",
+    system: {
+      kinds: {
+        actor: "Starts work",
+        store: "Keeps data",
+        external: "Outside service"
+      },
+      nodeTitle: "{kind}: {name}",
+      zoneTitle: "Runs inside {name}",
+      linkTitle: "{from} → {to}: {label}",
+      flowChipTitle: "Follow {title} step by step"
+    },
     entry: {
       startsHere: "Starts here",
       from: "From {name}",
@@ -1193,6 +1219,10 @@ export const en = {
       roughMeanwhile: "A rough map meanwhile; its names are guesses",
       updatingTitle: "Updating the map with AI",
       updatingPhase: "This map stays until the AI's new reading is ready",
+      pictureTitle: "Drawing the system picture of {repo}",
+      picturePhase: "The map is ready; the picture of the running system comes next",
+      pictureFailedTitle: "No picture of the running system yet",
+      pictureFailed: "The map is ready, but the AI couldn't draw the system picture of {repo} this time",
       ready: "The map is ready: AI understood {repo}'s real parts.",
       roughTitle: "Rough map without AI",
       roughTag: "Rough map",

@@ -1,0 +1,118 @@
+{
+  "name": "file-flow",
+  "url": "https://github.com/o1-spec/File-flow",
+  "commit": "5febffa910da374bc17465c04153261949fa5033",
+  "split": "heldout",
+  "sources": [
+    "ARCHITECTURE.md"
+  ],
+  "hiddenDocs": [
+    "ARCHITECTURE.md",
+    "**/*.md"
+  ],
+  "notes": "Frozen as a held-out repo after the second review round, before any read of it: nothing was tuned on it. A small Node/TypeScript service (Express API, BullMQ worker, Next.js frontend, PostgreSQL through pg, Redis, MinIO) whose ARCHITECTURE.md has an authored mermaid diagram ('1. High-Level Overview') and a request lifecycle ('15. Complete Request Lifecycle'). Components, stores, zones and edges come from the mermaid diagram. 'Client ([Browser / Next.js])' is split into the user actor and the frontend component, because the frontend is code in this repo. The diagram draws two API → client arrows ('Returns Presigned URL' and 'Pushes Real-time Status') and two client → API arrows; each pair is one edge here with both labels joined. The dotted DB → API arrow is the API polling the status for the SSE stream; it keeps the diagram's direction. The worker's self-arrow ('Processes') is left out. The centralFlow is the lifecycle in section 15, from dropping a file to downloading it.",
+  "actors": [
+    {
+      "id": "user",
+      "name": "User (browser)",
+      "aliases": ["browser", "client", "end user", "customer", "uploader"]
+    }
+  ],
+  "components": [
+    {
+      "id": "frontend",
+      "name": "Next.js frontend",
+      "aliases": ["web app", "frontend", "UI", "browser app", "Next.js"],
+      "codePaths": ["frontend"]
+    },
+    {
+      "id": "api",
+      "name": "Express API",
+      "aliases": ["backend", "API", "API server", "upload API", "gateway"],
+      "codePaths": ["Backend"]
+    },
+    {
+      "id": "worker",
+      "name": "Background worker",
+      "aliases": ["worker", "processor", "job worker", "file processor"],
+      "codePaths": ["worker"]
+    }
+  ],
+  "stores": [
+    {
+      "id": "postgres",
+      "name": "PostgreSQL",
+      "aliases": ["database", "uploads database", "metadata database", "Postgres"],
+      "codePaths": ["Backend/index.js", "Backend/init-db.js", "worker/index.js"]
+    },
+    {
+      "id": "redis",
+      "name": "Redis / BullMQ",
+      "aliases": ["queue", "job queue", "BullMQ", "Redis"],
+      "codePaths": ["Backend/src/queue.js", "Backend/src/dlq.js", "worker/index.js", "worker/src/dlq.js", "worker/src/metrics.js"]
+    },
+    {
+      "id": "object-storage",
+      "name": "Cloudflare R2 / MinIO",
+      "aliases": ["S3", "object storage", "MinIO", "file storage", "bucket"],
+      "codePaths": ["Backend/src/s3.js", "worker/src/s3.js", "worker/src/utils/s3WithTimeout.js"]
+    }
+  ],
+  "externals": [],
+  "zones": [
+    {
+      "id": "data-storage",
+      "name": "Data & Storage",
+      "members": ["postgres", "redis", "object-storage"]
+    },
+    {
+      "id": "backend",
+      "name": "Backend Processes",
+      "members": ["api", "worker"]
+    }
+  ],
+  "edges": [
+    { "from": "user", "to": "frontend", "label": "uploads and downloads files", "async": false },
+    { "from": "frontend", "to": "api", "label": "POST /uploads/start, POST /uploads/complete", "async": false },
+    { "from": "api", "to": "frontend", "label": "returns presigned URL, pushes real-time status (SSE)", "async": true },
+    { "from": "frontend", "to": "object-storage", "label": "direct PUT via presigned URL", "async": false },
+    { "from": "api", "to": "postgres", "label": "writes metadata", "async": false },
+    { "from": "api", "to": "redis", "label": "enqueues job", "async": true },
+    { "from": "redis", "to": "worker", "label": "polls queue", "async": true },
+    { "from": "worker", "to": "object-storage", "label": "downloads file, uploads processed file", "async": false },
+    { "from": "worker", "to": "postgres", "label": "updates status", "async": false },
+    { "from": "postgres", "to": "api", "label": "polls status for SSE", "async": true }
+  ],
+  "centralFlow": {
+    "title": "Complete request lifecycle (ARCHITECTURE.md, section 15)",
+    "steps": [
+      { "from": "user", "to": "frontend", "label": "drops a file" },
+      { "from": "frontend", "to": "api", "label": "POST /uploads/start" },
+      { "from": "api", "to": "postgres", "label": "creates the upload row" },
+      { "from": "frontend", "to": "object-storage", "label": "PUT via presigned URL" },
+      { "from": "frontend", "to": "api", "label": "POST /uploads/complete" },
+      { "from": "api", "to": "object-storage", "label": "confirms the file arrived" },
+      { "from": "api", "to": "postgres", "label": "marks it UPLOADED" },
+      { "from": "api", "to": "redis", "label": "enqueues the job" },
+      { "from": "redis", "to": "worker", "label": "worker picks up the job" },
+      { "from": "worker", "to": "postgres", "label": "marks it PROCESSING" },
+      { "from": "worker", "to": "object-storage", "label": "downloads raw, uploads processed" },
+      { "from": "worker", "to": "postgres", "label": "marks it PROCESSED" },
+      { "from": "api", "to": "frontend", "label": "SSE: processed" },
+      { "from": "frontend", "to": "api", "label": "GET download" },
+      { "from": "api", "to": "object-storage", "label": "streams the processed file" }
+    ]
+  },
+  "questions": [
+    { "q": "Do file bytes pass through the API server on upload?", "answer": "No. The API returns a presigned PUT URL and the browser uploads the file directly to MinIO (S3); the API only confirms it arrived.", "docRef": "Backend: File upload flow (2-step, presigned PUT)" },
+    { "q": "How do the API and the worker communicate?", "answer": "Only through Redis (BullMQ queues) and PostgreSQL; they are separate Node.js processes that share no memory.", "docRef": "High-Level Overview: key design choices" },
+    { "q": "How does the client learn that processing finished?", "answer": "It subscribes to a Server-Sent Events stream (GET /uploads/:id/stream) and the API pushes status changes; the client never polls.", "docRef": "High-Level Overview; Real-Time Status — SSE" },
+    { "q": "How are jobs split across queues?", "answer": "Three queues by file type: image-processing, pdf-processing and video-processing, routed by MIME type.", "docRef": "Queue System — BullMQ" },
+    { "q": "What happens when a job keeps failing?", "answer": "BullMQ retries with exponential backoff up to 5 attempts; then the upload is marked FAILED and the job moves to a dead-letter queue, from which an admin can replay it.", "docRef": "Worker Process: onFailed; Dead-Letter Queue" },
+    { "q": "Where are uploaded and processed files kept?", "answer": "In S3-compatible object storage (MinIO, or Cloudflare R2), under raw/{uploadId}/... and processed/{uploadId}/output.", "docRef": "Storage — MinIO" },
+    { "q": "Where is upload metadata and status kept?", "answer": "In PostgreSQL, in the uploads table (with a users table), accessed with pg.", "docRef": "Database — PostgreSQL" },
+    { "q": "How does a download reach the browser?", "answer": "The API streams the processed object from storage through Express (GetObject piped to the response) so the same-origin Content-Disposition header triggers a save dialog.", "docRef": "Backend: Download streaming" },
+    { "q": "How does the worker avoid processing the same upload twice?", "answer": "An idempotency check (already PROCESSED returns early) and an optimistic lock: UPDATE status='PROCESSING' WHERE status='UPLOADED'.", "docRef": "Worker Process: makeHandler" },
+    { "q": "How are users authenticated?", "answer": "With JWTs issued at login (1 hour expiry) and checked by requireAuth middleware; admin routes also pass requireAdmin.", "docRef": "Authentication & Authorization" }
+  ]
+}

@@ -1,0 +1,437 @@
+{
+  "name": "immich",
+  "url": "https://github.com/immich-app/immich",
+  "commit": "f8a4457d98fd7cc27c50426183367e766e2e6ae2",
+  "split": "heldout",
+  "sources": [
+    "docs/docs/developer/architecture.mdx",
+    "docs/docs/developer/img/app-architecture.webp"
+  ],
+  "hiddenDocs": [
+    "docs/**",
+    "**/*.md",
+    "**/*.mdx",
+    "readme_i18n/**",
+    "design/**"
+  ],
+  "notes": "Substitute for outline/outline. Outline's docs/ARCHITECTURE.md (commit 31ce1174bea9da197f35b97eed2af4b3f7a63c0a) only lists folders for app/, server/ and shared/, and docs/SERVICES.md lists the web, websockets, worker, collaboration and admin processes in prose: there is no component diagram, no arrows between parts and no request flow, so it cannot key actors, edges, zones or a central flow. immich is a Node/TypeScript (NestJS) service repo whose authored architecture doc has a component diagram (app-architecture.webp, with its drawio source) plus prose for every box. Components, stores, the 'Server' frame and edges come from the diagram; the 'HTTP (OpenAPI)' dashed line separates clients from the server, so the 'clients' zone is drawn from that line and the 'Clients' section. The diagram has no person; the 'user' actor comes from the prose ('lets users control their Immich instance'). Unlabelled arrows got a short phrase from the same doc. Machine Learning is drawn outside the server frame but lives in this repo (machine-learning/), so it is a component. Jobs is drawn as a box on the Repositories edge, fed by Redis: its codePaths are the microservices worker and job/queue services; the BullMQ queue code (job.repository.ts) is attributed to the Redis store. Score codePaths by longest matching prefix: several are files inside folders claimed by another component (server/src/services, server/src/repositories). The doc's prose also says the server runs as two containers, immich-server and immich-microservices (the latter handles jobs from Redis); the diagram does not show this split. The doc has no sequence: centralFlow ('a client request, then its background job') is derived from the prose sections 'API endpoints', 'Background jobs', 'Machine learning' and 'Redis' and the diagram's arrows; its labels are plain phrases. Zone members list direct members only.",
+  "actors": [
+    {
+      "id": "user",
+      "name": "User",
+      "aliases": [
+        "photo owner",
+        "end user",
+        "customer",
+        "admin"
+      ]
+    }
+  ],
+  "components": [
+    {
+      "id": "web-app",
+      "name": "Web App (SvelteKit)",
+      "aliases": [
+        "web client",
+        "web",
+        "website"
+      ],
+      "codePaths": [
+        "web"
+      ]
+    },
+    {
+      "id": "mobile-app",
+      "name": "Mobile App (Flutter)",
+      "aliases": [
+        "mobile",
+        "Android app",
+        "iOS app"
+      ],
+      "codePaths": [
+        "mobile"
+      ]
+    },
+    {
+      "id": "immich-cli",
+      "name": "Immich CLI (TypeScript)",
+      "aliases": [
+        "CLI",
+        "command-line utility",
+        "bulk upload"
+      ],
+      "codePaths": [
+        "packages/cli"
+      ]
+    },
+    {
+      "id": "api-controllers",
+      "name": "API Controllers",
+      "aliases": [
+        "controllers",
+        "REST API",
+        "API",
+        "HTTP endpoints",
+        "DTOs"
+      ],
+      "codePaths": [
+        "server/src/controllers",
+        "server/src/dtos",
+        "server/src/middleware",
+        "server/src/workers/api.ts"
+      ]
+    },
+    {
+      "id": "core-services",
+      "name": "Core Services (\"Domain\")",
+      "aliases": [
+        "services",
+        "domain",
+        "business logic",
+        "core"
+      ],
+      "codePaths": [
+        "server/src/services",
+        "server/src/cores"
+      ]
+    },
+    {
+      "id": "repositories",
+      "name": "Repositories (\"Infra\")",
+      "aliases": [
+        "repositories",
+        "infra",
+        "adapters",
+        "repository interfaces"
+      ],
+      "codePaths": [
+        "server/src/repositories",
+        "server/src/queries"
+      ]
+    },
+    {
+      "id": "jobs",
+      "name": "Jobs",
+      "aliases": [
+        "background jobs",
+        "worker",
+        "microservices",
+        "immich-microservices",
+        "job queue worker"
+      ],
+      "codePaths": [
+        "server/src/workers/microservices.ts",
+        "server/src/services/job.service.ts",
+        "server/src/services/queue.service.ts"
+      ]
+    },
+    {
+      "id": "cron",
+      "name": "Cron",
+      "aliases": [
+        "scheduler",
+        "scheduled jobs",
+        "cron jobs"
+      ],
+      "codePaths": [
+        "server/src/repositories/cron.repository.ts"
+      ]
+    },
+    {
+      "id": "machine-learning",
+      "name": "Machine Learning (Python)",
+      "aliases": [
+        "immich-machine-learning",
+        "ML service",
+        "FastAPI service",
+        "machine learning"
+      ],
+      "codePaths": [
+        "machine-learning"
+      ]
+    }
+  ],
+  "stores": [
+    {
+      "id": "postgres",
+      "name": "Postgres",
+      "aliases": [
+        "PostgreSQL",
+        "database",
+        "persistent data storage"
+      ],
+      "codePaths": [
+        "server/src/schema",
+        "server/src/database.ts",
+        "server/src/repositories/database.repository.ts"
+      ]
+    },
+    {
+      "id": "redis",
+      "name": "Redis",
+      "aliases": [
+        "BullMQ",
+        "job queue",
+        "queue management"
+      ],
+      "codePaths": [
+        "server/src/repositories/job.repository.ts"
+      ]
+    },
+    {
+      "id": "file-system",
+      "name": "File System",
+      "aliases": [
+        "storage",
+        "media files",
+        "upload library",
+        "disk"
+      ],
+      "codePaths": [
+        "server/src/repositories/storage.repository.ts"
+      ]
+    }
+  ],
+  "externals": [],
+  "zones": [
+    {
+      "id": "clients",
+      "name": "Clients (left of the HTTP (OpenAPI) line)",
+      "members": [
+        "web-app",
+        "mobile-app",
+        "immich-cli"
+      ]
+    },
+    {
+      "id": "server",
+      "name": "Server",
+      "members": [
+        "api-controllers",
+        "core-services",
+        "repositories",
+        "jobs",
+        "cron"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "user",
+      "to": "web-app",
+      "label": "uses",
+      "async": false
+    },
+    {
+      "from": "user",
+      "to": "mobile-app",
+      "label": "uses",
+      "async": false
+    },
+    {
+      "from": "user",
+      "to": "immich-cli",
+      "label": "bulk upload",
+      "async": false
+    },
+    {
+      "from": "web-app",
+      "to": "api-controllers",
+      "label": "HTTP (OpenAPI)",
+      "async": false
+    },
+    {
+      "from": "mobile-app",
+      "to": "api-controllers",
+      "label": "HTTP (OpenAPI)",
+      "async": false
+    },
+    {
+      "from": "immich-cli",
+      "to": "api-controllers",
+      "label": "HTTP (OpenAPI)",
+      "async": false
+    },
+    {
+      "from": "api-controllers",
+      "to": "core-services",
+      "label": "requests to domain logic",
+      "async": false
+    },
+    {
+      "from": "cron",
+      "to": "core-services",
+      "label": "scheduled work",
+      "async": false
+    },
+    {
+      "from": "core-services",
+      "to": "repositories",
+      "label": "through repository interfaces",
+      "async": false
+    },
+    {
+      "from": "repositories",
+      "to": "machine-learning",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "repositories",
+      "to": "file-system",
+      "label": "files",
+      "async": false
+    },
+    {
+      "from": "repositories",
+      "to": "postgres",
+      "label": "persistent data",
+      "async": false
+    },
+    {
+      "from": "repositories",
+      "to": "redis",
+      "label": "queue jobs",
+      "async": true
+    },
+    {
+      "from": "redis",
+      "to": "jobs",
+      "label": "Queue",
+      "async": true
+    },
+    {
+      "from": "jobs",
+      "to": "core-services",
+      "label": "job requests",
+      "async": false
+    }
+  ],
+  "centralFlow": {
+    "title": "A client request, then its background job (derived from the doc's prose)",
+    "steps": [
+      {
+        "from": "user",
+        "to": "mobile-app",
+        "label": "upload a photo"
+      },
+      {
+        "from": "mobile-app",
+        "to": "api-controllers",
+        "label": "REST request (OpenAPI client)"
+      },
+      {
+        "from": "api-controllers",
+        "to": "core-services",
+        "label": "DTO input"
+      },
+      {
+        "from": "core-services",
+        "to": "repositories",
+        "label": "store asset"
+      },
+      {
+        "from": "repositories",
+        "to": "file-system",
+        "label": "asset file"
+      },
+      {
+        "from": "repositories",
+        "to": "postgres",
+        "label": "asset record"
+      },
+      {
+        "from": "repositories",
+        "to": "redis",
+        "label": "queue background job"
+      },
+      {
+        "from": "api-controllers",
+        "to": "mobile-app",
+        "label": "DTO response"
+      },
+      {
+        "from": "redis",
+        "to": "jobs",
+        "label": "job (thumbnail, metadata, transcoding)"
+      },
+      {
+        "from": "jobs",
+        "to": "core-services",
+        "label": "run job"
+      },
+      {
+        "from": "core-services",
+        "to": "repositories",
+        "label": "fetch ML settings and call model"
+      },
+      {
+        "from": "repositories",
+        "to": "postgres",
+        "label": "read ML settings"
+      },
+      {
+        "from": "repositories",
+        "to": "machine-learning",
+        "label": "image or text with model settings (HTTP)"
+      },
+      {
+        "from": "repositories",
+        "to": "redis",
+        "label": "queue follow-up jobs (smart search, faces)"
+      }
+    ]
+  },
+  "questions": [
+    {
+      "q": "How do the clients talk to the server?",
+      "answer": "Over HTTP using REST APIs; all three clients use OpenAPI to auto-generate their REST clients.",
+      "docRef": "Architecture intro; Clients"
+    },
+    {
+      "q": "What clients does Immich have?",
+      "answer": "A Flutter mobile app (Android, iOS), a SvelteKit web app, and a TypeScript CLI for bulk upload.",
+      "docRef": "Clients"
+    },
+    {
+      "q": "Where does an incoming HTTP request go first?",
+      "answer": "It is mapped to a controller in src/controllers, a collection of CRUD endpoints with DTOs for inputs and outputs, which calls the core services.",
+      "docRef": "API endpoints; Domain transfer objects"
+    },
+    {
+      "q": "How does the server reach Postgres, Redis, Machine Learning and the file system?",
+      "answer": "Through repository interfaces (src/repositories), which keep technology-specific code apart from the business logic in src/services.",
+      "docRef": "High-level diagram; Immich server"
+    },
+    {
+      "q": "Which store holds users, albums, assets and sharing settings?",
+      "answer": "Postgres.",
+      "docRef": "Postgres"
+    },
+    {
+      "q": "What is Redis used for?",
+      "answer": "Job queues, managed with BullMQ; some jobs queue follow-up jobs, for example smart search and facial recognition after a thumbnail is generated.",
+      "docRef": "Redis"
+    },
+    {
+      "q": "Which process handles background jobs, and does it serve API requests?",
+      "answer": "The immich-microservices container handles incoming job requests from Redis; it does not handle API requests or schedule cron jobs.",
+      "docRef": "High-level diagram (prose)"
+    },
+    {
+      "q": "Where does machine learning run and how is it called?",
+      "answer": "In a separate Python FastAPI service, immich-machine-learning, called over HTTP; it can run on another machine or be disabled.",
+      "docRef": "Machine learning"
+    },
+    {
+      "q": "Where are machine learning settings kept and how do they reach the model?",
+      "answer": "They are stored in Postgres with other system config; for each request the microservices container fetches them and attaches them to the request.",
+      "docRef": "Machine learning"
+    },
+    {
+      "q": "What kinds of work run as background jobs?",
+      "answer": "Thumbnail generation, metadata extraction, video transcoding, smart search, facial recognition, storage template migration, sidecars and deletions.",
+      "docRef": "Background jobs"
+    }
+  ]
+}

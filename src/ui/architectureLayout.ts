@@ -1,5 +1,7 @@
 import { entrySources, startLayers, startsIn, type EntrySource } from "./flowEntry";
-import type { ArchitectureLayerNode, FlowScenario } from "./types";
+import { boxWidthFor } from "./systemLayout";
+import { systemLayoutFor } from "./systemLayoutClient";
+import type { ArchitectureLayerNode, FlowScenario, SystemLink, SystemNode, SystemPicture } from "./types";
 
 /**
  * Pure layout of the architecture map: each group of sibling layers is drawn in flow order, from
@@ -23,6 +25,14 @@ export interface Box {
 
 export const LAYER_CARD_WIDTH = 300;
 export const LAYER_CARD_HEIGHT = 168;
+/** A top-level card on the system picture: its name only, like a box in the authors' diagram. */
+export const SYSTEM_CARD_WIDTH = 160;
+export const SYSTEM_CARD_MAX_WIDTH = 340;
+/** Room on a system card beside its name: padding and the dive button. */
+const SYSTEM_CARD_CHROME = 76;
+export const SYSTEM_CARD_HEIGHT = 48;
+export const CENTRAL_FLOW_CHIP_HEIGHT = 34;
+const CENTRAL_FLOW_CHIP_GAP = 22;
 const GAP_X = 64;
 const GAP_DUMMY = 16;
 const ROW_GAP = 84;
@@ -69,6 +79,12 @@ export interface ArchitectureLayoutInput {
   draftCalls?: ReadonlySet<string>;
   /** Layers the draft adds: drawn, but never where a level is guessed to start. */
   draftLayers?: ReadonlySet<string>;
+  /**
+   * The running system around the top level. When it has arrows, the top level is drawn as the
+   * authors draw it: actors, stores and outside services beside the layers, zones as frames, and
+   * labelled runtime arrows instead of every import between the layers.
+   */
+  system?: SystemPicture;
 }
 
 interface LayoutOptions {
@@ -157,6 +173,28 @@ export interface PositionedSection {
   bounds: Box;
 }
 
+/** An actor, store or outside service on the system picture. */
+export interface PositionedSystemNode {
+  node: SystemNode;
+  bounds: Box;
+}
+
+/** A labelled runtime arrow on the system picture. */
+export interface PositionedSystemLink {
+  link: SystemLink;
+  points: Point[];
+  /** Where its label sits: space the layout kept free for it. */
+  labelBox: Box;
+}
+
+export interface PositionedZone {
+  id: string;
+  name: string;
+  /** 0 for an outermost zone. */
+  depth: number;
+  bounds: Box;
+}
+
 export interface ArchitectureLayoutResult {
   layers: PositionedLayer[];
   calls: PositionedCall[];
@@ -167,6 +205,14 @@ export interface ArchitectureLayoutResult {
   sections: PositionedSection[];
   /** Open layers whose sub-layers are still loading. */
   placeholders: Array<{ layerId: string; bounds: Box }>;
+  /** The system picture around the top level (empty when the map has none). */
+  systemNodes: PositionedSystemNode[];
+  systemLinks: PositionedSystemLink[];
+  zones: PositionedZone[];
+  /** The control that tells the central flow, above the system picture (when it has one). */
+  centralFlowChip?: { title: string; bounds: Box };
+  /** The map has a system picture whose first layout is still being computed: it waits for it. */
+  pendingSystem?: boolean;
   worldBounds: Box;
   /** What the camera fits: the layer you are in, or every top-level layer. */
   focusBounds: Box;
@@ -1277,6 +1323,26 @@ export function unionBoxes(boxes: readonly Box[]): Box | null {
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
 
+/**
+ * The system picture when it can be drawn: only arrows and nodes that reach the layers on the map,
+ * and only when at least one arrow is left (else the top level keeps its calls).
+ */
+function usableSystem(system: SystemPicture | undefined, layers: readonly ArchitectureLayerNode[]): SystemPicture | null {
+  if (!system) return null;
+  const layerIds = new Set(layers.map((l) => l.id));
+  const nodeIds = new Set(system.nodes.map((n) => n.id));
+  const known = (id: string) => layerIds.has(id) || nodeIds.has(id);
+  const links = system.links.filter((l) => known(l.from) && known(l.to) && l.from !== l.to);
+  if (links.length === 0) return null;
+  const reached = new Set(links.flatMap((l) => [l.from, l.to]));
+  const zoneIds = new Set(system.zones.map((z) => z.id));
+  return {
+    ...system,
+    links,
+    nodes: system.nodes.filter((n) => reached.has(n.id)).map((n) => (n.zoneId && !zoneIds.has(n.zoneId) ? { ...n, zoneId: undefined } : n))
+  };
+}
+
 export function computeArchitectureLayout(input: ArchitectureLayoutInput): ArchitectureLayoutResult {
   const pathSet = new Set(input.focusPath);
   const focusId = input.focusPath.length > 0 ? input.focusPath[input.focusPath.length - 1]! : null;
@@ -1294,18 +1360,59 @@ export function computeArchitectureLayout(input: ArchitectureLayoutInput): Archi
     },
     pathSet
   };
-  const top = input.layers.map((l) => measure(l, opts));
-  const rootSources = input.scenarioById ? entrySources(input.layers, input.scenarioById, true, opts.marks.draft, opts.marks.draftLayers) : [];
-  const rootGroup = layoutSiblings(
-    top,
-    input.layers,
-    rootSources,
-    opts.maxPerRow,
-    input.screen,
-    { width: 0, height: 0 },
-    opts.rtl,
-    opts.marks
-  );
+  const system = usableSystem(input.system, input.layers);
+  // On the system picture the parts are compact boxes, like the authors': name and purpose only.
+  const top = input.layers.map((l) => {
+    const m = measure(l, opts);
+    return system && !m.open
+      ? { ...m, width: boxWidthFor(l.name, SYSTEM_CARD_CHROME, SYSTEM_CARD_WIDTH, SYSTEM_CARD_MAX_WIDTH), height: SYSTEM_CARD_HEIGHT }
+      : m;
+  });
+  // With actors on the picture, they are the ways in; otherwise the ways in found in the code stay.
+  const rootSources =
+    input.scenarioById && !system?.nodes.some((n) => n.kind === "actor")
+      ? entrySources(input.layers, input.scenarioById, true, opts.marks.draft, opts.marks.draftLayers)
+      : [];
+  // A draft's proposed calls between top-level layers keep their arrows on the picture.
+  const draftRootCalls = system
+    ? siblingCalls(input.layers, opts.marks.keepApart).filter((c) => opts.marks.draft.has(c.id) || opts.marks.keepApart.has(c.id))
+    : [];
+  // Laid out off the main thread (systemLayoutClient): until the first layout of this picture lands,
+  // the map waits for it (pendingSystem), and a resize keeps the last one meanwhile.
+  const requested = system
+    ? systemLayoutFor({
+        layers: top.map((m) => ({ id: m.layer.id, width: m.width, height: m.height, zoneId: m.layer.zoneId })),
+        nodes: system.nodes,
+        links: system.links,
+        zones: system.zones,
+        sources: rootSources.map((s) => ({ id: s.id, width: SOURCE_CHIP_WIDTH, height: SOURCE_CHIP_HEIGHT, targets: s.targets })),
+        extraEdges: draftRootCalls.map((c) => ({ id: c.id, from: c.from, to: c.to })),
+        screen: input.screen,
+        rtl: opts.rtl
+      })
+    : null;
+  const systemLayout = requested?.result ?? null;
+  const routeOf = (id: string, points: Point[]): GroupEdgeRoute => ({
+    id,
+    points,
+    labelAt: points[Math.floor(points.length / 2)] ?? { x: 0, y: 0 },
+    back: false,
+    flipped: false
+  });
+  const rootGroup: GroupLayout = systemLayout
+    ? {
+        width: systemLayout.width,
+        height: systemLayout.height,
+        positions: new Map(systemLayout.positions),
+        // The ways in and a draft's calls are routed; the layers' own calls give way to the runtime arrows.
+        routes: new Map([
+          ...[...systemLayout.entryRoutes].map(([id, points]) => [id, routeOf(id, points)] as const),
+          ...[...systemLayout.extraRoutes].map(([id, points]) => [id, routeOf(id, points)] as const)
+        ]),
+        axis: systemLayout.direction === "TB" ? "vertical" : "horizontal",
+        shape: { axis: "vertical", perRank: 4, maxRanks: Number.POSITIVE_INFINITY }
+      }
+    : layoutSiblings(top, input.layers, rootSources, opts.maxPerRow, input.screen, { width: 0, height: 0 }, opts.rtl, opts.marks);
 
   const result: ArchitectureLayoutResult = {
     layers: [],
@@ -1316,6 +1423,10 @@ export function computeArchitectureLayout(input: ArchitectureLayoutInput): Archi
     modules: [],
     sections: [],
     placeholders: [],
+    systemNodes: [],
+    systemLinks: [],
+    zones: [],
+    ...(system && !systemLayout ? { pendingSystem: true } : {}),
     worldBounds: { x: 0, y: 0, width: 0, height: 0 },
     focusBounds: { x: 0, y: 0, width: 0, height: 0 },
     focusId
@@ -1417,13 +1528,47 @@ export function computeArchitectureLayout(input: ArchitectureLayoutInput): Archi
       }
     }
   };
-  emitGroup(top, rootGroup, input.layers, rootSources, null, WORLD_MARGIN, WORLD_MARGIN);
+  // The central flow is offered right above the picture it is told on, in room kept for it.
+  const flowTitle = system?.centralFlow?.title;
+  const chipSpace = flowTitle ? CENTRAL_FLOW_CHIP_HEIGHT + CENTRAL_FLOW_CHIP_GAP : 0;
+  emitGroup(top, rootGroup, input.layers, rootSources, null, WORLD_MARGIN, WORLD_MARGIN + chipSpace);
+  if (system && systemLayout) {
+    const at = (p: Point): Point => ({ x: p.x + WORLD_MARGIN, y: p.y + WORLD_MARGIN + chipSpace });
+    if (flowTitle) {
+      const width = Math.min(rootGroup.width, Math.max(220, Math.round(flowTitle.length * 7.4 + 64)));
+      result.centralFlowChip = {
+        title: flowTitle,
+        bounds: {
+          x: opts.rtl ? WORLD_MARGIN + rootGroup.width - width : WORLD_MARGIN,
+          y: WORLD_MARGIN,
+          width,
+          height: CENTRAL_FLOW_CHIP_HEIGHT
+        }
+      };
+    }
+    for (const node of system.nodes) {
+      const p = systemLayout.positions.get(node.id);
+      const size = systemLayout.sizes.get(node.id);
+      if (p && size) result.systemNodes.push({ node, bounds: { ...at(p), ...size } });
+    }
+    for (const link of system.links) {
+      const route = systemLayout.links.get(link.id);
+      if (!route) continue;
+      const c = at(route.labelAt);
+      result.systemLinks.push({
+        link,
+        points: route.points.map(at),
+        labelBox: { x: c.x - route.labelWidth / 2, y: c.y - route.labelHeight / 2, width: route.labelWidth, height: route.labelHeight }
+      });
+    }
+    for (const z of systemLayout.zones) result.zones.push({ id: z.id, name: z.name, depth: z.depth, bounds: { ...at(z.box), width: z.box.width, height: z.box.height } });
+  }
 
   result.worldBounds = {
     x: 0,
     y: 0,
     width: rootGroup.width + WORLD_MARGIN * 2,
-    height: rootGroup.height + WORLD_MARGIN * 2
+    height: rootGroup.height + chipSpace + WORLD_MARGIN * 2
   };
   const focus = focusId ? result.layers.find((l) => l.id === focusId) : undefined;
   // The whole system: its layers, its ways in and every arrow between them.
@@ -1431,7 +1576,7 @@ export function computeArchitectureLayout(input: ArchitectureLayoutInput): Archi
     x: WORLD_MARGIN,
     y: WORLD_MARGIN,
     width: rootGroup.width,
-    height: rootGroup.height
+    height: rootGroup.height + chipSpace
   };
   return result;
 }

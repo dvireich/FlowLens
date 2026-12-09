@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { createTranslator, DEFAULT_LANGUAGE, isLanguageCode, type LanguageCode, type Translator } from "../i18n/index.js";
+import type { DesignDocSection } from "./design-docs.js";
+import { type RuntimeFacts, waysIn } from "./runtime-facts.js";
+import { finalizeSystemPicture, type SystemDraft } from "./system-picture.js";
 import type {
   ArchEdgeKind,
   ArchNode,
@@ -124,6 +127,10 @@ export interface ArchitectureEvidence {
   language?: LanguageCode;
   /** Identity of the module set; the AI tree is cached against it (and the language). */
   signature: string;
+  /** What the code says about the running system: processes, routes, calls, stores (see `runtime-facts.ts`). */
+  runtime?: RuntimeFacts;
+  /** The repository's own design docs, an optional hint for names. */
+  designDocs?: DesignDocSection[];
 }
 
 /** A layer as drafted by the deterministic builder or the AI, before graph facts are attached. */
@@ -198,8 +205,9 @@ export function computeArchitectureSignature(
   modules: ReadonlyArray<Pick<ArchitectureModuleEvidence, "path" | "tooling" | "sharedKernel">>
 ): string {
   const hash = crypto.createHash("sha256");
-  hash.update("architecture-v2:");
+  hash.update("architecture-v3:");
   hash.update(repoName);
+  hash.update("|");
   for (const m of [...modules].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
     hash.update(`|${m.path}:${m.tooling ? "t" : ""}${m.sharedKernel ? "k" : ""}`);
   }
@@ -555,7 +563,9 @@ export function finalizeArchitecture(
   evidence: ArchitectureEvidence,
   productUnitFiles: ReadonlyMap<string, readonly string[]>,
   source: ArchitectureModel["source"],
-  describeCall: CallReasonWriter
+  describeCall: CallReasonWriter,
+  /** The AI's system picture for this tree; without it the picture is read from the runtime facts alone. */
+  systemDraft?: SystemDraft
 ): ArchitectureModel {
   const t = createTranslator(evidence.language ?? DEFAULT_LANGUAGE);
   const tooling = toolingDraft(evidence, t);
@@ -656,13 +666,45 @@ export function finalizeArchitecture(
   if (tooling) collect(tooling);
   // Tooling sits beside the product's layers, never among them: it is not part of the big picture.
   const toolingNode = tooling ? build([tooling], 0, undefined, [])[0] : undefined;
+  const layers = build(draft, 0, undefined, []);
+  const system = systemPictureFor(layers, evidence, unitFiles, systemDraft);
+  if (system) {
+    for (const layer of layers) {
+      const zone = system.layerZones[layer.id];
+      if (zone) layer.zoneId = zone;
+    }
+  }
+  // Each way in the code has (a route group, a message, a timer, a worker), at the layer that handles it:
+  // one rule for every reader (runtime-facts' waysIn).
+  if (evidence.runtime) {
+    const ways = waysIn(evidence.runtime);
+    for (const layer of layers) {
+      const files = new Set(filesInLayer(layer));
+      const here = ways.filter((w) => w.handlers.some((h) => files.has(h))).map(({ kind, group, evidence: said }) => ({ kind, group, evidence: said }));
+      if (here.length > 0) layer.waysIn = here;
+    }
+  }
   return {
     source,
     signature: evidence.signature,
     language: t.language,
-    layers: build(draft, 0, undefined, []),
-    ...(toolingNode ? { tooling: toolingNode } : {})
+    layers,
+    ...(toolingNode ? { tooling: toolingNode } : {}),
+    ...(system ? { system: system.picture } : {})
   };
+}
+
+/** The AI's picture, when it drew one; without AI the top level stays the map's own (no guess shown as fact). */
+function systemPictureFor(
+  layers: readonly ArchitectureLayerNode[],
+  evidence: ArchitectureEvidence,
+  unitFiles: ReadonlyMap<string, readonly string[]>,
+  draft: SystemDraft | undefined
+): { picture: NonNullable<ArchitectureModel["system"]>; layerZones: Record<string, string> } | undefined {
+  if (!draft) return undefined;
+  const ids = new Set(layers.map((l) => l.id));
+  const layerZones = Object.fromEntries(Object.entries(draft.placement).filter(([id]) => ids.has(id)));
+  return { picture: finalizeSystemPicture(draft, unitFiles, "ai", [...new Set((evidence.designDocs ?? []).map((d) => d.source))]), layerZones };
 }
 
 export function* walkArchitecture(layers: readonly ArchitectureLayerNode[]): Generator<ArchitectureLayerNode> {

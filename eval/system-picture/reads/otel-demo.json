@@ -1,0 +1,1602 @@
+{
+  "repo": "otel-demo",
+  "commit": "71433cbf338166b1d407e3d7f46a9d122fc80c12",
+  "language": "en",
+  "model": {
+    "provider": "copilot",
+    "model": "claude-sonnet-5.5",
+    "toolFree": true
+  },
+  "docsHidden": 42,
+  "readAt": "2026-12-09T08:16:26.037Z",
+  "seconds": 160,
+  "source": "ai",
+  "layers": [
+    {
+      "id": "load-generator",
+      "name": "Load generator",
+      "purpose": "Runs simulated shoppers with Locust so the shop always has realistic traffic to observe.",
+      "zoneId": "shop-containers",
+      "files": [
+        "src/load-generator/locustfile.py"
+      ],
+      "calls": []
+    },
+    {
+      "id": "storefront",
+      "name": "Web storefront",
+      "purpose": "The shop website: renders pages and components in the browser and serves API routes that reach the backend services.",
+      "files": [
+        "src/frontend/pages/404.tsx",
+        "src/frontend/pages/500.tsx",
+        "src/frontend/pages/_app.tsx",
+        "src/frontend/pages/_document.tsx",
+        "src/frontend/pages/cart/checkout/[orderId]/index.tsx",
+        "src/frontend/pages/cart/index.tsx",
+        "src/frontend/pages/index.tsx",
+        "src/frontend/pages/product/[productId]/index.tsx",
+        "src/frontend/components/Ad/Ad.styled.ts",
+        "src/frontend/components/Ad/Ad.tsx",
+        "src/frontend/components/Ad/index.ts",
+        "src/frontend/components/AnalyticsTag/AnalyticsTag.tsx",
+        "src/frontend/components/Footer/Footer.styled.ts",
+        "src/frontend/components/Footer/Footer.tsx",
+        "src/frontend/components/Footer/index.ts",
+        "src/frontend/components/Layout/Layout.tsx",
+        "src/frontend/components/Layout/index.ts",
+        "src/frontend/components/PlatformFlag/PlatformFlag.styled.ts",
+        "src/frontend/components/PlatformFlag/PlatformFlag.tsx",
+        "src/frontend/components/PlatformFlag/index.ts",
+        "src/frontend/components/CartDropdown/CartDropdown.styled.ts",
+        "src/frontend/components/CartDropdown/CartDropdown.tsx",
+        "src/frontend/components/CartDropdown/index.ts",
+        "src/frontend/components/CartIcon/CartIcon.styled.ts",
+        "src/frontend/components/CartIcon/CartIcon.tsx",
+        "src/frontend/components/CartIcon/index.ts",
+        "src/frontend/components/CurrencySwitcher/CurrencySwitcher.styled.ts",
+        "src/frontend/components/CurrencySwitcher/CurrencySwitcher.tsx",
+        "src/frontend/components/CurrencySwitcher/index.ts",
+        "src/frontend/components/Header/Header.styled.ts",
+        "src/frontend/components/Header/Header.tsx",
+        "src/frontend/components/Header/index.ts",
+        "src/frontend/components/Banner/Banner.styled.ts",
+        "src/frontend/components/Banner/Banner.tsx",
+        "src/frontend/components/Banner/index.ts",
+        "src/frontend/components/ProductCard/ProductCard.styled.ts",
+        "src/frontend/components/ProductCard/ProductCard.tsx",
+        "src/frontend/components/ProductCard/index.ts",
+        "src/frontend/components/ProductList/ProductList.styled.ts",
+        "src/frontend/components/ProductList/ProductList.tsx",
+        "src/frontend/components/ProductList/index.ts",
+        "src/frontend/components/Recommendations/Recommendations.styled.ts",
+        "src/frontend/components/Recommendations/Recommendations.tsx",
+        "src/frontend/components/Recommendations/index.ts",
+        "src/frontend/components/Cart/CartDetail.tsx",
+        "src/frontend/components/Cart/EmptyCart.tsx",
+        "src/frontend/components/CartItems/CartItem.tsx",
+        "src/frontend/components/CartItems/CartItems.styled.ts",
+        "src/frontend/components/CartItems/CartItems.tsx",
+        "src/frontend/components/CartItems/index.ts",
+        "src/frontend/components/CheckoutForm/CheckoutForm.styled.ts",
+        "src/frontend/components/CheckoutForm/CheckoutForm.tsx",
+        "src/frontend/components/CheckoutForm/index.ts",
+        "src/frontend/components/CheckoutItem/CheckoutItem.styled.ts",
+        "src/frontend/components/CheckoutItem/CheckoutItem.tsx",
+        "src/frontend/components/CheckoutItem/index.ts",
+        "src/frontend/components/ProductPrice/ProductPrice.tsx",
+        "src/frontend/components/ProductPrice/index.ts",
+        "src/frontend/components/Select/Select.styled.ts",
+        "src/frontend/components/Select/Select.tsx",
+        "src/frontend/components/Select/index.ts",
+        "src/frontend/components/Button/Button.tsx",
+        "src/frontend/components/Button/index.ts",
+        "src/frontend/components/Input/Input.styled.ts",
+        "src/frontend/components/Input/Input.tsx",
+        "src/frontend/components/Input/index.ts",
+        "src/frontend/providers/Ad.provider.tsx",
+        "src/frontend/providers/Cart.provider.tsx",
+        "src/frontend/providers/Currency.provider.tsx",
+        "src/frontend/utils/hooks/useClientValue.ts",
+        "src/frontend/styles/Cart.styled.ts",
+        "src/frontend/styles/Checkout.styled.ts",
+        "src/frontend/styles/Error.styled.ts",
+        "src/frontend/styles/Home.styled.ts",
+        "src/frontend/styles/ProductDetail.styled.ts",
+        "src/frontend/styles/Theme.ts",
+        "src/frontend/utils/imageLoader.js",
+        "src/frontend/pages/api/cart.ts",
+        "src/frontend/pages/api/checkout.ts",
+        "src/frontend/pages/api/currency.ts",
+        "src/frontend/pages/api/data.ts",
+        "src/frontend/pages/api/products/[productId]/index.ts",
+        "src/frontend/pages/api/products/index.ts",
+        "src/frontend/pages/api/recommendations.ts",
+        "src/frontend/pages/api/shipping.ts",
+        "src/frontend/services/ProductCatalog.service.ts",
+        "src/frontend/gateways/Api.gateway.ts",
+        "src/frontend/gateways/Session.gateway.ts",
+        "src/frontend/gateways/http/Shipping.gateway.ts",
+        "src/frontend/gateways/rpc/Ad.gateway.ts",
+        "src/frontend/gateways/rpc/Cart.gateway.ts",
+        "src/frontend/gateways/rpc/Checkout.gateway.ts",
+        "src/frontend/gateways/rpc/Currency.gateway.ts",
+        "src/frontend/gateways/rpc/ProductCatalog.gateway.ts",
+        "src/frontend/gateways/rpc/Recommendations.gateway.ts",
+        "src/frontend/protos/demo.ts",
+        "src/frontend/types/Cart.ts",
+        "src/frontend/utils/Request.ts",
+        "src/frontend/utils/Cypress.ts",
+        "src/frontend/utils/enums/AttributeNames.ts",
+        "src/frontend/utils/enums/CypressFields.ts",
+        "src/frontend/utils/telemetry/BrowserSession.ts",
+        "src/frontend/utils/telemetry/EnduserIdLogRecordProcessor.ts",
+        "src/frontend/utils/telemetry/EnduserIdProcessor.ts",
+        "src/frontend/utils/telemetry/FrontendTracer.ts",
+        "src/frontend/utils/telemetry/Instrumentation.js",
+        "src/frontend/utils/telemetry/InstrumentationMiddleware.ts",
+        "src/frontend/utils/telemetry/logger.ts"
+      ],
+      "calls": []
+    },
+    {
+      "id": "mobile-app",
+      "name": "Mobile app",
+      "purpose": "The React Native shopping app that lets people browse, fill a cart and place orders from a phone.",
+      "files": [
+        "src/react-native-app/app/(tabs)/_layout.tsx",
+        "src/react-native-app/app/(tabs)/cart.tsx",
+        "src/react-native-app/app/(tabs)/index.tsx",
+        "src/react-native-app/app/(tabs)/settings.tsx",
+        "src/react-native-app/app/_layout.tsx",
+        "src/react-native-app/components/CheckoutForm/CheckoutForm.tsx",
+        "src/react-native-app/components/CheckoutForm/index.ts",
+        "src/react-native-app/components/EmptyCart/EmptyCart.tsx",
+        "src/react-native-app/components/EmptyCart/index.ts",
+        "src/react-native-app/components/ProductCard/ProductCard.tsx",
+        "src/react-native-app/components/ProductCard/index.ts",
+        "src/react-native-app/components/ProductList/ProductList.tsx",
+        "src/react-native-app/components/ProductList/index.ts",
+        "src/react-native-app/components/Field.tsx",
+        "src/react-native-app/components/Setting.tsx",
+        "src/react-native-app/components/ThemedScrollView.tsx",
+        "src/react-native-app/components/ThemedText.tsx",
+        "src/react-native-app/components/ThemedView.tsx",
+        "src/react-native-app/components/navigation/TabBarIcon.tsx",
+        "src/react-native-app/hooks/useColorScheme.ts",
+        "src/react-native-app/hooks/useColorScheme.web.ts",
+        "src/react-native-app/hooks/useThemeColor.ts",
+        "src/react-native-app/hooks/useTracer.ts",
+        "src/react-native-app/providers/Cart.provider.tsx",
+        "src/react-native-app/types/Cart.ts",
+        "src/react-native-app/constants/Colors.ts",
+        "src/react-native-app/gateways/Api.gateway.ts",
+        "src/react-native-app/gateways/Session.gateway.ts",
+        "src/react-native-app/protos/demo.ts",
+        "src/react-native-app/utils/EnduserIdProcessor.ts",
+        "src/react-native-app/utils/Localhost.ts",
+        "src/react-native-app/utils/ReactNativeResourceDetector.ts",
+        "src/react-native-app/utils/Request.ts",
+        "src/react-native-app/utils/SessionIdProcessor.ts",
+        "src/react-native-app/utils/Settings.ts",
+        "src/react-native-app/utils/TelemetrySession.ts"
+      ],
+      "calls": []
+    },
+    {
+      "id": "ai-assistant",
+      "name": "Chatbot, agent and MCP tools",
+      "purpose": "The chatbot, its agent and the MCP tools that let people and AI agents ask questions about the running shop.",
+      "files": [
+        "src/chatbot/run.py",
+        "src/chatbot/src/chat_interface/chat_interface.py",
+        "src/chatbot/src/opamp.py",
+        "src/agent/run.py",
+        "src/agent/src/agents/agents.py",
+        "src/agent/src/agents/feature_flags.py",
+        "src/agent/src/agents/llm.py",
+        "src/agent/src/agents/patch_vcr.py",
+        "src/mcp/run.py",
+        "src/mcp/src/mcp_server/astronomy_shop_mcp_server.py",
+        "src/shared/tools.py"
+      ],
+      "calls": []
+    },
+    {
+      "id": "checkout",
+      "name": "Checkout service",
+      "purpose": "Turns a cart into an order: charges the card, ships it and publishes the order to Kafka.",
+      "zoneId": "shop-containers",
+      "files": [
+        "src/checkout/main.go",
+        "src/checkout/money/money.go",
+        "src/checkout/money/money_test.go",
+        "src/checkout/kafka/producer.go",
+        "src/checkout/kafka/producer_test.go",
+        "src/checkout/flags/flags_gen.go",
+        "src/checkout/genproto/oteldemo/demo.pb.go",
+        "src/checkout/genproto/oteldemo/demo_grpc.pb.go",
+        "src/checkout/main_test.go",
+        "src/checkout/order_log_test.go"
+      ],
+      "calls": [
+        {
+          "to": "storefront",
+          "why": ""
+        },
+        {
+          "to": "mobile-app",
+          "why": ""
+        },
+        {
+          "to": "shop-services",
+          "why": "Reads the cart and product prices, charges payment and gets shipping quotes"
+        }
+      ]
+    },
+    {
+      "id": "shop-services",
+      "name": "Shop services",
+      "purpose": "The small backend services that each own one part of the shop: cart, catalog, ads, recommendations, shipping and payment.",
+      "zoneId": "shop-containers",
+      "files": [
+        "src/cart/src/Log.cs",
+        "src/cart/src/OpAmpClientSetup.cs",
+        "src/cart/src/cartstore/ICartStore.cs",
+        "src/cart/src/cartstore/ValkeyCartStore.cs",
+        "src/cart/src/cartstore/ValkeyMemoryPressure.cs",
+        "src/cart/src/services/CartService.cs",
+        "src/cart/src/services/HealthCheckService.cs",
+        "src/cart/src/services/ValkeyMemoryPressureService.cs",
+        "src/product-catalog/flags/flags_gen.go",
+        "src/product-catalog/genproto/oteldemo/demo.pb.go",
+        "src/product-catalog/genproto/oteldemo/demo_grpc.pb.go",
+        "src/product-catalog/main.go",
+        "src/product-catalog/main_test.go",
+        "src/product-catalog/opamp.go",
+        "src/product-catalog/opamp_test.go",
+        "src/product-catalog/otel.go",
+        "src/recommendation/src/main/java/oteldemo/recommendation/FeatureFlagConfiguration.java",
+        "src/recommendation/src/main/java/oteldemo/recommendation/GrpcTelemetryConfiguration.java",
+        "src/recommendation/src/main/java/oteldemo/recommendation/RecommendationApplication.java",
+        "src/recommendation/src/main/java/oteldemo/recommendation/RecommendationService.java",
+        "src/ad/src/main/java/oteldemo/AdService.java",
+        "src/ad/src/main/java/oteldemo/problempattern/CPULoad.java",
+        "src/ad/src/main/java/oteldemo/problempattern/GarbageCollectionTrigger.java",
+        "src/ad/src/main/java/oteldemo/problempattern/MemoryUtils.java",
+        "src/shipping/src/healthcheck.rs",
+        "src/shipping/src/main.rs",
+        "src/shipping/src/shipping_service.rs",
+        "src/shipping/src/shipping_service/quote.rs",
+        "src/shipping/src/shipping_service/shipping_types.rs",
+        "src/shipping/src/shipping_service/tracking.rs",
+        "src/shipping/src/telemetry_conf.rs",
+        "src/payment/charge.js",
+        "src/payment/index.js",
+        "src/payment/logger.js"
+      ],
+      "calls": [
+        {
+          "to": "storefront",
+          "why": ""
+        },
+        {
+          "to": "mobile-app",
+          "why": ""
+        },
+        {
+          "to": "ai-assistant",
+          "why": ""
+        },
+        {
+          "to": "checkout",
+          "why": ""
+        },
+        {
+          "to": "order-consumers",
+          "why": ""
+        }
+      ]
+    },
+    {
+      "id": "order-consumers",
+      "name": "Order consumers",
+      "purpose": "Background services that read new orders from Kafka for bookkeeping and fraud checks.",
+      "zoneId": "shop-containers",
+      "files": [
+        "src/accounting/Consumer.cs",
+        "src/accounting/Entities.cs",
+        "src/accounting/Helpers.cs",
+        "src/accounting/Log.cs",
+        "src/fraud-detection/src/main/java/frauddetection/OrderMetrics.java"
+      ],
+      "calls": [
+        {
+          "to": "shop-services",
+          "why": ""
+        }
+      ]
+    },
+    {
+      "id": "flag-ui",
+      "name": "Feature flag UI",
+      "purpose": "The flagd web page where operators switch the demo's feature flags on and off.",
+      "zoneId": "shop-containers",
+      "files": [
+        "src/flagd-ui/assets/js/app.js",
+        "src/flagd-ui/assets/vendor/daisyui-theme.js",
+        "src/flagd-ui/assets/vendor/daisyui.js",
+        "src/flagd-ui/assets/vendor/heroicons.js",
+        "src/flagd-ui/assets/vendor/topbar.js"
+      ],
+      "calls": []
+    },
+    {
+      "id": "repo-tooling",
+      "name": "Image and pipeline checks",
+      "purpose": "Repository scripts that find changed images and check collector pipelines; they do not run in the shop.",
+      "files": [
+        "internal/tools/changed_images.py",
+        "internal/tools/check_collector_pipelines.py",
+        "internal/tools/sanitycheck.py",
+        "internal/tools/tools.go"
+      ],
+      "calls": []
+    }
+  ],
+  "system": {
+    "source": "ai",
+    "nodes": [
+      {
+        "id": "shopper",
+        "kind": "actor",
+        "name": "Shopper",
+        "purpose": "A person who browses the shop, fills a cart and places orders, either in the browser or on the phone app."
+      },
+      {
+        "id": "order-queue",
+        "kind": "store",
+        "name": "Order messages (Kafka)",
+        "purpose": "Holds every newly placed order until the background consumers read it.",
+        "modules": [
+          "src/accounting/Consumer.cs",
+          "src/accounting/Entities.cs",
+          "src/accounting/Helpers.cs",
+          "src/accounting/Log.cs",
+          "src/checkout/kafka/producer.go",
+          "src/checkout/kafka/producer_test.go",
+          "src/checkout/main.go",
+          "src/checkout/money/money.go",
+          "src/checkout/money/money_test.go",
+          "src/fraud-detection/src/main/java/frauddetection/OrderMetrics.java"
+        ],
+        "zoneId": "shop-containers"
+      },
+      {
+        "id": "cart-store",
+        "kind": "store",
+        "name": "Shopping carts (Valkey)",
+        "purpose": "Keeps each shopper's cart contents.",
+        "modules": [
+          "src/cart/src/Log.cs",
+          "src/cart/src/OpAmpClientSetup.cs",
+          "src/cart/src/cartstore/ICartStore.cs",
+          "src/cart/src/cartstore/ValkeyCartStore.cs",
+          "src/cart/src/cartstore/ValkeyMemoryPressure.cs",
+          "src/cart/src/services/CartService.cs",
+          "src/cart/src/services/HealthCheckService.cs",
+          "src/cart/src/services/ValkeyMemoryPressureService.cs"
+        ]
+      },
+      {
+        "id": "accounting-db",
+        "kind": "store",
+        "name": "Accounting database (SQL)",
+        "purpose": "Keeps the order, order items and shipping records written for bookkeeping.",
+        "modules": [
+          "src/accounting/Consumer.cs",
+          "src/accounting/Entities.cs",
+          "src/accounting/Helpers.cs",
+          "src/accounting/Log.cs"
+        ]
+      }
+    ],
+    "zones": [
+      {
+        "id": "shop-containers",
+        "name": "Shop containers"
+      }
+    ],
+    "links": [
+      {
+        "id": "shopper->storefront",
+        "from": "shopper",
+        "to": "storefront",
+        "label": "browse and place order",
+        "evidence": "entry"
+      },
+      {
+        "id": "shopper->mobile-app",
+        "from": "shopper",
+        "to": "mobile-app",
+        "label": "browse and place order",
+        "evidence": "entry"
+      },
+      {
+        "id": "load-generator->storefront",
+        "from": "load-generator",
+        "to": "storefront",
+        "label": "simulated shopper traffic",
+        "evidence": "host"
+      },
+      {
+        "id": "storefront->shop-services",
+        "from": "storefront",
+        "to": "shop-services",
+        "label": "cart, products, ads, picks",
+        "evidence": "runtime"
+      },
+      {
+        "id": "mobile-app->shop-services",
+        "from": "mobile-app",
+        "to": "shop-services",
+        "label": "cart, products, ads, picks",
+        "evidence": "runtime"
+      },
+      {
+        "id": "storefront->checkout",
+        "from": "storefront",
+        "to": "checkout",
+        "label": "place order",
+        "evidence": "runtime"
+      },
+      {
+        "id": "mobile-app->checkout",
+        "from": "mobile-app",
+        "to": "checkout",
+        "label": "place order",
+        "evidence": "runtime"
+      },
+      {
+        "id": "checkout->shop-services",
+        "from": "checkout",
+        "to": "shop-services",
+        "label": "read cart and products",
+        "evidence": "runtime"
+      },
+      {
+        "id": "shop-services->cart-store",
+        "from": "shop-services",
+        "to": "cart-store",
+        "label": "reads and writes carts",
+        "evidence": "client"
+      },
+      {
+        "id": "checkout->order-queue",
+        "from": "checkout",
+        "to": "order-queue",
+        "label": "publish new order",
+        "evidence": "client"
+      },
+      {
+        "id": "order-consumers->accounting-db",
+        "from": "order-consumers",
+        "to": "accounting-db",
+        "label": "record orders",
+        "evidence": "client"
+      }
+    ],
+    "centralFlow": {
+      "title": "A shopper places an order",
+      "steps": [
+        {
+          "from": "shopper",
+          "to": "storefront",
+          "label": "Opens the cart and places the order",
+          "modules": [
+            "src/frontend/pages/cart/checkout/[orderId]/index.tsx",
+            "src/frontend/pages/cart/index.tsx"
+          ]
+        },
+        {
+          "from": "storefront",
+          "to": "checkout",
+          "label": "Sends the order request",
+          "modules": [
+            "src/checkout/main.go",
+            "src/checkout/money/money.go",
+            "src/checkout/money/money_test.go",
+            "src/frontend/gateways/rpc/Ad.gateway.ts",
+            "src/frontend/gateways/rpc/Cart.gateway.ts",
+            "src/frontend/gateways/rpc/Checkout.gateway.ts",
+            "src/frontend/gateways/rpc/Currency.gateway.ts",
+            "src/frontend/gateways/rpc/ProductCatalog.gateway.ts",
+            "src/frontend/gateways/rpc/Recommendations.gateway.ts"
+          ]
+        },
+        {
+          "from": "checkout",
+          "to": "shop-services",
+          "label": "Reads the shopper's cart",
+          "modules": [
+            "src/cart/src/Log.cs",
+            "src/cart/src/OpAmpClientSetup.cs",
+            "src/cart/src/cartstore/ICartStore.cs",
+            "src/cart/src/cartstore/ValkeyCartStore.cs",
+            "src/cart/src/cartstore/ValkeyMemoryPressure.cs",
+            "src/cart/src/services/CartService.cs",
+            "src/cart/src/services/HealthCheckService.cs",
+            "src/cart/src/services/ValkeyMemoryPressureService.cs",
+            "src/checkout/main.go",
+            "src/checkout/money/money.go",
+            "src/checkout/money/money_test.go"
+          ]
+        },
+        {
+          "from": "shop-services",
+          "to": "cart-store",
+          "label": "Loads the cart items",
+          "modules": [
+            "src/cart/src/Log.cs",
+            "src/cart/src/OpAmpClientSetup.cs",
+            "src/cart/src/cartstore/ICartStore.cs",
+            "src/cart/src/cartstore/ValkeyCartStore.cs",
+            "src/cart/src/cartstore/ValkeyMemoryPressure.cs",
+            "src/cart/src/services/CartService.cs",
+            "src/cart/src/services/HealthCheckService.cs",
+            "src/cart/src/services/ValkeyMemoryPressureService.cs"
+          ]
+        },
+        {
+          "from": "checkout",
+          "to": "shop-services",
+          "label": "Looks up the products in the order",
+          "modules": [
+            "src/checkout/main.go",
+            "src/checkout/money/money.go",
+            "src/checkout/money/money_test.go",
+            "src/product-catalog/flags/flags_gen.go",
+            "src/product-catalog/genproto/oteldemo/demo.pb.go",
+            "src/product-catalog/genproto/oteldemo/demo_grpc.pb.go",
+            "src/product-catalog/main.go",
+            "src/product-catalog/main_test.go",
+            "src/product-catalog/opamp.go",
+            "src/product-catalog/opamp_test.go",
+            "src/product-catalog/otel.go"
+          ]
+        },
+        {
+          "from": "checkout",
+          "to": "order-queue",
+          "label": "Publishes the new order",
+          "modules": [
+            "src/checkout/kafka/producer.go",
+            "src/checkout/kafka/producer_test.go"
+          ]
+        },
+        {
+          "from": "order-consumers",
+          "to": "accounting-db",
+          "label": "Records the order for bookkeeping",
+          "modules": [
+            "src/accounting/Consumer.cs",
+            "src/accounting/Entities.cs",
+            "src/accounting/Helpers.cs",
+            "src/accounting/Log.cs"
+          ]
+        }
+      ]
+    },
+    "docNotes": [
+      "No design docs were provided; this picture comes from the code only.",
+      "The checkout unit's code links only show calls to the cart and product catalog. Payment, shipping and email are described as part of checkout but have no backing link here, so they are not drawn.",
+      "The accounting consumer names a Service Bus, but the runtime resources show Kafka as the order queue, so Kafka is drawn."
+    ]
+  },
+  "facts": {
+    "calls": [
+      {
+        "file": "src/checkout/main.go",
+        "servedBy": "src/cart/src/services/CartService.cs",
+        "via": "grpc",
+        "service": "src/cart/src"
+      },
+      {
+        "file": "src/checkout/order_log_test.go",
+        "servedBy": "src/cart/src/services/CartService.cs",
+        "via": "grpc",
+        "service": "src/cart/src"
+      },
+      {
+        "file": "src/frontend/gateways/rpc/Cart.gateway.ts",
+        "servedBy": "src/cart/src/services/CartService.cs",
+        "via": "grpc",
+        "service": "src/cart/src"
+      },
+      {
+        "file": "src/frontend/protos/demo.ts",
+        "servedBy": "src/cart/src/services/CartService.cs",
+        "via": "grpc",
+        "service": "src/cart/src"
+      },
+      {
+        "file": "src/react-native-app/protos/demo.ts",
+        "servedBy": "src/cart/src/services/CartService.cs",
+        "via": "grpc",
+        "service": "src/cart/src"
+      },
+      {
+        "file": "src/frontend/gateways/rpc/Recommendations.gateway.ts",
+        "servedBy": "src/recommendation/src/main/java/oteldemo/recommendation/RecommendationService.java",
+        "via": "grpc",
+        "service": "src/recommendation"
+      },
+      {
+        "file": "src/frontend/protos/demo.ts",
+        "servedBy": "src/recommendation/src/main/java/oteldemo/recommendation/RecommendationService.java",
+        "via": "grpc",
+        "service": "src/recommendation"
+      },
+      {
+        "file": "src/react-native-app/protos/demo.ts",
+        "servedBy": "src/recommendation/src/main/java/oteldemo/recommendation/RecommendationService.java",
+        "via": "grpc",
+        "service": "src/recommendation"
+      },
+      {
+        "file": "src/checkout/main.go",
+        "servedBy": "src/product-catalog/main.go",
+        "via": "grpc",
+        "service": "src/product-catalog"
+      },
+      {
+        "file": "src/checkout/order_log_test.go",
+        "servedBy": "src/product-catalog/main.go",
+        "via": "grpc",
+        "service": "src/product-catalog"
+      },
+      {
+        "file": "src/frontend/gateways/rpc/ProductCatalog.gateway.ts",
+        "servedBy": "src/product-catalog/main.go",
+        "via": "grpc",
+        "service": "src/product-catalog"
+      },
+      {
+        "file": "src/frontend/protos/demo.ts",
+        "servedBy": "src/product-catalog/main.go",
+        "via": "grpc",
+        "service": "src/product-catalog"
+      },
+      {
+        "file": "src/react-native-app/protos/demo.ts",
+        "servedBy": "src/product-catalog/main.go",
+        "via": "grpc",
+        "service": "src/product-catalog"
+      },
+      {
+        "file": "src/recommendation/src/main/java/oteldemo/recommendation/RecommendationApplication.java",
+        "servedBy": "src/product-catalog/main.go",
+        "via": "grpc",
+        "service": "src/product-catalog"
+      },
+      {
+        "file": "src/recommendation/src/main/java/oteldemo/recommendation/RecommendationService.java",
+        "servedBy": "src/product-catalog/main.go",
+        "via": "grpc",
+        "service": "src/product-catalog"
+      },
+      {
+        "file": "src/frontend/gateways/rpc/Checkout.gateway.ts",
+        "servedBy": "src/checkout/main.go",
+        "via": "grpc",
+        "service": "src/checkout"
+      },
+      {
+        "file": "src/frontend/protos/demo.ts",
+        "servedBy": "src/checkout/main.go",
+        "via": "grpc",
+        "service": "src/checkout"
+      },
+      {
+        "file": "src/react-native-app/protos/demo.ts",
+        "servedBy": "src/checkout/main.go",
+        "via": "grpc",
+        "service": "src/checkout"
+      },
+      {
+        "file": "src/frontend/gateways/rpc/Ad.gateway.ts",
+        "servedBy": "src/ad/src/main/java/oteldemo/AdService.java",
+        "via": "grpc",
+        "service": "src/ad"
+      },
+      {
+        "file": "src/frontend/protos/demo.ts",
+        "servedBy": "src/ad/src/main/java/oteldemo/AdService.java",
+        "via": "grpc",
+        "service": "src/ad"
+      },
+      {
+        "file": "src/react-native-app/protos/demo.ts",
+        "servedBy": "src/ad/src/main/java/oteldemo/AdService.java",
+        "via": "grpc",
+        "service": "src/ad"
+      }
+    ],
+    "hostLinks": [],
+    "units": [
+      {
+        "id": "",
+        "kind": "library",
+        "references": []
+      },
+      {
+        "id": "internal/tools",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/accounting",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/ad",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/agent",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/cart/src",
+        "kind": "web",
+        "references": []
+      },
+      {
+        "id": "src/chatbot",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/checkout",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/currency",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/email",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/flagd-ui",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/fraud-detection",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/frontend",
+        "kind": "ui",
+        "references": []
+      },
+      {
+        "id": "src/frontend-proxy",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/image-provider",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/kafka",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/load-generator",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/mcp",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/opamp-server",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/opensearch",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/payment",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/product-catalog",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/quote",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/react-native-app",
+        "kind": "ui",
+        "references": []
+      },
+      {
+        "id": "src/recommendation",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "src/shipping",
+        "kind": "service",
+        "references": []
+      }
+    ],
+    "processes": {
+      "internal/tools": [
+        "internal/tools"
+      ],
+      "src/accounting": [
+        "src/accounting"
+      ],
+      "src/ad": [
+        "src/ad"
+      ],
+      "src/agent": [
+        "src/agent"
+      ],
+      "src/cart/src": [
+        "src/cart/src"
+      ],
+      "src/chatbot": [
+        "src/chatbot"
+      ],
+      "src/checkout": [
+        "src/checkout"
+      ],
+      "src/currency": [
+        "src/currency"
+      ],
+      "src/email": [
+        "src/email"
+      ],
+      "src/flagd-ui": [
+        "src/flagd-ui"
+      ],
+      "src/fraud-detection": [
+        "src/fraud-detection"
+      ],
+      "src/frontend": [
+        "src/frontend"
+      ],
+      "src/frontend-proxy": [
+        "src/frontend-proxy"
+      ],
+      "src/image-provider": [
+        "src/image-provider"
+      ],
+      "src/kafka": [
+        "src/kafka"
+      ],
+      "src/load-generator": [
+        "src/load-generator"
+      ],
+      "src/mcp": [
+        "src/mcp"
+      ],
+      "src/opamp-server": [
+        "src/opamp-server"
+      ],
+      "src/opensearch": [
+        "src/opensearch"
+      ],
+      "src/payment": [
+        "src/payment"
+      ],
+      "src/product-catalog": [
+        "src/product-catalog"
+      ],
+      "src/quote": [
+        "src/quote"
+      ],
+      "src/react-native-app": [
+        "src/react-native-app"
+      ],
+      "src/recommendation": [
+        "src/recommendation"
+      ],
+      "src/shipping": [
+        "src/shipping"
+      ]
+    },
+    "unitOfFile": {
+      "compose.agent.yaml": "",
+      "compose.extras.yaml": "",
+      "compose.full.yaml": "",
+      "compose.observability.yaml": "",
+      "compose.profiling.yaml": "",
+      "compose.tests.yaml": "",
+      "compose.yaml": "",
+      "internal/tools/changed_images.py": "internal/tools",
+      "internal/tools/check_collector_pipelines.py": "internal/tools",
+      "internal/tools/go.mod": "internal/tools",
+      "internal/tools/sanitycheck.py": "internal/tools",
+      "internal/tools/tools.go": "internal/tools",
+      "package.json": "",
+      "pb/demo.proto": "",
+      "src/accounting/Accounting.csproj": "src/accounting",
+      "src/accounting/Consumer.cs": "src/accounting",
+      "src/accounting/Dockerfile": "src/accounting",
+      "src/accounting/Entities.cs": "src/accounting",
+      "src/accounting/Helpers.cs": "src/accounting",
+      "src/accounting/Log.cs": "src/accounting",
+      "src/accounting/Program.cs": "src/accounting",
+      "src/ad/Dockerfile": "src/ad",
+      "src/ad/src/main/java/oteldemo/AdService.java": "src/ad",
+      "src/ad/src/main/java/oteldemo/problempattern/CPULoad.java": "src/ad",
+      "src/ad/src/main/java/oteldemo/problempattern/GarbageCollectionTrigger.java": "src/ad",
+      "src/ad/src/main/java/oteldemo/problempattern/MemoryUtils.java": "src/ad",
+      "src/agent/Dockerfile": "src/agent",
+      "src/agent/run.py": "src/agent",
+      "src/agent/src/agents/agents.py": "src/agent",
+      "src/agent/src/agents/feature_flags.py": "src/agent",
+      "src/agent/src/agents/llm.py": "src/agent",
+      "src/agent/src/agents/patch_vcr.py": "src/agent",
+      "src/cart/src/Dockerfile": "src/cart/src",
+      "src/cart/src/Log.cs": "src/cart/src",
+      "src/cart/src/OpAmpClientSetup.cs": "src/cart/src",
+      "src/cart/src/Program.cs": "src/cart/src",
+      "src/cart/src/appsettings.json": "src/cart/src",
+      "src/cart/src/cart.csproj": "src/cart/src",
+      "src/cart/src/cartstore/ICartStore.cs": "src/cart/src",
+      "src/cart/src/cartstore/ValkeyCartStore.cs": "src/cart/src",
+      "src/cart/src/cartstore/ValkeyMemoryPressure.cs": "src/cart/src",
+      "src/cart/src/services/CartService.cs": "src/cart/src",
+      "src/cart/src/services/HealthCheckService.cs": "src/cart/src",
+      "src/cart/src/services/ValkeyMemoryPressureService.cs": "src/cart/src",
+      "src/chatbot/Dockerfile": "src/chatbot",
+      "src/chatbot/run.py": "src/chatbot",
+      "src/chatbot/src/chat_interface/chat_interface.py": "src/chatbot",
+      "src/chatbot/src/opamp.py": "src/chatbot",
+      "src/checkout/Dockerfile": "src/checkout",
+      "src/checkout/flags/flags_gen.go": "src/checkout",
+      "src/checkout/genproto/Dockerfile": "src/checkout",
+      "src/checkout/genproto/oteldemo/demo.pb.go": "src/checkout",
+      "src/checkout/genproto/oteldemo/demo_grpc.pb.go": "src/checkout",
+      "src/checkout/go.mod": "src/checkout",
+      "src/checkout/kafka/producer.go": "src/checkout",
+      "src/checkout/kafka/producer_test.go": "src/checkout",
+      "src/checkout/main.go": "src/checkout",
+      "src/checkout/main_test.go": "src/checkout",
+      "src/checkout/money/money.go": "src/checkout",
+      "src/checkout/money/money_test.go": "src/checkout",
+      "src/checkout/order_log_test.go": "src/checkout",
+      "src/currency/Dockerfile": "src/currency",
+      "src/currency/genproto/Dockerfile": "src/currency",
+      "src/currency/proto/grpc/health/v1/health.proto": "src/currency",
+      "src/email/Dockerfile": "src/email",
+      "src/flagd-ui/Dockerfile": "src/flagd-ui",
+      "src/flagd-ui/assets/js/app.js": "src/flagd-ui",
+      "src/flagd-ui/assets/vendor/daisyui-theme.js": "src/flagd-ui",
+      "src/flagd-ui/assets/vendor/daisyui.js": "src/flagd-ui",
+      "src/flagd-ui/assets/vendor/heroicons.js": "src/flagd-ui",
+      "src/flagd-ui/assets/vendor/topbar.js": "src/flagd-ui",
+      "src/fraud-detection/Dockerfile": "src/fraud-detection",
+      "src/fraud-detection/src/main/java/frauddetection/OrderMetrics.java": "src/fraud-detection",
+      "src/fraud-detection/src/main/kotlin/frauddetection/KafkaSecurity.kt": "src/fraud-detection",
+      "src/fraud-detection/src/main/kotlin/frauddetection/main.kt": "src/fraud-detection",
+      "src/frontend-proxy/Dockerfile": "src/frontend-proxy",
+      "src/frontend/Dockerfile": "src/frontend",
+      "src/frontend/Dockerfile.cypress": "src/frontend",
+      "src/frontend/components/Ad/Ad.styled.ts": "src/frontend",
+      "src/frontend/components/Ad/Ad.tsx": "src/frontend",
+      "src/frontend/components/Ad/index.ts": "src/frontend",
+      "src/frontend/components/AnalyticsTag/AnalyticsTag.tsx": "src/frontend",
+      "src/frontend/components/Banner/Banner.styled.ts": "src/frontend",
+      "src/frontend/components/Banner/Banner.tsx": "src/frontend",
+      "src/frontend/components/Banner/index.ts": "src/frontend",
+      "src/frontend/components/Button/Button.tsx": "src/frontend",
+      "src/frontend/components/Button/index.ts": "src/frontend",
+      "src/frontend/components/Cart/CartDetail.tsx": "src/frontend",
+      "src/frontend/components/Cart/EmptyCart.tsx": "src/frontend",
+      "src/frontend/components/CartDropdown/CartDropdown.styled.ts": "src/frontend",
+      "src/frontend/components/CartDropdown/CartDropdown.tsx": "src/frontend",
+      "src/frontend/components/CartDropdown/index.ts": "src/frontend",
+      "src/frontend/components/CartIcon/CartIcon.styled.ts": "src/frontend",
+      "src/frontend/components/CartIcon/CartIcon.tsx": "src/frontend",
+      "src/frontend/components/CartIcon/index.ts": "src/frontend",
+      "src/frontend/components/CartItems/CartItem.tsx": "src/frontend",
+      "src/frontend/components/CartItems/CartItems.styled.ts": "src/frontend",
+      "src/frontend/components/CartItems/CartItems.tsx": "src/frontend",
+      "src/frontend/components/CartItems/index.ts": "src/frontend",
+      "src/frontend/components/CheckoutForm/CheckoutForm.styled.ts": "src/frontend",
+      "src/frontend/components/CheckoutForm/CheckoutForm.tsx": "src/frontend",
+      "src/frontend/components/CheckoutForm/index.ts": "src/frontend",
+      "src/frontend/components/CheckoutItem/CheckoutItem.styled.ts": "src/frontend",
+      "src/frontend/components/CheckoutItem/CheckoutItem.tsx": "src/frontend",
+      "src/frontend/components/CheckoutItem/index.ts": "src/frontend",
+      "src/frontend/components/CurrencySwitcher/CurrencySwitcher.styled.ts": "src/frontend",
+      "src/frontend/components/CurrencySwitcher/CurrencySwitcher.tsx": "src/frontend",
+      "src/frontend/components/CurrencySwitcher/index.ts": "src/frontend",
+      "src/frontend/components/Footer/Footer.styled.ts": "src/frontend",
+      "src/frontend/components/Footer/Footer.tsx": "src/frontend",
+      "src/frontend/components/Footer/index.ts": "src/frontend",
+      "src/frontend/components/Header/Header.styled.ts": "src/frontend",
+      "src/frontend/components/Header/Header.tsx": "src/frontend",
+      "src/frontend/components/Header/index.ts": "src/frontend",
+      "src/frontend/components/Input/Input.styled.ts": "src/frontend",
+      "src/frontend/components/Input/Input.tsx": "src/frontend",
+      "src/frontend/components/Input/index.ts": "src/frontend",
+      "src/frontend/components/Layout/Layout.tsx": "src/frontend",
+      "src/frontend/components/Layout/index.ts": "src/frontend",
+      "src/frontend/components/PlatformFlag/PlatformFlag.styled.ts": "src/frontend",
+      "src/frontend/components/PlatformFlag/PlatformFlag.tsx": "src/frontend",
+      "src/frontend/components/PlatformFlag/index.ts": "src/frontend",
+      "src/frontend/components/ProductCard/ProductCard.styled.ts": "src/frontend",
+      "src/frontend/components/ProductCard/ProductCard.tsx": "src/frontend",
+      "src/frontend/components/ProductCard/index.ts": "src/frontend",
+      "src/frontend/components/ProductList/ProductList.styled.ts": "src/frontend",
+      "src/frontend/components/ProductList/ProductList.tsx": "src/frontend",
+      "src/frontend/components/ProductList/index.ts": "src/frontend",
+      "src/frontend/components/ProductPrice/ProductPrice.tsx": "src/frontend",
+      "src/frontend/components/ProductPrice/index.ts": "src/frontend",
+      "src/frontend/components/Recommendations/Recommendations.styled.ts": "src/frontend",
+      "src/frontend/components/Recommendations/Recommendations.tsx": "src/frontend",
+      "src/frontend/components/Recommendations/index.ts": "src/frontend",
+      "src/frontend/components/Select/Select.styled.ts": "src/frontend",
+      "src/frontend/components/Select/Select.tsx": "src/frontend",
+      "src/frontend/components/Select/index.ts": "src/frontend",
+      "src/frontend/cypress.config.ts": "src/frontend",
+      "src/frontend/eslint.config.mjs": "src/frontend",
+      "src/frontend/gateways/Api.gateway.ts": "src/frontend",
+      "src/frontend/gateways/Session.gateway.ts": "src/frontend",
+      "src/frontend/gateways/http/Shipping.gateway.ts": "src/frontend",
+      "src/frontend/gateways/rpc/Ad.gateway.ts": "src/frontend",
+      "src/frontend/gateways/rpc/Cart.gateway.ts": "src/frontend",
+      "src/frontend/gateways/rpc/Checkout.gateway.ts": "src/frontend",
+      "src/frontend/gateways/rpc/Currency.gateway.ts": "src/frontend",
+      "src/frontend/gateways/rpc/ProductCatalog.gateway.ts": "src/frontend",
+      "src/frontend/gateways/rpc/Recommendations.gateway.ts": "src/frontend",
+      "src/frontend/genproto/Dockerfile": "src/frontend",
+      "src/frontend/next.config.js": "src/frontend",
+      "src/frontend/package.json": "src/frontend",
+      "src/frontend/pages/404.tsx": "src/frontend",
+      "src/frontend/pages/500.tsx": "src/frontend",
+      "src/frontend/pages/_app.tsx": "src/frontend",
+      "src/frontend/pages/_document.tsx": "src/frontend",
+      "src/frontend/pages/api/cart.ts": "src/frontend",
+      "src/frontend/pages/api/checkout.ts": "src/frontend",
+      "src/frontend/pages/api/currency.ts": "src/frontend",
+      "src/frontend/pages/api/data.ts": "src/frontend",
+      "src/frontend/pages/api/products/[productId]/index.ts": "src/frontend",
+      "src/frontend/pages/api/products/index.ts": "src/frontend",
+      "src/frontend/pages/api/recommendations.ts": "src/frontend",
+      "src/frontend/pages/api/shipping.ts": "src/frontend",
+      "src/frontend/pages/cart/checkout/[orderId]/index.tsx": "src/frontend",
+      "src/frontend/pages/cart/index.tsx": "src/frontend",
+      "src/frontend/pages/index.tsx": "src/frontend",
+      "src/frontend/pages/product/[productId]/index.tsx": "src/frontend",
+      "src/frontend/protos/demo.ts": "src/frontend",
+      "src/frontend/providers/Ad.provider.tsx": "src/frontend",
+      "src/frontend/providers/Cart.provider.tsx": "src/frontend",
+      "src/frontend/providers/Currency.provider.tsx": "src/frontend",
+      "src/frontend/services/ProductCatalog.service.ts": "src/frontend",
+      "src/frontend/styles/Cart.styled.ts": "src/frontend",
+      "src/frontend/styles/Checkout.styled.ts": "src/frontend",
+      "src/frontend/styles/Error.styled.ts": "src/frontend",
+      "src/frontend/styles/Home.styled.ts": "src/frontend",
+      "src/frontend/styles/ProductDetail.styled.ts": "src/frontend",
+      "src/frontend/styles/Theme.ts": "src/frontend",
+      "src/frontend/styles/style.d.ts": "src/frontend",
+      "src/frontend/types/Cart.ts": "src/frontend",
+      "src/frontend/utils/Cypress.ts": "src/frontend",
+      "src/frontend/utils/Request.ts": "src/frontend",
+      "src/frontend/utils/enums/AttributeNames.ts": "src/frontend",
+      "src/frontend/utils/enums/CypressFields.ts": "src/frontend",
+      "src/frontend/utils/hooks/useClientValue.ts": "src/frontend",
+      "src/frontend/utils/imageLoader.js": "src/frontend",
+      "src/frontend/utils/telemetry/BrowserSession.ts": "src/frontend",
+      "src/frontend/utils/telemetry/EnduserIdLogRecordProcessor.ts": "src/frontend",
+      "src/frontend/utils/telemetry/EnduserIdProcessor.ts": "src/frontend",
+      "src/frontend/utils/telemetry/FrontendTracer.ts": "src/frontend",
+      "src/frontend/utils/telemetry/Instrumentation.js": "src/frontend",
+      "src/frontend/utils/telemetry/InstrumentationMiddleware.ts": "src/frontend",
+      "src/frontend/utils/telemetry/logger.ts": "src/frontend",
+      "src/image-provider/Dockerfile": "src/image-provider",
+      "src/kafka/Dockerfile": "src/kafka",
+      "src/load-generator/Dockerfile": "src/load-generator",
+      "src/load-generator/locustfile.py": "src/load-generator",
+      "src/mcp/Dockerfile": "src/mcp",
+      "src/mcp/run.py": "src/mcp",
+      "src/mcp/src/mcp_server/astronomy_shop_mcp_server.py": "src/mcp",
+      "src/opamp-server/Dockerfile": "src/opamp-server",
+      "src/opensearch/Dockerfile": "src/opensearch",
+      "src/payment/Dockerfile": "src/payment",
+      "src/payment/charge.js": "src/payment",
+      "src/payment/index.js": "src/payment",
+      "src/payment/logger.js": "src/payment",
+      "src/payment/package.json": "src/payment",
+      "src/product-catalog/Dockerfile": "src/product-catalog",
+      "src/product-catalog/flags/flags_gen.go": "src/product-catalog",
+      "src/product-catalog/genproto/Dockerfile": "src/product-catalog",
+      "src/product-catalog/genproto/oteldemo/demo.pb.go": "src/product-catalog",
+      "src/product-catalog/genproto/oteldemo/demo_grpc.pb.go": "src/product-catalog",
+      "src/product-catalog/go.mod": "src/product-catalog",
+      "src/product-catalog/main.go": "src/product-catalog",
+      "src/product-catalog/main_test.go": "src/product-catalog",
+      "src/product-catalog/opamp.go": "src/product-catalog",
+      "src/product-catalog/opamp_test.go": "src/product-catalog",
+      "src/product-catalog/otel.go": "src/product-catalog",
+      "src/quote/Dockerfile": "src/quote",
+      "src/react-native-app/android.Dockerfile": "src/react-native-app",
+      "src/react-native-app/app/(tabs)/_layout.tsx": "src/react-native-app",
+      "src/react-native-app/app/(tabs)/cart.tsx": "src/react-native-app",
+      "src/react-native-app/app/(tabs)/index.tsx": "src/react-native-app",
+      "src/react-native-app/app/(tabs)/settings.tsx": "src/react-native-app",
+      "src/react-native-app/app/_layout.tsx": "src/react-native-app",
+      "src/react-native-app/babel.config.js": "src/react-native-app",
+      "src/react-native-app/components/CheckoutForm/CheckoutForm.tsx": "src/react-native-app",
+      "src/react-native-app/components/CheckoutForm/index.ts": "src/react-native-app",
+      "src/react-native-app/components/EmptyCart/EmptyCart.tsx": "src/react-native-app",
+      "src/react-native-app/components/EmptyCart/index.ts": "src/react-native-app",
+      "src/react-native-app/components/Field.tsx": "src/react-native-app",
+      "src/react-native-app/components/ProductCard/ProductCard.tsx": "src/react-native-app",
+      "src/react-native-app/components/ProductCard/index.ts": "src/react-native-app",
+      "src/react-native-app/components/ProductList/ProductList.tsx": "src/react-native-app",
+      "src/react-native-app/components/ProductList/index.ts": "src/react-native-app",
+      "src/react-native-app/components/Setting.tsx": "src/react-native-app",
+      "src/react-native-app/components/ThemedScrollView.tsx": "src/react-native-app",
+      "src/react-native-app/components/ThemedText.tsx": "src/react-native-app",
+      "src/react-native-app/components/ThemedView.tsx": "src/react-native-app",
+      "src/react-native-app/components/navigation/TabBarIcon.tsx": "src/react-native-app",
+      "src/react-native-app/constants/Colors.ts": "src/react-native-app",
+      "src/react-native-app/eslint.config.js": "src/react-native-app",
+      "src/react-native-app/gateways/Api.gateway.ts": "src/react-native-app",
+      "src/react-native-app/gateways/Session.gateway.ts": "src/react-native-app",
+      "src/react-native-app/hooks/useColorScheme.ts": "src/react-native-app",
+      "src/react-native-app/hooks/useColorScheme.web.ts": "src/react-native-app",
+      "src/react-native-app/hooks/useThemeColor.ts": "src/react-native-app",
+      "src/react-native-app/hooks/useTracer.ts": "src/react-native-app",
+      "src/react-native-app/metro.config.js": "src/react-native-app",
+      "src/react-native-app/package.json": "src/react-native-app",
+      "src/react-native-app/protos/demo.ts": "src/react-native-app",
+      "src/react-native-app/providers/Cart.provider.tsx": "src/react-native-app",
+      "src/react-native-app/types/Cart.ts": "src/react-native-app",
+      "src/react-native-app/utils/EnduserIdProcessor.ts": "src/react-native-app",
+      "src/react-native-app/utils/Localhost.ts": "src/react-native-app",
+      "src/react-native-app/utils/ReactNativeResourceDetector.ts": "src/react-native-app",
+      "src/react-native-app/utils/Request.ts": "src/react-native-app",
+      "src/react-native-app/utils/SessionIdProcessor.ts": "src/react-native-app",
+      "src/react-native-app/utils/Settings.ts": "src/react-native-app",
+      "src/react-native-app/utils/TelemetrySession.ts": "src/react-native-app",
+      "src/recommendation/Dockerfile": "src/recommendation",
+      "src/recommendation/src/main/java/oteldemo/recommendation/FeatureFlagConfiguration.java": "src/recommendation",
+      "src/recommendation/src/main/java/oteldemo/recommendation/GrpcTelemetryConfiguration.java": "src/recommendation",
+      "src/recommendation/src/main/java/oteldemo/recommendation/RecommendationApplication.java": "src/recommendation",
+      "src/recommendation/src/main/java/oteldemo/recommendation/RecommendationService.java": "src/recommendation",
+      "src/shared/tools.py": "",
+      "src/shipping/Dockerfile": "src/shipping"
+    },
+    "messages": [],
+    "stores": [
+      {
+        "file": "src/accounting/Consumer.cs",
+        "kind": "sql database"
+      },
+      {
+        "file": "src/accounting/Entities.cs",
+        "kind": "table",
+        "name": "shipping"
+      },
+      {
+        "file": "src/accounting/Entities.cs",
+        "kind": "table",
+        "name": "orderitem"
+      },
+      {
+        "file": "src/accounting/Entities.cs",
+        "kind": "table",
+        "name": "order"
+      },
+      {
+        "file": "src/checkout/kafka/producer.go",
+        "kind": "message queue"
+      },
+      {
+        "file": "src/checkout/kafka/producer_test.go",
+        "kind": "message queue"
+      },
+      {
+        "file": "src/checkout/main.go",
+        "kind": "message queue"
+      },
+      {
+        "file": "src/checkout/order_log_test.go",
+        "kind": "message queue"
+      },
+      {
+        "file": "src/fraud-detection/src/main/kotlin/frauddetection/main.kt",
+        "kind": "message queue"
+      }
+    ],
+    "endpoints": [
+      {
+        "file": "src/cart/src/Program.cs",
+        "method": "GET",
+        "path": "/"
+      }
+    ],
+    "workers": [
+      {
+        "file": "src/accounting/Consumer.cs",
+        "kind": "background"
+      },
+      {
+        "file": "src/cart/src/services/ValkeyMemoryPressureService.cs",
+        "kind": "background"
+      },
+      {
+        "file": "src/cart/src/services/ValkeyMemoryPressureService.cs",
+        "kind": "timer"
+      },
+      {
+        "file": "src/load-generator/locustfile.py",
+        "kind": "queue"
+      }
+    ],
+    "resources": [
+      {
+        "id": "agent",
+        "name": "agent",
+        "kind": "app",
+        "usedBy": [
+          "chatbot",
+          "load-generator"
+        ]
+      },
+      {
+        "id": "mcp",
+        "name": "mcp",
+        "kind": "app",
+        "usedBy": [
+          "agent"
+        ]
+      },
+      {
+        "id": "chatbot",
+        "name": "chatbot",
+        "kind": "app",
+        "usedBy": [
+          "frontend-proxy"
+        ]
+      },
+      {
+        "id": "frontend-proxy",
+        "name": "frontend-proxy",
+        "kind": "app",
+        "usedBy": []
+      },
+      {
+        "id": "load-generator",
+        "name": "load-generator",
+        "kind": "app",
+        "usedBy": [
+          "frontend-proxy"
+        ]
+      },
+      {
+        "id": "accounting",
+        "name": "accounting",
+        "kind": "app",
+        "usedBy": []
+      },
+      {
+        "id": "fraud-detection",
+        "name": "fraud-detection",
+        "kind": "app",
+        "usedBy": []
+      },
+      {
+        "id": "kafka",
+        "name": "kafka",
+        "kind": "queue",
+        "usedBy": [
+          "accounting",
+          "fraud-detection",
+          "checkout"
+        ]
+      },
+      {
+        "id": "checkout",
+        "name": "checkout",
+        "kind": "app",
+        "usedBy": [
+          "frontend"
+        ]
+      },
+      {
+        "id": "otel-collector",
+        "name": "otel-collector",
+        "kind": "app",
+        "usedBy": [
+          "accounting",
+          "fraud-detection",
+          "ad",
+          "cart",
+          "checkout",
+          "currency",
+          "email",
+          "frontend",
+          "image-provider",
+          "payment",
+          "product-catalog",
+          "quote",
+          "recommendation",
+          "shipping",
+          "flagd-ui"
+        ]
+      },
+      {
+        "id": "jaeger",
+        "name": "jaeger",
+        "kind": "app",
+        "usedBy": [
+          "frontend-proxy",
+          "otel-collector"
+        ]
+      },
+      {
+        "id": "grafana",
+        "name": "grafana",
+        "kind": "app",
+        "usedBy": [
+          "frontend-proxy"
+        ]
+      },
+      {
+        "id": "prometheus",
+        "name": "prometheus",
+        "kind": "app",
+        "usedBy": []
+      },
+      {
+        "id": "opensearch",
+        "name": "opensearch",
+        "kind": "app",
+        "usedBy": [
+          "otel-collector"
+        ]
+      },
+      {
+        "id": "opamp-server",
+        "name": "opamp-server",
+        "kind": "app",
+        "usedBy": [
+          "frontend-proxy",
+          "otel-collector",
+          "cart",
+          "product-catalog"
+        ]
+      },
+      {
+        "id": "cart",
+        "name": "cart",
+        "kind": "app",
+        "usedBy": [
+          "checkout",
+          "frontend"
+        ]
+      },
+      {
+        "id": "product-catalog",
+        "name": "product-catalog",
+        "kind": "app",
+        "usedBy": [
+          "checkout",
+          "frontend",
+          "recommendation"
+        ]
+      },
+      {
+        "id": "otel-ebpf-profiler",
+        "name": "otel-ebpf-profiler",
+        "kind": "app",
+        "usedBy": []
+      },
+      {
+        "id": "firepit",
+        "name": "firepit",
+        "kind": "app",
+        "usedBy": []
+      },
+      {
+        "id": "frontendTests",
+        "name": "frontendTests",
+        "kind": "app",
+        "usedBy": []
+      },
+      {
+        "id": "ad",
+        "name": "ad",
+        "kind": "app",
+        "usedBy": [
+          "frontend"
+        ]
+      },
+      {
+        "id": "currency",
+        "name": "currency",
+        "kind": "app",
+        "usedBy": [
+          "checkout",
+          "frontend"
+        ]
+      },
+      {
+        "id": "email",
+        "name": "email",
+        "kind": "app",
+        "usedBy": [
+          "checkout"
+        ]
+      },
+      {
+        "id": "frontend",
+        "name": "frontend",
+        "kind": "app",
+        "usedBy": [
+          "frontend-proxy",
+          "load-generator"
+        ]
+      },
+      {
+        "id": "image-provider",
+        "name": "image-provider",
+        "kind": "app",
+        "usedBy": [
+          "frontend"
+        ]
+      },
+      {
+        "id": "payment",
+        "name": "payment",
+        "kind": "app",
+        "usedBy": [
+          "checkout"
+        ]
+      },
+      {
+        "id": "quote",
+        "name": "quote",
+        "kind": "app",
+        "usedBy": [
+          "frontend"
+        ]
+      },
+      {
+        "id": "recommendation",
+        "name": "recommendation",
+        "kind": "app",
+        "usedBy": [
+          "frontend"
+        ]
+      },
+      {
+        "id": "shipping",
+        "name": "shipping",
+        "kind": "app",
+        "usedBy": [
+          "checkout",
+          "frontend"
+        ]
+      },
+      {
+        "id": "flagd",
+        "name": "flagd",
+        "kind": "app",
+        "usedBy": [
+          "ad",
+          "cart",
+          "checkout",
+          "frontend",
+          "load-generator",
+          "payment",
+          "product-catalog",
+          "recommendation",
+          "shipping",
+          "flagd-ui"
+        ]
+      },
+      {
+        "id": "flagd-ui",
+        "name": "flagd-ui",
+        "kind": "app",
+        "usedBy": [
+          "frontend-proxy"
+        ]
+      },
+      {
+        "id": "telemetry-docs",
+        "name": "telemetry-docs",
+        "kind": "app",
+        "usedBy": [
+          "frontend-proxy"
+        ]
+      },
+      {
+        "id": "astronomy-db",
+        "name": "astronomy-db",
+        "kind": "database",
+        "usedBy": [
+          "product-catalog"
+        ]
+      },
+      {
+        "id": "valkey-cart",
+        "name": "valkey-cart",
+        "kind": "cache",
+        "usedBy": [
+          "cart"
+        ]
+      }
+    ],
+    "outsideSystems": {
+      "src/accounting/Consumer.cs": [
+        "service-bus",
+        "sql-database"
+      ],
+      "src/accounting/Entities.cs": [
+        "sql-database"
+      ],
+      "src/agent/src/agents/llm.py": [
+        "http-api"
+      ],
+      "src/cart/src/cartstore/ValkeyCartStore.cs": [
+        "redis-cache"
+      ],
+      "src/cart/src/cartstore/ValkeyMemoryPressure.cs": [
+        "redis-cache"
+      ],
+      "src/chatbot/src/chat_interface/chat_interface.py": [
+        "http-api"
+      ],
+      "src/flagd-ui/assets/vendor/heroicons.js": [
+        "filesystem"
+      ],
+      "src/flagd-ui/assets/vendor/topbar.js": [
+        "ai-provider"
+      ],
+      "src/frontend/components/ProductCard/ProductCard.tsx": [
+        "http-api"
+      ],
+      "src/frontend/gateways/http/Shipping.gateway.ts": [
+        "http-api"
+      ],
+      "src/shared/tools.py": [
+        "http-api"
+      ]
+    }
+  }
+}

@@ -27,19 +27,24 @@ const VIEWPORTS = [
   { width: 820, height: 900 }
 ];
 
-// Its own settings file: switching the language here must never reach specs running beside it.
+// Its own settings file and home: switching the language here must never reach specs running beside
+// it, and the map it checks is the one without AI, whatever this machine's AI cache holds.
 let settingsDir: string | null = null;
 const originalSettingsPath = process.env.MOLECODE_SETTINGS_PATH;
+const originalHome = process.env.MOLECODE_HOME;
 
 test.beforeAll(() => {
   fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
   settingsDir = fs.mkdtempSync(path.join(os.tmpdir(), "molecode-entry-settings-"));
   process.env.MOLECODE_SETTINGS_PATH = path.join(settingsDir, "settings.json");
+  process.env.MOLECODE_HOME = settingsDir;
 });
 
 test.afterAll(() => {
   if (originalSettingsPath === undefined) delete process.env.MOLECODE_SETTINGS_PATH;
   else process.env.MOLECODE_SETTINGS_PATH = originalSettingsPath;
+  if (originalHome === undefined) delete process.env.MOLECODE_HOME;
+  else process.env.MOLECODE_HOME = originalHome;
   if (settingsDir) fs.rmSync(settingsDir, { recursive: true, force: true });
 });
 

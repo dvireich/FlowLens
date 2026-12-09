@@ -1480,6 +1480,7 @@ describe("Explanations in the chosen language", () => {
     engine.dispose();
 
     const skills = new Set(model.calls.map((c) => c.skill));
+    // A plain library has no running system to draw: no system picture is asked for.
     expect(skills).toEqual(new Set(["molecode-architecture", "molecode-comprehension"]));
     expect(model.calls.some((c) => c.input.phase === "journeys")).toBe(true);
     for (const call of model.calls) {

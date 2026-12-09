@@ -1,0 +1,184 @@
+| otel-demo (heldout) | 26% / 86% | 1/3 ┬╖ 3/3 ┬╖ 0/4 | 5% (5% any dir) / 43% ┬╖ +10 merged | 17% | 13% | 8% | 0 |
+
+components:
+  Γ£ù frontend-proxy: - (0%)
+  Γ£ô frontend: Web storefront (100%)
+  Γ£ô react-native-app: Mobile app (100%)
+  Γ£ù image-provider: - (0%)
+  Γ£ù ad: Shop services (0%)
+  Γ£ù cart: Shop services (0%)
+  Γ£ô checkout: Checkout service (100%)
+  Γ£ù currency: - (0%)
+  Γ£ù email: - (0%)
+  Γ£ù payment: Shop services (0%)
+  Γ£ù product-catalog: Shop services (0%)
+  Γ£ù quote: - (0%)
+  Γ£ù recommendation: Shop services (0%)
+  Γ£ù shipping: Shop services (0%)
+  Γ£ô accounting: Order consumers (100%)
+  Γ£ù fraud-detection: Order consumers (0%)
+  Γ£ù chatbot: Chatbot, agent and MCP tools (0%)
+  Γ£ô agent: Chatbot, agent and MCP tools (100%)
+  Γ£ù mcp: Chatbot, agent and MCP tools (0%)
+  Γ£ù flagd: - (0%)
+  Γ£ô flagd-ui: Feature flag UI (100%)
+  Γ£ù otel-collector: - (0%)
+  Γ£ù opamp-server: - (0%)
+  extra layers: Load generator, Image and pipeline checks
+nodes mapped: {"cart-store":"cache","order-queue":"queue","accounting-db":"postgresql","shopper":"internet"} judged: {"load-generator":"load-generator"}
+merged boxes: {"ai-assistant":["chatbot","mcp"],"shop-services":["ad","cart","payment","product-catalog","recommendation","shipping"],"order-consumers":["fraud-detection"]}
+edges (Γ£ô same direction, Γåö reversed, Γëê only through a merged box, Γ£ù missing):
+  Γ£ù chatbot ΓåÆ agent (HTTP)
+      why: ai-assistant (chatbot) and ai-assistant (agent) are drawn, but no arrow joins them
+  Γ£ù agent ΓåÆ frontend (HTTP)
+      why: ai-assistant (agent) and storefront (frontend) are drawn, but no arrow joins them
+  Γ£ù agent ΓåÆ mcp (HTTP)
+      why: ai-assistant (agent) and ai-assistant (mcp) are drawn, but no arrow joins them
+  Γ£ù ad ΓåÆ flagd (gRPC)
+      why: nothing drawn stands for flagd
+  Γ£ù checkout ΓåÆ flagd (gRPC)
+      why: nothing drawn stands for flagd
+  Γ£ù product-catalog ΓåÆ flagd (gRPC)
+      why: nothing drawn stands for flagd
+  Γ£ù email ΓåÆ flagd (gRPC)
+      why: nothing drawn stands for email or flagd
+  Γ£ù shipping ΓåÆ flagd (gRPC)
+      why: nothing drawn stands for flagd
+  Γ£ù agent ΓåÆ flagd (gRPC)
+      why: nothing drawn stands for flagd
+  Γ£ù load-generator ΓåÆ flagd (HTTP)
+      why: nothing drawn stands for flagd
+  Γ£ù checkout ΓåÆ currency (gRPC)
+      why: nothing drawn stands for currency
+  Γëê checkout ΓåÆ cart (gRPC)
+      matched checkout ΓåÆ shop-services "read cart and products"
+      why: checkout = layer "Checkout service" holds 100% of checkout's files; cart = merged layer "Shop services" also holds 100% of cart's files
+  Γëê cart ΓåÆ cache (cart items)
+      matched shop-services ΓåÆ cart-store "reads and writes carts"
+      why: cart = merged layer "Shop services" also holds 100% of cart's files; cache = store "Shopping carts (Valkey)" by name
+  Γ£ù cart ΓåÆ flagd (gRPC)
+      why: nothing drawn stands for flagd
+  Γëê checkout ΓåÆ payment (gRPC)
+      matched checkout ΓåÆ shop-services "read cart and products"
+      why: checkout = layer "Checkout service" holds 100% of checkout's files; payment = merged layer "Shop services" also holds 100% of payment's files
+  Γ£ù checkout ΓåÆ email (HTTP)
+      why: nothing drawn stands for email
+  Γ£ô checkout ΓåÆ queue (TCP)
+      matched checkout ΓåÆ order-queue "publish new order"
+      why: checkout = layer "Checkout service" holds 100% of checkout's files; queue = store "Order messages (Kafka)" by name
+  Γëê checkout ΓåÆ product-catalog (gRPC)
+      matched checkout ΓåÆ shop-services "read cart and products"
+      why: checkout = layer "Checkout service" holds 100% of checkout's files; product-catalog = merged layer "Shop services" also holds 100% of product-catalog's files
+  Γëê checkout ΓåÆ shipping (HTTP)
+      matched checkout ΓåÆ shop-services "read cart and products"
+      why: checkout = layer "Checkout service" holds 100% of checkout's files; shipping = merged layer "Shop services" also holds 100% of shipping's files
+  Γ£ù shipping ΓåÆ quote (HTTP)
+      why: nothing drawn stands for quote
+  Γ£ù fraud-detection ΓåÆ flagd (gRPC)
+      why: nothing drawn stands for flagd
+  Γëê frontend ΓåÆ ad (gRPC)
+      matched storefront ΓåÆ shop-services "cart, products, ads, picks"
+      why: frontend = layer "Web storefront" holds 100% of frontend's files; ad = merged layer "Shop services" also holds 100% of ad's files
+  Γëê frontend ΓåÆ cart (gRPC)
+      matched storefront ΓåÆ shop-services "cart, products, ads, picks"
+      why: frontend = layer "Web storefront" holds 100% of frontend's files; cart = merged layer "Shop services" also holds 100% of cart's files
+  Γ£ù frontend ΓåÆ currency (gRPC)
+      why: nothing drawn stands for currency
+  Γ£ô frontend ΓåÆ checkout (gRPC)
+      matched storefront ΓåÆ checkout "place order"
+      why: frontend = layer "Web storefront" holds 100% of frontend's files; checkout = layer "Checkout service" holds 100% of checkout's files
+  Γëê frontend ΓåÆ shipping (HTTP)
+      matched storefront ΓåÆ shop-services "cart, products, ads, picks"
+      why: frontend = layer "Web storefront" holds 100% of frontend's files; shipping = merged layer "Shop services" also holds 100% of shipping's files
+  Γëê frontend ΓåÆ product-catalog (gRPC)
+      matched storefront ΓåÆ shop-services "cart, products, ads, picks"
+      why: frontend = layer "Web storefront" holds 100% of frontend's files; product-catalog = merged layer "Shop services" also holds 100% of product-catalog's files
+  Γëê frontend ΓåÆ recommendation (gRPC)
+      matched storefront ΓåÆ shop-services "cart, products, ads, picks"
+      why: frontend = layer "Web storefront" holds 100% of frontend's files; recommendation = merged layer "Shop services" also holds 100% of recommendation's files
+  Γ£ù frontend-proxy ΓåÆ flagd (gRPC)
+      why: nothing drawn stands for frontend-proxy or flagd
+  Γ£ù frontend-proxy ΓåÆ flagd-ui (HTTP)
+      why: nothing drawn stands for frontend-proxy
+  Γ£ù frontend-proxy ΓåÆ image-provider (HTTP)
+      why: nothing drawn stands for frontend-proxy or image-provider
+  Γ£ù frontend-proxy ΓåÆ frontend (HTTP)
+      why: nothing drawn stands for frontend-proxy
+  Γ£ù frontend-proxy ΓåÆ chatbot (HTTP)
+      why: nothing drawn stands for frontend-proxy
+  Γ£ù mcp ΓåÆ frontend (HTTP)
+      why: ai-assistant (mcp) and storefront (frontend) are drawn, but no arrow joins them
+  Γ£ù payment ΓåÆ flagd (gRPC)
+      why: nothing drawn stands for flagd
+  Γ£ù queue ΓåÆ fraud-detection (TCP)
+      why: order-queue (queue) and order-consumers (fraud-detection) are drawn, but no arrow joins them
+  Γ£ù recommendation ΓåÆ product-catalog (gRPC)
+      why: shop-services (recommendation) and shop-services (product-catalog) are drawn, but no arrow joins them
+  Γ£ù recommendation ΓåÆ flagd (gRPC)
+      why: nothing drawn stands for flagd
+  Γ£ù product-catalog ΓåÆ postgresql (products)
+      why: shop-services (product-catalog) and accounting-db (postgresql) are drawn, but no arrow joins them
+  Γ£ù internet ΓåÆ frontend-proxy (HTTP)
+      why: nothing drawn stands for frontend-proxy
+  Γ£ù load-generator ΓåÆ frontend-proxy (HTTP)
+      why: nothing drawn stands for frontend-proxy
+  Γ£ù react-native-app ΓåÆ frontend-proxy (HTTP)
+      why: nothing drawn stands for frontend-proxy
+  Γ£ô accounting ΓåÆ postgresql (orders)
+      matched order-consumers ΓåÆ accounting-db "record orders"
+      why: accounting = layer "Order consumers" holds 100% of accounting's files; postgresql = store "Accounting database (SQL)" by name
+  Γ£ù queue ΓåÆ accounting (TCP)
+      why: order-queue (queue) and order-consumers (accounting) are drawn, but no arrow joins them
+  Γ£ù service-diagram ΓåÆ otel-collector (OTLP gRPC and OTLP HTTP POST)
+      why: nothing drawn stands for service-diagram or otel-collector
+  Γ£ù otel-collector ΓåÆ prometheus (localhost:9090/api/v1/otlp)
+      why: nothing drawn stands for otel-collector or prometheus
+  Γ£ù otel-collector ΓåÆ jaeger (gRPC)
+      why: nothing drawn stands for otel-collector or jaeger
+  Γ£ù otel-collector ΓåÆ opensearch (HTTP)
+      why: nothing drawn stands for otel-collector or opensearch
+  Γ£ù otel-collector ΓåÆ opamp-server (reports status over WebSocket)
+      why: nothing drawn stands for otel-collector or opamp-server
+  Γ£ù prometheus ΓåÆ grafana (localhost:9090/api)
+      why: nothing drawn stands for prometheus or grafana
+  Γ£ù jaeger ΓåÆ grafana (localhost:16686/api)
+      why: nothing drawn stands for jaeger or grafana
+  Γ£ù opensearch ΓåÆ grafana (localhost:9200/api)
+      why: nothing drawn stands for opensearch or grafana
+  Γ£ù grafana ΓåÆ observability-user (localhost:3000/dashboard)
+      why: nothing drawn stands for grafana or observability-user
+  Γ£ù jaeger ΓåÆ observability-user (localhost:16686/search)
+      why: nothing drawn stands for jaeger or observability-user
+  Γ£ù prometheus ΓåÆ observability-user (localhost:9090/graph)
+      why: nothing drawn stands for prometheus or observability-user
+  Γ£ù opamp-server ΓåÆ observability-user (localhost:8080/opamp/)
+      why: nothing drawn stands for opamp-server or observability-user
+drawn arrows the authors did not draw:
+  shopper ΓåÆ storefront "browse and place order" (= internet ΓåÆ frontend)
+  shopper ΓåÆ mobile-app "browse and place order" (= internet ΓåÆ react-native-app)
+  load-generator ΓåÆ storefront "simulated shopper traffic" (= load-generator ΓåÆ frontend)
+  mobile-app ΓåÆ shop-services "cart, products, ads, picks" (= react-native-app ΓåÆ ad/cart/payment/product-catalog/recommendation/shipping)
+  mobile-app ΓåÆ checkout "place order" (= react-native-app ΓåÆ checkout)
+sequence:
+  pred internet>frontend | frontend>checkout | checkout>?shop-services | ?shop-services>cache | checkout>?shop-services | checkout>queue | accounting>postgresql
+  key  internet>frontend-proxy | frontend-proxy>frontend | frontend>checkout | checkout>cart | cart>cache | checkout>product-catalog | checkout>currency | checkout>shipping | shipping>quote | checkout>payment | checkout>shipping | checkout>email | checkout>queue | queue>accounting | queue>fraud-detection
+grounded:
+  arrow shopper ΓåÆ storefront ("browse and place order"): ui entry src/frontend
+  arrow shopper ΓåÆ mobile-app ("browse and place order"): ui entry src/react-native-app
+  arrow load-generator ΓåÆ storefront ("simulated shopper traffic"): deployment references frontend
+  arrow storefront ΓåÆ shop-services ("cart, products, ads, picks"): grpc call to src/cart/src/services/CartService.cs
+  arrow mobile-app ΓåÆ shop-services ("cart, products, ads, picks"): grpc call to src/cart/src/services/CartService.cs
+  arrow storefront ΓåÆ checkout ("place order"): grpc call to src/checkout/main.go
+  arrow mobile-app ΓåÆ checkout ("place order"): grpc call to src/checkout/main.go
+  arrow checkout ΓåÆ shop-services ("read cart and products"): grpc call to src/cart/src/services/CartService.cs
+  arrow shop-services ΓåÆ cart-store ("reads and writes carts"): redis-cache import in src/cart/src/cartstore/ValkeyCartStore.cs
+  arrow checkout ΓåÆ order-queue ("publish new order"): message queue client in src/checkout/kafka/producer.go
+  arrow order-consumers ΓåÆ accounting-db ("record orders"): sql database client in src/accounting/Consumer.cs
+  step shopper ΓåÆ storefront ("Opens the cart and places the order"): ui entry src/frontend
+  step storefront ΓåÆ checkout ("Sends the order request"): grpc call to src/checkout/main.go
+  step checkout ΓåÆ shop-services ("Reads the shopper's cart"): grpc call to src/cart/src/services/CartService.cs
+  step shop-services ΓåÆ cart-store ("Loads the cart items"): redis-cache import in src/cart/src/cartstore/ValkeyCartStore.cs
+  step checkout ΓåÆ shop-services ("Looks up the products in the order"): grpc call to src/cart/src/services/CartService.cs
+  step checkout ΓåÆ order-queue ("Publishes the new order"): message queue client in src/checkout/kafka/producer.go
+  step order-consumers ΓåÆ accounting-db ("Records the order for bookkeeping"): sql database client in src/accounting/Consumer.cs
+  zone Shop containers: every part is deployed by a manifest

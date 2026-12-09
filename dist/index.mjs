@@ -651,7 +651,22 @@ var en = {
       method: "Method",
       handoff: "Handoff",
       call: "Call",
-      suggestion: "Suggestion"
+      suggestion: "Suggestion",
+      systemFlow: "How a request flows"
+    },
+    systemFlow: {
+      sentence: plural({ one: "{count} step from start to finish, each read from the code.", other: "{count} steps from start to finish, each read from the code." }),
+      steps: "Step by step",
+      stepTitle: "Step {number}: {from} to {to}",
+      code: "The code that does it",
+      previous: "Previous step",
+      next: "Next step"
+    },
+    systemNode: {
+      actor: "Starts work in the system.",
+      store: "Where the system keeps data.",
+      external: "A service outside this code that it calls.",
+      usedBy: "The code that uses it"
     },
     layer: {
       modulesChanged: plural({
@@ -1150,6 +1165,17 @@ var en = {
       beside: "Beside"
     },
     flyTo: "Fly to {name}",
+    system: {
+      kinds: {
+        actor: "Starts work",
+        store: "Keeps data",
+        external: "Outside service"
+      },
+      nodeTitle: "{kind}: {name}",
+      zoneTitle: "Runs inside {name}",
+      linkTitle: "{from} \u2192 {to}: {label}",
+      flowChipTitle: "Follow {title} step by step"
+    },
     entry: {
       startsHere: "Starts here",
       from: "From {name}",
@@ -1187,6 +1213,10 @@ var en = {
       roughMeanwhile: "A rough map meanwhile; its names are guesses",
       updatingTitle: "Updating the map with AI",
       updatingPhase: "This map stays until the AI's new reading is ready",
+      pictureTitle: "Drawing the system picture of {repo}",
+      picturePhase: "The map is ready; the picture of the running system comes next",
+      pictureFailedTitle: "No picture of the running system yet",
+      pictureFailed: "The map is ready, but the AI couldn't draw the system picture of {repo} this time",
       ready: "The map is ready: AI understood {repo}'s real parts.",
       roughTitle: "Rough map without AI",
       roughTag: "Rough map",
@@ -3121,7 +3151,22 @@ var he = {
       method: "\u05DE\u05EA\u05D5\u05D3\u05D4",
       handoff: "\u05D4\u05E2\u05D1\u05E8\u05D4",
       call: "\u05E7\u05E8\u05D9\u05D0\u05D4",
-      suggestion: "\u05D4\u05E6\u05E2\u05D4"
+      suggestion: "\u05D4\u05E6\u05E2\u05D4",
+      systemFlow: "\u05D0\u05D9\u05DA \u05D1\u05E7\u05E9\u05D4 \u05E2\u05D5\u05D1\u05E8\u05EA \u05D1\u05DE\u05E2\u05E8\u05DB\u05EA"
+    },
+    systemFlow: {
+      sentence: plural({ one: "\u05E9\u05DC\u05D1 \u05D0\u05D7\u05D3 \u05DE\u05D4\u05D4\u05EA\u05D7\u05DC\u05D4 \u05D5\u05E2\u05D3 \u05D4\u05E1\u05D5\u05E3, \u05DB\u05E4\u05D9 \u05E9\u05D4\u05D5\u05D0 \u05D1\u05E7\u05D5\u05D3.", two: "\u05E9\u05E0\u05D9 \u05E9\u05DC\u05D1\u05D9\u05DD \u05DE\u05D4\u05D4\u05EA\u05D7\u05DC\u05D4 \u05D5\u05E2\u05D3 \u05D4\u05E1\u05D5\u05E3, \u05DB\u05DC \u05D0\u05D7\u05D3 \u05DB\u05E4\u05D9 \u05E9\u05D4\u05D5\u05D0 \u05D1\u05E7\u05D5\u05D3.", other: "{count} \u05E9\u05DC\u05D1\u05D9\u05DD \u05DE\u05D4\u05D4\u05EA\u05D7\u05DC\u05D4 \u05D5\u05E2\u05D3 \u05D4\u05E1\u05D5\u05E3, \u05DB\u05DC \u05D0\u05D7\u05D3 \u05DB\u05E4\u05D9 \u05E9\u05D4\u05D5\u05D0 \u05D1\u05E7\u05D5\u05D3." }),
+      steps: "\u05E9\u05DC\u05D1 \u05D0\u05D7\u05E8 \u05E9\u05DC\u05D1",
+      stepTitle: "\u05E9\u05DC\u05D1 {number}: {from} \u05D0\u05DC {to}",
+      code: "\u05D4\u05E7\u05D5\u05D3 \u05E9\u05E2\u05D5\u05E9\u05D4 \u05D0\u05EA \u05D6\u05D4",
+      previous: "\u05D4\u05E9\u05DC\u05D1 \u05D4\u05E7\u05D5\u05D3\u05DD",
+      next: "\u05D4\u05E9\u05DC\u05D1 \u05D4\u05D1\u05D0"
+    },
+    systemNode: {
+      actor: "\u05DE\u05EA\u05D7\u05D9\u05DC \u05E2\u05D1\u05D5\u05D3\u05D4 \u05D1\u05DE\u05E2\u05E8\u05DB\u05EA.",
+      store: "\u05D4\u05DE\u05E7\u05D5\u05DD \u05E9\u05D1\u05D5 \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05E9\u05D5\u05DE\u05E8\u05EA \u05DE\u05D9\u05D3\u05E2.",
+      external: "\u05E9\u05D9\u05E8\u05D5\u05EA \u05DE\u05D7\u05D5\u05E5 \u05DC\u05E7\u05D5\u05D3 \u05D4\u05D6\u05D4 \u05E9\u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05E4\u05D5\u05E0\u05D4 \u05D0\u05DC\u05D9\u05D5.",
+      usedBy: "\u05D4\u05E7\u05D5\u05D3 \u05E9\u05DE\u05E9\u05EA\u05DE\u05E9 \u05D1\u05D5"
     },
     layer: {
       modulesChanged: plural({
@@ -3626,6 +3671,17 @@ var he = {
       beside: "\u05E9\u05DB\u05E0\u05D4"
     },
     flyTo: "\u05DE\u05E2\u05D1\u05E8 \u05D0\u05DC {name}",
+    system: {
+      kinds: {
+        actor: "\u05DE\u05EA\u05D7\u05D9\u05DC \u05D0\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4",
+        store: "\u05E9\u05D5\u05DE\u05E8 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD",
+        external: "\u05E9\u05D9\u05E8\u05D5\u05EA \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9"
+      },
+      nodeTitle: "{kind}: {name}",
+      zoneTitle: "\u05E8\u05E5 \u05D1\u05EA\u05D5\u05DA {name}",
+      linkTitle: "{from} \u2190 {to}: {label}",
+      flowChipTitle: "\u05DC\u05E2\u05E7\u05D5\u05D1 \u05D0\u05D7\u05E8\u05D9 {title} \u05E9\u05DC\u05D1 \u05D0\u05D7\u05E8 \u05E9\u05DC\u05D1"
+    },
     entry: {
       startsHere: "\u05DE\u05EA\u05D7\u05D9\u05DC \u05DB\u05D0\u05DF",
       from: "\u05DE\u05EA\u05D5\u05DA {name}",
@@ -3665,6 +3721,10 @@ var he = {
       roughMeanwhile: "\u05DE\u05E4\u05D4 \u05D2\u05E1\u05D4 \u05D1\u05D9\u05E0\u05EA\u05D9\u05D9\u05DD, \u05D5\u05D4\u05E9\u05DE\u05D5\u05EA \u05D1\u05D4 \u05D4\u05DD \u05E0\u05D9\u05D7\u05D5\u05E9\u05D9\u05DD",
       updatingTitle: "\u05DE\u05E2\u05D3\u05DB\u05E0\u05D9\u05DD \u05D0\u05EA \u05D4\u05DE\u05E4\u05D4 \u05D1\u05E2\u05D6\u05E8\u05EA AI",
       updatingPhase: "\u05D4\u05DE\u05E4\u05D4 \u05D4\u05D6\u05D5 \u05E0\u05E9\u05D0\u05E8\u05EA \u05E2\u05D3 \u05E9\u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D4\u05D7\u05D3\u05E9\u05D4 \u05E9\u05DC \u05D4-AI \u05EA\u05D4\u05D9\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4",
+      pictureTitle: "\u05DE\u05E6\u05D9\u05D9\u05E8\u05D9\u05DD \u05D0\u05EA \u05EA\u05DE\u05D5\u05E0\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05E9\u05DC {repo}",
+      picturePhase: "\u05D4\u05DE\u05E4\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4, \u05D5\u05EA\u05DE\u05D5\u05E0\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05D1\u05D6\u05DE\u05DF \u05E8\u05D9\u05E6\u05D4 \u05EA\u05D2\u05D9\u05E2 \u05DE\u05D9\u05D3 \u05D0\u05D7\u05E8\u05D9\u05D4",
+      pictureFailedTitle: "\u05E2\u05D3\u05D9\u05D9\u05DF \u05D0\u05D9\u05DF \u05EA\u05DE\u05D5\u05E0\u05D4 \u05E9\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05D1\u05D6\u05DE\u05DF \u05E8\u05D9\u05E6\u05D4",
+      pictureFailed: "\u05D4\u05DE\u05E4\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4, \u05D0\u05D1\u05DC \u05D4-AI \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05D4\u05E4\u05E2\u05DD \u05DC\u05E6\u05D9\u05D9\u05E8 \u05D0\u05EA \u05EA\u05DE\u05D5\u05E0\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05E9\u05DC {repo}",
       ready: "\u05D4\u05DE\u05E4\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4: \u05D4-AI \u05D4\u05D1\u05D9\u05DF \u05D0\u05EA \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05D4\u05D0\u05DE\u05D9\u05EA\u05D9\u05D9\u05DD \u05E9\u05DC {repo}.",
       roughTitle: "\u05DE\u05E4\u05D4 \u05D2\u05E1\u05D4, \u05D1\u05DC\u05D9 AI",
       roughTag: "\u05DE\u05E4\u05D4 \u05D2\u05E1\u05D4",
@@ -7726,11 +7786,11 @@ function normalizeAzdoOrgUrl(raw) {
     }
     return trimmed;
   }
-  const slug = trimmed.replace(/^\/+|\/+$/g, "");
-  if (!slug) {
+  const slug2 = trimmed.replace(/^\/+|\/+$/g, "");
+  if (!slug2) {
     return void 0;
   }
-  return `https://dev.azure.com/${encodeURIComponent(slug)}`;
+  return `https://dev.azure.com/${encodeURIComponent(slug2)}`;
 }
 function parseAzdoHostAndOrgPath(orgUrl, repoForge) {
   if (orgUrl) {
@@ -12794,12 +12854,2730 @@ function synthesizeMainSystemFlow(repoName, nodes, edges, language = DEFAULT_LAN
 }
 
 // src/core/scenario-synthesizer.ts
-import fs7 from "node:fs";
-import path11 from "node:path";
+import fs8 from "node:fs";
+import path13 from "node:path";
 
 // src/core/architecture-model.ts
+import crypto5 from "node:crypto";
+import path12 from "node:path";
+
+// src/core/runtime-facts.ts
+import { spawn as spawn3 } from "node:child_process";
 import crypto4 from "node:crypto";
+import fs7 from "node:fs";
 import path10 from "node:path";
+function emptyRuntimeFacts() {
+  return {
+    units: [],
+    unitOfFile: /* @__PURE__ */ new Map(),
+    endpoints: [],
+    calls: [],
+    messages: [],
+    stores: [],
+    workers: [],
+    auth: [],
+    resources: [],
+    hostLinks: []
+  };
+}
+function hasRuntimeFacts(facts) {
+  if (!facts) return false;
+  return facts.endpoints.length > 0 || facts.calls.length > 0 || facts.stores.length > 0 || facts.messages.length > 0 || facts.workers.length > 0 || facts.resources.length > 0 || facts.hostLinks.length > 0 || facts.units.some((u) => u.kind === "host" || u.hostName !== void 0);
+}
+var SOURCE_EXTENSIONS = /* @__PURE__ */ new Set([".cs", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx", ".svelte", ".vue", ".py", ".go", ".java", ".kt"]);
+var MAX_FILE_BYTES = 4e5;
+var MAX_RUNTIME_FILES = 8e3;
+var MAX_RUNTIME_BYTES = 128 * 1024 * 1024;
+var SLICE_MS = 8;
+var READ_BATCH = 64;
+var BLOB_BATCH_OBJECTS = 1e3;
+var BLOB_BATCH_BYTES = 16 * 1024 * 1024;
+var posix = (p) => p.replace(/\\/g, "/");
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+}
+function makeBreather() {
+  let slice = Date.now();
+  return async () => {
+    if (Date.now() - slice < SLICE_MS) return;
+    await new Promise((resolve2) => setImmediate(resolve2));
+    slice = Date.now();
+  };
+}
+function isTestPath(file) {
+  return /(?:^|\/)(?:tests?|__tests__|specs?|e2e|testing|fixtures?|mocks?)\//i.test(file) || /(?:^|\/)[^/]*\.Tests?(?:\.[^/]*)?\//.test(file) || /\.(?:test|spec)\.[a-z0-9]+$/i.test(file) || /Tests?\.cs$/.test(file);
+}
+function isManifest(file) {
+  const base = path10.posix.basename(file).toLowerCase();
+  return base.endsWith(".csproj") || base.endsWith(".fsproj") || base === "package.json" || base === "pyproject.toml" || base === "go.mod" || base === "dockerfile" || base.startsWith("dockerfile.") || base.endsWith(".dockerfile") || base.endsWith(".bicep") || /^(?:docker-)?compose(?:\.[\w-]+)?\.ya?ml$/.test(base);
+}
+function isConfigFile(file) {
+  return /^appsettings(?:\.[\w-]+)?\.json$/i.test(path10.posix.basename(file));
+}
+function isRelevant(file) {
+  return !isInAnalysisIgnoredDir(file) && (SOURCE_EXTENSIONS.has(path10.posix.extname(file).toLowerCase()) || isManifest(file) || isConfigFile(file) || file.endsWith(".proto"));
+}
+function readPriority(file) {
+  const hostFile = isManifest(file) || isConfigFile(file) || /apphost/i.test(file) && file.endsWith(".cs");
+  const test = isTestPath(file);
+  if (hostFile) return test ? 2 : 0;
+  return test ? 3 : 1;
+}
+function chooseFiles(all, max, log) {
+  const relevant = all.filter((f) => isRelevant(f.path));
+  if (relevant.length <= max) return relevant;
+  const ranked = relevant.map((f, i) => ({ f, i, p: readPriority(f.path) })).sort((a, b) => a.p - b.p || a.i - b.i);
+  const kept = ranked.slice(0, max).sort((a, b) => a.i - b.i).map((r) => r.f);
+  log?.(`Runtime facts: the repository has ${relevant.length} files worth reading; read ${max} (manifests and app hosts first, tests last) and left out ${relevant.length - max}.`);
+  return kept;
+}
+function withinByteBudget(files, maxBytes, log) {
+  const ranked = files.map((f, i) => ({ f, i, p: readPriority(f.path) })).sort((a, b) => a.p - b.p || a.i - b.i);
+  let total = 0;
+  let kept = 0;
+  while (kept < ranked.length && total + (ranked[kept].f.size ?? 0) <= maxBytes) {
+    total += ranked[kept].f.size ?? 0;
+    kept += 1;
+  }
+  if (kept === ranked.length) return files;
+  log?.(
+    `Runtime facts: the files worth reading hold more than ${Math.round(maxBytes / (1024 * 1024))} MB; read the first ${kept} (manifests and app hosts first, tests last) and left out ${ranked.length - kept}.`
+  );
+  return ranked.slice(0, kept).sort((a, b) => a.i - b.i).map((r) => r.f);
+}
+function gitBytes(repoPath, args, input = "", timeoutMs = 12e4) {
+  return new Promise((resolve2) => {
+    let child;
+    try {
+      child = spawn3("git", args, { cwd: repoPath, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+    } catch {
+      resolve2(null);
+      return;
+    }
+    const chunks = [];
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.stdout.on("data", (chunk) => chunks.push(chunk));
+    child.on("error", () => {
+      clearTimeout(timer);
+      resolve2(null);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve2(code === 0 ? Buffer.concat(chunks) : null);
+    });
+    child.stdin.on("error", () => void 0);
+    child.stdin.end(input);
+  });
+}
+async function committedFiles(repoPath, commit) {
+  const [tree, prefixOut] = await Promise.all([
+    gitBytes(repoPath, ["ls-tree", "-r", "-l", "-z", "--full-tree", commit]),
+    runCmd("git", ["rev-parse", "--show-prefix"], repoPath, 1e4)
+  ]);
+  if (!tree) return [];
+  const prefix = prefixOut.code === 0 ? posix(prefixOut.stdout.trim()) : "";
+  const out = [];
+  for (const line of tree.toString("utf8").split("\0")) {
+    const m = /^(\d+) (\w+) ([0-9a-f]+)\s+(\d+|-)\t([\s\S]+)$/.exec(line);
+    if (!m || m[2] !== "blob" || m[1] === "120000" || m[4] === "-" || Number(m[4]) > MAX_FILE_BYTES) continue;
+    const rel = m[5];
+    if (prefix && !rel.startsWith(prefix)) continue;
+    out.push({ path: rel.slice(prefix.length), blob: m[3], size: Number(m[4]) });
+  }
+  return out;
+}
+async function forEachBlobBatch(repoPath, blobs, breathe, visit) {
+  const unique = Array.from(new Map(blobs.map((b) => [b.blob, b])).values());
+  let i = 0;
+  while (i < unique.length) {
+    const batch = [];
+    let bytes = 0;
+    while (i < unique.length && batch.length < BLOB_BATCH_OBJECTS && (batch.length === 0 || bytes + unique[i].size <= BLOB_BATCH_BYTES)) {
+      batch.push(unique[i].blob);
+      bytes += unique[i].size;
+      i += 1;
+    }
+    const buf = await gitBytes(repoPath, ["cat-file", "--batch"], `${batch.join("\n")}
+`);
+    if (!buf) continue;
+    const contents = /* @__PURE__ */ new Map();
+    let pos = 0;
+    while (pos < buf.length) {
+      const nl = buf.indexOf(10, pos);
+      if (nl < 0) break;
+      const [sha, type, size] = buf.toString("utf8", pos, nl).split(" ");
+      if (type === "missing" || size === void 0) {
+        pos = nl + 1;
+        continue;
+      }
+      const end = nl + 1 + Number(size);
+      if (type === "blob" && Number(size) <= MAX_FILE_BYTES) contents.set(sha, buf.subarray(nl + 1, end));
+      pos = end + 1;
+    }
+    await visit(contents);
+    await breathe();
+  }
+}
+async function workingFileNames(repoPath) {
+  const listed = await gitBytes(repoPath, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], "", 6e4);
+  if (listed && listed.length > 0) return Array.from(new Set(listed.toString("utf8").split("\0").filter(Boolean).map(posix)));
+  const out = [];
+  const walk = async (dir, rel, depth) => {
+    if (depth > 8 || out.length > MAX_RUNTIME_FILES * 4) return;
+    let entries;
+    try {
+      entries = await fs7.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isSymbolicLink() || entry.name.startsWith(".") && entry.name !== ".github") continue;
+      const r = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (!isInAnalysisIgnoredDir(`${r}/x`)) await walk(path10.join(dir, entry.name), r, depth + 1);
+      } else if (entry.isFile()) out.push(r);
+    }
+  };
+  await walk(repoPath, "", 0);
+  return out;
+}
+async function statWorkingFiles(repoPath, names, breathe) {
+  let root;
+  try {
+    root = await fs7.promises.realpath(repoPath);
+  } catch {
+    return [];
+  }
+  const realDirs = /* @__PURE__ */ new Map();
+  const realDir = (dir) => {
+    let hit = realDirs.get(dir);
+    if (!hit) {
+      hit = fs7.promises.realpath(dir).catch(() => null);
+      realDirs.set(dir, hit);
+    }
+    return hit;
+  };
+  const inside = (real) => real === root || real.startsWith(root.endsWith(path10.sep) ? root : root + path10.sep);
+  const out = [];
+  for (let i = 0; i < names.length; i += READ_BATCH) {
+    const batch = names.slice(i, i + READ_BATCH);
+    const stats2 = await Promise.all(
+      batch.map(async (rel) => {
+        const full = path10.join(repoPath, rel);
+        try {
+          const stat = await fs7.promises.lstat(full);
+          if (stat.isSymbolicLink() || !stat.isFile() || stat.size > MAX_FILE_BYTES) return null;
+          const dir = await realDir(path10.dirname(full));
+          if (!dir || !inside(path10.join(dir, path10.basename(full)))) return null;
+          return { path: rel, full, size: stat.size, stamp: `${stat.size}:${stat.mtimeMs}` };
+        } catch {
+          return null;
+        }
+      })
+    );
+    for (const s of stats2) if (s) out.push(s);
+    await breathe();
+  }
+  return out;
+}
+async function readWorkingFile(full) {
+  let handle;
+  try {
+    handle = await fs7.promises.open(full, "r");
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return null;
+    const buf = await handle.readFile();
+    return buf.length > MAX_FILE_BYTES ? null : buf;
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => void 0);
+  }
+}
+function stripComments(text, lang) {
+  if (lang === "py") return text.replace(/(^|[^"'\w])#[^\n]*/g, "$1");
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    const n = text[i + 1];
+    if (c === "/" && n === "/") {
+      while (i < text.length && text[i] !== "\n") i += 1;
+      continue;
+    }
+    if (c === "/" && n === "*") {
+      const end = text.indexOf("*/", i + 2);
+      const stop = end < 0 ? text.length : end + 2;
+      out += text.slice(i, stop).replace(/[^\n]/g, " ");
+      i = stop;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") {
+      const start = i;
+      i += 1;
+      while (i < text.length && text[i] !== c && !(c !== "`" && text[i] === "\n")) {
+        if (text[i] === "\\") i += 1;
+        i += 1;
+      }
+      out += text.slice(start, i + 1);
+      i += 1;
+      continue;
+    }
+    out += c;
+    i += 1;
+  }
+  return out;
+}
+function readArgument(text, start) {
+  let depth = 0;
+  let i = start;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === "`") {
+      i += 1;
+      while (i < text.length && text[i] !== c) {
+        if (text[i] === "\\") i += 1;
+        i += 1;
+      }
+    } else if (c === "(" || c === "[" || c === "{") depth += 1;
+    else if (c === ")" || c === "]" || c === "}") {
+      if (depth === 0) break;
+      depth -= 1;
+    } else if ((c === "," || c === ";") && depth === 0) break;
+    i += 1;
+  }
+  return text.slice(start, i).trim();
+}
+function readArguments(text, start, max = 6) {
+  const args = [];
+  let i = start;
+  while (args.length < max && i < text.length) {
+    const arg = readArgument(text, i);
+    args.push(arg);
+    let j = text.indexOf(arg, i) + arg.length;
+    if (arg === "") j = i;
+    while (j < text.length && /\s/.test(text[j])) j += 1;
+    if (text[j] !== ",") break;
+    i = j + 1;
+  }
+  return args.filter(Boolean);
+}
+function readStatement(text, start, max = 1600) {
+  let depth = 0;
+  for (let i = start; i < Math.min(text.length, start + max); i += 1) {
+    const c = text[i];
+    if (c === "(" || c === "{" || c === "[") depth += 1;
+    else if (c === ")" || c === "}" || c === "]") depth -= 1;
+    else if (c === ";" && depth <= 0) return text.slice(start, i);
+    if (depth < 0) return text.slice(start, i);
+  }
+  return text.slice(start, Math.min(text.length, start + max));
+}
+var PLACEHOLDER = "{}";
+var ConstantTable = class {
+  byName = /* @__PURE__ */ new Map();
+  cache = /* @__PURE__ */ new Map();
+  add(name, expr, owner) {
+    for (const key of owner ? [name, `${owner}.${name}`] : [name]) {
+      const list = this.byName.get(key) ?? [];
+      if (!list.includes(expr)) list.push(expr);
+      this.byName.set(key, list);
+    }
+  }
+  /** The value of an identifier (`Name`, `Owner.Name`), when it is one unambiguous string. */
+  lookup(name, depth = 0) {
+    if (this.cache.has(name)) return this.cache.get(name);
+    const list = this.byName.get(name) ?? this.byName.get(name.split(".").pop());
+    if (!list || depth > 6) return null;
+    this.cache.set(name, null);
+    const values = Array.from(new Set(list.map((e) => this.evaluate(e, depth + 1)).filter((v) => v !== null)));
+    const value = values.length === 1 ? values[0] : null;
+    this.cache.set(name, value);
+    return value;
+  }
+  /** Evaluates a string expression: literals, interpolations, `+` and known constants; null when it can't. */
+  evaluate(expr, depth = 0) {
+    const e = expr.trim();
+    if (!e) return null;
+    const parts = splitTopLevel(e, "+");
+    if (parts.length > 1) {
+      const values = parts.map((p) => this.evaluate(p, depth));
+      return values.every((v) => v !== null) ? values.join("") : null;
+    }
+    let m = /^\$@?"((?:[^"\\]|\\.)*)"$|^@?\$"((?:[^"\\]|\\.)*)"$/.exec(e);
+    if (m) return this.interpolate(m[1] ?? m[2] ?? "", /\{\{|\}\}/, depth);
+    m = /^@?"((?:[^"\\]|\\.|"")*)"$/.exec(e) ?? /^'((?:[^'\\]|\\.)*)'$/.exec(e);
+    if (m) return m[1];
+    m = /^`((?:[^`\\]|\\.)*)`$/.exec(e);
+    if (m) return m[1].replace(/\$\{([^}]*)\}/g, (_, inner) => this.lookup(inner.trim(), depth) ?? PLACEHOLDER);
+    m = /^([A-Za-z_][\w.]*)\s*(?:\(.*\))?$/.exec(e);
+    if (m) return this.lookup(m[1], depth);
+    return null;
+  }
+  /** C# interpolation: `{{` and `}}` are literal braces, `{expr[:format]}` a hole. */
+  interpolate(body, _escapes, depth) {
+    let out = "";
+    for (let i = 0; i < body.length; i += 1) {
+      const c = body[i];
+      if ((c === "{" || c === "}") && body[i + 1] === c) {
+        out += c;
+        i += 1;
+      } else if (c === "{") {
+        const end = body.indexOf("}", i);
+        if (end < 0) break;
+        const name = body.slice(i + 1, end).split(":")[0].trim();
+        out += /^[A-Za-z_][\w.]*$/.test(name) ? this.lookup(name, depth) ?? `{${name}}` : PLACEHOLDER;
+        i = end;
+      } else out += c;
+    }
+    return out;
+  }
+};
+function splitTopLevel(text, sep) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === "`") {
+      const q = c;
+      i += 1;
+      while (i < text.length && text[i] !== q) {
+        if (text[i] === "\\") i += 1;
+        i += 1;
+      }
+    } else if (c === "(" || c === "[" || c === "{") depth += 1;
+    else if (c === ")" || c === "]" || c === "}") depth -= 1;
+    else if (c === sep && depth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts.map((p) => p.trim());
+}
+function routeShape(route) {
+  let p = route.trim().replace(/^https?:\/\/[^/]+/i, "").split(/[?#]/)[0];
+  p = p.replace(/\{[^}]*\}/g, PLACEHOLDER).replace(/:\w+/g, PLACEHOLDER).replace(/\/+/g, "/");
+  if (!p.startsWith("/")) p = `/${p}`;
+  return p.length > 1 ? p.replace(/\/$/, "").toLowerCase() : p;
+}
+function routeMatches(called, declared) {
+  const a = routeShape(called).split("/").filter(Boolean);
+  const b = routeShape(declared).split("/").filter(Boolean);
+  if (a.length === 0 || b.length === 0 || a.length > b.length) return false;
+  const literals = a.filter((s) => s !== PLACEHOLDER).length;
+  if (literals === 0 || a.length < b.length && literals < 2) return false;
+  const tail = b.slice(b.length - a.length);
+  return a.every((s, i) => s === PLACEHOLDER || s === tail[i]);
+}
+function looksLikeRoute(value) {
+  return /^\/[\w{}.:~-]/.test(value) && !/\s/.test(value) && !/\.(?:png|svg|jpe?g|css|js|json|html|ico|md)$/i.test(value);
+}
+var NOT_SERVICE_HOSTS = /(?:^|\.)(?:schemas\.|w3\.org|example\.(?:com|org)|localhost|127\.0\.0\.1|0\.0\.0\.0|json-schema\.org|aka\.ms|github\.com\/[^/]+\/[^/]+\/(?:issues|blob)|learn\.microsoft\.com|docs\.|xmlsoap\.org|opensource\.org|apache\.org|mozilla\.org)/i;
+function langOf(file) {
+  const ext = path10.posix.extname(file).toLowerCase();
+  if (ext === ".cs") return "cs";
+  if ([".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx", ".svelte", ".vue"].includes(ext)) return "js";
+  if (ext === ".py") return "py";
+  if (ext === ".go") return "go";
+  if (ext === ".java" || ext === ".kt") return "java";
+  return null;
+}
+function collectConstants(file, text) {
+  const out = [];
+  const lang = langOf(file);
+  if (lang === "cs") {
+    const classAt = [];
+    for (const m of text.matchAll(/\b(?:class|record|struct)\s+(\w+)/g)) classAt.push({ at: m.index, name: m[1] });
+    const ownerAt = (i) => {
+      let owner;
+      for (const c of classAt) if (c.at < i) owner = c.name;
+      return owner;
+    };
+    const add = (name, expr, owner) => out.push(owner ? [name, expr, owner] : [name, expr]);
+    for (const m of text.matchAll(/\b(?:const|static\s+readonly)\s+string\s+(\w+)\s*=\s*/g)) {
+      add(m[1], readArgument(text, m.index + m[0].length), ownerAt(m.index));
+    }
+    for (const m of text.matchAll(/\bstatic\s+string\s+(\w+)\s*\([^)]*\)\s*=>\s*/g)) {
+      add(m[1], readArgument(text, m.index + m[0].length), ownerAt(m.index));
+    }
+  } else if (lang === "js") {
+    for (const m of text.matchAll(/\b(?:export\s+)?const\s+([A-Za-z_]\w*)\s*=\s*(?=["'`])/g)) {
+      out.push([m[1], readArgument(text, m.index + m[0].length)]);
+    }
+  } else if (lang === "py") {
+    for (const m of text.matchAll(/^([A-Z_][A-Z0-9_]*)\s*=\s*(?=["'])/gm)) {
+      out.push([m[1], readArgument(text, m.index + m[0].length)]);
+    }
+  }
+  return out;
+}
+function authOfStatement(statement) {
+  if (/\.AllowAnonymous\s*\(|\[AllowAnonymous\]/.test(statement)) return "anonymous";
+  if (/\.RequireAuthorization\s*\(|\[Authorize\b/.test(statement)) return "required";
+  return void 0;
+}
+function readEndpoints(file, text, table) {
+  const lang = langOf(file);
+  const out = [];
+  const add = (method, route, auth) => {
+    if (route === null) return;
+    const p = route.startsWith("/") || route === "" ? route || "/" : `/${route}`;
+    out.push({ file, method: method.toUpperCase(), path: p.replace(/\/+/g, "/"), ...auth ? { auth } : {} });
+  };
+  if (lang === "cs") {
+    const groups = /* @__PURE__ */ new Map();
+    for (const m of text.matchAll(/\bvar\s+(\w+)\s*=\s*(\w+)\.MapGroup\s*\(/g)) {
+      const parent = groups.get(m[2]);
+      const prefix = table.evaluate(readArgument(text, m.index + m[0].length)) ?? PLACEHOLDER;
+      const statement = readStatement(text, m.index);
+      groups.set(m[1], {
+        prefix: `${parent?.prefix ?? ""}${prefix}`,
+        auth: authOfStatement(statement) ?? parent?.auth
+      });
+    }
+    for (const m of text.includes(".Map") ? text.matchAll(/\b(\w+)\.Map(Get|Post|Put|Delete|Patch|Methods)\s*\(/g) : []) {
+      const group = groups.get(m[1]);
+      const argStart = m.index + m[0].length;
+      const routeExpr = readArgument(text, argStart);
+      const route = table.evaluate(routeExpr);
+      const statement = readStatement(text, m.index);
+      let method = m[2];
+      if (method === "Methods") {
+        const verbs = /new\s*\[\]\s*\{([^}]*)\}|\[([^\]]*)\]/.exec(statement.slice(routeExpr.length));
+        method = (verbs?.[1] ?? verbs?.[2] ?? "ANY").replace(/["\s]/g, "").split(",")[0] || "ANY";
+      }
+      add(method, route === null ? null : `${group?.prefix ?? ""}${route}`, authOfStatement(statement) ?? group?.auth);
+    }
+    const classRoute = /\[Route\(\s*("(?:[^"\\]|\\.)*")\s*\)\][\s\S]{0,400}?\bclass\s+(\w+)/.exec(text);
+    const controller = /\bclass\s+(\w+?)Controller\b/.exec(text)?.[1];
+    if (classRoute || /\[ApiController\]/.test(text)) {
+      const prefix = (classRoute ? table.evaluate(classRoute[1]) ?? "" : "").replace(/\[controller\]/gi, controller ?? "");
+      const classAuth = /\[Authorize\b/.test(text.slice(0, classRoute?.index ?? 0) + (classRoute?.[0] ?? "")) ? "required" : void 0;
+      for (const m of text.matchAll(/\[Http(Get|Post|Put|Delete|Patch)(?:\(\s*("(?:[^"\\]|\\.)*")\s*\))?\]/g)) {
+        const tail = m[2] ? table.evaluate(m[2]) ?? "" : "";
+        const joined = tail.startsWith("/") || tail.startsWith("~") ? tail.replace(/^~/, "") : `${prefix}/${tail}`;
+        add(m[1], joined.replace(/\/$/, "") || "/", classAuth);
+      }
+    }
+  } else if (lang === "js") {
+    for (const m of text.matchAll(/\b(?:app|router|server|api|fastify|route|r|hono)\.(get|post|put|delete|patch|all)\s*\(\s*(["'`])/gi)) {
+      add(m[1] === "all" ? "ANY" : m[1], table.evaluate(readArgument(text, m.index + m[0].length - 1)));
+    }
+    if (/@Controller\s*\(/.test(text)) {
+      const controllers = Array.from(text.matchAll(/@Controller\s*\(/g), (m) => {
+        const arg = readArgument(text, m.index + m[0].length);
+        const prefix = arg.startsWith("{") ? propertyOf(arg, "path") : arg;
+        return { at: m.index, prefix: prefix ? table.evaluate(prefix) ?? PLACEHOLDER : "" };
+      });
+      for (const m of text.matchAll(/@(Get|Post|Put|Delete|Patch|All|Head|Options)\s*\(/g)) {
+        const controller = controllers.filter((c) => c.at < m.index).pop();
+        if (!controller) continue;
+        const arg = readArgument(text, m.index + m[0].length);
+        const tail = arg ? table.evaluate(arg) : "";
+        if (tail === null) continue;
+        add(m[1] === "All" ? "ANY" : m[1], `/${controller.prefix.replace(/^\/|\/$/g, "")}/${tail.replace(/^\//, "")}`.replace(/\/+$/, "") || "/");
+      }
+    }
+    for (const m of text.matchAll(/(?:pathname|url|path|route)(?:\.pathname)?\s*(?:===?|\.startsWith\(|\.match\(\s*\/\^?)\s*["'`]?(\/[\w/{}:.-]+)/g)) {
+      const statement = text.slice(Math.max(0, m.index - 120), m.index + 160);
+      const method = /method\s*===?\s*["'](GET|POST|PUT|DELETE|PATCH)["']/.exec(statement)?.[1] ?? "ANY";
+      if (looksLikeRoute(m[1])) add(method, m[1].replace(/\\\//g, "/"));
+    }
+  } else if (lang === "py") {
+    for (const m of text.matchAll(/@\w+\.(get|post|put|delete|patch|route|api_route)\(\s*(["'])([^"']+)\2/g)) {
+      add(m[1] === "route" || m[1] === "api_route" ? "ANY" : m[1], m[3]);
+    }
+  } else if (lang === "go") {
+    for (const m of text.matchAll(/\.(?:HandleFunc|Handle|GET|POST|PUT|DELETE|PATCH)\(\s*"([^"]+)"/g)) {
+      const verb = /\.(GET|POST|PUT|DELETE|PATCH)\(/.exec(m[0])?.[1] ?? "ANY";
+      const parts = m[1].split(" ");
+      add(parts.length > 1 ? parts[0] : verb, parts[parts.length - 1]);
+    }
+  } else if (lang === "java") {
+    const prefix = /@RequestMapping\(\s*(?:value\s*=\s*)?"([^"]*)"/.exec(text)?.[1] ?? "";
+    for (const m of text.matchAll(/@(Get|Post|Put|Delete|Patch)Mapping(?:\(\s*(?:value\s*=\s*)?"([^"]*)")?/g)) {
+      add(m[1], `${prefix}/${m[2] ?? ""}`.replace(/\/+$/, "") || "/");
+    }
+  }
+  return out;
+}
+var HTTP_CLIENT_SIGNAL = {
+  cs: /\b(?:HttpClient|HttpRequestMessage|CreateClient|Refit)\b|\bhttp\w*\s*\??\.\s*\w+Async\b/i,
+  js: /\b(?:fetch|axios|got|ky|superagent|ofetch|EventSource)\b/,
+  py: /\b(?:requests|httpx|aiohttp)\b/,
+  go: /\bhttp\.(?:Get|Post|Head|NewRequest)/,
+  java: /\b(?:RestTemplate|restTemplate|WebClient|webClient)\b/
+};
+var VERBS = /* @__PURE__ */ new Set(["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD"]);
+function verbOf(value) {
+  const v = value?.replace(/^HttpMethod\.|^http\.Method/i, "").toUpperCase();
+  return v && VERBS.has(v) ? v : void 0;
+}
+function propertyOf(objectText, key) {
+  const m = new RegExp(`(?:^|[,{\\s])["']?${escapeRegExp(key)}["']?\\s*:\\s*`).exec(objectText);
+  return m ? readArgument(objectText, m.index + m[0].length) : void 0;
+}
+function unwrapUri(expr) {
+  const e = (expr ?? "").trim();
+  const m = /^new\s*(?:(?:System\.)?Uri)?\s*\(/.exec(e);
+  return m ? readArgument(e, m[0].length) : e;
+}
+function isCsHttpClient(text, receiver) {
+  if (/^_?(?:http|\w*HttpClient)$/i.test(receiver)) return true;
+  const r = escapeRegExp(receiver);
+  return new RegExp(`\\bHttpClient\\??\\s+${r}\\b`).test(text) || new RegExp(`\\b${r}\\s*=\\s*(?:new\\s+HttpClient\\b|[\\w.]*CreateClient\\s*\\()`).test(text);
+}
+function clientCallSites(lang, text) {
+  const out = [];
+  const firstArg = (at) => readArgument(text, at);
+  if (lang === "cs") {
+    const types = Array.from(text.matchAll(/\b(?:class|interface|record)\s+(\w+)/g), (m) => ({ at: m.index, name: m[1] }));
+    const ownerAt = (at) => {
+      let owner;
+      for (const t of types) {
+        if (t.at >= at) break;
+        owner = t.name;
+      }
+      return owner;
+    };
+    for (const m of text.matchAll(/\.\s*(Get|Post|Put|Delete|Patch)(?:AsJson|FromJson|String|Stream|ByteArray)?Async\s*(?:<(?:[^<>()]|<[^<>()]*>)*>)?\s*\(/g)) {
+      const before = text.slice(Math.max(0, m.index - 240), m.index);
+      const named = /CreateClient\s*\(\s*([^()]*)\)\s*$/.exec(before)?.[1];
+      const receiver = /([A-Za-z_]\w*)\s*\??\s*$/.exec(before)?.[1];
+      if (named === void 0 && !(receiver && isCsHttpClient(text, receiver))) continue;
+      out.push({
+        url: unwrapUri(firstArg(m.index + m[0].length)),
+        method: verbOf(m[1]),
+        ...named !== void 0 ? { namedClient: named } : receiver ? { receiver } : {},
+        ...ownerAt(m.index) ? { owner: ownerAt(m.index) } : {},
+        rootRelative: true
+      });
+    }
+    const sender = Array.from(text.matchAll(/\b([A-Za-z_]\w*)\s*\??\.\s*SendAsync\s*\(/g)).map((m) => m[1]).find((r) => isCsHttpClient(text, r));
+    for (const m of text.matchAll(/new\s+HttpRequestMessage\s*\(\s*HttpMethod\.(Get|Post|Put|Delete|Patch)\s*,\s*/g)) {
+      out.push({
+        url: unwrapUri(firstArg(m.index + m[0].length)),
+        method: verbOf(m[1]),
+        ...sender ? { receiver: sender } : {},
+        ...ownerAt(m.index) ? { owner: ownerAt(m.index) } : {},
+        rootRelative: true
+      });
+    }
+    if (/\bRefit\b/.test(text)) {
+      for (const m of text.matchAll(/\[(Get|Post|Put|Delete|Patch)\s*\(\s*("(?:[^"\\]|\\.)*"|[\w.]+)\s*\)\]/g)) {
+        const owner = ownerAt(m.index);
+        out.push({ url: m[2], method: verbOf(m[1]), ...owner ? { owner } : {}, rootRelative: true });
+      }
+    }
+  } else if (lang === "js") {
+    const instances = /* @__PURE__ */ new Map();
+    for (const m of text.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*(?:axios|ky|got)\.(?:create|extend)\s*\(/g)) {
+      const config = firstArg(m.index + m[0].length);
+      instances.set(m[1], propertyOf(config, "baseURL") ?? propertyOf(config, "prefixUrl"));
+    }
+    for (const m of text.matchAll(/(?<![\w$.])(?:(?:window|globalThis|self)\.)?(fetch|axios|got|ky|ofetch|\$fetch)\s*\(/g)) {
+      const args = readArguments(text, m.index + m[0].length, 2);
+      if (m[1] === "axios" && args[0]?.startsWith("{")) {
+        const url = propertyOf(args[0], "url");
+        if (url) out.push({ url, method: verbOf(propertyOf(args[0], "method")?.replace(/["'`]/g, "")) ?? "GET" });
+        continue;
+      }
+      if (!args[0]) continue;
+      const options = args[1];
+      const stated = options?.startsWith("{") ? propertyOf(options, "method") : void 0;
+      const method = options === void 0 || options.startsWith("{") && stated === void 0 ? "GET" : verbOf(stated?.replace(/["'`]/g, ""));
+      out.push({ url: args[0], ...method ? { method } : {} });
+    }
+    for (const m of text.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\.(get|post|put|delete|patch|head)\s*(?:<[^<>()]*>)?\s*\(/g)) {
+      const receiver = m[1];
+      if (!["axios", "got", "ky", "superagent", "ofetch"].includes(receiver) && !instances.has(receiver)) continue;
+      const url = firstArg(m.index + m[0].length);
+      const base = instances.get(receiver);
+      if (url) out.push({ url, method: verbOf(m[2]), ...base ? { base } : {} });
+    }
+    for (const m of text.matchAll(/\bnew\s+EventSource\s*\(/g)) {
+      const url = firstArg(m.index + m[0].length);
+      if (url) out.push({ url, method: "GET" });
+    }
+  } else if (lang === "py") {
+    const sessions = /* @__PURE__ */ new Map();
+    const baseOf = (args) => {
+      const at = /\bbase_url\s*=\s*/.exec(args);
+      return at ? readArgument(args, at.index + at[0].length) : void 0;
+    };
+    for (const m of text.matchAll(/\b(\w+)\s*=\s*(?:requests\.Session|httpx\.(?:Async)?Client|aiohttp\.ClientSession)\s*\(/g)) {
+      sessions.set(m[1], baseOf(readStatement(text, m.index + m[0].length, 400)));
+    }
+    for (const m of text.matchAll(/(?:requests\.Session|httpx\.(?:Async)?Client|aiohttp\.ClientSession)\s*\(([^)]*)\)\s*as\s+(\w+)/g)) {
+      sessions.set(m[2], baseOf(m[1]));
+    }
+    for (const m of text.matchAll(/\b(\w+)\.(get|post|put|delete|patch|head|request)\s*\(/g)) {
+      const receiver = m[1];
+      if (receiver !== "requests" && receiver !== "httpx" && !sessions.has(receiver)) continue;
+      const args = readArguments(text, m.index + m[0].length, 2);
+      const base = sessions.get(receiver);
+      const site = m[2] === "request" ? { url: args[1] ?? "", method: verbOf(args[0]?.replace(/["']/g, "")) } : { url: args[0] ?? "", method: verbOf(m[2]) };
+      if (site.url) out.push({ ...site, ...base ? { base } : {} });
+    }
+  } else if (lang === "go") {
+    for (const m of text.matchAll(/\bhttp\.(Get|Post|Head)\s*\(/g)) {
+      out.push({ url: firstArg(m.index + m[0].length), method: verbOf(m[1]) });
+    }
+    for (const m of text.matchAll(/\bhttp\.NewRequest(WithContext)?\s*\(/g)) {
+      const args = readArguments(text, m.index + m[0].length, 3);
+      const offset = m[1] ? 1 : 0;
+      if (args[offset + 1]) out.push({ url: args[offset + 1], method: verbOf(args[offset].replace(/["`]/g, "")) });
+    }
+  } else if (lang === "java") {
+    for (const m of text.matchAll(/\b(\w+)\.(get|post|put|delete|patch)(?:For(?:Object|Entity))?\s*\(/g)) {
+      const receiver = m[1];
+      if (!/resttemplate/i.test(receiver) && !new RegExp(`\\bRestTemplate\\s+${escapeRegExp(receiver)}\\b`).test(text)) continue;
+      const url = firstArg(m.index + m[0].length);
+      if (url) out.push({ url, method: verbOf(m[2]) });
+    }
+    for (const m of text.matchAll(/\.(get|post|put|delete|patch)\s*\(\s*\)\s*\.uri\s*\(/g)) {
+      const url = firstArg(m.index + m[0].length);
+      if (url) out.push({ url, method: verbOf(m[1]) });
+    }
+  }
+  return out.filter((s) => s.url);
+}
+function clientRegistrations(file, text) {
+  if (langOf(file) !== "cs") return [];
+  const out = [];
+  for (const m of text.matchAll(/\bAdd(?:HttpClient|RefitClient)\s*(?:<\s*([\w.]+)\s*(?:,\s*([\w.]+)\s*)?>)?\s*\(/g)) {
+    const statement = readStatement(text, m.index);
+    const at = /BaseAddress\s*=\s*/.exec(statement);
+    if (!at) continue;
+    const base = readArgument(statement, at.index + at[0].length);
+    const types = [m[1], m[2]].filter((t) => Boolean(t)).map((t) => t.split(".").pop());
+    const name = types.length === 0 ? readArgument(text, m.index + m[0].length) : void 0;
+    out.push({ file, types, ...name && !name.includes("=>") ? { name } : {}, base });
+  }
+  return out;
+}
+function csBaseOf(text, site, registrations, table) {
+  if (site.receiver) {
+    const r = escapeRegExp(site.receiver);
+    const set = new RegExp(`\\b${r}\\s*\\.\\s*BaseAddress\\s*=\\s*`).exec(text);
+    if (set) return { base: readArgument(text, set.index + set[0].length) };
+    for (const m of text.matchAll(new RegExp(`\\b${r}\\s*=\\s*new\\b`, "g"))) {
+      const statement = readStatement(text, m.index);
+      const at = /BaseAddress\s*=\s*/.exec(statement);
+      if (at) return { base: readArgument(statement, at.index + at[0].length) };
+    }
+  }
+  if (site.namedClient !== void 0) {
+    const name = table.evaluate(site.namedClient);
+    const reg = registrations.find((g) => g.name !== void 0 && table.evaluate(g.name) === name && name !== null);
+    if (reg) return { base: reg.base, file: reg.file };
+  }
+  if (site.owner) {
+    const reg = registrations.find((g) => g.types.includes(site.owner));
+    if (reg) return { base: reg.base, file: reg.file };
+  }
+  const all = Array.from(text.matchAll(/\bBaseAddress\s*=\s*/g));
+  if (all.length === 1) return { base: readArgument(text, all[0].index + all[0][0].length) };
+  return void 0;
+}
+function flattenConfig(raw) {
+  let json;
+  try {
+    json = JSON.parse(stripComments(raw, "c"));
+  } catch {
+    return [];
+  }
+  const out = [];
+  const visit = (value, key) => {
+    if (typeof value === "string") out.push([key, value]);
+    else if (value && typeof value === "object" && !Array.isArray(value)) {
+      for (const [k, v] of Object.entries(value)) visit(v, key ? `${key}:${k}` : k);
+    }
+  };
+  visit(json, "");
+  return out;
+}
+function evaluateBase(expr, table, config) {
+  const inner = unwrapUri(expr);
+  const direct = table.evaluate(inner);
+  if (direct) return direct;
+  const key = /\[\s*("[^"]*"|[\w.]+)\s*\]\s*!?\s*$/.exec(inner)?.[1] ?? /\bGetValue\s*<\s*string\??\s*>\s*\(\s*("[^"]*"|[\w.]+)/.exec(inner)?.[1];
+  const connection = /\bGetConnectionString\s*\(\s*("[^"]*"|[\w.]+)/.exec(inner)?.[1];
+  const name = key ? table.evaluate(key) : connection ? `ConnectionStrings:${table.evaluate(connection) ?? ""}` : null;
+  if (name && config) {
+    const values = config.get(name) ?? [];
+    if (new Set(values).size === 1) return values[0];
+  }
+  const fallback = /(?:\?\?|\|\|)\s*(["'`][^"'`]*["'`])\s*\)?\s*$/.exec(inner)?.[1];
+  return fallback ? table.evaluate(fallback) : null;
+}
+function targetOf(url, base, rootRelative) {
+  const absolute = /^(?:https?|https\+http|http\+https):\/\/([^/:?#]+)(?::\d+)?([^?#]*)/i;
+  const value = url.trim().replace(/^\{[^}]*\}(?=\/)/, "");
+  let host;
+  let route;
+  const own = absolute.exec(value);
+  const fromBase = base ? absolute.exec(base.trim()) : null;
+  if (own) {
+    host = own[1];
+    route = own[2] || "/";
+  } else {
+    if (/^[a-z][\w+.-]*:/i.test(value)) return null;
+    host = fromBase?.[1];
+    const basePath = (fromBase?.[2] ?? (base && base.startsWith("/") ? base : "")).replace(/\/+$/, "");
+    route = value.startsWith("/") && rootRelative ? value : `${basePath}/${value.replace(/^\/+/, "")}`;
+  }
+  const out = {};
+  if (host && !/^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|\{.*\})$/i.test(host)) {
+    const h = host.toLowerCase();
+    if (h.includes(".")) {
+      if (NOT_SERVICE_HOSTS.test(h + route)) return null;
+      out.host = h;
+      return out;
+    }
+    out.serviceName = h;
+  }
+  if (looksLikeRoute(route) && route.split("/").filter(Boolean).length > 0) out.route = route;
+  return out.route || out.serviceName ? out : null;
+}
+var EndpointIndex = class _EndpointIndex {
+  byRoute = /* @__PURE__ */ new Map();
+  byServiceRoute = /* @__PURE__ */ new Map();
+  constructor(endpoints, unitOfFile) {
+    for (const e of endpoints) {
+      const segments = routeShape(e.path).split("/").filter(Boolean);
+      const unit = unitOfFile.get(e.file);
+      segments.forEach((s, i) => {
+        if (s === PLACEHOLDER) return;
+        const key = `${segments.length - 1 - i}:${s}`;
+        _EndpointIndex.add(this.byRoute, key, e);
+        if (unit !== void 0) _EndpointIndex.add(this.byServiceRoute, `${unit}\0${key}`, e);
+      });
+    }
+  }
+  static add(map, key, e) {
+    const list = map.get(key);
+    if (list) list.push(e);
+    else map.set(key, [e]);
+  }
+  /** Endpoints the called route can reach, on one service when it is known. */
+  candidates(route, service) {
+    const segments = routeShape(route).split("/").filter(Boolean);
+    let key;
+    for (let i = segments.length - 1; i >= 0 && key === void 0; i -= 1) {
+      if (segments[i] !== PLACEHOLDER) key = `${segments.length - 1 - i}:${segments[i]}`;
+    }
+    if (key === void 0) return [];
+    const list = (service !== void 0 ? this.byServiceRoute.get(`${service}\0${key}`) : this.byRoute.get(key)) ?? [];
+    return list.filter((e) => routeMatches(route, e.path));
+  }
+};
+function readCalls(file, text, ctx) {
+  const lang = langOf(file);
+  if (!lang || !HTTP_CLIENT_SIGNAL[lang].test(text)) return [];
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push2 = (key, call) => {
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(call);
+  };
+  for (const site of clientCallSites(lang, text)) {
+    const url = ctx.table.evaluate(site.url);
+    if (url === null) continue;
+    let base = null;
+    if (site.base) base = evaluateBase(site.base, ctx.table, ctx.configOf(file));
+    else if (lang === "cs") {
+      const found = csBaseOf(text, site, ctx.registrations, ctx.table);
+      if (found) base = evaluateBase(found.base, ctx.table, ctx.configOf(found.file ?? file));
+    }
+    const target = targetOf(url, base, site.rootRelative === true);
+    if (!target) continue;
+    if (target.host) {
+      push2(`host:${target.host}`, { file, via: "http", host: target.host });
+      continue;
+    }
+    const service = target.serviceName !== void 0 ? ctx.unitByHostName.get(target.serviceName) : void 0;
+    if (target.serviceName !== void 0 && service === void 0) {
+      push2(`host:${target.serviceName}`, { file, via: "http", host: target.serviceName });
+      continue;
+    }
+    const method = site.method;
+    let candidates = target.route ? ctx.index.candidates(target.route, service).filter((e) => e.file !== file) : [];
+    const exact = candidates.filter((e) => routeShape(e.path) === routeShape(target.route));
+    if (exact.length > 0) candidates = exact;
+    let matching = method ? candidates.filter((e) => e.method === method || e.method === "ANY") : candidates;
+    if (method && matching.some((e) => e.method === method)) matching = matching.filter((e) => e.method === method);
+    const distinct = Array.from(new Map(matching.map((e) => [`${e.file}|${e.path}`, e])).values());
+    if (distinct.length === 1) {
+      const best = distinct[0];
+      const verb = method ?? (best.method !== "ANY" ? best.method : void 0);
+      push2(`${verb ?? ""} ${best.path} ${best.file}`, { file, via: "http", ...verb ? { method: verb } : {}, path: best.path, servedBy: best.file });
+      continue;
+    }
+    if (candidates.length === 0 && service === void 0) continue;
+    const pathOut = target.route;
+    push2(`? ${method ?? ""} ${pathOut ?? ""} ${service ?? ""}`, {
+      file,
+      via: "http",
+      ...method ? { method } : {},
+      ...pathOut ? { path: pathOut } : {},
+      ...service !== void 0 ? { service } : {}
+    });
+  }
+  return out;
+}
+var STORE_PATTERNS = [
+  { re: /\bGetContainer\s*\(/g, kind: "cosmos container" },
+  { re: /\.container\s*\(\s*(?=["'`])/g, kind: "cosmos container" },
+  { re: /\bGetBlobContainerClient\s*\(/g, kind: "blob container" },
+  { re: /\bGetQueueClient\s*\(/g, kind: "queue" },
+  { re: /\bGetTableClient\s*\(/g, kind: "table" },
+  { re: /\bCreate(?:Sender|Processor|Receiver)\s*\(/g, kind: "message queue" },
+  { re: /\bGetDatabase\s*\(/g, kind: "database" },
+  { re: /\bBucket\s*\(\s*(?=["'])/g, kind: "bucket" },
+  { re: /\bmongoose\.model\s*\(/g, kind: "collection" },
+  { re: /\bcollection\s*\(\s*(?=["'])/g, kind: "collection" }
+];
+var STORE_SIGNALS = [
+  { re: /\b(?:CosmosClient|@azure\/cosmos|Microsoft\.Azure\.Cosmos)\b/, kind: "cosmos database" },
+  { re: /\b(?:BlobServiceClient|BlobContainerClient|@azure\/storage-blob|blobfuse)\b/, kind: "blob storage" },
+  { re: /\b(?:DbContext|SqlConnection|NpgsqlConnection|PrismaClient|knex|sequelize|typeorm|sqlalchemy|psycopg|gorm|JdbcTemplate)\b/, kind: "sql database" },
+  { re: /\b(?:IConnectionMultiplexer|ioredis|createClient\s*\(\s*\{\s*url:\s*["']redis|redis\.Redis|go-redis)\b/, kind: "cache" },
+  { re: /\b(?:ServiceBusClient|KafkaProducer|KafkaConsumer|kafkajs|amqplib|RabbitMQ|confluent_kafka|sarama)\b/, kind: "message queue" },
+  { re: /\b(?:MongoClient|mongoose)\b/, kind: "document database" },
+  { re: /\b(?:S3Client|boto3\.client\(\s*["']s3)\b/, kind: "bucket" }
+];
+var GENERIC_SQL = "sql database";
+var BULLMQ_QUEUE = "Redis job queue (BullMQ)";
+var BULL_QUEUE = "Redis job queue (Bull)";
+var PACKAGE_STORES = [
+  {
+    re: /^(?:pg|pg-pool|pg-promise|postgres|@neondatabase\/serverless|@vercel\/postgres|@mikro-orm\/postgresql|drizzle-orm\/(?:node-postgres|postgres-js|pg-core|neon-http|neon-serverless|vercel-postgres))$/,
+    kind: "PostgreSQL database"
+  },
+  { re: /^(?:mysql|mysql2(?:\/promise)?|@mikro-orm\/(?:mysql|mariadb)|drizzle-orm\/(?:mysql2|mysql-core|planetscale-serverless))$/, kind: "MySQL database" },
+  { re: /^(?:sqlite3|better-sqlite3|@libsql\/client|@mikro-orm\/(?:sqlite|better-sqlite|libsql)|drizzle-orm\/(?:better-sqlite3|sqlite-core|libsql|bun-sqlite))$/, kind: "SQLite database" },
+  { re: /^@mikro-orm\/mongodb$/, kind: "MongoDB document database" },
+  { re: /^(?:kysely|drizzle-orm|@mikro-orm\/(?:core|knex|sql))$/, kind: GENERIC_SQL },
+  { re: /^(?:bullmq|@nestjs\/bullmq)$/, kind: BULLMQ_QUEUE },
+  { re: /^(?:bull|@nestjs\/bull)$/, kind: BULL_QUEUE },
+  { re: /^(?:nats|nats\.ws|@nats-io\/[\w.-]+)$/, kind: "NATS message bus" }
+];
+var SQL_DIALECTS = [
+  { re: /\bPostgres(?:JS)?Dialect\b/, kind: "PostgreSQL database" },
+  { re: /\bMysqlDialect\b/, kind: "MySQL database" },
+  { re: /\b(?:Sqlite|Libsql)Dialect\b/, kind: "SQLite database" }
+];
+var isSqlKind = (kind) => /\b(?:sql|postgresql|mysql|sqlite)\b/i.test(kind);
+function importedModules(text) {
+  return Array.from(text.matchAll(/(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*|^\s*import\s+)["']([^"']+)["']/gm), (m) => m[1]);
+}
+function storesOfPackages(file, packages) {
+  const kinds = /* @__PURE__ */ new Set();
+  for (const name of packages) for (const { re, kind } of PACKAGE_STORES) if (re.test(name)) kinds.add(kind);
+  if (Array.from(kinds).some((k) => k !== GENERIC_SQL && isSqlKind(k))) kinds.delete(GENERIC_SQL);
+  return Array.from(kinds, (kind) => ({ file, kind }));
+}
+function packageDependencies(text) {
+  try {
+    const pkg = JSON.parse(text);
+    return pkg.dependencies && typeof pkg.dependencies === "object" ? Object.keys(pkg.dependencies) : [];
+  } catch {
+    return [];
+  }
+}
+function bullKindOf(file, text) {
+  if (langOf(file) !== "js") return void 0;
+  const modules = importedModules(text);
+  if (modules.some((m) => m === "bullmq" || m === "@nestjs/bullmq")) return BULLMQ_QUEUE;
+  if (modules.some((m) => m === "bull" || m === "@nestjs/bull")) return BULL_QUEUE;
+  return void 0;
+}
+var usesNats = (file, text) => langOf(file) === "js" && importedModules(text).some((m) => /^(?:nats|nats\.ws|@nats-io\/[\w.-]+)$/.test(m));
+var NAME_ARG = `(["'\`][^"'\`]+["'\`]|[A-Z_][\\w.]*)`;
+function readStores(file, text, table) {
+  if (/(?:^|\/)Migrations\/|\.Designer\.cs$|ModelSnapshot\.cs$/.test(file)) return [];
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push2 = (s) => {
+    const key = `${s.kind}:${s.name ?? ""}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(s);
+  };
+  for (const m of text.matchAll(/\[(\w*(?:Container|Table|Collection))\s*\(/g)) {
+    const args = splitTopLevel(readStatement(text, m.index + m[0].length - 1, 400).replace(/^\(|\)\s*\]?$/g, ""), ",");
+    const name = args.map((a) => table.evaluate(a)).find((v) => Boolean(v && /^[\w.:-]{2,64}$/.test(v)));
+    if (name) push2({ file, kind: m[1].toLowerCase().includes("table") ? "table" : "container", name });
+  }
+  for (const { re, kind } of STORE_PATTERNS) {
+    for (const m of text.matchAll(re)) {
+      const args = readArguments(text, m.index + m[0].length);
+      const name = table.evaluate(args[args.length - 1] ?? "");
+      if (name && /^[\w.:-]{2,64}$/.test(name)) push2({ file, kind, name });
+    }
+  }
+  const bullKind = bullKindOf(file, text);
+  if (bullKind) {
+    for (const m of text.matchAll(new RegExp(`\\bnew\\s+(?:Queue|Bull)\\s*\\(\\s*${NAME_ARG}|\\bregisterQueue\\s*\\(\\s*\\{\\s*name\\s*:\\s*${NAME_ARG}`, "g"))) {
+      const name = table.evaluate(m[1] ?? m[2]);
+      if (name && /^[\w.:-]{2,64}$/.test(name)) push2({ file, kind: bullKind, name });
+    }
+  }
+  if (langOf(file) === "js") {
+    const dialects = SQL_DIALECTS.filter((d) => d.re.test(text)).map((d) => ({ file, kind: d.kind }));
+    const packaged = storesOfPackages(file, importedModules(text));
+    const products = [...dialects, ...packaged.filter((s) => s.kind !== GENERIC_SQL)];
+    for (const s of products) if (!out.some((o) => o.kind === s.kind)) push2(s);
+    if (packaged.some((s) => s.kind === GENERIC_SQL) && !out.some((o) => isSqlKind(o.kind))) push2({ file, kind: GENERIC_SQL });
+  }
+  for (const { re, kind } of STORE_SIGNALS) {
+    if (!re.test(text) || out.some((s) => s.kind.startsWith(kind.split(" ")[0]))) continue;
+    if (kind === GENERIC_SQL && out.some((s) => isSqlKind(s.kind))) continue;
+    push2({ file, kind });
+  }
+  return out;
+}
+function readWorkers(file, text) {
+  const out = [];
+  const named = (re, kind) => {
+    for (const m of text.matchAll(re)) out.push({ file, kind, name: m[1] });
+  };
+  named(/\bclass\s+(\w+)\s*(?:\([^)]*\))?\s*:\s*(?:[\w.]+\s*,\s*)*(?:BackgroundService|IHostedService)\b/g, "background");
+  named(/\bclass\s+(\w+)\s*(?:\([^)]*\))?\s*:\s*(?:TaskOrchestrator|TaskOrchestration)\b/g, "orchestration");
+  named(/\bclass\s+(\w+)\s*(?:\([^)]*\))?\s*:\s*(?:TaskActivity|AsyncTaskActivity)\b/g, "activity");
+  named(/\[Function(?:Name)?\(\s*(?:nameof\((\w+)\)|"([^"]+)")[\s\S]{0,300}?\[(?:TimerTrigger)/g, "timer");
+  named(/\[Function(?:Name)?\(\s*"([^"]+)"\)\][\s\S]{0,300}?\[(?:QueueTrigger|ServiceBusTrigger|EventHubTrigger|BlobTrigger)/g, "queue");
+  named(/\[Function(?:Name)?\(\s*"([^"]+)"\)\][\s\S]{0,300}?\[OrchestrationTrigger/g, "orchestration");
+  named(/\[Function(?:Name)?\(\s*"([^"]+)"\)\][\s\S]{0,300}?\[ActivityTrigger/g, "activity");
+  named(/\bnew\s+(PeriodicTimer)\b/g, "timer");
+  named(/\b(setInterval)\s*\(/g, "timer");
+  if (bullKindOf(file, text)) {
+    named(/\bnew\s+Worker\s*\(\s*["'`]([\w.:-]+)["'`]/g, "queue");
+    named(/@Processor\s*\(\s*["'`]([\w.:-]+)["'`]/g, "queue");
+  } else named(/\bnew\s+(Worker)\s*\(/g, "background");
+  named(/\bcron\.(schedule)\s*\(/g, "timer");
+  named(/@(?:\w+\.)?(task|shared_task)\b/g, "queue");
+  const seen = /* @__PURE__ */ new Set();
+  return out.filter((w) => {
+    const key = `${w.kind}:${w.name}`;
+    if (seen.has(key) || !w.name) return false;
+    seen.add(key);
+    return true;
+  });
+}
+function readAuth(file, text) {
+  const out = [];
+  if (/\b(?:AddAuthentication|AddJwtBearer|AddMicrosoftIdentityWebApi|UseAuthentication|RequireAuthorization|AuthenticationHandler<|\[Authorize\b|passport\.authenticate|jwt\.verify|verifyIdToken|@login_required|Depends\(\s*get_current_user)/.test(text)) {
+    out.push({ file, kind: "checks-callers" });
+  }
+  if (/\b(?:GetTokenAsync|AcquireToken\w*|TokenCredential|DefaultAzureCredential|ManagedIdentityCredential|ClientSecretCredential|getToken\s*\()/.test(text)) {
+    out.push({ file, kind: "gets-tokens" });
+  }
+  if (/\b(?:DelegatingHandler|Headers\.Authorization\s*=|\.Headers\.Add\(\s*"Authorization"|headers\s*:\s*\{[^}]*Authorization)/.test(text)) {
+    out.push({ file, kind: "adds-headers" });
+  }
+  if (/\b(?:AddReverseProxy|MapReverseProxy|IHttpForwarder|http-proxy|createProxyMiddleware|httputil\.NewSingleHostReverseProxy)\b/.test(text)) {
+    out.push({ file, kind: "forwards-requests" });
+  }
+  return out;
+}
+async function readGrpc(texts, unitOfFile, breathe) {
+  const services = /* @__PURE__ */ new Set();
+  for (const [f, text] of texts) {
+    if (!f.endsWith(".proto")) continue;
+    for (const m of text.matchAll(/^\s*service\s+(\w+)\s*\{/gm)) services.add(m[1]);
+  }
+  if (services.size === 0) return [];
+  const sources = Array.from(texts).filter(
+    ([f]) => langOf(f) && !isTestPath(f) && !/(?:_pb2(?:_grpc)?\.py|\.pb\.go|_grpc\.pb\.go|Grpc\.cs|_pb\.js|_grpc_pb\.js|\.pb\.ts)$/.test(f)
+  );
+  const out = [];
+  for (const service of services) {
+    const name = escapeRegExp(service);
+    const serves = new RegExp(`\\b(?:${name}Base|${name}ImplBase|Register${name}Server|${name}Servicer|add_${name}Servicer_to_server|Unimplemented${name}Server)\\b`);
+    const calls = new RegExp(`\\b(?:${name}Client|New${name}Client|${name}Stub|${name}BlockingStub|${name}FutureStub)\\b|\\b(?:proto|grpc)\\w*\\.${name}\\s*\\(|\\.${name}\\(\\s*\\w+`);
+    const servers = [];
+    const callers = [];
+    for (const [f, text] of sources) {
+      if (serves.test(text)) servers.push(f);
+      else if (calls.test(text)) callers.push(f);
+      await breathe();
+    }
+    if (servers.length === 0) continue;
+    for (const f of callers) {
+      const server = servers.find((s) => unitOfFile.get(s) !== unitOfFile.get(f)) ?? servers[0];
+      out.push({ file: f, via: "grpc", path: service, servedBy: server, ...unitOfFile.get(server) !== void 0 ? { service: unitOfFile.get(server) } : {} });
+    }
+  }
+  return out;
+}
+async function readGeneratedClients(texts, facts, breathe) {
+  const runs = /* @__PURE__ */ new Set(["web", "service", "worker", "function"]);
+  const servers = facts.units.filter((u) => runs.has(u.kind));
+  const filesOf2 = /* @__PURE__ */ new Map();
+  for (const f of texts.keys()) {
+    const unit = facts.unitOfFile.get(f);
+    if (unit === void 0 || !langOf(f)) continue;
+    const list = filesOf2.get(unit);
+    if (list) list.push(f);
+    else filesOf2.set(unit, [f]);
+  }
+  const consumers = Array.from(texts).filter(([f]) => langOf(f) && !isTestPath(f));
+  const out = [];
+  for (const client of facts.units) {
+    if (client.kind !== "library" || !/(?:^|[.-])(?:Client|Clients|Sdk)(?:$|[.-])/i.test(client.name)) continue;
+    const stem = client.name.replace(/[.-](?:Client|Clients|Sdk)$/i, "");
+    const server = servers.filter((s) => stem === s.name || stem.startsWith(`${s.name}.`) || stem.startsWith(`${s.name}-`)).sort((a, b) => b.name.length - a.name.length)[0];
+    if (!server) continue;
+    const types = /* @__PURE__ */ new Set();
+    for (const f of filesOf2.get(client.id) ?? []) {
+      for (const m of texts.get(f).matchAll(/\b(?:class|interface|record)\s+(\w{6,})/g)) types.add(m[1]);
+    }
+    const typePattern = types.size > 0 ? new RegExp(`\\b(?:${Array.from(types, escapeRegExp).join("|")})\\b`) : null;
+    const namespace = new RegExp(`\\busing\\s+(?:\\w+\\s*=\\s*)?${escapeRegExp(client.name)}\\s*;`);
+    for (const [f, text] of consumers) {
+      const unit = facts.unitOfFile.get(f);
+      if (unit === client.id || unit === server.id) continue;
+      if (namespace.test(text) || typePattern && typePattern.test(text)) {
+        out.push({ file: f, via: "client", path: client.name, service: server.id });
+      }
+      await breathe();
+    }
+  }
+  return out;
+}
+var GENERATED_HEAD_CHARS = 1500;
+var GENERATED_HEADER = /auto-?generated|do not (?:modify|edit)|code generated by|generated (?:by|from|with|using)|<auto-generated|this file (?:is|was) generated|@generated/i;
+var GENERATED_MANIFEST = /(?:oazapfts|openapi-fetch|openapi-typescript|@hey-api\/|ts-http-runtime|@typespec\/|@azure-rest\/|@azure\/core-client|autorest|nswag|kiota|Microsoft\.Rest\.ClientRuntime|"Azure\.Core"|Include="Refit|"description"\s*:\s*"[^"]*\b(?:sdk|generated|api client)\b)/i;
+var JS_DECLARATION = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*[<(]|^(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=>|^[ \t]+(?:(?:public|private|protected|static|async|override)\s+)*([A-Za-z_$][\w$]*)\s*(?:<[^>()\n]*>)?\s*\(/gm;
+var CS_DECLARATION = /^[ \t]*(?:(?:public|internal|protected|private|static|virtual|override|async|partial)\s+)+[\w<>[\],.?\s]+?\s+(\w+)\s*(?:<[^>()]*>)?\s*\(/gm;
+var NOT_DECLARATIONS = /* @__PURE__ */ new Set(["if", "for", "while", "switch", "catch", "function", "return", "constructor", "super", "await", "new", "typeof", "using", "lock", "foreach"]);
+function markHoles(template) {
+  let out = "";
+  for (let i = 0; i < template.length; i += 1) {
+    if (template[i] === "$" && template[i + 1] === "{") {
+      let depth = 1;
+      i += 2;
+      while (i < template.length && depth > 0) {
+        if (template[i] === "{") depth += 1;
+        else if (template[i] === "}") depth -= 1;
+        if (depth > 0) i += 1;
+      }
+      out += "\0";
+    } else out += template[i];
+  }
+  return out;
+}
+function operationRoute(literal) {
+  let body = literal.slice(1, -1);
+  if (literal[0] === "`") body = markHoles(body);
+  body = body.replace(/\{[?&#][^}]*\}/g, "").replace(/^\u0000+/, "").split(/[?#]/)[0];
+  if (!body.startsWith("/")) return null;
+  const route = body.split("/").map((s) => s === "\0" ? PLACEHOLDER : s.replace(/\u0000/g, "")).join("/").replace(/\/+$/, "");
+  if (!route || !looksLikeRoute(route)) return null;
+  return route.split("/").some((s) => s && s !== PLACEHOLDER && !/^\{[^}]*\}$/.test(s)) ? route : null;
+}
+function operationVerb(body) {
+  const stated = /\bmethod\s*:\s*["'`](\w+)["'`]/i.exec(body) ?? /\bRequestMethod\.(\w+)/.exec(body) ?? /\bHttpMethod\.(\w+)/.exec(body) ?? /\)\s*\.(get|post|put|delete|patch|head)\s*\(/.exec(body);
+  if (stated) return verbOf(stated[1]);
+  return /\bfetch(?:Json|Text|Blob)\s*[<(]/.test(body) ? "GET" : void 0;
+}
+function sdkOperations(file, text) {
+  const lang = langOf(file);
+  if (lang !== "js" && lang !== "cs") return [];
+  const declarations = Array.from(text.matchAll(lang === "cs" ? CS_DECLARATION : JS_DECLARATION), (m) => ({ at: m.index, name: m[1] ?? m[2] ?? m[3] ?? "" })).filter(
+    (d) => d.name && !NOT_DECLARATIONS.has(d.name)
+  );
+  const out = [];
+  declarations.forEach((d, i) => {
+    const body = text.slice(d.at, declarations[i + 1]?.at ?? text.length);
+    for (const m of body.matchAll(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g)) {
+      const route = operationRoute(m[0]);
+      if (!route) continue;
+      const method = operationVerb(body);
+      out.push({ name: d.name, path: route, ...method ? { method } : {} });
+      break;
+    }
+  });
+  return out;
+}
+async function readSdkClients(parsed, facts, index, breathe) {
+  const filesOf2 = /* @__PURE__ */ new Map();
+  for (const f of parsed.keys()) {
+    const unit = facts.unitOfFile.get(f);
+    if (unit === void 0 || !langOf(f) || isTestPath(f)) continue;
+    const list = filesOf2.get(unit);
+    if (list) list.push(f);
+    else filesOf2.set(unit, [f]);
+  }
+  const sdks = [];
+  for (const unit of facts.units) {
+    if (unit.kind === "host" || unit.kind === "test") continue;
+    const files = filesOf2.get(unit.id) ?? [];
+    const signedManifest = GENERATED_MANIFEST.test(parsed.get(unit.manifest)?.text ?? "");
+    const generated = files.filter((f) => signedManifest || GENERATED_HEADER.test(parsed.get(f).head));
+    if (generated.length === 0) continue;
+    const operations = [];
+    for (const f of generated) {
+      const p = parsed.get(f);
+      p.operations ??= sdkOperations(f, p.text);
+      operations.push(...p.operations);
+      await breathe();
+    }
+    if (operations.length === 0) continue;
+    const bases = /* @__PURE__ */ new Set();
+    for (const f of generated) {
+      for (const m of parsed.get(f).text.matchAll(/\bbase_?url\s*[:=]\s*["'`](\/[\w/.-]*)["'`]/gi)) bases.add(m[1].replace(/\/+$/, ""));
+    }
+    const unitsOf = /* @__PURE__ */ new Map();
+    for (const op of operations) {
+      const fits = /* @__PURE__ */ new Set();
+      for (const route of [op.path, ...Array.from(bases, (b) => `${b}${op.path}`)]) {
+        let candidates = index.candidates(route).filter((e) => facts.unitOfFile.get(e.file) !== unit.id);
+        const exact = candidates.filter((e) => routeShape(e.path) === routeShape(route));
+        if (exact.length > 0) candidates = exact;
+        let matching = op.method ? candidates.filter((e) => e.method === op.method || e.method === "ANY") : candidates;
+        if (op.method && matching.some((e) => e.method === op.method)) matching = matching.filter((e) => e.method === op.method);
+        for (const e of matching) {
+          const serving = facts.unitOfFile.get(e.file);
+          if (serving !== void 0) fits.add(serving);
+        }
+      }
+      const known = unitsOf.get(op.name) ?? /* @__PURE__ */ new Set();
+      for (const u of fits) known.add(u);
+      unitsOf.set(op.name, known);
+      await breathe();
+    }
+    const resolved = new Set(Array.from(unitsOf.values()).filter((s) => s.size === 1).flatMap((s) => Array.from(s)));
+    if (resolved.size === 0) continue;
+    const only = resolved.size === 1 ? Array.from(resolved)[0] : void 0;
+    const service = (name) => {
+      const fits = unitsOf.get(name);
+      if (fits && fits.size === 1) return Array.from(fits)[0];
+      return fits && fits.size > 1 ? void 0 : only;
+    };
+    const isPackage = unit.manifest.endsWith("package.json");
+    const namespaces = isPackage ? [] : Array.from(new Set(generated.flatMap((f) => Array.from(parsed.get(f).text.matchAll(/\bnamespace\s+([\w.]+)/g), (m) => m[1]))));
+    sdks.push({
+      unit,
+      service,
+      names: Array.from(unitsOf.keys()),
+      imports: isPackage ? new RegExp(`(?:\\bfrom\\s*|\\bimport\\s*\\(\\s*|\\brequire\\s*\\(\\s*|^\\s*import\\s+)["'\`]${escapeRegExp(unit.name)}(?:/[^"'\`]*)?["'\`]`, "m") : null,
+      namespaces
+    });
+  }
+  if (sdks.length === 0) return [];
+  const out = [];
+  const unitById = new Map(facts.units.map((u) => [u.id, u]));
+  for (const sdk of sdks) {
+    const calls = new RegExp(`(\\.\\s*)?(?<![\\w$])(${sdk.names.map(escapeRegExp).join("|")})\\s*(?:<[^<>()]*>)?\\s*\\(`, "g");
+    const usings = sdk.namespaces.length > 0 ? new RegExp(`\\busing\\s+(?:\\w+\\s*=\\s*)?(?:${sdk.namespaces.map(escapeRegExp).join("|")})\\s*;`) : null;
+    for (const [f, p] of parsed) {
+      const unit = facts.unitOfFile.get(f);
+      if (unit === sdk.unit.id || !langOf(f) || isTestPath(f)) continue;
+      const imports = (sdk.imports?.test(p.text) ?? false) || (usings?.test(p.text) ?? false) || Array.from(p.text.matchAll(/\bfrom\s*["'](\.\.?\/[^"']+)["']/g)).some((m) => {
+        const target = path10.posix.normalize(path10.posix.join(path10.posix.dirname(f), m[1]));
+        return sdk.unit.id === "" ? false : target === sdk.unit.id || target.startsWith(`${sdk.unit.id}/`);
+      });
+      const depends = unit !== void 0 && (unitById.get(unit)?.references.includes(sdk.unit.id) ?? false);
+      if (!imports && !depends) continue;
+      const services = /* @__PURE__ */ new Set();
+      for (const m of p.text.matchAll(calls)) {
+        const name = m[2];
+        if (!imports && !(m[1] && name.length >= 8 && /[a-z][A-Z]/.test(name))) continue;
+        const service = sdk.service(name);
+        if (service !== void 0 && service !== unit) services.add(service);
+      }
+      for (const service of services) out.push({ file: f, via: "client", path: sdk.unit.name, service });
+      await breathe();
+    }
+  }
+  return out;
+}
+function readMessages(file, text, table) {
+  const out = [];
+  const push2 = (topic, role) => {
+    if (!topic || !/^[\w.:-]{2,80}$/.test(topic)) return;
+    if (!out.some((m) => m.topic === topic && m.role === role)) out.push({ file, topic, role });
+  };
+  for (const m of text.matchAll(/\bPublish\w*\s*\(\s*(?:new\s+)?(\w+Event)\b/g)) push2(m[1], "publishes");
+  for (const m of text.matchAll(/\bvar\s+\w+\s*=\s*new\s+(\w+IntegrationEvent)\b/g)) push2(m[1], "publishes");
+  for (const m of text.matchAll(/\b(?:AddSubscription|Subscribe)\s*<\s*(\w+Event)\b/g)) push2(m[1], "consumes");
+  for (const m of text.matchAll(/\bI\w*EventHandler\s*<\s*(\w+Event)\s*>/g)) push2(m[1], "consumes");
+  for (const m of text.matchAll(/\b(?:subscribe|Subscribe|consume|Consume|SubscribeAsync)\s*\(\s*(?:\[\s*)?(?:\{\s*topics?\s*:\s*\[?\s*)?(["'`][^"'`]+["'`]|[A-Z_][\w.]*)/g)) {
+    push2(table.evaluate(m[1]), "consumes");
+  }
+  for (const m of text.matchAll(/\b(?:Topic|topic|QueueName|queueName|topicName|TopicName)\s*[:=]\s*(["'`][^"'`]+["'`]|[A-Z_][\w.]*)/g)) {
+    const role = /\b(?:Produce|produce|Send|send|Publish|publish|Writer|Producer|producer)\b/.test(text) ? "publishes" : "consumes";
+    push2(table.evaluate(m[1]), role);
+  }
+  for (const m of text.matchAll(/\b(?:CreateSender|createSender|CreateProcessor|createReceiver|CreateReceiver)\s*\(\s*(["'`][^"'`]+["'`]|[A-Z_][\w.]*)/g)) {
+    push2(table.evaluate(m[1]), /Sender/i.test(m[0]) ? "publishes" : "consumes");
+  }
+  if (bullKindOf(file, text)) {
+    const adds = /\.add(?:Bulk)?\s*\(/.test(text);
+    for (const m of text.matchAll(new RegExp(`\\bnew\\s+(?:Queue|Bull)\\s*\\(\\s*${NAME_ARG}`, "g"))) {
+      const name = table.evaluate(m[1]);
+      if (adds) push2(name, "publishes");
+      if (/\.process\s*\(/.test(text)) push2(name, "consumes");
+    }
+    for (const m of text.matchAll(new RegExp(`@InjectQueue\\s*\\(\\s*${NAME_ARG}`, "g"))) if (adds) push2(table.evaluate(m[1]), "publishes");
+    for (const m of text.matchAll(new RegExp(`(?:\\bnew\\s+Worker|@Processor)\\s*\\(\\s*${NAME_ARG}`, "g"))) push2(table.evaluate(m[1]), "consumes");
+  }
+  if (usesNats(file, text)) {
+    for (const m of text.matchAll(new RegExp(`\\.(?:publish|request)\\s*\\(\\s*${NAME_ARG}`, "g"))) push2(table.evaluate(m[1]), "publishes");
+  }
+  return out;
+}
+function readDeployUnit(file, text) {
+  const dir = path10.posix.dirname(file) === "." ? "" : path10.posix.dirname(file);
+  const base = path10.posix.basename(file);
+  const lower = base.toLowerCase();
+  if (lower.endsWith(".csproj") || lower.endsWith(".fsproj")) {
+    const name = base.replace(/\.[cf]sproj$/i, "");
+    let kind = "library";
+    if (/Aspire\.AppHost\.Sdk|<IsAspireHost>\s*true|"Aspire\.Hosting\.AppHost"/i.test(text)) kind = "host";
+    else if (/<IsTestProject>\s*true|Microsoft\.NET\.Test\.Sdk|\bxunit\b|\bNUnit\b|MSTest/i.test(text) || /\.Tests?$/.test(name)) kind = "test";
+    else if (/<(?:UseMaui|UseWPF|UseWindowsForms)>\s*true/i.test(text)) kind = "ui";
+    else if (/Microsoft\.NET\.Sdk\.Web|Microsoft\.NET\.Sdk\.Razor|Microsoft\.NET\.Sdk\.BlazorWebAssembly/i.test(text)) kind = "web";
+    else if (/Microsoft\.NET\.Sdk\.Worker/i.test(text)) kind = "worker";
+    else if (/Microsoft\.Azure\.Functions|AzureFunctionsVersion/i.test(text)) kind = "function";
+    else if (/<OutputType>\s*(?:Win)?Exe\s*</i.test(text)) kind = "service";
+    const references = Array.from(text.matchAll(/<ProjectReference\s+Include\s*=\s*"([^"]+)"/gi)).map(
+      (m) => path10.posix.dirname(path10.posix.normalize(path10.posix.join(dir, posix(m[1]))))
+    );
+    return { id: dir, name, kind, manifest: file, references };
+  }
+  if (lower === "package.json") {
+    let pkg;
+    try {
+      pkg = JSON.parse(text);
+    } catch {
+      return null;
+    }
+    const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+    const scripts = pkg.scripts ?? {};
+    let kind = "library";
+    if (/\b(?:vite|next|react-scripts|@angular\/cli|nuxt|svelte-kit|astro|remix|expo)\b/.test(`${Object.keys(deps).join(" ")} ${scripts.dev ?? ""} ${scripts.build ?? ""}`)) kind = "ui";
+    if (pkg.bin) kind = "cli";
+    if (/\b(?:express|fastify|koa|@nestjs\/core|hono|@hapi\/hapi)\b/.test(Object.keys(deps).join(" ")) || scripts.start) {
+      kind = kind === "ui" ? "ui" : "service";
+    }
+    return {
+      id: dir,
+      name: typeof pkg.name === "string" ? pkg.name : path10.posix.basename(dir) || "app",
+      kind,
+      manifest: file,
+      references: Object.keys(deps)
+    };
+  }
+  if (lower === "pyproject.toml") {
+    const name = /^\s*name\s*=\s*["']([^"']+)/m.exec(text)?.[1] ?? (path10.posix.basename(dir) || "app");
+    const kind = /\b(?:fastapi|flask|django|aiohttp|starlette|uvicorn)\b/i.test(text) ? "service" : "library";
+    return { id: dir, name, kind, manifest: file, references: [] };
+  }
+  if (lower === "go.mod") {
+    const name = /^module\s+(\S+)/m.exec(text)?.[1]?.split("/").pop() ?? (path10.posix.basename(dir) || "app");
+    return { id: dir, name, kind: "service", manifest: file, references: [] };
+  }
+  return null;
+}
+function readHost(file, text, units, facts) {
+  const lower = path10.posix.basename(file).toLowerCase();
+  if (/^(?:docker-)?compose(?:\.[\w-]+)?\.ya?ml$/.test(lower)) {
+    readCompose(file, text, units, facts);
+    return;
+  }
+  if (langOf(file) !== "cs" || !/DistributedApplication\.CreateBuilder/.test(text)) return;
+  const byVar = /* @__PURE__ */ new Map();
+  const pending = [];
+  const unitByProjectName = new Map(units.map((u) => [u.name.replace(/[.-]/g, "_").toLowerCase(), u]));
+  const resourceKind = (method) => {
+    const m = method.toLowerCase();
+    if (m === "addproject" || m === "addparameter" || m === "addconnectionstring") return null;
+    if (/cosmos|postgres|sqlserver|mysql|mongodb|database/.test(m)) return m === "addcontainer" ? "container" : "database";
+    if (/blob/.test(m)) return "blob";
+    if (/queue|servicebus|rabbitmq|kafka|eventhub/.test(m)) return "queue";
+    if (/storage/.test(m)) return "storage";
+    if (/redis|garnet|valkey|cache/.test(m)) return "cache";
+    if (/openai|foundry|deployment|ollama|model/.test(m)) return "model";
+    if (/durabletask|taskhub|scheduler/.test(m)) return "scheduler";
+    if (/bicep/.test(m)) return "infrastructure template";
+    if (/registry/.test(m)) return "registry";
+    if (/insights|loganalytics|telemetry/.test(m)) return "telemetry";
+    if (/keyvault/.test(m)) return "secrets";
+    if (/javascriptapp|npmapp|viteapp|nodeapp|pythonapp|uvicornapp|executable|dockerfile|container/.test(m)) return "app";
+    return "resource";
+  };
+  const ensureResource = (name, kind, parent) => {
+    const id = parent ? `${parent}/${name}` : name;
+    if (!facts.resources.some((r) => r.id === id)) facts.resources.push({ id, name, kind, ...parent ? { parent } : {}, file, usedBy: [] });
+    return id;
+  };
+  for (const m of text.matchAll(/(?:\bvar\s+(\w+)\s*=\s*)?\b(builder|\w+)\s*\.\s*(Add\w+)\s*(?:<\s*Projects\.(\w+)\s*>)?\s*\(\s*"([^"]+)"/g)) {
+    const [, variable, receiver, method, project, name] = m;
+    if (receiver !== "builder" && !byVar.has(receiver)) continue;
+    let id = null;
+    const projectPath = /^Add(?:Project|DotnetProject|CSharpApp)$/.test(method) && !project ? /\(\s*"[^"]+"\s*,\s*"([^"]+)"/.exec(text.slice(m.index, m.index + 300))?.[1] : void 0;
+    if (projectPath) {
+      const target = path10.posix.normalize(path10.posix.join(path10.posix.dirname(file), posix(projectPath)));
+      const dir = /\.[cf]sproj$/i.test(target) ? path10.posix.dirname(target) : target;
+      const unit = units.find((u) => u.id === (dir === "." ? "" : dir));
+      if (unit) {
+        unit.hostName = name;
+        id = `unit:${unit.id}`;
+      } else id = ensureResource(name, "resource");
+    } else if (method === "AddProject" && project) {
+      const unit = unitByProjectName.get(project.toLowerCase());
+      if (unit) {
+        unit.hostName = name;
+        id = `unit:${unit.id}`;
+      }
+    } else {
+      const kind = resourceKind(method);
+      if (!kind) continue;
+      const parentId = receiver === "builder" ? void 0 : byVar.get(receiver);
+      const parentResource = parentId ? facts.resources.find((r) => r.id === parentId) : void 0;
+      const childKind = method === "AddContainer" && parentResource?.kind === "database" ? "container" : kind;
+      if (childKind === "app") {
+        const dirArg = /\(\s*"[^"]+"\s*,\s*"([^"]+)"/.exec(text.slice(m.index, m.index + 200))?.[1];
+        const dir = dirArg ? path10.posix.normalize(path10.posix.join(path10.posix.dirname(file), posix(dirArg))) : "";
+        const unit = units.find((u) => u.id === dir);
+        if (unit) {
+          unit.hostName = name;
+          if (unit.kind === "library") unit.kind = "ui";
+          id = `unit:${unit.id}`;
+        } else id = ensureResource(name, kind);
+      } else {
+        id = ensureResource(name, childKind, parentId && !parentId.startsWith("unit:") ? parentId : void 0);
+      }
+    }
+    const statement = readStatement(text, m.index);
+    let parent = id;
+    for (const child of statement.slice(m[0].length).matchAll(/\.\s*(Add\w+)\s*\(\s*"([^"]+)"/g)) {
+      const parentKind = facts.resources.find((r) => r.id === parent)?.kind;
+      const kind = child[1] === "AddContainer" && parentKind === "database" ? "container" : resourceKind(child[1]);
+      if (!kind || !parent || parent.startsWith("unit:")) break;
+      parent = ensureResource(child[2], kind, parent);
+    }
+    if (variable && id) byVar.set(variable, id);
+    if (id) for (const ref of statement.matchAll(/\.\s*(?:WithReference|WaitFor)\s*\(\s*(\w+)/g)) pending.push({ from: id, toVar: ref[1] });
+  }
+  for (const m of text.matchAll(/^\s*(\w+)\s*\.\s*(?:WithReference|WaitFor)\s*\(\s*(\w+)/gm)) {
+    const from = byVar.get(m[1]);
+    if (from) pending.push({ from, toVar: m[2] });
+  }
+  for (const { from, toVar } of pending) {
+    const to = byVar.get(toVar);
+    if (to && to !== from) linkHost(facts, from, to);
+  }
+}
+function linkHost(facts, from, to) {
+  const strip = (id) => id.startsWith("unit:") ? id.slice(5) : id;
+  if (to.startsWith("unit:") || !facts.resources.some((r) => r.id === to)) {
+    if (!facts.hostLinks.some((l) => l.from === strip(from) && l.to === strip(to))) facts.hostLinks.push({ from: strip(from), to: strip(to) });
+    return;
+  }
+  const resource = facts.resources.find((r) => r.id === to);
+  if (!resource.usedBy.includes(strip(from))) resource.usedBy.push(strip(from));
+}
+function readCompose(file, text, units, facts) {
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((l) => /^services:\s*$/.test(l));
+  if (start < 0) return;
+  let current = null;
+  let inDepends = false;
+  const services = /* @__PURE__ */ new Map();
+  for (const line of lines.slice(start + 1)) {
+    if (/^\S/.test(line)) break;
+    const svc = /^ {2}([\w.-]+):\s*$/.exec(line);
+    if (svc) {
+      current = svc[1];
+      services.set(current, { depends: [] });
+      inDepends = false;
+      continue;
+    }
+    if (!current) continue;
+    const entry = services.get(current);
+    const build = /^ {4}build:\s*(\S+)?/.exec(line);
+    if (build) entry.build = build[1] ?? "";
+    const ctx = /^ {6}context:\s*(\S+)/.exec(line);
+    if (ctx) entry.build = ctx[1];
+    const image = /^ {4}image:\s*(\S+)/.exec(line);
+    if (image) entry.image = image[1];
+    if (/^ {4}depends_on:/.test(line)) {
+      inDepends = true;
+      continue;
+    }
+    if (inDepends) {
+      const dep = /^ {6}-?\s*([\w.-]+):?\s*$/.exec(line);
+      if (dep) entry.depends.push(dep[1]);
+      else if (/^ {4}\S/.test(line)) inDepends = false;
+    }
+  }
+  const idOf = /* @__PURE__ */ new Map();
+  for (const [name, s] of services) {
+    if (s.build !== void 0) {
+      const dir = path10.posix.normalize(path10.posix.join(path10.posix.dirname(file), posix(s.build.replace(/^["']|["']$/g, "")))).replace(/^\.$/, "");
+      const unit = units.find((u) => u.id === dir) ?? units.find((u) => dir.startsWith(`${u.id}/`) && u.id !== "");
+      if (unit) {
+        unit.hostName ??= name;
+        idOf.set(name, `unit:${unit.id}`);
+        continue;
+      }
+    }
+    const kind = /postgres|mysql|mariadb|mongo|sql|cockroach|cassandra|scylla/i.test(s.image ?? name) ? "database" : /redis|valkey|memcached|garnet/i.test(s.image ?? name) ? "cache" : /kafka|rabbit|nats|pulsar|activemq|zookeeper/i.test(s.image ?? name) ? "queue" : /minio|azurite|localstack/i.test(s.image ?? name) ? "storage" : "app";
+    if (!facts.resources.some((r) => r.id === name)) facts.resources.push({ id: name, name, kind, file, usedBy: [] });
+    idOf.set(name, name);
+  }
+  for (const [name, s] of services) {
+    for (const dep of s.depends) {
+      const from = idOf.get(name);
+      const to = idOf.get(dep);
+      if (from && to) linkHost(facts, from, to);
+    }
+  }
+}
+function readBicep(file, text, facts) {
+  const types = /* @__PURE__ */ new Map();
+  for (const m of text.matchAll(/^\s*resource\s+\w+\s+'([\w.]+\/[\w./]+)@/gm)) {
+    const type = m[1].split("/").slice(0, 2).join("/");
+    types.set(type, (types.get(type) ?? 0) + 1);
+  }
+  if (types.size === 0) return;
+  const name = path10.posix.basename(file, ".bicep");
+  facts.resources.push({
+    id: `template:${file}`,
+    name,
+    kind: `infrastructure template (${Array.from(types.keys()).slice(0, 12).map((t) => t.replace(/^Microsoft\./, "")).join(", ")})`,
+    file,
+    usedBy: []
+  });
+}
+function unitFor(file, units) {
+  let best;
+  for (const u of units) {
+    if (u.id === "" || file.startsWith(`${u.id}/`)) {
+      if (!best || u.id.length > best.id.length) best = u;
+    }
+  }
+  return best;
+}
+var repositoryCaches = /* @__PURE__ */ new Map();
+var MAX_CACHED_REPOSITORIES = 4;
+function cacheOf(repoPath) {
+  const key = path10.resolve(repoPath);
+  const hit = repositoryCaches.get(key) ?? { parsed: /* @__PURE__ */ new Map(), blobOfStamp: /* @__PURE__ */ new Map(), run: 0 };
+  repositoryCaches.delete(key);
+  repositoryCaches.set(key, hit);
+  while (repositoryCaches.size > MAX_CACHED_REPOSITORIES) repositoryCaches.delete(repositoryCaches.keys().next().value);
+  return hit;
+}
+function prune(cache3, maxFiles) {
+  const limit = Math.max(maxFiles, MAX_RUNTIME_FILES) * 2;
+  if (cache3.parsed.size > limit) {
+    const oldest = Array.from(cache3.parsed).sort((a, b) => a[1].used - b[1].used);
+    for (const [key, entry] of oldest) {
+      if (cache3.parsed.size <= limit || entry.used === cache3.run) break;
+      cache3.parsed.delete(key);
+    }
+  }
+  if (cache3.blobOfStamp.size > limit * 2) cache3.blobOfStamp.clear();
+}
+function parseFile(file, raw) {
+  const lang = langOf(file);
+  const text = lang ? stripComments(raw, lang === "py" ? "py" : "c") : raw;
+  const source = lang !== null && !isTestPath(file);
+  return {
+    text,
+    head: raw.slice(0, GENERATED_HEAD_CHARS),
+    constants: source ? collectConstants(file, text) : [],
+    registrations: source ? clientRegistrations(file, text) : [],
+    config: isConfigFile(file) ? flattenConfig(raw) : [],
+    workers: source ? readWorkers(file, text) : [],
+    auth: source ? readAuth(file, text) : [],
+    unit: isManifest(file) ? readDeployUnit(file, text) : null,
+    packageStores: path10.posix.basename(file).toLowerCase() === "package.json" && !isTestPath(file) ? storesOfPackages(file, packageDependencies(raw)) : [],
+    used: 0
+  };
+}
+async function readCommitted(repoPath, commit, cache3, limits, breathe, log) {
+  const files = withinByteBudget(chooseFiles(await committedFiles(repoPath, commit), limits.maxFiles, log), limits.maxBytes, log);
+  const keyOf = (f) => `${f.path}\0${f.blob}`;
+  const missing = files.filter((f) => !cache3.parsed.has(keyOf(f)));
+  const pathsOfBlob = /* @__PURE__ */ new Map();
+  for (const f of missing) pathsOfBlob.set(f.blob, [...pathsOfBlob.get(f.blob) ?? [], f.path]);
+  await forEachBlobBatch(repoPath, missing.map((f) => ({ blob: f.blob, size: f.size ?? 0 })), breathe, async (contents) => {
+    for (const [blob, buf] of contents) {
+      const raw = buf.toString("utf8");
+      for (const file of pathsOfBlob.get(blob) ?? []) {
+        cache3.parsed.set(`${file}\0${blob}`, parseFile(file, raw));
+        await breathe();
+      }
+    }
+  });
+  const out = /* @__PURE__ */ new Map();
+  for (const f of files) {
+    const entry = cache3.parsed.get(keyOf(f));
+    if (!entry) continue;
+    entry.used = cache3.run;
+    out.set(f.path, entry);
+  }
+  return out;
+}
+async function readWorking(repoPath, cache3, limits, breathe, log) {
+  const chosen = chooseFiles((await workingFileNames(repoPath)).map((name) => ({ path: name })), limits.maxFiles, log);
+  const files = withinByteBudget(await statWorkingFiles(repoPath, chosen.map((c) => c.path), breathe), limits.maxBytes, log);
+  const out = /* @__PURE__ */ new Map();
+  for (let i = 0; i < files.length; i += READ_BATCH) {
+    const batch = files.slice(i, i + READ_BATCH);
+    const reads = await Promise.all(
+      batch.map(async (f) => {
+        const stampKey = `${f.path}\0${f.stamp}`;
+        const known = cache3.blobOfStamp.get(stampKey);
+        const hit = known ? cache3.parsed.get(`${f.path}\0${known}`) : void 0;
+        return hit ? { hit } : { buf: await readWorkingFile(f.full), stampKey };
+      })
+    );
+    for (let k = 0; k < batch.length; k += 1) {
+      const f = batch[k];
+      const read = reads[k];
+      let entry = read.hit;
+      if (!entry && read.buf) {
+        const blob = computeGitBlobSha(read.buf);
+        cache3.blobOfStamp.set(read.stampKey, blob);
+        const key = `${f.path}\0${blob}`;
+        entry = cache3.parsed.get(key) ?? parseFile(f.path, read.buf.toString("utf8"));
+        cache3.parsed.set(key, entry);
+        await breathe();
+      }
+      if (!entry) continue;
+      entry.used = cache3.run;
+      out.set(f.path, entry);
+    }
+    await breathe();
+  }
+  return out;
+}
+var fingerprint = (...parts) => crypto4.createHash("sha1").update(JSON.stringify(parts)).digest("hex");
+async function assembleFacts(parsed, breathe) {
+  const facts = emptyRuntimeFacts();
+  const texts = new Map(Array.from(parsed, ([f, p]) => [f, p.text]));
+  for (const p of parsed.values()) {
+    if (p.unit && !facts.units.some((u) => u.id === p.unit.id)) facts.units.push({ ...p.unit, references: [...p.unit.references] });
+  }
+  for (const f of parsed.keys()) {
+    const base = path10.posix.basename(f).toLowerCase();
+    if (base !== "dockerfile" && !base.startsWith("dockerfile.") && !base.endsWith(".dockerfile")) continue;
+    const dir = path10.posix.dirname(f) === "." ? "" : path10.posix.dirname(f);
+    const unit = facts.units.find((u) => u.id === dir) ?? unitFor(f, facts.units);
+    if (unit && unit.id !== "") unit.container = true;
+    else if (!unit || unit.id === "") facts.units.push({ id: dir, name: path10.posix.basename(dir) || "app", kind: "service", manifest: f, references: [], container: true });
+  }
+  const byPackageName = new Map(facts.units.filter((u) => u.manifest.endsWith("package.json")).map((u) => [u.name, u.id]));
+  for (const u of facts.units) {
+    u.references = Array.from(
+      new Set(
+        u.references.map((r) => u.manifest.endsWith("package.json") ? byPackageName.get(r) : r).filter((r) => r !== void 0 && r !== u.id && facts.units.some((x) => x.id === r))
+      )
+    );
+  }
+  for (const f of parsed.keys()) {
+    const unit = unitFor(f, facts.units);
+    if (unit) facts.unitOfFile.set(f, unit.id);
+  }
+  for (const [f, text] of texts) {
+    if (isTestPath(f)) continue;
+    readHost(f, text, facts.units, facts);
+    if (f.toLowerCase().endsWith(".bicep")) readBicep(f, text, facts);
+    await breathe();
+  }
+  const table = new ConstantTable();
+  const constants2 = [];
+  for (const [f, p] of parsed) {
+    for (const [name, expr, owner] of p.constants) table.add(name, expr, owner);
+    if (p.constants.length > 0) constants2.push(f, p.constants);
+  }
+  const tableKey = fingerprint(constants2);
+  const isSource = (f) => langOf(f) !== null && !isTestPath(f);
+  for (const [f, p] of parsed) {
+    if (!isSource(f)) continue;
+    if (p.derived?.key !== tableKey) {
+      p.derived = { key: tableKey, endpoints: readEndpoints(f, p.text, table), stores: readStores(f, p.text, table), messages: readMessages(f, p.text, table) };
+    }
+    await breathe();
+    facts.endpoints.push(...p.derived.endpoints.map((e) => ({ ...e })));
+  }
+  const registrations = Array.from(parsed.values()).flatMap((p) => p.registrations);
+  const configs = /* @__PURE__ */ new Map();
+  for (const [f, p] of parsed) {
+    if (p.config.length === 0) continue;
+    const unit = facts.unitOfFile.get(f) ?? "";
+    const values = configs.get(unit) ?? /* @__PURE__ */ new Map();
+    for (const [key, value] of p.config) values.set(key, [...values.get(key) ?? [], value]);
+    configs.set(unit, values);
+  }
+  const unitByHostName = /* @__PURE__ */ new Map();
+  for (const u of facts.units) {
+    unitByHostName.set(u.name.toLowerCase(), u.id);
+  }
+  for (const u of facts.units) if (u.hostName) unitByHostName.set(u.hostName.toLowerCase(), u.id);
+  const ctx = {
+    table,
+    index: new EndpointIndex(facts.endpoints, facts.unitOfFile),
+    registrations,
+    configOf: (file) => configs.get(facts.unitOfFile.get(file) ?? ""),
+    unitByHostName
+  };
+  const callsKey = fingerprint(
+    tableKey,
+    facts.endpoints,
+    facts.units.map((u) => [u.id, u.name, u.hostName]),
+    registrations,
+    Array.from(configs, ([unit, values]) => [unit, Array.from(values)]),
+    Array.from(facts.unitOfFile)
+  );
+  for (const [f, p] of parsed) {
+    if (!isSource(f)) {
+      facts.stores.push(...p.packageStores.map((s) => ({ ...s })));
+      continue;
+    }
+    if (p.calls?.key !== callsKey) {
+      p.calls = { key: callsKey, calls: readCalls(f, p.text, ctx) };
+    }
+    await breathe();
+    const derived = p.derived;
+    facts.calls.push(...p.calls.calls.map((c) => ({ ...c })));
+    facts.messages.push(...derived.messages.map((m) => ({ ...m })));
+    facts.stores.push(...derived.stores.map((s) => ({ ...s })));
+    facts.workers.push(...p.workers.map((w) => ({ ...w })));
+    facts.auth.push(...p.auth.map((a) => ({ ...a })));
+  }
+  facts.calls.push(
+    ...await readGrpc(texts, facts.unitOfFile, breathe),
+    ...await readGeneratedClients(texts, facts, breathe),
+    ...await readSdkClients(parsed, facts, ctx.index, breathe)
+  );
+  const seenClients = /* @__PURE__ */ new Set();
+  facts.calls = facts.calls.filter((c) => {
+    if (c.via !== "client") return true;
+    const key = `${c.file}|${c.path ?? ""}|${c.service ?? ""}`;
+    if (seenClients.has(key)) return false;
+    seenClients.add(key);
+    return true;
+  });
+  for (const call of facts.calls) {
+    if (call.servedBy && call.service === void 0) {
+      const unit = facts.unitOfFile.get(call.servedBy);
+      if (unit !== void 0) call.service = unit;
+    }
+  }
+  facts.units.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return facts;
+}
+async function collectRuntimeFacts(repoPath, options = {}) {
+  const breathe = makeBreather();
+  const maxFiles = options.maxFiles ?? MAX_RUNTIME_FILES;
+  const limits = { maxFiles, maxBytes: options.maxBytes ?? MAX_RUNTIME_BYTES };
+  const cache3 = cacheOf(repoPath);
+  cache3.run += 1;
+  let parsed;
+  if (options.revision && options.revision !== "WORKING") {
+    const resolved = await runCmd("git", ["rev-parse", "--verify", "--quiet", `${options.revision}^{commit}`], repoPath, 1e4);
+    const commit = resolved.code === 0 ? resolved.stdout.trim() : "";
+    if (!commit) {
+      options.log?.(`Runtime facts: "${options.revision}" is not a commit in this repository, so nothing was read.`);
+      return emptyRuntimeFacts();
+    }
+    parsed = await readCommitted(repoPath, commit, cache3, limits, breathe, options.log);
+  } else {
+    parsed = await readWorking(repoPath, cache3, limits, breathe, options.log);
+  }
+  const facts = await assembleFacts(parsed, breathe);
+  prune(cache3, maxFiles);
+  return facts;
+}
+var MAX_WAY_IN_EVIDENCE = 4;
+function routeGroup(route) {
+  const literal = routeShape(route).split("/").filter((s) => s && s !== PLACEHOLDER && !/^(?:api|v\d+)$/i.test(s));
+  return `/${literal.slice(0, 2).join("/")}`;
+}
+function waysIn(facts) {
+  const called = new Set(facts.calls.filter((c) => c.servedBy && c.path).map((c) => `${c.servedBy}|${c.path}`));
+  const calledServices = new Set(facts.calls.filter((c) => c.via === "client" && c.service !== void 0).map((c) => c.service));
+  const groups = /* @__PURE__ */ new Map();
+  const add = (key, way, file, evidence) => {
+    const entry = groups.get(key) ?? { ...way, handlers: [], evidence: "" };
+    if (!entry.handlers.includes(file)) entry.handlers.push(file);
+    const parts = entry.evidence ? entry.evidence.split(", ") : [];
+    if (!parts.includes(evidence) && parts.length < MAX_WAY_IN_EVIDENCE) entry.evidence = [...parts, evidence].join(", ");
+    groups.set(key, entry);
+  };
+  for (const e of facts.endpoints) {
+    const deploy = facts.unitOfFile.get(e.file);
+    if (called.has(`${e.file}|${e.path}`) || deploy !== void 0 && calledServices.has(deploy)) continue;
+    const group = routeGroup(e.path);
+    add(`http:${deploy ?? ""}:${group}`, { kind: "http", group }, e.file, `${e.method} ${e.path}`);
+  }
+  for (const m of facts.messages) if (m.role === "consumes") add(`message:${m.topic}`, { kind: "message", group: m.topic }, m.file, `consumes ${m.topic}`);
+  for (const w of facts.workers) {
+    const kind = w.kind === "timer" ? "timer" : w.kind === "queue" ? "message" : "background";
+    add(`${kind}:${w.file}:${w.name}`, { kind, group: w.name }, w.file, `${w.kind} ${w.name}`);
+  }
+  return Array.from(groups.values()).map((g) => ({ ...g, handlers: g.handlers.sort() }));
+}
+function processesOf(facts) {
+  const runs = /* @__PURE__ */ new Set(["web", "service", "worker", "ui", "cli", "function"]);
+  const byId = new Map(facts.units.map((u) => [u.id, u]));
+  const included = /* @__PURE__ */ new Map();
+  for (const p of facts.units.filter((u) => runs.has(u.kind))) {
+    const stack = [p.id];
+    const seen = /* @__PURE__ */ new Set();
+    while (stack.length > 0) {
+      const id = stack.pop();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      included.set(id, [...included.get(id) ?? [], p.id]);
+      for (const r of byId.get(id)?.references ?? []) stack.push(r);
+    }
+  }
+  return included;
+}
+
+// src/core/system-picture.ts
+import path11 from "node:path";
+
+// src/core/text-fit.ts
+var OPENING_MARKS = "\"'`*_\u201C\u2018\xAB";
+var CLOSING_MARKS = "\"'`*_\u201D\u2019\xBB";
+var BIDI_FORMAT_CHARACTERS = /[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069]/gu;
+var TRAILING_LABEL_PUNCTUATION = /[\s.,:;!?…·\-–—/&|]+$/u;
+var PART_SEPARATORS = [" \u2014 ", " \u2013 ", " - ", ": ", " (", " | "];
+var SENTENCE_END = new RegExp(`(?<!(?:^|[\\s(.])\\p{L})[.!?\u2026](?:["'\u201D\u2019)\\]]*)(?=\\s+(?!\\p{Ll})|$)`, "gu");
+function collapseWhitespace(text) {
+  return text.replace(BIDI_FORMAT_CHARACTERS, "").replace(/\s+/gu, " ").trim();
+}
+function unwrap(label) {
+  let text = label;
+  while (text.length > 2 && OPENING_MARKS.includes(text[0]) && CLOSING_MARKS.includes(text[text.length - 1])) {
+    text = text.slice(1, -1).trim();
+  }
+  return text;
+}
+function tidyLabel(text) {
+  let label = collapseWhitespace(text);
+  for (let previous = ""; previous !== label; ) {
+    previous = label;
+    label = unwrap(label).replace(TRAILING_LABEL_PUNCTUATION, "").trim();
+  }
+  return label;
+}
+function fitLabel(text, options) {
+  const { min, max } = options;
+  const maxWords = options.maxWords ?? Number.POSITIVE_INFINITY;
+  const fits = (label2) => label2.length >= min && label2.length <= max && label2.split(" ").length <= maxWords;
+  const label = tidyLabel(text);
+  const candidates = [label];
+  for (const separator of PART_SEPARATORS) {
+    const at = label.indexOf(separator);
+    if (at < 0) continue;
+    const close = separator === " (" ? label.indexOf(")", at) : -1;
+    if (close > at) candidates.push(tidyLabel(label.slice(0, close + 1)));
+    const head = tidyLabel(label.slice(0, at));
+    if (head.length >= Math.max(min, 4)) candidates.push(head);
+  }
+  candidates.push(...(options.alternatives ?? []).map(tidyLabel));
+  return candidates.find(fits) ?? null;
+}
+function readableId(id) {
+  const words = id.split(/[-_.]+/u).filter(Boolean);
+  const text = words.join(" ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+function sentencesOf(text) {
+  const sentences = [];
+  let start = 0;
+  for (const match of text.matchAll(SENTENCE_END)) {
+    const end = match.index + match[0].length;
+    sentences.push(text.slice(start, end).trim());
+    start = end;
+  }
+  const rest = text.slice(start).trim();
+  if (rest) sentences.push(rest);
+  return sentences.filter(Boolean);
+}
+function fitSentences(text, min, max) {
+  const prose = collapseWhitespace(text);
+  if (prose.length < min) return null;
+  if (prose.length <= max) return prose;
+  let kept = "";
+  for (const sentence of sentencesOf(prose)) {
+    const next = kept ? `${kept} ${sentence}` : sentence;
+    if (next.length > max) break;
+    kept = next;
+  }
+  return kept.length >= min ? kept : null;
+}
+
+// src/core/system-picture.ts
+var MAX_PER_UNIT_LIST = 6;
+var MAX_UNIT_LINKS = 80;
+var MAX_HOSTS = 12;
+var STORE_KINDS = /database|container|blob|queue|cache|storage|table|bucket|collection|topic|scheduler/i;
+function processName(u) {
+  return u.hostName && u.hostName !== u.name ? `${u.hostName} (${u.name})` : u.name;
+}
+function push(list, value) {
+  const out = list ?? [];
+  if (!out.includes(value) && out.length < MAX_PER_UNIT_LIST) out.push(value);
+  return out;
+}
+function summarizeRuntime(facts, unitFiles) {
+  const perUnit = /* @__PURE__ */ new Map();
+  if (!facts) return { perUnit, overview: void 0 };
+  const unitOf = /* @__PURE__ */ new Map();
+  for (const [id, files] of unitFiles) for (const f of files) unitOf.set(f, id);
+  const get = (file) => {
+    const id = unitOf.get(file);
+    if (!id) return void 0;
+    const r = perUnit.get(id) ?? {};
+    perUnit.set(id, r);
+    return r;
+  };
+  const unitById = new Map(facts.units.map((u) => [u.id, u]));
+  const included = processesOf(facts);
+  for (const [file, deployId] of facts.unitOfFile) {
+    const procs = (included.get(deployId) ?? []).map((p) => unitById.get(p)).filter((u) => Boolean(u));
+    if (procs.length === 0 || !unitOf.has(file)) continue;
+    const r = get(file);
+    for (const p of procs.slice(0, 3)) r.runsIn = push(r.runsIn, `${processName(p)}: ${p.kind}`);
+  }
+  const calledRoutes = new Set(facts.calls.filter((c) => c.path && c.servedBy).map((c) => `${c.servedBy}|${c.path}`));
+  const calledServices = new Set(facts.calls.filter((c) => c.service !== void 0 && c.via === "client").map((c) => c.service));
+  const outside = /* @__PURE__ */ new Map();
+  for (const e of facts.endpoints) {
+    const r = get(e.file);
+    if (!r) continue;
+    const auth = e.auth === "required" ? ", callers must sign in" : e.auth === "anonymous" ? ", open to anyone" : "";
+    r.serves = push(r.serves, `${e.method} ${e.path}${auth}`);
+    const deploy = facts.unitOfFile.get(e.file);
+    if (!calledRoutes.has(`${e.file}|${e.path}`) && !(deploy !== void 0 && calledServices.has(deploy))) {
+      const unit = unitOf.get(e.file);
+      outside.set(unit, push(outside.get(unit), `${e.method} ${e.path}`));
+    }
+  }
+  const links = /* @__PURE__ */ new Map();
+  const addLink = (from, to, via, what) => {
+    if (!from || !to || from === to) return;
+    const key = `${from}|${to}|${via}|${what}`;
+    if (!links.has(key)) links.set(key, { from, to, via, what });
+  };
+  const servingUnits = (deployId) => {
+    const serving = new Set(facts.endpoints.filter((e) => facts.unitOfFile.get(e.file) === deployId).map((e) => unitOf.get(e.file)).filter((u) => Boolean(u)));
+    if (serving.size > 0) return Array.from(serving).slice(0, 2);
+    const any = Array.from(facts.unitOfFile.entries()).find(([f, d]) => d === deployId && unitOf.has(f));
+    return any ? [unitOf.get(any[0])] : [];
+  };
+  const hosts = /* @__PURE__ */ new Map();
+  for (const c of facts.calls) {
+    const r = get(c.file);
+    const from = unitOf.get(c.file);
+    if (c.host) {
+      if (r) r.calls = push(r.calls, `the outside host ${c.host}`);
+      if (from) hosts.set(c.host, (hosts.get(c.host) ?? /* @__PURE__ */ new Set()).add(from));
+      continue;
+    }
+    if (c.via === "client" && c.service !== void 0) {
+      const service = unitById.get(c.service);
+      const label = service ? processName(service) : c.service;
+      if (r) r.calls = push(r.calls, `the ${label} service through its client ${c.path ?? ""}`.trim());
+      for (const to2 of servingUnits(c.service)) addLink(from, to2, "client", `client of ${label}`);
+      continue;
+    }
+    const to = c.servedBy ? unitOf.get(c.servedBy) : void 0;
+    const what = c.via === "grpc" ? `gRPC ${c.path}` : `${c.method ?? ""} ${c.path ?? ""}`.trim();
+    if (r) r.calls = push(r.calls, to ? `${what} on unit ${to}` : what);
+    addLink(from, to, c.via, what);
+  }
+  const topics = /* @__PURE__ */ new Map();
+  for (const m of facts.messages) {
+    const r = get(m.file);
+    const unit = unitOf.get(m.file);
+    if (r) r.messages = push(r.messages, `${m.role} ${m.topic}`);
+    if (!unit) continue;
+    const t = topics.get(m.topic) ?? { pub: /* @__PURE__ */ new Set(), sub: /* @__PURE__ */ new Set() };
+    (m.role === "publishes" ? t.pub : t.sub).add(unit);
+    topics.set(m.topic, t);
+  }
+  for (const [topic, t] of topics) for (const p of t.pub) for (const s of t.sub) addLink(p, s, "message", topic);
+  const unitsOfDeploy = /* @__PURE__ */ new Map();
+  for (const [file, unit] of unitOf) {
+    const deployId = facts.unitOfFile.get(file);
+    if (deployId !== void 0) unitsOfDeploy.set(deployId, (unitsOfDeploy.get(deployId) ?? /* @__PURE__ */ new Set()).add(unit));
+  }
+  for (const s of facts.stores) {
+    const label = s.name ? `${s.kind} ${s.name}` : s.kind;
+    const deployId = path11.posix.basename(s.file.replace(/\\/g, "/")) === "package.json" ? facts.unitOfFile.get(s.file) ?? facts.units.find((u) => u.manifest === s.file)?.id : void 0;
+    const holders = deployId !== void 0 ? Array.from(unitsOfDeploy.get(deployId) ?? []) : [];
+    if (holders.length === 0) {
+      const r = get(s.file);
+      if (r) r.stores = push(r.stores, label);
+      continue;
+    }
+    for (const unit of holders) {
+      const r = perUnit.get(unit) ?? {};
+      perUnit.set(unit, r);
+      r.stores = push(r.stores, label);
+    }
+  }
+  for (const w of facts.workers) {
+    const r = get(w.file);
+    if (r) r.background = push(r.background, `${w.kind}: ${w.name}`);
+  }
+  const trustWords = {
+    "checks-callers": "checks who is calling",
+    "gets-tokens": "gets tokens for its own calls",
+    "adds-headers": "adds credentials to outgoing calls",
+    "forwards-requests": "forwards requests to another service"
+  };
+  for (const a of facts.auth) {
+    const r = get(a.file);
+    if (r) r.trust = push(r.trust, trustWords[a.kind]);
+  }
+  const runs = /* @__PURE__ */ new Set(["web", "service", "worker", "ui", "cli", "function"]);
+  const nameOf = (id) => {
+    const u = unitById.get(id);
+    return u ? processName(u) : id;
+  };
+  const appHosts = facts.units.filter((u) => u.kind === "host").map((u) => /\.[cf]sproj$/i.test(u.manifest) ? `${u.name} (Aspire app host)` : u.name);
+  const overview = {
+    processes: facts.units.filter((u) => runs.has(u.kind)).map((u) => ({
+      name: processName(u),
+      kind: u.kind,
+      ...u.container ? { container: true } : {},
+      ...u.references.length > 0 ? { buildsOn: u.references.map(nameOf).slice(0, 10) } : {}
+    })),
+    resources: facts.resources.slice(0, 30).map((r) => ({
+      name: r.name,
+      kind: r.kind,
+      ...r.parent ? { inside: facts.resources.find((p) => p.id === r.parent)?.name ?? r.parent } : {},
+      ...r.usedBy.length > 0 ? { usedBy: r.usedBy.map(nameOf) } : {}
+    })),
+    ...appHosts.length > 0 ? { appHosts } : {},
+    hostWiring: facts.hostLinks.map((l) => ({ from: nameOf(l.from), to: nameOf(l.to) })),
+    unitLinks: Array.from(links.values()).slice(0, MAX_UNIT_LINKS),
+    outsideHosts: Array.from(hosts.entries()).slice(0, MAX_HOSTS).map(([host, from]) => ({ host, from: Array.from(from).slice(0, 4) })),
+    calledFromOutside: Array.from(outside.entries()).slice(0, 24).map(([unit, routes]) => ({ unit, routes }))
+  };
+  return { perUnit, overview };
+}
+var SYSTEM_LIMITS = {
+  actors: 3,
+  stores: 4,
+  externals: 4,
+  zones: 4,
+  links: 16,
+  flowSteps: [3, 16],
+  nameLength: 40,
+  labelLength: 48,
+  stepLabelLength: 64,
+  purposeLength: 180
+};
+var isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+var str = (v) => typeof v === "string" ? collapseWhitespace(v).trim() : "";
+var strList = (v) => Array.isArray(v) ? v.map(str).filter(Boolean) : [];
+function slug(text) {
+  return text.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "part";
+}
+function evidenceWords(ctx) {
+  const text = [
+    ctx.repoName,
+    ctx.projectPurpose ?? "",
+    ...ctx.units.flatMap((u) => [
+      u.title,
+      ...u.files,
+      u.doc ?? "",
+      ...u.symbols ?? [],
+      ...u.operations ?? [],
+      ...u.externalSystems ?? [],
+      u.entryKind ?? "",
+      JSON.stringify(u.runtime ?? {})
+    ]),
+    JSON.stringify(ctx.runtime ?? {}),
+    ...(ctx.designDocs ?? []).flatMap((d) => [d.heading, d.text])
+  ].join(" ");
+  return new WordSet(tokensOf(text));
+}
+function tokensOf(text) {
+  const out = /* @__PURE__ */ new Set();
+  for (const token of text.split(/[^\p{L}\p{N}]+/u)) {
+    if (token.length >= 2) out.add(token.toLowerCase());
+    for (const w of splitWords(token)) out.add(w);
+  }
+  return Array.from(out);
+}
+function related(a, b) {
+  return a === b || Math.min(a.length, b.length) >= 4 && sameWordFamily(a, b);
+}
+var WordSet = class {
+  words;
+  constructor(words) {
+    this.words = new Set(words);
+  }
+  has(word) {
+    if (this.words.has(word)) return true;
+    if (word.length < 4) return false;
+    for (const w of this.words) if (related(w, word)) return true;
+    return false;
+  }
+};
+function groundedName(name, vocabulary) {
+  const words = tokensOf(name);
+  const meaningful = words.filter((w) => w.length >= 4);
+  return (meaningful.length > 0 ? meaningful : words).some((w) => vocabulary.has(w));
+}
+function productClaims(text, english) {
+  const groups = [];
+  for (const m of text.matchAll(/\(([^)]*)\)/g)) {
+    const tokens = m[1].split(/[^\p{L}\p{N}]+/u).filter((t) => t.length >= 2 && /[A-Za-z]/.test(t)).map((t) => t.toLowerCase());
+    if (tokens.length > 0) groups.push(tokens);
+  }
+  for (const run of text.replace(/\([^)]*\)/g, " ").matchAll(/[A-Za-z][A-Za-z0-9]*(?:[-._/][A-Za-z0-9]+)*/g)) {
+    const tokens = run[0].split(/[-._/]/).filter((t) => t.length >= 2);
+    if (!english) {
+      if (tokens.length > 0) groups.push(tokens.map((t) => t.toLowerCase()));
+      continue;
+    }
+    for (const t of tokens) {
+      const named = /[a-z]/.test(t) && /[A-Z]/.test(t.slice(1)) || t.length >= 4 && t === t.toUpperCase();
+      if (named) groups.push([t.toLowerCase()]);
+    }
+  }
+  return groups;
+}
+function claimsBacked(groups, words) {
+  return groups.every((g) => {
+    const strong = g.filter((t) => t.length >= 4);
+    return strong.length > 0 ? strong.every((t) => words.has(t)) : g.some((t) => words.has(t));
+  });
+}
+function processOf(runsIn) {
+  const cut = runsIn.lastIndexOf(": ");
+  return cut > 0 ? runsIn.slice(0, cut) : runsIn;
+}
+function spelledAlike(name) {
+  return name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+function isProperName(text) {
+  return text.split(/\s+/).every((w) => new RegExp("^\\p{Lu}", "u").test(w));
+}
+var STORE_SYSTEMS = /db|sql|redis|kusto|event|bus|files/i;
+var QUEUE_KINDS = /queue|topic|bus|event|message/i;
+var NOT_OUTSIDE_RESOURCES = /app|template|registry/i;
+var CALLBACK_ROUTE = /call-?backs?|web-?hooks?|\/hooks?\b|notif/i;
+var READ_ONLY_METHODS = /* @__PURE__ */ new Set(["GET", "HEAD", "OPTIONS"]);
+var CHANGES_DATA = /\b(delet|remov|eras|purg|destroy|wipe|creat|writ|wrote|sav|updat|modif|edit|insert|upload|overwrit)/i;
+var HOST_SCAFFOLDING = /* @__PURE__ */ new Set(["www", "api", "apis", "com", "net", "org", "io", "dev", "co"]);
+var BOUNDARY_WORDS = {
+  web: "web server back end site",
+  service: "service server back end",
+  worker: "worker background jobs",
+  ui: "browser client front end app",
+  cli: "command line terminal machine",
+  function: "function serverless",
+  host: "host"
+};
+function routeMethod(route) {
+  const verb = /^([A-Z]+) \//.exec(route)?.[1];
+  return verb && verb !== "ANY" ? verb : void 0;
+}
+function routeMethods(routes) {
+  const verbs = routes.map(routeMethod);
+  return verbs.length > 0 && verbs.every((v) => Boolean(v)) ? Array.from(new Set(verbs)) : void 0;
+}
+function validateSystemSubmission(ctx, raw) {
+  const repairs = {};
+  const repair = (kind) => repairs[kind] = (repairs[kind] ?? 0) + 1;
+  const root = isObject(raw) && isObject(raw.system) ? raw.system : raw;
+  if (!isObject(root)) {
+    return { approved: false, draft: null, problems: ["The answer was not a JSON object with the system picture."], repairCounts: repairs };
+  }
+  const english = ctx.language === "en";
+  const layerIds = new Set(ctx.layers.map((l) => l.id));
+  const unitsOfLayer = new Map(ctx.layers.map((l) => [l.id, new Set(l.units)]));
+  const unitById = new Map(ctx.units.map((u) => [u.id, u]));
+  const vocabulary = english ? evidenceWords(ctx) : null;
+  const taken = new Set(layerIds);
+  const renamed = /* @__PURE__ */ new Map();
+  const fitName2 = (text) => fitLabel(tidyLabel(text), { min: 2, max: SYSTEM_LIMITS.nameLength }) ?? "";
+  const fitPurpose = (text) => text ? fitSentences(text, 6, SYSTEM_LIMITS.purposeLength) ?? void 0 : void 0;
+  const uniqueId = (raw2, name) => {
+    let id = /^[a-z0-9][a-z0-9-]*$/.test(raw2) ? raw2 : slug(raw2 || name);
+    if (id !== raw2) repair("id");
+    let unique = id;
+    for (let n = 2; taken.has(unique); n += 1) unique = `${id}-${n}`;
+    if (unique !== id) repair("id-collision");
+    taken.add(unique);
+    if (raw2 && raw2 !== unique) renamed.set(raw2, unique);
+    return unique;
+  };
+  const processesOfUnit = (u) => new Set((unitById.get(u)?.runtime?.runsIn ?? []).map(processOf));
+  const processNamesOfUnit = (u) => new Set(Array.from(processesOfUnit(u)).flatMap((p) => [p, .../^(.*) \((.*)\)$/.exec(p)?.slice(1) ?? []].map(spelledAlike)));
+  const processByName = new Map((ctx.runtime?.processes ?? []).map((p) => [p.name, p]));
+  const buildsOnOfUnit = (u) => Array.from(processesOfUnit(u)).flatMap((p) => processByName.get(p)?.buildsOn ?? []);
+  const resourcesOfUnit = (u) => {
+    const names = processNamesOfUnit(u);
+    const all = ctx.runtime?.resources ?? [];
+    const used = all.filter((r) => r.usedBy?.some((p) => names.has(spelledAlike(p))));
+    for (let i = 0; i < used.length; i += 1) for (const r of all) if (r.inside === used[i].name && !used.includes(r)) used.push(r);
+    return used;
+  };
+  const isStoreSystem = (s) => STORE_KINDS.test(s) || STORE_SYSTEMS.test(s);
+  const storeResources = (u) => resourcesOfUnit(u).filter((r) => STORE_KINDS.test(r.kind));
+  const outsideResources = (u) => resourcesOfUnit(u).filter((r) => !STORE_KINDS.test(r.kind) && !NOT_OUTSIDE_RESOURCES.test(r.kind));
+  const storeEvidence = (u) => {
+    const unit = unitById.get(u);
+    return [
+      ...unit?.runtime?.stores ?? [],
+      ...unit?.runtime?.messages ?? [],
+      ...(unit?.externalSystems ?? []).filter(isStoreSystem),
+      ...storeResources(u).flatMap((r) => [r.name, r.kind, r.inside ?? ""])
+    ].filter(Boolean);
+  };
+  const outsideEvidence = (u) => {
+    const unit = unitById.get(u);
+    return [
+      ...(unit?.runtime?.calls ?? []).filter((c) => c.startsWith("the outside host")),
+      ...(ctx.runtime?.outsideHosts ?? []).filter((h) => h.from.includes(u)).map((h) => h.host),
+      ...(unit?.externalSystems ?? []).filter((s) => !isStoreSystem(s)),
+      ...outsideResources(u).flatMap((r) => [r.name, r.kind])
+    ];
+  };
+  const kindEvidence = (u, kind) => kind === "store" ? storeEvidence(u) : outsideEvidence(u);
+  const namedThings = (u, kind) => {
+    const unit = unitById.get(u);
+    const systems = (unit?.externalSystems ?? []).filter((s) => isStoreSystem(s) === (kind === "store") && isProperName(s));
+    return kind === "store" ? [...systems, ...storeResources(u).flatMap((r) => [r.name, r.inside ?? ""])].filter(Boolean) : [...systems, ...(ctx.runtime?.outsideHosts ?? []).filter((h) => h.from.includes(u)).map((h) => h.host), ...outsideResources(u).map((r) => r.name)];
+  };
+  const backsClaims = (u, kind, claims) => {
+    if (claims.length === 0) return true;
+    const unit = unitById.get(u);
+    const named = new WordSet(tokensOf([...kindEvidence(u, kind), ...buildsOnOfUnit(u), unit?.title ?? "", ...unit?.files ?? [], ...unit?.symbols ?? []].join(" ")));
+    const contradicted = namedThings(u, kind).length > 0;
+    return claims.every((g) => claimsBacked([g], named) || !contradicted);
+  };
+  const nameWords = (things) => tokensOf(things.join(" ")).filter((w) => w.length >= 4 && !HOST_SCAFFOLDING.has(w));
+  const knownNames = {
+    store: new WordSet(ctx.units.flatMap((u) => nameWords(namedThings(u.id, "store")))),
+    external: new WordSet(ctx.units.flatMap((u) => nameWords(namedThings(u.id, "external"))))
+  };
+  const namesAnother = (u, kind, name) => {
+    const own = new WordSet(tokensOf([...kindEvidence(u, kind), ...namedThings(u, kind)].join(" ")));
+    return tokensOf(name).some((w) => w.length >= 4 && knownNames[kind].has(w) && !own.has(w));
+  };
+  const deployment = ctx.runtime;
+  const processKinds = [
+    ...(deployment?.processes ?? []).map((p) => p.kind),
+    ...ctx.units.flatMap((u) => (u.runtime?.runsIn ?? []).flatMap((r) => r.includes(": ") ? [r.slice(r.lastIndexOf(": ") + 2)] : []))
+  ];
+  const deploymentWords = new WordSet(
+    tokensOf(
+      [
+        ctx.repoName,
+        ...ctx.units.flatMap((u) => u.runtime?.runsIn ?? []),
+        ...(deployment?.processes ?? []).flatMap((p) => [p.name, p.kind, p.container ? "container" : ""]),
+        ...(deployment?.resources ?? []).flatMap((r) => [r.name, r.kind, r.inside ?? ""]),
+        ...deployment?.appHosts ?? [],
+        ...(deployment?.hostWiring ?? []).flatMap((w) => [w.from, w.to]),
+        ...(deployment?.outsideHosts ?? []).map((h) => h.host),
+        ...english ? processKinds.map((k) => BOUNDARY_WORDS[k] ?? "") : [],
+        ...(ctx.designDocs ?? []).flatMap((d) => [d.heading, d.text])
+      ].join(" ")
+    )
+  );
+  const hasDeployment = processKinds.length > 0 || (deployment?.resources.length ?? 0) > 0;
+  const zoneGrounded = (name) => claimsBacked(productClaims(name, english), deploymentWords) && (english ? groundedName(name, deploymentWords) : hasDeployment);
+  const backedUnits = /* @__PURE__ */ new Map();
+  const readNodes = (key, limit, kind) => {
+    const list = Array.isArray(root[key]) ? root[key].filter(isObject) : [];
+    if (list.length > limit) repair(`${key}-over-limit`);
+    return list.slice(0, limit).flatMap((n) => {
+      const name = fitName2(str(n.name));
+      if (!name) {
+        repair(`${key}-unnamed`);
+        return [];
+      }
+      if (kind && vocabulary && !groundedName(name, vocabulary)) {
+        repair(`${key}-ungrounded`);
+        return [];
+      }
+      const listed = strList(n.units).filter((u) => unitById.has(u));
+      let units = listed;
+      if (kind) {
+        const claims = productClaims(name, english);
+        units = listed.filter((u) => kindEvidence(u, kind).length > 0 && backsClaims(u, kind, claims) && !namesAnother(u, kind, name));
+        if (units.length < listed.length) repair(`${key}-units-unbacked`);
+        if (claims.length > 0 && units.length === 0) {
+          repair(`${key}-claim-unbacked`);
+          return [];
+        }
+      }
+      const purpose = fitPurpose(str(n.purpose));
+      const id = uniqueId(str(n.id), name);
+      if (kind) backedUnits.set(id, units);
+      return [{ id, name, ...purpose ? { purpose } : {}, ...units.length > 0 ? { units } : {} }];
+    });
+  };
+  const actors = readNodes("actors", SYSTEM_LIMITS.actors).map(({ units: _u, ...a }) => a);
+  const stores = readNodes("stores", SYSTEM_LIMITS.stores, "store");
+  const externals = readNodes("externals", SYSTEM_LIMITS.externals, "external");
+  const kindOf = new Map([
+    ...ctx.layers.map((l) => [l.id, "layer"]),
+    ...actors.map((a) => [a.id, "actor"]),
+    ...stores.map((s) => [s.id, "store"]),
+    ...externals.map((e) => [e.id, "external"])
+  ]);
+  const nameOf = new Map([...ctx.layers, ...actors, ...stores, ...externals].map((p) => [p.id, p.name]));
+  const resolve2 = (id) => kindOf.has(id) ? id : renamed.get(id) ?? id;
+  const unitsOf = (id) => unitsOfLayer.get(id) ?? /* @__PURE__ */ new Set();
+  const runsIn = (layer) => new Set(Array.from(unitsOf(layer)).flatMap((u) => Array.from(processesOfUnit(u))));
+  const hostEdges = [
+    ...ctx.runtime?.hostWiring ?? [],
+    ...(ctx.runtime?.resources ?? []).flatMap((r) => (r.usedBy ?? []).map((user) => ({ from: user, to: r.name })))
+  ];
+  const processNamesOf = (layer) => new Set(Array.from(unitsOf(layer)).flatMap((u) => Array.from(processNamesOfUnit(u))));
+  const wiring = (a, b) => {
+    const na = processNamesOf(a);
+    const nb = processNamesOf(b);
+    return hostEdges.filter((w) => na.has(spelledAlike(w.from)) && nb.has(spelledAlike(w.to)));
+  };
+  const between = (a, b) => {
+    const ua = unitsOf(a);
+    const ub = unitsOf(b);
+    const calls = (ctx.runtime?.unitLinks ?? []).filter((l) => ua.has(l.from) && ub.has(l.to));
+    if (calls.length > 0) {
+      const methods = calls.every((l) => l.via === "http") ? routeMethods(calls.map((l) => l.what)) : void 0;
+      return { evidence: "runtime", async: calls.some((l) => l.via === "message"), words: calls.flatMap((l) => [l.via, l.what]), ...methods ? { methods } : {} };
+    }
+    const wires = wiring(a, b);
+    if (wires.length > 0) return { evidence: "host", async: false, words: [...wires.flatMap((w) => [w.from, w.to]), ...unitList(b).flatMap((u) => u.runtime?.serves ?? [])] };
+    return null;
+  };
+  const unitList = (layer) => Array.from(unitsOf(layer)).map((u) => unitById.get(u)).filter((u) => Boolean(u));
+  const consumes = (u) => Boolean(u?.runtime?.messages?.some((m) => m.startsWith("consumes")) || u?.runtime?.background?.some((b) => b.startsWith("queue")));
+  const reachedProcesses = /* @__PURE__ */ new Set([
+    ...hostEdges.map((w) => spelledAlike(w.to)),
+    ...(ctx.runtime?.unitLinks ?? []).filter((l) => l.via !== "message").flatMap((l) => Array.from(processNamesOfUnit(l.to)))
+  ]);
+  const servingProcesses = new Set(ctx.units.filter((u) => u.runtime?.serves?.length).flatMap((u) => Array.from(processesOfUnit(u.id))));
+  const frontDoor = (u) => {
+    const lines = u.runtime?.runsIn ?? [];
+    return lines.length > 0 && lines.every((line) => {
+      const kind = line.slice(line.lastIndexOf(": ") + 2);
+      if (kind === "ui") return true;
+      if (kind !== "web") return false;
+      const p = processOf(line);
+      if (servingProcesses.has(p)) return false;
+      return ![p, .../^(.*) \((.*)\)$/.exec(p)?.slice(1) ?? []].some((n) => reachedProcesses.has(spelledAlike(n)));
+    });
+  };
+  const servesWork = (u) => Boolean(u.entryKind || u.runtime?.serves?.length || u.runtime?.background?.length);
+  const isEntry = (layer) => unitList(layer).some((u) => servesWork(u) || frontDoor(u));
+  const startsInBackground = (layer) => unitList(layer).some((u) => Boolean(u.runtime?.background?.length || consumes(u) || u.entryKind === "event_consumer" || u.entryKind === "scheduled_job"));
+  const entryWords = (layer) => unitList(layer).flatMap((u) => [
+    u.entryKind ?? "",
+    ...u.runtime?.serves ?? [],
+    ...u.runtime?.background ?? [],
+    ...u.runtime?.messages ?? [],
+    ...frontDoor(u) ? u.runtime?.runsIn ?? [] : []
+  ]);
+  const entryMethods = (layer) => {
+    const entries = unitList(layer).filter((u) => servesWork(u) || frontDoor(u));
+    const onlyRoutes = entries.every(
+      (u) => !frontDoor(u) && !u.runtime?.background?.length && (!u.entryKind || u.entryKind === "http_route") && u.runtime?.serves?.length
+    );
+    return onlyRoutes ? routeMethods(entries.flatMap((u) => u.runtime?.serves ?? [])) : void 0;
+  };
+  const sharedUnits = (layer, node) => (backedUnits.get(node) ?? []).filter((u) => unitsOf(layer).has(u));
+  const hubUnits = (layer, store, role) => {
+    const hub = backedUnits.get(store) ?? [];
+    if (!hub.some((u) => storeEvidence(u).some((e) => QUEUE_KINDS.test(e)))) return [];
+    const queues = new Set(hub.flatMap((u) => storeResources(u).filter((r) => QUEUE_KINDS.test(r.kind)).map((r) => r.name)));
+    const hubProcesses = new Set(hub.flatMap((u) => Array.from(processesOfUnit(u))));
+    return unitList(layer).filter((u) => role === "consumes" ? consumes(u) : u.runtime?.messages?.some((m) => m.startsWith("publishes"))).filter((u) => storeResources(u.id).some((r) => queues.has(r.name)) || Array.from(processesOfUnit(u.id)).some((p) => hubProcesses.has(p))).map((u) => u.id);
+  };
+  const inboundFrom = (external, layer) => {
+    const callers = backedUnits.get(external) ?? [];
+    if (callers.length === 0) return null;
+    const service = new WordSet(nameWords(callers.flatMap((u) => namedThings(u, "external"))));
+    const callsBack = callers.some((u) => unitsOf(layer).has(u));
+    const routes = (ctx.runtime?.calledFromOutside ?? []).filter((c) => unitsOf(layer).has(c.unit)).flatMap((c) => c.routes).filter((r) => tokensOf(r.replace(/^[A-Z]+ /, "")).some((w) => w.length >= 4 && service.has(w)) || callsBack && CALLBACK_ROUTE.test(r));
+    if (routes.length === 0) return null;
+    const methods = routeMethods(routes);
+    return { evidence: "entry", async: false, words: [...routes, ...callers.flatMap(outsideEvidence)], ...methods ? { methods } : {} };
+  };
+  const evidenceFor = (from, to) => {
+    const kf = kindOf.get(from);
+    const kt = kindOf.get(to);
+    if (!kf || !kt || from === to) return null;
+    if (kf === "layer" && kt === "layer") return between(from, to);
+    if (kf === "actor" && kt === "layer") {
+      if (!isEntry(to)) return null;
+      const methods = entryMethods(to);
+      return { evidence: "entry", async: startsInBackground(to), words: entryWords(to), ...methods ? { methods } : {} };
+    }
+    if (kf === "layer" && (kt === "store" || kt === "external")) {
+      const units = Array.from(/* @__PURE__ */ new Set([...sharedUnits(from, to), ...kt === "store" ? hubUnits(from, to, "publishes") : []]));
+      if (units.length === 0) return null;
+      const evidence = units.flatMap((u) => kindEvidence(u, kt));
+      return { evidence: "client", async: kt === "store" && evidence.some((e) => QUEUE_KINDS.test(e)), words: evidence };
+    }
+    if (kf === "store" && kt === "layer") {
+      const units = Array.from(/* @__PURE__ */ new Set([...sharedUnits(to, from).filter((u) => consumes(unitById.get(u))), ...hubUnits(to, from, "consumes")]));
+      return units.length > 0 ? { evidence: "client", async: true, words: units.flatMap(storeEvidence) } : null;
+    }
+    if (kf === "external" && kt === "layer") return inboundFrom(from, to);
+    return null;
+  };
+  const codeWords = (u) => {
+    const unit = unitById.get(u);
+    return [unit?.title ?? "", ...unit?.files ?? [], ...unit?.symbols ?? [], ...unit?.operations ?? [], ...unit?.externalSystems ?? [], JSON.stringify(unit?.runtime ?? {})];
+  };
+  const labelProblem = (label, backing, ends) => {
+    const words = new WordSet(tokensOf([...backing.words, ...ends.flatMap((e) => [nameOf.get(e) ?? "", e])].join(" ")));
+    if (!claimsBacked(productClaims(label, english), words)) return "contradicted";
+    if (english && backing.methods && backing.methods.every((m) => READ_ONLY_METHODS.has(m)) && CHANGES_DATA.test(label)) return "action-unbacked";
+    return null;
+  };
+  const rawLinks = Array.isArray(root.links) ? root.links.filter(isObject) : [];
+  const links = [];
+  const seenLinks = /* @__PURE__ */ new Set();
+  for (const l of rawLinks) {
+    const from = resolve2(str(l.from));
+    const to = resolve2(str(l.to));
+    const label = fitLabel(tidyLabel(str(l.label)), { min: 2, max: SYSTEM_LIMITS.labelLength });
+    if (!kindOf.has(from) || !kindOf.has(to) || from === to) {
+      repair("link-unknown-end");
+      continue;
+    }
+    if (!label) {
+      repair("link-unlabelled");
+      continue;
+    }
+    const backing = evidenceFor(from, to);
+    if (!backing) {
+      repair("link-ungrounded");
+      continue;
+    }
+    const problem = labelProblem(label, backing, [from, to]);
+    if (problem) {
+      repair(`link-label-${problem}`);
+      continue;
+    }
+    let async = l.async === true;
+    if (async && !backing.async) {
+      repair("link-async-unbacked");
+      async = false;
+    }
+    const key = `${from}|${to}|${label.toLowerCase()}`;
+    if (seenLinks.has(key)) continue;
+    seenLinks.add(key);
+    links.push({ from, to, label, ...async ? { async: true } : {}, evidence: backing.evidence });
+  }
+  if (links.length > SYSTEM_LIMITS.links) {
+    repair("links-over-limit");
+    links.splice(SYSTEM_LIMITS.links);
+  }
+  const reached = new Set(links.flatMap((l) => [l.from, l.to]));
+  const keep = (list, kind) => list.filter((n) => {
+    if (reached.has(n.id)) return true;
+    repair(`${kind}-unlinked`);
+    return false;
+  });
+  const keptActors = keep(actors, "actor");
+  const keptStores = keep(stores, "store");
+  const keptExternals = keep(externals, "external");
+  const present = /* @__PURE__ */ new Set([...layerIds, ...keptActors.map((a) => a.id), ...keptStores.map((s) => s.id), ...keptExternals.map((e) => e.id)]);
+  const rawZones = Array.isArray(root.zones) ? root.zones.filter(isObject) : [];
+  const placedIn = new Set(Object.values(isObject(root.placement) ? root.placement : {}).flatMap((v) => Array.isArray(v) ? v.map(str) : [str(v)]));
+  const zones = rawZones.slice(0, SYSTEM_LIMITS.zones).flatMap((z) => {
+    const name = fitName2(str(z.name));
+    if (!name) return [];
+    if (!zoneGrounded(name)) {
+      repair(placedIn.has(str(z.id)) ? "zone-ungrounded" : "zone-empty");
+      return [];
+    }
+    return [{ id: uniqueId(str(z.id), name), name, parentRaw: str(z.parentId) }];
+  });
+  const zoneIds = new Set(zones.map((z) => z.id));
+  const withParents = zones.map((z) => {
+    const parent = renamed.get(z.parentRaw) ?? z.parentRaw;
+    return { id: z.id, name: z.name, ...parent && zoneIds.has(parent) && parent !== z.id ? { parentId: parent } : {} };
+  });
+  for (const z of withParents) {
+    const seen = /* @__PURE__ */ new Set([z.id]);
+    for (let p = z.parentId; p; p = withParents.find((x) => x.id === p)?.parentId) {
+      if (seen.has(p)) {
+        delete z.parentId;
+        repair("zone-cycle");
+        break;
+      }
+      seen.add(p);
+    }
+  }
+  const parentOf = new Map(withParents.map((z) => [z.id, z.parentId]));
+  const within = (inner, outer) => {
+    for (let z = inner; z; z = parentOf.get(z)) if (z === outer) return true;
+    return false;
+  };
+  const apart = (a, b) => !within(a, b) && !within(b, a);
+  const candidates = /* @__PURE__ */ new Map();
+  const rawPlacement = isObject(root.placement) ? root.placement : {};
+  for (const [key, value] of Object.entries(rawPlacement)) {
+    const id = resolve2(key);
+    for (const v of Array.isArray(value) ? value.map(str) : [str(value)]) {
+      const zone = renamed.get(v) ?? v;
+      if (!present.has(id) || !zoneIds.has(zone)) {
+        repair("placement-dropped");
+        continue;
+      }
+      const list = candidates.get(id) ?? [];
+      if (!list.includes(zone)) list.push(zone);
+      candidates.set(id, list);
+    }
+  }
+  const processesOfPart = (id) => {
+    const kind = kindOf.get(id);
+    if (kind === "layer") return runsIn(id);
+    if (kind === "store") return new Set((backedUnits.get(id) ?? []).flatMap((u) => Array.from(processesOfUnit(u))));
+    return /* @__PURE__ */ new Set();
+  };
+  const placement = {};
+  const zoneOfProcess = /* @__PURE__ */ new Map();
+  const zoneProcesses = (zone) => new Set(
+    Object.entries(placement).filter(([id, z]) => kindOf.get(id) === "layer" && within(z, zone)).flatMap(([id]) => Array.from(runsIn(id)))
+  );
+  const order = { layer: 0, store: 1, external: 2, actor: 3 };
+  const parts = Array.from(candidates.keys()).sort((a, b) => order[kindOf.get(a)] - order[kindOf.get(b)]);
+  for (const id of parts) {
+    const zonesOf = candidates.get(id);
+    const procs = processesOfPart(id);
+    const consistent = zonesOf.filter((zone) => {
+      for (const p of procs) {
+        const other = zoneOfProcess.get(p);
+        if (other && apart(other, zone)) return false;
+      }
+      if (kindOf.get(id) !== "store" || procs.size === 0) return true;
+      const users = zoneProcesses(zone);
+      return users.size === 0 || Array.from(procs).some((p) => users.has(p));
+    });
+    const chosen = consistent[0];
+    for (const zone of zonesOf) if (zone !== chosen) repair(consistent.includes(zone) ? "placement-conflict" : "placement-inconsistent");
+    if (!chosen) continue;
+    placement[id] = chosen;
+    if (kindOf.get(id) !== "layer") continue;
+    for (const p of procs) {
+      const other = zoneOfProcess.get(p);
+      if (!other || within(chosen, other)) zoneOfProcess.set(p, chosen);
+    }
+  }
+  const kindsOfLayer = (id) => new Set(unitList(id).flatMap((u) => (u.runtime?.runsIn ?? []).map((line) => line.slice(line.lastIndexOf(": ") + 2))));
+  const onDevices = (id) => {
+    const kinds = kindsOfLayer(id);
+    return kinds.size > 0 && [...kinds].every((k) => k === "ui");
+  };
+  for (const [id, zone] of Object.entries(placement)) {
+    if (kindOf.get(id) !== "layer" || !onDevices(id)) continue;
+    const servers = Object.entries(placement).some(
+      ([other, z]) => other !== id && kindOf.get(other) === "layer" && !onDevices(other) && kindsOfLayer(other).size > 0 && (within(z, zone) || within(zone, z))
+    );
+    if (servers) {
+      delete placement[id];
+      repair("placement-inconsistent");
+    }
+  }
+  const holds = (zoneId) => Object.values(placement).includes(zoneId) || withParents.some((c) => c.parentId === zoneId && holds(c.id));
+  const finalZones = withParents.filter((z) => {
+    if (holds(z.id)) return true;
+    repair("zone-empty");
+    return false;
+  });
+  let centralFlow;
+  let flowProblem;
+  const rawFlow = isObject(root.centralFlow) ? root.centralFlow : null;
+  if (rawFlow) {
+    const rawSteps = Array.isArray(rawFlow.steps) ? rawFlow.steps.filter(isObject) : [];
+    const steps = [];
+    const unknownEnds = /* @__PURE__ */ new Set();
+    for (const s of rawSteps.slice(0, SYSTEM_LIMITS.flowSteps[1])) {
+      const from = resolve2(str(s.from));
+      const to = resolve2(str(s.to));
+      const label = fitLabel(tidyLabel(str(s.label)), { min: 2, max: SYSTEM_LIMITS.stepLabelLength });
+      if (!present.has(from) || !present.has(to) || !label) {
+        for (const end of [from, to]) if (!present.has(end)) unknownEnds.add(end || "(empty)");
+        repair("step-dropped");
+        continue;
+      }
+      const ends = /* @__PURE__ */ new Set([...unitsOf(from), ...unitsOf(to)]);
+      const listed = strList(s.units);
+      const units = listed.filter((u) => ends.has(u));
+      if (units.length < listed.length) repair("step-units-dropped");
+      const backing = from === to ? units.length > 0 ? { words: units.flatMap(codeWords) } : null : evidenceFor(from, to);
+      if (!backing) {
+        repair("step-ungrounded");
+        continue;
+      }
+      const problem = labelProblem(label, backing, [from, to]);
+      if (problem) {
+        repair(`step-label-${problem}`);
+        continue;
+      }
+      steps.push({ from, to, label, ...units.length > 0 ? { units } : {} });
+    }
+    if (rawSteps.length > SYSTEM_LIMITS.flowSteps[1]) repair("steps-over-limit");
+    const title = fitName2(str(rawFlow.title));
+    if (steps.length >= SYSTEM_LIMITS.flowSteps[0] && title) centralFlow = { title, steps };
+    else {
+      repair("flow-dropped");
+      flowProblem = `The central flow was left out: ` + (title ? "" : `its title must be 2 to ${SYSTEM_LIMITS.nameLength} characters; `) + (steps.length < SYSTEM_LIMITS.flowSteps[0] ? `only ${steps.length} of its ${rawSteps.length} steps could be kept; ` : "") + (unknownEnds.size > 0 ? `steps went from or to ids that are not in the picture (${[...unknownEnds].slice(0, 6).join(", ")}); ` : "") + `use only ids of the components, actors, stores and outside services you kept, and give each step units of its ends.`;
+    }
+  }
+  const docNotes = strList(root.docNotes).map((n) => fitSentences(n, 10, 240)).filter((n) => Boolean(n)).slice(0, 3);
+  const draft = {
+    actors: keptActors,
+    stores: keptStores,
+    externals: keptExternals,
+    zones: finalZones,
+    placement,
+    links,
+    ...centralFlow ? { centralFlow } : {},
+    ...docNotes.length > 0 ? { docNotes } : {}
+  };
+  const problems = links.length === 0 ? ["No arrow is left that the code backs: draw the arrows the runtime facts and calls show, from the ids given."] : [];
+  if (!rawFlow) flowProblem = "The central flow is missing: tell the system's most important request as numbered steps.";
+  return { approved: problems.length === 0, draft, problems, repairCounts: repairs, ...flowProblem ? { improve: [flowProblem] } : {} };
+}
+function finalizeSystemPicture(draft, unitFiles, source, docs) {
+  const filesOf2 = (units) => Array.from(new Set((units ?? []).flatMap((u) => unitFiles.get(u) ?? []))).sort();
+  const nodes = [
+    ...draft.actors.map((a) => ({ id: a.id, kind: "actor", name: a.name, ...a.purpose ? { purpose: a.purpose } : {} })),
+    ...draft.stores.map((s) => ({ id: s.id, kind: "store", name: s.name, ...s.purpose ? { purpose: s.purpose } : {}, ...s.units ? { modules: filesOf2(s.units) } : {} })),
+    ...draft.externals.map((e) => ({ id: e.id, kind: "external", name: e.name, ...e.purpose ? { purpose: e.purpose } : {}, ...e.units ? { modules: filesOf2(e.units) } : {} }))
+  ].map((n) => draft.placement[n.id] ? { ...n, zoneId: draft.placement[n.id] } : n);
+  const links = draft.links.flatMap(
+    (l, i) => l.evidence ? [
+      {
+        id: `${l.from}->${l.to}${draft.links.findIndex((o) => o.from === l.from && o.to === l.to) === i ? "" : `#${i}`}`,
+        from: l.from,
+        to: l.to,
+        label: l.label,
+        ...l.async ? { async: true } : {},
+        evidence: l.evidence
+      }
+    ] : []
+  );
+  const centralFlow = draft.centralFlow ? { title: draft.centralFlow.title, steps: draft.centralFlow.steps.map((s) => ({ from: s.from, to: s.to, label: s.label, modules: filesOf2(s.units) })) } : void 0;
+  return {
+    source,
+    nodes,
+    zones: draft.zones,
+    links,
+    ...centralFlow ? { centralFlow } : {},
+    ...draft.docNotes ? { docNotes: draft.docNotes } : {},
+    ...docs && docs.length > 0 ? { docs: [...docs] } : {}
+  };
+}
+var SYSTEM_MAX_ATTEMPTS = 2;
+var SYSTEM_TIMEOUT_MS = 48e4;
+var UNITS_PER_LAYER_IN_PROMPT = 14;
+function promptUnits(ctx, layer) {
+  const byId = new Map(ctx.units.map((u) => [u.id, u]));
+  const weight = (id) => {
+    const u = byId.get(id);
+    const r = u?.runtime;
+    return (u?.entryKind ? 4 : 0) + (r?.serves?.length ?? 0) * 2 + (r?.calls?.length ?? 0) * 2 + (r?.stores?.length ?? 0) + (r?.background?.length ?? 0) + (r?.messages?.length ?? 0) + (r?.trust?.length ?? 0);
+  };
+  return [...layer.units].sort((a, b) => weight(b) - weight(a)).slice(0, UNITS_PER_LAYER_IN_PROMPT).map((id) => byId.get(id)).filter((u) => Boolean(u)).map((u) => ({
+    id: u.id,
+    title: u.title,
+    files: u.files.slice(0, 3),
+    ...u.doc ? { doc: u.doc.slice(0, 200) } : {},
+    ...u.entryKind ? { entryKind: u.entryKind } : {},
+    ...u.externalSystems ? { externalSystems: u.externalSystems } : {},
+    ...u.runtime ? { runtime: u.runtime } : {}
+  }));
+}
+function renderSystemPrompt(ctx, skillMarkdown, languageInstruction, attempt, priorProblems) {
+  const limits = SYSTEM_LIMITS;
+  const input = {
+    language: ctx.language,
+    repoName: ctx.repoName,
+    ...ctx.projectPurpose ? { projectPurpose: ctx.projectPurpose } : {},
+    components: ctx.layers.map((l) => ({ id: l.id, name: l.name, purpose: l.purpose, units: promptUnits(ctx, l) })),
+    ...ctx.runtime ? { runtime: ctx.runtime } : {},
+    ...ctx.designDocs && ctx.designDocs.length > 0 ? { designDocs: ctx.designDocs } : {}
+  };
+  const lines = [
+    "# Mission",
+    `Draw this system the way its own authors would at the top of their design doc, in a "system at a glance" diagram: the people and systems that start work, the main running parts, where data is kept, the outside services it calls, the boundaries the parts run in, and arrows that say what flows. Then tell its central flow (the life of one request) as a numbered sequence. Success: a newcomer who reads only this picture understands how a request travels through the system and where each part runs, as fast as from the authors' own diagram.`,
+    "",
+    "# Skill: molecode-system-picture",
+    skillMarkdown,
+    "",
+    "# Language",
+    languageInstruction,
+    "",
+    "# Instructions",
+    `1. Read the JSON input on the last line (attempt ${attempt} of ${SYSTEM_MAX_ATTEMPTS}). \`components\` are the accepted top-level layers, with the units each holds and what the code says each unit does at run time (\`runtime\`: the processes it runs in, routes it serves, calls it makes, stores it uses, background work, where it checks trust). \`runtime\` at the top is the whole system: its processes, the resources its app host or templates declare, how the host wires them, unit-to-unit calls (\`unitLinks\`), outside hosts, and routes nothing in the repository calls (\`calledFromOutside\`: something outside does). ${ctx.designDocs?.length ? "`designDocs` are the authors' own design docs: use their names for the parts when the code agrees, and when the code says something else, say so in `docNotes`." : "There are no design docs: the code is the only evidence."} You may open files in the repository when the evidence is not enough.`,
+    `2. Actors (at most ${limits.actors}): who or what starts work: people, other systems, operators or CI. Find them from the ways in: routes called from outside, screens, commands, schedules, and who checks whose identity.`,
+    `3. Stores (at most ${limits.stores}) and outside services (at most ${limits.externals}): where data is kept (databases, containers, blobs, queues) and services outside this code it calls (models, cloud APIs, proxies). Name each in plain words a newcomer recognises, keeping the product it is when the code names one ("Orders database (PostgreSQL)", "Uploaded photos", "Subscriber webhooks"); never a variable, setting, path or class name. Group what is one store to the reader (one database, not each of its tables). List in \`units\` the units that talk to it. When the same messages or topics are published and consumed in several places, draw the message hub they pass through (the event bus or broker) as a store, with its publishers and consumers in \`units\`, rather than a tangle of arrows between every publisher and consumer.`,
+    `4. Zones (at most ${limits.zones}): the boundaries the parts run in when the system is deployed, such as a process, a container, a region or a trust boundary, read from the processes, containers, infrastructure templates and where identity is checked, and named for what they are there (a zone the deployment facts do not show is dropped); a local development host is not a boundary of the running system. Zones may nest (\`parentId\`). Put components, stores and outside services in them with \`placement\` (id -> zone id). Leave a part outside every zone when no boundary holds it.`,
+    `5. Links (at most ${limits.links}): the main runtime path, as the authors' first diagram would draw it: about 10 to 15 boxes in all, so leave out parts that are not on that path (a separate product sharing the repository, side tools, telemetry). Each link is { from, to, label, async? } between ids of components, actors, stores and outside services, with a label of 2 to 5 plain words saying what flows ("place an order", "reads and writes", "authorized request"); \`async\` for background or fire-and-forget work. Leave out arrows that only share code. Every arrow must be backed by the code in its direction: a call in \`unitLinks\` or between the components' units, the host's wiring, an entry point (for an actor), a unit that uses the store or service (for a message hub, a part that publishes to it or subscribes through it), or (from an outside service into a component) a route of that component that service calls, such as its webhook or callback. Its label must say no more than that evidence: a label that deletes or saves over routes that only read is dropped, and so are arrows the code does not back.`,
+    `6. Central flow: { title, steps } telling the system's most important request from start to finish as ${limits.flowSteps[0]} to ${limits.flowSteps[1]} steps, each { from, to, label, units } where from and to are ids above, label says what is sent or done, held to the same evidence as an arrow (a step may go from a part to itself), and \`units\` are the units of from or to that do it.`,
+    `7. Names are at most ${limits.nameLength} characters, labels at most ${limits.labelLength} (steps ${limits.stepLabelLength}). Write them in the requested language; keep product, cloud and code names as written.`,
+    '8. Reply with ONLY valid JSON, written once: { "actors": [{ "id", "name", "purpose" }], "stores": [{ "id", "name", "purpose", "units" }], "externals": [{ "id", "name", "purpose", "units" }], "zones": [{ "id", "name", "parentId"? }], "placement": { id: zoneId }, "links": [{ "from", "to", "label", "async"? }], "centralFlow": { "title", "steps": [{ "from", "to", "label", "units" }] }, "docNotes": [string] }. Ids are kebab-case and must not repeat a component id. Do not run tools to check it: the host checks it, repairs slips and drops anything the code does not back.'
+  ];
+  if (priorProblems.length > 0) {
+    lines.push("", "# Previous answer rejected", ...priorProblems.map((p) => `- ${p}`));
+  }
+  lines.push("", JSON.stringify(input));
+  return lines.join("\n");
+}
+async function runSystemPhase(ctx, runner, options) {
+  const log = options.log ?? (() => void 0);
+  let problems = [];
+  let fallback = null;
+  for (let attempt = 1; attempt <= SYSTEM_MAX_ATTEMPTS; attempt += 1) {
+    if (options.beforeEachCall && !await options.beforeEachCall()) return fallback;
+    const startedAt = Date.now();
+    try {
+      const prompt = renderSystemPrompt(ctx, options.skillMarkdown, options.languageInstruction, attempt, problems);
+      const completion = await runner(prompt, { timeoutMs: options.timeoutMs ?? SYSTEM_TIMEOUT_MS });
+      const verdict = validateSystemSubmission(ctx, options.parse(completion.text));
+      const repaired = Object.entries(verdict.repairCounts).map(([k, n]) => `${k}\xD7${n}`).join(", ");
+      log(
+        `system picture attempt ${attempt}: ${verdict.approved ? "accepted" : "rejected"} after ${Date.now() - startedAt}ms; prompt ${prompt.length} chars, answer ${completion.text.length} chars` + (verdict.draft ? `; ${verdict.draft.links.length} arrows, ${verdict.draft.centralFlow?.steps.length ?? 0} steps` : "") + (repaired ? `; repaired in code: ${repaired}` : "")
+      );
+      if (verdict.approved && verdict.draft && verdict.improve?.length && attempt < SYSTEM_MAX_ATTEMPTS) {
+        fallback = verdict.draft;
+        problems = verdict.improve;
+        continue;
+      }
+      if (verdict.approved) return verdict.draft;
+      problems = verdict.problems;
+    } catch (err) {
+      problems = [err instanceof Error ? err.message : "Model completion failed."];
+      log(`system picture attempt ${attempt}: failed after ${Date.now() - startedAt}ms`);
+    }
+  }
+  return fallback;
+}
+
+// src/core/architecture-model.ts
 var TOOLING_LAYER_ID = "tooling";
 var EXTERNAL_SYSTEM_LABELS = {
   "azure-eventhub": "Event Hubs",
@@ -12878,9 +15656,9 @@ function inSentence(name) {
 }
 var SOURCE_ROOT_DIRS = /* @__PURE__ */ new Set(["", ".", "src", "lib", "source", "app", "pkg"]);
 function moduleTitle(filePath, t) {
-  const stem = path10.posix.basename(filePath).replace(/\.[^.]+$/, "");
+  const stem = path12.posix.basename(filePath).replace(/\.[^.]+$/, "");
   if (/^(index|main|mod|__init__|program)$/i.test(stem)) {
-    const dir = path10.posix.basename(path10.posix.dirname(filePath));
+    const dir = path12.posix.basename(path12.posix.dirname(filePath));
     return SOURCE_ROOT_DIRS.has(dir.toLowerCase()) ? t("fallback.architecture.packageEntry", { stem: stem.toLowerCase() }) : `${humanizeName(dir)} ${stem.toLowerCase()}`;
   }
   return humanizeName(stem);
@@ -12891,9 +15669,10 @@ function firstSentence(text, maxChars = 200) {
   return sentence.length > maxChars ? `${sentence.slice(0, maxChars - 1).trimEnd()}\u2026` : sentence;
 }
 function computeArchitectureSignature(repoName, modules) {
-  const hash = crypto4.createHash("sha256");
-  hash.update("architecture-v2:");
+  const hash = crypto5.createHash("sha256");
+  hash.update("architecture-v3:");
   hash.update(repoName);
+  hash.update("|");
   for (const m of [...modules].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) {
     hash.update(`|${m.path}:${m.tooling ? "t" : ""}${m.sharedKernel ? "k" : ""}`);
   }
@@ -13148,7 +15927,7 @@ function toolingDraft(evidence, t) {
     units: tooling.map((m) => m.path)
   };
 }
-function finalizeArchitecture(productDraft, evidence, productUnitFiles, source, describeCall) {
+function finalizeArchitecture(productDraft, evidence, productUnitFiles, source, describeCall, systemDraft) {
   const t = createTranslator(evidence.language ?? DEFAULT_LANGUAGE);
   const tooling = toolingDraft(evidence, t);
   const draft = productDraft;
@@ -13223,13 +16002,36 @@ function finalizeArchitecture(productDraft, evidence, productUnitFiles, source, 
   };
   if (tooling) collect(tooling);
   const toolingNode = tooling ? build([tooling], 0, void 0, [])[0] : void 0;
+  const layers = build(draft, 0, void 0, []);
+  const system = systemPictureFor(layers, evidence, unitFiles, systemDraft);
+  if (system) {
+    for (const layer of layers) {
+      const zone = system.layerZones[layer.id];
+      if (zone) layer.zoneId = zone;
+    }
+  }
+  if (evidence.runtime) {
+    const ways = waysIn(evidence.runtime);
+    for (const layer of layers) {
+      const files = new Set(filesInLayer(layer));
+      const here = ways.filter((w) => w.handlers.some((h) => files.has(h))).map(({ kind, group, evidence: said }) => ({ kind, group, evidence: said }));
+      if (here.length > 0) layer.waysIn = here;
+    }
+  }
   return {
     source,
     signature: evidence.signature,
     language: t.language,
-    layers: build(draft, 0, void 0, []),
-    ...toolingNode ? { tooling: toolingNode } : {}
+    layers,
+    ...toolingNode ? { tooling: toolingNode } : {},
+    ...system ? { system: system.picture } : {}
   };
+}
+function systemPictureFor(layers, evidence, unitFiles, draft) {
+  if (!draft) return void 0;
+  const ids = new Set(layers.map((l) => l.id));
+  const layerZones = Object.fromEntries(Object.entries(draft.placement).filter(([id]) => ids.has(id)));
+  return { picture: finalizeSystemPicture(draft, unitFiles, "ai", [...new Set((evidence.designDocs ?? []).map((d) => d.source))]), layerZones };
 }
 function* walkArchitecture(layers) {
   for (const layer of layers) {
@@ -13461,12 +16263,12 @@ function keepProductNames(text, names) {
 function readProductNames(repoPath) {
   const names = [];
   try {
-    const pkg = JSON.parse(fs7.readFileSync(path11.join(repoPath, "package.json"), "utf8"));
+    const pkg = JSON.parse(fs8.readFileSync(path13.join(repoPath, "package.json"), "utf8"));
     if (typeof pkg.name === "string") names.push(pkg.name.replace(/^@[^/]+\//, ""));
   } catch {
   }
   try {
-    const heading = fs7.readFileSync(path11.join(repoPath, "README.md"), "utf8").match(/^#\s+(.+)$/m)?.[1];
+    const heading = fs8.readFileSync(path13.join(repoPath, "README.md"), "utf8").match(/^#\s+(.+)$/m)?.[1];
     if (heading) names.push(heading.replace(/[*_`[\]]/g, "").trim());
   } catch {
   }
@@ -13817,7 +16619,7 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
   const codeNames = new CodeNames(
     codeNodes.flatMap((n) => [
       n.name,
-      path11.basename(n.filePath ?? "").replace(/\.[^.]+$/, ""),
+      path13.basename(n.filePath ?? "").replace(/\.[^.]+$/, ""),
       ...n.methods.map((m) => m.name)
     ])
   );
@@ -14968,16 +17770,16 @@ function detectImprovements(nodes, edges, stages, parsedFiles, allFilePaths, lan
 
 // src/core/agent-bridge.ts
 import { createHash, randomUUID as randomUUID3 } from "node:crypto";
-import fs10 from "node:fs";
+import fs11 from "node:fs";
 import os6 from "node:os";
-import path14 from "node:path";
+import path16 from "node:path";
 
 // src/providers/ai-provider.ts
-import { spawn as spawn3 } from "node:child_process";
-import * as crypto5 from "node:crypto";
-import * as fs8 from "node:fs";
+import { spawn as spawn4 } from "node:child_process";
+import * as crypto6 from "node:crypto";
+import * as fs9 from "node:fs";
 import * as os5 from "node:os";
-import * as path12 from "node:path";
+import * as path14 from "node:path";
 
 // src/providers/agent-clis.ts
 var AGENT_CLI_SPECS = {
@@ -15244,7 +18046,7 @@ function killProcessTree(child) {
     return;
   }
   if (IS_WINDOWS) {
-    const killer = spawn3("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    const killer = spawn4("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
     killer.on("error", () => child.kill());
     return;
   }
@@ -15282,7 +18084,7 @@ async function runSafeSubprocess(executable, args, options) {
   }
   options?.signal?.throwIfAborted();
   return new Promise((resolve2, reject) => {
-    const child = spawn3(spawnFile, spawnArgs, {
+    const child = spawn4(spawnFile, spawnArgs, {
       cwd: options?.cwd,
       env,
       shell: false,
@@ -15631,11 +18433,11 @@ async function executeCustomCliTemplate(commandTemplate, fullPrompt, options) {
   const usesPromptFile = rawTokens.some((tok) => tok.includes("{promptFile}"));
   let tempPromptFilePath;
   if (usesPromptFile) {
-    tempPromptFilePath = path12.join(
+    tempPromptFilePath = path14.join(
       os5.tmpdir(),
-      `molecode-prompt-${process.pid}-${crypto5.randomUUID()}.txt`
+      `molecode-prompt-${process.pid}-${crypto6.randomUUID()}.txt`
     );
-    fs8.writeFileSync(tempPromptFilePath, fullPrompt, {
+    fs9.writeFileSync(tempPromptFilePath, fullPrompt, {
       encoding: "utf8",
       mode: 384
     });
@@ -15668,9 +18470,9 @@ async function executeCustomCliTemplate(commandTemplate, fullPrompt, options) {
     }
     return result.stdout.trim();
   } finally {
-    if (tempPromptFilePath && fs8.existsSync(tempPromptFilePath)) {
+    if (tempPromptFilePath && fs9.existsSync(tempPromptFilePath)) {
       try {
-        fs8.unlinkSync(tempPromptFilePath);
+        fs9.unlinkSync(tempPromptFilePath);
       } catch {
       }
     }
@@ -15706,27 +18508,27 @@ async function withCliSafePrompt(executable, fullPrompt, env, run) {
   if (fullPrompt.length <= maxInline) {
     return run(fullPrompt);
   }
-  const promptFile = path12.join(
+  const promptFile = path14.join(
     os5.tmpdir(),
-    `molecode-prompt-${crypto5.randomBytes(6).toString("hex")}.md`
+    `molecode-prompt-${crypto6.randomBytes(6).toString("hex")}.md`
   );
-  fs8.writeFileSync(promptFile, reflowLongLines(fullPrompt), "utf8");
+  fs9.writeFileSync(promptFile, reflowLongLines(fullPrompt), "utf8");
   try {
     return await run(
       `Your complete task is written in the file ${promptFile}. Read that whole file and follow its instructions exactly. Reply only with what it asks for.`
     );
   } finally {
     try {
-      fs8.unlinkSync(promptFile);
+      fs9.unlinkSync(promptFile);
     } catch {
     }
   }
 }
 function listAiderFiles(dir) {
-  if (!dir || !fs8.existsSync(dir)) {
+  if (!dir || !fs9.existsSync(dir)) {
     return [];
   }
-  return fs8.readdirSync(dir).filter((name) => name.startsWith(".aider"));
+  return fs9.readdirSync(dir).filter((name) => name.startsWith(".aider"));
 }
 async function runAgentCli(kind, mode, prompt, options) {
   const spec = AGENT_CLI_SPECS[kind];
@@ -15748,19 +18550,19 @@ async function runAgentCli(kind, mode, prompt, options) {
     return res.stdout.trim();
   };
   if (kind === "aider") {
-    const promptFile = path12.join(
+    const promptFile = path14.join(
       os5.tmpdir(),
-      `molecode-task-${crypto5.randomBytes(6).toString("hex")}.md`
+      `molecode-task-${crypto6.randomBytes(6).toString("hex")}.md`
     );
-    fs8.writeFileSync(promptFile, prompt, { encoding: "utf8", mode: 384 });
+    fs9.writeFileSync(promptFile, prompt, { encoding: "utf8", mode: 384 });
     const aiderFilesBefore = new Set(listAiderFiles(options.cwd));
     try {
       return await run(prompt, promptFile);
     } finally {
-      fs8.rmSync(promptFile, { force: true });
+      fs9.rmSync(promptFile, { force: true });
       for (const name of listAiderFiles(options.cwd)) {
         if (!aiderFilesBefore.has(name)) {
-          fs8.rmSync(path12.join(options.cwd, name), { recursive: true, force: true });
+          fs9.rmSync(path14.join(options.cwd, name), { recursive: true, force: true });
         }
       }
     }
@@ -15958,37 +18760,37 @@ function resolveSafeWorktreePath(worktreePath, candidateFilePath) {
       `Refusing to modify .git metadata inside worktree: "${candidateFilePath}"`
     );
   }
-  const realWorktreeRoot = fs8.realpathSync(worktreePath);
-  const resolvedTarget = path12.resolve(realWorktreeRoot, ...cleanSegments);
-  const relativeFromRoot = path12.relative(realWorktreeRoot, resolvedTarget);
-  if (!relativeFromRoot || relativeFromRoot.startsWith("..") || path12.isAbsolute(relativeFromRoot)) {
+  const realWorktreeRoot = fs9.realpathSync(worktreePath);
+  const resolvedTarget = path14.resolve(realWorktreeRoot, ...cleanSegments);
+  const relativeFromRoot = path14.relative(realWorktreeRoot, resolvedTarget);
+  if (!relativeFromRoot || relativeFromRoot.startsWith("..") || path14.isAbsolute(relativeFromRoot)) {
     throw new Error(
       `Resolved path escapes worktree boundary: "${candidateFilePath}"`
     );
   }
   let probePath = resolvedTarget;
-  while (!fs8.existsSync(probePath)) {
-    const parent = path12.dirname(probePath);
+  while (!fs9.existsSync(probePath)) {
+    const parent = path14.dirname(probePath);
     if (parent === probePath) {
       break;
     }
     probePath = parent;
   }
-  if (fs8.existsSync(probePath)) {
-    const realAncestor = fs8.realpathSync(probePath);
-    const ancestorRel = path12.relative(realWorktreeRoot, realAncestor);
-    if (ancestorRel.startsWith("..") || path12.isAbsolute(ancestorRel)) {
+  if (fs9.existsSync(probePath)) {
+    const realAncestor = fs9.realpathSync(probePath);
+    const ancestorRel = path14.relative(realWorktreeRoot, realAncestor);
+    if (ancestorRel.startsWith("..") || path14.isAbsolute(ancestorRel)) {
       throw new Error(
         `Symlink escape outside worktree rejected: "${candidateFilePath}"`
       );
     }
   }
   try {
-    const stat = fs8.lstatSync(resolvedTarget);
+    const stat = fs9.lstatSync(resolvedTarget);
     if (stat.isSymbolicLink()) {
-      const realLinkTarget = fs8.realpathSync(resolvedTarget);
-      const linkRel = path12.relative(realWorktreeRoot, realLinkTarget);
-      if (linkRel.startsWith("..") || path12.isAbsolute(linkRel)) {
+      const realLinkTarget = fs9.realpathSync(resolvedTarget);
+      const linkRel = path14.relative(realWorktreeRoot, realLinkTarget);
+      if (linkRel.startsWith("..") || path14.isAbsolute(linkRel)) {
         throw new Error(
           `Target symlink points outside worktree: "${candidateFilePath}"`
         );
@@ -16089,10 +18891,10 @@ function applyStructuredEditPlan(worktreePath, plan, onLog) {
         const cached = virtualFiles.get(resolvedPath);
         return cached === null ? void 0 : cached;
       }
-      if (!fs8.existsSync(resolvedPath)) {
+      if (!fs9.existsSync(resolvedPath)) {
         return void 0;
       }
-      return fs8.readFileSync(resolvedPath, "utf8");
+      return fs9.readFileSync(resolvedPath, "utf8");
     };
     if (edit.operation === "create") {
       const content = edit.fullContent ?? edit.replace ?? "";
@@ -16144,22 +18946,22 @@ function applyStructuredEditPlan(worktreePath, plan, onLog) {
   }
   for (const action of stagedActions) {
     if (action.kind === "write") {
-      fs8.mkdirSync(path12.dirname(action.resolvedPath), { recursive: true });
-      fs8.writeFileSync(action.resolvedPath, action.content, "utf8");
+      fs9.mkdirSync(path14.dirname(action.resolvedPath), { recursive: true });
+      fs9.writeFileSync(action.resolvedPath, action.content, "utf8");
       onLog?.(`[${action.op}] ${action.relPath}`);
-    } else if (fs8.existsSync(action.resolvedPath)) {
-      fs8.unlinkSync(action.resolvedPath);
+    } else if (fs9.existsSync(action.resolvedPath)) {
+      fs9.unlinkSync(action.resolvedPath);
       onLog?.(`[delete] ${action.relPath}`);
     }
   }
 }
 function collectWorktreeContext(worktreePath, prompt) {
-  const realRoot = fs8.realpathSync(worktreePath);
+  const realRoot = fs9.realpathSync(worktreePath);
   const allRelativeFiles = [];
   const walk = (dir) => {
     let entries;
     try {
-      entries = fs8.readdirSync(dir, { withFileTypes: true });
+      entries = fs9.readdirSync(dir, { withFileTypes: true });
     } catch {
       return;
     }
@@ -16167,18 +18969,18 @@ function collectWorktreeContext(worktreePath, prompt) {
       if (IGNORED_WORKTREE_DIRS.has(entry.name)) {
         continue;
       }
-      const fullPath = path12.join(dir, entry.name);
+      const fullPath = path14.join(dir, entry.name);
       if (entry.isSymbolicLink()) {
         continue;
       }
       if (entry.isDirectory()) {
         walk(fullPath);
       } else if (entry.isFile()) {
-        const ext = path12.extname(entry.name).toLowerCase();
+        const ext = path14.extname(entry.name).toLowerCase();
         if (BINARY_EXTENSIONS.has(ext)) {
           continue;
         }
-        const rel = path12.relative(realRoot, fullPath).replace(/\\/g, "/");
+        const rel = path14.relative(realRoot, fullPath).replace(/\\/g, "/");
         allRelativeFiles.push(rel);
       }
     }
@@ -16193,7 +18995,7 @@ function collectWorktreeContext(worktreePath, prompt) {
   );
   const scoredFiles = allRelativeFiles.map((relPath) => {
     const lowerPath = relPath.toLowerCase();
-    const baseName2 = path12.posix.basename(lowerPath);
+    const baseName2 = path14.posix.basename(lowerPath);
     let score = 0;
     if (lowerPrompt.includes(lowerPath)) {
       score += 100;
@@ -16213,10 +19015,10 @@ function collectWorktreeContext(worktreePath, prompt) {
     if (totalBytes >= MAX_WORKTREE_CONTEXT_BYTES) {
       break;
     }
-    const absPath = path12.join(realRoot, ...relPath.split("/"));
+    const absPath = path14.join(realRoot, ...relPath.split("/"));
     let buf;
     try {
-      buf = fs8.readFileSync(absPath);
+      buf = fs9.readFileSync(absPath);
     } catch {
       continue;
     }
@@ -16245,7 +19047,7 @@ ${truncated}`;
 async function executeWithSingleAgentProvider(provider, params, settings) {
   const { worktreePath, prompt, onLog } = params;
   const timeoutMs = params.timeoutMs ?? DEFAULT_AGENT_TIMEOUT_MS;
-  if (!fs8.existsSync(worktreePath) || !fs8.statSync(worktreePath).isDirectory()) {
+  if (!fs9.existsSync(worktreePath) || !fs9.statSync(worktreePath).isDirectory()) {
     throw new Error(`Worktree path does not exist or is not a directory: ${worktreePath}`);
   }
   if (provider === "copilot") {
@@ -16484,24 +19286,24 @@ function detectedStarts(siblings, scenarioById, topLevel) {
 }
 
 // src/core/skill-loader.ts
-import fs9 from "node:fs";
-import path13 from "node:path";
+import fs10 from "node:fs";
+import path15 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 var cache = /* @__PURE__ */ new Map();
 function loadSkillMarkdown(skillName, fallback) {
   const cached = cache.get(skillName);
   if (cached !== void 0) return cached;
-  const here = path13.dirname(fileURLToPath3(import.meta.url));
+  const here = path15.dirname(fileURLToPath3(import.meta.url));
   const candidates = [
-    path13.resolve(here, "skills", skillName, "SKILL.md"),
-    path13.resolve(here, "..", "skills", skillName, "SKILL.md"),
-    path13.resolve(here, "..", "..", "skills", skillName, "SKILL.md"),
-    path13.resolve(process.cwd(), "skills", skillName, "SKILL.md")
+    path15.resolve(here, "skills", skillName, "SKILL.md"),
+    path15.resolve(here, "..", "skills", skillName, "SKILL.md"),
+    path15.resolve(here, "..", "..", "skills", skillName, "SKILL.md"),
+    path15.resolve(process.cwd(), "skills", skillName, "SKILL.md")
   ];
   for (const candidate of candidates) {
     try {
-      if (fs9.existsSync(candidate)) {
-        const text = fs9.readFileSync(candidate, "utf8").trim();
+      if (fs10.existsSync(candidate)) {
+        const text = fs10.readFileSync(candidate, "utf8").trim();
         cache.set(skillName, text);
         return text;
       }
@@ -16624,7 +19426,7 @@ function firstLines(text, maxLines) {
 \u2026` : text;
 }
 function codeFenceLanguage(filePath) {
-  return path14.extname(filePath).replace(/^\./, "") || "text";
+  return path16.extname(filePath).replace(/^\./, "") || "text";
 }
 function buildScenarioContext(snapshot, scenario, t) {
   const nodeById = new Map(snapshot.nodes.map((n) => [n.id, n]));
@@ -16682,10 +19484,11 @@ ${evidence.join("\n\n")}` : ""
   ].filter(Boolean).join("\n\n");
   return { contextMarkdown, referencedFiles, deterministicSummary };
 }
-function waysIn(snapshot, layer) {
+function whereControlComesIn(snapshot, layer) {
+  const fromCode = (layer.waysIn ?? []).slice(0, 6).map((w) => `- ${w.kind} ${w.group}: ${w.evidence}`);
   const byId = new Map((snapshot.scenarios ?? []).map((sc) => [sc.id, sc]));
   const siblings = (layer.parentId ? findArchitectureLayer(snapshot.architecture, layer.parentId)?.children : snapshot.architecture?.layers) ?? [layer];
-  const starts = detectedStarts(siblings, byId, !layer.parentId).filter((s) => s.layerId === layer.id).slice(0, 6).map(({ journey }) => `- starts here: ${journey.title} (${journey.triggerLabel})`);
+  const starts = fromCode.length > 0 ? fromCode : detectedStarts(siblings, byId, !layer.parentId).filter((s) => s.layerId === layer.id).slice(0, 6).map(({ journey }) => `- starts here: ${journey.title} (${journey.triggerLabel})`);
   const callers = (layer.enteredFrom ?? []).slice(0, 6).map((e) => `- called from ${findArchitectureLayer(snapshot.architecture, e.fromLayerId)?.name ?? e.fromLayerId}`);
   return [...starts, ...callers];
 }
@@ -16753,7 +19556,7 @@ function buildElementContext(snapshot, req, t) {
       `Selected Architecture Layer: ${archLayer.name}`,
       `Purpose: ${archLayer.purpose}`,
       `Where control comes in:
-${waysIn(snapshot, archLayer).join("\n") || "- only from the layers beside it"}`,
+${whereControlComesIn(snapshot, archLayer).join("\n") || "- only from the layers beside it"}`,
       `Calls:
 ${[...callsOut, ...callsIn].join("\n") || "- none"}`,
       `Modules (${files.length}): ${files.slice(0, 40).join(", ")}`,
@@ -17034,7 +19837,7 @@ function contentPrint(repoPath, paths) {
   const print = /* @__PURE__ */ new Map();
   for (const file of paths) {
     try {
-      print.set(slash(file), createHash("sha1").update(fs10.readFileSync(path14.join(repoPath, file))).digest("hex"));
+      print.set(slash(file), createHash("sha1").update(fs11.readFileSync(path16.join(repoPath, file))).digest("hex"));
     } catch {
       print.set(slash(file), null);
     }
@@ -17059,7 +19862,7 @@ function partsTouched(keepOut, changed) {
     const files = new Set(part.files.map(pathKey));
     const dirs = new Set((part.dirs ?? []).map(pathKey));
     const under = (p) => {
-      for (let dir = path14.posix.dirname(p); dir !== "." && dir !== "/" && dir !== ""; dir = path14.posix.dirname(dir)) if (dirs.has(dir)) return true;
+      for (let dir = path16.posix.dirname(p); dir !== "." && dir !== "/" && dir !== ""; dir = path16.posix.dirname(dir)) if (dirs.has(dir)) return true;
       return false;
     };
     return paths.some((p) => files.has(p) || under(p));
@@ -17207,8 +20010,8 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
   const branchName = `molecode/${slugifyBranchSegment(
     req.title ?? items[0].targetLabel
   )}-${runId}`;
-  const worktreeDir = path14.join(os6.tmpdir(), "molecode-worktrees", `wt-${runId}`);
-  fs10.mkdirSync(path14.dirname(worktreeDir), { recursive: true });
+  const worktreeDir = path16.join(os6.tmpdir(), "molecode-worktrees", `wt-${runId}`);
+  fs11.mkdirSync(path16.dirname(worktreeDir), { recursive: true });
   let failure = "git";
   let dropBranch = false;
   let copied = false;
@@ -17385,7 +20188,7 @@ Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
   } finally {
     await runCmd("git", ["worktree", "remove", "--force", worktreeDir], repoPath, 15e3);
     try {
-      fs10.rmSync(worktreeDir, { recursive: true, force: true });
+      fs11.rmSync(worktreeDir, { recursive: true, force: true });
     } catch {
     }
     if (dropBranch) await runCmd("git", ["branch", "-D", branchName], repoPath, 15e3);
@@ -17393,14 +20196,14 @@ Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
 }
 
 // src/integrations/agent-tools.ts
-import fs12 from "node:fs";
+import fs13 from "node:fs";
 import os7 from "node:os";
-import path16 from "node:path";
+import path18 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/integrations/config-files.ts
-import fs11 from "node:fs";
-import path15 from "node:path";
+import fs12 from "node:fs";
+import path17 from "node:path";
 function skipString(text, start) {
   let i = start + 1;
   while (i < text.length) {
@@ -17438,7 +20241,7 @@ function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function readTextIfExists(filePath) {
-  return fs11.existsSync(filePath) ? fs11.readFileSync(filePath, "utf8") : void 0;
+  return fs12.existsSync(filePath) ? fs12.readFileSync(filePath, "utf8") : void 0;
 }
 function readJsonConfig(filePath) {
   const raw = readTextIfExists(filePath)?.replace(/^\uFEFF/, "");
@@ -17460,15 +20263,15 @@ function readJsonConfig(filePath) {
   return parsed;
 }
 function writeFileAtomically(filePath, content) {
-  const target = fs11.existsSync(filePath) ? fs11.realpathSync(filePath) : filePath;
-  fs11.mkdirSync(path15.dirname(target), { recursive: true });
-  const existingMode = fs11.existsSync(target) ? fs11.statSync(target).mode & 511 : void 0;
+  const target = fs12.existsSync(filePath) ? fs12.realpathSync(filePath) : filePath;
+  fs12.mkdirSync(path17.dirname(target), { recursive: true });
+  const existingMode = fs12.existsSync(target) ? fs12.statSync(target).mode & 511 : void 0;
   const tempPath = `${target}.molecode-${process.pid}-${Date.now()}.tmp`;
-  fs11.writeFileSync(tempPath, content, { encoding: "utf8", mode: existingMode ?? 420 });
+  fs12.writeFileSync(tempPath, content, { encoding: "utf8", mode: existingMode ?? 420 });
   try {
-    fs11.renameSync(tempPath, target);
+    fs12.renameSync(tempPath, target);
   } catch (error) {
-    fs11.rmSync(tempPath, { force: true });
+    fs12.rmSync(tempPath, { force: true });
     throw error;
   }
 }
@@ -17491,7 +20294,7 @@ function editJsonConfigEntry(filePath, containerKey, entryName, entry) {
   const originalText = original?.replace(/^\uFEFF/, "");
   if (originalText !== void 0 && stripJsonComments(originalText) !== originalText) {
     backupPath = `${filePath}.molecode.bak`;
-    fs11.writeFileSync(backupPath, original, "utf8");
+    fs12.writeFileSync(backupPath, original, "utf8");
   }
   writeFileAtomically(filePath, `${JSON.stringify(config, null, 2)}
 `);
@@ -17566,25 +20369,25 @@ var INTEGRATION_TOOL_IDS = [
 var MCP_SERVER_NAME = "molecode";
 function appConfigDir(env) {
   if (env.platform === "win32") {
-    return env.env.APPDATA?.trim() || path16.join(env.homeDir, "AppData", "Roaming");
+    return env.env.APPDATA?.trim() || path18.join(env.homeDir, "AppData", "Roaming");
   }
   if (env.platform === "darwin") {
-    return path16.join(env.homeDir, "Library", "Application Support");
+    return path18.join(env.homeDir, "Library", "Application Support");
   }
-  return env.env.XDG_CONFIG_HOME?.trim() || path16.join(env.homeDir, ".config");
+  return env.env.XDG_CONFIG_HOME?.trim() || path18.join(env.homeDir, ".config");
 }
 function copilotHome(env) {
-  return env.env.COPILOT_HOME?.trim() || path16.join(env.homeDir, ".copilot");
+  return env.env.COPILOT_HOME?.trim() || path18.join(env.homeDir, ".copilot");
 }
 function codexHome(env) {
-  return env.env.CODEX_HOME?.trim() || path16.join(env.homeDir, ".codex");
+  return env.env.CODEX_HOME?.trim() || path18.join(env.homeDir, ".codex");
 }
 var TOOL_SPECS = {
   copilot: {
     id: "copilot",
     name: "GitHub Copilot",
     kind: "extension",
-    configPath: (env) => path16.join(copilotHome(env), "extensions", MCP_SERVER_NAME),
+    configPath: (env) => path18.join(copilotHome(env), "extensions", MCP_SERVER_NAME),
     homeDirs: (env) => [copilotHome(env)],
     binaries: ["copilot"]
   },
@@ -17593,8 +20396,8 @@ var TOOL_SPECS = {
     name: "Claude Code",
     kind: "mcp",
     format: "mcpServers-json",
-    configPath: (env) => path16.join(env.homeDir, ".claude.json"),
-    homeDirs: (env) => [path16.join(env.homeDir, ".claude")],
+    configPath: (env) => path18.join(env.homeDir, ".claude.json"),
+    homeDirs: (env) => [path18.join(env.homeDir, ".claude")],
     binaries: ["claude"]
   },
   codex: {
@@ -17602,7 +20405,7 @@ var TOOL_SPECS = {
     name: "OpenAI Codex",
     kind: "mcp",
     format: "codex-toml",
-    configPath: (env) => path16.join(codexHome(env), "config.toml"),
+    configPath: (env) => path18.join(codexHome(env), "config.toml"),
     homeDirs: (env) => [codexHome(env)],
     binaries: ["codex"]
   },
@@ -17611,8 +20414,8 @@ var TOOL_SPECS = {
     name: "Cursor",
     kind: "mcp",
     format: "mcpServers-json",
-    configPath: (env) => path16.join(env.homeDir, ".cursor", "mcp.json"),
-    homeDirs: (env) => [path16.join(env.homeDir, ".cursor")],
+    configPath: (env) => path18.join(env.homeDir, ".cursor", "mcp.json"),
+    homeDirs: (env) => [path18.join(env.homeDir, ".cursor")],
     binaries: ["cursor", "cursor-agent"]
   },
   windsurf: {
@@ -17620,8 +20423,8 @@ var TOOL_SPECS = {
     name: "Windsurf",
     kind: "mcp",
     format: "mcpServers-json",
-    configPath: (env) => path16.join(env.homeDir, ".codeium", "windsurf", "mcp_config.json"),
-    homeDirs: (env) => [path16.join(env.homeDir, ".codeium", "windsurf")],
+    configPath: (env) => path18.join(env.homeDir, ".codeium", "windsurf", "mcp_config.json"),
+    homeDirs: (env) => [path18.join(env.homeDir, ".codeium", "windsurf")],
     binaries: ["windsurf"]
   },
   vscode: {
@@ -17629,8 +20432,8 @@ var TOOL_SPECS = {
     name: "VS Code",
     kind: "mcp",
     format: "vscode-servers-json",
-    configPath: (env) => path16.join(appConfigDir(env), "Code", "User", "mcp.json"),
-    homeDirs: (env) => [path16.join(appConfigDir(env), "Code", "User")],
+    configPath: (env) => path18.join(appConfigDir(env), "Code", "User", "mcp.json"),
+    homeDirs: (env) => [path18.join(appConfigDir(env), "Code", "User")],
     binaries: ["code"]
   },
   gemini: {
@@ -17638,8 +20441,8 @@ var TOOL_SPECS = {
     name: "Gemini CLI",
     kind: "mcp",
     format: "mcpServers-json",
-    configPath: (env) => path16.join(env.homeDir, ".gemini", "settings.json"),
-    homeDirs: (env) => [path16.join(env.homeDir, ".gemini")],
+    configPath: (env) => path18.join(env.homeDir, ".gemini", "settings.json"),
+    homeDirs: (env) => [path18.join(env.homeDir, ".gemini")],
     binaries: ["gemini"]
   },
   "claude-desktop": {
@@ -17647,8 +20450,8 @@ var TOOL_SPECS = {
     name: "Claude Desktop",
     kind: "mcp",
     format: "mcpServers-json",
-    configPath: (env) => path16.join(appConfigDir(env), "Claude", "claude_desktop_config.json"),
-    homeDirs: (env) => [path16.join(appConfigDir(env), "Claude")],
+    configPath: (env) => path18.join(appConfigDir(env), "Claude", "claude_desktop_config.json"),
+    homeDirs: (env) => [path18.join(appConfigDir(env), "Claude")],
     binaries: []
   }
 };
@@ -17680,12 +20483,12 @@ function resolveEnvironment(partial) {
   };
 }
 function findPackageRoot() {
-  let dir = path16.dirname(fileURLToPath4(import.meta.url));
+  let dir = path18.dirname(fileURLToPath4(import.meta.url));
   for (let i = 0; i < 5; i += 1) {
-    if (fs12.existsSync(path16.join(dir, "package.json"))) {
+    if (fs13.existsSync(path18.join(dir, "package.json"))) {
       return dir;
     }
-    const parent = path16.dirname(dir);
+    const parent = path18.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -17693,9 +20496,9 @@ function findPackageRoot() {
 }
 function resolveMcpServerLaunch() {
   const packageRoot = findPackageRoot();
-  const cliPath = path16.join(packageRoot, "dist", "cli.mjs");
+  const cliPath = path18.join(packageRoot, "dist", "cli.mjs");
   const isNpxCache = packageRoot.split(/[\\/]/).includes("_npx");
-  if (fs12.existsSync(cliPath) && !isNpxCache) {
+  if (fs13.existsSync(cliPath) && !isNpxCache) {
     return { command: process.execPath, args: [cliPath, "mcp"] };
   }
   const npxArgs = ["-y", "github:dvireich/MoleCode", "mcp"];
@@ -17717,15 +20520,15 @@ function jsonContainerKey(format) {
 function isInstalled(spec, env) {
   const configPath = spec.configPath(env);
   if (spec.kind === "extension") {
-    return fs12.existsSync(path16.join(configPath, "extension.mjs"));
+    return fs13.existsSync(path18.join(configPath, "extension.mjs"));
   }
   if (spec.format === "codex-toml") {
-    return fs12.existsSync(configPath) && hasTomlTableEntry(fs12.readFileSync(configPath, "utf8"), "mcp_servers", MCP_SERVER_NAME);
+    return fs13.existsSync(configPath) && hasTomlTableEntry(fs13.readFileSync(configPath, "utf8"), "mcp_servers", MCP_SERVER_NAME);
   }
   return hasJsonConfigEntry(configPath, jsonContainerKey(spec.format), MCP_SERVER_NAME);
 }
 function isDetected(spec, env) {
-  return [...spec.homeDirs(env), spec.configPath(env)].some((p) => fs12.existsSync(p)) || spec.binaries.some(
+  return [...spec.homeDirs(env), spec.configPath(env)].some((p) => fs13.existsSync(p)) || spec.binaries.some(
     (bin) => Boolean(resolveExecutableInPath(bin, { env: env.env, platform: env.platform }))
   );
 }
@@ -17746,22 +20549,22 @@ function listIntegrationTools(options) {
 }
 function countFiles(dir) {
   let count = 0;
-  for (const entry of fs12.readdirSync(dir, { withFileTypes: true })) {
-    count += entry.isDirectory() ? countFiles(path16.join(dir, entry.name)) : 1;
+  for (const entry of fs13.readdirSync(dir, { withFileTypes: true })) {
+    count += entry.isDirectory() ? countFiles(path18.join(dir, entry.name)) : 1;
   }
   return count;
 }
 function installCopilotExtensionAt(destDir, sourceDir) {
-  const srcDir = sourceDir ?? path16.join(findPackageRoot(), ".github", "extensions", MCP_SERVER_NAME);
-  if (!fs12.existsSync(path16.join(srcDir, "extension.mjs"))) {
+  const srcDir = sourceDir ?? path18.join(findPackageRoot(), ".github", "extensions", MCP_SERVER_NAME);
+  if (!fs13.existsSync(path18.join(srcDir, "extension.mjs"))) {
     throw new Error(
-      `Built Copilot extension not found at ${path16.join(srcDir, "extension.mjs")}. Run 'npm run build' first.`
+      `Built Copilot extension not found at ${path18.join(srcDir, "extension.mjs")}. Run 'npm run build' first.`
     );
   }
-  if (path16.resolve(srcDir) !== path16.resolve(destDir)) {
-    fs12.mkdirSync(path16.dirname(destDir), { recursive: true });
-    fs12.rmSync(destDir, { recursive: true, force: true });
-    fs12.cpSync(srcDir, destDir, { recursive: true });
+  if (path18.resolve(srcDir) !== path18.resolve(destDir)) {
+    fs13.mkdirSync(path18.dirname(destDir), { recursive: true });
+    fs13.rmSync(destDir, { recursive: true, force: true });
+    fs13.cpSync(srcDir, destDir, { recursive: true });
   }
   return { changed: true };
 }
@@ -17813,8 +20616,8 @@ function uninstallIntegrationTool(id, options) {
   let changed;
   let backupPath;
   if (spec.kind === "extension") {
-    changed = fs12.existsSync(configPath);
-    fs12.rmSync(configPath, { recursive: true, force: true });
+    changed = fs13.existsSync(configPath);
+    fs13.rmSync(configPath, { recursive: true, force: true });
   } else {
     const edit = editToolConfig(spec, configPath, void 0);
     changed = edit.changed;
@@ -17831,7 +20634,7 @@ function uninstallIntegrationTool(id, options) {
 }
 
 // src/providers/forge-provider.ts
-import { spawn as spawn4 } from "node:child_process";
+import { spawn as spawn5 } from "node:child_process";
 var AZURE_DEVOPS_ENTRA_RESOURCE = "499b84ac-1321-427f-aa17-267ca6975798";
 var CREDENTIAL_TIMEOUT_MS = 5e3;
 function stripDotGit(repoName) {
@@ -18125,7 +20928,7 @@ async function runQuickCommand(executable, args, options) {
   }
   const timeoutMs = options?.timeoutMs ?? CREDENTIAL_TIMEOUT_MS;
   return new Promise((resolve2) => {
-    const child = spawn4(spawnFile, spawnArgs, {
+    const child = spawn5(spawnFile, spawnArgs, {
       env,
       shell: false,
       windowsHide: true,
@@ -18397,12 +21200,12 @@ function resolveAzDoOrgTarget(targetUrlOrOrg, settings) {
       return null;
     }
   }
-  const slug = raw.replace(/^\/+|\/+$/g, "");
+  const slug2 = raw.replace(/^\/+|\/+$/g, "");
   return {
     protocol: "https",
     host: "dev.azure.com",
-    org: slug,
-    orgUrl: `https://dev.azure.com/${encodeURIComponent(slug)}`
+    org: slug2,
+    orgUrl: `https://dev.azure.com/${encodeURIComponent(slug2)}`
   };
 }
 async function testForgeConnection(kind, targetUrlOrOrg, options) {
@@ -18829,88 +21632,16 @@ async function testForgeProviderConnection(_cwd, targetProvider = "github", over
 }
 
 // src/core/engine.ts
-import { createHash as createHash2, randomUUID as randomUUID4 } from "node:crypto";
+import { createHash as createHash3, randomUUID as randomUUID4 } from "node:crypto";
 import { EventEmitter } from "node:events";
-import fs20 from "node:fs";
-import path26 from "node:path";
+import fs21 from "node:fs";
+import path28 from "node:path";
 
 // src/core/ai-enricher.ts
-import crypto6 from "node:crypto";
-import fs13 from "node:fs";
+import crypto7 from "node:crypto";
+import fs14 from "node:fs";
 import os8 from "node:os";
-import path17 from "node:path";
-
-// src/core/text-fit.ts
-var OPENING_MARKS = "\"'`*_\u201C\u2018\xAB";
-var CLOSING_MARKS = "\"'`*_\u201D\u2019\xBB";
-var BIDI_FORMAT_CHARACTERS = /[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069]/gu;
-var TRAILING_LABEL_PUNCTUATION = /[\s.,:;!?…·\-–—/&|]+$/u;
-var PART_SEPARATORS = [" \u2014 ", " \u2013 ", " - ", ": ", " (", " | "];
-var SENTENCE_END = new RegExp(`(?<!(?:^|[\\s(.])\\p{L})[.!?\u2026](?:["'\u201D\u2019)\\]]*)(?=\\s+(?!\\p{Ll})|$)`, "gu");
-function collapseWhitespace(text) {
-  return text.replace(BIDI_FORMAT_CHARACTERS, "").replace(/\s+/gu, " ").trim();
-}
-function unwrap(label) {
-  let text = label;
-  while (text.length > 2 && OPENING_MARKS.includes(text[0]) && CLOSING_MARKS.includes(text[text.length - 1])) {
-    text = text.slice(1, -1).trim();
-  }
-  return text;
-}
-function tidyLabel(text) {
-  let label = collapseWhitespace(text);
-  for (let previous = ""; previous !== label; ) {
-    previous = label;
-    label = unwrap(label).replace(TRAILING_LABEL_PUNCTUATION, "").trim();
-  }
-  return label;
-}
-function fitLabel(text, options) {
-  const { min, max } = options;
-  const maxWords = options.maxWords ?? Number.POSITIVE_INFINITY;
-  const fits = (label2) => label2.length >= min && label2.length <= max && label2.split(" ").length <= maxWords;
-  const label = tidyLabel(text);
-  const candidates = [label];
-  for (const separator of PART_SEPARATORS) {
-    const at = label.indexOf(separator);
-    if (at < 0) continue;
-    const close = separator === " (" ? label.indexOf(")", at) : -1;
-    if (close > at) candidates.push(tidyLabel(label.slice(0, close + 1)));
-    const head = tidyLabel(label.slice(0, at));
-    if (head.length >= Math.max(min, 4)) candidates.push(head);
-  }
-  candidates.push(...(options.alternatives ?? []).map(tidyLabel));
-  return candidates.find(fits) ?? null;
-}
-function readableId(id) {
-  const words = id.split(/[-_.]+/u).filter(Boolean);
-  const text = words.join(" ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-function sentencesOf(text) {
-  const sentences = [];
-  let start = 0;
-  for (const match of text.matchAll(SENTENCE_END)) {
-    const end = match.index + match[0].length;
-    sentences.push(text.slice(start, end).trim());
-    start = end;
-  }
-  const rest = text.slice(start).trim();
-  if (rest) sentences.push(rest);
-  return sentences.filter(Boolean);
-}
-function fitSentences(text, min, max) {
-  const prose = collapseWhitespace(text);
-  if (prose.length < min) return null;
-  if (prose.length <= max) return prose;
-  let kept = "";
-  for (const sentence of sentencesOf(prose)) {
-    const next = kept ? `${kept} ${sentence}` : sentence;
-    if (next.length > max) break;
-    kept = next;
-  }
-  return kept.length >= min ? kept : null;
-}
+import path19 from "node:path";
 
 // src/core/comprehension-operation.ts
 var MAX_ATTEMPTS = 2;
@@ -19460,19 +22191,19 @@ var DEFAULT_SHARD_CONCURRENCY = 3;
 var AI_CALL_TIMEOUT_MS = 18e4;
 function getCacheDir() {
   const home = process.env.MOLECODE_HOME?.trim() || os8.homedir();
-  return path17.join(home, ".molecode", "cache");
+  return path19.join(home, ".molecode", "cache");
 }
 function writeJsonCacheAtomic(filePath, payload) {
-  const dir = path17.dirname(filePath);
-  const tmpFile = `${filePath}.${process.pid}.${crypto6.randomBytes(5).toString("hex")}.tmp`;
+  const dir = path19.dirname(filePath);
+  const tmpFile = `${filePath}.${process.pid}.${crypto7.randomBytes(5).toString("hex")}.tmp`;
   try {
-    fs13.mkdirSync(dir, { recursive: true });
-    fs13.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), "utf8");
-    fs13.renameSync(tmpFile, filePath);
+    fs14.mkdirSync(dir, { recursive: true });
+    fs14.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), "utf8");
+    fs14.renameSync(tmpFile, filePath);
   } catch {
     try {
-      if (fs13.existsSync(tmpFile)) {
-        fs13.unlinkSync(tmpFile);
+      if (fs14.existsSync(tmpFile)) {
+        fs14.unlinkSync(tmpFile);
       }
     } catch {
     }
@@ -19499,7 +22230,7 @@ async function mapWithConcurrency(items, concurrency, worker) {
   return results;
 }
 function computeSemanticSignature(snapshot) {
-  const hash = crypto6.createHash("sha256");
+  const hash = crypto7.createHash("sha256");
   hash.update("v7-evidence-grounded:");
   hash.update(snapshotLanguage(snapshot));
   hash.update("|");
@@ -19518,7 +22249,7 @@ function computeSemanticSignature(snapshot) {
     );
   }
   for (const node of snapshot.nodes) {
-    const hunkDigest = node.diffStatus !== "unchanged" && node.diffHunk ? crypto6.createHash("sha1").update(node.diffHunk).digest("hex").slice(0, 10) : "";
+    const hunkDigest = node.diffStatus !== "unchanged" && node.diffHunk ? crypto7.createHash("sha1").update(node.diffHunk).digest("hex").slice(0, 10) : "";
     hash.update(
       `${node.id}:${node.diffStatus}:${hunkDigest}:${node.methods.map((m) => `${m.name}:${m.diffStatus}`).join(",")};`
     );
@@ -19526,7 +22257,7 @@ function computeSemanticSignature(snapshot) {
   return hash.digest("hex").slice(0, 24);
 }
 function computeShardSignature(snapshot, shardNodes) {
-  const hash = crypto6.createHash("sha256");
+  const hash = crypto7.createHash("sha256");
   hash.update("v6-evidence-shard:");
   hash.update(snapshotLanguage(snapshot));
   hash.update("|");
@@ -19536,7 +22267,7 @@ function computeShardSignature(snapshot, shardNodes) {
     (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0
   );
   for (const node of sorted) {
-    const hunkDigest = node.diffStatus !== "unchanged" && node.diffHunk ? crypto6.createHash("sha1").update(node.diffHunk).digest("hex").slice(0, 12) : "";
+    const hunkDigest = node.diffStatus !== "unchanged" && node.diffHunk ? crypto7.createHash("sha1").update(node.diffHunk).digest("hex").slice(0, 12) : "";
     hash.update(
       `${node.id}|${node.layer}|${node.subsystemId ?? ""}|${node.diffStatus}|${hunkDigest}|${node.methods.map((m) => `${m.name}:${m.diffStatus}`).join(",")};`
     );
@@ -19637,7 +22368,7 @@ function logAi(message) {
 `);
 }
 function computeJourneysSignature(snapshot) {
-  const hash = crypto6.createHash("sha256");
+  const hash = crypto7.createHash("sha256");
   hash.update("v1-journeys:");
   hash.update(snapshotLanguage(snapshot));
   hash.update("|");
@@ -19679,11 +22410,11 @@ function buildJourneysOperationInput(snapshot) {
 async function runJourneysPass(snapshot, runner) {
   if ((snapshot.scenarios ?? []).length === 0) return null;
   const signature = computeJourneysSignature(snapshot);
-  const cacheFile3 = path17.join(getCacheDir(), `semantic-journeys-${signature}.json`);
+  const cacheFile3 = path19.join(getCacheDir(), `semantic-journeys-${signature}.json`);
   try {
-    if (fs13.existsSync(cacheFile3)) {
+    if (fs14.existsSync(cacheFile3)) {
       logAi("journeys: cache hit");
-      return JSON.parse(fs13.readFileSync(cacheFile3, "utf8"));
+      return JSON.parse(fs14.readFileSync(cacheFile3, "utf8"));
     }
   } catch {
   }
@@ -19709,28 +22440,28 @@ async function runJourneysPass(snapshot, runner) {
 }
 function loadCachedSemanticEnrichment(signature) {
   try {
-    const file = path17.join(getCacheDir(), `semantic-${signature}.json`);
-    if (!fs13.existsSync(file)) return null;
-    return JSON.parse(fs13.readFileSync(file, "utf8"));
+    const file = path19.join(getCacheDir(), `semantic-${signature}.json`);
+    if (!fs14.existsSync(file)) return null;
+    return JSON.parse(fs14.readFileSync(file, "utf8"));
   } catch {
     return null;
   }
 }
 function loadCachedSemanticShard(shardHash) {
   try {
-    const file = path17.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
-    if (!fs13.existsSync(file)) return null;
-    return JSON.parse(fs13.readFileSync(file, "utf8"));
+    const file = path19.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
+    if (!fs14.existsSync(file)) return null;
+    return JSON.parse(fs14.readFileSync(file, "utf8"));
   } catch {
     return null;
   }
 }
 function saveCachedSemanticEnrichment(signature, data) {
-  const file = path17.join(getCacheDir(), `semantic-${signature}.json`);
+  const file = path19.join(getCacheDir(), `semantic-${signature}.json`);
   writeJsonCacheAtomic(file, data);
 }
 function saveCachedSemanticShard(shardHash, data) {
-  const file = path17.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
+  const file = path19.join(getCacheDir(), `semantic-shard-${shardHash}.json`);
   writeJsonCacheAtomic(file, data);
 }
 function isValidTextBounds(text, minLen = 10, maxLen = 480) {
@@ -20309,10 +23040,12 @@ async function runBackgroundSemanticEnrichment(snapshot, signature, options) {
 }
 
 // src/core/architecture-clustering.ts
-import path18 from "node:path";
+import path20 from "node:path";
 var ARCHITECTURE_LIMITS = {
   /** The top level is the big picture: 3 to 7 layers. */
   topMinChildren: 3,
+  /** The AI's top level is the system's running parts, the boxes of the authors' first diagram: up to 9. */
+  topMaxChildren: 9,
   innerMinChildren: 2,
   maxChildren: 7,
   /** The deterministic builder stops splitting at this many files. */
@@ -20433,7 +23166,7 @@ function clusterSeeds(seeds, roles, dependencies, minCount, maxCount) {
   const twoM = degree.reduce((x, y) => x + y, 0);
   const members = seeds.map((_, i) => [i]);
   const size = seeds.map((s) => s.files.length);
-  const dirOf = seeds.map((s) => s.dir ?? path18.posix.dirname(s.files[0] ?? ""));
+  const dirOf = seeds.map((s) => s.dir ?? path20.posix.dirname(s.files[0] ?? ""));
   const active = new Set(seeds.map((_, i) => i));
   const hasAnchor = roles.map((r) => r === "anchor");
   const closed = roles.map((r) => r === "foundation");
@@ -20587,7 +23320,7 @@ var ResponsibilityNamer = class {
     );
     for (const m of evidence.modules) {
       const functionNames = /* @__PURE__ */ new Set([...m.operations, ...m.actions.map((a) => a.name)]);
-      for (const name of [m.title, path18.posix.basename(m.path).replace(/\.[^.]+$/, ""), ...m.symbols, ...functionNames]) {
+      for (const name of [m.title, path20.posix.basename(m.path).replace(/\.[^.]+$/, ""), ...m.symbols, ...functionNames]) {
         const words = splitWords(name);
         if (words.length >= 2) this.codeNames.add(words.join(" "));
       }
@@ -20993,7 +23726,7 @@ var ResponsibilityNamer = class {
     const central = this.moduleByPath.get(rankByCentrality(ms.map((m) => m.path), dependencies)[0] ?? "");
     const titleWords = central ? splitWords(central.title) : [];
     const longEnough = (words) => [...words].reverse().find((w) => w.length >= MIN_GROUNDING_WORD);
-    const word = longEnough(titleWords) ?? (central ? longEnough(splitWords(path18.posix.dirname(central.path))) : void 0) ?? titleWords.pop();
+    const word = longEnough(titleWords) ?? (central ? longEnough(splitWords(path20.posix.dirname(central.path))) : void 0) ?? titleWords.pop();
     return word ? t("fallback.architecture.holdsCode", { word }) : t("fallback.architecture.supports", { repo });
   }
   /** Whether this layer's prose may say things by the code's own words. */
@@ -21192,8 +23925,8 @@ var DeterministicArchitectureBuilder = class {
   /** The group that owns a shared-kernel module: the one whose modules use it most. */
   ownerOf(kernelFile, groups) {
     const users = groups.map((g) => g.files.filter((f) => this.evidence.dependencies.get(f)?.has(kernelFile)).length);
-    const folder = path18.posix.dirname(kernelFile);
-    const sameFolder = groups.map((g) => g.files.filter((f) => path18.posix.dirname(f) === folder).length);
+    const folder = path20.posix.dirname(kernelFile);
+    const sameFolder = groups.map((g) => g.files.filter((f) => path20.posix.dirname(f) === folder).length);
     return groups.map((_, i) => i).sort((a, b) => users[b] - users[a] || sameFolder[b] - sameFolder[a] || groups[b].files.length - groups[a].files.length)[0];
   }
   buildLevel(files, scopeDir, depth, parentId, ancestorNames) {
@@ -21270,13 +24003,164 @@ function buildDeterministicArchitecture(evidence) {
   );
 }
 function entryFileStem(filePath) {
-  const stem = path18.posix.basename(filePath).replace(/\.[^.]+$/, "").toLowerCase();
+  const stem = path20.posix.basename(filePath).replace(/\.[^.]+$/, "").toLowerCase();
   return /^(index|main|program)$/.test(stem) ? stem : void 0;
 }
 
+// src/core/design-docs.ts
+import fs15 from "node:fs";
+import path21 from "node:path";
+var MAX_DOC_FILES = 40;
+var MAX_DOC_BYTES = 2e5;
+var MAX_DOC_DEPTH = 4;
+var ROOT_DOC = /^(architecture|design|system[-_ ]?design|overview)\.md$/i;
+var DOC_DIRS = ["docs", "doc", "documentation", "adr", "adrs", "architecture", "design"];
+var SKIPPED_DIRS = /* @__PURE__ */ new Set(["node_modules", ".git", "dist", "build", "out", "media", "images", "img", "assets"]);
+function sectionsOf(source, markdown) {
+  const sections = [];
+  let heading = path21.posix.basename(source).replace(/\.mdx?$/i, "");
+  let lines = [];
+  let fenced = false;
+  const flush = () => {
+    const text = lines.join("\n").trim();
+    if (text) sections.push({ source, heading, text });
+    lines = [];
+  };
+  for (const line of markdown.split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    const match = !fenced && line.match(/^#{1,4}\s+(.+?)\s*#*\s*$/);
+    if (match) {
+      flush();
+      heading = match[1];
+    } else {
+      lines.push(line);
+    }
+  }
+  flush();
+  return sections;
+}
+function isDocPath(rel) {
+  const parts = rel.split("/");
+  if (parts.length === 1) return ROOT_DOC.test(rel);
+  if (!DOC_DIRS.includes(parts[0].toLowerCase()) || parts.length > MAX_DOC_DEPTH + 2) return false;
+  if (parts.slice(0, -1).some((p) => p.startsWith(".") || SKIPPED_DIRS.has(p.toLowerCase()))) return false;
+  return /\.mdx?$/i.test(parts[parts.length - 1]);
+}
+function workingTreeDocs(repoPath) {
+  let root;
+  try {
+    root = fs15.realpathSync(repoPath);
+  } catch {
+    return [];
+  }
+  const inside = (full) => {
+    try {
+      const real = fs15.realpathSync(full);
+      return real === root || real.startsWith(root + path21.sep);
+    } catch {
+      return false;
+    }
+  };
+  const found = [];
+  const visit = (dir, depth) => {
+    if (depth > MAX_DOC_DEPTH + 1 || found.length >= MAX_DOC_FILES) return;
+    let names;
+    try {
+      names = fs15.readdirSync(dir).sort((a, b) => a.localeCompare(b));
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (found.length >= MAX_DOC_FILES) return;
+      const full = path21.join(dir, name);
+      let stat;
+      try {
+        stat = fs15.lstatSync(full);
+      } catch {
+        continue;
+      }
+      if (stat.isSymbolicLink() || !inside(full)) continue;
+      const rel = path21.relative(root, full).replace(/\\/g, "/");
+      if (stat.isDirectory()) {
+        if (depth === 0 ? DOC_DIRS.includes(name.toLowerCase()) : isDocPath(`${rel}/x.md`)) visit(full, depth + 1);
+      } else if (stat.isFile() && stat.size <= MAX_DOC_BYTES && isDocPath(rel)) {
+        found.push({ rel, full, stamp: `${rel}:${stat.size}:${stat.mtimeMs}` });
+      }
+    }
+  };
+  visit(root, 0);
+  return found;
+}
+async function committedDocs(repoPath, revision) {
+  const tree = await runCmd("git", ["ls-tree", "-r", "-l", "--full-tree", revision], repoPath, 1e4);
+  if (tree.code !== 0) return [];
+  const blobs = tree.stdout.split("\n").map((line) => line.match(/^(\d+) blob ([0-9a-f]+)\s+(\d+)\t(.+)$/)).filter((m) => Boolean(m) && m[1] !== "120000" && Number(m[3]) <= MAX_DOC_BYTES && isDocPath(m[4])).slice(0, MAX_DOC_FILES);
+  const sections = [];
+  for (const [, , object, , rel] of blobs) {
+    const blob = await runCmd("git", ["cat-file", "blob", object], repoPath, 1e4);
+    if (blob.code === 0) sections.push(...sectionsOf(rel, blob.stdout));
+  }
+  return sections;
+}
+var cache2 = /* @__PURE__ */ new Map();
+async function readDesignDocs(repoPath, revision) {
+  if (revision && revision !== "WORKING") {
+    const resolved = await runCmd("git", ["rev-parse", "--verify", "--quiet", `${revision}^{commit}`], repoPath, 5e3);
+    const commit = resolved.code === 0 ? resolved.stdout.trim() : "";
+    if (!commit) return [];
+    const key2 = `${path21.resolve(repoPath)}@${commit}`;
+    const hit2 = cache2.get(key2);
+    if (hit2) return hit2.sections;
+    const sections2 = await committedDocs(repoPath, commit);
+    remember(key2, { stamp: commit, sections: sections2 });
+    return sections2;
+  }
+  const files = workingTreeDocs(repoPath);
+  const stamp = files.map((f) => f.stamp).join("|");
+  const key = path21.resolve(repoPath);
+  const hit = cache2.get(key);
+  if (hit && hit.stamp === stamp) return hit.sections;
+  const sections = files.flatMap(({ rel, full }) => {
+    try {
+      return sectionsOf(rel, fs15.readFileSync(full, "utf8"));
+    } catch {
+      return [];
+    }
+  });
+  remember(key, { stamp, sections });
+  return sections;
+}
+var MAX_CACHED_DOC_SETS = 16;
+function remember(key, value) {
+  cache2.delete(key);
+  cache2.set(key, value);
+  while (cache2.size > MAX_CACHED_DOC_SETS) cache2.delete(cache2.keys().next().value);
+}
+function designDocSectionsAbout(sections, names, options = {}) {
+  const { maxSections = 3, maxChars = 900 } = options;
+  const terms = new Set(names.flatMap((n) => splitWords(n)).filter((w) => w.length >= 4));
+  if (terms.size === 0) return [];
+  const scored = sections.map((section) => {
+    const headingWords = splitWords(section.heading);
+    const textWords = splitWords(section.text);
+    let score = 0;
+    for (const term of terms) {
+      if (headingWords.some((w) => sameWordFamily(w, term))) score += 3;
+      score += Math.min(3, textWords.filter((w) => sameWordFamily(w, term)).length);
+    }
+    return { section, score };
+  }).filter((s) => s.score >= 3).sort((a, b) => b.score - a.score);
+  return scored.slice(0, maxSections).map(({ section }) => ({
+    ...section,
+    text: section.text.length > maxChars ? `${section.text.slice(0, maxChars)}
+\u2026` : section.text
+  }));
+}
+
 // src/core/architecture-operation.ts
-import fs14 from "node:fs";
-import path19 from "node:path";
+import { createHash as createHash2 } from "node:crypto";
+import fs16 from "node:fs";
+import path22 from "node:path";
 var MAX_UNITS = 160;
 var MAX_ATTEMPTS2 = 4;
 var MIN_NAME_LENGTH = 2;
@@ -21286,6 +24170,11 @@ var MAX_PURPOSE_LENGTH = 240;
 var MAX_WHY_LENGTH = 160;
 var MAX_IDENTIFIERS_IN_PROSE2 = 2;
 var AI_CALL_TIMEOUT_MS2 = 48e4;
+var TIMEOUT_BASE_PROMPT_CHARS = 12e4;
+var MAX_TREE_TIMEOUT_MS = 9e5;
+function treeTimeoutFor(promptChars) {
+  return Math.min(MAX_TREE_TIMEOUT_MS, Math.round(AI_CALL_TIMEOUT_MS2 * Math.max(1, promptChars / TIMEOUT_BASE_PROMPT_CHARS)));
+}
 var RepairLog = class {
   details = [];
   counts = {};
@@ -21363,6 +24252,7 @@ function buildArchitectureOperationInput(evidence, deterministicDraft) {
   labelGroups(draft);
   const unitIsKernel = (files) => files.length > 0 && files.every((f) => kernel.has(f));
   const kernelUnits = new Set(Array.from(unitFiles.entries()).filter(([, files]) => unitIsKernel(files)).map(([id]) => id));
+  const runtime = summarizeRuntime(evidence.runtime, unitFiles);
   const units = Array.from(unitFiles.entries()).map(([id, files]) => {
     const uses = /* @__PURE__ */ new Set();
     for (const f of files) {
@@ -21377,6 +24267,7 @@ function buildArchitectureOperationInput(evidence, deterministicDraft) {
     const externalSystems = Array.from(new Set(members.flatMap((m) => m.externalSystems))).map(
       (k) => EXTERNAL_SYSTEM_LABELS[k]
     );
+    const entryKind = single ? single.triggerKind : mostCommon(members.map((m) => m.triggerKind).filter((k) => Boolean(k)));
     return {
       id,
       files: files.slice(0, 20),
@@ -21384,12 +24275,13 @@ function buildArchitectureOperationInput(evidence, deterministicDraft) {
       title: single?.title ?? groupLabel.get(id) ?? id,
       ...single && single.symbols.length > 0 ? { symbols: single.symbols.slice(0, 5) } : {},
       ...single?.doc ? { doc: single.doc } : {},
-      ...single?.triggerKind ? { entryKind: single.triggerKind } : {},
+      ...entryKind ? { entryKind } : {},
       ...single && single.operations.length > 0 ? { operations: single.operations } : {},
       ...externalSystems.length > 0 ? { externalSystems } : {},
       ...kernelUnits.has(id) ? { sharedKernel: true, usedBy } : {},
       ...single?.reExportsOnly ? { reExportsOnly: true } : {},
-      uses: Array.from(uses).sort()
+      uses: Array.from(uses).sort(),
+      ...runtime.perUnit.has(id) ? { runtime: runtime.perUnit.get(id) } : {}
     };
   });
   const input = {
@@ -21398,6 +24290,8 @@ function buildArchitectureOperationInput(evidence, deterministicDraft) {
     ...evidence.projectPurpose ? { projectPurpose: evidence.projectPurpose } : {},
     units,
     ...evidence.subsystems.length > 0 ? { subsystems: evidence.subsystems } : {},
+    ...runtime.overview ? { runtime: runtime.overview } : {},
+    ...evidence.designDocs && evidence.designDocs.length > 0 ? { designDocs: evidence.designDocs } : {},
     flows: evidence.flows.map((f) => ({
       id: f.id,
       title: f.title,
@@ -21409,7 +24303,7 @@ function buildArchitectureOperationInput(evidence, deterministicDraft) {
       // Shared type units cannot be a layer on their own, so only behaviour units can make up top layers.
       topLevelLayers: [
         Math.min(ARCHITECTURE_LIMITS.topMinChildren, units.filter((u) => !u.sharedKernel).length),
-        ARCHITECTURE_LIMITS.maxChildren
+        ARCHITECTURE_LIMITS.topMaxChildren
       ],
       childrenPerLayer: [ARCHITECTURE_LIMITS.innerMinChildren, ARCHITECTURE_LIMITS.maxChildren],
       maxFilesPerLeaf: ARCHITECTURE_LIMITS.leafMaxFiles,
@@ -21417,6 +24311,13 @@ function buildArchitectureOperationInput(evidence, deterministicDraft) {
     }
   };
   return { input, unitFiles };
+}
+function mostCommon(values) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+  let best;
+  for (const [v, n] of counts) if (best === void 0 || n > counts.get(best)) best = v;
+  return best;
 }
 function unitVocabulary(unit) {
   const entryLabel = unit.entryKind ? ENTRY_KIND_LABELS[unit.entryKind] ?? "" : "";
@@ -21429,7 +24330,8 @@ function unitVocabulary(unit) {
       unit.doc ?? "",
       unit.entryKind ?? "",
       entryLabel,
-      ...unit.externalSystems ?? []
+      ...unit.externalSystems ?? [],
+      ...unit.runtime ? [JSON.stringify(unit.runtime)] : []
     ].join(" ")
   );
 }
@@ -21474,7 +24376,7 @@ var CodeNameEvidence = class {
     const names = /* @__PURE__ */ new Set();
     for (const u of input.units) {
       for (const s of u.symbols ?? []) if (s.length >= 4 && /[a-z0-9][A-Z]|_/.test(s)) names.add(s);
-      for (const f of u.files) names.add(path19.posix.basename(f));
+      for (const f of u.files) names.add(path22.posix.basename(f));
     }
     this.patterns = Array.from(names).map(
       (n) => new RegExp(`(?<![\\w$.-])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`)
@@ -21584,13 +24486,13 @@ function repairSubmittedTree(input, layers) {
     collect(tidied);
     const behaviourLeaves = leaves.filter((l) => (l.units ?? []).some((u) => !withoutBehaviour(unitById.get(u))));
     const candidates = behaviourLeaves.length > 0 ? behaviourLeaves : leaves;
-    const folderOf = (unitId) => path19.posix.dirname(unitById.get(unitId)?.files[0] ?? unitId);
+    const folderOf = (unitId) => path22.posix.dirname(unitById.get(unitId)?.files[0] ?? unitId);
     for (const u of homeless) {
       const unit = unitById.get(u);
-      const related = /* @__PURE__ */ new Set([...unit.uses, ...unit.usedBy ?? []]);
-      for (const other of input.units) if (other.uses.includes(u)) related.add(other.id);
+      const related2 = /* @__PURE__ */ new Set([...unit.uses, ...unit.usedBy ?? []]);
+      for (const other of input.units) if (other.uses.includes(u)) related2.add(other.id);
       const score = (leaf) => [
-        (leaf.units ?? []).filter((x) => related.has(x)).length,
+        (leaf.units ?? []).filter((x) => related2.has(x)).length,
         (leaf.units ?? []).filter((x) => folderOf(x) === folderOf(u)).length,
         (leaf.units ?? []).length
       ];
@@ -21763,7 +24665,7 @@ function renderPrompt(input, skillMarkdown, attempt, priorIssues, priorSubmissio
   const [childMin, childMax] = input.limits.childrenPerLayer;
   const lines = [
     "# Mission",
-    "Cut this codebase into its real architecture layers the way an engineer explains a design: the big picture first, then each layer split into the sub-layers it is made of, down to small cohesive groups of modules. Success: a newcomer reading only the layer names, purposes and calls understands how the code is structured and which part calls which.",
+    "Cut this codebase into its real architecture layers the way its authors explain their design: the big picture first, then each layer split into the sub-layers it is made of, down to small cohesive groups of modules. The top level is the system's main running parts, the boxes the authors would draw on the first diagram of their design doc: the parts a request passes through at run time and the parts that run on their own, not groups of files that merely import each other. Success: a newcomer reading only the layer names, purposes and calls understands how the system runs and which part calls which.",
     "",
     "# Skill: molecode-architecture",
     skillMarkdown,
@@ -21772,8 +24674,8 @@ function renderPrompt(input, skillMarkdown, attempt, priorIssues, priorSubmissio
     renderLanguageInstruction(input.language),
     "",
     "# Instructions",
-    `1. Read the JSON input on the last line (attempt ${attempt} of ${MAX_ATTEMPTS2}). \`units\` are the product's modules with what the code says about them (files, types, functions, docs, entry kinds, outside systems), \`uses\` is the real import and call graph, \`flows\` are the user journeys and \`draft\` is a machine grouping from folders and the graph: use it to see what exists, then regroup and rename freely. Tooling outside the product is already set aside. You may open the files in the repository when a unit's evidence is not enough.`,
-    `2. Decide the top level first: ${topMin} to ${topMax} layers that together are the whole product.`,
+    `1. Read the JSON input on the last line (attempt ${attempt} of ${MAX_ATTEMPTS2}). \`units\` are the product's modules with what the code says about them (files, types, functions, docs, entry kinds, outside systems, and \`runtime\`: the processes a unit runs in, the routes it serves, the calls it makes to other units and outside hosts, the stores it uses, its background work and where it checks trust), \`uses\` is the real import and call graph, \`runtime\` at the top is the running system (processes, the resources an app host or template declares, their wiring, unit-to-unit calls at run time), \`flows\` are the user journeys and \`draft\` is a machine grouping from folders and the graph: use it to see what exists, then regroup and rename freely.${input.designDocs?.length ? " `designDocs` are the authors' own design docs: prefer their names for parts the code confirms." : ""} Tooling outside the product is already set aside. You may open the files in the repository when a unit's evidence is not enough.`,
+    `2. Decide the top level first: ${topMin} to ${topMax} layers that together are the whole product, cut along how it runs: a part that serves its own routes, runs in its own process or container, keeps its own store, or sits on the request path between two others is a top-level box of its own; code shared by several running parts goes with the part that owns it or into one foundation layer. Routes that serve different callers (people who manage the product, versus the product's own runtime traffic) are different boxes even when one process hosts both: draw the responsibilities, and the system picture shows which process holds them. Order them along the path a request takes.`,
     `3. Split every layer that holds more than ${input.limits.maxFilesPerLeaf} files into ${childMin} to ${childMax} sub-layers, and keep going until each leaf is a small cohesive group. Let the code decide the depth of each branch. Units marked \`sharedKernel\` are shared types: put each in a leaf of the layer whose modules use it most, never in a layer of their own.`,
     `4. Give each layer a name and a purpose, following the skill and the language rule. ${namingRule(input)}`,
     "5. For each layer list `calls` to the sibling layers it really depends on (one of its units uses one of theirs), each with a short plain `why`. Siblings are the layers with the same parent (for top-level layers, the other top-level layers): a sub-layer never lists a call to a layer outside its parent, because that dependency is already drawn one level up between their ancestors. Calls the graph does not back are dropped, and real ones you leave out are added for you, so spend your care on the why.",
@@ -21870,11 +24772,11 @@ function renderFieldFixPrompt(input, skillMarkdown, tree, requests, attempt, pre
 function mergeFieldAnswer(tree, requests, answer) {
   const merged = JSON.parse(JSON.stringify(tree));
   const answers = /* @__PURE__ */ new Map();
-  const isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+  const isObject2 = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
   if (answer && Array.isArray(answer.layers)) {
-    for (const entry of answer.layers) if (isObject(entry) && typeof entry.id === "string") answers.set(entry.id.trim(), entry);
+    for (const entry of answer.layers) if (isObject2(entry) && typeof entry.id === "string") answers.set(entry.id.trim(), entry);
   } else if (answer) {
-    for (const [id, entry] of Object.entries(answer)) if (isObject(entry)) answers.set(id, entry);
+    for (const [id, entry] of Object.entries(answer)) if (isObject2(entry)) answers.set(id, entry);
   }
   const wanted = new Map(requests.map((r) => [r.layerId, r.fields]));
   let applied = 0;
@@ -21913,7 +24815,7 @@ async function runArchitectureOperation(input, runner, options) {
     try {
       const prompt = fixFields ? renderFieldFixPrompt(input, skill, fixFields.tree, fixFields.requests, attempt, fieldAnswerUnreadable) : renderPrompt(input, skill, attempt, issues, lastSubmission);
       const completion = await runner(prompt, {
-        timeoutMs: options?.timeoutMs ?? (fixFields ? FIELD_FIX_TIMEOUT_MS : AI_CALL_TIMEOUT_MS2)
+        timeoutMs: options?.timeoutMs ?? (fixFields ? FIELD_FIX_TIMEOUT_MS : treeTimeoutFor(prompt.length))
       });
       const parsed = parseJsonObjectFromText(completion.text);
       const fieldAnswer = fixFields ? mergeFieldAnswer(fixFields.tree, fixFields.requests, parsed) : null;
@@ -21951,11 +24853,135 @@ function splitOversizedLeaves(layers, evidence, unitFiles, depth = 0) {
     return children.length >= 2 ? { id: l.id, name: l.name, purpose: l.purpose, calls: l.calls, children } : l;
   });
 }
+function systemFingerprintOf(evidence) {
+  const inputs = pictureInputsOf(evidence);
+  const known = fingerprints.get(evidence);
+  if (known && known.inputs.every((v, i) => v === inputs[i])) return known.value;
+  const hash = createHash2("sha256");
+  hash.update(`${SYSTEM_PICTURE_RULES}\0`);
+  feedCanonical(hash, {
+    repo: evidence.repoName,
+    purpose: evidence.projectPurpose,
+    modules: evidence.signature,
+    moduleEvidence: evidence.modules.filter((m) => !m.tooling).map(({ diffStatus: _d, nodeIds: _n, actions: _a, ...m }) => m),
+    runtime: evidence.runtime,
+    designDocs: evidence.designDocs,
+    skill: loadSystemPictureSkill()
+  });
+  const value = hash.digest("hex").slice(0, 24);
+  fingerprints.set(evidence, { inputs, value });
+  return value;
+}
+function pictureInputsOf(evidence) {
+  return [evidence.repoName, evidence.projectPurpose, evidence.signature, evidence.modules, evidence.runtime, evidence.designDocs];
+}
+function feedCanonical(hash, value) {
+  if (value === void 0 || value === null || typeof value !== "object") {
+    hash.update(value === void 0 ? "null" : JSON.stringify(value));
+    return;
+  }
+  if (Array.isArray(value)) {
+    hash.update("[");
+    value.forEach((v, i) => {
+      if (i > 0) hash.update(",");
+      feedCanonical(hash, v);
+    });
+    hash.update("]");
+    return;
+  }
+  if (value instanceof Set) {
+    feedCanonical(hash, Array.from(value, (v) => JSON.stringify(v)).sort());
+    return;
+  }
+  const entries = value instanceof Map ? Array.from(value.entries()).map(([k, v]) => [String(k), v]) : Object.entries(value);
+  hash.update(value instanceof Map ? "M{" : "{");
+  entries.filter(([, v]) => v !== void 0).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).forEach(([k, v], i) => {
+    hash.update(`${i > 0 ? "," : ""}${JSON.stringify(k)}:`);
+    feedCanonical(hash, v);
+  });
+  hash.update("}");
+}
+var SYSTEM_PICTURE_RULES = "picture-v4";
+var fingerprints = /* @__PURE__ */ new WeakMap();
+function loadSystemPictureSkill() {
+  return loadSkillMarkdown(
+    "molecode-system-picture",
+    "Draw the running system the way its authors do: actors from the ways in, stores and outside services as the code names them, zones for the boundaries parts run in, arrows only for the runtime path with a few plain words for what flows, and the central flow as a numbered sequence. Every arrow must be backed by the code."
+  );
+}
+function pictureFileFor(fingerprint2, language) {
+  return path22.join(getCacheDir(), `system-picture-${fingerprint2}-${language}.json`);
+}
+var PICTURES_REMEMBERED = 64;
+var MISSING_PICTURE_TTL_MS = 6e4;
+var picturesInMemory = /* @__PURE__ */ new Map();
+var picturesMissing = /* @__PURE__ */ new Map();
+var currentFingerprintOfRepo = /* @__PURE__ */ new Map();
+function remember2(map, key, value) {
+  map.delete(key);
+  map.set(key, value);
+  for (const oldest of map.keys()) {
+    if (map.size <= PICTURES_REMEMBERED) break;
+    map.delete(oldest);
+  }
+}
+function pictureKey(evidence) {
+  const language = evidence.language ?? DEFAULT_LANGUAGE;
+  const fingerprint2 = systemFingerprintOf(evidence);
+  if (currentFingerprintOfRepo.get(evidence.repoName) !== fingerprint2) {
+    for (const [key, missing] of picturesMissing) if (missing.repo === evidence.repoName) picturesMissing.delete(key);
+    remember2(currentFingerprintOfRepo, evidence.repoName, fingerprint2);
+  }
+  return { key: `${fingerprint2}-${language}`, fingerprint: fingerprint2, language };
+}
+function readCachedPicture(evidence) {
+  const { key, fingerprint: fingerprint2, language } = pictureKey(evidence);
+  const inMemory = picturesInMemory.get(key);
+  if (inMemory) return inMemory;
+  const missing = picturesMissing.get(key);
+  if (missing && Date.now() - missing.at < MISSING_PICTURE_TTL_MS) return null;
+  try {
+    const file = pictureFileFor(fingerprint2, language);
+    const cached = fs16.existsSync(file) ? JSON.parse(fs16.readFileSync(file, "utf8")) : null;
+    if (cached && cached.fingerprint === fingerprint2 && cached.language === language) {
+      picturesMissing.delete(key);
+      remember2(picturesInMemory, key, cached);
+      return cached;
+    }
+  } catch {
+  }
+  remember2(picturesMissing, key, { repo: evidence.repoName, at: Date.now() });
+  return null;
+}
+function savePicture(evidence, payload) {
+  const { key, fingerprint: fingerprint2, language } = pictureKey(evidence);
+  const entry = { fingerprint: fingerprint2, language, ...payload };
+  remember2(picturesInMemory, key, entry);
+  picturesMissing.delete(key);
+  writeJsonCacheAtomic(pictureFileFor(fingerprint2, language), entry);
+}
+function systemPictureState(evidence) {
+  if (!evidence.runtime) return "none";
+  const cached = readCachedPicture(evidence);
+  if (cached?.system) return "drawn";
+  return cached?.failedAt !== void 0 ? "failed" : "missing";
+}
+function forgetSystemPictureFailure(evidence) {
+  const cached = readCachedPicture(evidence);
+  if (!cached || cached.system) return;
+  const { key, fingerprint: fingerprint2, language } = pictureKey(evidence);
+  picturesInMemory.delete(key);
+  remember2(picturesMissing, key, { repo: evidence.repoName, at: Date.now() });
+  try {
+    fs16.rmSync(pictureFileFor(fingerprint2, language), { force: true });
+  } catch {
+  }
+}
 function architectureCacheKey(signature, language) {
   return `${signature}-${language}`;
 }
 function cacheFileFor(cacheKey) {
-  return path19.join(getCacheDir(), `architecture-${cacheKey}.json`);
+  return path22.join(getCacheDir(), `architecture-${cacheKey}.json`);
 }
 var acceptedInMemory = /* @__PURE__ */ new Map();
 function readCachedArchitecture(signature, language) {
@@ -21964,8 +24990,8 @@ function readCachedArchitecture(signature, language) {
   if (inMemory) return inMemory;
   try {
     const file = cacheFileFor(cacheKey);
-    if (!fs14.existsSync(file)) return null;
-    const cached = JSON.parse(fs14.readFileSync(file, "utf8"));
+    if (!fs16.existsSync(file)) return null;
+    const cached = JSON.parse(fs16.readFileSync(file, "utf8"));
     return cached.signature === signature && (cached.language ?? DEFAULT_LANGUAGE) === language && Array.isArray(cached.layers) ? cached : null;
   } catch {
     return null;
@@ -21973,11 +24999,26 @@ function readCachedArchitecture(signature, language) {
 }
 function loadCachedArchitecture(evidence) {
   const cached = readCachedArchitecture(evidence.signature, evidence.language ?? DEFAULT_LANGUAGE);
-  return cached ? finalizeArchitecture(cached.layers, evidence, new Map(cached.unitFiles), "ai", plainCallReasons(evidence)) : null;
+  if (!cached) return null;
+  const picture = evidence.runtime ? readCachedPicture(evidence)?.system : void 0;
+  return withPicture(
+    finalizeArchitecture(cached.layers, evidence, new Map(cached.unitFiles), "ai", plainCallReasons(evidence), picture),
+    picture ? systemFingerprintOf(evidence) : void 0
+  );
+}
+function withPicture(model, fingerprint2) {
+  return fingerprint2 && model.system ? { ...model, systemFingerprint: fingerprint2 } : model;
 }
 async function refineArchitectureWithAi(evidence, runner, options) {
-  const cached = loadCachedArchitecture(evidence);
-  if (cached) return cached;
+  const language = evidence.language ?? DEFAULT_LANGUAGE;
+  const cachedTree = readCachedArchitecture(evidence.signature, language);
+  if (cachedTree) {
+    if (systemPictureState(evidence) === "missing") {
+      const { input: input2 } = buildArchitectureOperationInput(evidence, buildDeterministicArchitectureDraft(evidence));
+      await drawAndSavePicture(evidence, input2, cachedTree.layers, runner, options);
+    }
+    return loadCachedArchitecture(evidence);
+  }
   if (!architectureNeedsAi(evidence)) return null;
   const startedAt = Date.now();
   const { input, unitFiles } = buildArchitectureOperationInput(evidence, buildDeterministicArchitectureDraft(evidence));
@@ -21993,28 +25034,84 @@ async function refineArchitectureWithAi(evidence, runner, options) {
   if (!result.approved || !result.output) return null;
   const layers = splitOversizedLeaves(result.output.layers, evidence, unitFiles);
   foldBeyondDepth(layers, ARCHITECTURE_LIMITS.maxDepth, new RepairLog());
-  const payload = {
+  saveArchitecture(evidence.signature, input.language, {
     signature: evidence.signature,
     language: input.language,
     unitFiles: Array.from(unitFiles.entries()),
     layers
-  };
-  const cacheKey = architectureCacheKey(evidence.signature, input.language);
+  });
+  recordArchitectureDuration(evidence.modules.length, Date.now() - startedAt);
+  if (evidence.runtime && systemPictureState(evidence) === "missing") {
+    await drawAndSavePicture(evidence, input, layers, runner, options);
+  }
+  return loadCachedArchitecture(evidence);
+}
+async function drawAndSavePicture(evidence, input, layers, runner, options) {
+  let stopped = false;
+  const startedAt = Date.now();
+  const system = await drawSystemPicture(input, layers, runner, {
+    ...options,
+    beforeEachCall: async () => {
+      const go = options?.beforeEachCall ? await options.beforeEachCall() : true;
+      if (!go) stopped = true;
+      return go;
+    }
+  });
+  if (stopped && !system) return;
+  savePicture(evidence, system ? { system } : { failedAt: Date.now() });
+  if (system) recordPictureDuration(Date.now() - startedAt);
+}
+function saveArchitecture(signature, language, payload) {
+  const cacheKey = architectureCacheKey(signature, language);
   acceptedInMemory.set(cacheKey, payload);
   writeJsonCacheAtomic(cacheFileFor(cacheKey), payload);
-  recordArchitectureDuration(evidence.modules.length, Date.now() - startedAt);
-  return finalizeArchitecture(layers, evidence, unitFiles, "ai", plainCallReasons(evidence));
+}
+async function drawSystemPicture(input, layers, runner, options) {
+  return await runSystemPhase(
+    systemContextOf(input, layers),
+    (prompt, opts) => runner(prompt, { cwd: options?.cwd, jsonMode: true, timeoutMs: opts?.timeoutMs }),
+    {
+      skillMarkdown: loadSystemPictureSkill(),
+      languageInstruction: renderLanguageInstruction(input.language),
+      parse: parseJsonObjectFromText,
+      log: options?.log,
+      beforeEachCall: options?.beforeEachCall
+    }
+  ) ?? void 0;
+}
+function systemContextOf(input, layers) {
+  const unitsUnder = (l) => l.children && l.children.length > 0 ? l.children.flatMap(unitsUnder) : l.units ?? [];
+  return {
+    language: input.language,
+    repoName: input.repoName,
+    ...input.projectPurpose ? { projectPurpose: input.projectPurpose } : {},
+    layers: layers.map((l) => ({ id: l.id, name: l.name, purpose: l.purpose, units: unitsUnder(l) })),
+    units: input.units.map((u) => ({
+      id: u.id,
+      title: u.title,
+      files: u.files,
+      uses: u.uses,
+      ...u.entryKind ? { entryKind: u.entryKind } : {},
+      ...u.externalSystems ? { externalSystems: u.externalSystems } : {},
+      ...u.runtime ? { runtime: u.runtime } : {},
+      ...u.doc ? { doc: u.doc } : {},
+      ...u.symbols ? { symbols: u.symbols } : {},
+      ...u.operations ? { operations: u.operations } : {}
+    })),
+    ...input.runtime ? { runtime: input.runtime } : {},
+    ...input.designDocs ? { designDocs: input.designDocs } : {}
+  };
 }
 function architectureNeedsAi(evidence) {
   return evidence.modules.some((m) => !m.tooling && !m.sharedKernel);
 }
 var MAX_TIMINGS = 12;
 function timingsFile() {
-  return path19.join(getCacheDir(), "architecture-timings.json");
+  return path22.join(getCacheDir(), "architecture-timings.json");
 }
 function readTimings() {
   try {
-    const raw = JSON.parse(fs14.readFileSync(timingsFile(), "utf8"));
+    const raw = JSON.parse(fs16.readFileSync(timingsFile(), "utf8"));
     return Array.isArray(raw) ? raw.filter((t) => typeof t?.modules === "number" && typeof t?.ms === "number" && t.modules > 0 && t.ms > 0) : [];
   } catch {
     return [];
@@ -22032,6 +25129,26 @@ function estimateArchitectureDuration(modules) {
 }
 var TYPICAL_MS_PER_MODULE = 500;
 var MIN_ESTIMATE_MS = 45e3;
+function pictureTimingsFile() {
+  return path22.join(getCacheDir(), "system-picture-timings.json");
+}
+function readPictureTimings() {
+  try {
+    const raw = JSON.parse(fs16.readFileSync(pictureTimingsFile(), "utf8"));
+    return Array.isArray(raw) ? raw.filter((ms) => typeof ms === "number" && ms > 0) : [];
+  } catch {
+    return [];
+  }
+}
+function recordPictureDuration(ms) {
+  if (ms <= 0) return;
+  writeJsonCacheAtomic(pictureTimingsFile(), [...readPictureTimings(), ms].slice(-MAX_TIMINGS));
+}
+function estimateSystemPictureDuration() {
+  const sorted = readPictureTimings().sort((a, b) => a - b);
+  return sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : TYPICAL_PICTURE_MS;
+}
+var TYPICAL_PICTURE_MS = 15e4;
 
 // src/core/shared-ai-run.ts
 var SharedAiRun = class {
@@ -22065,24 +25182,24 @@ function targetKey(target) {
 }
 
 // src/core/design-draft-store.ts
-import crypto7 from "node:crypto";
-import fs15 from "node:fs";
+import crypto8 from "node:crypto";
+import fs17 from "node:fs";
 import os9 from "node:os";
-import path20 from "node:path";
+import path23 from "node:path";
 function designDraftDir() {
   const home = process.env.MOLECODE_HOME?.trim() || os9.homedir();
-  return path20.join(home, ".molecode", "drafts");
+  return path23.join(home, ".molecode", "drafts");
 }
 function repoKey(repoPath) {
   try {
-    return fs15.realpathSync.native(path20.resolve(repoPath));
+    return fs17.realpathSync.native(path23.resolve(repoPath));
   } catch {
-    return path20.resolve(repoPath);
+    return path23.resolve(repoPath);
   }
 }
 function designDraftFile(repoPath) {
-  const hash = crypto7.createHash("sha256").update(repoKey(repoPath)).digest("hex").slice(0, 32);
-  return path20.join(designDraftDir(), `${hash}.json`);
+  const hash = crypto8.createHash("sha256").update(repoKey(repoPath)).digest("hex").slice(0, 32);
+  return path23.join(designDraftDir(), `${hash}.json`);
 }
 var KNOWN_OPS = /* @__PURE__ */ new Set([
   "add-layer",
@@ -22124,7 +25241,7 @@ function isDraft(value) {
 }
 function loadDesignDraft(repoPath) {
   try {
-    const stored = JSON.parse(fs15.readFileSync(designDraftFile(repoPath), "utf8"));
+    const stored = JSON.parse(fs17.readFileSync(designDraftFile(repoPath), "utf8"));
     return stored && stored.repoPath === repoKey(repoPath) && isDraft(stored.draft) ? withUsableHistory(stored.draft) : void 0;
   } catch {
     return void 0;
@@ -22132,26 +25249,26 @@ function loadDesignDraft(repoPath) {
 }
 function saveDesignDraft(repoPath, draft) {
   const file = designDraftFile(repoPath);
-  fs15.mkdirSync(path20.dirname(file), { recursive: true });
+  fs17.mkdirSync(path23.dirname(file), { recursive: true });
   const { stale: _stale, ...rest } = draft;
   const stored = { repoPath: repoKey(repoPath), draft: rest };
-  const tmp = `${file}.${crypto7.randomBytes(6).toString("hex")}.tmp`;
-  const fd = fs15.openSync(tmp, "wx", 384);
+  const tmp = `${file}.${crypto8.randomBytes(6).toString("hex")}.tmp`;
+  const fd = fs17.openSync(tmp, "wx", 384);
   try {
     try {
-      fs15.writeFileSync(fd, `${JSON.stringify(stored, null, 2)}
+      fs17.writeFileSync(fd, `${JSON.stringify(stored, null, 2)}
 `);
     } finally {
-      fs15.closeSync(fd);
+      fs17.closeSync(fd);
     }
-    fs15.renameSync(tmp, file);
+    fs17.renameSync(tmp, file);
   } catch (err) {
-    fs15.rmSync(tmp, { force: true });
+    fs17.rmSync(tmp, { force: true });
     throw err;
   }
 }
 function deleteDesignDraft(repoPath) {
-  fs15.rmSync(designDraftFile(repoPath), { force: true });
+  fs17.rmSync(designDraftFile(repoPath), { force: true });
 }
 
 // src/core/draft-ids.ts
@@ -22402,8 +25519,8 @@ function layerName(model, id, t) {
   if (id === ARCHITECTURE_ROOT_ID) return t("design.summary.topLevel");
   return findArchitectureLayer(model, id)?.name ?? id;
 }
-function baseName(path29) {
-  return path29.split("/").pop() || path29;
+function baseName(path31) {
+  return path31.split("/").pop() || path31;
 }
 function summarizeDesignDelta(delta, model, t) {
   const name = (id) => layerName(model, id, t);
@@ -22777,7 +25894,7 @@ function layersElsewhere(model, levelId) {
     }
   };
   visit(model.layers, [], 0, levelId === ARCHITECTURE_ROOT_ID);
-  return out.sort((a, b) => a.depth - b.depth).slice(0, MAX_ELSEWHERE).map(({ id, name, path: path29 }) => ({ id, name, path: path29 }));
+  return out.sort((a, b) => a.depth - b.depth).slice(0, MAX_ELSEWHERE).map(({ id, name, path: path31 }) => ({ id, name, path: path31 }));
 }
 function isAncestorOf(node, id) {
   return node.children.some((c) => c.id === id || isAncestorOf(c, id));
@@ -23104,8 +26221,8 @@ async function runDraftOperation(input, model, runner, options) {
 }
 
 // src/core/map-layers.ts
-import fs16 from "node:fs";
-import path21 from "node:path";
+import fs18 from "node:fs";
+import path24 from "node:path";
 var customProducers = [];
 function pushAnnotation(map, targetId, item) {
   if (!targetId) return;
@@ -23505,17 +26622,17 @@ function produceCoverageLayer(snapshot) {
   };
 }
 function loadUserFileLayers(repoPath, t) {
-  const layersDir = path21.join(repoPath, ".molecode", "layers");
-  if (!fs16.existsSync(layersDir)) {
+  const layersDir = path24.join(repoPath, ".molecode", "layers");
+  if (!fs18.existsSync(layersDir)) {
     return [];
   }
   const loaded = [];
   try {
-    const entries = fs16.readdirSync(layersDir).filter((f) => f.toLowerCase().endsWith(".json")).sort();
+    const entries = fs18.readdirSync(layersDir).filter((f) => f.toLowerCase().endsWith(".json")).sort();
     for (const file of entries) {
       try {
         const raw = JSON.parse(
-          fs16.readFileSync(path21.join(layersDir, file), "utf8")
+          fs18.readFileSync(path24.join(layersDir, file), "utf8")
         );
         if (!raw || typeof raw !== "object" || typeof raw.title !== "string") {
           continue;
@@ -24232,10 +27349,10 @@ function draftOverlay(snapshot, layerId, cardIds, t) {
 }
 
 // src/core/recent-targets.ts
-import path22 from "node:path";
+import path25 from "node:path";
 var MAX_RECENT_TARGETS = 12;
 function samePathKey(p) {
-  const normalized = path22.resolve(p);
+  const normalized = path25.resolve(p);
   return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 }
 function toRecentTarget(target, openedAt = /* @__PURE__ */ new Date()) {
@@ -24298,9 +27415,9 @@ function recordRecentTarget(target, options) {
 }
 
 // src/core/run-simulation.ts
-import crypto8 from "node:crypto";
-import fs17 from "node:fs";
-import path23 from "node:path";
+import crypto9 from "node:crypto";
+import fs19 from "node:fs";
+import path26 from "node:path";
 var RUN_SIMULATION_VERSION = "walkthrough-v2";
 var MAX_ATTEMPTS4 = 2;
 var MIN_STARTS = 2;
@@ -24763,10 +27880,10 @@ function journeyCodeNames(flow, nodes) {
   return names.filter((n) => n.length >= 3);
 }
 function simulationSignature(payload) {
-  return crypto8.createHash("sha256").update(`${RUN_SIMULATION_VERSION}:${JSON.stringify(payload)}`).digest("hex").slice(0, 32);
+  return crypto9.createHash("sha256").update(`${RUN_SIMULATION_VERSION}:${JSON.stringify(payload)}`).digest("hex").slice(0, 32);
 }
 function journeyContentFingerprint(flows, fileVersions) {
-  const hash = crypto8.createHash("sha256");
+  const hash = crypto9.createHash("sha256");
   for (const flow of flows) {
     hash.update(`${flow.id}\0`);
     for (const step of flow.steps) {
@@ -24777,12 +27894,12 @@ function journeyContentFingerprint(flows, fileVersions) {
   return hash.digest("hex").slice(0, 32);
 }
 function cacheFile(signature) {
-  return path23.join(getCacheDir(), "walkthrough", `${signature}.json`);
+  return path26.join(getCacheDir(), "walkthrough", `${signature}.json`);
 }
 function readSimulationCache(signature) {
   try {
     const file = cacheFile(signature);
-    return fs17.existsSync(file) ? JSON.parse(fs17.readFileSync(file, "utf8")) : null;
+    return fs19.existsSync(file) ? JSON.parse(fs19.readFileSync(file, "utf8")) : null;
   } catch {
     return null;
   }
@@ -24791,160 +27908,10 @@ function writeSimulationCache(signature, value) {
   writeJsonCacheAtomic(cacheFile(signature), value);
 }
 
-// src/core/design-docs.ts
-import fs18 from "node:fs";
-import path24 from "node:path";
-var MAX_DOC_FILES = 40;
-var MAX_DOC_BYTES = 2e5;
-var MAX_DOC_DEPTH = 4;
-var ROOT_DOC = /^(architecture|design|system[-_ ]?design|overview)\.md$/i;
-var DOC_DIRS = ["docs", "doc", "documentation", "adr", "adrs", "architecture", "design"];
-var SKIPPED_DIRS = /* @__PURE__ */ new Set(["node_modules", ".git", "dist", "build", "out", "media", "images", "img", "assets"]);
-function sectionsOf(source, markdown) {
-  const sections = [];
-  let heading = path24.posix.basename(source).replace(/\.mdx?$/i, "");
-  let lines = [];
-  let fenced = false;
-  const flush = () => {
-    const text = lines.join("\n").trim();
-    if (text) sections.push({ source, heading, text });
-    lines = [];
-  };
-  for (const line of markdown.split(/\r?\n/)) {
-    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-    const match = !fenced && line.match(/^#{1,4}\s+(.+?)\s*#*\s*$/);
-    if (match) {
-      flush();
-      heading = match[1];
-    } else {
-      lines.push(line);
-    }
-  }
-  flush();
-  return sections;
-}
-function isDocPath(rel) {
-  const parts = rel.split("/");
-  if (parts.length === 1) return ROOT_DOC.test(rel);
-  if (!DOC_DIRS.includes(parts[0].toLowerCase()) || parts.length > MAX_DOC_DEPTH + 2) return false;
-  if (parts.slice(0, -1).some((p) => p.startsWith(".") || SKIPPED_DIRS.has(p.toLowerCase()))) return false;
-  return /\.mdx?$/i.test(parts[parts.length - 1]);
-}
-function workingTreeDocs(repoPath) {
-  let root;
-  try {
-    root = fs18.realpathSync(repoPath);
-  } catch {
-    return [];
-  }
-  const inside = (full) => {
-    try {
-      const real = fs18.realpathSync(full);
-      return real === root || real.startsWith(root + path24.sep);
-    } catch {
-      return false;
-    }
-  };
-  const found = [];
-  const visit = (dir, depth) => {
-    if (depth > MAX_DOC_DEPTH + 1 || found.length >= MAX_DOC_FILES) return;
-    let names;
-    try {
-      names = fs18.readdirSync(dir).sort((a, b) => a.localeCompare(b));
-    } catch {
-      return;
-    }
-    for (const name of names) {
-      if (found.length >= MAX_DOC_FILES) return;
-      const full = path24.join(dir, name);
-      let stat;
-      try {
-        stat = fs18.lstatSync(full);
-      } catch {
-        continue;
-      }
-      if (stat.isSymbolicLink() || !inside(full)) continue;
-      const rel = path24.relative(root, full).replace(/\\/g, "/");
-      if (stat.isDirectory()) {
-        if (depth === 0 ? DOC_DIRS.includes(name.toLowerCase()) : isDocPath(`${rel}/x.md`)) visit(full, depth + 1);
-      } else if (stat.isFile() && stat.size <= MAX_DOC_BYTES && isDocPath(rel)) {
-        found.push({ rel, full, stamp: `${rel}:${stat.size}:${stat.mtimeMs}` });
-      }
-    }
-  };
-  visit(root, 0);
-  return found;
-}
-async function committedDocs(repoPath, revision) {
-  const tree = await runCmd("git", ["ls-tree", "-r", "-l", "--full-tree", revision], repoPath, 1e4);
-  if (tree.code !== 0) return [];
-  const blobs = tree.stdout.split("\n").map((line) => line.match(/^(\d+) blob ([0-9a-f]+)\s+(\d+)\t(.+)$/)).filter((m) => Boolean(m) && m[1] !== "120000" && Number(m[3]) <= MAX_DOC_BYTES && isDocPath(m[4])).slice(0, MAX_DOC_FILES);
-  const sections = [];
-  for (const [, , object, , rel] of blobs) {
-    const blob = await runCmd("git", ["cat-file", "blob", object], repoPath, 1e4);
-    if (blob.code === 0) sections.push(...sectionsOf(rel, blob.stdout));
-  }
-  return sections;
-}
-var cache2 = /* @__PURE__ */ new Map();
-async function readDesignDocs(repoPath, revision) {
-  if (revision && revision !== "WORKING") {
-    const resolved = await runCmd("git", ["rev-parse", "--verify", "--quiet", `${revision}^{commit}`], repoPath, 5e3);
-    const commit = resolved.code === 0 ? resolved.stdout.trim() : "";
-    if (!commit) return [];
-    const key2 = `${path24.resolve(repoPath)}@${commit}`;
-    const hit2 = cache2.get(key2);
-    if (hit2) return hit2.sections;
-    const sections2 = await committedDocs(repoPath, commit);
-    remember(key2, { stamp: commit, sections: sections2 });
-    return sections2;
-  }
-  const files = workingTreeDocs(repoPath);
-  const stamp = files.map((f) => f.stamp).join("|");
-  const key = path24.resolve(repoPath);
-  const hit = cache2.get(key);
-  if (hit && hit.stamp === stamp) return hit.sections;
-  const sections = files.flatMap(({ rel, full }) => {
-    try {
-      return sectionsOf(rel, fs18.readFileSync(full, "utf8"));
-    } catch {
-      return [];
-    }
-  });
-  remember(key, { stamp, sections });
-  return sections;
-}
-var MAX_CACHED_DOC_SETS = 16;
-function remember(key, value) {
-  cache2.delete(key);
-  cache2.set(key, value);
-  while (cache2.size > MAX_CACHED_DOC_SETS) cache2.delete(cache2.keys().next().value);
-}
-function designDocSectionsAbout(sections, names, options = {}) {
-  const { maxSections = 3, maxChars = 900 } = options;
-  const terms = new Set(names.flatMap((n) => splitWords(n)).filter((w) => w.length >= 4));
-  if (terms.size === 0) return [];
-  const scored = sections.map((section) => {
-    const headingWords = splitWords(section.heading);
-    const textWords = splitWords(section.text);
-    let score = 0;
-    for (const term of terms) {
-      if (headingWords.some((w) => sameWordFamily(w, term))) score += 3;
-      score += Math.min(3, textWords.filter((w) => sameWordFamily(w, term)).length);
-    }
-    return { section, score };
-  }).filter((s) => s.score >= 3).sort((a, b) => b.score - a.score);
-  return scored.slice(0, maxSections).map(({ section }) => ({
-    ...section,
-    text: section.text.length > maxChars ? `${section.text.slice(0, maxChars)}
-\u2026` : section.text
-  }));
-}
-
 // src/core/layer-explanation.ts
-import crypto9 from "node:crypto";
-import fs19 from "node:fs";
-import path25 from "node:path";
+import crypto10 from "node:crypto";
+import fs20 from "node:fs";
+import path27 from "node:path";
 var LAYER_EXPLANATION_VERSION = "layer-explanation-v10";
 var MAX_ATTEMPTS5 = 2;
 var MAX_MODULES = 16;
@@ -25164,7 +28131,7 @@ function buildLayerExplanationInput(snapshot, layerId, language, projectPurpose,
     new Set(
       files.flatMap((f) => {
         const nodes = nodesByFile.get(f) ?? [];
-        const stem = path25.posix.basename(f).replace(/\.[^.]+$/, "");
+        const stem = path27.posix.basename(f).replace(/\.[^.]+$/, "");
         return [stem, ...nodes.map((n) => n.name), ...nodes.flatMap((n) => n.methods.map((m) => m.name))];
       })
     )
@@ -25220,7 +28187,7 @@ function keyedTexts(value, idKey, textKey) {
   }
   return value && typeof value === "object" ? Object.entries(value) : [];
 }
-var escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+var escapeRegExp2 = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
 var BEFORE = "(?<![\\p{L}\\p{N}-])";
 var AFTER = "(?![\\p{L}\\p{N}-])";
 var AT_START = `^[\\s\\p{Pi}\\p{Ps}"'\xAB]*`;
@@ -25230,15 +28197,15 @@ function orderPatternsOf(language) {
   const known = orderPatterns.get(language);
   if (known) return known;
   const seq = LANGUAGES[language].sequence;
-  const prefix = seq.conjunction ? `(?:${escapeRegExp(seq.conjunction)})?` : "";
-  const any = (words) => words.map(escapeRegExp).join("|");
+  const prefix = seq.conjunction ? `(?:${escapeRegExp2(seq.conjunction)})?` : "";
+  const any = (words) => words.map(escapeRegExp2).join("|");
   const opened = (words, end) => words.length > 0 ? new RegExp(`${AT_START}${prefix}(?:${any(words)})${end}`, "iu") : null;
   const followers = [...seq.pronouns, ...seq.articles];
   const pronoun = (followers.length > 0 ? `|\\s+(?:${any(followers)})${AFTER}` : "") + (seq.verbForm ? `|\\s+${seq.verbForm}${AFTER}` : "");
   const lookalikes = seq.conditionLookalikes?.length ? `(?!(?:${any(seq.conditionLookalikes)})${AFTER})` : "";
   const conditions = [
-    ...seq.conditions.map((c) => `(?:${escapeRegExp(c)})${AFTER}`),
-    ...(seq.conditionPrefixes ?? []).map((c) => `${lookalikes}${escapeRegExp(c)}\\p{L}`)
+    ...seq.conditions.map((c) => `(?:${escapeRegExp2(c)})${AFTER}`),
+    ...(seq.conditionPrefixes ?? []).map((c) => `${lookalikes}${escapeRegExp2(c)}\\p{L}`)
   ];
   const patterns = {
     transitions: [
@@ -25486,19 +28453,19 @@ function layerExplanationSignature(evidence, scope) {
     journeys: input.journeys.map((j) => j.id),
     paths: input.paths.map((p) => ({ journeyId: p.journeyId, chained: p.chained, steps: p.steps.map((s) => s.stepId) }))
   };
-  const hash = crypto9.createHash("sha256");
-  hash.update(`${LAYER_EXPLANATION_VERSION}\0${path25.resolve(scope.repo)}\0${JSON.stringify(stable)}`);
+  const hash = crypto10.createHash("sha256");
+  hash.update(`${LAYER_EXPLANATION_VERSION}\0${path27.resolve(scope.repo)}\0${JSON.stringify(stable)}`);
   for (const file of [...files].sort()) hash.update(`\0${file}:${scope.fileVersions?.get(file) ?? ""}`);
   return hash.digest("hex").slice(0, 32);
 }
 function cacheFile2(signature) {
-  return path25.join(getCacheDir(), "layer-explanation", `${signature}.json`);
+  return path27.join(getCacheDir(), "layer-explanation", `${signature}.json`);
 }
 function readLayerExplanationCache(signature, evidence) {
   try {
     const file = cacheFile2(signature);
-    if (!fs19.existsSync(file)) return null;
-    const cached = JSON.parse(fs19.readFileSync(file, "utf8"));
+    if (!fs20.existsSync(file)) return null;
+    const cached = JSON.parse(fs20.readFileSync(file, "utf8"));
     return approvedExplanation(evidence.input, cached, evidence.codeNames);
   } catch {
     return null;
@@ -25618,12 +28585,12 @@ function keptOutPartOf(layer, model) {
   const own = new Set(files);
   const foldersOf = (file) => {
     const folders = [];
-    for (let dir = path26.posix.dirname(file.replace(/\\/g, "/")); dir !== "." && dir !== "/" && dir !== ""; dir = path26.posix.dirname(dir)) folders.push(dir);
+    for (let dir = path28.posix.dirname(file.replace(/\\/g, "/")); dir !== "." && dir !== "/" && dir !== ""; dir = path28.posix.dirname(dir)) folders.push(dir);
     return folders;
   };
   const shared = new Set(model.layers.flatMap(filesInLayer).filter((f) => !own.has(f)).flatMap(foldersOf));
   const owned = new Set(files.flatMap(foldersOf).filter((d) => !shared.has(d)));
-  return { name: layer.name, files, dirs: [...owned].filter((d) => !owned.has(path26.posix.dirname(d))) };
+  return { name: layer.name, files, dirs: [...owned].filter((d) => !owned.has(path28.posix.dirname(d))) };
 }
 var sameName2 = (a, b) => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
 function mentionsName(words, name) {
@@ -25631,7 +28598,19 @@ function mentionsName(words, name) {
   return name.length >= 3 && new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, "u").test(words.toLocaleLowerCase());
 }
 function partPrint(layer) {
-  return layer ? createHash2("sha1").update(filesInLayer(layer).slice().sort().join("\n")).digest("hex").slice(0, 16) : "";
+  return layer ? createHash3("sha1").update(filesInLayer(layer).slice().sort().join("\n")).digest("hex").slice(0, 16) : "";
+}
+function designDocsEnabled() {
+  return process.env.MOLECODE_READ_DESIGN_DOCS !== "0";
+}
+function withoutStalePicture(model, evidence) {
+  if (!model.system || model.systemFingerprint === systemFingerprintOf(evidence)) return model;
+  const { system: _stale, systemFingerprint: _drawnFrom, ...tree } = model;
+  return tree;
+}
+function aiLog(message) {
+  if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode:ai] ${message}
+`);
 }
 var MAX_DRAFT_REVISIONS = 20;
 function draftForScreen(draft) {
@@ -25720,9 +28699,9 @@ function cleanHumanSentence(raw) {
 }
 function readProjectDescription(repoPath, repoName) {
   try {
-    const pkgPath = path26.join(repoPath, "package.json");
-    if (fs20.existsSync(pkgPath)) {
-      const pkg = JSON.parse(fs20.readFileSync(pkgPath, "utf8"));
+    const pkgPath = path28.join(repoPath, "package.json");
+    if (fs21.existsSync(pkgPath)) {
+      const pkg = JSON.parse(fs21.readFileSync(pkgPath, "utf8"));
       if (typeof pkg.description === "string" && pkg.description.trim().length >= 16) {
         return `${repoName} \u2014 ${cleanHumanSentence(pkg.description)}`;
       }
@@ -25732,9 +28711,9 @@ function readProjectDescription(repoPath, repoName) {
   try {
     const readmeCandidates = ["README.md", "readme.md", "Readme.md"];
     for (const name of readmeCandidates) {
-      const p = path26.join(repoPath, name);
-      if (!fs20.existsSync(p)) continue;
-      const lines = fs20.readFileSync(p, "utf8").split(/\r?\n/);
+      const p = path28.join(repoPath, name);
+      if (!fs21.existsSync(p)) continue;
+      const lines = fs21.readFileSync(p, "utf8").split(/\r?\n/);
       for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("![") || trimmed.startsWith("[![") || trimmed.startsWith(">") || trimmed.startsWith("```") || trimmed.startsWith("|") || trimmed.startsWith("-")) {
@@ -26015,7 +28994,7 @@ var MoleCodeEngine = class extends EventEmitter {
     const openPullRequests = listForgeOpenPullRequests(resolvedTarget.repoPath, resolvedTarget.forge).catch(
       () => []
     );
-    const [analysis, capabilities] = await Promise.all([
+    const [analysis, capabilities, runtime, designDocs] = await Promise.all([
       analyzeRepositoryGraph(readAt, {
         forceWorkers: this.forceWorkers,
         onProgress: progress ? (done, total) => progress.report({ phase: "reading", done, total }) : void 0,
@@ -26025,7 +29004,11 @@ var MoleCodeEngine = class extends EventEmitter {
           await new Promise((resolve2) => setImmediate(resolve2));
         } : void 0
       }),
-      detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge)
+      detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge),
+      // Read beside the graph: routes, clients, hosts and stores say how the system runs.
+      // Both read the same code as the graph: the commit a pull request or branch is read at, or the working tree.
+      collectRuntimeFacts(resolvedTarget.repoPath, { revision: readAt.headRef, log: aiLog }).catch(() => void 0),
+      designDocsEnabled() ? readDesignDocs(resolvedTarget.repoPath, readAt.headRef).catch(() => []) : Promise.resolve([])
     ]);
     const listed = await Promise.race([openPullRequests, Promise.resolve(null)]);
     if (listed) {
@@ -26042,6 +29025,9 @@ var MoleCodeEngine = class extends EventEmitter {
       proseContext: analysis.proseContext,
       productNames: readProductNames(resolvedTarget.repoPath),
       projectDescription: readProjectDescription(resolvedTarget.repoPath, resolvedTarget.repoName),
+      // A library with no running system to speak of has no runtime facts, and no system picture to draw.
+      ...hasRuntimeFacts(runtime) ? { runtime } : {},
+      designDocs,
       prefetchScheduled: false,
       revision: { head: readAt.headRef, base: readAt.baseRef, files: analysis.headFileVersions }
     };
@@ -26126,6 +29112,8 @@ var MoleCodeEngine = class extends EventEmitter {
     };
     const evidence = collectArchitectureEvidence(snapshot);
     if (analysis.projectDescription) evidence.projectPurpose = analysis.projectDescription;
+    if (analysis.runtime) evidence.runtime = analysis.runtime;
+    if (analysis.designDocs && analysis.designDocs.length > 0) evidence.designDocs = analysis.designDocs;
     const architecture = loadCachedArchitecture(evidence) ?? buildDeterministicArchitecture(evidence);
     const semanticSignature = computeSemanticSignature(snapshot);
     const enrichment = loadCachedSemanticEnrichment(semanticSignature);
@@ -26146,12 +29134,12 @@ var MoleCodeEngine = class extends EventEmitter {
     this.architectureAiAvailable = this.aiAvailable(view.analysis) && !(process.env.MOLECODE_DISABLE_BG_AI === "1" && !this.aiCompleteFn);
     if (!sameTarget || !sameLanguage) this.architectureFailures.delete(architectureRunKey(view.evidence));
     const keepPrevious = sameTarget && previous?.source === "ai" && view.architecture.source === "deterministic" && this.architectureAiAvailable && architectureNeedsAi(view.evidence) && !this.architectureFailures.has(architectureRunKey(view.evidence));
-    this.architecture = keepPrevious ? previous : view.architecture;
+    this.architecture = keepPrevious ? withoutStalePicture(previous, view.evidence) : view.architecture;
     this.deterministicArchitecture = view.architecture;
     const primary = [];
     if (this.aiAvailable(view.analysis)) {
       const evidence = view.evidence;
-      const architectureRead = view.architecture.source === "deterministic" ? this.refineArchitectureInBackground(evidence, view.analysis.target.repoPath, this.architectureOnScreen(evidence)) : Promise.resolve();
+      const architectureRead = view.architecture.source === "deterministic" || systemPictureState(evidence) === "missing" ? this.refineArchitectureInBackground(evidence, view.analysis.target.repoPath, this.architectureOnScreen(evidence)) : Promise.resolve();
       this.foregroundArchitectureRead = architectureRead;
       primary.push(architectureRead);
       if (!view.enriched) {
@@ -26248,7 +29236,7 @@ var MoleCodeEngine = class extends EventEmitter {
       if (language === this.snapshot?.language) continue;
       const view = this.buildView(analysis, language);
       const stillWanted = () => !this.disposed && this.analysis === analysis;
-      if (view.architecture.source === "deterministic") {
+      if (view.architecture.source === "deterministic" || systemPictureState(view.evidence) === "missing") {
         await this.yieldToForegroundArchitecture();
         if (!stillWanted()) return;
         await this.refineArchitectureInBackground(view.evidence, analysis.target.repoPath, stillWanted);
@@ -26297,8 +29285,12 @@ var MoleCodeEngine = class extends EventEmitter {
     if (!model || !evidence || !architectureNeedsAi(evidence)) return void 0;
     const key = architectureRunKey(evidence);
     const updating = model.source === "ai" && (model.signature !== evidence.signature || model.language !== void 0 && evidence.language !== void 0 && model.language !== evidence.language);
-    if (model.source === "ai" && !updating) return void 0;
     const clock = this.architectureRunClock.get(key);
+    if (model.source === "ai" && !updating) {
+      if (!evidence.runtime || model.system) return void 0;
+      if (clock) return { state: "reading", ...clock, moduleCount: evidence.modules.length, updating: true, drawingPicture: true };
+      return systemPictureState(evidence) === "failed" ? { state: "failed", updating: true, drawingPicture: true } : void 0;
+    }
     if (clock) {
       return { state: "reading", ...clock, moduleCount: evidence.modules.length, ...updating ? { updating } : {} };
     }
@@ -26318,6 +29310,7 @@ var MoleCodeEngine = class extends EventEmitter {
     const evidence = this.latestArchitectureEvidence;
     if (!evidence || !this.architectureAiAvailable || !this.snapshot) return false;
     this.architectureFailures.delete(architectureRunKey(evidence));
+    forgetSystemPictureFailure(evidence);
     const read = this.refineArchitectureInBackground(
       evidence,
       this.snapshot.target.repoPath,
@@ -26349,16 +29342,14 @@ var MoleCodeEngine = class extends EventEmitter {
       this.architectureRuns.delete(runKey);
       this.architectureRunClock.delete(runKey);
     };
+    const pictureOnly = loadCachedArchitecture(evidence) !== null;
     this.architectureRunClock.set(runKey, {
       startedAt: Date.now(),
-      estimateMs: estimateArchitectureDuration(evidence.modules.length)
+      estimateMs: pictureOnly ? estimateSystemPictureDuration() : estimateArchitectureDuration(evidence.modules.length)
     });
     const run = refineArchitectureWithAi(evidence, this.aiCompleteFn ?? completePrompt, {
       cwd: repoPath,
-      log: (message) => {
-        if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode:ai] ${message}
-`);
-      },
+      log: aiLog,
       beforeEachCall: async () => {
         stopped = this.disposed || !shared.wanted();
         if (stopped) leave();
@@ -26388,8 +29379,12 @@ var MoleCodeEngine = class extends EventEmitter {
         return;
       }
       if (!onScreen || latest.signature !== model.signature) return;
-      this.architecture = loadCachedArchitecture(latest) ?? model;
+      this.architecture = withoutStalePicture(loadCachedArchitecture(latest) ?? model, latest);
       this.publish(this.snapshot);
+      const newer = latest.runtime !== void 0 && systemFingerprintOf(latest) !== systemFingerprintOf(evidence) && systemPictureState(latest) === "missing";
+      if (newer) {
+        void this.refineArchitectureInBackground(latest, this.snapshot.target.repoPath, this.architectureOnScreen(latest));
+      }
     });
     this.architectureRuns.set(runKey, shared.start(run));
     return run;
@@ -27346,11 +30341,11 @@ var MoleCodeEngine = class extends EventEmitter {
   }
   setupWatcher(repoPath) {
     this.stopWatcher();
-    if (!fs20.existsSync(repoPath)) {
+    if (!fs21.existsSync(repoPath)) {
       return;
     }
     try {
-      this.watcher = fs20.watch(
+      this.watcher = fs21.watch(
         repoPath,
         { recursive: true },
         (_eventType, filename) => {
@@ -27405,11 +30400,11 @@ function reviewedPlace(target) {
       return { startPoint: "HEAD", targetBranch: target.currentBranch || target.defaultBranch };
   }
 }
-var fingerprints = /* @__PURE__ */ new WeakMap();
+var fingerprints2 = /* @__PURE__ */ new WeakMap();
 function architectureFingerprint(model) {
-  const known = fingerprints.get(model);
+  const known = fingerprints2.get(model);
   if (known) return known;
-  const hash = createHash2("sha256");
+  const hash = createHash3("sha256");
   const walk = (layers) => {
     for (const l of layers) {
       hash.update(`${l.id}[${l.modules.join(",")}](`);
@@ -27419,7 +30414,7 @@ function architectureFingerprint(model) {
   };
   walk(model.layers);
   const print = hash.digest("hex").slice(0, 16);
-  fingerprints.set(model, print);
+  fingerprints2.set(model, print);
   return print;
 }
 function refusedRun(mode, error, failure) {
@@ -27445,9 +30440,9 @@ function reviewedTargetOf(target) {
 }
 
 // src/server/http-server.ts
-import fs22 from "node:fs";
+import fs23 from "node:fs";
 import http from "node:http";
-import path28 from "node:path";
+import path30 from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 
 // src/core/ask-stream.ts
@@ -27512,19 +30507,19 @@ function uninstallIntegrations(requested, options) {
 }
 
 // src/server/directory-browser.ts
-import fs21 from "node:fs";
+import fs22 from "node:fs";
 import os10 from "node:os";
-import path27 from "node:path";
+import path29 from "node:path";
 var MAX_ENTRIES = 500;
 function isGitRepositoryFolder(dirPath) {
-  return fs21.existsSync(path27.join(dirPath, ".git"));
+  return fs22.existsSync(path29.join(dirPath, ".git"));
 }
 function listRoots(platform) {
   if (platform !== "win32") return ["/"];
   const drives = [];
   for (let code = "A".charCodeAt(0); code <= "Z".charCodeAt(0); code += 1) {
     const drive = `${String.fromCharCode(code)}:\\`;
-    if (fs21.existsSync(drive)) drives.push(drive);
+    if (fs22.existsSync(drive)) drives.push(drive);
   }
   return drives;
 }
@@ -27532,27 +30527,27 @@ function listDirectory(requestedPath, options = {}) {
   const home = options.homeDir ?? os10.homedir();
   const platform = options.platform ?? process.platform;
   const typed = requestedPath?.trim() ? normalizeLocalPathInput(requestedPath, home) : home;
-  const dirPath = path27.resolve(home, typed);
-  if (!fs21.existsSync(dirPath)) {
+  const dirPath = path29.resolve(home, typed);
+  if (!fs22.existsSync(dirPath)) {
     throw pathNotFound(dirPath);
   }
-  if (!fs21.statSync(dirPath).isDirectory()) {
+  if (!fs22.statSync(dirPath).isDirectory()) {
     throw notADirectory(dirPath);
   }
   const entries = [];
   let dirents;
   try {
-    dirents = fs21.readdirSync(dirPath, { withFileTypes: true });
+    dirents = fs22.readdirSync(dirPath, { withFileTypes: true });
   } catch {
     throw notReadable(dirPath);
   }
   for (const dirent of dirents) {
     if (dirent.name.startsWith(".")) continue;
-    const childPath = path27.join(dirPath, dirent.name);
+    const childPath = path29.join(dirPath, dirent.name);
     let isDirectory = dirent.isDirectory();
     if (!isDirectory && dirent.isSymbolicLink()) {
       try {
-        isDirectory = fs21.statSync(childPath).isDirectory();
+        isDirectory = fs22.statSync(childPath).isDirectory();
       } catch {
         isDirectory = false;
       }
@@ -27566,7 +30561,7 @@ function listDirectory(requestedPath, options = {}) {
     if (entries.length >= MAX_ENTRIES) break;
   }
   entries.sort((a, b) => a.name.localeCompare(b.name, void 0, { sensitivity: "base" }));
-  const parent = path27.dirname(dirPath);
+  const parent = path29.dirname(dirPath);
   return {
     path: dirPath,
     ...parent !== dirPath ? { parent } : {},
@@ -27578,7 +30573,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "8b314038c088" : "dev";
+var BUILD_ID = true ? "8b151c7d0271" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {
@@ -27593,15 +30588,15 @@ var MIME_TYPES = {
   ".woff2": "font/woff2"
 };
 function resolveDefaultStaticDir() {
-  const here = path28.dirname(fileURLToPath5(import.meta.url));
+  const here = path30.dirname(fileURLToPath5(import.meta.url));
   const candidates = [
-    path28.join(here, "public"),
-    path28.join(here, "..", "dist", "public"),
-    path28.join(here, "..", "..", "dist", "public"),
-    path28.join(process.cwd(), "dist", "public")
+    path30.join(here, "public"),
+    path30.join(here, "..", "dist", "public"),
+    path30.join(here, "..", "..", "dist", "public"),
+    path30.join(process.cwd(), "dist", "public")
   ];
   for (const dir of candidates) {
-    if (fs22.existsSync(path28.join(dir, "index.html"))) {
+    if (fs23.existsSync(path30.join(dir, "index.html"))) {
       return dir;
     }
   }
@@ -28443,24 +31438,24 @@ data: ${JSON.stringify({ connected: true })}
       const staticDir = options.staticDir ?? resolveDefaultStaticDir();
       if (staticDir) {
         const relReq = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-        const resolvedAsset = path28.resolve(staticDir, relReq);
-        if (resolvedAsset.startsWith(path28.resolve(staticDir)) && fs22.existsSync(resolvedAsset) && fs22.statSync(resolvedAsset).isFile()) {
-          const ext = path28.extname(resolvedAsset).toLowerCase();
+        const resolvedAsset = path30.resolve(staticDir, relReq);
+        if (resolvedAsset.startsWith(path30.resolve(staticDir)) && fs23.existsSync(resolvedAsset) && fs23.statSync(resolvedAsset).isFile()) {
+          const ext = path30.extname(resolvedAsset).toLowerCase();
           res.writeHead(200, {
             "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
             "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600"
           });
-          fs22.createReadStream(resolvedAsset).pipe(res);
+          fs23.createReadStream(resolvedAsset).pipe(res);
           return;
         }
         if (!pathname.startsWith("/api/")) {
-          const indexFile = path28.join(staticDir, "index.html");
-          if (fs22.existsSync(indexFile)) {
+          const indexFile = path30.join(staticDir, "index.html");
+          if (fs23.existsSync(indexFile)) {
             res.writeHead(200, {
               "Content-Type": "text/html; charset=utf-8",
               "Cache-Control": "no-cache"
             });
-            fs22.createReadStream(indexFile).pipe(res);
+            fs23.createReadStream(indexFile).pipe(res);
             return;
           }
         }

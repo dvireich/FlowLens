@@ -43,6 +43,13 @@ export interface ContextCardModel {
   /** For an architecture layer: how many modules it holds, with its sub-layers. */
   moduleCount?: number;
   improvements: Array<Pick<ImprovementRecommendation, "id" | "title">>;
+  /** For the system's central flow: its steps in order, the shown one with the files that do it. */
+  sequence?: {
+    active: number;
+    steps: Array<{ from: string; to: string; label: string; files: string[] }>;
+  };
+  /** For a store or outside service on the system picture: the files that use it. */
+  usedByFiles?: string[];
   canDive: boolean;
   canViewCode: boolean;
   scope: ComposerScope;
@@ -170,6 +177,53 @@ export function resolveContextCard(
       };
     }
 
+    case "system-flow": {
+      const model = snapshot.architecture;
+      const flow = model?.system?.centralFlow;
+      if (!model || !flow || flow.steps.length === 0) return null;
+      const index = indexArchitecture(model.layers);
+      const nameOf = (id: string) =>
+        index.byId.get(id)?.name ?? model.system?.nodes.find((n) => n.id === id)?.name ?? id;
+      const active = Math.max(0, Math.min(flow.steps.length - 1, selected.step));
+      const step = flow.steps[active]!;
+      const file = step.modules.find((f) => findNodeForFile(snapshot, f));
+      return {
+        kindLabel: translate("contextCard.kinds.systemFlow"),
+        title: flow.title,
+        sentence: translate("contextCard.systemFlow.sentence", { count: flow.steps.length }),
+        sequence: {
+          active,
+          steps: flow.steps.map((s) => ({ from: nameOf(s.from), to: nameOf(s.to), label: s.label, files: s.modules }))
+        },
+        improvements: [],
+        canDive: false,
+        canViewCode: Boolean(file),
+        scope: {
+          targetType: "stage",
+          targetId: `system-flow:${active}`,
+          label: `${flow.title}: ${step.label}`,
+          filePath: file ?? step.modules[0]
+        }
+      };
+    }
+
+    case "system-node": {
+      const model = snapshot.architecture;
+      const node = model?.system?.nodes.find((n) => n.id === selected.id);
+      if (!model || !node) return null;
+      const files = node.modules ?? [];
+      const file = files.find((f) => findNodeForFile(snapshot, f));
+      return {
+        kindLabel: translate(`architecture.system.kinds.${node.kind}`),
+        title: node.name,
+        sentence: firstSentence(node.purpose) || translate(`contextCard.systemNode.${node.kind}`),
+        ...(files.length > 0 ? { usedByFiles: files } : {}),
+        improvements: pickImprovements(snapshot, (imp) => imp.affectedFiles.some((f) => files.includes(f.replace(/\\/g, "/")))),
+        canDive: false,
+        canViewCode: Boolean(file),
+        scope: { targetType: "stage", targetId: `system-node:${node.id}`, label: node.name, filePath: file ?? files[0] }
+      };
+    }
     case "scenario": {
       const scenario = scenarios.find((s) => s.id === selected.id);
       if (!scenario) return null;

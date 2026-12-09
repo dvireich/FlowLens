@@ -81,22 +81,26 @@ export function ArchitectureReadStatus({
       : undefined
   );
   if (refinement.state === "reading") {
-    const phase = refinement.updating
-      ? t("architecture.reading.updatingPhase")
-      : roughMeanwhile
-        ? t("architecture.reading.roughMeanwhile")
-        : overdue
-          ? t("architecture.reading.longer")
-          : refinement.attempt && refinement.maxAttempts
-            ? t("architecture.reading.revising", { attempt: refinement.attempt, max: refinement.maxAttempts })
-            : t("architecture.reading.phase", { count: refinement.moduleCount ?? 0 });
+    const phase = refinement.drawingPicture
+      ? t("architecture.reading.picturePhase")
+      : refinement.updating
+        ? t("architecture.reading.updatingPhase")
+        : roughMeanwhile
+          ? t("architecture.reading.roughMeanwhile")
+          : overdue
+            ? t("architecture.reading.longer")
+            : refinement.attempt && refinement.maxAttempts
+              ? t("architecture.reading.revising", { attempt: refinement.attempt, max: refinement.maxAttempts })
+              : t("architecture.reading.phase", { count: refinement.moduleCount ?? 0 });
     return (
       <WorkingLine
         testId="arch-read-status"
         title={
-          refinement.updating
-            ? t("architecture.reading.updatingTitle")
-            : t("architecture.reading.title", { repo: repoName })
+          refinement.drawingPicture
+            ? t("architecture.reading.pictureTitle", { repo: repoName })
+            : refinement.updating
+              ? t("architecture.reading.updatingTitle")
+              : t("architecture.reading.title", { repo: repoName })
         }
         phase={phase}
         startedAt={refinement.startedAt}
@@ -108,8 +112,12 @@ export function ArchitectureReadStatus({
     <WorkingLine
       testId="arch-rough-notice"
       tone="notice"
-      title={t("architecture.reading.roughTitle")}
-      phase={t("architecture.reading.roughFailed", { repo: repoName })}
+      title={refinement.drawingPicture ? t("architecture.reading.pictureFailedTitle") : t("architecture.reading.roughTitle")}
+      phase={
+        refinement.drawingPicture
+          ? t("architecture.reading.pictureFailed", { repo: repoName })
+          : t("architecture.reading.roughFailed", { repo: repoName })
+      }
       onRetry={onRetry}
     />
   );

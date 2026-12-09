@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { getCacheDir, type PromptCompletionFn, writeJsonCacheAtomic } from "./ai-enricher.js";
@@ -20,7 +21,16 @@ import {
 } from "./architecture-model.js";
 import { describeFailure, parseJsonObjectFromText, summarizeKinds } from "./comprehension-operation.js";
 import { renderLanguageInstruction } from "./language.js";
+import type { DesignDocSection } from "./design-docs.js";
 import { loadSkillMarkdown } from "./skill-loader.js";
+import {
+  runSystemPhase,
+  summarizeRuntime,
+  type RuntimeOverview,
+  type SystemContext,
+  type SystemDraft,
+  type UnitRuntime
+} from "./system-picture.js";
 import { collapseWhitespace, fitLabel, fitSentences, readableId, tidyLabel } from "./text-fit.js";
 import type { ArchitectureModel, TriggerKind } from "./types.js";
 import { DEFAULT_LANGUAGE, type LanguageCode } from "../i18n/index.js";
@@ -36,6 +46,13 @@ const MAX_WHY_LENGTH = 160;
 const MAX_IDENTIFIERS_IN_PROSE = 2;
 // The whole tree is one large answer; slow providers have needed just over four minutes for it.
 const AI_CALL_TIMEOUT_MS = 480_000;
+/** Prompts longer than this get more time, in proportion: a large repository's tree is a longer answer. */
+const TIMEOUT_BASE_PROMPT_CHARS = 120_000;
+const MAX_TREE_TIMEOUT_MS = 900_000;
+
+function treeTimeoutFor(promptChars: number): number {
+  return Math.min(MAX_TREE_TIMEOUT_MS, Math.round(AI_CALL_TIMEOUT_MS * Math.max(1, promptChars / TIMEOUT_BASE_PROMPT_CHARS)));
+}
 
 /** Typed input of the architecture operation: the deterministic evidence about the codebase. */
 export interface ArchitectureOperationInput {
@@ -77,7 +94,13 @@ export interface ArchitectureOperationInput {
     usedBy?: string[];
     /** Ids of the units it imports or calls: the real dependency graph (shared-kernel units are left out). */
     uses: string[];
+    /** What it does at run time: processes it runs in, routes it serves, calls it makes, stores, background work, trust. */
+    runtime?: UnitRuntime;
   }>;
+  /** The running system as the code declares it: processes, resources, wiring, runtime calls between units. */
+  runtime?: RuntimeOverview;
+  /** The repository's own design docs, when it has any: a hint for names, never a replacement for the code. */
+  designDocs?: DesignDocSection[];
   /** Separately built packages or services detected from their manifests. */
   subsystems?: Array<{ id: string; name: string; rootPath: string }>;
   /** User journeys and the units each runs through. */
@@ -93,9 +116,10 @@ export interface ArchitectureOperationInput {
   };
 }
 
-/** Typed output: the layer tree, big picture first. */
+/** Typed output: the layer tree, big picture first, and the system picture around its top level. */
 export interface ArchitectureOperationOutput {
   layers: ArchitectureDraftLayer[];
+  system?: SystemDraft;
 }
 
 export interface ArchitectureOperationResult {
@@ -235,6 +259,7 @@ export function buildArchitectureOperationInput(
 
   const unitIsKernel = (files: readonly string[]): boolean => files.length > 0 && files.every((f) => kernel.has(f));
   const kernelUnits = new Set(Array.from(unitFiles.entries()).filter(([, files]) => unitIsKernel(files)).map(([id]) => id));
+  const runtime = summarizeRuntime(evidence.runtime, unitFiles);
   const units: ArchitectureOperationInput["units"] = Array.from(unitFiles.entries()).map(([id, files]) => {
     const uses = new Set<string>();
     for (const f of files) {
@@ -254,6 +279,7 @@ export function buildArchitectureOperationInput(
     const externalSystems = Array.from(new Set(members.flatMap((m) => m.externalSystems))).map(
       (k) => EXTERNAL_SYSTEM_LABELS[k]
     );
+    const entryKind = single ? single.triggerKind : mostCommon(members.map((m) => m.triggerKind).filter((k): k is TriggerKind => Boolean(k)));
     return {
       id,
       files: files.slice(0, 20),
@@ -261,12 +287,13 @@ export function buildArchitectureOperationInput(
       title: single?.title ?? groupLabel.get(id) ?? id,
       ...(single && single.symbols.length > 0 ? { symbols: single.symbols.slice(0, 5) } : {}),
       ...(single?.doc ? { doc: single.doc } : {}),
-      ...(single?.triggerKind ? { entryKind: single.triggerKind } : {}),
+      ...(entryKind ? { entryKind } : {}),
       ...(single && single.operations.length > 0 ? { operations: single.operations } : {}),
       ...(externalSystems.length > 0 ? { externalSystems } : {}),
       ...(kernelUnits.has(id) ? { sharedKernel: true as const, usedBy } : {}),
       ...(single?.reExportsOnly ? { reExportsOnly: true as const } : {}),
-      uses: Array.from(uses).sort()
+      uses: Array.from(uses).sort(),
+      ...(runtime.perUnit.has(id) ? { runtime: runtime.perUnit.get(id)! } : {})
     };
   });
 
@@ -276,6 +303,8 @@ export function buildArchitectureOperationInput(
     ...(evidence.projectPurpose ? { projectPurpose: evidence.projectPurpose } : {}),
     units,
     ...(evidence.subsystems.length > 0 ? { subsystems: evidence.subsystems } : {}),
+    ...(runtime.overview ? { runtime: runtime.overview } : {}),
+    ...(evidence.designDocs && evidence.designDocs.length > 0 ? { designDocs: evidence.designDocs } : {}),
     flows: evidence.flows.map((f) => ({
       id: f.id,
       title: f.title,
@@ -287,7 +316,7 @@ export function buildArchitectureOperationInput(
       // Shared type units cannot be a layer on their own, so only behaviour units can make up top layers.
       topLevelLayers: [
         Math.min(ARCHITECTURE_LIMITS.topMinChildren, units.filter((u) => !u.sharedKernel).length),
-        ARCHITECTURE_LIMITS.maxChildren
+        ARCHITECTURE_LIMITS.topMaxChildren
       ],
       childrenPerLayer: [ARCHITECTURE_LIMITS.innerMinChildren, ARCHITECTURE_LIMITS.maxChildren],
       maxFilesPerLeaf: ARCHITECTURE_LIMITS.leafMaxFiles,
@@ -295,6 +324,15 @@ export function buildArchitectureOperationInput(
     }
   };
   return { input, unitFiles };
+}
+
+/** The value that occurs most often (the first of the most common), or undefined for none. */
+function mostCommon<T>(values: readonly T[]): T | undefined {
+  const counts = new Map<T, number>();
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+  let best: T | undefined;
+  for (const [v, n] of counts) if (best === undefined || n > counts.get(best)!) best = v;
+  return best;
 }
 
 function unitVocabulary(unit: ArchitectureOperationInput["units"][number]): string[] {
@@ -308,7 +346,8 @@ function unitVocabulary(unit: ArchitectureOperationInput["units"][number]): stri
       unit.doc ?? "",
       unit.entryKind ?? "",
       entryLabel,
-      ...(unit.externalSystems ?? [])
+      ...(unit.externalSystems ?? []),
+      ...(unit.runtime ? [JSON.stringify(unit.runtime)] : [])
     ].join(" ")
   );
 }
@@ -598,7 +637,7 @@ function foldBeyondDepth(layers: ArchitectureDraftLayer[], maxDepth: number, rep
   fold(layers, 0);
 }
 
-/** A name written as a kebab-case id ("factory-agent-publication") instead of words. */
+/** A name written as a kebab-case id ("order-status-publisher") instead of words. */
 const ID_LIKE_NAME = /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/;
 
 /** True when every word of the id is a whole word of the name: the id is then the model's own short form of it. */
@@ -773,7 +812,7 @@ function renderPrompt(
   const [childMin, childMax] = input.limits.childrenPerLayer;
   const lines = [
     "# Mission",
-    "Cut this codebase into its real architecture layers the way an engineer explains a design: the big picture first, then each layer split into the sub-layers it is made of, down to small cohesive groups of modules. Success: a newcomer reading only the layer names, purposes and calls understands how the code is structured and which part calls which.",
+    "Cut this codebase into its real architecture layers the way its authors explain their design: the big picture first, then each layer split into the sub-layers it is made of, down to small cohesive groups of modules. The top level is the system's main running parts, the boxes the authors would draw on the first diagram of their design doc: the parts a request passes through at run time and the parts that run on their own, not groups of files that merely import each other. Success: a newcomer reading only the layer names, purposes and calls understands how the system runs and which part calls which.",
     "",
     "# Skill: molecode-architecture",
     skillMarkdown,
@@ -782,8 +821,8 @@ function renderPrompt(
     renderLanguageInstruction(input.language),
     "",
     "# Instructions",
-    `1. Read the JSON input on the last line (attempt ${attempt} of ${MAX_ATTEMPTS}). \`units\` are the product's modules with what the code says about them (files, types, functions, docs, entry kinds, outside systems), \`uses\` is the real import and call graph, \`flows\` are the user journeys and \`draft\` is a machine grouping from folders and the graph: use it to see what exists, then regroup and rename freely. Tooling outside the product is already set aside. You may open the files in the repository when a unit's evidence is not enough.`,
-    `2. Decide the top level first: ${topMin} to ${topMax} layers that together are the whole product.`,
+    `1. Read the JSON input on the last line (attempt ${attempt} of ${MAX_ATTEMPTS}). \`units\` are the product's modules with what the code says about them (files, types, functions, docs, entry kinds, outside systems, and \`runtime\`: the processes a unit runs in, the routes it serves, the calls it makes to other units and outside hosts, the stores it uses, its background work and where it checks trust), \`uses\` is the real import and call graph, \`runtime\` at the top is the running system (processes, the resources an app host or template declares, their wiring, unit-to-unit calls at run time), \`flows\` are the user journeys and \`draft\` is a machine grouping from folders and the graph: use it to see what exists, then regroup and rename freely.${input.designDocs?.length ? " `designDocs` are the authors' own design docs: prefer their names for parts the code confirms." : ""} Tooling outside the product is already set aside. You may open the files in the repository when a unit's evidence is not enough.`,
+    `2. Decide the top level first: ${topMin} to ${topMax} layers that together are the whole product, cut along how it runs: a part that serves its own routes, runs in its own process or container, keeps its own store, or sits on the request path between two others is a top-level box of its own; code shared by several running parts goes with the part that owns it or into one foundation layer. Routes that serve different callers (people who manage the product, versus the product's own runtime traffic) are different boxes even when one process hosts both: draw the responsibilities, and the system picture shows which process holds them. Order them along the path a request takes.`,
     `3. Split every layer that holds more than ${input.limits.maxFilesPerLeaf} files into ${childMin} to ${childMax} sub-layers, and keep going until each leaf is a small cohesive group. Let the code decide the depth of each branch. Units marked \`sharedKernel\` are shared types: put each in a leaf of the layer whose modules use it most, never in a layer of their own.`,
     `4. Give each layer a name and a purpose, following the skill and the language rule. ${namingRule(input)}`,
     "5. For each layer list `calls` to the sibling layers it really depends on (one of its units uses one of theirs), each with a short plain `why`. Siblings are the layers with the same parent (for top-level layers, the other top-level layers): a sub-layer never lists a call to a layer outside its parent, because that dependency is already drawn one level up between their ancestors. Calls the graph does not back are dropped, and real ones you leave out are added for you, so spend your care on the why.",
@@ -992,7 +1031,7 @@ export async function runArchitectureOperation(
         ? renderFieldFixPrompt(input, skill, fixFields.tree, fixFields.requests, attempt, fieldAnswerUnreadable)
         : renderPrompt(input, skill, attempt, issues, lastSubmission);
       const completion = await runner(prompt, {
-        timeoutMs: options?.timeoutMs ?? (fixFields ? FIELD_FIX_TIMEOUT_MS : AI_CALL_TIMEOUT_MS)
+        timeoutMs: options?.timeoutMs ?? (fixFields ? FIELD_FIX_TIMEOUT_MS : treeTimeoutFor(prompt.length))
       });
       const parsed = parseJsonObjectFromText(completion.text);
       const fieldAnswer = fixFields ? mergeFieldAnswer(fixFields.tree, fixFields.requests, parsed) : null;
@@ -1053,6 +1092,193 @@ interface CachedArchitecture {
   layers: ArchitectureDraftLayer[];
 }
 
+/**
+ * The system picture is kept apart from the tree: the tree belongs to the module set, the picture
+ * to exactly what the code says about the running system (and the docs, when read). A new route
+ * redraws the picture without reading the whole tree again, and a picture is never shown over
+ * evidence it was not drawn from.
+ */
+interface CachedSystemPicture {
+  fingerprint: string;
+  language: LanguageCode;
+  system?: SystemDraft;
+  /** Drawing failed for this exact evidence: asked again only when the evidence changes or the user asks. */
+  failedAt?: number;
+}
+
+/** Whether the map has a system picture to show, to draw, or none to draw (no runtime facts). */
+export type SystemPictureState = "none" | "drawn" | "missing" | "failed";
+
+/**
+ * The exact evidence a system picture is drawn from, scoped to its repository: everything the picture
+ * phase puts in its prompt or its validator consults (the module set the tree was read for, what the
+ * modules say, the runtime facts, the design docs, the skill and the validation rules). The runtime
+ * facts and docs are hashed whole, as a canonical serialization, so a fact the picture reads but no
+ * one listed here (who may call a route, a worker, the handler a call reaches) still changes the key.
+ * Of each module, only what changes with the diff alone and never reaches the picture is left out.
+ */
+export function systemFingerprintOf(evidence: ArchitectureEvidence): string {
+  const inputs = pictureInputsOf(evidence);
+  const known = fingerprints.get(evidence);
+  if (known && known.inputs.every((v, i) => v === inputs[i])) return known.value;
+  const hash = createHash("sha256");
+  // The rules a picture must pass: a picture accepted under older rules is drawn again.
+  hash.update(`${SYSTEM_PICTURE_RULES}\0`);
+  feedCanonical(hash, {
+    repo: evidence.repoName,
+    purpose: evidence.projectPurpose,
+    modules: evidence.signature,
+    moduleEvidence: evidence.modules.filter((m) => !m.tooling).map(({ diffStatus: _d, nodeIds: _n, actions: _a, ...m }) => m),
+    runtime: evidence.runtime,
+    designDocs: evidence.designDocs,
+    skill: loadSystemPictureSkill()
+  });
+  const value = hash.digest("hex").slice(0, 24);
+  fingerprints.set(evidence, { inputs, value });
+  return value;
+}
+
+/** What the picture is drawn from, compared by identity so a fingerprint is hashed once per evidence. */
+function pictureInputsOf(evidence: ArchitectureEvidence): unknown[] {
+  return [evidence.repoName, evidence.projectPurpose, evidence.signature, evidence.modules, evidence.runtime, evidence.designDocs];
+}
+
+/**
+ * Feeds a value to a hash in one spelling whatever the order its keys were set in: object keys and
+ * map entries sorted, set members sorted, undefined left out. Arrays keep their order, which the
+ * prompt keeps too. Written piece by piece, so large runtime facts never become one large string.
+ */
+function feedCanonical(hash: ReturnType<typeof createHash>, value: unknown): void {
+  if (value === undefined || value === null || typeof value !== "object") {
+    hash.update(value === undefined ? "null" : JSON.stringify(value));
+    return;
+  }
+  if (Array.isArray(value)) {
+    hash.update("[");
+    value.forEach((v, i) => {
+      if (i > 0) hash.update(",");
+      feedCanonical(hash, v);
+    });
+    hash.update("]");
+    return;
+  }
+  if (value instanceof Set) {
+    feedCanonical(hash, Array.from(value, (v) => JSON.stringify(v)).sort());
+    return;
+  }
+  const entries = value instanceof Map ? Array.from(value.entries()).map(([k, v]) => [String(k), v] as const) : Object.entries(value);
+  hash.update(value instanceof Map ? "M{" : "{");
+  entries
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .forEach(([k, v], i) => {
+      hash.update(`${i > 0 ? "," : ""}${JSON.stringify(k)}:`);
+      feedCanonical(hash, v);
+    });
+  hash.update("}");
+}
+
+/** Raised when the system picture's validation rules change. */
+const SYSTEM_PICTURE_RULES = "picture-v4";
+
+const fingerprints = new WeakMap<ArchitectureEvidence, { inputs: unknown[]; value: string }>();
+
+function loadSystemPictureSkill(): string {
+  return loadSkillMarkdown(
+    "molecode-system-picture",
+    "Draw the running system the way its authors do: actors from the ways in, stores and outside services as the code names them, zones for the boundaries parts run in, arrows only for the runtime path with a few plain words for what flows, and the central flow as a numbered sequence. Every arrow must be backed by the code."
+  );
+}
+
+function pictureFileFor(fingerprint: string, language: LanguageCode): string {
+  return path.join(getCacheDir(), `system-picture-${fingerprint}-${language}.json`);
+}
+
+/** How many pictures, and pictures known to be missing, this process keeps in memory. */
+const PICTURES_REMEMBERED = 64;
+/** How long a picture found missing on disk is not looked for again (another process may draw it). */
+const MISSING_PICTURE_TTL_MS = 60_000;
+
+const picturesInMemory = new Map<string, CachedSystemPicture>();
+/** Pictures looked for on disk and not found, so each compose does not look again: per key, its repository and when. */
+const picturesMissing = new Map<string, { repo: string; at: number }>();
+/** The fingerprint each repository was last asked about: when its evidence changes, what was missing for the old one is forgotten. */
+const currentFingerprintOfRepo = new Map<string, string>();
+
+/** Sets a key as the newest, dropping the oldest keys beyond the limit. */
+function remember<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  for (const oldest of map.keys()) {
+    if (map.size <= PICTURES_REMEMBERED) break;
+    map.delete(oldest);
+  }
+}
+
+function pictureKey(evidence: ArchitectureEvidence): { key: string; fingerprint: string; language: LanguageCode } {
+  const language = evidence.language ?? DEFAULT_LANGUAGE;
+  const fingerprint = systemFingerprintOf(evidence);
+  if (currentFingerprintOfRepo.get(evidence.repoName) !== fingerprint) {
+    for (const [key, missing] of picturesMissing) if (missing.repo === evidence.repoName) picturesMissing.delete(key);
+    remember(currentFingerprintOfRepo, evidence.repoName, fingerprint);
+  }
+  return { key: `${fingerprint}-${language}`, fingerprint, language };
+}
+
+function readCachedPicture(evidence: ArchitectureEvidence): CachedSystemPicture | null {
+  const { key, fingerprint, language } = pictureKey(evidence);
+  const inMemory = picturesInMemory.get(key);
+  if (inMemory) return inMemory;
+  const missing = picturesMissing.get(key);
+  if (missing && Date.now() - missing.at < MISSING_PICTURE_TTL_MS) return null;
+  try {
+    const file = pictureFileFor(fingerprint, language);
+    const cached = fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as CachedSystemPicture) : null;
+    if (cached && cached.fingerprint === fingerprint && cached.language === language) {
+      picturesMissing.delete(key);
+      remember(picturesInMemory, key, cached);
+      return cached;
+    }
+  } catch {
+    // An unreadable picture is one still to draw.
+  }
+  remember(picturesMissing, key, { repo: evidence.repoName, at: Date.now() });
+  return null;
+}
+
+function savePicture(evidence: ArchitectureEvidence, payload: Omit<CachedSystemPicture, "fingerprint" | "language">): void {
+  const { key, fingerprint, language } = pictureKey(evidence);
+  const entry: CachedSystemPicture = { fingerprint, language, ...payload };
+  remember(picturesInMemory, key, entry);
+  picturesMissing.delete(key);
+  writeJsonCacheAtomic(pictureFileFor(fingerprint, language), entry);
+}
+
+/**
+ * Where the system picture of this evidence stands. With no runtime facts there is none to draw (a
+ * library, say); otherwise it was drawn, failed for exactly this evidence, or is still to draw.
+ */
+export function systemPictureState(evidence: ArchitectureEvidence): SystemPictureState {
+  if (!evidence.runtime) return "none";
+  const cached = readCachedPicture(evidence);
+  if (cached?.system) return "drawn";
+  return cached?.failedAt !== undefined ? "failed" : "missing";
+}
+
+/** Forgets that drawing this evidence's picture failed, so the next read asks again (an explicit retry). */
+export function forgetSystemPictureFailure(evidence: ArchitectureEvidence): void {
+  const cached = readCachedPicture(evidence);
+  if (!cached || cached.system) return;
+  const { key, fingerprint, language } = pictureKey(evidence);
+  picturesInMemory.delete(key);
+  remember(picturesMissing, key, { repo: evidence.repoName, at: Date.now() });
+  try {
+    fs.rmSync(pictureFileFor(fingerprint, language), { force: true });
+  } catch {
+    // A picture that can't be forgotten on disk is still forgotten here.
+  }
+}
+
 /** Trees are kept per module set and language, so switching language never discards the other one. */
 function architectureCacheKey(signature: string, language: LanguageCode): string {
   return `${signature}-${language}`;
@@ -1081,17 +1307,30 @@ function readCachedArchitecture(signature: string, language: LanguageCode): Cach
   }
 }
 
-/** The AI tree for this exact module set in the evidence's language, if one was accepted before. */
+/**
+ * The AI tree for this exact module set in the evidence's language, if one was accepted before,
+ * with the system picture drawn from exactly this evidence when there is one (never an older one).
+ */
 export function loadCachedArchitecture(evidence: ArchitectureEvidence): ArchitectureModel | null {
   const cached = readCachedArchitecture(evidence.signature, evidence.language ?? DEFAULT_LANGUAGE);
-  return cached
-    ? finalizeArchitecture(cached.layers, evidence, new Map(cached.unitFiles), "ai", plainCallReasons(evidence))
-    : null;
+  if (!cached) return null;
+  const picture = evidence.runtime ? readCachedPicture(evidence)?.system : undefined;
+  return withPicture(
+    finalizeArchitecture(cached.layers, evidence, new Map(cached.unitFiles), "ai", plainCallReasons(evidence), picture),
+    picture ? systemFingerprintOf(evidence) : undefined
+  );
+}
+
+function withPicture(model: ArchitectureModel, fingerprint: string | undefined): ArchitectureModel {
+  return fingerprint && model.system ? { ...model, systemFingerprint: fingerprint } : model;
 }
 
 /**
- * Asks the AI operation for the layer tree and caches an accepted one. Returns null when the model
- * is unavailable or never produced an accepted tree; the caller then keeps the deterministic tree.
+ * Asks the AI operation for the layer tree and caches an accepted one, then has it draw the system
+ * picture around it (cached apart, for exactly this evidence). An accepted tree is read once: when
+ * only the runtime facts or docs changed, only the picture is drawn again. Returns null when the
+ * model is unavailable or never produced an accepted tree; the caller then keeps the deterministic
+ * tree. A picture that could not be drawn leaves the tree as it is, marked as failed for this evidence.
  */
 export async function refineArchitectureWithAi(
   evidence: ArchitectureEvidence,
@@ -1103,8 +1342,15 @@ export async function refineArchitectureWithAi(
     onAttempt?: (attempt: number, maxAttempts: number) => void;
   }
 ): Promise<ArchitectureModel | null> {
-  const cached = loadCachedArchitecture(evidence);
-  if (cached) return cached;
+  const language = evidence.language ?? DEFAULT_LANGUAGE;
+  const cachedTree = readCachedArchitecture(evidence.signature, language);
+  if (cachedTree) {
+    if (systemPictureState(evidence) === "missing") {
+      const { input } = buildArchitectureOperationInput(evidence, buildDeterministicArchitectureDraft(evidence));
+      await drawAndSavePicture(evidence, input, cachedTree.layers, runner, options);
+    }
+    return loadCachedArchitecture(evidence);
+  }
   // With no behaviour to organise (empty, all tooling or all shared types) the deterministic tree stands.
   if (!architectureNeedsAi(evidence)) return null;
   const startedAt = Date.now();
@@ -1123,17 +1369,93 @@ export async function refineArchitectureWithAi(
   const layers = splitOversizedLeaves(result.output.layers, evidence, unitFiles);
   // The split builds its own sub-tree, which may be deeper than the room it was given.
   foldBeyondDepth(layers, ARCHITECTURE_LIMITS.maxDepth, new RepairLog());
-  const payload: CachedArchitecture = {
+  saveArchitecture(evidence.signature, input.language, {
     signature: evidence.signature,
     language: input.language,
     unitFiles: Array.from(unitFiles.entries()),
     layers
-  };
-  const cacheKey = architectureCacheKey(evidence.signature, input.language);
+  });
+  recordArchitectureDuration(evidence.modules.length, Date.now() - startedAt);
+  if (evidence.runtime && systemPictureState(evidence) === "missing") {
+    await drawAndSavePicture(evidence, input, layers, runner, options);
+  }
+  return loadCachedArchitecture(evidence);
+}
+
+/** Draws the picture of this evidence and keeps it, or keeps that it failed (stopped reads are neither). */
+async function drawAndSavePicture(
+  evidence: ArchitectureEvidence,
+  input: ArchitectureOperationInput,
+  layers: readonly ArchitectureDraftLayer[],
+  runner: PromptCompletionFn,
+  options?: { cwd?: string; log?: (message: string) => void; beforeEachCall?: () => Promise<boolean> }
+): Promise<void> {
+  let stopped = false;
+  const startedAt = Date.now();
+  const system = await drawSystemPicture(input, layers, runner, {
+    ...options,
+    beforeEachCall: async () => {
+      const go = options?.beforeEachCall ? await options.beforeEachCall() : true;
+      if (!go) stopped = true;
+      return go;
+    }
+  });
+  if (stopped && !system) return;
+  savePicture(evidence, system ? { system } : { failedAt: Date.now() });
+  if (system) recordPictureDuration(Date.now() - startedAt);
+}
+
+function saveArchitecture(signature: string, language: LanguageCode, payload: CachedArchitecture): void {
+  const cacheKey = architectureCacheKey(signature, language);
   acceptedInMemory.set(cacheKey, payload);
   writeJsonCacheAtomic(cacheFileFor(cacheKey), payload);
-  recordArchitectureDuration(evidence.modules.length, Date.now() - startedAt);
-  return finalizeArchitecture(layers, evidence, unitFiles, "ai", plainCallReasons(evidence));
+}
+
+/** The system phase around an accepted top level; undefined when the model gave nothing usable. */
+async function drawSystemPicture(
+  input: ArchitectureOperationInput,
+  layers: readonly ArchitectureDraftLayer[],
+  runner: PromptCompletionFn,
+  options?: { cwd?: string; log?: (message: string) => void; beforeEachCall?: () => Promise<boolean> }
+): Promise<SystemDraft | undefined> {
+  return (
+    (await runSystemPhase(
+      systemContextOf(input, layers),
+      (prompt, opts) => runner(prompt, { cwd: options?.cwd, jsonMode: true, timeoutMs: opts?.timeoutMs }),
+      {
+        skillMarkdown: loadSystemPictureSkill(),
+        languageInstruction: renderLanguageInstruction(input.language),
+        parse: parseJsonObjectFromText,
+        log: options?.log,
+        beforeEachCall: options?.beforeEachCall
+      }
+    )) ?? undefined
+  );
+}
+
+/** What the system phase reads: the accepted top level, each layer with the units under it, and the evidence. */
+export function systemContextOf(input: ArchitectureOperationInput, layers: readonly ArchitectureDraftLayer[]): SystemContext {
+  const unitsUnder = (l: ArchitectureDraftLayer): string[] => (l.children && l.children.length > 0 ? l.children.flatMap(unitsUnder) : l.units ?? []);
+  return {
+    language: input.language,
+    repoName: input.repoName,
+    ...(input.projectPurpose ? { projectPurpose: input.projectPurpose } : {}),
+    layers: layers.map((l) => ({ id: l.id, name: l.name, purpose: l.purpose, units: unitsUnder(l) })),
+    units: input.units.map((u) => ({
+      id: u.id,
+      title: u.title,
+      files: u.files,
+      uses: u.uses,
+      ...(u.entryKind ? { entryKind: u.entryKind } : {}),
+      ...(u.externalSystems ? { externalSystems: u.externalSystems } : {}),
+      ...(u.runtime ? { runtime: u.runtime } : {}),
+      ...(u.doc ? { doc: u.doc } : {}),
+      ...(u.symbols ? { symbols: u.symbols } : {}),
+      ...(u.operations ? { operations: u.operations } : {})
+    })),
+    ...(input.runtime ? { runtime: input.runtime } : {}),
+    ...(input.designDocs ? { designDocs: input.designDocs } : {})
+  };
 }
 
 /** Whether the AI has anything to organise: with no behaviour (empty, all tooling or shared types) the deterministic tree stands. */
@@ -1185,3 +1507,32 @@ export function estimateArchitectureDuration(modules: number): number | undefine
 
 const TYPICAL_MS_PER_MODULE = 500;
 const MIN_ESTIMATE_MS = 45_000;
+
+function pictureTimingsFile(): string {
+  return path.join(getCacheDir(), "system-picture-timings.json");
+}
+
+function readPictureTimings(): number[] {
+  try {
+    const raw = JSON.parse(fs.readFileSync(pictureTimingsFile(), "utf8")) as unknown;
+    return Array.isArray(raw) ? raw.filter((ms): ms is number => typeof ms === "number" && ms > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordPictureDuration(ms: number): void {
+  if (ms <= 0) return;
+  writeJsonCacheAtomic(pictureTimingsFile(), [...readPictureTimings(), ms].slice(-MAX_TIMINGS));
+}
+
+/**
+ * How long drawing the system picture alone is likely to take: the median of the pictures this
+ * machine drew before, or about two and a half minutes until it has drawn one.
+ */
+export function estimateSystemPictureDuration(): number {
+  const sorted = readPictureTimings().sort((a, b) => a - b);
+  return sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)]! : TYPICAL_PICTURE_MS;
+}
+
+const TYPICAL_PICTURE_MS = 150_000;

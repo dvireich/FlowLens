@@ -1,0 +1,641 @@
+{
+  "name": "eshop",
+  "url": "https://github.com/dotnet/eShop",
+  "commit": "f75cb1d7f56b6a65dbe0eb578a3e8317a542d6bd",
+  "split": "tune",
+  "sources": [
+    "img/eshop_architecture.png",
+    "README.md"
+  ],
+  "hiddenDocs": [
+    "**/*.md",
+    "img/**"
+  ],
+  "notes": "Everything is read from the architecture image in the README; README prose adds only that PostgreSQL, Redis and RabbitMQ run as containers and that Foundry/OpenAI models are optional. The image draws no labels on arrows, so every edge label is a short plain phrase for what the arrow carries; dashed arrows (event bus) are async: true; dotted arrows to OpenAI are the optional AI path (async: false). The event-bus line touches Catalog, Order and Basket with arrowheads into all three and one arrowhead into the Event Bus, so the bus delivers to all three; which of them publish is not legible, and the key lists Catalog and Ordering as publishers (lower confidence). Browser sits in the 'Client Apps' frame but is an actor, so it is not a zone member. 'Mobile BFF' and 'Web App' are frames that each hold a single box (Mobile API, Blazor App), so they are components, not zones. The Mobile BFF is a YARP proxy configured in the AppHost, hence its codePath. Zone members list direct members only; nested frames use parentId. There is no sequence in the doc: centralFlow ('a user places an order') is derived from the image's arrows and is labelled in plain words; its step order is the reader's reading of the diagram, not the authors'.",
+  "actors": [
+    {
+      "id": "browser",
+      "name": "Browser",
+      "aliases": [
+        "user",
+        "shopper",
+        "customer",
+        "web user"
+      ]
+    }
+  ],
+  "components": [
+    {
+      "id": "mobile-app",
+      "name": "Mobile App",
+      "aliases": [
+        "mobile client",
+        "MAUI app",
+        "client app",
+        "hybrid app"
+      ],
+      "codePaths": [
+        "src/ClientApp",
+        "src/HybridApp"
+      ]
+    },
+    {
+      "id": "mobile-bff",
+      "name": "Mobile BFF",
+      "aliases": [
+        "Mobile API",
+        "backend for frontend",
+        "YARP proxy",
+        "reverse proxy"
+      ],
+      "codePaths": [
+        "src/eShop.AppHost/Extensions.cs"
+      ]
+    },
+    {
+      "id": "webapp",
+      "name": "Web App",
+      "aliases": [
+        "Blazor App",
+        "WebApp",
+        "online store",
+        "storefront"
+      ],
+      "codePaths": [
+        "src/WebApp",
+        "src/WebAppComponents"
+      ]
+    },
+    {
+      "id": "identity-api",
+      "name": "Identity API",
+      "aliases": [
+        "Identity Service",
+        "identity",
+        "auth server",
+        "IdentityServer"
+      ],
+      "codePaths": [
+        "src/Identity.API"
+      ]
+    },
+    {
+      "id": "catalog-api",
+      "name": "Catalog API",
+      "aliases": [
+        "Catalog Service",
+        "catalog"
+      ],
+      "codePaths": [
+        "src/Catalog.API"
+      ]
+    },
+    {
+      "id": "ordering-api",
+      "name": "Ordering API",
+      "aliases": [
+        "Order Service",
+        "ordering",
+        "orders"
+      ],
+      "codePaths": [
+        "src/Ordering.API",
+        "src/Ordering.Domain",
+        "src/Ordering.Infrastructure"
+      ]
+    },
+    {
+      "id": "order-processor",
+      "name": "Order Processor",
+      "aliases": [
+        "order background worker",
+        "grace period worker"
+      ],
+      "codePaths": [
+        "src/OrderProcessor"
+      ]
+    },
+    {
+      "id": "basket-api",
+      "name": "Basket API",
+      "aliases": [
+        "Basket Service",
+        "basket",
+        "cart"
+      ],
+      "codePaths": [
+        "src/Basket.API"
+      ]
+    },
+    {
+      "id": "payment-processor",
+      "name": "Payment Processor",
+      "aliases": [
+        "Payment Service",
+        "payment"
+      ],
+      "codePaths": [
+        "src/PaymentProcessor"
+      ]
+    },
+    {
+      "id": "webhooks-api",
+      "name": "Webhooks API",
+      "aliases": [
+        "Webhooks Service",
+        "webhooks"
+      ],
+      "codePaths": [
+        "src/Webhooks.API"
+      ]
+    },
+    {
+      "id": "webhook-client",
+      "name": "Webhook Client",
+      "aliases": [
+        "webhooks client",
+        "WebhookClient"
+      ],
+      "codePaths": [
+        "src/WebhookClient"
+      ]
+    },
+    {
+      "id": "observability",
+      "name": "Observability",
+      "aliases": [
+        "telemetry",
+        "OpenTelemetry",
+        "service defaults",
+        "Aspire dashboard"
+      ],
+      "codePaths": [
+        "src/eShop.ServiceDefaults"
+      ]
+    }
+  ],
+  "stores": [
+    {
+      "id": "identity-db",
+      "name": "PostgreSQL (Identity)",
+      "aliases": [
+        "identitydb",
+        "identity database",
+        "PostgreSQL"
+      ],
+      "codePaths": [
+        "src/Identity.API/Data"
+      ]
+    },
+    {
+      "id": "catalog-db",
+      "name": "PostgreSQL (Catalog)",
+      "aliases": [
+        "catalogdb",
+        "catalog database",
+        "PostgreSQL",
+        "pgvector"
+      ],
+      "codePaths": [
+        "src/Catalog.API/Infrastructure"
+      ]
+    },
+    {
+      "id": "ordering-db",
+      "name": "PostgreSQL (Ordering)",
+      "aliases": [
+        "orderingdb",
+        "ordering database",
+        "PostgreSQL"
+      ],
+      "codePaths": [
+        "src/Ordering.Infrastructure"
+      ]
+    },
+    {
+      "id": "basket-redis",
+      "name": "Redis",
+      "aliases": [
+        "basket store",
+        "basket cache",
+        "cache"
+      ],
+      "codePaths": [
+        "src/Basket.API/Repositories"
+      ]
+    },
+    {
+      "id": "webhooks-db",
+      "name": "PostgreSQL (Webhooks)",
+      "aliases": [
+        "webhooksdb",
+        "webhooks database",
+        "PostgreSQL"
+      ],
+      "codePaths": [
+        "src/Webhooks.API/Infrastructure"
+      ]
+    },
+    {
+      "id": "event-bus",
+      "name": "Event Bus",
+      "aliases": [
+        "RabbitMQ",
+        "message broker",
+        "integration events",
+        "queue"
+      ],
+      "codePaths": [
+        "src/EventBus",
+        "src/EventBusRabbitMQ",
+        "src/IntegrationEventLogEF"
+      ]
+    }
+  ],
+  "externals": [
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "aliases": [
+        "Azure OpenAI",
+        "Microsoft Foundry",
+        "Ollama",
+        "AI model",
+        "LLM"
+      ]
+    }
+  ],
+  "zones": [
+    {
+      "id": "client-apps",
+      "name": "Client Apps",
+      "members": [
+        "mobile-app"
+      ]
+    },
+    {
+      "id": "cloud-services",
+      "name": "Cloud Services (Aspire Orchestration)",
+      "members": [
+        "mobile-bff",
+        "webapp",
+        "event-bus"
+      ]
+    },
+    {
+      "id": "identity-service",
+      "name": "Identity Service",
+      "members": [
+        "identity-api",
+        "identity-db"
+      ],
+      "parentId": "cloud-services"
+    },
+    {
+      "id": "catalog-service",
+      "name": "Catalog Service",
+      "members": [
+        "catalog-api",
+        "catalog-db"
+      ],
+      "parentId": "cloud-services"
+    },
+    {
+      "id": "order-service",
+      "name": "Order Service",
+      "members": [
+        "ordering-api",
+        "order-processor",
+        "ordering-db"
+      ],
+      "parentId": "cloud-services"
+    },
+    {
+      "id": "basket-service",
+      "name": "Basket Service",
+      "members": [
+        "basket-api",
+        "basket-redis"
+      ],
+      "parentId": "cloud-services"
+    },
+    {
+      "id": "payment-service",
+      "name": "Payment Service",
+      "members": [
+        "payment-processor"
+      ],
+      "parentId": "cloud-services"
+    },
+    {
+      "id": "admin-services",
+      "name": "Admin Services",
+      "members": [
+        "webhook-client",
+        "observability"
+      ],
+      "parentId": "cloud-services"
+    },
+    {
+      "id": "webhooks-service",
+      "name": "Webhooks Service",
+      "members": [
+        "webhooks-api",
+        "webhooks-db"
+      ],
+      "parentId": "admin-services"
+    }
+  ],
+  "edges": [
+    {
+      "from": "mobile-app",
+      "to": "mobile-bff",
+      "label": "app API calls",
+      "async": false
+    },
+    {
+      "from": "browser",
+      "to": "webapp",
+      "label": "browse and shop",
+      "async": false
+    },
+    {
+      "from": "mobile-bff",
+      "to": "identity-api",
+      "label": "sign-in",
+      "async": false
+    },
+    {
+      "from": "mobile-bff",
+      "to": "catalog-api",
+      "label": "catalog requests",
+      "async": false
+    },
+    {
+      "from": "mobile-bff",
+      "to": "ordering-api",
+      "label": "order requests",
+      "async": false
+    },
+    {
+      "from": "mobile-bff",
+      "to": "basket-api",
+      "label": "basket calls (gRPC)",
+      "async": false
+    },
+    {
+      "from": "webapp",
+      "to": "identity-api",
+      "label": "sign-in",
+      "async": false
+    },
+    {
+      "from": "webapp",
+      "to": "catalog-api",
+      "label": "catalog requests",
+      "async": false
+    },
+    {
+      "from": "webapp",
+      "to": "ordering-api",
+      "label": "order requests",
+      "async": false
+    },
+    {
+      "from": "webapp",
+      "to": "basket-api",
+      "label": "basket calls (gRPC)",
+      "async": false
+    },
+    {
+      "from": "identity-api",
+      "to": "identity-db",
+      "label": "users and logins",
+      "async": false
+    },
+    {
+      "from": "catalog-api",
+      "to": "catalog-db",
+      "label": "catalog items",
+      "async": false
+    },
+    {
+      "from": "ordering-api",
+      "to": "ordering-db",
+      "label": "orders",
+      "async": false
+    },
+    {
+      "from": "order-processor",
+      "to": "ordering-db",
+      "label": "orders",
+      "async": false
+    },
+    {
+      "from": "basket-api",
+      "to": "basket-redis",
+      "label": "baskets",
+      "async": false
+    },
+    {
+      "from": "webhook-client",
+      "to": "webhooks-api",
+      "label": "webhook subscriptions",
+      "async": false
+    },
+    {
+      "from": "webhooks-api",
+      "to": "webhooks-db",
+      "label": "subscriptions",
+      "async": false
+    },
+    {
+      "from": "catalog-api",
+      "to": "event-bus",
+      "label": "integration events",
+      "async": true
+    },
+    {
+      "from": "ordering-api",
+      "to": "event-bus",
+      "label": "integration events",
+      "async": true
+    },
+    {
+      "from": "event-bus",
+      "to": "catalog-api",
+      "label": "integration events",
+      "async": true
+    },
+    {
+      "from": "event-bus",
+      "to": "ordering-api",
+      "label": "integration events",
+      "async": true
+    },
+    {
+      "from": "event-bus",
+      "to": "basket-api",
+      "label": "integration events",
+      "async": true
+    },
+    {
+      "from": "event-bus",
+      "to": "payment-processor",
+      "label": "integration events",
+      "async": true
+    },
+    {
+      "from": "payment-processor",
+      "to": "event-bus",
+      "label": "payment result events",
+      "async": true
+    },
+    {
+      "from": "event-bus",
+      "to": "webapp",
+      "label": "order status events",
+      "async": true
+    },
+    {
+      "from": "event-bus",
+      "to": "webhooks-api",
+      "label": "integration events",
+      "async": true
+    },
+    {
+      "from": "catalog-api",
+      "to": "openai",
+      "label": "AI model calls (optional)",
+      "async": false
+    },
+    {
+      "from": "webapp",
+      "to": "openai",
+      "label": "AI model calls (optional)",
+      "async": false
+    }
+  ],
+  "centralFlow": {
+    "title": "A user places an order (derived from the diagram's arrows)",
+    "steps": [
+      {
+        "from": "browser",
+        "to": "webapp",
+        "label": "check out the basket"
+      },
+      {
+        "from": "webapp",
+        "to": "identity-api",
+        "label": "sign in"
+      },
+      {
+        "from": "webapp",
+        "to": "basket-api",
+        "label": "read basket (gRPC)"
+      },
+      {
+        "from": "webapp",
+        "to": "ordering-api",
+        "label": "create order"
+      },
+      {
+        "from": "ordering-api",
+        "to": "ordering-db",
+        "label": "save order"
+      },
+      {
+        "from": "ordering-api",
+        "to": "event-bus",
+        "label": "order event"
+      },
+      {
+        "from": "event-bus",
+        "to": "basket-api",
+        "label": "order event"
+      },
+      {
+        "from": "event-bus",
+        "to": "catalog-api",
+        "label": "order event"
+      },
+      {
+        "from": "order-processor",
+        "to": "ordering-db",
+        "label": "advance order"
+      },
+      {
+        "from": "event-bus",
+        "to": "payment-processor",
+        "label": "payment request event"
+      },
+      {
+        "from": "payment-processor",
+        "to": "event-bus",
+        "label": "payment result event"
+      },
+      {
+        "from": "event-bus",
+        "to": "ordering-api",
+        "label": "payment result event"
+      },
+      {
+        "from": "event-bus",
+        "to": "webapp",
+        "label": "order status update"
+      }
+    ]
+  },
+  "questions": [
+    {
+      "q": "Where is a shopper's basket stored?",
+      "answer": "In Redis, owned by the Basket API inside the Basket Service.",
+      "docRef": "Architecture diagram: Basket Service"
+    },
+    {
+      "q": "How does the mobile app reach the backend services?",
+      "answer": "Through the Mobile BFF (Mobile API), which forwards to the Identity, Catalog, Ordering and Basket APIs.",
+      "docRef": "Architecture diagram: Mobile BFF"
+    },
+    {
+      "q": "How do the services talk to each other asynchronously?",
+      "answer": "Through the Event Bus (RabbitMQ); Catalog, Order, Basket, Payment, the web app and Webhooks are connected to it with dashed event arrows.",
+      "docRef": "Architecture diagram: Event Bus; README Deploy to Azure Container Apps"
+    },
+    {
+      "q": "Which services have their own PostgreSQL database?",
+      "answer": "Identity, Catalog, Order and Webhooks each have their own PostgreSQL; Basket uses Redis instead.",
+      "docRef": "Architecture diagram"
+    },
+    {
+      "q": "Which database is shared by two components?",
+      "answer": "The Order Service's PostgreSQL, used by both the Ordering API and the Order Processor.",
+      "docRef": "Architecture diagram: Order Service"
+    },
+    {
+      "q": "What protocol does the Basket API expose?",
+      "answer": "gRPC.",
+      "docRef": "Architecture diagram: Basket Service"
+    },
+    {
+      "q": "Which parts use the AI model, and is it required?",
+      "answer": "The Catalog Service and the Blazor web app call OpenAI (dotted arrows); the README makes it optional, enabled with UseFoundry.",
+      "docRef": "Architecture diagram: OpenAI; README Optional: AI Chatbot with Microsoft Foundry"
+    },
+    {
+      "q": "How is the Payment Service reached?",
+      "answer": "Only through the Event Bus; it is a Payment Processor with no API of its own.",
+      "docRef": "Architecture diagram: Payment Service"
+    },
+    {
+      "q": "What starts and wires all the cloud services together?",
+      "answer": "Aspire orchestration (the AppHost), which runs every service plus PostgreSQL, Redis and RabbitMQ containers.",
+      "docRef": "Architecture diagram: Aspire Orchestration; README Running the solution"
+    },
+    {
+      "q": "How does the Webhook Client learn about events in the shop?",
+      "answer": "It registers with the Webhooks API, which stores subscriptions in its PostgreSQL and receives events from the Event Bus.",
+      "docRef": "Architecture diagram: Admin Services"
+    }
+  ]
+}
