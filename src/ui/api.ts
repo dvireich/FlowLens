@@ -57,8 +57,8 @@ import type {
   DirectoryListing,
   RunSimulationResponse,
   WalkthroughAnswer,
-  WalkthroughStartsResponse
-} from "./types";
+  WalkthroughStartsResponse,
+  LayerExplanationResponse} from "./types";
 import { BUILD_ID, isStaleServer } from "../build-id";
 import { ASK_STREAM_TYPE, type AskStreamLine } from "../core/ask-stream";
 
@@ -1661,6 +1661,58 @@ const inFlightLayerDetail = new Map<string, Promise<ArchitectureLayerDetail | nu
 export function clearClientLayerDetailCache(): void {
   layerDetailCache.clear();
   inFlightLayerDetail.clear();
+  layerExplanationCache.clear();
+}
+
+/** Explanations the AI wrote for the map on screen, by layer and language: re-selecting a layer is instant. */
+const layerExplanationCache = new Map<string, LayerExplanationResponse>();
+
+/**
+ * What asking for a layer's explanation came to: the server's answer; `stale` when it belongs to
+ * another map than the one on screen (refused with 409, or the map changed while it was asked, or
+ * the ask was called off), so the card simply asks again for the new map; or `failed`.
+ */
+export type LayerExplanationFetch =
+  | { status: "answer"; response: LayerExplanationResponse }
+  | { status: "stale" }
+  | { status: "failed" };
+
+/**
+ * One layer explained in depth, for the map on screen. Without `wait` it answers at once (`pending`
+ * when the AI can write more); with `wait` the AI writes it (`retry` asks again after a failed run)
+ * and it returns when it lands. Demo mode never asks.
+ */
+export async function fetchLayerExplanation(
+  layerId: string,
+  options: { wait?: boolean; retry?: boolean; signal?: AbortSignal } = {}
+): Promise<LayerExplanationFetch> {
+  if (!layerId || isDemoModeRequested()) return { status: "failed" };
+  const language = getActiveTranslator().language;
+  const key = `${layerId}\u0000${language}`;
+  const cached = options.retry ? undefined : layerExplanationCache.get(key);
+  if (cached) return { status: "answer", response: cached };
+  const scope = detailScope;
+  const query = `language=${encodeURIComponent(language)}${options.wait ? "&wait=1" : ""}${options.retry ? "&retry=1" : ""}`;
+  try {
+    const { data, headers } = await requestJson<LayerExplanationResponse>(
+      detailUrl(`/api/layer/${encodeURIComponent(layerId)}/explanation?${query}`),
+      { signal: options.signal }
+    );
+    if (!answersShownMap(scope, headers)) return { status: "stale" };
+    if (!data?.explanation) return { status: "failed" };
+    const response: LayerExplanationResponse = {
+      explanation: data.explanation,
+      pending: data.pending === true,
+      ai: data.ai === true,
+      ...(data.phase === "waiting" || data.phase === "writing" ? { phase: data.phase } : {})
+    };
+    // Only what the AI wrote is kept: a short version may become a full one once an AI is set up.
+    if (!response.pending && response.explanation.source === "ai") layerExplanationCache.set(key, response);
+    return { status: "answer", response };
+  } catch (err) {
+    const status = (err as ApiError | undefined)?.status;
+    return options.signal?.aborted || status === 409 || scope !== detailScope ? { status: "stale" } : { status: "failed" };
+  }
 }
 
 /**

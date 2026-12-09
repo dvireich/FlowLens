@@ -6112,6 +6112,120 @@ textarea {
   border-color: var(--fl-violet-border);
   color: var(--fl-violet-bright);
 }
+/* A layer explained in depth: short sentences in calm lists, the steps numbered in reading order.
+   Its writing line sits in the narrow card: what is being written and the step each get a line. */
+.fl-context-card .fl-working-line.is-inline {
+  height: auto;
+  min-height: 36px;
+  padding-block: 6px;
+  white-space: normal;
+}
+.fl-context-card .fl-working-line.is-inline .fl-working-line-text {
+  flex-direction: column;
+  gap: 2px;
+}
+.fl-context-card .fl-working-line.is-inline .fl-working-line-title,
+.fl-context-card .fl-working-line.is-inline .fl-working-line-phase {
+  flex: none;
+  white-space: normal;
+}
+.fl-context-card .fl-working-line.is-inline .fl-working-line-phase::before {
+  content: none;
+}
+.fl-context-card-explanation {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fl-context-card-points {
+  margin: 0;
+  padding-inline-start: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--fl-text-primary);
+}
+.fl-context-card-points > li::marker {
+  color: var(--fl-text-tertiary, #64748b);
+}
+.fl-context-card-points.is-steps > li::marker {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--fl-violet-bright);
+}
+.fl-context-card-step-lead {
+  display: block;
+  font-weight: 650;
+}
+/* What it owns, leaves to others and is worth knowing open on their heading. */
+.fl-context-card-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+}
+.fl-context-card-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.fl-context-card-fold > summary::before {
+  content: "›";
+  color: var(--fl-text-secondary);
+  transition: transform 0.15s ease;
+}
+[dir="rtl"] .fl-context-card-fold > summary::before {
+  content: "‹";
+}
+.fl-context-card-fold[open] > summary::before {
+  transform: rotate(90deg);
+}
+[dir="rtl"] .fl-context-card-fold[open] > summary::before {
+  transform: rotate(-90deg);
+}
+.fl-context-card-fold > summary > h3 {
+  margin: 0;
+}
+.fl-context-card-fold > ul {
+  margin-top: 4px;
+}
+.fl-context-card-more,
+.fl-context-card-short-retry {
+  all: unset;
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--fl-violet-bright);
+  border-radius: 4px;
+}
+.fl-context-card-more {
+  margin-top: 4px;
+  font-size: 12px;
+}
+.fl-context-card-more:hover,
+.fl-context-card-more:focus-visible,
+.fl-context-card-short-retry:hover,
+.fl-context-card-short-retry:focus-visible {
+  text-decoration: underline;
+}
+.fl-context-card-short {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--fl-text-secondary);
+}
+.fl-context-card-short > svg {
+  flex: none;
+  align-self: center;
+}
+.fl-context-card-short > span {
+  flex: 1 1 0;
+  min-width: 0;
+}
 .fl-context-card-improvements {
   display: flex;
   flex-direction: column;

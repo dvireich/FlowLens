@@ -14,7 +14,7 @@ The [README](../README.md) draws it in 3D. In words:
 | **Dive** | Zoom (or pinch), double-click or press *Dive in* to open a layer in place. Esc goes back up. The first few times a pinch or Ctrl/⌘ + scroll crosses a level, a short caption says where it took you (*Inside Engine*, *Back to the whole system*). |
 | **Flow** | A journey that runs through a layer, told as a short story, step by step down to the code. Pick one to see every layer it visits numbered 1, 2, 3, in order. |
 | **Glass layer** | A sheet over the map: changes, a draft, improvements or possibly dead code. |
-| **Card** | Select anything to see what it does, what it **uses** and what it is **used by** (each a click away, lighting its arrow), then ask about it or change it. |
+| **Card** | Select anything to see what it does, what it **uses** and what it is **used by** (each a click away, lighting its arrow), then ask about it or change it. A layer's card explains it in depth, written by your AI from its code and the repository's design docs: what it is for, how it works step by step, what it takes care of and what it leaves to others, its parts (each opens on the map or as code) and what is worth knowing. A line in the card says while it is being written; without an AI the card says it shows a short version. |
 
 ## A map you can trust
 

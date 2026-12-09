@@ -467,6 +467,10 @@ describe("Target and folder endpoints", () => {
     expect(refreshed.headers.get("x-molecode-analysis")).not.toBe(lean.headers.get("x-molecode-analysis"));
     const afterRefresh = await fetch(`${srv.url}api/node/${encodeURIComponent(part1!.id)}/detail?snapshot=${id}`);
     expect(afterRefresh.status).toBe(409);
+    // A layer explained for the map before the edit is refused too: never old code explained as new.
+    const topLayer = (await srv.engine.getSnapshot()).architecture!.layers[0]!.id;
+    const staleExplanation = await fetch(`${srv.url}api/layer/${encodeURIComponent(topLayer)}/explanation?snapshot=${id}`);
+    expect(staleExplanation.status).toBe(409);
   }, 120_000);
 
   it("keeps the same reading when the code read again is the same, even after the map was published anew", async () => {

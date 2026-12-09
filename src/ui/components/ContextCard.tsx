@@ -1,5 +1,6 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownRight, Code2, Footprints, MessageSquare, PenLine, Sparkles, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowDownRight, Code2, Footprints, Info, MessageSquare, PenLine, Sparkles, X } from "lucide-react";
+import { architectureTreeKey, fetchLayerExplanation, snapshotAnalysisOf } from "../api";
 import { archCallSelectionId } from "../architecture";
 import { CHROME_GAP, useChromeSafeZone } from "../chromeSafeZone";
 import {
@@ -13,8 +14,11 @@ import { resolveTextDir, useI18n } from "../i18n";
 import type {
   MoleCodeSnapshot,
   FlowScenario,
+  LayerExplanationPart,
+  LayerExplanationResponse,
   SelectedElement
 } from "../types";
+import { WorkingLine } from "./WorkingLine";
 
 export interface ContextCardProps {
   snapshot: MoleCodeSnapshot;
@@ -36,6 +40,8 @@ export interface ContextCardProps {
   onOpenCall?: (call: LayerCallRef, layerId: string) => void;
   /** Selects something else from the card: the other call of a two-way arrow. */
   onSelect?: (el: SelectedElement) => void;
+  /** One of a layer's parts is clicked: a sub-layer shows on the map, a module opens its code. */
+  onOpenPart?: (part: LayerExplanationPart, layerId: string) => void;
 }
 
 /** One arrow between two sibling layers, by the ids of its ends. */
@@ -44,8 +50,93 @@ export interface LayerCallRef {
   toId: string;
 }
 
+/** The selected layer's explanation, which map, language and ask it answers, and when the wait began. */
+interface ExplanationState {
+  /** Layer, map (reading and tree), language and retry it was asked for; shown only while all still hold. */
+  key: string;
+  response: LayerExplanationResponse;
+  startedAt: number;
+  /** The ask ended without an answer for this map (it moved on): no line, and nothing said to have failed. */
+  ended?: boolean;
+}
+
+/** How long a selection must hold before the AI is asked to write (clicking through layers asks nothing). */
+const SETTLE_MS = 400;
+/** How often the card looks whether the explanation still waits its turn or is being written. */
+const PHASE_POLL_MS = 3000;
+
+function settled(ms: number, signal: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve(false);
+    const timer = window.setTimeout(() => resolve(!signal.aborted), ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        window.clearTimeout(timer);
+        resolve(false);
+      },
+      { once: true }
+    );
+  });
+}
+
+/**
+ * The selected layer explained in depth: at once what the map knows (or the finished explanation),
+ * then, once the selection has held a moment, the AI's when it lands. Shown only for the very map,
+ * language and ask it was written for: a refresh, another reading or another language asks again
+ * and never shows the old text meanwhile.
+ */
+function useLayerExplanation(
+  layerId: string | null,
+  mapKey: string,
+  language: string,
+  retrySeq: number
+): ExplanationState | null {
+  const [state, setState] = useState<ExplanationState | null>(null);
+  const key = layerId ? `${layerId}\u0000${mapKey}\u0000${language}\u0000${retrySeq}` : "";
+  // The wait is timed from the first ask for this exact key, not from each re-ask.
+  const startedRef = useRef<{ key: string; at: number } | null>(null);
+  useEffect(() => {
+    if (!layerId) return;
+    if (startedRef.current?.key !== key) startedRef.current = { key, at: Date.now() };
+    const startedAt = startedRef.current.at;
+    const abort = new AbortController();
+    const show = (response: LayerExplanationResponse, ended = false) => {
+      if (!abort.signal.aborted) setState({ key, response, startedAt, ...(ended ? { ended } : {}) });
+    };
+    void (async () => {
+      const retry = retrySeq > 0;
+      const first = await fetchLayerExplanation(layerId, { retry, signal: abort.signal });
+      // Another map than the one on screen: the new map asks again; nothing is shown from this one.
+      if (first.status !== "answer") return;
+      show(first.response);
+      if (!first.response.pending || !(await settled(SETTLE_MS, abort.signal))) return;
+      const waiting = fetchLayerExplanation(layerId, { wait: true, retry, signal: abort.signal });
+      // Meanwhile, say whether it still waits its turn or is being written.
+      let done = false;
+      void (async () => {
+        while (!done && (await settled(PHASE_POLL_MS, abort.signal)) && !done) {
+          const now = await fetchLayerExplanation(layerId, { signal: abort.signal });
+          if (!done && now.status === "answer" && now.response.pending) show(now.response);
+        }
+      })();
+      const final = await waiting;
+      done = true;
+      if (final.status === "answer") show(final.response);
+      // The ask failed outright: say the short version is all there is, with Try again.
+      else if (final.status === "failed") show({ ...first.response, pending: false });
+      // The map moved on while it was written: the line ends; the new map, when it comes, asks again.
+      else show({ ...first.response, pending: false }, true);
+    })();
+    return () => abort.abort();
+  }, [layerId, key, retrySeq]);
+  return state && state.key === key ? state : null;
+}
+
 const CARD_WIDTH = 360;
 const CARD_VIEWPORT_SHARE = 0.46;
+/** Parts listed before "more": the rest are a click away. */
+const VISIBLE_PARTS = 6;
 
 /** Layers, flows, steps and rules are kept clear by the map, which pans them out of the card's band. */
 function isRevealedByMap(selected: SelectedElement): boolean {
@@ -90,7 +181,8 @@ export function ContextCard({
   onWalk,
   onHoverCall,
   onOpenCall,
-  onSelect
+  onSelect,
+  onOpenPart
 }: ContextCardProps) {
   const { t, language } = useI18n();
   const model = useMemo(
@@ -98,6 +190,18 @@ export function ContextCard({
     // `language` re-derives the card's labels after a language switch.
     [snapshot, selected, scenarios, language]
   );
+  const [retrySeq, setRetrySeq] = useState(0);
+  const [allParts, setAllParts] = useState(false);
+  const explainedLayerId = selected.kind === "layer" && model ? selected.id : null;
+  const treeKey = useMemo(() => architectureTreeKey(snapshot.architecture), [snapshot.architecture]);
+  const explain = useLayerExplanation(
+    explainedLayerId,
+    `${snapshotAnalysisOf(snapshot)}#${treeKey}`,
+    language,
+    retrySeq
+  );
+  const explanation = explain?.response.explanation;
+  const writing = explain?.response.pending === true;
   const { insetsWithoutPanel, dir, viewportWidth, viewportHeight, setRightPanelWidth } =
     useChromeSafeZone();
   // The card docks at the inline end: the right edge, or the left one in a right-to-left interface.
@@ -213,12 +317,13 @@ export function ContextCard({
         <h2 className="fl-context-card-title" dir={titleDir} data-testid="context-card-title">
           {model.title}
         </h2>
-        {model.sentence && (
+        {(explanation?.summary || model.sentence) && (
           <p
             className="fl-context-card-sentence"
-            dir={resolveTextDir(model.sentence)}
+            dir={resolveTextDir(explanation?.summary || model.sentence)}
+            data-testid="context-card-sentence"
           >
-            {model.sentence}
+            {explanation?.summary || model.sentence}
           </p>
         )}
 
@@ -249,6 +354,66 @@ export function ContextCard({
           </div>
         )}
 
+        {explain && writing && (
+          <WorkingLine
+            placement="inline"
+            testId="layer-explanation-line"
+            title={t("contextCard.explanation.writing")}
+            phase={
+              explain.response.phase === "waiting"
+                ? t("contextCard.explanation.waitingTurn")
+                : t("contextCard.explanation.writingPhase", { count: model.moduleCount ?? 1 })
+            }
+            startedAt={explain.startedAt}
+          />
+        )}
+        {explanation && !writing && !explain!.ended && explanation.source === "fallback" && (
+          <p className="fl-context-card-short" data-testid="layer-explanation-short">
+            <Info size={12} aria-hidden="true" />
+            <span>
+              {explain!.response.ai
+                ? t("contextCard.explanation.shortFailed")
+                : t("contextCard.explanation.shortNoAi")}
+            </span>
+            {explain!.response.ai && (
+              <button
+                type="button"
+                className="fl-context-card-short-retry"
+                data-testid="layer-explanation-retry"
+                onClick={() => setRetrySeq((n) => n + 1)}
+              >
+                {t("contextCard.explanation.retry")}
+              </button>
+            )}
+          </p>
+        )}
+
+        {explanation && (
+          <div
+            className="fl-context-card-explanation"
+            data-testid="layer-explanation"
+            data-source={explanation.source}
+            data-pending={writing ? "true" : "false"}
+          >
+            {explanation.steps.length > 0 && (
+              <section className="fl-context-card-section" data-testid="layer-explanation-steps">
+                <h3>{t("contextCard.explanation.howItWorks")}</h3>
+                <ol className="fl-context-card-points is-steps">
+                  {explanation.steps.map((step, i) => (
+                    <li key={i}>
+                      <span dir={resolveTextDir(`${step.lead} ${step.text}`)}>
+                        {step.lead && <b className="fl-context-card-step-lead">{step.lead}</b>}
+                        {step.lead ? " " : ""}
+                        {step.text}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
+          </div>
+        )}
+
         {model.calls && (model.calls.out.length > 0 || model.calls.in.length > 0) && (
           <div className="fl-context-card-relations" data-testid="context-card-calls">
             {(
@@ -270,6 +435,11 @@ export function ContextCard({
                         direction === "out"
                           ? { fromId: model.scope.targetId, toId: c.layerId }
                           : { fromId: c.layerId, toId: model.scope.targetId };
+                      // The explanation says why in more depth than the map's own reason, when it has one.
+                      const why =
+                        (direction === "out" ? explanation?.callsOut : explanation?.callsIn)?.find(
+                          (e) => e.layerId === c.layerId
+                        )?.why || c.why;
                       return (
                         <li key={c.layerId}>
                           <button
@@ -287,7 +457,7 @@ export function ContextCard({
                             <b>
                               <bdi>{c.name}</bdi>
                             </b>
-                            {c.why && <span dir={resolveTextDir(c.why)}>{c.why}</span>}
+                            {why && <span dir={resolveTextDir(why)}>{why}</span>}
                           </button>
                         </li>
                       );
@@ -298,6 +468,72 @@ export function ContextCard({
             )}
           </div>
         )}
+
+        {explanation && explanation.parts.length > 0 && (
+          <section className="fl-context-card-section" data-testid="layer-explanation-parts">
+            <h3>{t("contextCard.explanation.parts")}</h3>
+            <ul className="fl-context-card-calls">
+              {(allParts ? explanation.parts : explanation.parts.slice(0, VISIBLE_PARTS)).map((part) => (
+                <li key={part.id}>
+                  <button
+                    type="button"
+                    className="fl-context-card-call"
+                    data-testid="layer-explanation-part"
+                    data-part-kind={part.kind}
+                    data-part-id={part.id}
+                    title={t(
+                      part.kind === "layer"
+                        ? "contextCard.explanation.openPart"
+                        : "contextCard.explanation.openModule",
+                      { name: part.name }
+                    )}
+                    onClick={() => onOpenPart?.(part, model.scope.targetId)}
+                  >
+                    <b>
+                      <bdi>{part.name}</bdi>
+                    </b>
+                    {part.what && <span dir={resolveTextDir(part.what)}>{part.what}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {!allParts && explanation.parts.length > VISIBLE_PARTS && (
+              <button
+                type="button"
+                className="fl-context-card-more"
+                data-testid="layer-explanation-more-parts"
+                onClick={() => setAllParts(true)}
+              >
+                {t("contextCard.explanation.moreParts", { count: explanation.parts.length - VISIBLE_PARTS })}
+              </button>
+            )}
+          </section>
+        )}
+
+        {/* The borders and what is worth knowing wait behind their headings: the card stays calm. */}
+        {explanation &&
+          (
+            [
+              ["owns", explanation.owns, "contextCard.explanation.owns"],
+              ["avoids", explanation.avoids, "contextCard.explanation.avoids"],
+              ["notes", explanation.notes, "contextCard.explanation.notes"]
+            ] as const
+          ).map(([key, items, heading]) =>
+            items.length === 0 ? null : (
+              <details key={key} className="fl-context-card-section fl-context-card-fold" data-testid={`layer-explanation-${key}`}>
+                <summary>
+                  <h3>{t(heading)}</h3>
+                </summary>
+                <ul className="fl-context-card-points">
+                  {items.map((item, i) => (
+                    <li key={i}>
+                      <span dir={resolveTextDir(item)}>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )
+          )}
 
         {model.whatChanged && (
           <section className="fl-context-card-section" data-testid="context-card-changed">
