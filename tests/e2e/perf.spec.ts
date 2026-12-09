@@ -731,6 +731,7 @@ const INTERACTIONS: Interaction[] = [
           page.evaluate(() => {
             const perf = (window as unknown as { __perf: PerfState }).__perf;
             perf.inputs.push({ phase: "layer-toggle", at: performance.now() });
+            performance.mark(`perf-input:${perf.inputs.length}`);
           });
         for (const toggle of toggles) {
           await noteInput();
@@ -892,6 +893,12 @@ async function runInteractions(page: Page): Promise<{ skipped: Map<string, strin
     await waitForCameraIdle(page);
     const startedAt = Date.now();
     const measure: Measure = async (body) => {
+      // Every window starts on a resting map, so it never counts the tail of the step before it
+      // (a camera still flying after a panel opened, say) against this one.
+      await waitForCameraIdle(page);
+      await page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(null))))
+      );
       await setPhase(page, interaction.phase);
       try {
         await body();
@@ -973,7 +980,7 @@ function logDropsPerInput(run: number, state: PerfState): void {
       return frames.filter((f) => f.at > at && f.at <= until && f.delta > FRAME_BUDGET_MS * 1.5).length;
     });
     const before = frames.filter((f) => f.at <= (inputs[0] ?? 0) && f.delta > FRAME_BUDGET_MS * 1.5).length;
-    console.log(`  run ${run} ${phase} dropped frames before the first input: ${before}; after each input: [${drops.join(", ")}]`);
+    console.log(`  run ${run} ${phase} dropped frames before the first input (its earlier steps, e.g. opening a panel): ${before}; after each input: [${drops.join(", ")}]`);
   }
 }
 

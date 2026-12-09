@@ -1,7 +1,9 @@
 /*
  * Floating glass layer sheets. Everything here lives inside the panning/zooming world plane,
- * so nothing uses backdrop-filter: the "frosted" look is pre-tinted translucent gradients,
- * a static diagonal grain and a specular edge. Only transform and opacity ever animate.
+ * so nothing uses backdrop-filter: the "frosted" look is pre-tinted translucent gradients and a
+ * specular edge. No image either: the browser draws an image background again on every frame its
+ * sheet fades, which software rendering (CI, many laptops) cannot keep up with. Only transform and
+ * opacity ever animate.
  */
 
 .fl-layer-sheets {
@@ -51,7 +53,7 @@
   --sheet-ink: #fecdd3;
 }
 
-/* The pane itself: tinted gradient + specular sheen + static grain, painted once. */
+/* The pane itself: tinted gradient + specular sheen, painted once. */
 .fl-layer-sheet-glass {
   position: absolute;
   inset: 0;
@@ -63,9 +65,6 @@
       rgba(255, 255, 255, 0.04) 18%,
       rgba(255, 255, 255, 0) 34%
     ),
-    /* The grain as a small tile: a repeating gradient is worked out pixel by pixel over the whole
-       pane, which software rendering (CI, many laptops) pays for on every toggle. */
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Cpath d='M-1 1l2-2M0 10L10 0M9 11l2-2' stroke='%23fff' stroke-opacity='.035'/%3E%3C/svg%3E") 0 0 / 10px 10px repeat,
     linear-gradient(
       160deg,
       rgba(var(--sheet-rgb), 0.16) 0%,
