@@ -5075,6 +5075,7 @@ var LANGUAGES = {
       commaOpeners: ["at the end", "in the end"],
       links: ["and then", "and finally", "and afterwards", "and afterward", "and after that", "and later"],
       pronouns: ["it", "they", "this", "these", "we", "you"],
+      articles: ["the", "a", "an"],
       conditions: ["if", "when", "whenever", "once", "unless", "while"]
     },
     catalog: en
@@ -5093,8 +5094,15 @@ var LANGUAGES = {
       commaOpeners: ["\u05D1\u05D4\u05DE\u05E9\u05DA"],
       links: ["\u05D5\u05D0\u05D6", "\u05D5\u05D1\u05E1\u05D5\u05E3", "\u05DC\u05D0\u05D7\u05E8 \u05DE\u05DB\u05DF", "\u05D0\u05D7\u05E8\u05D9 \u05D6\u05D4", "\u05D0\u05D7\u05E8 \u05DB\u05DA", "\u05DC\u05D1\u05E1\u05D5\u05E3", "\u05D1\u05E9\u05DC\u05D1 \u05D4\u05D1\u05D0"],
       pronouns: ["\u05D4\u05D9\u05D0", "\u05D4\u05D5\u05D0", "\u05D4\u05DD", "\u05D4\u05DF", "\u05D6\u05D4", "\u05D6\u05D5"],
-      conditions: ["\u05D0\u05DD", "\u05DB\u05D0\u05E9\u05E8", "\u05D1\u05E8\u05D2\u05E2 \u05E9"],
-      conditionPrefixes: ["\u05DB\u05E9"]
+      articles: [],
+      // A verb ("שומרת"), not a definite noun ("הקובץ"), "כל" ("בסוף כל בקשה"), or the head of a
+      // construct phrase, which a definite noun follows ("בסוף יום העבודה", like "at the end of").
+      verbForm: "(?!\u05D4|\u05DB\u05DC(?!\\p{L}))\\p{L}{2,}(?!\\s+\u05D4\\p{L})",
+      conditions: ["\u05D0\u05DD", "\u05DB\u05D0\u05E9\u05E8", "\u05D1\u05E2\u05D5\u05D3"],
+      // "When" written onto the next word ("כשבקשה מגיעה", "ברגע שהמטמון ריק")…
+      conditionPrefixes: ["\u05DB\u05E9", "\u05D1\u05E8\u05D2\u05E2 \u05E9", "\u05D1\u05D6\u05DE\u05DF \u05E9"],
+      // …but not words that only start like it ("כשלון", failure).
+      conditionLookalikes: ["\u05DB\u05E9\u05DC", "\u05DB\u05E9\u05DC\u05D9\u05DD", "\u05DB\u05E9\u05DC\u05D5\u05DF", "\u05DB\u05E9\u05DC\u05D5\u05E0\u05D5\u05EA", "\u05DB\u05E9\u05E8", "\u05DB\u05E9\u05E8\u05D5\u05DF", "\u05DB\u05E9\u05E8\u05D5\u05EA", "\u05DB\u05E9\u05D9\u05E8", "\u05DB\u05E9\u05D9\u05E8\u05D5\u05EA"]
     },
     catalog: he
   }

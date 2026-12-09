@@ -5103,6 +5103,7 @@ var LANGUAGES = {
       commaOpeners: ["at the end", "in the end"],
       links: ["and then", "and finally", "and afterwards", "and afterward", "and after that", "and later"],
       pronouns: ["it", "they", "this", "these", "we", "you"],
+      articles: ["the", "a", "an"],
       conditions: ["if", "when", "whenever", "once", "unless", "while"]
     },
     catalog: en
@@ -5121,8 +5122,15 @@ var LANGUAGES = {
       commaOpeners: ["\u05D1\u05D4\u05DE\u05E9\u05DA"],
       links: ["\u05D5\u05D0\u05D6", "\u05D5\u05D1\u05E1\u05D5\u05E3", "\u05DC\u05D0\u05D7\u05E8 \u05DE\u05DB\u05DF", "\u05D0\u05D7\u05E8\u05D9 \u05D6\u05D4", "\u05D0\u05D7\u05E8 \u05DB\u05DA", "\u05DC\u05D1\u05E1\u05D5\u05E3", "\u05D1\u05E9\u05DC\u05D1 \u05D4\u05D1\u05D0"],
       pronouns: ["\u05D4\u05D9\u05D0", "\u05D4\u05D5\u05D0", "\u05D4\u05DD", "\u05D4\u05DF", "\u05D6\u05D4", "\u05D6\u05D5"],
-      conditions: ["\u05D0\u05DD", "\u05DB\u05D0\u05E9\u05E8", "\u05D1\u05E8\u05D2\u05E2 \u05E9"],
-      conditionPrefixes: ["\u05DB\u05E9"]
+      articles: [],
+      // A verb ("שומרת"), not a definite noun ("הקובץ"), "כל" ("בסוף כל בקשה"), or the head of a
+      // construct phrase, which a definite noun follows ("בסוף יום העבודה", like "at the end of").
+      verbForm: "(?!\u05D4|\u05DB\u05DC(?!\\p{L}))\\p{L}{2,}(?!\\s+\u05D4\\p{L})",
+      conditions: ["\u05D0\u05DD", "\u05DB\u05D0\u05E9\u05E8", "\u05D1\u05E2\u05D5\u05D3"],
+      // "When" written onto the next word ("כשבקשה מגיעה", "ברגע שהמטמון ריק")…
+      conditionPrefixes: ["\u05DB\u05E9", "\u05D1\u05E8\u05D2\u05E2 \u05E9", "\u05D1\u05D6\u05DE\u05DF \u05E9"],
+      // …but not words that only start like it ("כשלון", failure).
+      conditionLookalikes: ["\u05DB\u05E9\u05DC", "\u05DB\u05E9\u05DC\u05D9\u05DD", "\u05DB\u05E9\u05DC\u05D5\u05DF", "\u05DB\u05E9\u05DC\u05D5\u05E0\u05D5\u05EA", "\u05DB\u05E9\u05E8", "\u05DB\u05E9\u05E8\u05D5\u05DF", "\u05DB\u05E9\u05E8\u05D5\u05EA", "\u05DB\u05E9\u05D9\u05E8", "\u05DB\u05E9\u05D9\u05E8\u05D5\u05EA"]
     },
     catalog: he
   }
@@ -9887,7 +9895,7 @@ function finalizeArchitecture(productDraft, evidence, productUnitFiles, source, 
     return files;
   };
   draft.forEach(collect);
-  const callsInto = (fromFiles, toFiles) => {
+  const callsInto2 = (fromFiles, toFiles) => {
     let weight = 0;
     for (const n of countDependencies(evidence.calls ?? evidence.dependencies, fromFiles, callTargets(toFiles)).values()) {
       weight += n;
@@ -9913,7 +9921,7 @@ function finalizeArchitecture(productDraft, evidence, productUnitFiles, source, 
           weight
         });
       });
-      const enteredFrom = outer.map((o) => ({ fromLayerId: o.id, weight: callsInto(o.files, fileSet) })).filter((e) => e.weight > 0);
+      const enteredFrom = outer.map((o) => ({ fromLayerId: o.id, weight: callsInto2(o.files, fileSet) })).filter((e) => e.weight > 0);
       const flowSteps = {};
       for (const f of evidence.flows) {
         const at = (f.stepFiles ?? []).flatMap((file, k) => fileSet.has(file) ? [k] : []);
@@ -21707,7 +21715,7 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
       if (idx === 0 && focusMethod) {
         anchorMethod = focusMethod;
       } else {
-        anchorMethod = stepMethodFromCalls(stepNode, stepsSoFar, scenarioEdges);
+        anchorMethod = stepMethodFromCalls(stepNode, stepsSoFar, callsInto(edges, stepNode.id));
       }
       stepsSoFar.push({ node: stepNode, method: anchorMethod?.name });
       const nodeSpan = stepNode.endLine - stepNode.startLine;
@@ -22185,6 +22193,20 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
       synthesizedFlowCount: rankedScenarios.length
     }
   };
+}
+var incomingByEdges = /* @__PURE__ */ new WeakMap();
+function callsInto(edges, nodeId) {
+  let index = incomingByEdges.get(edges);
+  if (!index) {
+    index = /* @__PURE__ */ new Map();
+    for (const e of edges) {
+      const list = index.get(e.target) ?? [];
+      list.push(e);
+      index.set(e.target, list);
+    }
+    incomingByEdges.set(edges, index);
+  }
+  return index.get(nodeId) ?? [];
 }
 function stepMethodFromCalls(stepNode, earlier, edges) {
   const own = (name) => name ? stepNode.methods.find((m) => m.name === name) : void 0;
@@ -22915,7 +22937,7 @@ function designDocSectionsAbout(sections, names, options = {}) {
 import crypto9 from "node:crypto";
 import fs16 from "node:fs";
 import path22 from "node:path";
-var LAYER_EXPLANATION_VERSION = "layer-explanation-v8";
+var LAYER_EXPLANATION_VERSION = "layer-explanation-v10";
 var MAX_ATTEMPTS5 = 2;
 var MAX_MODULES = 16;
 var MAX_EXCERPTS = 8;
@@ -23203,10 +23225,12 @@ function orderPatternsOf(language) {
   const prefix = seq.conjunction ? `(?:${escapeRegExp(seq.conjunction)})?` : "";
   const any = (words) => words.map(escapeRegExp).join("|");
   const opened = (words, end) => words.length > 0 ? new RegExp(`${AT_START}${prefix}(?:${any(words)})${end}`, "iu") : null;
-  const pronoun = seq.pronouns.length > 0 ? `|\\s+(?:${any(seq.pronouns)})${AFTER}` : "";
+  const followers = [...seq.pronouns, ...seq.articles];
+  const pronoun = (followers.length > 0 ? `|\\s+(?:${any(followers)})${AFTER}` : "") + (seq.verbForm ? `|\\s+${seq.verbForm}${AFTER}` : "");
+  const lookalikes = seq.conditionLookalikes?.length ? `(?!(?:${any(seq.conditionLookalikes)})${AFTER})` : "";
   const conditions = [
     ...seq.conditions.map((c) => `(?:${escapeRegExp(c)})${AFTER}`),
-    ...(seq.conditionPrefixes ?? []).map((c) => `${escapeRegExp(c)}\\p{L}`)
+    ...(seq.conditionPrefixes ?? []).map((c) => `${lookalikes}${escapeRegExp(c)}\\p{L}`)
   ];
   const patterns = {
     transitions: [
@@ -23224,8 +23248,9 @@ function claimsOrder(text, language) {
   const trimmed = text.trim();
   if (!trimmed) return false;
   const { transitions, links, condition } = orderPatternsOf(language);
-  if (transitions.some((p) => p.test(trimmed))) return true;
-  return Boolean(links?.test(trimmed)) && !condition?.test(trimmed);
+  return trimmed.split(/(?<=[.!?])\s+/u).some(
+    (sentence) => transitions.some((p) => p.test(sentence)) || Boolean(links?.test(sentence)) && !condition?.test(sentence)
+  );
 }
 function minStepsOf(input) {
   return Math.min(MIN_ORDERED_STEPS, input.layer.moduleCount);
@@ -27445,7 +27470,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "1ac3c61a5c9a" : "dev";
+var BUILD_ID = true ? "fabab1cdf927" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {

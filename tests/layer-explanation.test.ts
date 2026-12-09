@@ -248,7 +248,14 @@ describe("explain a layer: the validator", () => {
       "If the cache is empty, it reads the file and then rebuilds the map.",
       "When the cache misses and then retries, it waits.",
       "At the end: the reply.",
-      "At the end"
+      "At the end",
+      "First time the map opens, it reads every file.",
+      "First screen shows the whole map.",
+      "Later versions are kept.",
+      "First steps are logged on the card.",
+      "First results appear quickly.",
+      "Next layers load on demand.",
+      "Third parties are reached over the network."
     ]) {
       expect(en(text), text).toBe(false);
     }
@@ -258,7 +265,21 @@ describe("explain a layer: the validator", () => {
       "אם אין מטמון, אז היא קוראת את הקובץ.",
       "אם המטמון ריק, היא קוראת את הקובץ ואז בונה את המפה.",
       "כשהמטמון מחמיץ ולאחר מכן מנסה שוב, היא ממתינה.",
-      "בהמשך: התשובה."
+      "בהמשך: התשובה.",
+      "בסוף כל בקשה נשמר המטמון.",
+      "כשלון בקריאה מסומן בכרטיס.",
+      "כשהמטמון ריק היא קוראת את הקובץ ואז בונה את המפה.",
+      "ברגע שהמטמון ריק היא קוראת ואז בונה את המפה.",
+      "כשבקשה מגיעה היא נבדקת ואז נשמרת.",
+      "כשקובץ משתנה היא קוראת אותו ואז בונה את המפה.",
+      "כשלקוח מזמין היא בודקת ואז שומרת.",
+      "כשקוראים קובץ גדול היא ממתינה ואז ממשיכה.",
+      "כשרשימה ריקה היא מדלגת ואז משיבה.",
+      "בזמן שהמטמון נבנה היא ממתינה ואז משיבה.",
+      "בעוד המטמון נבנה היא ממתינה ואז משיבה.",
+      "בסוף יום העבודה נשמר הכול.",
+      "בסוף קריאת הקובץ נבנית המפה.",
+      "בסוף תהליך הטעינה מוצג הכרטיס."
     ]) {
       expect(he(text), text).toBe(false);
     }
@@ -277,7 +298,12 @@ describe("explain a layer: the validator", () => {
       "Eventually it saves the order.",
       "Finally it hands the order on.",
       "At the end, it replies.",
-      "It checks the basket and then saves it."
+      "It checks the basket and then saves it.",
+      "First the map is drawn.",
+      "First a request comes in.",
+      // The condition opens only the first sentence; the second one claims an order.
+      "If the cache is empty, it reads the file. It checks it and then saves it.",
+      "If the cache is empty, it reads the file. Then it rebuilds the map."
     ]) {
       expect(en(text), text).toBe(true);
     }
@@ -292,7 +318,13 @@ describe("explain a layer: the validator", () => {
       "היא בודקת ובסוף שומרת.",
       "בסוף, היא משיבה.",
       "בסוף היא רושמת את התוצאה.",
-      "בהמשך, היא שומרת."
+      "בהמשך, היא שומרת.",
+      "בסוף שומרת את התוצאה.",
+      "בסוף נשמרת רשימה מעודכנת.",
+      "כשלון בקריאה נרשם. ואז היא מנסה שוב.",
+      "אם המטמון ריק, היא קוראת את הקובץ. שנית, היא בונה את המפה.",
+      "כשלון בקריאה נרשם ואז היא מנסה שוב.",
+      "אם המטמון ריק, היא קוראת את הקובץ. היא בודקת ואז שומרת."
     ]) {
       expect(he(text), text).toBe(true);
     }
@@ -602,6 +634,32 @@ describe("the method a journey step runs", () => {
     expect(stepMethodFromCalls(service, journey, edges)?.name).toBe("archive");
     expect(stepMethodFromCalls(service, journey, [edges[0]!])?.name).toBe("archive");
     expect(stepMethodFromCalls(node("ghost", ["serve", "close"]), journey, [])?.name).toBe("serve");
+  });
+});
+
+describe("a journey step reached without a call to one of its methods", () => {
+  it("runs the method a caller outside the journey calls, before a guess by name", async () => {
+    const repo = tempDir("outside-caller");
+    const write = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+      fs.writeFileSync(path.join(repo, rel), text);
+    };
+    // main only builds the service; an admin tool elsewhere places orders with it.
+    write("src/cli/main.ts", `import { OrderService } from "../orders/order-service";\nexport function main(): OrderService {\n  return new OrderService();\n}\n`);
+    write("src/orders/order-service.ts", `export class OrderService {\n  public archive(sku: string): string[] {\n    return [sku];\n  }\n  public place(sku: string): void {\n    console.log(sku);\n  }\n}\n`);
+    write("src/admin/admin-tools.ts", `import { OrderService } from "../orders/order-service";\nexport function adminPlace(sku: string): void {\n  new OrderService().place(sku);\n}\n`);
+    await runCmd("git", ["init", "-b", "main"], repo);
+    await runCmd("git", ["add", "-A"], repo);
+    await runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "shop"], repo);
+    const engine = new MoleCodeEngine({ initialTarget: { cwd: repo }, watch: false, language: "en" });
+    try {
+      const snap = await engine.initialize();
+      const journey = snap.scenarios!.find((s) => s.steps.some((st) => st.methodId?.endsWith("main#main")))!;
+      const service = journey.steps.find((st) => st.methodId?.includes("OrderService#"))!;
+      expect(service.methodId).toMatch(/OrderService#place$/);
+    } finally {
+      engine.dispose();
+    }
   });
 });
 

@@ -29,7 +29,7 @@ import type {
  */
 
 /** Bump when the prompt, skill, validator or fallback changes what a cached result would contain. */
-export const LAYER_EXPLANATION_VERSION = "layer-explanation-v8";
+export const LAYER_EXPLANATION_VERSION = "layer-explanation-v10";
 const MAX_ATTEMPTS = 2;
 /** Modules the model reads, sampled across the layer's parts. */
 const MAX_MODULES = 16;
@@ -532,10 +532,15 @@ function orderPatternsOf(language: LanguageCode): OrderPatterns {
   const any = (words: readonly string[]) => words.map(escapeRegExp).join("|");
   const opened = (words: readonly string[], end: string) =>
     words.length > 0 ? new RegExp(`${AT_START}${prefix}(?:${any(words)})${end}`, "iu") : null;
-  const pronoun = seq.pronouns.length > 0 ? `|\\s+(?:${any(seq.pronouns)})${AFTER}` : "";
+  // A pronoun, an article or a verb after the opener: it opens a sentence, not a noun phrase.
+  const followers = [...seq.pronouns, ...seq.articles];
+  const pronoun =
+    (followers.length > 0 ? `|\\s+(?:${any(followers)})${AFTER}` : "") +
+    (seq.verbForm ? `|\\s+${seq.verbForm}${AFTER}` : "");
+  const lookalikes = seq.conditionLookalikes?.length ? `(?!(?:${any(seq.conditionLookalikes)})${AFTER})` : "";
   const conditions = [
     ...seq.conditions.map((c) => `(?:${escapeRegExp(c)})${AFTER}`),
-    ...(seq.conditionPrefixes ?? []).map((c) => `${escapeRegExp(c)}\\p{L}`)
+    ...(seq.conditionPrefixes ?? []).map((c) => `${lookalikes}${escapeRegExp(c)}\\p{L}`)
   ];
   const patterns: OrderPatterns = {
     transitions: [
@@ -559,8 +564,15 @@ export function claimsOrder(text: string, language: LanguageCode): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
   const { transitions, links, condition } = orderPatternsOf(language);
-  if (transitions.some((p) => p.test(trimmed))) return true;
-  return Boolean(links?.test(trimmed)) && !condition?.test(trimmed);
+  // Sentence by sentence: a point can turn to the next in its second sentence, and a condition
+  // opening one sentence tells only what that case does.
+  return trimmed
+    .split(/(?<=[.!?])\s+/u)
+    .some(
+      (sentence) =>
+        transitions.some((p) => p.test(sentence)) ||
+        (Boolean(links?.test(sentence)) && !condition?.test(sentence))
+    );
 }
 
 function minStepsOf(input: LayerExplanationInput): number {
