@@ -92,7 +92,7 @@ export interface LayerSheetsProps {
 /**
  * Floating glass sheets, one per active layer of the current level and scope, each hovering
  * over the cards it annotates. Mounted inside the world plane so it pans and zooms with the
- * map at no per-frame cost: no backdrop-filter, only pre-tinted fills and static textures.
+ * map at no per-frame cost: no backdrop-filter and no image, only pre-tinted fills.
  */
 export const LayerSheets = memo(function LayerSheets({
   layout,

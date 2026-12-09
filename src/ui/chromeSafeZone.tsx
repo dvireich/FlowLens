@@ -236,6 +236,11 @@ export interface ChromeSafeZone extends ChromeSafeZoneState {
   bottomPanelInset: number;
   /** `insets` without the docked panels' bands, wherever they dock. */
   insetsWithoutPanel: ChromeSafeInsets;
+  /**
+   * What the map re-fits to when the chrome changes: every docked panel left out, the open Layers
+   * panel too, so opening or closing a panel never moves the camera.
+   */
+  refitInsets: ChromeSafeInsets;
   dir: "ltr" | "rtl";
   setRightPanelWidth: (width: number) => void;
   setDraftBarOpen: (open: boolean) => void;
@@ -272,6 +277,7 @@ function createStaticSafeZone(): ChromeSafeZone {
     mode: getChromeLayoutMode(width),
     insets,
     insetsWithoutPanel: insets,
+    refitInsets: insets,
     dir: "ltr",
     viewportWidth: width,
     viewportHeight: height,
@@ -354,6 +360,20 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
     () => getInsetsWithoutPanel(insets, rightPanelInset, dir, bottomPanelInset),
     [insets, rightPanelInset, dir, bottomPanelInset]
   );
+  const closed = getChromeSafeInsets(viewport.width, viewport.height, {
+    coachOpen,
+    navigatorExpanded: false,
+    rightPanelWidth,
+    workingLineOpen,
+    draftBarOpen,
+    bottomPanelHeight,
+    answerPanelHeight,
+    dir
+  });
+  const refitInsets = useMemo(
+    () => getInsetsWithoutPanel(closed, rightPanelInset, dir, bottomPanelInset),
+    [closed.top, closed.right, closed.bottom, closed.left, rightPanelInset, dir, bottomPanelInset]
+  );
 
   const value = useMemo<ChromeSafeZone>(
     () => ({
@@ -366,6 +386,7 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
       answerPanelHeight,
       bottomPanelInset,
       insetsWithoutPanel,
+      refitInsets,
       draftBarOpen,
       setDraftBarOpen,
       dir,
@@ -394,6 +415,7 @@ export function ChromeSafeZoneProvider({ children }: { children: ReactNode }) {
       bottomPanelInset,
       insets,
       insetsWithoutPanel,
+      refitInsets,
       draftBarOpen,
       setDraftBarOpen,
       dir,
