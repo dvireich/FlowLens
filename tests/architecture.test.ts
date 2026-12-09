@@ -33,6 +33,7 @@ import {
 import { designEditInstruction, findDraftConflicts, memberModules, validateDesignDelta, withDraftPlacement } from "../src/core/design-draft.js";
 import { designDraftFile, saveDesignDraft } from "../src/core/design-draft-store.js";
 import { buildDraftOperationInput, validateDraftSubmission } from "../src/core/draft-operation.js";
+import { executeAgentChanges, readPullRequestHead } from "../src/core/agent-bridge.js";
 import { MoleCodeEngine, reviewedTargetOf } from "../src/core/engine.js";
 import { getParseCacheDir } from "../src/core/parse-cache.js";
 import { keepProductNames, readProductNames } from "../src/core/scenario-synthesizer.js";
@@ -2074,6 +2075,12 @@ describe("Design drafts: checked against the real layers, kept per repository", 
     expect(tweak({ op: "remove-call", fromId: caller.id, toId: callee }).ok).toBe(true);
     expect(engine.getDesignDraft()!.dropped).toBeUndefined();
 
+    // The same name twice is one change: Undo has nothing new.
+    expect(tweak({ op: "rename-layer", layerId: caller.id, name: "Shop" }).ok).toBe(true);
+    const once = engine.getDesignDraft()!.undoable;
+    expect(tweak({ op: "rename-layer", layerId: caller.id, name: "Shop" }).ok).toBe(true);
+    expect(engine.getDesignDraft()!.undoable).toBe(once);
+
     // Only the last revisions are kept.
     for (let i = 0; i < 25; i += 1) {
       expect(tweak({ op: "rename-layer", layerId: caller.id, name: `Shop ${i}` }).ok).toBe(true);
@@ -2083,6 +2090,23 @@ describe("Design drafts: checked against the real layers, kept per repository", 
     // Renaming the same layer again replaces its rename rather than adding another.
     expect(many.edits.filter((e) => e.delta.op === "rename-layer")).toHaveLength(1);
     engine.dispose();
+
+    // One unreadable earlier revision costs only itself: the draft and the rest of Undo load.
+    const file = designDraftFile(repo);
+    const stored = JSON.parse(fs.readFileSync(file, "utf8")) as { draft: { history: unknown[] } };
+    stored.draft.history[0] = { broken: true };
+    fs.writeFileSync(file, JSON.stringify(stored));
+    const reopened = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, language: "en" });
+    const reopenedSnap = await reopened.initialize();
+    expect(reopened.getDesignDraft()?.undoable).toBe(19);
+    // A change sent from a draft that is gone (discarded in another tab) is refused as changed (409).
+    const last = reopened.getDesignDraft()!;
+    expect(reopened.discardDraftByUser().ok).toBe(true);
+    expect(reopened.undoDraft({ revision: `${last.id}@${last.updatedAt}`, target: reviewedTargetOf(reopenedSnap.target) })).toMatchObject({
+      ok: false,
+      errors: [{ code: "draftChanged" }]
+    });
+    reopened.dispose();
   }, 60_000);
 
   it("keeps the changes drawn by hand through a refine, unless the request is about them, and says which no longer fit", async () => {
@@ -2116,7 +2140,35 @@ describe("Design drafts: checked against the real layers, kept per repository", 
     answer = JSON.stringify({ understood: "Keep the call after all.", edits: [auditLog] });
     const takenBack = await engine.draftChange({ intent: `Keep ${caller.name} calling ${layers.find((l) => l.id === callee)!.name}` });
     expect(takenBack.ok && takenBack.draft.edits.some((e) => e.byUser)).toBe(false);
+    // ...never silently: left out by a request that only mentions it, it is said (Undo brings it back).
+    expect(takenBack.ok && takenBack.draft.lostHandEdits?.length).toBe(1);
 
+    // An AI layer renamed by hand stays one layer when the model proposes it again under its first name.
+    const ai = engine.getDesignDraft()!.edits.find((e) => e.delta.op === "add-layer")!;
+    const renamed = engine.tweakDraft({ delta: { ...(ai.delta as Extract<DesignDelta, { op: "add-layer" }>), name: "Change trail" }, replaceEditId: ai.id, seen: seen() });
+    expect(renamed.ok).toBe(true);
+    const cache = { op: "change-behaviour", layerId: other.id, what: "Caches prices", reason: "Faster." };
+    answer = JSON.stringify({ understood: "Add an audit log and cache prices.", edits: [auditLog, cache] });
+    const again = await engine.draftChange({ intent: "Make it tidy" });
+    expect(again.ok && again.draft.edits.filter((e) => e.delta.op === "add-layer").map((e) => [e.id, (e.delta as { name: string }).name])).toEqual([
+      [ai.id, "Change trail"]
+    ]);
+    // ...also when the model answers with both names at once.
+    answer = JSON.stringify({ understood: "Add an audit log and cache prices.", edits: [{ ...auditLog, name: "Change trail" }, auditLog, cache] });
+    const both = await engine.draftChange({ intent: "Make it tidy" });
+    expect(both.ok && both.draft.edits.filter((e) => e.delta.op === "add-layer").map((e) => [e.id, (e.delta as { name: string }).name, e.byUser])).toEqual([
+      [ai.id, "Change trail", true]
+    ]);
+    // A request pointed at a layer it touches may change it, but not quietly turn it back into the AI's name.
+    answer = JSON.stringify({ understood: "Add an audit log and cache prices.", edits: [auditLog, cache] });
+    const scoped = await engine.draftChange({ levelId: "root", scope: { kind: "layer", layerId: caller.id }, intent: "Tidy it" });
+    expect(scoped.ok && scoped.draft.edits.filter((e) => e.delta.op === "add-layer").map((e) => (e.delta as { name: string }).name)).toEqual(["Change trail"]);
+    // Dropping it drops it under both names: the model proposing it again, under either, is refused.
+    expect(engine.dropDraftEdit(ai.id).ok).toBe(true);
+    expect(engine.getDesignDraft()!.dropped?.map((d) => (d.delta as { name?: string }).name)).toEqual(["Change trail", "Audit log"]);
+    const gone = await engine.draftChange({ intent: "Make it tidy" });
+    expect(gone).toMatchObject({ ok: false, errors: [{ code: "draftUnclear" }] });
+    expect(engine.getDesignDraft()!.edits.some((e) => e.delta.op === "add-layer")).toBe(false);
     // A hand change that no longer fits the model's new answer is left out, and said.
     expect(engine.tweakDraft({ delta: { op: "rename-layer", layerId: other.id, name: "Price rules" }, seen: seen() }).ok).toBe(true);
     answer = JSON.stringify({ understood: "Fold it away.", edits: [{ op: "remove-layer", layerId: other.id, reason: "Not needed." }] });
@@ -2399,6 +2451,56 @@ describe("Design drafts: checked against the real layers, kept per repository", 
     expect(engine.getDesignDraft()).toBeUndefined();
     engine.dispose();
   }, 120_000);
+
+  it("builds on a pull request only while its head on origin is still the reviewed commit", async () => {
+    const repo = await draftRepo("draft-pr-moved", SHOP);
+    const origin = fs.mkdtempSync(path.join(os.tmpdir(), "molecode-origin-"));
+    const git = (args: string[], cwd = repo) => runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], cwd);
+    await git(["init", "--bare", "-b", "main"], origin);
+    await git(["remote", "add", "origin", origin]);
+    await git(["push", "-q", "origin", "main"]);
+    await git(["checkout", "-q", "-b", "feature"]);
+    fs.writeFileSync(path.join(repo, "src", "feature.ts"), "export const a = 1;\n");
+    await git(["add", "-A"]);
+    await git(["commit", "-q", "-m", "feature"]);
+    const reviewed = (await git(["rev-parse", "HEAD"])).stdout.trim();
+    // A fork's pull request #7 from a branch named like one origin also has, at another commit.
+    await git(["push", "-q", "origin", "feature:refs/pull/7/head"]);
+    await git(["push", "-q", "origin", "main:refs/heads/feature"]);
+    const pr = { number: 7, title: "Feature", author: "t", state: "open", headRefName: "feature", baseRefName: "main", url: "" };
+    const originHeads = new Map([["feature", (await git(["rev-parse", "main"])).stdout.trim()]]);
+    // On GitHub the pull request's own ref is its head, not origin's same-named branch.
+    expect(await readPullRequestHead("github", pr, repo, originHeads)).toBe(reviewed);
+    expect(await readPullRequestHead("azure-devops", pr, repo, originHeads)).not.toBe(reviewed);
+
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, language: "en" });
+    const snap = await engine.initialize();
+    const build = async (prNumber: number) => {
+      let applied = false;
+      const run = await executeAgentChanges(
+        {
+          ...snap,
+          target: { ...snap.target, kind: "pr", prMetadata: { ...pr, number: prNumber }, forge: { ...snap.target.forge, provider: "github" } }
+        },
+        { mode: "pr", directInstruction: { targetType: "node", targetId: "system", targetLabel: "System", instruction: "Rename it" } },
+        () => undefined,
+        async () => {
+          applied = true;
+        },
+        { startPoint: reviewed, targetBranch: "feature" }
+      );
+      return { failure: run.status === "failed" ? run.failure : undefined, applied };
+    };
+    // The author pushes again after the draft was reviewed on the first head: refused before any agent runs.
+    fs.writeFileSync(path.join(repo, "src", "feature.ts"), "export const a = 2;\n");
+    await git(["commit", "-q", "-am", "more"]);
+    await git(["push", "-q", "-f", "origin", "HEAD:refs/pull/7/head"]);
+    expect(await build(7)).toEqual({ failure: "prMoved", applied: false });
+    // A head that can't be read is not taken on trust either.
+    expect(await build(8)).toEqual({ failure: "prUnverified", applied: false });
+    engine.dispose();
+    fs.rmSync(origin, { recursive: true, force: true });
+  }, 60_000);
 
   it("builds on the commit the draft was drawn on: one build at a time, and code that moved is drawn again first", async () => {
     const repo = await draftRepo("draft-commit", SHOP);

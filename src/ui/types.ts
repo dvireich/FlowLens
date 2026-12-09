@@ -1,5 +1,5 @@
 import type { LanguageCode, LanguagePreference } from "../i18n/types";
-import type { DesignDraft } from "../core/types";
+import type { AgentRunState as CoreAgentRunState, DesignDraft } from "../core/types";
 
 /** The design draft and walkthroughs are one model shared with the server (type-only, so nothing of it is bundled). */
 export type {
@@ -516,7 +516,8 @@ export interface PinnedChangeItem {
 }
 
 export type AgentRunPhase = "preparing" | "changing" | "checking" | "publishing" | "done" | "failed";
-export type AgentRunFailure = "nothingChanged" | "agent" | "git" | "draft" | "destination" | "prNotOpened" | "busy";
+/** Why a build stopped: the server's own list, so a new reason can't be missed here. */
+export type AgentRunFailure = NonNullable<CoreAgentRunState["failure"]>;
 
 export interface AgentRunState {
   runId: string;

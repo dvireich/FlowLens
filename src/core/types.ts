@@ -537,6 +537,11 @@ export interface DesignDraftEdit {
   kept?: boolean;
   /** The user drew it on the map themselves (a rename, a call added or taken away). */
   byUser?: boolean;
+  /**
+   * For an AI edit the user changed by hand (renamed): what the AI proposed. It is still the same
+   * edit, so the model proposing it again is this edit, and dropping it drops both.
+   */
+  aiDelta?: DesignDelta;
 }
 
 /**
@@ -645,7 +650,7 @@ export interface AgentRunState {
   /** Where the run is, for a plain progress line: a copy, the agent, the checks, the pull request. */
   phase?: "preparing" | "changing" | "checking" | "publishing" | "done" | "failed";
   /** Why a failed run stopped, for one plain sentence (the technical error stays in `error`). */
-  failure?: "nothingChanged" | "agent" | "git" | "draft" | "destination" | "prNotOpened" | "busy";
+  failure?: "nothingChanged" | "agent" | "git" | "draft" | "destination" | "prNotOpened" | "prMoved" | "prUnverified" | "busy";
   /** The branch the pull request went into when it is not the one the map showed (that one is not on the repository). */
   intoDefault?: string;
   branchName?: string;

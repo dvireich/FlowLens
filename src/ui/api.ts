@@ -810,7 +810,19 @@ function normalizeImprovement(
 }
 
 const AGENT_RUN_PHASES: readonly AgentRunPhase[] = ["preparing", "changing", "checking", "publishing", "done", "failed"];
-const AGENT_RUN_FAILURES: readonly AgentRunFailure[] = ["nothingChanged", "agent", "git", "draft", "destination", "prNotOpened", "busy"];
+// Every reason the server can give, checked by the compiler: one left out here would reach the screen as "unknown".
+const AGENT_RUN_FAILURE_KINDS = {
+  nothingChanged: true,
+  agent: true,
+  git: true,
+  draft: true,
+  destination: true,
+  prNotOpened: true,
+  prMoved: true,
+  prUnverified: true,
+  busy: true
+} satisfies Record<AgentRunFailure, true>;
+export const AGENT_RUN_FAILURES = Object.keys(AGENT_RUN_FAILURE_KINDS) as AgentRunFailure[];
 
 export function normalizeAgentRun(raw: unknown): AgentRunState | undefined {
   if (!isRecord(raw)) {

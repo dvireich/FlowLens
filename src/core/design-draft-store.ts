@@ -48,6 +48,13 @@ function isDelta(value: unknown): value is DesignDelta {
   return typeof op === "string" && KNOWN_OPS.has(op);
 }
 
+/** Earlier revisions Undo can trust: drafts themselves, one level deep (no history of their own). */
+function withUsableHistory(draft: DesignDraft): DesignDraft {
+  if (!draft.history) return draft;
+  const history = draft.history.filter((h) => isDraft(h) && h.history === undefined);
+  return { ...draft, history };
+}
+
 /** A file this MoleCode can read in full; anything else (half-written, from a newer version) is left alone. */
 function isDraft(value: unknown): value is DesignDraft {
   const d = value as Partial<DesignDraft> | null;
@@ -70,9 +77,8 @@ function isDraft(value: unknown): value is DesignDraft {
       (d.mapPrint === undefined || typeof d.mapPrint === "string") &&
       (d.dropped === undefined ||
         (Array.isArray(d.dropped) && d.dropped.every((x) => x && typeof x.summary === "string" && isDelta(x.delta)))) &&
-      // Earlier revisions are drafts themselves, one level deep (they carry no history of their own).
-      (d.history === undefined ||
-        (Array.isArray(d.history) && d.history.every((h) => isDraft(h) && (h as DesignDraft).history === undefined)))
+      // Earlier revisions are checked one by one when read (withUsableHistory): a bad one costs only itself.
+      (d.history === undefined || Array.isArray(d.history))
   );
 }
 
@@ -85,7 +91,7 @@ interface StoredDraft {
 export function loadDesignDraft(repoPath: string): DesignDraft | undefined {
   try {
     const stored = JSON.parse(fs.readFileSync(designDraftFile(repoPath), "utf8")) as Partial<StoredDraft>;
-    return stored && stored.repoPath === repoKey(repoPath) && isDraft(stored.draft) ? stored.draft : undefined;
+    return stored && stored.repoPath === repoKey(repoPath) && isDraft(stored.draft) ? withUsableHistory(stored.draft) : undefined;
   } catch {
     return undefined;
   }

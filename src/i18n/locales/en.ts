@@ -851,6 +851,8 @@ export const en = {
         draft: "The draft no longer fits the map.",
         destination: "There is no branch on your repository to open a pull request into.",
         prNotOpened: "The change is saved on a new branch, but the pull request could not be opened. Details says why.",
+        prMoved: "The pull request got new commits after you reviewed this draft, so nothing was built. Open the pull request again to see them, then review the draft and build.",
+        prUnverified: "MoleCode couldn't check the pull request's latest commit, so nothing was built. Check the connection to the repository, then try again.",
         busy: "Another build is still running. Wait for it to finish.",
         unknown: "Something went wrong before the build finished."
       },
@@ -1359,7 +1361,7 @@ export const en = {
       undone: "Back to the draft before your last change",
       empty: "Every change is dropped. Undo brings the last one back, or describe a new change.",
       nothingToBuild: "Nothing to build yet: every change is dropped",
-      handEditsLost: "A change you drew no longer fits, so it was left out: {list}"
+      handEditsLost: "The new draft leaves out what you drew: {list}. Undo brings it back."
     },
     tweaks: {
       removeCall: "Take away the call from {from} to {to}",

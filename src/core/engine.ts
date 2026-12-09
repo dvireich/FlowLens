@@ -1446,12 +1446,17 @@ export class MoleCodeEngine extends EventEmitter {
   }
 
   /**
-   * The draft without one edit. One the AI proposed is remembered as dropped, so a refine or a
-   * redraw never brings it back and the agent is told to leave it out; one the user drew is just gone.
+   * The draft without one edit. One the AI proposed (renamed by hand or not) is remembered as
+   * dropped, under both names, so a refine or a redraw never brings it back and the agent is told to
+   * leave it out; one the user drew is just gone.
    */
   private withoutEdit(draft: DesignDraft, editId: string): DesignDraft {
     const gone = draft.edits.find((e) => e.id === editId)!;
-    const dropped = gone.byUser ? (draft.dropped ?? []) : [...(draft.dropped ?? []), { summary: gone.summary, delta: gone.delta }];
+    const fromAi = !gone.byUser || gone.aiDelta !== undefined;
+    const remembered = fromAi
+      ? [{ summary: gone.summary, delta: gone.delta }, ...(gone.aiDelta ? [{ summary: gone.summary, delta: gone.aiDelta }] : [])]
+      : [];
+    const dropped = [...(draft.dropped ?? []), ...remembered];
     return {
       ...draft,
       edits: draft.edits.filter((e) => e.id !== editId),
@@ -1477,7 +1482,8 @@ export class MoleCodeEngine extends EventEmitter {
   undoDraft(seen: DraftSeen | undefined): { ok: true; draft: DesignDraft } | { ok: false; errors: DesignError[]; message: string } {
     const snapshot = this.snapshot;
     const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : undefined;
-    if (!snapshot || !draft) return this.draftError([{ code: "noDraft" }]);
+    // A draft was on screen; no draft here now means the view changed under it.
+    if (!snapshot || !draft) return this.draftError([{ code: seen ? "draftChanged" : "noDraft" }]);
     if (this.drafting || this.building || !this.seesDraft(draft, snapshot, seen)) return this.draftError([{ code: "draftChanged" }]);
     const history = draft.history ?? [];
     const before = history[history.length - 1];
@@ -1504,7 +1510,7 @@ export class MoleCodeEngine extends EventEmitter {
     const snapshot = this.snapshot;
     const model = this.architecture;
     const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : undefined;
-    if (!snapshot || !model || !draft) return this.draftError([{ code: "noDraft" }]);
+    if (!snapshot || !model || !draft) return this.draftError([{ code: change.seen ? "draftChanged" : "noDraft" }]);
     if (this.drafting || this.building || !this.seesDraft(draft, snapshot, change.seen)) {
       return this.draftError([{ code: "draftChanged" }]);
     }
@@ -1539,10 +1545,19 @@ export class MoleCodeEngine extends EventEmitter {
     const checked = validateDesignDelta(delta, model, movedAwayBy(others.map((e) => e.delta)));
     if (!checked.ok) return this.draftError(checked.errors);
     if (designLevelOf(checked.delta, model) !== draft.levelId) return this.draftError([{ code: "scopeOffLevel" }]);
-    // The same change twice (a double click) is one change.
+    // The same change twice (a double click) is one change; a call is the same call whatever its why.
     const key = designEditKey(checked.delta);
     const exact = JSON.stringify(checked.delta);
-    if (others.some((e) => designEditKey(e.delta) === key && JSON.stringify(e.delta) === exact)) {
+    const isCall = checked.delta.op === "add-call" || checked.delta.op === "remove-call";
+    const effect = designEffectKey(checked.delta);
+    const replaced = replaces ? draft.edits.find((e) => e.id === replaces) : undefined;
+    // The same name again, or the same change twice: nothing changes, and Undo has nothing new.
+    if (
+      (replaced && JSON.stringify(replaced.delta) === exact) ||
+      others.some((e) =>
+        isCall ? designEffectKey(e.delta) === effect : designEditKey(e.delta) === key && JSON.stringify(e.delta) === exact
+      )
+    ) {
       return { ok: true, draft: this.snapshot!.designDraft! };
     }
     const conflicts = findDraftConflicts(
@@ -1552,17 +1567,18 @@ export class MoleCodeEngine extends EventEmitter {
     );
     if (conflicts.length > 0) return this.draftError([{ code: "editsConflict", subject: conflicts[0] }]);
     const t = createTranslator(this.getLanguage());
-    const replaced = replaces ? draft.edits.find((e) => e.id === replaces) : undefined;
     // A new name for a layer the AI proposed keeps the AI's reason for proposing it.
+    // ...and stays the AI's edit: what it proposed is remembered, so proposing it again is this edit.
+    const aiDelta = replaced ? (replaced.aiDelta ?? (replaced.byUser ? undefined : replaced.delta)) : undefined;
     const made: DesignDraftEdit = {
       ...this.makeEdit(checked.delta, replaced?.reason ?? "", model, t),
       ...(replaces ? { id: replaces } : {}),
       kept: true,
-      byUser: true
+      byUser: true,
+      ...(aiDelta ? { aiDelta } : {})
     };
     const edits = replaces ? draft.edits.map((e) => (e.id === replaces ? made : e)) : [...draft.edits, made];
     // Drawn back by hand, a change the user dropped earlier is wanted again: the agent must make it.
-    const effect = designEffectKey(checked.delta);
     const dropped = (draft.dropped ?? []).filter((d) => designEffectKey(d.delta) !== effect);
     const { dropped: _was, ...rest } = draft;
     this.storeDraft(
@@ -1589,16 +1605,34 @@ export class MoleCodeEngine extends EventEmitter {
     const lost: string[] = [];
     for (const hand of before.filter((e) => e.byUser)) {
       const key = designEditKey(hand.delta);
+      // An AI edit renamed by hand is the same edit under the name the AI first gave it.
+      const aiKey = hand.aiDelta ? designEditKey(hand.aiDelta) : undefined;
+      const sameEdit = (e: DesignDraftEdit) => designEditKey(e.delta) === key || designEditKey(e.delta) === aiKey;
       const now = edits.find((e) => designEditKey(e.delta) === key);
-      if (now && JSON.stringify(now.delta) === JSON.stringify(hand.delta)) continue;
-      if (request && this.requestTouches(request, hand.delta, model)) continue;
-      // The opposite of a call drawn by hand is the model undoing it: the hand drawing wins.
+      // Echoed unchanged: still the user's, kept (and still the AI's edit it was, when it was one).
+      if (now && JSON.stringify(now.delta) === JSON.stringify(hand.delta)) {
+        const own: DesignDraftEdit = { ...now, id: hand.id, byUser: true, kept: true, ...(hand.aiDelta ? { aiDelta: hand.aiDelta } : {}) };
+        // The model may also propose it again under its first name: that is this edit too, not another.
+        edits = edits.filter((e) => e === now || designEditKey(e.delta) !== aiKey).map((e) => (e === now ? own : e));
+        continue;
+      }
+      // The opposite of a call drawn by hand is the model undoing it.
       const opposite = (e: DesignDraftEdit) =>
         (hand.delta.op === "add-call" || hand.delta.op === "remove-call") &&
         e.delta.op === (hand.delta.op === "add-call" ? "remove-call" : "add-call") &&
         e.delta.fromId === hand.delta.fromId &&
         e.delta.toId === hand.delta.toId;
-      const others = edits.filter((e) => designEditKey(e.delta) !== key && !opposite(e));
+      // Only a request about it may change it: then the model's new version of it stands. A request
+      // about it that simply leaves it out takes it out, but says so (Undo brings it back).
+      // Turning it back into what the AI first proposed is not a new version: the hand edit stays.
+      const revertsToAi = (e: DesignDraftEdit) =>
+        hand.aiDelta !== undefined && designEditKey(e.delta) === aiKey && JSON.stringify(e.delta) === JSON.stringify(hand.aiDelta);
+      if (request && this.requestTouches(request, hand.delta, model) && !edits.some(revertsToAi)) {
+        if (!edits.some((e) => sameEdit(e) || opposite(e))) lost.push(hand.summary);
+        continue;
+      }
+      // Anything else the model did to it is undone: the hand drawing wins.
+      const others = edits.filter((e) => !sameEdit(e) && !opposite(e));
       const check = validateDesignDelta(hand.delta, model, movedAwayBy(others.map((e) => e.delta)));
       const fits =
         check.ok &&
@@ -1624,8 +1658,12 @@ export class MoleCodeEngine extends EventEmitter {
     if (pointed.some((id) => ids.has(id))) return true;
     const names = [...ids].map((id) => findArchitectureLayer(model, id)?.name).filter((n): n is string => Boolean(n));
     if (typeof d.name === "string") names.push(d.name);
+    // Whole words only: "Api" is not in "rapid", nor "Core" in "score".
     const asked = request.intent.toLocaleLowerCase();
-    return names.some((name) => name.length >= 3 && asked.includes(name.toLocaleLowerCase()));
+    return names.some((name) => {
+      const word = name.toLocaleLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return name.length >= 3 && new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, "u").test(asked);
+    });
   }
 
   /** Marks an edit as looked at and kept. */

@@ -940,6 +940,8 @@ var init_en = __esm({
             draft: "The draft no longer fits the map.",
             destination: "There is no branch on your repository to open a pull request into.",
             prNotOpened: "The change is saved on a new branch, but the pull request could not be opened. Details says why.",
+            prMoved: "The pull request got new commits after you reviewed this draft, so nothing was built. Open the pull request again to see them, then review the draft and build.",
+            prUnverified: "MoleCode couldn't check the pull request's latest commit, so nothing was built. Check the connection to the repository, then try again.",
             busy: "Another build is still running. Wait for it to finish.",
             unknown: "Something went wrong before the build finished."
           },
@@ -1361,7 +1363,7 @@ var init_en = __esm({
           undone: "Back to the draft before your last change",
           empty: "Every change is dropped. Undo brings the last one back, or describe a new change.",
           nothingToBuild: "Nothing to build yet: every change is dropped",
-          handEditsLost: "A change you drew no longer fits, so it was left out: {list}"
+          handEditsLost: "The new draft leaves out what you drew: {list}. Undo brings it back."
         },
         tweaks: {
           removeCall: "Take away the call from {from} to {to}",
@@ -3402,6 +3404,8 @@ var init_he = __esm({
             draft: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05EA\u05D0\u05D9\u05DE\u05D4 \u05DC\u05DE\u05E4\u05D4.",
             destination: "\u05D0\u05D9\u05DF \u05D1\u05DE\u05D0\u05D2\u05E8 \u05E9\u05DC\u05DA branch \u05E9\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05DC\u05D9\u05D5 pull request.",
             prNotOpened: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E0\u05E9\u05DE\u05E8 \u05D1-branch \u05D7\u05D3\u05E9, \u05D0\u05D1\u05DC \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05E0\u05D5 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05EA \u05D4-pull request. \u05D1\u05E4\u05E8\u05D8\u05D9\u05DD \u05DB\u05EA\u05D5\u05D1 \u05DC\u05DE\u05D4.",
+            prMoved: "\u05D4-pull request \u05E7\u05D9\u05D1\u05DC commits \u05D7\u05D3\u05E9\u05D9\u05DD \u05D0\u05D7\u05E8\u05D9 \u05E9\u05D1\u05D3\u05E7\u05EA \u05D0\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4, \u05D5\u05DC\u05DB\u05DF \u05DC\u05D0 \u05E0\u05D1\u05E0\u05D4 \u05DB\u05DC\u05D5\u05DD. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05EA \u05D4-pull request \u05E9\u05D5\u05D1 \u05DB\u05D3\u05D9 \u05DC\u05E8\u05D0\u05D5\u05EA \u05D0\u05D5\u05EA\u05DD, \u05DC\u05E2\u05D1\u05D5\u05E8 \u05E2\u05DC \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D5\u05D0\u05D6 \u05DC\u05D1\u05E0\u05D5\u05EA.",
+            prUnverified: "MoleCode \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05D4-commit \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF \u05E9\u05DC \u05D4-pull request, \u05D5\u05DC\u05DB\u05DF \u05DC\u05D0 \u05E0\u05D1\u05E0\u05D4 \u05DB\u05DC\u05D5\u05DD. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05D4\u05D7\u05D9\u05D1\u05D5\u05E8 \u05DC\u05DE\u05D0\u05D2\u05E8 \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
             busy: "\u05D1\u05E0\u05D9\u05D9\u05D4 \u05D0\u05D7\u05E8\u05EA \u05E2\u05D3\u05D9\u05D9\u05DF \u05E8\u05E6\u05D4. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D7\u05DB\u05D5\u05EA \u05E9\u05EA\u05E1\u05EA\u05D9\u05D9\u05DD.",
             unknown: "\u05DE\u05E9\u05D4\u05D5 \u05D4\u05E9\u05EA\u05D1\u05E9 \u05DC\u05E4\u05E0\u05D9 \u05E9\u05D4\u05D1\u05E0\u05D9\u05D9\u05D4 \u05D4\u05E1\u05EA\u05D9\u05D9\u05DE\u05D4."
           },
@@ -3825,7 +3829,7 @@ var init_he = __esm({
           undone: "\u05D7\u05D6\u05E8\u05E0\u05D5 \u05DC\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05DC\u05E4\u05E0\u05D9 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF",
           empty: "\u05DB\u05DC \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D4\u05D5\u05E1\u05E8\u05D5. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05D8\u05DC \u05DB\u05D3\u05D9 \u05DC\u05D4\u05D7\u05D6\u05D9\u05E8 \u05D0\u05EA \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF, \u05D0\u05D5 \u05DC\u05EA\u05D0\u05E8 \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D7\u05D3\u05E9.",
           nothingToBuild: "\u05D0\u05D9\u05DF \u05E2\u05D3\u05D9\u05D9\u05DF \u05DE\u05D4 \u05DC\u05D1\u05E0\u05D5\u05EA: \u05DB\u05DC \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D4\u05D5\u05E1\u05E8\u05D5",
-          handEditsLost: "\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E9\u05E9\u05E8\u05D8\u05D8\u05EA \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05EA\u05D0\u05D9\u05DD, \u05D5\u05DC\u05DB\u05DF \u05D4\u05D5\u05D0 \u05D4\u05D5\u05E1\u05E8: {list}"
+          handEditsLost: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D4\u05D7\u05D3\u05E9\u05D4 \u05DE\u05E9\u05DE\u05D9\u05D8\u05D4 \u05D0\u05EA \u05DE\u05D4 \u05E9\u05E9\u05E8\u05D8\u05D8\u05EA: {list}. \u05D1\u05D9\u05D8\u05D5\u05DC \u05DE\u05D7\u05D6\u05D9\u05E8 \u05D0\u05D5\u05EA\u05D5."
         },
         tweaks: {
           removeCall: "\u05DC\u05D4\u05E4\u05E1\u05D9\u05E7 \u05D0\u05EA \u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 \u05DE-{from} \u05D0\u05DC {to}",
@@ -10637,6 +10641,11 @@ function slugifyBranchSegment(text) {
   const clean2 = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 28).replace(/^-+|-+$/g, "");
   return clean2 || "graph-update";
 }
+async function readPullRequestHead(provider, pr, repoPath, headCommits) {
+  if (provider !== "github") return headCommits.get(pr.headRefName);
+  const ref = await runCmd("git", ["ls-remote", "origin", `refs/pull/${pr.number}/head`], repoPath, 2e4);
+  return ref.code === 0 ? ref.stdout.split("	")[0]?.trim() || void 0 : void 0;
+}
 async function executeAgentChanges(snapshot, req, onProgress, customApplier, place) {
   const runId = randomUUID3().slice(0, 8);
   const items = [];
@@ -10754,10 +10763,23 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
     if (place && hasRemote && snapshot.target.forge.provider !== "local") {
       const listing = await runCmd("git", ["ls-remote", "--heads", "origin"], repoPath, 2e4);
       if (listing.code !== 0) throw new Error(`Could not reach origin: ${listing.stderr.trim()}`);
-      const heads = new Set(
-        listing.stdout.split("\n").map((line) => line.split("	")[1]?.trim() ?? "").filter((ref) => ref.startsWith("refs/heads/")).map((ref) => ref.slice("refs/heads/".length))
+      const headCommits = new Map(
+        listing.stdout.split("\n").map((line) => line.split("	").map((part) => part.trim())).filter(([, ref]) => ref?.startsWith("refs/heads/")).map(([sha, ref]) => [ref.slice("refs/heads/".length), sha])
       );
+      const heads = new Set(headCommits.keys());
       const onRemote = async (branch) => heads.has(branch);
+      const pr = snapshot.target.kind === "pr" ? snapshot.target.prMetadata : void 0;
+      if (pr && reviewed) {
+        const live = await readPullRequestHead(snapshot.target.forge.provider, pr, repoPath, headCommits);
+        if (!live) {
+          failure = "prUnverified";
+          throw new Error(`Could not read the current head of pull request #${pr.number}.`);
+        }
+        if (live !== reviewed) {
+          failure = "prMoved";
+          throw new Error(`Pull request #${pr.number} moved from ${reviewed.slice(0, 12)} to ${live.slice(0, 12)} since the draft was reviewed.`);
+        }
+      }
       baseBranch = baseBranch.replace(/^origin\//, "");
       if (!await onRemote(baseBranch)) {
         const fallback = snapshot.target.defaultBranch;
@@ -17849,19 +17871,24 @@ function isDelta(value) {
   const op = value?.op;
   return typeof op === "string" && KNOWN_OPS.has(op);
 }
+function withUsableHistory(draft) {
+  if (!draft.history) return draft;
+  const history = draft.history.filter((h) => isDraft(h) && h.history === void 0);
+  return { ...draft, history };
+}
 function isDraft(value) {
   const d = value;
   return Boolean(
     d && typeof d.id === "string" && typeof d.levelId === "string" && typeof d.understood === "string" && typeof d.updatedAt === "string" && (d.source === "ai" || d.source === "words") && d.scope && SCOPE_KINDS.has(d.scope.kind) && Array.isArray(d.intents) && d.intents.every((i) => typeof i === "string") && Array.isArray(d.edits) && d.edits.every(
       (e) => e && typeof e.id === "string" && typeof e.summary === "string" && Array.isArray(e.affectedFiles) && isDelta(e.delta)
-    ) && (d.baseCommit === void 0 || typeof d.baseCommit === "string") && (d.mapPrint === void 0 || typeof d.mapPrint === "string") && (d.dropped === void 0 || Array.isArray(d.dropped) && d.dropped.every((x) => x && typeof x.summary === "string" && isDelta(x.delta))) && // Earlier revisions are drafts themselves, one level deep (they carry no history of their own).
-    (d.history === void 0 || Array.isArray(d.history) && d.history.every((h) => isDraft(h) && h.history === void 0))
+    ) && (d.baseCommit === void 0 || typeof d.baseCommit === "string") && (d.mapPrint === void 0 || typeof d.mapPrint === "string") && (d.dropped === void 0 || Array.isArray(d.dropped) && d.dropped.every((x) => x && typeof x.summary === "string" && isDelta(x.delta))) && // Earlier revisions are checked one by one when read (withUsableHistory): a bad one costs only itself.
+    (d.history === void 0 || Array.isArray(d.history))
   );
 }
 function loadDesignDraft(repoPath) {
   try {
     const stored = JSON.parse(fs13.readFileSync(designDraftFile(repoPath), "utf8"));
-    return stored && stored.repoPath === repoKey(repoPath) && isDraft(stored.draft) ? stored.draft : void 0;
+    return stored && stored.repoPath === repoKey(repoPath) && isDraft(stored.draft) ? withUsableHistory(stored.draft) : void 0;
   } catch {
     return void 0;
   }
@@ -24962,12 +24989,15 @@ var init_engine = __esm({
         return { ok: true, draft: this.snapshot.designDraft };
       }
       /**
-       * The draft without one edit. One the AI proposed is remembered as dropped, so a refine or a
-       * redraw never brings it back and the agent is told to leave it out; one the user drew is just gone.
+       * The draft without one edit. One the AI proposed (renamed by hand or not) is remembered as
+       * dropped, under both names, so a refine or a redraw never brings it back and the agent is told to
+       * leave it out; one the user drew is just gone.
        */
       withoutEdit(draft, editId) {
         const gone = draft.edits.find((e) => e.id === editId);
-        const dropped = gone.byUser ? draft.dropped ?? [] : [...draft.dropped ?? [], { summary: gone.summary, delta: gone.delta }];
+        const fromAi = !gone.byUser || gone.aiDelta !== void 0;
+        const remembered = fromAi ? [{ summary: gone.summary, delta: gone.delta }, ...gone.aiDelta ? [{ summary: gone.summary, delta: gone.aiDelta }] : []] : [];
+        const dropped = [...draft.dropped ?? [], ...remembered];
         return {
           ...draft,
           edits: draft.edits.filter((e) => e.id !== editId),
@@ -24987,7 +25017,7 @@ var init_engine = __esm({
       undoDraft(seen) {
         const snapshot = this.snapshot;
         const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : void 0;
-        if (!snapshot || !draft) return this.draftError([{ code: "noDraft" }]);
+        if (!snapshot || !draft) return this.draftError([{ code: seen ? "draftChanged" : "noDraft" }]);
         if (this.drafting || this.building || !this.seesDraft(draft, snapshot, seen)) return this.draftError([{ code: "draftChanged" }]);
         const history = draft.history ?? [];
         const before = history[history.length - 1];
@@ -25007,7 +25037,7 @@ var init_engine = __esm({
         const snapshot = this.snapshot;
         const model = this.architecture;
         const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : void 0;
-        if (!snapshot || !model || !draft) return this.draftError([{ code: "noDraft" }]);
+        if (!snapshot || !model || !draft) return this.draftError([{ code: change.seen ? "draftChanged" : "noDraft" }]);
         if (this.drafting || this.building || !this.seesDraft(draft, snapshot, change.seen)) {
           return this.draftError([{ code: "draftChanged" }]);
         }
@@ -25035,7 +25065,12 @@ var init_engine = __esm({
         if (designLevelOf(checked.delta, model) !== draft.levelId) return this.draftError([{ code: "scopeOffLevel" }]);
         const key = designEditKey(checked.delta);
         const exact = JSON.stringify(checked.delta);
-        if (others.some((e) => designEditKey(e.delta) === key && JSON.stringify(e.delta) === exact)) {
+        const isCall = checked.delta.op === "add-call" || checked.delta.op === "remove-call";
+        const effect = designEffectKey(checked.delta);
+        const replaced = replaces ? draft.edits.find((e) => e.id === replaces) : void 0;
+        if (replaced && JSON.stringify(replaced.delta) === exact || others.some(
+          (e) => isCall ? designEffectKey(e.delta) === effect : designEditKey(e.delta) === key && JSON.stringify(e.delta) === exact
+        )) {
           return { ok: true, draft: this.snapshot.designDraft };
         }
         const conflicts = findDraftConflicts(
@@ -25045,15 +25080,15 @@ var init_engine = __esm({
         );
         if (conflicts.length > 0) return this.draftError([{ code: "editsConflict", subject: conflicts[0] }]);
         const t = createTranslator(this.getLanguage());
-        const replaced = replaces ? draft.edits.find((e) => e.id === replaces) : void 0;
+        const aiDelta = replaced ? replaced.aiDelta ?? (replaced.byUser ? void 0 : replaced.delta) : void 0;
         const made = {
           ...this.makeEdit(checked.delta, replaced?.reason ?? "", model, t),
           ...replaces ? { id: replaces } : {},
           kept: true,
-          byUser: true
+          byUser: true,
+          ...aiDelta ? { aiDelta } : {}
         };
         const edits = replaces ? draft.edits.map((e) => e.id === replaces ? made : e) : [...draft.edits, made];
-        const effect = designEffectKey(checked.delta);
         const dropped = (draft.dropped ?? []).filter((d) => designEffectKey(d.delta) !== effect);
         const { dropped: _was, ...rest } = draft;
         this.storeDraft(
@@ -25076,11 +25111,21 @@ var init_engine = __esm({
         const lost = [];
         for (const hand of before.filter((e) => e.byUser)) {
           const key = designEditKey(hand.delta);
+          const aiKey = hand.aiDelta ? designEditKey(hand.aiDelta) : void 0;
+          const sameEdit = (e) => designEditKey(e.delta) === key || designEditKey(e.delta) === aiKey;
           const now = edits.find((e) => designEditKey(e.delta) === key);
-          if (now && JSON.stringify(now.delta) === JSON.stringify(hand.delta)) continue;
-          if (request && this.requestTouches(request, hand.delta, model)) continue;
+          if (now && JSON.stringify(now.delta) === JSON.stringify(hand.delta)) {
+            const own = { ...now, id: hand.id, byUser: true, kept: true, ...hand.aiDelta ? { aiDelta: hand.aiDelta } : {} };
+            edits = edits.filter((e) => e === now || designEditKey(e.delta) !== aiKey).map((e) => e === now ? own : e);
+            continue;
+          }
           const opposite = (e) => (hand.delta.op === "add-call" || hand.delta.op === "remove-call") && e.delta.op === (hand.delta.op === "add-call" ? "remove-call" : "add-call") && e.delta.fromId === hand.delta.fromId && e.delta.toId === hand.delta.toId;
-          const others = edits.filter((e) => designEditKey(e.delta) !== key && !opposite(e));
+          const revertsToAi = (e) => hand.aiDelta !== void 0 && designEditKey(e.delta) === aiKey && JSON.stringify(e.delta) === JSON.stringify(hand.aiDelta);
+          if (request && this.requestTouches(request, hand.delta, model) && !edits.some(revertsToAi)) {
+            if (!edits.some((e) => sameEdit(e) || opposite(e))) lost.push(hand.summary);
+            continue;
+          }
+          const others = edits.filter((e) => !sameEdit(e) && !opposite(e));
           const check = validateDesignDelta(hand.delta, model, movedAwayBy(others.map((e) => e.delta)));
           const fits = check.ok && designLevelOf(check.delta, model) === levelId && findDraftConflicts([...others.map((e) => e.delta), check.delta], layersOnLevel(model, levelId), memberModules(model)).length === 0;
           if (!fits) {
@@ -25105,7 +25150,10 @@ var init_engine = __esm({
         const names = [...ids].map((id) => findArchitectureLayer(model, id)?.name).filter((n) => Boolean(n));
         if (typeof d.name === "string") names.push(d.name);
         const asked = request.intent.toLocaleLowerCase();
-        return names.some((name) => name.length >= 3 && asked.includes(name.toLocaleLowerCase()));
+        return names.some((name) => {
+          const word = name.toLocaleLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          return name.length >= 3 && new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, "u").test(asked);
+        });
       }
       /** Marks an edit as looked at and kept. */
       keepDraftEdit(editId) {
@@ -27191,7 +27239,7 @@ init_recent_targets();
 init_target_errors();
 
 // src/build-id.ts
-var BUILD_ID = true ? "45c611278d6f" : "dev";
+var BUILD_ID = true ? "b8b45f18ce11" : "dev";
 
 // src/server/http-server.ts
 init_i18n();
