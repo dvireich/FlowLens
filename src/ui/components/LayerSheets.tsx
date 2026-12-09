@@ -286,9 +286,9 @@ function GlassSheet({
     height: `${bounds.height}px`,
     "--sheet-lift": `${sheet.lift}px`
   };
-  // Once landed the sheet leaves its own layer: it pans and zooms with the map, crisp.
+  // Landed, it stops animating but keeps its own layer (see `.is-landed`).
   const [landed, setLanded] = useState(false);
-  const motion = leaving ? "is-leaving" : landed ? "" : "is-landing";
+  const motion = leaving ? "is-leaving" : landed ? "is-landed" : "is-landing";
   const onLanded = (e: React.AnimationEvent) => {
     if (e.target === e.currentTarget) setLanded(true);
   };
