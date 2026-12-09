@@ -33,7 +33,7 @@ import {
 import { designEditInstruction, findDraftConflicts, memberModules, validateDesignDelta, withDraftPlacement } from "../src/core/design-draft.js";
 import { designDraftFile, saveDesignDraft } from "../src/core/design-draft-store.js";
 import { buildDraftOperationInput, validateDraftSubmission } from "../src/core/draft-operation.js";
-import { executeAgentChanges } from "../src/core/agent-bridge.js";
+import { executeAgentChanges, readPullRequestHead } from "../src/core/agent-bridge.js";
 import { MoleCodeEngine, reviewedTargetOf } from "../src/core/engine.js";
 import { getParseCacheDir } from "../src/core/parse-cache.js";
 import { keepProductNames, readProductNames } from "../src/core/scenario-synthesizer.js";
@@ -2153,6 +2153,16 @@ describe("Design drafts: checked against the real layers, kept per repository", 
     expect(again.ok && again.draft.edits.filter((e) => e.delta.op === "add-layer").map((e) => [e.id, (e.delta as { name: string }).name])).toEqual([
       [ai.id, "Change trail"]
     ]);
+    // ...also when the model answers with both names at once.
+    answer = JSON.stringify({ understood: "Add an audit log and cache prices.", edits: [{ ...auditLog, name: "Change trail" }, auditLog, cache] });
+    const both = await engine.draftChange({ intent: "Make it tidy" });
+    expect(both.ok && both.draft.edits.filter((e) => e.delta.op === "add-layer").map((e) => [e.id, (e.delta as { name: string }).name, e.byUser])).toEqual([
+      [ai.id, "Change trail", true]
+    ]);
+    // A request pointed at a layer it touches may change it, but not quietly turn it back into the AI's name.
+    answer = JSON.stringify({ understood: "Add an audit log and cache prices.", edits: [auditLog, cache] });
+    const scoped = await engine.draftChange({ levelId: "root", scope: { kind: "layer", layerId: caller.id }, intent: "Tidy it" });
+    expect(scoped.ok && scoped.draft.edits.filter((e) => e.delta.op === "add-layer").map((e) => (e.delta as { name: string }).name)).toEqual(["Change trail"]);
     // Dropping it drops it under both names: the model proposing it again, under either, is refused.
     expect(engine.dropDraftEdit(ai.id).ok).toBe(true);
     expect(engine.getDesignDraft()!.dropped?.map((d) => (d.delta as { name?: string }).name)).toEqual(["Change trail", "Audit log"]);
@@ -2442,7 +2452,7 @@ describe("Design drafts: checked against the real layers, kept per repository", 
     engine.dispose();
   }, 120_000);
 
-  it("refuses to build on a pull request that got new commits after the draft was reviewed", async () => {
+  it("builds on a pull request only while its head on origin is still the reviewed commit", async () => {
     const repo = await draftRepo("draft-pr-moved", SHOP);
     const origin = fs.mkdtempSync(path.join(os.tmpdir(), "molecode-origin-"));
     const git = (args: string[], cwd = repo) => runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], cwd);
@@ -2453,37 +2463,41 @@ describe("Design drafts: checked against the real layers, kept per repository", 
     fs.writeFileSync(path.join(repo, "src", "feature.ts"), "export const a = 1;\n");
     await git(["add", "-A"]);
     await git(["commit", "-q", "-m", "feature"]);
-    await git(["push", "-q", "origin", "feature"]);
     const reviewed = (await git(["rev-parse", "HEAD"])).stdout.trim();
-    // The author pushes again after the draft was reviewed on the first head.
-    fs.writeFileSync(path.join(repo, "src", "feature.ts"), "export const a = 2;\n");
-    await git(["commit", "-q", "-am", "more"]);
-    await git(["push", "-q", "origin", "feature"]);
+    // A fork's pull request #7 from a branch named like one origin also has, at another commit.
+    await git(["push", "-q", "origin", "feature:refs/pull/7/head"]);
+    await git(["push", "-q", "origin", "main:refs/heads/feature"]);
+    const pr = { number: 7, title: "Feature", author: "t", state: "open", headRefName: "feature", baseRefName: "main", url: "" };
+    const originHeads = new Map([["feature", (await git(["rev-parse", "main"])).stdout.trim()]]);
+    // On GitHub the pull request's own ref is its head, not origin's same-named branch.
+    expect(await readPullRequestHead("github", pr, repo, originHeads)).toBe(reviewed);
+    expect(await readPullRequestHead("azure-devops", pr, repo, originHeads)).not.toBe(reviewed);
+
     const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, language: "en" });
     const snap = await engine.initialize();
-    const asPr: MoleCodeSnapshot = {
-      ...snap,
-      target: {
-        ...snap.target,
-        kind: "pr",
-        prMetadata: { number: 7, title: "Feature", author: "t", state: "open", headRefName: "feature", baseRefName: "main", url: "" },
-        forge: { ...snap.target.forge, provider: "github" }
-      }
+    const build = async (prNumber: number) => {
+      let applied = false;
+      const run = await executeAgentChanges(
+        {
+          ...snap,
+          target: { ...snap.target, kind: "pr", prMetadata: { ...pr, number: prNumber }, forge: { ...snap.target.forge, provider: "github" } }
+        },
+        { mode: "pr", directInstruction: { targetType: "node", targetId: "system", targetLabel: "System", instruction: "Rename it" } },
+        () => undefined,
+        async () => {
+          applied = true;
+        },
+        { startPoint: reviewed, targetBranch: "feature" }
+      );
+      return { failure: run.status === "failed" ? run.failure : undefined, applied };
     };
-    let applied = false;
-    const run = await executeAgentChanges(
-      asPr,
-      { mode: "pr", directInstruction: { targetType: "node", targetId: "system", targetLabel: "System", instruction: "Rename it" } },
-      () => undefined,
-      async () => {
-        applied = true;
-      },
-      { startPoint: reviewed, targetBranch: "feature" }
-    );
-    expect(run.status).toBe("failed");
-    expect(run.failure).toBe("prMoved");
-    // Refused before any agent ran.
-    expect(applied).toBe(false);
+    // The author pushes again after the draft was reviewed on the first head: refused before any agent runs.
+    fs.writeFileSync(path.join(repo, "src", "feature.ts"), "export const a = 2;\n");
+    await git(["commit", "-q", "-am", "more"]);
+    await git(["push", "-q", "-f", "origin", "HEAD:refs/pull/7/head"]);
+    expect(await build(7)).toEqual({ failure: "prMoved", applied: false });
+    // A head that can't be read is not taken on trust either.
+    expect(await build(8)).toEqual({ failure: "prUnverified", applied: false });
     engine.dispose();
     fs.rmSync(origin, { recursive: true, force: true });
   }, 60_000);

@@ -861,6 +861,8 @@ export const he: typeof en = {
         draft: "הטיוטה כבר לא מתאימה למפה.",
         destination: "אין במאגר שלך branch שאפשר לפתוח אליו pull request.",
         prNotOpened: "השינוי נשמר ב-branch חדש, אבל לא הצלחנו לפתוח את ה-pull request. בפרטים כתוב למה.",
+        prMoved: "ה-pull request קיבל commits חדשים אחרי שבדקת את הטיוטה, ולכן לא נבנה כלום. אפשר לפתוח את ה-pull request שוב כדי לראות אותם, לעבור על הטיוטה ואז לבנות.",
+        prUnverified: "MoleCode לא הצליח לבדוק את ה-commit האחרון של ה-pull request, ולכן לא נבנה כלום. כדאי לבדוק את החיבור למאגר ולנסות שוב.",
         busy: "בנייה אחרת עדיין רצה. כדאי לחכות שתסתיים.",
         unknown: "משהו השתבש לפני שהבנייה הסתיימה."
       },

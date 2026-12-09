@@ -1612,7 +1612,8 @@ export class MoleCodeEngine extends EventEmitter {
       // Echoed unchanged: still the user's, kept (and still the AI's edit it was, when it was one).
       if (now && JSON.stringify(now.delta) === JSON.stringify(hand.delta)) {
         const own: DesignDraftEdit = { ...now, id: hand.id, byUser: true, kept: true, ...(hand.aiDelta ? { aiDelta: hand.aiDelta } : {}) };
-        edits = edits.map((e) => (e === now ? own : e));
+        // The model may also propose it again under its first name: that is this edit too, not another.
+        edits = edits.filter((e) => e === now || designEditKey(e.delta) !== aiKey).map((e) => (e === now ? own : e));
         continue;
       }
       // The opposite of a call drawn by hand is the model undoing it.
@@ -1623,7 +1624,10 @@ export class MoleCodeEngine extends EventEmitter {
         e.delta.toId === hand.delta.toId;
       // Only a request about it may change it: then the model's new version of it stands. A request
       // about it that simply leaves it out takes it out, but says so (Undo brings it back).
-      if (request && this.requestTouches(request, hand.delta, model)) {
+      // Turning it back into what the AI first proposed is not a new version: the hand edit stays.
+      const revertsToAi = (e: DesignDraftEdit) =>
+        hand.aiDelta !== undefined && designEditKey(e.delta) === aiKey && JSON.stringify(e.delta) === JSON.stringify(hand.aiDelta);
+      if (request && this.requestTouches(request, hand.delta, model) && !edits.some(revertsToAi)) {
         if (!edits.some((e) => sameEdit(e) || opposite(e))) lost.push(hand.summary);
         continue;
       }

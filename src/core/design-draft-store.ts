@@ -48,7 +48,6 @@ function isDelta(value: unknown): value is DesignDelta {
   return typeof op === "string" && KNOWN_OPS.has(op);
 }
 
-/** A file this MoleCode can read in full; anything else (half-written, from a newer version) is left alone. */
 /** Earlier revisions Undo can trust: drafts themselves, one level deep (no history of their own). */
 function withUsableHistory(draft: DesignDraft): DesignDraft {
   if (!draft.history) return draft;
@@ -56,6 +55,7 @@ function withUsableHistory(draft: DesignDraft): DesignDraft {
   return { ...draft, history };
 }
 
+/** A file this MoleCode can read in full; anything else (half-written, from a newer version) is left alone. */
 function isDraft(value: unknown): value is DesignDraft {
   const d = value as Partial<DesignDraft> | null;
   return Boolean(

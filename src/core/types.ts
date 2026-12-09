@@ -650,7 +650,7 @@ export interface AgentRunState {
   /** Where the run is, for a plain progress line: a copy, the agent, the checks, the pull request. */
   phase?: "preparing" | "changing" | "checking" | "publishing" | "done" | "failed";
   /** Why a failed run stopped, for one plain sentence (the technical error stays in `error`). */
-  failure?: "nothingChanged" | "agent" | "git" | "draft" | "destination" | "prNotOpened" | "prMoved" | "busy";
+  failure?: "nothingChanged" | "agent" | "git" | "draft" | "destination" | "prNotOpened" | "prMoved" | "prUnverified" | "busy";
   /** The branch the pull request went into when it is not the one the map showed (that one is not on the repository). */
   intoDefault?: string;
   branchName?: string;

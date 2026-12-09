@@ -11,6 +11,7 @@ import {
   stripBidiIsolates
 } from "../src/i18n";
 import { isPluralForms, type CatalogTree } from "../src/i18n/translator";
+import { AGENT_RUN_FAILURES, normalizeAgentRun } from "../src/ui/api";
 import { getChromeSafeInsets, getInsetsWithoutPanel } from "../src/ui/chromeSafeZone";
 import { I18nProvider, Trans, useT } from "../src/ui/i18n";
 
@@ -48,6 +49,15 @@ describe("language registry", () => {
       for (const key of englishKeys) {
         expect(t.template(key as never, 3).trim().length, `${code} ${key}`).toBeGreaterThan(0);
       }
+    }
+  });
+
+  it("says every reason a build can stop in plain words, and the client keeps each one", () => {
+    // The banner looks the sentence up by the reason's name, so a missing one would only show at run time.
+    const englishKeys = new Set(leafPaths(LANGUAGES.en.catalog));
+    for (const failure of AGENT_RUN_FAILURES) {
+      expect(englishKeys.has(`banners.agentRun.failures.${failure}`), failure).toBe(true);
+      expect(normalizeAgentRun({ status: "failed", failure })?.failure).toBe(failure);
     }
   });
 });

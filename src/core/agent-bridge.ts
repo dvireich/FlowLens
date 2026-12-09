@@ -792,6 +792,22 @@ function slugifyBranchSegment(text: string): string {
   return clean || "graph-update";
 }
 
+/**
+ * The commit a pull request's head is at on origin now. On GitHub the pull request's own ref is
+ * authoritative wherever the branch lives (a same-named branch on origin is not a fork's head);
+ * elsewhere it is its source branch on origin. Undefined when it can't be read.
+ */
+export async function readPullRequestHead(
+  provider: string,
+  pr: { number: number; headRefName: string },
+  repoPath: string,
+  headCommits: ReadonlyMap<string, string>
+): Promise<string | undefined> {
+  if (provider !== "github") return headCommits.get(pr.headRefName);
+  const ref = await runCmd("git", ["ls-remote", "origin", `refs/pull/${pr.number}/head`], repoPath, 20000);
+  return ref.code === 0 ? ref.stdout.split("\t")[0]?.trim() || undefined : undefined;
+}
+
 export async function executeAgentChanges(
   snapshot: MoleCodeSnapshot,
   req: ApplyChangesRequest,
@@ -958,19 +974,17 @@ export async function executeAgentChanges(
       // since is refused: the change would land on code the user never saw.
       const pr = snapshot.target.kind === "pr" ? snapshot.target.prMetadata : undefined;
       if (pr && reviewed) {
-        let live = headCommits.get(pr.headRefName);
-        if (!live && snapshot.target.forge.provider === "github") {
-          // A pull request from a fork: its head lives under the pull request's own ref.
-          const ref = await runCmd("git", ["ls-remote", "origin", `refs/pull/${pr.number}/head`], repoPath, 20000);
-          live = ref.code === 0 ? ref.stdout.split("\t")[0]?.trim() || undefined : undefined;
+        // A head that can't be read is not taken on trust: nothing is built.
+        const live = await readPullRequestHead(snapshot.target.forge.provider, pr, repoPath, headCommits);
+        if (!live) {
+          failure = "prUnverified";
+          throw new Error(`Could not read the current head of pull request #${pr.number}.`);
         }
-        if (live && live !== reviewed) {
+        if (live !== reviewed) {
           failure = "prMoved";
           throw new Error(`Pull request #${pr.number} moved from ${reviewed.slice(0, 12)} to ${live.slice(0, 12)} since the draft was reviewed.`);
         }
-        if (!live) state.logs.push(`Could not read the current head of pull request #${pr.number}; building on the reviewed commit.`);
-      }
-      baseBranch = baseBranch.replace(/^origin\//, "");
+      }      baseBranch = baseBranch.replace(/^origin\//, "");
       if (!(await onRemote(baseBranch))) {
         const fallback = snapshot.target.defaultBranch;
         if (!(await onRemote(fallback))) {

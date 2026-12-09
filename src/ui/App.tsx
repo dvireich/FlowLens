@@ -227,16 +227,12 @@ export function App() {
   const [draftVersion, setDraftVersion] = useState(0);
   const [scopeOverlays, setScopeOverlays] = useState<Record<string, { version: number; overlays: MapLayer[] }>>({});
   const draftSignatureRef = useRef("");
-  // The draft as last applied, ahead of the render that shows it: a change sent right after another
-  // (a held Ctrl+Z) names the revision the server has now, not the one the last render saw.
-  const appliedDraftRef = useRef<DesignDraft | null>(null);
   /** `withOverlays` is false when the draft came with a whole snapshot, whose overlays are current. */
   const applyDraft = useCallback((next: DesignDraft | null, withOverlays = true) => {
     // Staleness is not in the stored draft: the same revision can stop fitting a new layer tree.
     const signature = next ? `${next.id}@${next.updatedAt}:${next.stale ? "stale" : "fits"}` : "";
     if (signature === draftSignatureRef.current) return;
     draftSignatureRef.current = signature;
-    appliedDraftRef.current = next;
     setDraft(next);
     if (withOverlays) setDraftVersion((v) => v + 1);
   }, []);
@@ -1485,8 +1481,22 @@ export function App() {
   );
 
   /** The draft on screen, as Undo and changes made on the map name it to the server. */
+  // The draft the user is looking at: the one rendered, not one received a moment ago and not yet
+  // drawn (another tab's change must never be undone unseen).
+  const renderedDraftRef = useRef<DesignDraft | null>(null);
+  // One change to the draft at a time: a double click or a held Ctrl+Z is one request, and the next
+  // waits until the answer to this one is on screen, so it always names what the user sees.
+  const draftChangeBusyRef = useRef(false);
+  const awaitingRenderRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    renderedDraftRef.current = draft;
+    if (awaitingRenderRef.current && draft && `${draft.id}@${draft.updatedAt}` === awaitingRenderRef.current) {
+      awaitingRenderRef.current = null;
+      draftChangeBusyRef.current = false;
+    }
+  }, [draft]);
   const seenDraft = useCallback((): DraftSeen | null => {
-    const shown = appliedDraftRef.current;
+    const shown = renderedDraftRef.current;
     return shown && shownViewRef.current
       ? { revision: `${shown.id}@${shown.updatedAt}`, target: shownViewRef.current }
       : null;
@@ -1496,8 +1506,6 @@ export function App() {
   useLayoutEffect(() => {
     shownViewRef.current = snapshot ? `${snapshot.target.repoPath}|${snapshot.target.displayLabel}` : "";
   }, [snapshot]);
-  // One change to the draft at a time: a double click or a held Ctrl+Z is one request.
-  const draftChangeBusyRef = useRef(false);
   /**
    * Sends one change made on the draft on screen. Its answer lands only while that draft is still
    * the one shown: a newer one (another tab, a refine) that arrived meanwhile is never overwritten.
@@ -1508,29 +1516,41 @@ export function App() {
       if (!seen || drafting || applyingAgent || draftChangeBusyRef.current) return;
       draftChangeBusyRef.current = true;
       setOpenMark(null);
+      let waitsForRender = false;
       try {
         const next = await send(seen);
         // Still on the view it was made on (a branch switch meanwhile shows another draft) ...
         if (shownViewRef.current !== seen.target) return;
-        const shown = draftSignatureRef.current;
-        // ... and the draft shown is the one it changed, or already this answer (its event came first).
-        const answered = next ? `${next.id}@${next.updatedAt}:` : "";
-        if (shown.startsWith(`${seen.revision}:`) || (answered && shown.startsWith(answered))) {
+        const latest = draftSignatureRef.current;
+        // ... and the draft received last is the one it changed, or already this answer (its event came first).
+        const answered = next ? `${next.id}@${next.updatedAt}` : "";
+        if (latest.startsWith(`${seen.revision}:`) || (answered && latest.startsWith(`${answered}:`))) {
           applyDraft(next);
           if (done) showTransientInfo(done);
+          const rendered = renderedDraftRef.current;
+          waitsForRender = Boolean(answered) && (!rendered || `${rendered.id}@${rendered.updatedAt}` !== answered);
+          if (waitsForRender) {
+            awaitingRenderRef.current = answered;
+            // Never stuck: a render that never comes (the draft replaced meanwhile) frees it soon.
+            window.setTimeout(() => {
+              if (awaitingRenderRef.current === answered) {
+                awaitingRenderRef.current = null;
+                draftChangeBusyRef.current = false;
+              }
+            }, 2000);
+          }
         }
       } catch (err) {
         showTransientError(err instanceof Error ? err.message : t("design.errors.draftFailed"));
       } finally {
-        draftChangeBusyRef.current = false;
+        if (!waitsForRender) draftChangeBusyRef.current = false;
       }
     },
     [seenDraft, drafting, applyingAgent, applyDraft, showTransientError, showTransientInfo, t]
   );
-
   /** Steps the draft back one change (a request, a drop or a change made on the map). */
   const handleUndoDraft = useCallback(async () => {
-    if (!appliedDraftRef.current?.undoable) return;
+    if (!renderedDraftRef.current?.undoable) return;
     await changeShownDraft((seen) => undoDraft(seen), t("design.bar.undone"));
   }, [changeShownDraft, t]);
 
@@ -1567,6 +1587,8 @@ export function App() {
     lastApplyRef.current.target === shownTarget &&
     lastFailure !== "draft" &&
     lastFailure !== "prNotOpened" &&
+    // The pull request moved on: the same build would be refused again until it is reviewed anew.
+    lastFailure !== "prMoved" &&
     lastFailure !== "busy" &&
     (!lastApplyRef.current.req.draft ||
       Boolean(draft && !draft.stale && lastApplyRef.current.req.draftRevision === `${draft.id}@${draft.updatedAt}`))
