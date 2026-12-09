@@ -21,7 +21,7 @@ No main-thread task over 50ms and p95 frame time at most 16.7ms during every gat
 
 - no `backdrop-filter` inside the moving plane; glass chrome over the map may blur at rest but drops the blur while the camera moves (`html.fl-map-interacting` in `src/ui/components/ArchitectureMap.css`), and a new floating surface follows the same rule;
 - animate only `transform` (and `opacity` on HTML); fade SVG with `stroke-opacity`, never SVG `opacity`;
-- no `will-change`, CSS `filter`, running animations or large gradients in the plane; bake static effects into one image;
+- no `will-change`, CSS `filter`, running animations or large gradients in the plane; no background image on a surface that fades: Chrome draws it again on every frame of the fade, bitmap or SVG;
 - no React render per camera frame (`src/ui/springCamera.ts` writes transforms directly); defer layout reads and placement to when the camera settles, and read all sizes before writing any position;
 - send the layout worker deltas, never the whole map (`src/ui/useWorkerLayout.ts`).
 

@@ -27673,7 +27673,7 @@ init_recent_targets();
 init_target_errors();
 
 // src/build-id.ts
-var BUILD_ID = true ? "7132b4ba1ee7" : "dev";
+var BUILD_ID = true ? "c57aacc9c6cc" : "dev";
 
 // src/server/http-server.ts
 init_i18n();
