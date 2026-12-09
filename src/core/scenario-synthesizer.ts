@@ -3,6 +3,7 @@ import path from "node:path";
 import { createTranslator, DEFAULT_LANGUAGE, type LanguageCode, type Translator } from "../i18n/index.js";
 import { describeStructuralPurpose, formatArchitecturalTitle } from "./analyzer/polyglot-parser.js";
 import { CodeNames, readsWithoutCodeNames } from "./architecture-model.js";
+import { methodPairsOf } from "./step-calls.js";
 import type {
   ArchitectureLayer,
   ArchEdge,
@@ -1324,6 +1325,8 @@ export function synthesizeScenariosWithCoverage(
     );
 
     // Build ScenarioStep[]
+    // The steps taken so far, with the methods they run, so each next step runs the method one of them calls.
+    const stepsSoFar: JourneyStepSoFar[] = [];
     const steps: ScenarioStep[] = finalStepNodes.map((stepNode, idx) => {
       const collabSet = collaboratorsByStepNode.get(stepNode.id) ?? new Set<string>();
       const collaboratorIds = Array.from(collabSet).filter(
@@ -1338,31 +1341,9 @@ export function synthesizeScenariosWithCoverage(
       if (idx === 0 && focusMethod) {
         anchorMethod = focusMethod;
       } else {
-        const incomingEdge = scenarioEdges.find(
-          (e) => e.target === stepNode.id && Boolean(e.targetMethod)
-        );
-        if (incomingEdge?.targetMethod) {
-          anchorMethod = stepNode.methods.find(
-            (m) => m.name === incomingEdge.targetMethod
-          );
-        }
-        if (!anchorMethod) {
-          const outgoingEdge = scenarioEdges.find(
-            (e) => e.source === stepNode.id && Boolean(e.sourceMethod)
-          );
-          if (outgoingEdge?.sourceMethod) {
-            anchorMethod = stepNode.methods.find(
-              (m) => m.name === outgoingEdge.sourceMethod
-            );
-          }
-        }
-        if (!anchorMethod) {
-          anchorMethod =
-            stepNode.methods.find(
-              (m) => m.diffStatus !== "removed" && isMeaningfulEntryMethod(m.name)
-            ) ?? stepNode.methods[0];
-        }
+        anchorMethod = stepMethodFromCalls(stepNode, stepsSoFar, scenarioEdges);
       }
+      stepsSoFar.push({ node: stepNode, method: anchorMethod?.name });
 
       const nodeSpan = stepNode.endLine - stepNode.startLine;
       const useMethodSlice =
@@ -1997,4 +1978,44 @@ export function synthesizeScenariosWithCoverage(
       synthesizedFlowCount: rankedScenarios.length
     }
   };
+}
+
+/** A step already taken in a journey: its code, and the method it runs when known. */
+export interface JourneyStepSoFar {
+  node: ArchNode;
+  method?: string;
+}
+
+/**
+ * The method a journey step runs, from the real calls into it, on current calls only (a call the
+ * change removes is never one). In order: the call from the method the step just before runs (where
+ * the journey really is a path); the call from the method of the nearest step before that; any call
+ * from a step of this journey; any call into the step at all. Only when none of them names one of
+ * its methods is the step's method guessed from the names alone. The journey's numbered path checks
+ * each pair of steps on its own, so a call found here never makes two steps a sequence.
+ */
+export function stepMethodFromCalls(
+  stepNode: ArchNode,
+  earlier: readonly JourneyStepSoFar[],
+  edges: readonly ArchEdge[]
+): MemberMethod | undefined {
+  const own = (name: string | undefined) => (name ? stepNode.methods.find((m) => m.name === name) : undefined);
+  const into = edges.filter((e) => e.target === stepNode.id && e.diffStatus !== "removed");
+  const calls = into.flatMap((e) => methodPairsOf(e).map((p) => ({ source: e.source, from: p.from, method: own(p.to) })));
+  const real = calls.filter((c) => c.method);
+  // From the step just before, then from each step before that, nearest first, by the method it runs.
+  for (let k = earlier.length - 1; k >= 0; k -= 1) {
+    const step = earlier[k]!;
+    if (!step.method) continue;
+    const called = real.find((c) => c.source === step.node.id && c.from === step.method);
+    if (called) return called.method;
+  }
+  const journey = new Set(earlier.map((s) => s.node.id));
+  return (
+    real.find((c) => journey.has(c.source))?.method ??
+    real[0]?.method ??
+    own(into.find((e) => own(e.targetMethod))?.targetMethod) ??
+    stepNode.methods.find((m) => m.diffStatus !== "removed" && isMeaningfulEntryMethod(m.name)) ??
+    stepNode.methods[0]
+  );
 }

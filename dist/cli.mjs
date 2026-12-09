@@ -5148,6 +5148,14 @@ var init_languages = __esm({
         dir: "ltr",
         script: "Latin",
         aliases: [],
+        sequence: {
+          starts: ["then", "afterwards", "afterward", "after that", "finally", "lastly", "subsequently", "eventually"],
+          openers: ["first", "firstly", "second", "secondly", "third", "thirdly", "next", "later"],
+          commaOpeners: ["at the end", "in the end"],
+          links: ["and then", "and finally", "and afterwards", "and afterward", "and after that", "and later"],
+          pronouns: ["it", "they", "this", "these", "we", "you"],
+          conditions: ["if", "when", "whenever", "once", "unless", "while"]
+        },
         catalog: en
       },
       he: {
@@ -5157,6 +5165,16 @@ var init_languages = __esm({
         dir: "rtl",
         script: "Hebrew",
         aliases: ["iw"],
+        sequence: {
+          conjunction: "\u05D5",
+          starts: ["\u05E8\u05D0\u05E9\u05D9\u05EA", "\u05E9\u05E0\u05D9\u05EA", "\u05E9\u05DC\u05D9\u05E9\u05D9\u05EA", "\u05E7\u05D5\u05D3\u05DD", "\u05EA\u05D7\u05D9\u05DC\u05D4", "\u05D1\u05D4\u05EA\u05D7\u05DC\u05D4", "\u05D0\u05D6"],
+          openers: ["\u05D1\u05E1\u05D5\u05E3"],
+          commaOpeners: ["\u05D1\u05D4\u05DE\u05E9\u05DA"],
+          links: ["\u05D5\u05D0\u05D6", "\u05D5\u05D1\u05E1\u05D5\u05E3", "\u05DC\u05D0\u05D7\u05E8 \u05DE\u05DB\u05DF", "\u05D0\u05D7\u05E8\u05D9 \u05D6\u05D4", "\u05D0\u05D7\u05E8 \u05DB\u05DA", "\u05DC\u05D1\u05E1\u05D5\u05E3", "\u05D1\u05E9\u05DC\u05D1 \u05D4\u05D1\u05D0"],
+          pronouns: ["\u05D4\u05D9\u05D0", "\u05D4\u05D5\u05D0", "\u05D4\u05DD", "\u05D4\u05DF", "\u05D6\u05D4", "\u05D6\u05D5"],
+          conditions: ["\u05D0\u05DD", "\u05DB\u05D0\u05E9\u05E8", "\u05D1\u05E8\u05D2\u05E2 \u05E9"],
+          conditionPrefixes: ["\u05DB\u05E9"]
+        },
         catalog: he
       }
     };
@@ -7142,7 +7160,7 @@ var PARSE_CACHE_VERSION, MAX_MEMORY_CACHE_ENTRIES, MAX_WORKING_STAT_ENTRIES, mem
 var init_parse_cache = __esm({
   "src/core/parse-cache.ts"() {
     "use strict";
-    PARSE_CACHE_VERSION = "v10-parse-phrases";
+    PARSE_CACHE_VERSION = "v11-new-instance-calls";
     MAX_MEMORY_CACHE_ENTRIES = 4e3;
     MAX_WORKING_STAT_ENTRIES = 8e3;
     memoryCache = /* @__PURE__ */ new Map();
@@ -13529,6 +13547,24 @@ function scanMethodCallsAndExternals(nodeId, methodName, bodyLines, startLine, f
         methodInternalOut.push(key);
       }
     }
+    const newInstanceCallRegex = /\bnew\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^<>()]*>)?\s*\([^()]*\)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
+    while ((m = newInstanceCallRegex.exec(line)) !== null) {
+      const typeName = m[1];
+      const calleeMethod = m[2];
+      if (ignoredVerbs.has(typeName) || ignoredVerbs.has(calleeMethod)) continue;
+      const key = `${typeName}.${calleeMethod}`;
+      if (!seenCalls.has(key)) {
+        seenCalls.add(key);
+        callsOut.push({
+          sourceNodeId: nodeId,
+          sourceMethodName: methodName,
+          receiverName: typeName,
+          targetName: calleeMethod,
+          line: startLine + idx
+        });
+        methodInternalOut.push(key);
+      }
+    }
     const directCallRegex = /\b(?:new\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
     while ((m = directCallRegex.exec(line)) !== null) {
       const fnName = m[1];
@@ -15210,6 +15246,14 @@ function buildGraphFromParsedFiles(parsedFiles, t = createTranslator(DEFAULT_LAN
   }
   const edgeMap = /* @__PURE__ */ new Map();
   const externalNodesMap = /* @__PURE__ */ new Map();
+  const methodsByPair = /* @__PURE__ */ new Map();
+  const recordCallMethods = (source, target, from, to) => {
+    if (!from || source === target) return;
+    const pairKey = `${source}=>${target}`;
+    const pairs = methodsByPair.get(pairKey) ?? /* @__PURE__ */ new Map();
+    pairs.set(`${from}->${to}`, { from, to });
+    methodsByPair.set(pairKey, pairs);
+  };
   const addEdge = (edge) => {
     if (edge.source === edge.target) {
       return;
@@ -15351,6 +15395,7 @@ function buildGraphFromParsedFiles(parsedFiles, t = createTranslator(DEFAULT_LAN
         if (target.id === srcNode.id) continue;
         const isBypass = (srcNode.layer === "presentation" || srcNode.layer === "api") && target.layer === "infrastructure" && target.kind !== "interface" && nodes.some((n) => n.layer === "application");
         const edgeKind = isBypass ? "layer_bypass" : "calls";
+        recordCallMethods(srcNode.id, target.id, call.sourceMethodName, call.targetName);
         addEdge({
           id: `call::${srcNode.id}->${target.id}::${call.targetName}`,
           source: srcNode.id,
@@ -15363,6 +15408,7 @@ function buildGraphFromParsedFiles(parsedFiles, t = createTranslator(DEFAULT_LAN
         });
         const concreteImpls = interfaceToImpls.get(target.id) ?? [];
         for (const impl of concreteImpls) {
+          recordCallMethods(srcNode.id, impl.id, call.sourceMethodName, call.targetName);
           addEdge({
             id: `dicall::${srcNode.id}->${impl.id}::${call.targetName}`,
             source: srcNode.id,
@@ -15490,6 +15536,11 @@ function buildGraphFromParsedFiles(parsedFiles, t = createTranslator(DEFAULT_LAN
   for (const edge of collapsedEdges) {
     if (edge.id.startsWith("di::") && calledDirectly.has(`${edge.source}=>${edge.target}`)) {
       edge.alsoCalledDirectly = true;
+    }
+    const methods = methodsByPair.get(`${edge.source}=>${edge.target}`);
+    const only = methods && methods.size === 1 ? Array.from(methods.values())[0] : void 0;
+    if (methods && !(only && only.from === edge.sourceMethod && only.to === edge.targetMethod)) {
+      edge.calledMethods = Array.from(methods.values());
     }
   }
   for (const node of nodes) {
@@ -20932,6 +20983,73 @@ var init_map_layers = __esm({
   }
 });
 
+// src/core/step-calls.ts
+function stepMethod(step) {
+  const id = step.methodId;
+  if (!id) return void 0;
+  if (id.startsWith(`${step.nodeId}#`)) return id.slice(step.nodeId.length + 1);
+  const at = Math.max(id.lastIndexOf("#"), id.lastIndexOf("::") + 1);
+  return at > 0 ? id.slice(at + 1) : id;
+}
+function injectedAndCalled(e, calledByName) {
+  return !e.id.startsWith("di::") || e.alsoCalledDirectly === true || calledByName.has(`${e.source}|${e.viaInterface ?? ""}`);
+}
+function methodPairsOf(e) {
+  const pairs = [...e.calledMethods ?? []];
+  if (e.sourceMethod && !pairs.some((p) => p.from === e.sourceMethod && p.to === e.targetMethod)) {
+    pairs.push({ from: e.sourceMethod, ...e.targetMethod ? { to: e.targetMethod } : {} });
+  }
+  return pairs;
+}
+function buildCallIndex(edges, nodes) {
+  const calls = /* @__PURE__ */ new Map();
+  const methodCalls = /* @__PURE__ */ new Set();
+  const nodeName = new Map(nodes.map((n) => [n.id, n.name]));
+  const current = edges.filter((e) => (e.kind === "calls" || e.kind === "layer_bypass") && e.diffStatus !== "removed");
+  const calledByName = new Set(current.map((c) => `${c.source}|${nodeName.get(c.target) ?? ""}`));
+  for (const e of current) {
+    if (!injectedAndCalled(e, calledByName)) continue;
+    const key = `${e.source}->${e.target}`;
+    const via = calls.get(key) ?? /* @__PURE__ */ new Set();
+    if (e.viaInterface) via.add(e.viaInterface);
+    calls.set(key, via);
+    for (const { from, to } of methodPairsOf(e)) {
+      methodCalls.add(`${e.source}#${from}->${e.target}`);
+      if (to) methodCalls.add(`${e.source}#${from}->${e.target}#${to}`);
+    }
+  }
+  return { nodeById: new Map(nodes.map((n) => [n.id, n])), calls, methodCalls };
+}
+function stepCalls(from, to, index, options = {}) {
+  const { nodeById, calls } = index;
+  const via = calls.get(`${from.nodeId}->${to.nodeId}`);
+  if (!via) return false;
+  const fromMethod = stepMethod(from);
+  const method = fromMethod ? nodeById.get(from.nodeId)?.methods.find((m) => m.name === fromMethod) : void 0;
+  if (options.strict && fromMethod) return calledFromMethod(from, to, fromMethod, index);
+  if (!method) return true;
+  const names = /* @__PURE__ */ new Set([nodeById.get(to.nodeId)?.name ?? "", ...via]);
+  const toMethod = stepMethod(to);
+  const parsed = method.callsInternal.map((c) => {
+    const dot = c.lastIndexOf(".");
+    return dot >= 0 ? { receiver: c.slice(0, dot), name: c.slice(dot + 1) } : { receiver: "", name: c };
+  });
+  if (!toMethod) return parsed.some((c) => names.has(c.receiver) || !c.receiver && names.has(c.name));
+  const qualified = parsed.filter((c) => c.receiver && c.name === toMethod);
+  return qualified.length > 0 ? qualified.some((c) => names.has(c.receiver)) : parsed.some((c) => !c.receiver && c.name === toMethod);
+}
+function calledFromMethod(from, to, fromMethod, index) {
+  const toMethod = stepMethod(to);
+  return index.methodCalls.has(
+    toMethod ? `${from.nodeId}#${fromMethod}->${to.nodeId}#${toMethod}` : `${from.nodeId}#${fromMethod}->${to.nodeId}`
+  );
+}
+var init_step_calls = __esm({
+  "src/core/step-calls.ts"() {
+    "use strict";
+  }
+});
+
 // src/core/scenario-synthesizer.ts
 import fs15 from "node:fs";
 import path20 from "node:path";
@@ -21772,6 +21890,7 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
     const scenarioEdges = edges.filter(
       (e) => includedNodeIds.has(e.source) && includedNodeIds.has(e.target)
     );
+    const stepsSoFar = [];
     const steps = finalStepNodes.map((stepNode, idx) => {
       const collabSet = collaboratorsByStepNode.get(stepNode.id) ?? /* @__PURE__ */ new Set();
       const collaboratorIds = Array.from(collabSet).filter(
@@ -21782,30 +21901,9 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
       if (idx === 0 && focusMethod) {
         anchorMethod = focusMethod;
       } else {
-        const incomingEdge = scenarioEdges.find(
-          (e) => e.target === stepNode.id && Boolean(e.targetMethod)
-        );
-        if (incomingEdge?.targetMethod) {
-          anchorMethod = stepNode.methods.find(
-            (m) => m.name === incomingEdge.targetMethod
-          );
-        }
-        if (!anchorMethod) {
-          const outgoingEdge = scenarioEdges.find(
-            (e) => e.source === stepNode.id && Boolean(e.sourceMethod)
-          );
-          if (outgoingEdge?.sourceMethod) {
-            anchorMethod = stepNode.methods.find(
-              (m) => m.name === outgoingEdge.sourceMethod
-            );
-          }
-        }
-        if (!anchorMethod) {
-          anchorMethod = stepNode.methods.find(
-            (m) => m.diffStatus !== "removed" && isMeaningfulEntryMethod(m.name)
-          ) ?? stepNode.methods[0];
-        }
+        anchorMethod = stepMethodFromCalls(stepNode, stepsSoFar, scenarioEdges);
       }
+      stepsSoFar.push({ node: stepNode, method: anchorMethod?.name });
       const nodeSpan = stepNode.endLine - stepNode.startLine;
       const useMethodSlice = Boolean(anchorMethod?.codeSnippet) && nodeSpan > 140;
       const startLine = useMethodSlice ? anchorMethod.startLine : stepNode.startLine;
@@ -22282,6 +22380,20 @@ function synthesizeScenariosWithCoverage(repoName, nodes, edges, options) {
     }
   };
 }
+function stepMethodFromCalls(stepNode, earlier, edges) {
+  const own = (name) => name ? stepNode.methods.find((m) => m.name === name) : void 0;
+  const into = edges.filter((e) => e.target === stepNode.id && e.diffStatus !== "removed");
+  const calls = into.flatMap((e) => methodPairsOf(e).map((p) => ({ source: e.source, from: p.from, method: own(p.to) })));
+  const real = calls.filter((c) => c.method);
+  for (let k = earlier.length - 1; k >= 0; k -= 1) {
+    const step = earlier[k];
+    if (!step.method) continue;
+    const called = real.find((c) => c.source === step.node.id && c.from === step.method);
+    if (called) return called.method;
+  }
+  const journey = new Set(earlier.map((s) => s.node.id));
+  return real.find((c) => journey.has(c.source))?.method ?? real[0]?.method ?? own(into.find((e) => own(e.targetMethod))?.targetMethod) ?? stepNode.methods.find((m) => m.diffStatus !== "removed" && isMeaningfulEntryMethod(m.name)) ?? stepNode.methods[0];
+}
 var TRIGGER_PRIORITY, LAYER_CHRONOLOGY, EDGE_KIND_WEIGHT, ACRONYMS3, HTTP_REQUEST_EDGE_PREFIX2, LOW_SIGNAL_METHOD_PATTERN;
 var init_scenario_synthesizer = __esm({
   "src/core/scenario-synthesizer.ts"() {
@@ -22289,6 +22401,7 @@ var init_scenario_synthesizer = __esm({
     init_i18n();
     init_polyglot_parser();
     init_architecture_model();
+    init_step_calls();
     TRIGGER_PRIORITY = {
       ui_action: 1,
       http_route: 2,
@@ -23074,66 +23187,6 @@ var init_design_docs = __esm({
   }
 });
 
-// src/core/step-calls.ts
-function stepMethod(step) {
-  const id = step.methodId;
-  if (!id) return void 0;
-  if (id.startsWith(`${step.nodeId}#`)) return id.slice(step.nodeId.length + 1);
-  const at = Math.max(id.lastIndexOf("#"), id.lastIndexOf("::") + 1);
-  return at > 0 ? id.slice(at + 1) : id;
-}
-function injectedAndCalled(e, calledByName) {
-  return !e.id.startsWith("di::") || e.alsoCalledDirectly === true || calledByName.has(`${e.source}|${e.viaInterface ?? ""}`);
-}
-function buildCallIndex(edges, nodes) {
-  const calls = /* @__PURE__ */ new Map();
-  const methodCalls = /* @__PURE__ */ new Set();
-  const nodeName = new Map(nodes.map((n) => [n.id, n.name]));
-  const current = edges.filter((e) => (e.kind === "calls" || e.kind === "layer_bypass") && e.diffStatus !== "removed");
-  const calledByName = new Set(current.map((c) => `${c.source}|${nodeName.get(c.target) ?? ""}`));
-  for (const e of current) {
-    if (!injectedAndCalled(e, calledByName)) continue;
-    const key = `${e.source}->${e.target}`;
-    const via = calls.get(key) ?? /* @__PURE__ */ new Set();
-    if (e.viaInterface) via.add(e.viaInterface);
-    calls.set(key, via);
-    if (e.sourceMethod) {
-      methodCalls.add(`${e.source}#${e.sourceMethod}->${e.target}`);
-      if (e.targetMethod) methodCalls.add(`${e.source}#${e.sourceMethod}->${e.target}#${e.targetMethod}`);
-    }
-  }
-  return { nodeById: new Map(nodes.map((n) => [n.id, n])), calls, methodCalls };
-}
-function stepCalls(from, to, index, options = {}) {
-  const { nodeById, calls } = index;
-  const via = calls.get(`${from.nodeId}->${to.nodeId}`);
-  if (!via) return false;
-  const fromMethod = stepMethod(from);
-  const method = fromMethod ? nodeById.get(from.nodeId)?.methods.find((m) => m.name === fromMethod) : void 0;
-  if (options.strict && fromMethod) return calledFromMethod(from, to, fromMethod, index);
-  if (!method) return true;
-  const names = /* @__PURE__ */ new Set([nodeById.get(to.nodeId)?.name ?? "", ...via]);
-  const toMethod = stepMethod(to);
-  const parsed = method.callsInternal.map((c) => {
-    const dot = c.lastIndexOf(".");
-    return dot >= 0 ? { receiver: c.slice(0, dot), name: c.slice(dot + 1) } : { receiver: "", name: c };
-  });
-  if (!toMethod) return parsed.some((c) => names.has(c.receiver) || !c.receiver && names.has(c.name));
-  const qualified = parsed.filter((c) => c.receiver && c.name === toMethod);
-  return qualified.length > 0 ? qualified.some((c) => names.has(c.receiver)) : parsed.some((c) => !c.receiver && c.name === toMethod);
-}
-function calledFromMethod(from, to, fromMethod, index) {
-  const toMethod = stepMethod(to);
-  return index.methodCalls.has(
-    toMethod ? `${from.nodeId}#${fromMethod}->${to.nodeId}#${toMethod}` : `${from.nodeId}#${fromMethod}->${to.nodeId}`
-  );
-}
-var init_step_calls = __esm({
-  "src/core/step-calls.ts"() {
-    "use strict";
-  }
-});
-
 // src/core/layer-explanation.ts
 import crypto9 from "node:crypto";
 import fs18 from "node:fs";
@@ -23352,15 +23405,48 @@ function keyedTexts(value, idKey, textKey) {
   }
   return value && typeof value === "object" ? Object.entries(value) : [];
 }
+function orderPatternsOf(language) {
+  const known = orderPatterns.get(language);
+  if (known) return known;
+  const seq = LANGUAGES[language].sequence;
+  const prefix = seq.conjunction ? `(?:${escapeRegExp(seq.conjunction)})?` : "";
+  const any = (words) => words.map(escapeRegExp).join("|");
+  const opened = (words, end) => words.length > 0 ? new RegExp(`${AT_START}${prefix}(?:${any(words)})${end}`, "iu") : null;
+  const pronoun = seq.pronouns.length > 0 ? `|\\s+(?:${any(seq.pronouns)})${AFTER}` : "";
+  const conditions = [
+    ...seq.conditions.map((c) => `(?:${escapeRegExp(c)})${AFTER}`),
+    ...(seq.conditionPrefixes ?? []).map((c) => `${escapeRegExp(c)}\\p{L}`)
+  ];
+  const patterns = {
+    transitions: [
+      opened(seq.starts, AFTER),
+      opened(seq.openers, `(?:${OPENER_END}${pronoun})`),
+      opened(seq.commaOpeners, "\\s*,")
+    ].filter((p) => p !== null),
+    links: seq.links.length > 0 ? new RegExp(`${BEFORE}${prefix}(?:${any(seq.links)})${AFTER}`, "iu") : null,
+    condition: conditions.length > 0 ? new RegExp(`${AT_START}${prefix}(?:${conditions.join("|")})`, "iu") : null
+  };
+  orderPatterns.set(language, patterns);
+  return patterns;
+}
+function claimsOrder(text, language) {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  const { transitions, links, condition } = orderPatternsOf(language);
+  if (transitions.some((p) => p.test(trimmed))) return true;
+  return Boolean(links?.test(trimmed)) && !condition?.test(trimmed);
+}
 function minStepsOf(input) {
-  return input.orderKnown ? Math.min(MIN_ORDERED_STEPS, input.layer.moduleCount) : 0;
+  return Math.min(MIN_ORDERED_STEPS, input.layer.moduleCount);
 }
 function missingParts(input, candidate) {
   const missing = [];
   if (!candidate.summary) missing.push("Write a summary: what the layer is for, in one or two sentences.");
   const minSteps = minStepsOf(input);
   if (candidate.steps.length < minSteps) {
-    missing.push(`Write ${minSteps} to ${MAX_STEPS} steps of how the layer works, following the paths in the evidence.`);
+    missing.push(
+      input.orderKnown ? `Write ${minSteps} to ${MAX_STEPS} steps of how the layer works, following the chained paths in the evidence.` : `Write ${minSteps} to ${MAX_STEPS} points of how the layer works, by part or concern, with no order between them.`
+    );
   }
   if (candidate.owns.length === 0) missing.push(`Write 1 to ${MAX_OWNS} things the layer takes care of.`);
   return missing;
@@ -23398,7 +23484,7 @@ function validateLayerExplanation(input, raw, codeNames = [], accepted = null) {
   out.owns = list("owns", raw.owns, MAX_OWNS, MAX_POINT_CHARS);
   out.avoids = list("avoids", raw.avoids, MAX_AVOIDS, MAX_POINT_CHARS);
   out.notes = list("notes", raw.notes, MAX_NOTES, MAX_NOTE_CHARS);
-  const rawSteps = input.orderKnown && Array.isArray(raw.steps) ? raw.steps.slice(0, MAX_STEPS) : [];
+  const rawSteps = Array.isArray(raw.steps) ? raw.steps.slice(0, MAX_STEPS) : [];
   const steps = [];
   for (const [i, item] of rawSteps.entries()) {
     const record = item && typeof item === "object" && !Array.isArray(item) ? item : null;
@@ -23407,10 +23493,15 @@ function validateLayerExplanation(input, raw, codeNames = [], accepted = null) {
     const lead = rawLead ? fitLabel(rawLead, { min: 2, max: MAX_LEAD_CHARS, maxWords: MAX_LEAD_WORDS }) ?? "" : "";
     const leadProblem = lead ? rules.problem(lead) : null;
     if (leadProblem) issues.push(`steps[${i + 1}].lead ${leadProblem}.`);
+    if (!input.orderKnown && (claimsOrder(text ?? "", input.language) || claimsOrder(leadProblem ? "" : lead, input.language))) {
+      issues.push(`steps[${i + 1}] tells the point as following another; no order is proven, so say what it does without "then" or "first".`);
+      continue;
+    }
     if (text) steps.push({ lead: leadProblem ? "" : lead, text });
   }
   const minSteps = minStepsOf(input);
-  if (steps.length === rawSteps.length && steps.length >= minSteps) out.steps = steps;
+  if (!input.orderKnown) out.steps = steps;
+  else if (steps.length === rawSteps.length && steps.length >= minSteps) out.steps = steps;
   else if (rawSteps.length > 0 && steps.length === rawSteps.length) issues.push(`Write ${minSteps} to ${MAX_STEPS} steps.`);
   const keyed = (field, known, idKey, textKey, maxChars) => {
     for (const [id, value] of keyedTexts(raw[field], idKey, textKey)) {
@@ -23466,6 +23557,7 @@ function fallbackLayerExplanation(evidence) {
     language: input.language,
     summary: input.layer.purpose,
     steps: [],
+    ordered: input.orderKnown,
     owns: [],
     avoids: [],
     callsIn: input.callsIn,
@@ -23497,7 +23589,7 @@ function loadLayerExplanationSkillMarkdown() {
   );
 }
 function renderPrompt4(input, skill, attempt, priorIssues, previous) {
-  const steps = input.orderKnown ? `"steps" are ${minStepsOf(input)} to ${MAX_STEPS} entries in the order the work really happens, following only the "paths" marked "chained" (the journeys' own steps through this layer, each calling the next); the steps of a path that is not chained may be alternatives (one on success, another on failure), so describe them in "owns" or "notes" as alternatives or relationships, never as numbered steps; "internalCalls" say which part uses which, a relationship and not an order; never invent an order the evidence does not show. Each has a "lead" of a few words naming what happens (at most ${MAX_LEAD_CHARS} characters) and a "text" of one sentence (at most ${MAX_STEP_CHARS} characters).` : `The evidence shows no order of work through this layer, so leave "steps" empty.`;
+  const steps = input.orderKnown ? `"steps" are ${minStepsOf(input)} to ${MAX_STEPS} entries in the order the work really happens, following only the "paths" marked "chained" (the journeys' own steps through this layer, each calling the next); the steps of a path that is not chained may be alternatives (one on success, another on failure), so describe them in "owns" or "notes" as alternatives or relationships, never as numbered steps; "internalCalls" say which part uses which, a relationship and not an order; never invent an order the evidence does not show. Each has a "lead" of a few words naming what happens (at most ${MAX_LEAD_CHARS} characters) and a "text" of one sentence (at most ${MAX_STEP_CHARS} characters).` : `The evidence shows no proven order of work through this layer: still write "steps" as ${minStepsOf(input)} to ${MAX_STEPS} points of how it works, by part or concern (what each does with the work), in no particular order. Never number them or link them with "then", "next" or "after that". Each has a "lead" of a few words naming the part or concern (at most ${MAX_LEAD_CHARS} characters) and a "text" of one sentence (at most ${MAX_STEP_CHARS} characters).`;
   const lines = [
     "# Mission",
     "Explain this one layer of the codebase in depth, so a developer who has never seen its code really understands what it does and how: what it is for, how it works, what it takes care of and what it leaves to others, why its neighbours call it and why it calls them, what each of its parts does, and anything worth knowing.",
@@ -23590,7 +23682,7 @@ function readLayerExplanationCache(signature, evidence) {
 function writeLayerExplanationCache(signature, value) {
   writeJsonCacheAtomic(cacheFile2(signature), value);
 }
-var LAYER_EXPLANATION_VERSION, MAX_ATTEMPTS5, MAX_MODULES, MAX_EXCERPTS, MAX_EXCERPT_CHARS2, MAX_OPERATIONS, MAX_CHECKS, MAX_JOURNEYS, MAX_PATHS, MAX_PATH_STEPS, MAX_PROMPT_PARTS, MIN_SUMMARY_CHARS, MAX_SUMMARY_CHARS, MAX_STEPS, MAX_STEP_CHARS, MAX_LEAD_CHARS, MAX_LEAD_WORDS, MAX_OWNS, MAX_AVOIDS, MAX_POINT_CHARS, MAX_WHY_CHARS, MAX_PART_CHARS, MAX_NOTES, MAX_NOTE_CHARS, MIN_ITEM_CHARS, AI_TIMEOUT_MS2, MIN_ORDERED_STEPS, CAMEL_CASE, LONG_PASCAL_CASE, SNAKE_CASE, CALL, SOURCE_FILE, PATH, LayerProseRules, SCHEMA;
+var LAYER_EXPLANATION_VERSION, MAX_ATTEMPTS5, MAX_MODULES, MAX_EXCERPTS, MAX_EXCERPT_CHARS2, MAX_OPERATIONS, MAX_CHECKS, MAX_JOURNEYS, MAX_PATHS, MAX_PATH_STEPS, MAX_PROMPT_PARTS, MIN_SUMMARY_CHARS, MAX_SUMMARY_CHARS, MAX_STEPS, MAX_STEP_CHARS, MAX_LEAD_CHARS, MAX_LEAD_WORDS, MAX_OWNS, MAX_AVOIDS, MAX_POINT_CHARS, MAX_WHY_CHARS, MAX_PART_CHARS, MAX_NOTES, MAX_NOTE_CHARS, MIN_ITEM_CHARS, AI_TIMEOUT_MS2, MIN_ORDERED_STEPS, CAMEL_CASE, LONG_PASCAL_CASE, SNAKE_CASE, CALL, SOURCE_FILE, PATH, LayerProseRules, escapeRegExp, BEFORE, AFTER, AT_START, OPENER_END, orderPatterns, SCHEMA;
 var init_layer_explanation = __esm({
   "src/core/layer-explanation.ts"() {
     "use strict";
@@ -23603,7 +23695,7 @@ var init_layer_explanation = __esm({
     init_step_calls();
     init_skill_loader();
     init_text_fit();
-    LAYER_EXPLANATION_VERSION = "layer-explanation-v4";
+    LAYER_EXPLANATION_VERSION = "layer-explanation-v8";
     MAX_ATTEMPTS5 = 2;
     MAX_MODULES = 16;
     MAX_EXCERPTS = 8;
@@ -23664,6 +23756,12 @@ var init_layer_explanation = __esm({
         return null;
       }
     };
+    escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+    BEFORE = "(?<![\\p{L}\\p{N}-])";
+    AFTER = "(?![\\p{L}\\p{N}-])";
+    AT_START = `^[\\s\\p{Pi}\\p{Ps}"'\xAB]*`;
+    OPENER_END = "\\s*(?:[,:\\u2013\\u2014]|-\\s|$)";
+    orderPatterns = /* @__PURE__ */ new Map();
     SCHEMA = '{ "summary": string, "steps": [ { "lead": string, "text": string } ], "owns": string[], "avoids": string[], "callsIn": { [layerId]: string }, "callsOut": { [layerId]: string }, "parts": { [partId]: string }, "notes": string[] }';
   }
 });
@@ -27741,7 +27839,7 @@ init_recent_targets();
 init_target_errors();
 
 // src/build-id.ts
-var BUILD_ID = true ? "4d444faf09df" : "dev";
+var BUILD_ID = true ? "64a33c17ceca" : "dev";
 
 // src/server/http-server.ts
 init_i18n();
@@ -27806,8 +27904,11 @@ function readJsonBody(req) {
     req.on("error", reject);
   });
 }
+function withoutServerOnlyFields(key, value) {
+  return key === "calledMethods" ? void 0 : value;
+}
 function sendJson(res, statusCode, payload, options = {}) {
-  const body = JSON.stringify(payload);
+  const body = JSON.stringify(payload, withoutServerOnlyFields);
   res.writeHead(statusCode, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
@@ -27959,7 +28060,7 @@ data: ${JSON.stringify({ type: "snapshot", id })}
   };
   const broadcastSse = (eventName, data) => {
     broadcastFrame(`event: ${eventName}
-data: ${JSON.stringify(data)}
+data: ${JSON.stringify(data, withoutServerOnlyFields)}
 
 `);
   };

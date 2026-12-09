@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { createTranslator, type LanguageCode, type Translator } from "../i18n/index.js";
+import { createTranslator, LANGUAGES, type LanguageCode, type LanguageDefinition, type Translator } from "../i18n/index.js";
 import { getCacheDir, writeJsonCacheAtomic } from "./ai-enricher.js";
 import { findArchitectureLayer, moduleTitle, walkArchitecture } from "./architecture-model.js";
 import { parseJsonObjectFromText, type OperationPromptRunner } from "./comprehension-operation.js";
@@ -29,7 +29,7 @@ import type {
  */
 
 /** Bump when the prompt, skill, validator or fallback changes what a cached result would contain. */
-export const LAYER_EXPLANATION_VERSION = "layer-explanation-v4";
+export const LAYER_EXPLANATION_VERSION = "layer-explanation-v8";
 const MAX_ATTEMPTS = 2;
 /** Modules the model reads, sampled across the layer's parts. */
 const MAX_MODULES = 16;
@@ -508,8 +508,63 @@ function keyedTexts(value: unknown, idKey: string, textKey: string): Array<[stri
   return value && typeof value === "object" ? Object.entries(value as Record<string, unknown>) : [];
 }
 
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+/** Not inside a word, nor joined to one by a hyphen ("first-class"). Any script: `\b` knows only Latin. */
+const BEFORE = "(?<![\\p{L}\\p{N}-])";
+const AFTER = "(?![\\p{L}\\p{N}-])";
+const AT_START = "^[\\s\\p{Pi}\\p{Ps}\"'«]*";
+/** What follows an opener for it to open the sentence: a comma, colon or dash, or nothing more. */
+const OPENER_END = "\\s*(?:[,:\\u2013\\u2014]|-\\s|$)";
+
+interface OrderPatterns {
+  transitions: RegExp[];
+  links: RegExp | null;
+  condition: RegExp | null;
+}
+
+const orderPatterns = new Map<LanguageCode, OrderPatterns>();
+
+function orderPatternsOf(language: LanguageCode): OrderPatterns {
+  const known = orderPatterns.get(language);
+  if (known) return known;
+  const seq: LanguageDefinition["sequence"] = LANGUAGES[language].sequence;
+  const prefix = seq.conjunction ? `(?:${escapeRegExp(seq.conjunction)})?` : "";
+  const any = (words: readonly string[]) => words.map(escapeRegExp).join("|");
+  const opened = (words: readonly string[], end: string) =>
+    words.length > 0 ? new RegExp(`${AT_START}${prefix}(?:${any(words)})${end}`, "iu") : null;
+  const pronoun = seq.pronouns.length > 0 ? `|\\s+(?:${any(seq.pronouns)})${AFTER}` : "";
+  const conditions = [
+    ...seq.conditions.map((c) => `(?:${escapeRegExp(c)})${AFTER}`),
+    ...(seq.conditionPrefixes ?? []).map((c) => `${escapeRegExp(c)}\\p{L}`)
+  ];
+  const patterns: OrderPatterns = {
+    transitions: [
+      opened(seq.starts, AFTER),
+      opened(seq.openers, `(?:${OPENER_END}${pronoun})`),
+      opened(seq.commaOpeners, "\\s*,")
+    ].filter((p): p is RegExp => p !== null),
+    links: seq.links.length > 0 ? new RegExp(`${BEFORE}${prefix}(?:${any(seq.links)})${AFTER}`, "iu") : null,
+    condition: conditions.length > 0 ? new RegExp(`${AT_START}${prefix}(?:${conditions.join("|")})`, "iu") : null
+  };
+  orderPatterns.set(language, patterns);
+  return patterns;
+}
+
+/**
+ * Whether a point is told as following another: it opens as a step in a sequence, or links itself
+ * to the one before. Words inside a clause ("the first screen", "if it misses, it reads the file and
+ * then rebuilds") are not transitions between points and never count.
+ */
+export function claimsOrder(text: string, language: LanguageCode): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  const { transitions, links, condition } = orderPatternsOf(language);
+  if (transitions.some((p) => p.test(trimmed))) return true;
+  return Boolean(links?.test(trimmed)) && !condition?.test(trimmed);
+}
+
 function minStepsOf(input: LayerExplanationInput): number {
-  return input.orderKnown ? Math.min(MIN_ORDERED_STEPS, input.layer.moduleCount) : 0;
+  return Math.min(MIN_ORDERED_STEPS, input.layer.moduleCount);
 }
 
 /** What a complete explanation still lacks, measured on the candidate as a whole. */
@@ -518,7 +573,11 @@ function missingParts(input: LayerExplanationInput, candidate: LayerExplanationO
   if (!candidate.summary) missing.push("Write a summary: what the layer is for, in one or two sentences.");
   const minSteps = minStepsOf(input);
   if (candidate.steps.length < minSteps) {
-    missing.push(`Write ${minSteps} to ${MAX_STEPS} steps of how the layer works, following the paths in the evidence.`);
+    missing.push(
+      input.orderKnown
+        ? `Write ${minSteps} to ${MAX_STEPS} steps of how the layer works, following the chained paths in the evidence.`
+        : `Write ${minSteps} to ${MAX_STEPS} points of how the layer works, by part or concern, with no order between them.`
+    );
   }
   if (candidate.owns.length === 0) missing.push(`Write 1 to ${MAX_OWNS} things the layer takes care of.`);
   return missing;
@@ -575,8 +634,8 @@ export function validateLayerExplanation(
   out.avoids = list("avoids", raw.avoids, MAX_AVOIDS, MAX_POINT_CHARS);
   out.notes = list("notes", raw.notes, MAX_NOTES, MAX_NOTE_CHARS);
 
-  // Steps only where the evidence shows an order of work; elsewhere they would be invented, and are dropped.
-  const rawSteps = input.orderKnown && Array.isArray(raw.steps) ? raw.steps.slice(0, MAX_STEPS) : [];
+  // How it works: steps in order where a chained path shows one, otherwise points with no order.
+  const rawSteps = Array.isArray(raw.steps) ? raw.steps.slice(0, MAX_STEPS) : [];
   const steps: LayerExplanationStep[] = [];
   for (const [i, item] of rawSteps.entries()) {
     const record = item && typeof item === "object" && !Array.isArray(item) ? (item as Record<string, unknown>) : null;
@@ -586,10 +645,17 @@ export function validateLayerExplanation(
     const lead = rawLead ? (fitLabel(rawLead, { min: 2, max: MAX_LEAD_CHARS, maxWords: MAX_LEAD_WORDS }) ?? "") : "";
     const leadProblem = lead ? rules.problem(lead) : null;
     if (leadProblem) issues.push(`steps[${i + 1}].lead ${leadProblem}.`);
+    // Points with no proven order must not claim one: a point or lead-in told as following another is dropped.
+    if (!input.orderKnown && (claimsOrder(text ?? "", input.language) || claimsOrder(leadProblem ? "" : lead, input.language))) {
+      issues.push(`steps[${i + 1}] tells the point as following another; no order is proven, so say what it does without "then" or "first".`);
+      continue;
+    }
     if (text) steps.push({ lead: leadProblem ? "" : lead, text });
   }
   const minSteps = minStepsOf(input);
-  if (steps.length === rawSteps.length && steps.length >= minSteps) out.steps = steps;
+  // An ordered sequence stands or falls as a whole (one wrong step breaks the order); points stand alone.
+  if (!input.orderKnown) out.steps = steps;
+  else if (steps.length === rawSteps.length && steps.length >= minSteps) out.steps = steps;
   else if (rawSteps.length > 0 && steps.length === rawSteps.length) issues.push(`Write ${minSteps} to ${MAX_STEPS} steps.`);
 
   // A neighbour's or a part's sentence that breaks a rule is dropped; the map's own text stands in for it.
@@ -669,6 +735,7 @@ export function fallbackLayerExplanation(evidence: LayerExplanationEvidence): La
     language: input.language,
     summary: input.layer.purpose,
     steps: [],
+    ordered: input.orderKnown,
     owns: [],
     avoids: [],
     callsIn: input.callsIn,
@@ -719,7 +786,7 @@ function renderPrompt(
 ): string {
   const steps = input.orderKnown
     ? `"steps" are ${minStepsOf(input)} to ${MAX_STEPS} entries in the order the work really happens, following only the "paths" marked "chained" (the journeys' own steps through this layer, each calling the next); the steps of a path that is not chained may be alternatives (one on success, another on failure), so describe them in "owns" or "notes" as alternatives or relationships, never as numbered steps; "internalCalls" say which part uses which, a relationship and not an order; never invent an order the evidence does not show. Each has a "lead" of a few words naming what happens (at most ${MAX_LEAD_CHARS} characters) and a "text" of one sentence (at most ${MAX_STEP_CHARS} characters).`
-    : `The evidence shows no order of work through this layer, so leave "steps" empty.`;
+    : `The evidence shows no proven order of work through this layer: still write "steps" as ${minStepsOf(input)} to ${MAX_STEPS} points of how it works, by part or concern (what each does with the work), in no particular order. Never number them or link them with "then", "next" or "after that". Each has a "lead" of a few words naming the part or concern (at most ${MAX_LEAD_CHARS} characters) and a "text" of one sentence (at most ${MAX_STEP_CHARS} characters).`;
   const lines = [
     "# Mission",
     "Explain this one layer of the codebase in depth, so a developer who has never seen its code really understands what it does and how: what it is for, how it works, what it takes care of and what it leaves to others, why its neighbours call it and why it calls them, what each of its parts does, and anything worth knowing.",

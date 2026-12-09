@@ -133,13 +133,21 @@ function readJsonBody<T>(req: http.IncomingMessage): Promise<T> {
   });
 }
 
+/**
+ * Fields the server reads but no client uses, left out of every answer: each call between two parts,
+ * method by method (`calledMethods` on edges), which journeys are worked out from.
+ */
+function withoutServerOnlyFields(key: string, value: unknown): unknown {
+  return key === "calledMethods" ? undefined : value;
+}
+
 function sendJson(
   res: http.ServerResponse,
   statusCode: number,
   payload: unknown,
   options: { cors?: boolean; headers?: Record<string, string> } = {}
 ): void {
-  const body = JSON.stringify(payload);
+  const body = JSON.stringify(payload, withoutServerOnlyFields);
   res.writeHead(statusCode, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
@@ -340,7 +348,7 @@ export async function startMoleCodeServer(
   };
 
   const broadcastSse = (eventName: string, data: unknown): void => {
-    broadcastFrame(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+    broadcastFrame(`event: ${eventName}\ndata: ${JSON.stringify(data, withoutServerOnlyFields)}\n\n`);
   };
 
   engine.on("snapshot", (snap: MoleCodeSnapshot) => {

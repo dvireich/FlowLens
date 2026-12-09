@@ -7,9 +7,11 @@ import { designDocSectionsAbout, readDesignDocs } from "../src/core/design-docs.
 import { MoleCodeEngine } from "../src/core/engine.js";
 import { runCmd } from "../src/core/git-utils.js";
 import { buildCallIndex, stepCalls } from "../src/core/step-calls.js";
-import type { MoleCodeSnapshot } from "../src/core/types.js";
+import { stepMethodFromCalls } from "../src/core/scenario-synthesizer.js";
+import type { ArchEdge, ArchNode, MoleCodeSnapshot } from "../src/core/types.js";
 import {
   buildLayerExplanationInput,
+  claimsOrder,
   fallbackLayerExplanation,
   layerExplanationSignature,
   mergeLayerExplanation,
@@ -150,13 +152,150 @@ describe("explain a layer: the validator", () => {
     expect(merged.parts.map((p) => p.what)).toEqual(["Receives orders.", good.parts.pricing]);
   });
 
-  it("writes no steps where the evidence shows no order of work, and asks for them where it does", () => {
+  it("still says how the layer works where no order is proven, as points that stand alone", () => {
     const unordered = { ...input, orderKnown: false, paths: [], internalCalls: [] };
     const verdict = validateLayerExplanation(unordered, good, codeNames);
     expect(verdict.approved).toBe(true);
-    expect(verdict.normalized!.steps).toEqual([]);
-    const missing = validateLayerExplanation(input, { ...good, steps: [] }, codeNames);
-    expect(missing.approved).toBe(false);
+    expect(verdict.normalized!.steps).toEqual(good.steps);
+    // A point that breaks a rule is dropped on its own; an ordered sequence would fall as a whole.
+    const onePointBad = validateLayerExplanation(
+      unordered,
+      { ...good, steps: [...good.steps.slice(0, 2), { lead: "Saves it", text: "The OrderController saves it." }] },
+      codeNames
+    );
+    expect(onePointBad.normalized!.steps).toEqual(good.steps.slice(0, 2));
+    expect(onePointBad.approved).toBe(true);
+    // With nothing said about how it works, the explanation is not complete, ordered or not.
+    expect(validateLayerExplanation(unordered, { ...good, steps: [] }, codeNames).approved).toBe(false);
+    expect(validateLayerExplanation(input, { ...good, steps: [] }, codeNames).approved).toBe(false);
+    // The fallback says whether the steps it would carry are a sequence.
+    expect(fallbackLayerExplanation({ ...evidence, input: unordered }).ordered).toBe(false);
+    expect(fallbackLayerExplanation(evidence).ordered).toBe(true);
+  });
+
+  it("drops a point or lead-in that claims an order where none is proven, in English and Hebrew", () => {
+    const unordered = { ...input, orderKnown: false, paths: [], internalCalls: [] };
+    const plain = good.steps.slice(0, 2);
+    const en = validateLayerExplanation(
+      unordered,
+      {
+        ...good,
+        steps: [
+          ...plain,
+          { lead: "Prices it", text: "Then it works out what the order costs." },
+          { lead: "First", text: "It reads the basket." },
+          { lead: "Saves it", text: "Finally, it hands the order to storage." }
+        ]
+      },
+      codeNames
+    );
+    expect(en.normalized!.steps).toEqual(plain);
+    expect(en.issues.filter((i) => i.includes("following another"))).toHaveLength(3);
+    // Words that only look alike stay: "the first screen", "the next layer" mid-sentence.
+    const kept = validateLayerExplanation(
+      unordered,
+      { ...good, steps: [...plain, { lead: "Opens the map", text: "It draws the first screen a reader sees." }] },
+      codeNames
+    );
+    expect(kept.normalized!.steps).toHaveLength(3);
+
+    const heInput = { ...unordered, language: "he" as const };
+    const hePlain = [
+      { lead: "מקבלת הזמנה", text: "היא מקבלת את ההזמנה משורת הפקודה." },
+      { lead: "מתמחרת", text: "היא מחשבת כמה עולה מה שהוזמן." }
+    ];
+    const he = validateLayerExplanation(
+      heInput,
+      {
+        ...good,
+        summary: "היא הופכת כל הזמנה לרכישה שלמה, כך ששאר החנות רואה רק הזמנות גמורות.",
+        steps: [
+          ...hePlain,
+          { lead: "שומרת", text: "ואז היא מעבירה את ההזמנה לשמירה." },
+          { lead: "קודם", text: "היא בודקת שהסל אינו ריק." },
+          { lead: "מסיימת", text: "לאחר מכן היא מחזירה תשובה." },
+          { lead: "מדווחת", text: "לבסוף היא רושמת את התוצאה." }
+        ]
+      },
+      codeNames
+    );
+    expect(he.normalized!.steps).toEqual(hePlain);
+    // A proven order may say "then": the sequence is real.
+    const ordered = validateLayerExplanation(
+      input,
+      { ...good, steps: [good.steps[0], { lead: "Prices it", text: "Then it works out what the order costs." }] },
+      codeNames
+    );
+    expect(ordered.normalized!.steps).toHaveLength(2);
+  });
+
+  it("counts only transitions between points as claiming an order, never words inside a clause", () => {
+    const en = (text: string) => claimsOrder(text, "en");
+    const he = (text: string) => claimsOrder(text, "he");
+    // Words inside a clause, or that only look alike: kept.
+    for (const text of [
+      "First-class support for every forge.",
+      "First-time setup reads the folder once.",
+      "First screen",
+      "If the cache misses, then it reads the file.",
+      "It waits until then.",
+      "Nothing changed since then.",
+      "To start a map, it reads the folder.",
+      "At the end of each request it saves the cache.",
+      "It reads the next layer only when asked.",
+      "Next-generation parsers are used here.",
+      "Next to the cache sits the index.",
+      "If the cache is empty, it reads the file and then rebuilds the map.",
+      "When the cache misses and then retries, it waits.",
+      "At the end: the reply.",
+      "At the end"
+    ]) {
+      expect(en(text), text).toBe(false);
+    }
+    for (const text of [
+      "שומרת את התוצאה לשימוש בהמשך.",
+      "בסוף הקובץ נשמרת הרשימה.",
+      "אם אין מטמון, אז היא קוראת את הקובץ.",
+      "אם המטמון ריק, היא קוראת את הקובץ ואז בונה את המפה.",
+      "כשהמטמון מחמיץ ולאחר מכן מנסה שוב, היא ממתינה.",
+      "בהמשך: התשובה."
+    ]) {
+      expect(he(text), text).toBe(false);
+    }
+    // Transitions between points: dropped.
+    for (const text of [
+      "First, it reads the basket.",
+      "First",
+      "First it reads the basket.",
+      "Next it prices the order.",
+      "Second, it prices it.",
+      "Secondly: it prices it.",
+      "Then it saves the order.",
+      "Afterward it saves the order.",
+      "Afterwards it saves the order.",
+      "Later, it saves the order.",
+      "Eventually it saves the order.",
+      "Finally it hands the order on.",
+      "At the end, it replies.",
+      "It checks the basket and then saves it."
+    ]) {
+      expect(en(text), text).toBe(true);
+    }
+    for (const text of [
+      "שנית, היא מתמחרת.",
+      "קודם",
+      "ואז היא שומרת.",
+      "היא בודקת, ולאחר מכן שומרת.",
+      "ולבסוף היא רושמת את התוצאה.",
+      "היא בודקת ואחר כך שומרת.",
+      "היא בודקת ואחרי זה שומרת.",
+      "היא בודקת ובסוף שומרת.",
+      "בסוף, היא משיבה.",
+      "בסוף היא רושמת את התוצאה.",
+      "בהמשך, היא שומרת."
+    ]) {
+      expect(he(text), text).toBe(true);
+    }
   });
 
   it("approves only a complete explanation: fewer steps than needed are never approved by a merge", () => {
@@ -369,10 +508,131 @@ describe("explain a layer: the order of work", () => {
     expect(alternatives.input.paths[0]!.steps.map((s) => s.stepId)).toEqual(["s1", "s2"]);
     expect(alternatives.input.paths[0]!.chained).toBe(false);
     expect(alternatives.input.orderKnown).toBe(false);
-    // Numbered steps are then dropped, even when the model writes them.
+    // They are still told, as points of how it works, but never numbered.
     const verdict = validateLayerExplanation(alternatives.input, good, codeNames);
     expect(verdict.approved).toBe(true);
-    expect(verdict.normalized!.steps).toEqual([]);
+    expect(verdict.normalized!.steps).toHaveLength(3);
+    expect(mergeLayerExplanation(fallbackLayerExplanation({ ...evidence, input: alternatives.input }), verdict.normalized).ordered).toBe(false);
+  });
+});
+
+describe("journey steps run the method the step before calls", () => {
+  it("names the method the previous step calls, not one another step happens to call first", async () => {
+    const repo = tempDir("anchor");
+    const write = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+      fs.writeFileSync(path.join(repo, rel), text);
+    };
+    write("src/cli/main.ts", `import { Audit } from "../orders/x-audit";\nimport { OrderService } from "../orders/order-service";\nexport function main(argv: string[]): void {\n  new Audit().record(argv[0] ?? "");\n  new OrderService().place(argv[0] ?? "");\n}\n`);
+    write("src/orders/x-audit.ts", `import { OrderStore } from "../storage/order-store";\nexport class Audit {\n  private readonly store = new OrderStore();\n  public record(sku: string): void {\n    this.store.history(sku);\n  }\n}\n`);
+    write("src/orders/order-service.ts", `import { OrderStore } from "../storage/order-store";\nexport class OrderService {\n  private readonly store = new OrderStore();\n  public place(sku: string): void {\n    if (!sku) throw new Error("Nothing was ordered");\n    this.store.save(sku);\n  }\n}\n`);
+    write("src/storage/order-store.ts", `export class OrderStore {\n  public history(sku: string): string[] {\n    return [sku];\n  }\n  public save(sku: string): void {\n    console.log(sku);\n  }\n}\n`);
+    await runCmd("git", ["init", "-b", "main"], repo);
+    await runCmd("git", ["add", "-A"], repo);
+    await runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "shop"], repo);
+    const engine = new MoleCodeEngine({ initialTarget: { cwd: repo }, watch: false, language: "en" });
+    try {
+      const snap = await engine.initialize();
+      const steps = [...snap.scenarios!.find((s) => s.steps.length >= 4)!.steps].sort((a, b) => a.order - b.order);
+      const at = steps.findIndex((s) => s.methodId?.endsWith("OrderStore#history") || s.methodId?.endsWith("OrderStore#save"));
+      expect(at).toBeGreaterThan(0);
+      const before = steps[at - 1]!;
+      expect(before.methodId).toMatch(/Audit#record$/);
+      // The audit step calls `history`; `place` calling `save` is another step's call.
+      expect(steps[at]!.methodId).toMatch(/OrderStore#history$/);
+      expect(stepCalls(before, steps[at]!, buildCallIndex(snap.edges, snap.nodes), { strict: true })).toBe(true);
+    } finally {
+      engine.dispose();
+    }
+  });
+});
+
+describe("journey steps run the method the step before calls, by that step's own method", () => {
+  it("follows place → save when the step before runs place, though its archive calls history first", async () => {
+    const repo = tempDir("anchor-method");
+    const write = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+      fs.writeFileSync(path.join(repo, rel), text);
+    };
+    write("src/cli/main.ts", `import { OrderService } from "../orders/order-service";\nexport function main(argv: string[]): void {\n  new OrderService().place(argv[0] ?? "");\n}\n`);
+    write("src/orders/order-service.ts", `import { OrderStore } from "../storage/order-store";\nexport class OrderService {\n  private readonly store = new OrderStore();\n  public archive(sku: string): string[] {\n    return this.store.history(sku);\n  }\n  public place(sku: string): void {\n    if (!sku) throw new Error("Nothing was ordered");\n    this.store.save(sku);\n  }\n}\n`);
+    write("src/storage/order-store.ts", `export class OrderStore {\n  public history(sku: string): string[] {\n    return [sku];\n  }\n  public save(sku: string): void {\n    console.log(sku);\n  }\n}\n`);
+    await runCmd("git", ["init", "-b", "main"], repo);
+    await runCmd("git", ["add", "-A"], repo);
+    await runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "shop"], repo);
+    const engine = new MoleCodeEngine({ initialTarget: { cwd: repo }, watch: false, language: "en" });
+    try {
+      const snap = await engine.initialize();
+      const steps = [...snap.scenarios!.find((s) => s.steps.length >= 3)!.steps].sort((a, b) => a.order - b.order);
+      const at = steps.findIndex((s) => /OrderStore#(history|save)$/.test(s.methodId ?? ""));
+      expect(at).toBeGreaterThan(0);
+      expect(steps[at - 1]!.methodId).toMatch(/OrderService#place$/);
+      expect(steps[at]!.methodId).toMatch(/OrderStore#save$/);
+    } finally {
+      engine.dispose();
+    }
+  });
+});
+
+describe("the method a journey step runs", () => {
+  const method = (name: string) => ({ id: name, name, signature: `${name}()`, startLine: 1, endLine: 2, diffStatus: "unchanged", callsInternal: [] });
+  const node = (id: string, methods: string[]) => ({ id, name: id, methods: methods.map(method) }) as unknown as ArchNode;
+  const edge = (source: string, target: string, from: string, to: string, diffStatus = "unchanged") =>
+    ({ id: `${source}-${to}`, source, target, kind: "calls", diffStatus, sourceMethod: from, targetMethod: to }) as unknown as ArchEdge;
+  const service = node("service", ["archive", "place"]);
+  const main = node("main", ["main"]);
+  const audit = node("audit", ["record"]);
+
+  it("runs the method a step of the journey really calls, nearest first, when the step before calls none", () => {
+    // Breadth-first: main calls both the service and the audit; the step before the service is the audit.
+    const edges = [edge("main", "service", "main", "place"), edge("audit", "service", "flush", "archive")];
+    const journey = [{ node: main, method: "main" }, { node: audit, method: "record" }];
+    expect(stepMethodFromCalls(service, journey, edges)?.name).toBe("place");
+    // The step just before comes first when its own method calls this step.
+    const fromAudit = [...edges, edge("audit", "service", "record", "archive")];
+    expect(stepMethodFromCalls(service, journey, fromAudit)?.name).toBe("archive");
+    // A call from a journey step's other method, then any call at all, before a guess by name.
+    expect(stepMethodFromCalls(service, [{ node: audit, method: "record" }], [edge("audit", "service", "flush", "place")])?.name).toBe("place");
+    expect(stepMethodFromCalls(service, [], [edge("billing", "service", "run", "place")])?.name).toBe("place");
+  });
+
+  it("never takes a call the change removes, and guesses by name only when nothing calls the step", () => {
+    const journey = [{ node: audit, method: "record" }];
+    const edges = [edge("audit", "service", "record", "place", "removed"), edge("audit", "service", "record", "archive")];
+    expect(stepMethodFromCalls(service, journey, edges)?.name).toBe("archive");
+    expect(stepMethodFromCalls(service, journey, [edges[0]!])?.name).toBe("archive");
+    expect(stepMethodFromCalls(node("ghost", ["serve", "close"]), journey, [])?.name).toBe("serve");
+  });
+});
+
+describe("calls between two parts are kept method by method", () => {
+  it("keeps place → save beside archive → history, and reads new X().m() as a call to X.m", async () => {
+    const repo = tempDir("called-methods");
+    const write = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+      fs.writeFileSync(path.join(repo, rel), text);
+    };
+    write("src/cli/main.ts", `import { OrderService } from "../orders/order-service";\nexport function main(argv: string[]): void {\n  new OrderService().place(argv[0] ?? "");\n}\n`);
+    write("src/orders/order-service.ts", `import { OrderStore } from "../storage/order-store";\nexport class OrderService {\n  private readonly store = new OrderStore();\n  public archive(sku: string): string[] {\n    return this.store.history(sku);\n  }\n  public place(sku: string): void {\n    this.store.save(sku);\n  }\n  public reprice(sku: string): void {\n    this.store.save(sku);\n  }\n}\n`);
+    write("src/storage/order-store.ts", `export class OrderStore {\n  public history(sku: string): string[] {\n    return [sku];\n  }\n  public save(sku: string): void {\n    console.log(sku);\n  }\n}\n`);
+    await runCmd("git", ["init", "-b", "main"], repo);
+    await runCmd("git", ["add", "-A"], repo);
+    await runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "shop"], repo);
+    const engine = new MoleCodeEngine({ initialTarget: { cwd: repo }, watch: false, language: "en" });
+    try {
+      const snap = await engine.initialize();
+      const index = buildCallIndex(snap.edges, snap.nodes);
+      const id = (name: string) => snap.nodes.find((n) => n.name === name)!.id;
+      const step = (name: string, method: string, order: number) => ({ nodeId: id(name), methodId: `${id(name)}#${method}`, order });
+      expect(stepCalls(step("OrderService", "place", 1), step("OrderStore", "save", 2), index, { strict: true })).toBe(true);
+      expect(stepCalls(step("OrderService", "archive", 1), step("OrderStore", "history", 2), index, { strict: true })).toBe(true);
+      expect(stepCalls(step("OrderService", "place", 1), step("OrderStore", "history", 2), index, { strict: true })).toBe(false);
+      // Two methods calling the same one are two calls, not one.
+      expect(stepCalls(step("OrderService", "reprice", 1), step("OrderStore", "save", 2), index, { strict: true })).toBe(true);
+      expect(stepCalls(step("main", "main", 1), step("OrderService", "place", 2), index, { strict: true })).toBe(true);
+    } finally {
+      engine.dispose();
+    }
   });
 });
 

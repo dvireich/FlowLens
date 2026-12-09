@@ -6149,11 +6149,6 @@ textarea {
 .fl-context-card .fl-working-line.is-inline .fl-working-line-phase::before {
   content: none;
 }
-.fl-context-card-explanation {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
 .fl-context-card-points {
   margin: 0;
   padding-inline-start: 18px;
