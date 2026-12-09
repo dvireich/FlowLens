@@ -294,6 +294,7 @@
  * which software compositing (CI, many laptops) cannot keep up with.
  */
 .fl-layer-sheet.is-landing,
+.fl-layer-sheet.is-landed,
 .fl-layer-sheet.is-leaving {
   will-change: opacity;
 }
