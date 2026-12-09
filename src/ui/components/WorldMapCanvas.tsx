@@ -626,6 +626,7 @@ export function WorldMapCanvas({
   const {
     insets: chromeInsets,
     insetsWithoutPanel,
+    refitInsets,
     viewportWidth: safeVw,
     viewportHeight: safeVh,
     zoomSlot,
@@ -1458,7 +1459,7 @@ export function WorldMapCanvas({
   // it only reveals the selection (below), and closing it flies back to the camera from before
   // it opened, or re-fits to the full free area when the camera was panned, zoomed or
   // re-fitted while it was open.
-  const baseInsetsKey = `${safeVw}x${safeVh}:${insetsWithoutPanel.top}:${insetsWithoutPanel.right}:${insetsWithoutPanel.bottom}:${insetsWithoutPanel.left}`;
+  const baseInsetsKey = `${safeVw}x${safeVh}:${refitInsets.top}:${refitInsets.right}:${refitInsets.bottom}:${refitInsets.left}`;
   const prevInsetsKeyRef = useRef(baseInsetsKey);
   const prevPanelInsetRef = useRef(rightPanelInset);
   useEffect(() => {
@@ -2427,21 +2428,6 @@ export function WorldMapCanvas({
       onPointerUp={handlePointerUp}
     >
       <style>{`
-        html.fl-map-interacting .fl-glass-surface,
-        html.fl-map-interacting .fl-composer-bar,
-        html.fl-map-interacting .fl-topbar,
-        html.fl-map-interacting .fl-omnibar-dock,
-        .fl-world-plane .fl-glass-surface,
-        .fl-world-plane .fl-scenario-card,
-        .fl-world-plane .fl-step-card,
-        .fl-world-plane .fl-flow-region-expanded,
-        .fl-world-plane .fl-unreached-region-card,
-        html[data-fl-large-map="1"] *,
-        html[data-fl-large-map="1"] *::before,
-        html[data-fl-large-map="1"] *::after {
-          backdrop-filter: none !important;
-          -webkit-backdrop-filter: none !important;
-        }
         html.fl-map-interacting .fl-world-plane {
           pointer-events: none !important;
         }

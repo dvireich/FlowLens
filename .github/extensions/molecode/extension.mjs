@@ -27470,7 +27470,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "fabab1cdf927" : "dev";
+var BUILD_ID = true ? "8b314038c088" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {

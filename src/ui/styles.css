@@ -1,7 +1,7 @@
 :root {
   --status-bar-color: #0b0e15;
   --fl-bg-canvas: var(--background-color-default, #090b10);
-  --fl-bg-topbar: rgba(12, 16, 24, 0.88);
+  --fl-bg-topbar: rgba(12, 16, 24, 0.95);
   --fl-bg-surface: #111520;
   --fl-bg-elevated: #161b29;
   --fl-bg-subtle: rgba(255, 255, 255, 0.035);
@@ -72,7 +72,7 @@
 [data-theme="light"] {
   --status-bar-color: #f8fafc;
   --fl-bg-canvas: var(--background-color-default, #f5f7fb);
-  --fl-bg-topbar: rgba(255, 255, 255, 0.9);
+  --fl-bg-topbar: rgba(255, 255, 255, 0.97);
   --fl-bg-surface: #ffffff;
   --fl-bg-elevated: #f8fafc;
   --fl-bg-subtle: rgba(15, 23, 42, 0.035);
@@ -252,7 +252,6 @@ textarea {
   height: 54px;
   padding: 0 18px;
   background: var(--fl-bg-topbar);
-  backdrop-filter: blur(18px);
   border-bottom: 1px solid var(--fl-border-subtle);
 }
 
@@ -587,8 +586,7 @@ textarea {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(4, 7, 14, 0.72);
-  backdrop-filter: blur(8px);
+  background: rgba(4, 7, 14, 0.82);
 }
 
 .fl-settings-modal {
@@ -1902,7 +1900,7 @@ textarea {
 /* One surface, one tint: the diagonal glass gradient would show a seam where the two meet. */
 .fl-composer-dock .fl-composer-answer-card.fl-glass-surface,
 .fl-composer-dock .fl-composer-answer-card + .fl-composer-bar.fl-glass-surface {
-  background: rgba(17, 23, 40, 0.9) !important;
+  background: rgba(17, 23, 40, 0.96) !important;
 }
 
 .fl-composer-answer-header {
@@ -2017,7 +2015,7 @@ textarea {
 
 [data-theme="light"] .fl-composer-dock .fl-composer-answer-card.fl-glass-surface,
 [data-theme="light"] .fl-composer-dock .fl-composer-answer-card + .fl-composer-bar.fl-glass-surface {
-  background: rgba(255, 255, 255, 0.96) !important;
+  background: rgba(255, 255, 255, 0.98) !important;
 }
 [data-theme="light"] .fl-answer-link {
   color: #4338ca;
@@ -2084,8 +2082,7 @@ textarea {
   padding: 6px 8px;
   border-radius: 13px;
   border: 1px solid var(--fl-border-strong);
-  background: rgba(15, 21, 35, 0.94);
-  backdrop-filter: blur(14px);
+  background: rgba(15, 21, 35, 0.97);
   box-shadow: 0 16px 38px -12px rgba(0, 0, 0, 0.72);
 }
 [data-theme="light"] .fl-composer-bar {
@@ -2367,7 +2364,6 @@ textarea {
   border-radius: 15px;
   border: 1px solid var(--fl-border-strong);
   background: rgba(15, 20, 32, 0.97);
-  backdrop-filter: blur(20px) saturate(140%);
   box-shadow: var(--fl-shadow-popover);
   display: flex;
   flex-direction: column;
@@ -2553,8 +2549,7 @@ textarea {
   position: absolute;
   inset: 0;
   z-index: 38;
-  background: rgba(6, 9, 16, 0.62);
-  backdrop-filter: blur(5px);
+  background: rgba(6, 9, 16, 0.74);
   display: flex;
   justify-content: flex-end;
   padding: 12px;
@@ -2682,7 +2677,6 @@ textarea {
   border-radius: 11px;
   border: 1px solid var(--fl-border-strong);
   background: rgba(14, 19, 31, 0.97);
-  backdrop-filter: blur(16px);
   box-shadow: var(--fl-shadow-popover);
   pointer-events: none;
   display: flex;
@@ -2750,7 +2744,6 @@ textarea {
   border-radius: 15px;
   border: 1px solid var(--fl-border-strong);
   background: rgba(15, 20, 32, 0.98);
-  backdrop-filter: blur(20px);
   box-shadow: var(--fl-shadow-popover);
   display: flex;
   flex-direction: column;
@@ -3613,8 +3606,7 @@ textarea {
 .fl-flow-region-expanded {
   border-radius: 20px;
   border: 1.5px solid rgba(99, 102, 241, 0.42);
-  background: rgba(12, 17, 29, 0.72);
-  backdrop-filter: blur(14px);
+  background: rgba(12, 17, 29, 0.88);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.38),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
   display: flex;
@@ -3721,8 +3713,7 @@ textarea {
   padding: 16px 20px;
   border-radius: 16px;
   border: 1px dashed var(--fl-border-strong);
-  background: rgba(15, 20, 32, 0.88);
-  backdrop-filter: blur(14px);
+  background: rgba(15, 20, 32, 0.94);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -4194,15 +4185,6 @@ textarea {
   will-change: transform;
 }
 
-/* Strictly ZERO backdrop-filter on moving canvas cards so pan/zoom runs at 120fps! */
-.fl-world-plane .fl-scenario-card,
-.fl-world-plane .fl-step-card,
-.fl-world-plane .fl-flow-region-expanded,
-.fl-world-plane .fl-unreached-region-card {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
 .fl-world-edges-svg {
   position: absolute;
   left: 0;
@@ -4398,25 +4380,19 @@ textarea {
 }
 
 /* ============================================================================
-   visionOS Luxury Glass Chrome & Regional Floating Glass Overlay Sheets
+   Glass chrome (pre-tinted, never a live blur) & Regional Floating Glass Overlay Sheets
    ============================================================================ */
 
 .fl-glass-surface {
   background: linear-gradient(
     145deg,
-    rgba(24, 32, 54, 0.82) 0%,
-    rgba(12, 17, 30, 0.88) 100%
+    rgba(24, 32, 54, 0.93) 0%,
+    rgba(12, 17, 30, 0.96) 100%
   ) !important;
-  backdrop-filter: blur(12px) saturate(150%);
-  -webkit-backdrop-filter: blur(12px) saturate(150%);
   border: 1px solid rgba(255, 255, 255, 0.16) !important;
   box-shadow: 0 18px 42px -12px rgba(0, 0, 0, 0.55),
     inset 0 1px 0 rgba(255, 255, 255, 0.24),
     inset 1px 0 0 rgba(255, 255, 255, 0.08) !important;
-}
-.fl-workspace.is-interacting .fl-glass-surface {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
 }
 
 /* Pre-Blurred Static Outer-World Canvas Backdrop & Peripheral Neighbor Silhouettes on Dive */
@@ -4507,8 +4483,8 @@ textarea {
 [data-theme="light"] .fl-glass-surface {
   background: linear-gradient(
     145deg,
-    rgba(255, 255, 255, 0.86) 0%,
-    rgba(241, 245, 249, 0.9) 100%
+    rgba(255, 255, 255, 0.95) 0%,
+    rgba(241, 245, 249, 0.97) 100%
   ) !important;
   border: 1px solid rgba(15, 23, 42, 0.12) !important;
   box-shadow: 0 16px 36px -10px rgba(15, 23, 42, 0.12),
@@ -4866,7 +4842,6 @@ textarea {
   border-radius: 15px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   background: rgba(13, 18, 30, 0.94);
-  backdrop-filter: blur(22px) saturate(160%);
   box-shadow: var(--fl-shadow-popover);
   display: flex;
   flex-direction: column;
@@ -5959,8 +5934,6 @@ textarea {
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
 }
 .fl-map-zoom-btn {
   width: 28px;

@@ -981,7 +981,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   const hintPillRef = useRef<HTMLDivElement | null>(null);
   const zoomReadoutRef = useRef<HTMLSpanElement | null>(null);
   const cameraRef = useRef<SpringCameraController | null>(null);
-  const { insets, insetsWithoutPanel, viewportWidth, viewportHeight, zoomSlot, rightPanelInset, bottomPanelInset } =
+  const { insets, refitInsets, viewportWidth, viewportHeight, zoomSlot, rightPanelInset, bottomPanelInset } =
     useChromeSafeZone();
   const insetsRef = useRef(insets);
   insetsRef.current = insets;
@@ -1201,11 +1201,12 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     fitFocus(false);
   }, [layout, focusKey, fitFocus]);
 
-  // Re-fit when the chrome or the window changes. The contextual card's band (right in LTR,
-  // left in RTL) is left out: opening it only reveals the selection (below), and closing it
-  // flies back to the camera from before it opened, or re-fits to the full free area when the
-  // camera was panned, zoomed or re-fitted while it was open.
-  const base = insetsWithoutPanel;
+  // Re-fit when the chrome or the window changes. Docked panels are left out: opening or closing
+  // the Layers panel never moves the camera, and the contextual card's band (right in LTR, left
+  // in RTL) only reveals the selection (below); closing the card flies back to the camera from
+  // before it opened, or re-fits to the full free area when the camera was panned, zoomed or
+  // re-fitted while it was open.
+  const base = refitInsets;
   const insetsKey = `${viewportWidth}x${viewportHeight}:${base.top}:${base.right}:${base.bottom}:${base.left}`;
   const lastInsetsKeyRef = useRef(insetsKey);
   const lastPanelInsetRef = useRef(rightPanelInset);

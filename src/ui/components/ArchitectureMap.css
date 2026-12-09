@@ -4,20 +4,20 @@
  * here uses backdrop-filter and only transform/opacity animate.
  */
 
-/* While the camera moves, the glass chrome stops blurring the map under it (a per-frame cost). */
-html.fl-map-interacting .fl-glass-surface,
-html.fl-map-interacting .fl-composer-bar,
-html.fl-map-interacting .fl-topbar,
-html.fl-map-interacting .fl-omnibar-dock {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
 html.fl-map-interacting .fl-arch-plane {
   pointer-events: none !important;
 }
 
-/* Soft shadows are re-rastered at every zoom step; the map drops them until the camera settles. */
+/*
+ * The map's cards and labels carry no soft shadow. A blurred shadow is rastered again at every
+ * zoom step, and dropping it while the camera moved meant the whole map rastered again the moment
+ * it came back, after every pan, zoom or dive. Rings (spread only, no blur) stay.
+ */
+.fl-arch-plane {
+  --fl-shadow-card: 0 0 #0000;
+}
+
+/* What blur is left (a sheet's glow) is dropped while the camera moves. */
 html.fl-map-interacting .fl-arch-plane * {
   box-shadow: none !important;
 }
