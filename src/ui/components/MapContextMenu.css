@@ -226,14 +226,14 @@
   font-size: 12.5px;
 }
 
-/* Nearly opaque: a menu reads over any part of the map. */
+/* Opaque: nothing on the map shows through a menu. */
 .fl-map-menu.fl-glass-surface,
 .fl-draft-popover.fl-glass-surface {
-  background: linear-gradient(145deg, rgba(26, 34, 56, 0.985) 0%, rgba(14, 19, 33, 0.99) 100%) !important;
+  background: linear-gradient(145deg, rgb(26, 34, 56) 0%, rgb(14, 19, 33) 100%) !important;
 }
 [data-theme="light"] .fl-map-menu.fl-glass-surface,
 [data-theme="light"] .fl-draft-popover.fl-glass-surface {
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.99) 0%, rgba(246, 248, 252, 0.99) 100%) !important;
+  background: linear-gradient(145deg, #ffffff 0%, rgb(246, 248, 252) 100%) !important;
 }
 
 /* Its own small layer: moving focus repaints only the menu, never the map tiles under it. */
