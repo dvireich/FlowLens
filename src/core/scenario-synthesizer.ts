@@ -1341,7 +1341,8 @@ export function synthesizeScenariosWithCoverage(
       if (idx === 0 && focusMethod) {
         anchorMethod = focusMethod;
       } else {
-        anchorMethod = stepMethodFromCalls(stepNode, stepsSoFar, scenarioEdges);
+        // Every call into the step, from the journey or from outside it: the journey is told by `stepsSoFar`.
+        anchorMethod = stepMethodFromCalls(stepNode, stepsSoFar, callsInto(edges, stepNode.id));
       }
       stepsSoFar.push({ node: stepNode, method: anchorMethod?.name });
 
@@ -1980,6 +1981,23 @@ export function synthesizeScenariosWithCoverage(
   };
 }
 
+/** The calls into each part, indexed once per list of edges. */
+const incomingByEdges = new WeakMap<readonly ArchEdge[], Map<string, ArchEdge[]>>();
+
+function callsInto(edges: readonly ArchEdge[], nodeId: string): readonly ArchEdge[] {
+  let index = incomingByEdges.get(edges);
+  if (!index) {
+    index = new Map();
+    for (const e of edges) {
+      const list = index.get(e.target) ?? [];
+      list.push(e);
+      index.set(e.target, list);
+    }
+    incomingByEdges.set(edges, index);
+  }
+  return index.get(nodeId) ?? [];
+}
+
 /** A step already taken in a journey: its code, and the method it runs when known. */
 export interface JourneyStepSoFar {
   node: ArchNode;
@@ -1990,7 +2008,8 @@ export interface JourneyStepSoFar {
  * The method a journey step runs, from the real calls into it, on current calls only (a call the
  * change removes is never one). In order: the call from the method the step just before runs (where
  * the journey really is a path); the call from the method of the nearest step before that; any call
- * from a step of this journey; any call into the step at all. Only when none of them names one of
+ * from a step of this journey; any call into the step from outside it (`edges` holds every call into
+ * the step, not only the journey's). Only when none of them names one of
  * its methods is the step's method guessed from the names alone. The journey's numbered path checks
  * each pair of steps on its own, so a call found here never makes two steps a sequence.
  */

@@ -24,6 +24,9 @@ export const LANGUAGES = {
       commaOpeners: ["at the end", "in the end"],
       links: ["and then", "and finally", "and afterwards", "and afterward", "and after that", "and later"],
       pronouns: ["it", "they", "this", "these", "we", "you"],
+      articles: ["the", "a", "an"],
+      // A verb in the third person ("reads", "saves"), not a noun ("screen", "time") or a plural in -ss.
+      verbForm: "\\p{Ll}+[^s\\P{L}]s",
       conditions: ["if", "when", "whenever", "once", "unless", "while"]
     },
     catalog: en
@@ -42,8 +45,12 @@ export const LANGUAGES = {
       commaOpeners: ["בהמשך"],
       links: ["ואז", "ובסוף", "לאחר מכן", "אחרי זה", "אחר כך", "לבסוף", "בשלב הבא"],
       pronouns: ["היא", "הוא", "הם", "הן", "זה", "זו"],
-      conditions: ["אם", "כאשר", "ברגע ש"],
-      conditionPrefixes: ["כש"]
+      articles: [],
+      // A verb ("שומרת", "נשמרת"), not a definite noun ("הקובץ"), which carries the article ה, or "כל" ("בסוף כל בקשה").
+      verbForm: "(?!ה|כל(?!\\p{L}))\\p{L}{2,}",
+      conditions: ["אם", "כאשר"],
+      // "When" written onto the next word: "כשהמטמון", "כשמישהו", not "כשלון" (failure).
+      conditionPrefixes: ["כשה", "כשמ", "כשא", "כשי", "כשנ", "כשת", "ברגע ש"]
     },
     catalog: he
   }
@@ -65,8 +72,9 @@ export interface LanguageDefinition {
    * How a sentence is told as following another, so points with no proven sequence can be checked
    * against it. Only transitions between points count, never words inside a clause:
    * - `starts` open a sentence ("Then it saves");
-   * - `openers` open it before a comma, colon or dash, or before one of `pronouns` ("First, …", "First
-   *   it reads"), but not before a noun ("First screen", "Next to the cache");
+   * - `openers` open it before a comma, colon or dash, or before one of `pronouns` or `articles` or a
+   *   word of `verbForm` ("First, …", "First it reads", "First reads", "First the map is drawn"), but not
+   *   before a noun ("First screen", "first time", "Next to the cache");
    * - `commaOpeners` open it only before a comma ("At the end, …");
    * - `links` join it to the one before anywhere ("… and then …"), unless the sentence opens with one
    *   of `conditions` (or `conditionPrefixes`, written onto the next word): "If it misses, it reads the
@@ -79,6 +87,9 @@ export interface LanguageDefinition {
     readonly commaOpeners: readonly string[];
     readonly links: readonly string[];
     readonly pronouns: readonly string[];
+    readonly articles: readonly string[];
+    /** Regular-expression source for a word that is a verb, as far as its form tells. */
+    readonly verbForm: string;
     readonly conditions: readonly string[];
     readonly conditionPrefixes?: readonly string[];
     readonly conjunction?: string;
