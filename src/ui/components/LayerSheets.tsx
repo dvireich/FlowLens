@@ -1,6 +1,7 @@
 import {
   memo,
   startTransition,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -39,7 +40,10 @@ import {
 import type { LayerNodeAnnotationItem, MapLayer } from "../types";
 import type { WorldMapLayoutResult } from "../worldLayoutEngine";
 import type { LayerVisibilityState } from "./StrataNavigator";
+import { LayerVisibilityContext } from "./layerVisibilityContext";
 import "./LayerSheets.css";
+
+const NO_LAYERS_ON: LayerVisibilityState = { visibleById: {}, opacityById: {}, peekingBase: false };
 
 /** How long a sheet takes to lift away before it unmounts; matches `flSheetLift` in the CSS. */
 const LIFT_MS = 340;
@@ -641,7 +645,6 @@ function sameBoxes(a: MapObstacle[], b: MapObstacle[]): boolean {
 export interface ArchitectureLayerSheetsProps {
   /** Overlays of the layer you are in, from `/api/layer/:id` (keyed `kind:layer:<id>`). */
   overlays: MapLayer[];
-  layerState: LayerVisibilityState;
   /** The layer you are in, or `root` for the top level. */
   scopeId: string;
   depth: SheetDepth;
@@ -658,13 +661,13 @@ export interface ArchitectureLayerSheetsProps {
  */
 export const ArchitectureLayerSheets = memo(function ArchitectureLayerSheets({
   overlays,
-  layerState,
   scopeId,
   depth,
   anchorBoxes,
   obstacles
 }: ArchitectureLayerSheetsProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const layerState = useContext(LayerVisibilityContext) ?? NO_LAYERS_ON;
   const sheets = useMemo(
     () =>
       buildArchitectureSheets({

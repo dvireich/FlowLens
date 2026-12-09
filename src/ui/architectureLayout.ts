@@ -514,20 +514,25 @@ interface RankItem {
   rank: number;
 }
 
-/**
- * Flow-ordered layered layout of one sibling group, drawn top-down (the caller transposes it to run
- * across): sources in the first row, each layer one rank after the layers before it that call it,
- * ranks wider than `perRank` split and long runs folded into at most `maxRanks` rows. A call to a
- * later row crosses the gaps through reserved slots, a call to the next card in a row is a short
- * arrow between them, and any other call in a row runs along the gap below it, so no call crosses
- * a card or loops around the group.
- */
-function layoutFlowRanks(nodes: readonly GroupNode[], edges: readonly GroupEdge[], shape: GroupShape): GroupLayout {
-  const positions = new Map<string, Point>();
-  const routes = new Map<string, GroupEdgeRoute>();
-  if (nodes.length === 0) {
-    return { width: 0, height: 0, positions, routes, axis: "vertical", shape };
-  }
+/** The order, cycles and ranks of a sibling group: the same for every shape it is tried in. */
+interface RankPlan {
+  valid: GroupEdge[];
+  sources: string[];
+  entries: Set<string>;
+  base: GroupEdge[];
+  order: string[];
+  pos: Map<string, number>;
+  component: Map<string, number>;
+  rank: ReadonlyMap<string, number>;
+}
+
+/** Plans per edge list and node set: a group is tried in several shapes, and planned once. */
+const rankPlans = new WeakMap<readonly GroupEdge[], Map<string, RankPlan>>();
+
+function rankPlan(nodes: readonly GroupNode[], edges: readonly GroupEdge[]): RankPlan {
+  const key = nodes.map((n) => `${n.id}${n.source ? "*" : ""}`).join("\u0000");
+  const cached = rankPlans.get(edges)?.get(key);
+  if (cached) return cached;
   const ids = nodes.map((n) => n.id);
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
   const valid = edges.filter((e) => e.from !== e.to && nodeById.has(e.from) && nodeById.has(e.to));
@@ -600,6 +605,32 @@ function layoutFlowRanks(nodes: readonly GroupNode[], edges: readonly GroupEdge[
   } else {
     push(() => true);
   }
+
+  const plan: RankPlan = { valid, sources, entries, base, order, pos, component, rank };
+  const forEdges = rankPlans.get(edges) ?? new Map<string, RankPlan>();
+  forEdges.set(key, plan);
+  rankPlans.set(edges, forEdges);
+  return plan;
+}
+
+/**
+ * Flow-ordered layered layout of one sibling group, drawn top-down (the caller transposes it to run
+ * across): sources in the first row, each layer one rank after the layers before it that call it,
+ * ranks wider than `perRank` split and long runs folded into at most `maxRanks` rows. A call to a
+ * later row crosses the gaps through reserved slots, a call to the next card in a row is a short
+ * arrow between them, and any other call in a row runs along the gap below it, so no call crosses
+ * a card or loops around the group.
+ */
+function layoutFlowRanks(nodes: readonly GroupNode[], edges: readonly GroupEdge[], shape: GroupShape): GroupLayout {
+  const positions = new Map<string, Point>();
+  const routes = new Map<string, GroupEdgeRoute>();
+  if (nodes.length === 0) {
+    return { width: 0, height: 0, positions, routes, axis: "vertical", shape };
+  }
+  const ids = nodes.map((n) => n.id);
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const { valid, sources, entries, base, order, pos, component, rank } = rankPlan(nodes, edges);
+  const minRank = sources.length > 0 ? 1 : 0;
 
   // 3. Rows: a rank wider than `perRank` splits; then neighbouring rows fold together (smallest
   // pair first) until the group fits in `maxRanks` rows of layers.
@@ -1070,8 +1101,9 @@ function layoutSiblings(
     ...sourceNodes,
     ...measured.map((m) => ({ id: m.layer.id, width: LAYER_CARD_WIDTH, height: LAYER_CARD_HEIGHT }))
   ];
-  // The shape is chosen from the real calls: a draft never changes how the level is laid out.
-  const shape = layoutGroup(closed, edges.filter((e) => !e.draft), maxPerRow, screen, extra).shape;
+  // The shape is chosen from the real calls (draft calls never order, rank or size a level), with
+  // the same edge list as the final placement, so the group is planned once.
+  const shape = layoutGroup(closed, edges, maxPerRow, screen, extra).shape;
   return layoutGroup(
     [...sourceNodes, ...measured.map((m) => ({ id: m.layer.id, width: m.width, height: m.height }))],
     edges,

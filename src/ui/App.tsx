@@ -57,6 +57,7 @@ import {
 } from "./architecture";
 import { AgentRunBanner } from "./components/AgentRunBanner";
 import { ArchitectureMap } from "./components/ArchitectureMap";
+import { LayerVisibilityContext } from "./components/layerVisibilityContext";
 import {
   ArchitectureReadStatus,
   ArchitectureSkeleton
@@ -1178,7 +1179,8 @@ export function App() {
 
   const handleToggleLayerKind = useCallback(
     (kindOrId: string) => {
-      setLayerState((prev) => {
+      // A transition: the sheets appear a frame later, and the click never holds up a frame.
+      startTransition(() => setLayerState((prev) => {
         const layerObj = [...archOverlays, ...layers].find(
           (l) => l.kind === kindOrId || l.id === kindOrId
         );
@@ -1195,7 +1197,7 @@ export function App() {
             ...(layerObj ? { [layerObj.id]: !cur } : {})
           }
         };
-      });
+      }));
     },
     [archOverlays, layers]
   );
@@ -1887,6 +1889,7 @@ export function App() {
           />
         )}
         {!awaitingAi && (archModel ? (
+          <LayerVisibilityContext.Provider value={mapLayerState}>
           <ArchitectureMap
             snapshot={snapshot}
             model={archModel}
@@ -1899,7 +1902,6 @@ export function App() {
             onSelectElement={handleSelectElement}
             onOpenNodeCode={handleOpenNodeCode}
             overlays={archOverlays}
-            layerState={mapLayerState}
             onContextMenu={mapMenuStore.open}
             draft={draft}
             showDraft={showDraft}
@@ -1910,6 +1912,7 @@ export function App() {
             walk={walkMarks}
             highlightedCall={litCall}
           />
+          </LayerVisibilityContext.Provider>
         ) : (
         <WorldMapCanvas
           snapshot={snapshot}
