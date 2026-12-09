@@ -10897,7 +10897,7 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
           return state;
         }
         const watched = [...keepOut.flatMap((p) => p.files), ...status.filter((p) => partsTouched(keepOut, [p]).length > 0)];
-        before = { head, status: new Set(status.map(pathKey)), watched, print: contentPrint(root, watched) };
+        before = { head, status: new Set(status.map(slash)), watched, print: contentPrint(root, watched) };
       }
       await runCodingCliInDir(root);
       if (before) {
@@ -10907,10 +10907,10 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
         const head = headRes.code === 0 ? headRes.stdout.trim() : "";
         const committed = head === before.head ? [] : await committedPaths(root, before.head || null, head);
         const now = contentPrint(root, before.watched);
-        const printed = new Set([...print.keys()].map(pathKey));
         const changed = [
           ...[...print].filter(([file, hash]) => now.get(file) !== hash).map(([file]) => file),
-          ...(after ?? []).filter((p) => !printed.has(pathKey(p)) && !status.has(pathKey(p))),
+          // New by its actual path (a DB.ts beside db.ts is new); only matching a kept-out part folds case.
+          ...(after ?? []).filter((p) => !print.has(slash(p)) && !status.has(slash(p))),
           ...committed ?? []
         ];
         const touched = after === null || committed === null ? keepOut.map((p) => p.name) : partsTouched(keepOut, changed);
@@ -24500,7 +24500,9 @@ function rehomeAlsoAffected(entries, model, levelId) {
     }
     const base = had.moved && !moved ? entry : had.entry;
     const guard = joinGuards(had.entry.guard, entry.guard);
-    out.set(entry.layerId, { entry: guard ? { ...base, guard } : base, moved: had.moved && moved });
+    const { included: _yes, includedPrint: _print, ...unanswered } = base;
+    const merged = had.entry.included && entry.included ? base : unanswered;
+    out.set(entry.layerId, { entry: guard ? { ...merged, guard } : merged, moved: had.moved && moved });
   };
   for (const a of entries) {
     const holders = layersNowHolding(a, model, levelId);
@@ -25418,6 +25420,9 @@ var init_engine = __esm({
         const before = rehomeAlsoAffected((redraw ?? usable)?.alsoAffects ?? [], model, levelId);
         let alsoAffects = before;
         const askedAgain = [];
+        for (const a of (redraw ?? usable)?.alsoAffects ?? []) {
+          if (a.included && !before.some((b) => b.layerId === a.layerId && b.included)) askedAgain.push(findArchitectureLayer(model, a.layerId)?.name ?? a.guard?.name ?? a.layerId);
+        }
         if (result && !result.approved && !result.noModel) return this.draftError([{ code: "draftUnclear" }]);
         if (result?.approved && result.output) {
           understood = result.output.understood;
@@ -27903,7 +27908,7 @@ init_recent_targets();
 init_target_errors();
 
 // src/build-id.ts
-var BUILD_ID = true ? "3f880a9d7aa3" : "dev";
+var BUILD_ID = true ? "27d468c2919f" : "dev";
 
 // src/server/http-server.ts
 init_i18n();

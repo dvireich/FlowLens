@@ -293,6 +293,21 @@ for (const language of LANGUAGES) {
       await expect(gone.getByTestId("draft-also-show")).toBeDisabled();
       await expect(gone.getByTestId("draft-also-include")).not.toBeChecked();
       await expectChromeClear(page, `review gone ${tag}`);
+      // Two parts: the chip says so, cut at its own end in the reading direction when the bar is narrow, full on hover.
+      const chipLabel = chip.locator(".fl-draft-also-label");
+      expect(await chipLabel.evaluate((el) => getComputedStyle(el).direction)).toBe(language === "he" ? "rtl" : "ltr");
+      expect(await chipLabel.evaluate((el) => getComputedStyle(el).textOverflow)).toBe("ellipsis");
+      await expect(chipLabel).toHaveAttribute("title", (await chip.getAttribute("aria-label"))!);
+      // Squeezed (as on the narrowest bar), it really is cut, and never runs into the chip's dot.
+      await chip.evaluate((el) => ((el as HTMLElement).style.maxWidth = "96px"));
+      const squeezed = await chip.evaluate((el) => {
+        const label = el.querySelector(".fl-draft-also-label") as HTMLElement;
+        const dot = (el.querySelector(".fl-draft-also-dot") as HTMLElement).getBoundingClientRect();
+        const text = label.getBoundingClientRect();
+        return { cut: label.scrollWidth > label.clientWidth, clear: text.right <= dot.left + 0.5 || text.left >= dot.right - 0.5 };
+      });
+      expect(squeezed, `chip label cut and clear of its dot ${tag}`).toEqual({ cut: true, clear: true });
+      await chip.evaluate((el) => ((el as HTMLElement).style.maxWidth = ""));
       await page.screenshot({ path: path.join(ARTIFACT_DIR, `draft-also-gone-${tag}.png`) });
       await page.keyboard.press("Escape");
       await fetch(`${server!.url}api/draft`, { method: "DELETE" });

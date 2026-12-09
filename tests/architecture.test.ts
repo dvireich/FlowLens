@@ -2,6 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+
+// The run id a build gets can be fixed in a test (to name the branch it would make); it is the real one otherwise.
+vi.mock("node:crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:crypto")>();
+  return { ...actual, randomUUID: vi.fn(actual.randomUUID) };
+});
 import {
   computeSemanticSignature,
   computeShardSignature,
@@ -2031,10 +2038,19 @@ describe("Design drafts: checked against the real layers, kept per repository", 
         expect(one.map((a) => [a.layerId, a.why, a.earlier])).toEqual([[leaf.id, "Listed.", undefined]]);
         expect(one[0]!.guard?.files).toEqual(expect.arrayContaining(["src/listed.ts", "src/gone-c.ts", first!]));
       }
+      // A yes on that layer does not stretch over the files of a part kept out that lands on it: it is asked again.
+      const approved = { ...listed, included: true, includedPrint: "print" };
+      for (const order of [[vanished, approved], [approved, vanished]]) {
+        const one = rehomeAlsoAffected(order, snap.architecture!, level.id);
+        expect(one.map((a) => [a.layerId, a.included, a.includedPrint])).toEqual([[leaf.id, undefined, undefined]]);
+        expect(keptOutParts({ ...engine.getDesignDraft()!, alsoAffects: one }, snap.architecture!)[0]!.files).toEqual(expect.arrayContaining(["src/gone-c.ts", first!]));
+      }
       // Named again, it is the AI's to ask about once more: one entry, no longer "earlier".
       answer = JSON.stringify({ understood: "Rename the first part.", edits: [rename], alsoAffects: [{ layerId: other.id, why }] });
       const back = await engine.draftChange({ levelId: level.id, intent: "And pass the name on" });
       expect(back.ok && back.draft.alsoAffects?.map((a) => [a.layerId, a.earlier])).toEqual([[other.id, undefined]]);
+      // Let in, then regrouped away: the yes was to a part that is gone, so it is asked again (said, on the redraw).
+      expect(engine.includeAlsoAffected({ layerId: other.id, include: true, seen: seen() }).ok).toBe(true);
       // The map regroups and its id goes: the guard stays, and the draft must be drawn again before a build.
       const regroup = engine as unknown as { designDraft: DesignDraft; architecture: ArchitectureModel; publishDraft(): void };
       const map = regroup.architecture;
@@ -2052,6 +2068,10 @@ describe("Design drafts: checked against the real layers, kept per repository", 
       const rehomed = rehomeAlsoAffected(stale.alsoAffects!, renamedMap, level.id);
       expect(rehomed.map((a) => [a.layerId, a.earlier, a.included])).toEqual([[regroupedPart.id, true, undefined]]);
       expect(rehomed[0]!.guard?.files).toEqual(expect.arrayContaining(filesInLayer(other)));
+      answer = JSON.stringify({ understood: "Rename the first part.", edits: [rename] });
+      const redrawn = await engine.redrawDraft();
+      expect(redrawn.ok && redrawn.draft.askedAgain).toEqual([other.name]);
+      expect(redrawn.ok && redrawn.draft.alsoAffects?.map((a) => [a.layerId, a.included])).toEqual([[regroupedPart.id, undefined]]);
       regroup.architecture = map;
       regroup.publishDraft();
     } finally {
@@ -2715,11 +2735,50 @@ describe("Design drafts: checked against the real layers, kept per repository", 
     fs.writeFileSync(path.join(repo, "src", "feature.ts"), "export const a = 2;\n");
     await git(["commit", "-q", "-am", "more"]);
     await git(["push", "-q", "-f", "origin", "HEAD:refs/pull/7/head"]);
+    // Refused before its copy was made: it takes away no branch, not even one that has the name it would have used.
+    await git(["branch", "molecode/system-fixedrun", "HEAD"]);
+    vi.mocked(randomUUID).mockReturnValueOnce("fixedrun-0000-0000-0000-000000000000");
     expect(await build(7)).toEqual({ failure: "prMoved", applied: false });
+    expect((await git(["branch", "--list", "molecode/system-fixedrun"])).stdout.trim()).toBe("molecode/system-fixedrun");
     // A head that can't be read is not taken on trust either.
     expect(await build(8)).toEqual({ failure: "prUnverified", applied: false });
     engine.dispose();
     fs.rmSync(origin, { recursive: true, force: true });
+  }, 60_000);
+
+  it.runIf(process.platform === "linux")("reads and finds files by their own names on a case-sensitive disk where names are compared without case", async () => {
+    const repo = await draftRepo("draft-case", { ...SHOP, "src/data/Rows.ts": "export const rows = [];\n" });
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, language: "en" });
+    const snap = await engine.initialize();
+    const keepOut = [{ name: "Data", files: ["src/data/db.ts", "src/data/Rows.ts"] }];
+    const build = (edit: string) =>
+      executeAgentChanges(
+        snap,
+        { mode: "local", directInstruction: { targetType: "node", targetId: "system", targetLabel: "System", instruction: "Add a log" } },
+        () => undefined,
+        async ({ worktreePath }) => fs.appendFileSync(path.join(worktreePath, edit), "// changed\n"),
+        undefined,
+        keepOut
+      );
+    // As on a case-sensitive macOS volume: names are matched without case, the disk keeps both.
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    try {
+      // A kept-out file with capitals that the agent left alone is read by its own name: nothing looks changed.
+      expect((await build("src/api/routes.ts")).status).toBe("succeeded");
+      // A new DB.ts beside db.ts is new, and (matched without case) it is the kept-out part's.
+      const touched = await build("src/data/DB.ts");
+      expect([touched.status, touched.failure]).toEqual(["failed", "outOfScopeLocal"]);
+      // Both already changed by the user (so both watched), the agent edits one: its own print says so.
+      fs.appendFileSync(path.join(repo, "src/data/db.ts"), "// mine\n");
+      fs.appendFileSync(path.join(repo, "src/data/DB.ts"), "// mine\n");
+      await runCmd("git", ["add", "--", "src/data/DB.ts"], repo);
+      const twin = await build("src/data/DB.ts");
+      expect([twin.status, twin.failure]).toEqual(["failed", "outOfScopeLocal"]);
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+      engine.dispose();
+    }
   }, 60_000);
 
   it("stops a build whose agent changed a part the user kept out, before anything is committed", async () => {
