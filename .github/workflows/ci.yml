@@ -144,7 +144,7 @@ jobs:
       # interaction sequence twice per map (PERF_RUNS) and judges the best run, which absorbs
       # runner noise without hiding real regressions.
       - name: Run performance budget harness
-        run: npm run test:perf -- --reporter=list
+        run: npm run test:perf -- --reporter=list --repeat-each=2 --workers=1
         env:
           CI: "true"
           PERF_RUNS: "2"
