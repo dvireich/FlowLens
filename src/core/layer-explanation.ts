@@ -7,6 +7,7 @@ import { findArchitectureLayer, moduleTitle, walkArchitecture } from "./architec
 import { parseJsonObjectFromText, type OperationPromptRunner } from "./comprehension-operation.js";
 import { designDocSectionsAbout, type DesignDocSection } from "./design-docs.js";
 import { renderLanguageInstruction } from "./language.js";
+import { buildCallIndex, stepCalls } from "./step-calls.js";
 import { loadSkillMarkdown } from "./skill-loader.js";
 import { collapseWhitespace, fitLabel, fitSentences } from "./text-fit.js";
 import type {
@@ -28,7 +29,7 @@ import type {
  */
 
 /** Bump when the prompt, skill, validator or fallback changes what a cached result would contain. */
-export const LAYER_EXPLANATION_VERSION = "layer-explanation-v2";
+export const LAYER_EXPLANATION_VERSION = "layer-explanation-v4";
 const MAX_ATTEMPTS = 2;
 /** Modules the model reads, sampled across the layer's parts. */
 const MAX_MODULES = 16;
@@ -94,6 +95,12 @@ export interface LayerPathEvidence {
   journeyId: string;
   journey: string;
   steps: Array<{ stepId: string; title: string; part?: string; does: string }>;
+  /**
+   * Each step really calls the next one: the steps are one path of execution, told in order. When
+   * not, the journey's order only breaks ties between steps that may be alternatives (one on
+   * success, another on failure), so they are no sequence.
+   */
+  chained: boolean;
 }
 
 export interface LayerExplanationInput {
@@ -353,28 +360,32 @@ export function buildLayerExplanationInput(
   const through = (snapshot.scenarios ?? []).filter((s) => journeyIds.has(s.id));
   const journeys = through.slice(0, MAX_JOURNEYS).map((s) => ({ id: s.id, title: s.title, story: firstSentence(s.story) }));
   // The real order: each journey's steps whose code is in this layer, in the order the journey takes them.
+  const callIndex = through.length > 0 ? buildCallIndex(snapshot.edges, snapshot.nodes) : null;
   const paths: LayerPathEvidence[] = through
-    .map((s) => ({
-      journeyId: s.id,
-      journey: s.title,
-      steps: [...s.steps]
+    .map((s) => {
+      const inLayer = [...s.steps]
         .sort((a, b) => a.order - b.order)
         // A step a pull request removes is not how the layer works now; the others keep the journey's order.
         .filter((st) => st.diffStatus !== "removed" && fileSet.has(normalizePath(st.filePath)))
-        .slice(0, MAX_PATH_STEPS)
-        .map((st) => ({
+        .slice(0, MAX_PATH_STEPS);
+      return {
+        journeyId: s.id,
+        journey: s.title,
+        steps: inLayer.map((st) => ({
           stepId: st.id,
           title: st.title,
           ...(partOfFile.has(normalizePath(st.filePath)) ? { part: partOfFile.get(normalizePath(st.filePath))! } : {}),
           does: firstSentence(st.story)
-        }))
-    }))
+        })),
+        chained: inLayer.length > 1 && inLayer.slice(1).every((to, k) => stepCalls(inLayer[k]!, to, callIndex!, { strict: true }))
+      };
+    })
     .filter((p) => p.steps.length > 0)
     .sort((a, b) => b.steps.length - a.steps.length)
     .slice(0, MAX_PATHS);
-  // Only a journey's own steps show an order of work (they follow its calls); a part using another
-  // is a relationship, not a sequence.
-  const orderKnown = paths.some((p) => p.steps.length >= MIN_ORDERED_STEPS);
+  // Only steps that call one another show an order of work; steps the journey merely lists in a row,
+  // and a part using another, are relationships, not a sequence.
+  const orderKnown = paths.some((p) => p.chained && p.steps.length >= MIN_ORDERED_STEPS);
   const outsideSystems = Array.from(new Set(allModules.flatMap((m) => m.outsideSystems)));
   const changedModules = files.filter((f) => (nodesByFile.get(f) ?? []).some((n) => n.diffStatus !== "unchanged")).length;
   // Docs are matched by the names the code and the map give this layer; the doc's words are often English.
@@ -707,7 +718,7 @@ function renderPrompt(
   previous: unknown
 ): string {
   const steps = input.orderKnown
-    ? `"steps" are ${minStepsOf(input)} to ${MAX_STEPS} entries in the order the work really happens, following "paths" (the journeys' own steps through this layer, in the order each journey takes them); "internalCalls" say which part uses which, a relationship and not an order; never invent an order the evidence does not show. Each has a "lead" of a few words naming what happens (at most ${MAX_LEAD_CHARS} characters) and a "text" of one sentence (at most ${MAX_STEP_CHARS} characters).`
+    ? `"steps" are ${minStepsOf(input)} to ${MAX_STEPS} entries in the order the work really happens, following only the "paths" marked "chained" (the journeys' own steps through this layer, each calling the next); the steps of a path that is not chained may be alternatives (one on success, another on failure), so describe them in "owns" or "notes" as alternatives or relationships, never as numbered steps; "internalCalls" say which part uses which, a relationship and not an order; never invent an order the evidence does not show. Each has a "lead" of a few words naming what happens (at most ${MAX_LEAD_CHARS} characters) and a "text" of one sentence (at most ${MAX_STEP_CHARS} characters).`
     : `The evidence shows no order of work through this layer, so leave "steps" empty.`;
   const lines = [
     "# Mission",
@@ -813,7 +824,7 @@ export function layerExplanationSignature(
   const stable = {
     ...input,
     journeys: input.journeys.map((j) => j.id),
-    paths: input.paths.map((p) => ({ journeyId: p.journeyId, steps: p.steps.map((s) => s.stepId) }))
+    paths: input.paths.map((p) => ({ journeyId: p.journeyId, chained: p.chained, steps: p.steps.map((s) => s.stepId) }))
   };
   const hash = crypto.createHash("sha256");
   hash.update(`${LAYER_EXPLANATION_VERSION}\u0000${path.resolve(scope.repo)}\u0000${JSON.stringify(stable)}`);

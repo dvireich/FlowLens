@@ -80,7 +80,7 @@ async function createShop(): Promise<string> {
     fs.writeFileSync(path.join(dir, rel), body);
   };
   write("src/cli/main.ts", `import { OrderService } from "../orders/order-service";\nexport function main(argv: string[]): void {\n  new OrderService().place(argv[0] ?? "");\n}\n`);
-  write("src/orders/order-service.ts", `import { OrderStore } from "../storage/order-store";\nimport { Pricing } from "./pricing";\nexport class OrderService {\n  private readonly store = new OrderStore();\n  public place(sku: string): void {\n    if (!sku) throw new Error("Nothing was ordered");\n    const price = new Pricing().priceOf(sku);\n    this.store.save({ sku, price });\n  }\n}\n`);
+  write("src/orders/order-service.ts", `import { OrderStore } from "../storage/order-store";\nimport { Pricing } from "./pricing";\nexport class OrderService {\n  private readonly store = new OrderStore();\n  private readonly pricing = new Pricing();\n  public place(sku: string): void {\n    if (!sku) throw new Error("Nothing was ordered");\n    const price = this.pricing.priceOf(sku);\n    this.store.save({ sku, price });\n  }\n}\n`);
   write("src/orders/pricing.ts", `export class Pricing {\n  public priceOf(sku: string): number {\n    return sku.length;\n  }\n}\n`);
   write("src/storage/order-store.ts", `export class OrderStore {\n  public save(order: { sku: string; price: number }): void {\n    console.log(order.sku, order.price);\n  }\n}\n`);
   await runCmd("git", ["init", "-b", "main"], dir);
