@@ -5085,8 +5085,6 @@ var LANGUAGES = {
       links: ["and then", "and finally", "and afterwards", "and afterward", "and after that", "and later"],
       pronouns: ["it", "they", "this", "these", "we", "you"],
       articles: ["the", "a", "an"],
-      // A verb in the third person ("reads", "saves"), not a noun ("screen", "time") or a plural in -ss.
-      verbForm: "\\p{Ll}+[^s\\P{L}]s",
       conditions: ["if", "when", "whenever", "once", "unless", "while"]
     },
     catalog: en
@@ -5106,11 +5104,14 @@ var LANGUAGES = {
       links: ["\u05D5\u05D0\u05D6", "\u05D5\u05D1\u05E1\u05D5\u05E3", "\u05DC\u05D0\u05D7\u05E8 \u05DE\u05DB\u05DF", "\u05D0\u05D7\u05E8\u05D9 \u05D6\u05D4", "\u05D0\u05D7\u05E8 \u05DB\u05DA", "\u05DC\u05D1\u05E1\u05D5\u05E3", "\u05D1\u05E9\u05DC\u05D1 \u05D4\u05D1\u05D0"],
       pronouns: ["\u05D4\u05D9\u05D0", "\u05D4\u05D5\u05D0", "\u05D4\u05DD", "\u05D4\u05DF", "\u05D6\u05D4", "\u05D6\u05D5"],
       articles: [],
-      // A verb ("שומרת", "נשמרת"), not a definite noun ("הקובץ"), which carries the article ה, or "כל" ("בסוף כל בקשה").
-      verbForm: "(?!\u05D4|\u05DB\u05DC(?!\\p{L}))\\p{L}{2,}",
-      conditions: ["\u05D0\u05DD", "\u05DB\u05D0\u05E9\u05E8"],
-      // "When" written onto the next word: "כשהמטמון", "כשמישהו", not "כשלון" (failure).
-      conditionPrefixes: ["\u05DB\u05E9\u05D4", "\u05DB\u05E9\u05DE", "\u05DB\u05E9\u05D0", "\u05DB\u05E9\u05D9", "\u05DB\u05E9\u05E0", "\u05DB\u05E9\u05EA", "\u05D1\u05E8\u05D2\u05E2 \u05E9"]
+      // A verb ("שומרת"), not a definite noun ("הקובץ"), "כל" ("בסוף כל בקשה"), or the head of a
+      // construct phrase, which a definite noun follows ("בסוף יום העבודה", like "at the end of").
+      verbForm: "(?!\u05D4|\u05DB\u05DC(?!\\p{L}))\\p{L}{2,}(?!\\s+\u05D4\\p{L})",
+      conditions: ["\u05D0\u05DD", "\u05DB\u05D0\u05E9\u05E8", "\u05D1\u05E2\u05D5\u05D3"],
+      // "When" written onto the next word ("כשבקשה מגיעה", "ברגע שהמטמון ריק")…
+      conditionPrefixes: ["\u05DB\u05E9", "\u05D1\u05E8\u05D2\u05E2 \u05E9", "\u05D1\u05D6\u05DE\u05DF \u05E9"],
+      // …but not words that only start like it ("כשלון", failure).
+      conditionLookalikes: ["\u05DB\u05E9\u05DC", "\u05DB\u05E9\u05DC\u05D9\u05DD", "\u05DB\u05E9\u05DC\u05D5\u05DF", "\u05DB\u05E9\u05DC\u05D5\u05E0\u05D5\u05EA", "\u05DB\u05E9\u05E8", "\u05DB\u05E9\u05E8\u05D5\u05DF", "\u05DB\u05E9\u05E8\u05D5\u05EA", "\u05DB\u05E9\u05D9\u05E8", "\u05DB\u05E9\u05D9\u05E8\u05D5\u05EA"]
     },
     catalog: he
   }
@@ -24944,7 +24945,7 @@ function designDocSectionsAbout(sections, names, options = {}) {
 import crypto9 from "node:crypto";
 import fs19 from "node:fs";
 import path25 from "node:path";
-var LAYER_EXPLANATION_VERSION = "layer-explanation-v9";
+var LAYER_EXPLANATION_VERSION = "layer-explanation-v10";
 var MAX_ATTEMPTS5 = 2;
 var MAX_MODULES = 16;
 var MAX_EXCERPTS = 8;
@@ -25233,10 +25234,11 @@ function orderPatternsOf(language) {
   const any = (words) => words.map(escapeRegExp).join("|");
   const opened = (words, end) => words.length > 0 ? new RegExp(`${AT_START}${prefix}(?:${any(words)})${end}`, "iu") : null;
   const followers = [...seq.pronouns, ...seq.articles];
-  const pronoun = `${followers.length > 0 ? `|\\s+(?:${any(followers)})${AFTER}` : ""}|\\s+${seq.verbForm}${AFTER}`;
+  const pronoun = (followers.length > 0 ? `|\\s+(?:${any(followers)})${AFTER}` : "") + (seq.verbForm ? `|\\s+${seq.verbForm}${AFTER}` : "");
+  const lookalikes = seq.conditionLookalikes?.length ? `(?!(?:${any(seq.conditionLookalikes)})${AFTER})` : "";
   const conditions = [
     ...seq.conditions.map((c) => `(?:${escapeRegExp(c)})${AFTER}`),
-    ...(seq.conditionPrefixes ?? []).map((c) => `${escapeRegExp(c)}\\p{L}`)
+    ...(seq.conditionPrefixes ?? []).map((c) => `${lookalikes}${escapeRegExp(c)}\\p{L}`)
   ];
   const patterns = {
     transitions: [
@@ -25254,8 +25256,9 @@ function claimsOrder(text, language) {
   const trimmed = text.trim();
   if (!trimmed) return false;
   const { transitions, links, condition } = orderPatternsOf(language);
-  if (transitions.some((p) => p.test(trimmed))) return true;
-  return trimmed.split(/(?<=[.!?])\s+/u).some((sentence) => Boolean(links?.test(sentence)) && !condition?.test(sentence));
+  return trimmed.split(/(?<=[.!?])\s+/u).some(
+    (sentence) => transitions.some((p) => p.test(sentence)) || Boolean(links?.test(sentence)) && !condition?.test(sentence)
+  );
 }
 function minStepsOf(input) {
   return Math.min(MIN_ORDERED_STEPS, input.layer.moduleCount);
@@ -27575,7 +27578,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "8fe0da907320" : "dev";
+var BUILD_ID = true ? "fabab1cdf927" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {

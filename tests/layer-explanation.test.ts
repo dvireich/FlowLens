@@ -250,7 +250,12 @@ describe("explain a layer: the validator", () => {
       "At the end: the reply.",
       "At the end",
       "First time the map opens, it reads every file.",
-      "First screen shows the whole map."
+      "First screen shows the whole map.",
+      "Later versions are kept.",
+      "First steps are logged on the card.",
+      "First results appear quickly.",
+      "Next layers load on demand.",
+      "Third parties are reached over the network."
     ]) {
       expect(en(text), text).toBe(false);
     }
@@ -264,7 +269,17 @@ describe("explain a layer: the validator", () => {
       "בסוף כל בקשה נשמר המטמון.",
       "כשלון בקריאה מסומן בכרטיס.",
       "כשהמטמון ריק היא קוראת את הקובץ ואז בונה את המפה.",
-      "ברגע שהמטמון ריק היא קוראת ואז בונה את המפה."
+      "ברגע שהמטמון ריק היא קוראת ואז בונה את המפה.",
+      "כשבקשה מגיעה היא נבדקת ואז נשמרת.",
+      "כשקובץ משתנה היא קוראת אותו ואז בונה את המפה.",
+      "כשלקוח מזמין היא בודקת ואז שומרת.",
+      "כשקוראים קובץ גדול היא ממתינה ואז ממשיכה.",
+      "כשרשימה ריקה היא מדלגת ואז משיבה.",
+      "בזמן שהמטמון נבנה היא ממתינה ואז משיבה.",
+      "בעוד המטמון נבנה היא ממתינה ואז משיבה.",
+      "בסוף יום העבודה נשמר הכול.",
+      "בסוף קריאת הקובץ נבנית המפה.",
+      "בסוף תהליך הטעינה מוצג הכרטיס."
     ]) {
       expect(he(text), text).toBe(false);
     }
@@ -284,12 +299,11 @@ describe("explain a layer: the validator", () => {
       "Finally it hands the order on.",
       "At the end, it replies.",
       "It checks the basket and then saves it.",
-      "First reads the basket.",
-      "Second reads the prices.",
       "First the map is drawn.",
       "First a request comes in.",
       // The condition opens only the first sentence; the second one claims an order.
-      "If the cache is empty, it reads the file. It checks it and then saves it."
+      "If the cache is empty, it reads the file. It checks it and then saves it.",
+      "If the cache is empty, it reads the file. Then it rebuilds the map."
     ]) {
       expect(en(text), text).toBe(true);
     }
@@ -306,7 +320,9 @@ describe("explain a layer: the validator", () => {
       "בסוף היא רושמת את התוצאה.",
       "בהמשך, היא שומרת.",
       "בסוף שומרת את התוצאה.",
-      "בסוף נשמרת התוצאה.",
+      "בסוף נשמרת רשימה מעודכנת.",
+      "כשלון בקריאה נרשם. ואז היא מנסה שוב.",
+      "אם המטמון ריק, היא קוראת את הקובץ. שנית, היא בונה את המפה.",
       "כשלון בקריאה נרשם ואז היא מנסה שוב.",
       "אם המטמון ריק, היא קוראת את הקובץ. היא בודקת ואז שומרת."
     ]) {

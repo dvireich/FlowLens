@@ -25,8 +25,6 @@ export const LANGUAGES = {
       links: ["and then", "and finally", "and afterwards", "and afterward", "and after that", "and later"],
       pronouns: ["it", "they", "this", "these", "we", "you"],
       articles: ["the", "a", "an"],
-      // A verb in the third person ("reads", "saves"), not a noun ("screen", "time") or a plural in -ss.
-      verbForm: "\\p{Ll}+[^s\\P{L}]s",
       conditions: ["if", "when", "whenever", "once", "unless", "while"]
     },
     catalog: en
@@ -46,11 +44,14 @@ export const LANGUAGES = {
       links: ["ואז", "ובסוף", "לאחר מכן", "אחרי זה", "אחר כך", "לבסוף", "בשלב הבא"],
       pronouns: ["היא", "הוא", "הם", "הן", "זה", "זו"],
       articles: [],
-      // A verb ("שומרת", "נשמרת"), not a definite noun ("הקובץ"), which carries the article ה, or "כל" ("בסוף כל בקשה").
-      verbForm: "(?!ה|כל(?!\\p{L}))\\p{L}{2,}",
-      conditions: ["אם", "כאשר"],
-      // "When" written onto the next word: "כשהמטמון", "כשמישהו", not "כשלון" (failure).
-      conditionPrefixes: ["כשה", "כשמ", "כשא", "כשי", "כשנ", "כשת", "ברגע ש"]
+      // A verb ("שומרת"), not a definite noun ("הקובץ"), "כל" ("בסוף כל בקשה"), or the head of a
+      // construct phrase, which a definite noun follows ("בסוף יום העבודה", like "at the end of").
+      verbForm: "(?!ה|כל(?!\\p{L}))\\p{L}{2,}(?!\\s+ה\\p{L})",
+      conditions: ["אם", "כאשר", "בעוד"],
+      // "When" written onto the next word ("כשבקשה מגיעה", "ברגע שהמטמון ריק")…
+      conditionPrefixes: ["כש", "ברגע ש", "בזמן ש"],
+      // …but not words that only start like it ("כשלון", failure).
+      conditionLookalikes: ["כשל", "כשלים", "כשלון", "כשלונות", "כשר", "כשרון", "כשרות", "כשיר", "כשירות"]
     },
     catalog: he
   }
@@ -72,13 +73,15 @@ export interface LanguageDefinition {
    * How a sentence is told as following another, so points with no proven sequence can be checked
    * against it. Only transitions between points count, never words inside a clause:
    * - `starts` open a sentence ("Then it saves");
-   * - `openers` open it before a comma, colon or dash, or before one of `pronouns` or `articles` or a
-   *   word of `verbForm` ("First, …", "First it reads", "First reads", "First the map is drawn"), but not
-   *   before a noun ("First screen", "first time", "Next to the cache");
+   * - `openers` open it before a comma, colon or dash, or before one of `pronouns` or `articles` or, where
+   *   the form of a word tells a verb, a word of `verbForm` ("First, …", "First it reads", "First the map
+   *   is drawn", "בסוף שומרת"), but not before a noun ("First screen", "first time", "Next to the cache");
    * - `commaOpeners` open it only before a comma ("At the end, …");
    * - `links` join it to the one before anywhere ("… and then …"), unless the sentence opens with one
-   *   of `conditions` (or `conditionPrefixes`, written onto the next word): "If it misses, it reads the
-   *   file and then rebuilds" tells what one case does, not an order between points;
+   *   of `conditions` (or `conditionPrefixes`, written onto the next word, unless the word is one of
+   *   `conditionLookalikes`): "If it misses, it reads the file and then rebuilds" tells what one case
+   *   does, not an order between points;
+   * - each sentence of a point is checked on its own.
    * - `conjunction` is a prefix the language writes onto any of them ("ולבסוף").
    */
   readonly sequence: {
@@ -88,10 +91,11 @@ export interface LanguageDefinition {
     readonly links: readonly string[];
     readonly pronouns: readonly string[];
     readonly articles: readonly string[];
-    /** Regular-expression source for a word that is a verb, as far as its form tells. */
-    readonly verbForm: string;
+    /** Regular-expression source for a word that is a verb, where its form tells (not English: "steps"). */
+    readonly verbForm?: string;
     readonly conditions: readonly string[];
     readonly conditionPrefixes?: readonly string[];
+    readonly conditionLookalikes?: readonly string[];
     readonly conjunction?: string;
   };
   readonly catalog: Catalog;
