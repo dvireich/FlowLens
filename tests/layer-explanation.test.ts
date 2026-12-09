@@ -255,7 +255,10 @@ describe("explain a layer: the validator", () => {
       "First steps are logged on the card.",
       "First results appear quickly.",
       "Next layers load on demand.",
-      "Third parties are reached over the network."
+      "Third parties are reached over the network.",
+      "If the cache misses, e.g. on a new map, it reads the file and then rebuilds it.",
+      "When a file changes, i.e. it is saved, it reads it and then rebuilds the map.",
+      "If it needs logs, traces, etc. it reads them and then replies."
     ]) {
       expect(en(text), text).toBe(false);
     }
@@ -279,7 +282,9 @@ describe("explain a layer: the validator", () => {
       "בעוד המטמון נבנה היא ממתינה ואז משיבה.",
       "בסוף יום העבודה נשמר הכול.",
       "בסוף קריאת הקובץ נבנית המפה.",
-      "בסוף תהליך הטעינה מוצג הכרטיס."
+      "בסוף תהליך הטעינה מוצג הכרטיס.",
+      "בסוף שבוע עבודה נשמר הכול.",
+      "בסוף שלב הבדיקה נשמרת התוצאה."
     ]) {
       expect(he(text), text).toBe(false);
     }
@@ -321,6 +326,9 @@ describe("explain a layer: the validator", () => {
       "בהמשך, היא שומרת.",
       "בסוף שומרת את התוצאה.",
       "בסוף נשמרת רשימה מעודכנת.",
+      "בסוף נשמרת התוצאה.",
+      "כשלונה בקריאה נרשם ואז היא מנסה שוב.",
+      "כשלונו של הקובץ נרשם ואז היא מנסה שוב.",
       "כשלון בקריאה נרשם. ואז היא מנסה שוב.",
       "אם המטמון ריק, היא קוראת את הקובץ. שנית, היא בונה את המפה.",
       "כשלון בקריאה נרשם ואז היא מנסה שוב.",

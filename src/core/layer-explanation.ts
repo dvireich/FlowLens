@@ -29,7 +29,7 @@ import type {
  */
 
 /** Bump when the prompt, skill, validator or fallback changes what a cached result would contain. */
-export const LAYER_EXPLANATION_VERSION = "layer-explanation-v10";
+export const LAYER_EXPLANATION_VERSION = "layer-explanation-v11";
 const MAX_ATTEMPTS = 2;
 /** Modules the model reads, sampled across the layer's parts. */
 const MAX_MODULES = 16;
@@ -520,6 +520,7 @@ interface OrderPatterns {
   transitions: RegExp[];
   links: RegExp | null;
   condition: RegExp | null;
+  sentenceBreak: RegExp;
 }
 
 const orderPatterns = new Map<LanguageCode, OrderPatterns>();
@@ -530,14 +531,17 @@ function orderPatternsOf(language: LanguageCode): OrderPatterns {
   const seq: LanguageDefinition["sequence"] = LANGUAGES[language].sequence;
   const prefix = seq.conjunction ? `(?:${escapeRegExp(seq.conjunction)})?` : "";
   const any = (words: readonly string[]) => words.map(escapeRegExp).join("|");
+  const notAny = (words: readonly string[] | undefined, end: string) =>
+    words?.length ? `(?!(?:${any(words)})${end})` : "";
+  const abbreviation = seq.abbreviations?.length ? `(?<!${BEFORE}(?:${any(seq.abbreviations)}))` : "";
   const opened = (words: readonly string[], end: string) =>
     words.length > 0 ? new RegExp(`${AT_START}${prefix}(?:${any(words)})${end}`, "iu") : null;
   // A pronoun, an article or a verb after the opener: it opens a sentence, not a noun phrase.
   const followers = [...seq.pronouns, ...seq.articles];
   const pronoun =
     (followers.length > 0 ? `|\\s+(?:${any(followers)})${AFTER}` : "") +
-    (seq.verbForm ? `|\\s+${seq.verbForm}${AFTER}` : "");
-  const lookalikes = seq.conditionLookalikes?.length ? `(?!(?:${any(seq.conditionLookalikes)})${AFTER})` : "";
+    (seq.verbForm ? `|\\s+${notAny(seq.scopeHeads, AFTER)}${seq.verbForm}${AFTER}` : "");
+  const lookalikes = notAny(seq.conditionLookalikes, AFTER) + notAny(seq.conditionLookalikeStems, "");
   const conditions = [
     ...seq.conditions.map((c) => `(?:${escapeRegExp(c)})${AFTER}`),
     ...(seq.conditionPrefixes ?? []).map((c) => `${lookalikes}${escapeRegExp(c)}\\p{L}`)
@@ -549,7 +553,8 @@ function orderPatternsOf(language: LanguageCode): OrderPatterns {
       opened(seq.commaOpeners, "\\s*,")
     ].filter((p): p is RegExp => p !== null),
     links: seq.links.length > 0 ? new RegExp(`${BEFORE}${prefix}(?:${any(seq.links)})${AFTER}`, "iu") : null,
-    condition: conditions.length > 0 ? new RegExp(`${AT_START}${prefix}(?:${conditions.join("|")})`, "iu") : null
+    condition: conditions.length > 0 ? new RegExp(`${AT_START}${prefix}(?:${conditions.join("|")})`, "iu") : null,
+    sentenceBreak: new RegExp(`(?<=[.!?])${abbreviation}\\s+`, "iu")
   };
   orderPatterns.set(language, patterns);
   return patterns;
@@ -563,11 +568,11 @@ function orderPatternsOf(language: LanguageCode): OrderPatterns {
 export function claimsOrder(text: string, language: LanguageCode): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
-  const { transitions, links, condition } = orderPatternsOf(language);
+  const { transitions, links, condition, sentenceBreak } = orderPatternsOf(language);
   // Sentence by sentence: a point can turn to the next in its second sentence, and a condition
   // opening one sentence tells only what that case does.
   return trimmed
-    .split(/(?<=[.!?])\s+/u)
+    .split(sentenceBreak)
     .some(
       (sentence) =>
         transitions.some((p) => p.test(sentence)) ||
