@@ -6,6 +6,7 @@ import { AiRunQueue } from "../src/core/ai-run-queue.js";
 import { designDocSectionsAbout, readDesignDocs } from "../src/core/design-docs.js";
 import { MoleCodeEngine } from "../src/core/engine.js";
 import { runCmd } from "../src/core/git-utils.js";
+import { buildCallIndex, stepCalls } from "../src/core/step-calls.js";
 import type { MoleCodeSnapshot } from "../src/core/types.js";
 import {
   buildLayerExplanationInput,
@@ -64,7 +65,8 @@ const input: LayerExplanationInput = {
       steps: [
         { stepId: "s1", title: "Take the order", part: "Order intake", does: "Receives the basket." },
         { stepId: "s2", title: "Price it", part: "Pricing", does: "Works out the cost." }
-      ]
+      ],
+      chained: true
     }
   ],
   orderKnown: true,
@@ -276,11 +278,15 @@ describe("explain a layer: the order of work", () => {
     flows: ["f"],
     calls
   });
-  const snapshotWith = (secondStep: "unchanged" | "removed") =>
+  // Two parts of the order code; `calls` says whether the first really calls the second.
+  const snapshotWith = (secondStep: "unchanged" | "removed", calls = true) =>
     ({
       target: { repoName: "shop", repoPath: "/shop" },
-      nodes: [],
-      edges: [],
+      nodes: [
+        { id: "n1", name: "Intake", kind: "class", filePath: "src/a.ts", diffStatus: "unchanged", methods: [] },
+        { id: "n2", name: "Pricing", kind: "class", filePath: "src/b.ts", diffStatus: "unchanged", methods: [] }
+      ],
+      edges: calls ? [{ id: "e1", source: "n1", target: "n2", kind: "calls", diffStatus: "unchanged" }] : [],
       architecture: {
         source: "ai",
         signature: "s",
@@ -305,8 +311,8 @@ describe("explain a layer: the order of work", () => {
           title: "Place an order",
           story: "Someone buys a mug.",
           steps: [
-            { id: "s1", order: 1, title: "Take it", story: "Takes the order.", filePath: "src/a.ts", diffStatus: "unchanged" },
-            { id: "s2", order: 2, title: "Price it", story: "Prices the order.", filePath: "src/b.ts", diffStatus: secondStep }
+            { id: "s1", order: 1, title: "Take it", story: "Takes the order.", filePath: "src/a.ts", nodeId: "n1", diffStatus: "unchanged" },
+            { id: "s2", order: 2, title: "Price it", story: "Prices the order.", filePath: "src/b.ts", nodeId: "n2", diffStatus: secondStep }
           ]
         }
       ]
@@ -320,7 +326,53 @@ describe("explain a layer: the order of work", () => {
     expect(retired.input.orderKnown).toBe(false);
     const current = buildLayerExplanationInput(snapshotWith("unchanged"), "orders", "en")!;
     expect(current.input.paths[0]!.steps.map((s) => s.stepId)).toEqual(["s1", "s2"]);
+    expect(current.input.paths[0]!.chained).toBe(true);
     expect(current.input.orderKnown).toBe(true);
+  });
+
+  it("counts a call between two named methods only when that very method makes it, not a helper of the same name", () => {
+    // `Orders.place` calls an unrelated `save()` helper; the only call to `Store.save` comes from `Orders.archive`.
+    const index = buildCallIndex(
+      [{ id: "call::orders->store::save", source: "orders", target: "store", kind: "calls", diffStatus: "unchanged", sourceMethod: "archive", targetMethod: "save" }],
+      [
+        { id: "orders", name: "Orders", methods: [{ name: "place", callsInternal: ["save"] }, { name: "archive", callsInternal: ["save"] }] },
+        { id: "store", name: "Store", methods: [{ name: "save", callsInternal: [] }] }
+      ]
+    );
+    const place = { nodeId: "orders", methodId: "orders#place", order: 1 };
+    const archive = { nodeId: "orders", methodId: "orders#archive", order: 1 };
+    const save = { nodeId: "store", methodId: "store#save", order: 2 };
+    expect(stepCalls(place, save, index, { strict: true })).toBe(false);
+    expect(stepCalls(archive, save, index, { strict: true })).toBe(true);
+    // The map's path numbering keeps its looser reading, so where a level starts does not change.
+    expect(stepCalls(place, save, index)).toBe(true);
+    // `place` calls `Store.read()` and `DraftStore.save()`, never `Store.save()`: an edge to the right
+    // object and a method name from another call make no proof.
+    const mixed = buildCallIndex(
+      [
+        { id: "c1", source: "orders", target: "store", kind: "calls", diffStatus: "unchanged", sourceMethod: "place", targetMethod: "read" },
+        { id: "c2", source: "orders", target: "drafts", kind: "calls", diffStatus: "unchanged", sourceMethod: "place", targetMethod: "save" }
+      ],
+      [
+        { id: "orders", name: "Orders", methods: [{ name: "place", callsInternal: ["Store.read", "DraftStore.save", "save"] }] },
+        { id: "store", name: "Store", methods: [{ name: "save", callsInternal: [] }, { name: "read", callsInternal: [] }] },
+        { id: "drafts", name: "DraftStore", methods: [{ name: "save", callsInternal: [] }] }
+      ]
+    );
+    expect(stepCalls(place, save, mixed, { strict: true })).toBe(false);
+    expect(stepCalls(place, { nodeId: "store", methodId: "store#read", order: 2 }, mixed, { strict: true })).toBe(true);
+  });
+
+  it("tells no sequence for steps the journey lists in a row without one calling the next", () => {
+    // Like an entry point that calls one part on success and another on failure: two steps, no call between them.
+    const alternatives = buildLayerExplanationInput(snapshotWith("unchanged", false), "orders", "en")!;
+    expect(alternatives.input.paths[0]!.steps.map((s) => s.stepId)).toEqual(["s1", "s2"]);
+    expect(alternatives.input.paths[0]!.chained).toBe(false);
+    expect(alternatives.input.orderKnown).toBe(false);
+    // Numbered steps are then dropped, even when the model writes them.
+    const verdict = validateLayerExplanation(alternatives.input, good, codeNames);
+    expect(verdict.approved).toBe(true);
+    expect(verdict.normalized!.steps).toEqual([]);
   });
 });
 

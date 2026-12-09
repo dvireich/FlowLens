@@ -22532,7 +22532,64 @@ function designDocSectionsAbout(sections, names, options = {}) {
 import crypto9 from "node:crypto";
 import fs16 from "node:fs";
 import path22 from "node:path";
-var LAYER_EXPLANATION_VERSION = "layer-explanation-v2";
+
+// src/core/step-calls.ts
+function stepMethod(step) {
+  const id = step.methodId;
+  if (!id) return void 0;
+  if (id.startsWith(`${step.nodeId}#`)) return id.slice(step.nodeId.length + 1);
+  const at = Math.max(id.lastIndexOf("#"), id.lastIndexOf("::") + 1);
+  return at > 0 ? id.slice(at + 1) : id;
+}
+function injectedAndCalled(e, calledByName) {
+  return !e.id.startsWith("di::") || e.alsoCalledDirectly === true || calledByName.has(`${e.source}|${e.viaInterface ?? ""}`);
+}
+function buildCallIndex(edges, nodes) {
+  const calls = /* @__PURE__ */ new Map();
+  const methodCalls = /* @__PURE__ */ new Set();
+  const nodeName = new Map(nodes.map((n) => [n.id, n.name]));
+  const current = edges.filter((e) => (e.kind === "calls" || e.kind === "layer_bypass") && e.diffStatus !== "removed");
+  const calledByName = new Set(current.map((c) => `${c.source}|${nodeName.get(c.target) ?? ""}`));
+  for (const e of current) {
+    if (!injectedAndCalled(e, calledByName)) continue;
+    const key = `${e.source}->${e.target}`;
+    const via = calls.get(key) ?? /* @__PURE__ */ new Set();
+    if (e.viaInterface) via.add(e.viaInterface);
+    calls.set(key, via);
+    if (e.sourceMethod) {
+      methodCalls.add(`${e.source}#${e.sourceMethod}->${e.target}`);
+      if (e.targetMethod) methodCalls.add(`${e.source}#${e.sourceMethod}->${e.target}#${e.targetMethod}`);
+    }
+  }
+  return { nodeById: new Map(nodes.map((n) => [n.id, n])), calls, methodCalls };
+}
+function stepCalls(from, to, index, options = {}) {
+  const { nodeById, calls } = index;
+  const via = calls.get(`${from.nodeId}->${to.nodeId}`);
+  if (!via) return false;
+  const fromMethod = stepMethod(from);
+  const method = fromMethod ? nodeById.get(from.nodeId)?.methods.find((m) => m.name === fromMethod) : void 0;
+  if (options.strict && fromMethod) return calledFromMethod(from, to, fromMethod, index);
+  if (!method) return true;
+  const names = /* @__PURE__ */ new Set([nodeById.get(to.nodeId)?.name ?? "", ...via]);
+  const toMethod = stepMethod(to);
+  const parsed = method.callsInternal.map((c) => {
+    const dot = c.lastIndexOf(".");
+    return dot >= 0 ? { receiver: c.slice(0, dot), name: c.slice(dot + 1) } : { receiver: "", name: c };
+  });
+  if (!toMethod) return parsed.some((c) => names.has(c.receiver) || !c.receiver && names.has(c.name));
+  const qualified = parsed.filter((c) => c.receiver && c.name === toMethod);
+  return qualified.length > 0 ? qualified.some((c) => names.has(c.receiver)) : parsed.some((c) => !c.receiver && c.name === toMethod);
+}
+function calledFromMethod(from, to, fromMethod, index) {
+  const toMethod = stepMethod(to);
+  return index.methodCalls.has(
+    toMethod ? `${from.nodeId}#${fromMethod}->${to.nodeId}#${toMethod}` : `${from.nodeId}#${fromMethod}->${to.nodeId}`
+  );
+}
+
+// src/core/layer-explanation.ts
+var LAYER_EXPLANATION_VERSION = "layer-explanation-v4";
 var MAX_ATTEMPTS5 = 2;
 var MAX_MODULES = 16;
 var MAX_EXCERPTS = 8;
@@ -22697,17 +22754,22 @@ function buildLayerExplanationInput(snapshot, layerId, language, projectPurpose,
   const journeyIds = new Set(layer.flows);
   const through = (snapshot.scenarios ?? []).filter((s) => journeyIds.has(s.id));
   const journeys = through.slice(0, MAX_JOURNEYS).map((s) => ({ id: s.id, title: s.title, story: firstSentence3(s.story) }));
-  const paths = through.map((s) => ({
-    journeyId: s.id,
-    journey: s.title,
-    steps: [...s.steps].sort((a, b) => a.order - b.order).filter((st) => st.diffStatus !== "removed" && fileSet.has(normalizePath2(st.filePath))).slice(0, MAX_PATH_STEPS).map((st) => ({
-      stepId: st.id,
-      title: st.title,
-      ...partOfFile.has(normalizePath2(st.filePath)) ? { part: partOfFile.get(normalizePath2(st.filePath)) } : {},
-      does: firstSentence3(st.story)
-    }))
-  })).filter((p) => p.steps.length > 0).sort((a, b) => b.steps.length - a.steps.length).slice(0, MAX_PATHS);
-  const orderKnown = paths.some((p) => p.steps.length >= MIN_ORDERED_STEPS);
+  const callIndex = through.length > 0 ? buildCallIndex(snapshot.edges, snapshot.nodes) : null;
+  const paths = through.map((s) => {
+    const inLayer = [...s.steps].sort((a, b) => a.order - b.order).filter((st) => st.diffStatus !== "removed" && fileSet.has(normalizePath2(st.filePath))).slice(0, MAX_PATH_STEPS);
+    return {
+      journeyId: s.id,
+      journey: s.title,
+      steps: inLayer.map((st) => ({
+        stepId: st.id,
+        title: st.title,
+        ...partOfFile.has(normalizePath2(st.filePath)) ? { part: partOfFile.get(normalizePath2(st.filePath)) } : {},
+        does: firstSentence3(st.story)
+      })),
+      chained: inLayer.length > 1 && inLayer.slice(1).every((to, k) => stepCalls(inLayer[k], to, callIndex, { strict: true }))
+    };
+  }).filter((p) => p.steps.length > 0).sort((a, b) => b.steps.length - a.steps.length).slice(0, MAX_PATHS);
+  const orderKnown = paths.some((p) => p.chained && p.steps.length >= MIN_ORDERED_STEPS);
   const outsideSystems = Array.from(new Set(allModules.flatMap((m) => m.outsideSystems)));
   const changedModules = files.filter((f) => (nodesByFile.get(f) ?? []).some((n) => n.diffStatus !== "unchanged")).length;
   const docs = designDocSectionsAbout(designDocs, [
@@ -22948,7 +23010,7 @@ function loadLayerExplanationSkillMarkdown() {
 }
 var SCHEMA = '{ "summary": string, "steps": [ { "lead": string, "text": string } ], "owns": string[], "avoids": string[], "callsIn": { [layerId]: string }, "callsOut": { [layerId]: string }, "parts": { [partId]: string }, "notes": string[] }';
 function renderPrompt4(input, skill, attempt, priorIssues, previous) {
-  const steps = input.orderKnown ? `"steps" are ${minStepsOf(input)} to ${MAX_STEPS} entries in the order the work really happens, following "paths" (the journeys' own steps through this layer, in the order each journey takes them); "internalCalls" say which part uses which, a relationship and not an order; never invent an order the evidence does not show. Each has a "lead" of a few words naming what happens (at most ${MAX_LEAD_CHARS} characters) and a "text" of one sentence (at most ${MAX_STEP_CHARS} characters).` : `The evidence shows no order of work through this layer, so leave "steps" empty.`;
+  const steps = input.orderKnown ? `"steps" are ${minStepsOf(input)} to ${MAX_STEPS} entries in the order the work really happens, following only the "paths" marked "chained" (the journeys' own steps through this layer, each calling the next); the steps of a path that is not chained may be alternatives (one on success, another on failure), so describe them in "owns" or "notes" as alternatives or relationships, never as numbered steps; "internalCalls" say which part uses which, a relationship and not an order; never invent an order the evidence does not show. Each has a "lead" of a few words naming what happens (at most ${MAX_LEAD_CHARS} characters) and a "text" of one sentence (at most ${MAX_STEP_CHARS} characters).` : `The evidence shows no order of work through this layer, so leave "steps" empty.`;
   const lines = [
     "# Mission",
     "Explain this one layer of the codebase in depth, so a developer who has never seen its code really understands what it does and how: what it is for, how it works, what it takes care of and what it leaves to others, why its neighbours call it and why it calls them, what each of its parts does, and anything worth knowing.",
@@ -23018,7 +23080,7 @@ function layerExplanationSignature(evidence, scope) {
   const stable = {
     ...input,
     journeys: input.journeys.map((j) => j.id),
-    paths: input.paths.map((p) => ({ journeyId: p.journeyId, steps: p.steps.map((s) => s.stepId) }))
+    paths: input.paths.map((p) => ({ journeyId: p.journeyId, chained: p.chained, steps: p.steps.map((s) => s.stepId) }))
   };
   const hash = crypto9.createHash("sha256");
   hash.update(`${LAYER_EXPLANATION_VERSION}\0${path22.resolve(scope.repo)}\0${JSON.stringify(stable)}`);
@@ -26847,7 +26909,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "9cc0231ff9ed" : "dev";
+var BUILD_ID = true ? "bb1f929b34c1" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {

@@ -1,5 +1,5 @@
 import { detectedStarts, startsFromDetectedTrigger } from "../core/flow-starts";
-import type { ArchEdge, ArchNode, ArchitectureLayerNode, FlowScenario, ScenarioStep, TriggerKind } from "./types";
+import type { ArchitectureLayerNode, FlowScenario, TriggerKind } from "./types";
 
 /**
  * Where control enters one level of the map, and the order a journey crosses it. A level starts
@@ -224,85 +224,8 @@ export function journeyPath(
   return { visits, handoffs };
 }
 
-/** The name of the method a step runs, when the journey names one (the parser's `<node id>#<name>`). */
-function stepMethod(step: ScenarioStep): string | undefined {
-  const id = step.methodId;
-  if (!id) return undefined;
-  if (id.startsWith(`${step.nodeId}#`)) return id.slice(step.nodeId.length + 1);
-  const at = Math.max(id.lastIndexOf("#"), id.lastIndexOf("::") + 1);
-  return at > 0 ? id.slice(at + 1) : id;
-}
-
-/**
- * Whether a journey's step `k` really calls step `k + 1`: a current call from the one's code to the
- * other's and, where the journey names the method a step runs, that method's own code calling the
- * next step (its method, when that is named too). Steps that only follow each other in the story,
- * a call from another method of the same code, or a removed call, are not.
- */
-export interface CallIndex {
-  nodeById: Map<string, ArchNode>;
-  /** `from->to` of current calls between two parts, with the interfaces a call went through. */
-  calls: Map<string, Set<string>>;
-}
-
-/**
- * An injection (`di::`) says a part holds another through an interface. It is a call only when the
- * part also calls that interface; holding it alone runs nothing.
- */
-function injectedAndCalled(
-  e: Pick<ArchEdge, "id" | "source" | "viaInterface" | "alsoCalledDirectly">,
-  calledByName: ReadonlySet<string>
-): boolean {
-  return !e.id.startsWith("di::") || e.alsoCalledDirectly === true || calledByName.has(`${e.source}|${e.viaInterface ?? ""}`);
-}
-
-/**
- * Who calls whom, built once per snapshot. A call that skips a layer is still a call; an injection
- * counts only when the interface is called; a removed call is gone.
- */
-export function buildCallIndex(edges: readonly ArchEdge[], nodes: readonly ArchNode[]): CallIndex {
-  const calls = new Map<string, Set<string>>();
-  const nodeName = new Map(nodes.map((n) => [n.id, n.name]));
-  const current = edges.filter((e) => (e.kind === "calls" || e.kind === "layer_bypass") && e.diffStatus !== "removed");
-  const calledByName = new Set(current.map((c) => `${c.source}|${nodeName.get(c.target) ?? ""}`));
-  for (const e of current) {
-    if (!injectedAndCalled(e, calledByName)) continue;
-    const key = `${e.source}->${e.target}`;
-    const via = calls.get(key) ?? new Set<string>();
-    if (e.viaInterface) via.add(e.viaInterface);
-    calls.set(key, via);
-  }
-  return { nodeById: new Map(nodes.map((n) => [n.id, n])), calls };
-}
-
-export function stepCallsNext(scenario: FlowScenario | undefined, index: CallIndex): (k: number) => boolean {
-  if (!scenario) return () => false;
-  const steps = [...scenario.steps].sort((a, b) => a.order - b.order);
-  const { nodeById, calls } = index;
-  return (k) => {
-    const from = steps[k];
-    const to = steps[k + 1];
-    const via = from && to ? calls.get(`${from.nodeId}->${to.nodeId}`) : undefined;
-    if (!from || !to || !via) return false;
-    const fromMethod = stepMethod(from);
-    const method = fromMethod ? nodeById.get(from.nodeId)?.methods.find((m) => m.name === fromMethod) : undefined;
-    if (!method) return true;
-    // The callee by its own name, or by an interface the call to it was resolved through.
-    const names = new Set([nodeById.get(to.nodeId)?.name ?? "", ...via]);
-    const toMethod = stepMethod(to);
-    // The parser lists what a method calls as `Receiver.method`, and a bare name for a plain call
-    // (which it also writes for `Receiver.method(`): a bare name counts only when no receiver is known.
-    const parsed = method.callsInternal.map((c) => {
-      const dot = c.lastIndexOf(".");
-      return dot >= 0 ? { receiver: c.slice(0, dot), name: c.slice(dot + 1) } : { receiver: "", name: c };
-    });
-    if (!toMethod) return parsed.some((c) => names.has(c.receiver) || (!c.receiver && names.has(c.name)));
-    const qualified = parsed.filter((c) => c.receiver && c.name === toMethod);
-    return qualified.length > 0
-      ? qualified.some((c) => names.has(c.receiver))
-      : parsed.some((c) => !c.receiver && c.name === toMethod);
-  };
-}
+// Whether a journey's step really calls the next one lives in core, shared with the layer explanation.
+export { buildCallIndex, stepCallsNext, type CallIndex } from "../core/step-calls";
 
 /** The ways in a journey came through, given the layer outside the level its step just before ran in. */
 export function sourceHolding(sources: readonly EntrySource[], callerId: string): EntrySource | undefined {
