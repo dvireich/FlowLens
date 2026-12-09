@@ -287,6 +287,8 @@ export function ContextCard({
       data-testid="context-card"
       // What the card is about, so other surfaces can tell this card from the one before it.
       data-selected={`${openedAs}:${JSON.stringify(selected)}`}
+      data-explanation-source={explanation?.source}
+      data-explanation-pending={explanation ? (writing ? "true" : "false") : undefined}
       data-side={placement?.side ?? dockSide}
       aria-label={t("contextCard.card.ariaLabel", {
         kind: model.kindLabel,
@@ -388,17 +390,18 @@ export function ContextCard({
           </p>
         )}
 
-        {explanation && (
-          <div
-            className="fl-context-card-explanation"
-            data-testid="layer-explanation"
-            data-source={explanation.source}
-            data-pending={writing ? "true" : "false"}
+        {/* How it works: numbered only when the steps follow calls the code really makes, one after another. */}
+        {explanation && explanation.steps.length > 0 && (
+          <section
+            className="fl-context-card-section"
+            data-testid="layer-explanation-steps"
+            data-ordered={explanation.ordered ? "true" : "false"}
           >
-            {explanation.steps.length > 0 && (
-              <section className="fl-context-card-section" data-testid="layer-explanation-steps">
-                <h3>{t("contextCard.explanation.howItWorks")}</h3>
-                <ol className="fl-context-card-points is-steps">
+            <h3>{t("contextCard.explanation.howItWorks")}</h3>
+            {(() => {
+              const List = explanation.ordered ? "ol" : "ul";
+              return (
+                <List className={`fl-context-card-points${explanation.ordered ? " is-steps" : ""}`}>
                   {explanation.steps.map((step, i) => (
                     <li key={i}>
                       <span dir={resolveTextDir(`${step.lead} ${step.text}`)}>
@@ -408,10 +411,10 @@ export function ContextCard({
                       </span>
                     </li>
                   ))}
-                </ol>
-              </section>
-            )}
-          </div>
+                </List>
+              );
+            })()}
+          </section>
         )}
 
         {model.calls && (model.calls.out.length > 0 || model.calls.in.length > 0) && (

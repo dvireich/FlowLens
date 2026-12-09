@@ -100,6 +100,7 @@ function gatedModel() {
   let gate = new Promise<void>((resolve) => (release = resolve));
   let explanations = 0;
   let orderKnown = false;
+  const orderOf = new Map<string, boolean>();
   const fn = async (prompt: string) => {
     const last = prompt.slice(prompt.lastIndexOf("\n") + 1);
     if (prompt.includes("# Skill: molecode-architecture")) {
@@ -113,12 +114,13 @@ function gatedModel() {
     const input = JSON.parse(last) as LayerExplanationInput;
     explanations += 1;
     orderKnown = input.orderKnown;
+    orderOf.set(input.layer.id, input.orderKnown);
     await gate;
     const words = WORDS[input.language as Lang] ?? WORDS.en;
     return {
       text: JSON.stringify({
         summary: words.summary,
-        steps: input.orderKnown ? words.steps : [],
+        steps: words.steps,
         owns: words.owns,
         avoids: words.avoids,
         callsIn: Object.fromEntries(input.callsIn.map((c) => [c.layerId, words.why])),
@@ -136,7 +138,9 @@ function gatedModel() {
       gate = new Promise<void>((resolve) => (release = resolve));
     },
     calls: () => explanations,
-    orderKnown: () => orderKnown
+    orderKnown: () => orderKnown,
+    /** Whether each layer explained so far had a proven order of work. */
+    orderOf: (layerId: string) => orderOf.get(layerId)
   };
 }
 
@@ -246,7 +250,7 @@ for (const language of LANGUAGES) {
         const line = card.getByTestId("layer-explanation-line");
         await expect(line).toBeVisible();
         await expect.poll(async () => plain(await line.textContent())).toContain(plain(t("contextCard.explanation.writing")));
-        await expect(card.getByTestId("layer-explanation")).toHaveAttribute("data-source", "fallback");
+        await expect(card).toHaveAttribute("data-explanation-source", "fallback");
         await expect(card.getByTestId("context-card-sentence")).toHaveText(layer.purpose);
         // Nothing is guessed meanwhile: no steps until the AI has read the code.
         await expect(card.getByTestId("layer-explanation-steps")).toHaveCount(0);
@@ -256,11 +260,12 @@ for (const language of LANGUAGES) {
 
         // Then the AI's explanation, from the layer's code.
         model.release();
-        await expect(card.getByTestId("layer-explanation")).toHaveAttribute("data-source", "ai", { timeout: 15_000 });
+        await expect(card).toHaveAttribute("data-explanation-source", "ai", { timeout: 15_000 });
         await expect(line).toHaveCount(0);
         await expect(card.getByTestId("context-card-sentence")).toHaveText(words.summary);
         // How it works stays open, each step led by a few words; the shop's journey runs through this layer.
         expect(model.orderKnown(), "the journey's steps run through this layer").toBe(true);
+        await expect(card.getByTestId("layer-explanation-steps")).toHaveAttribute("data-ordered", "true");
         await expect(card.getByTestId("layer-explanation-steps").locator("h3")).toHaveText(t("contextCard.explanation.howItWorks"));
         await expect(card.getByTestId("layer-explanation-steps").locator("li")).toHaveText(words.steps.map((s) => `${s.lead} ${s.text}`));
         await expect(card.locator(".fl-context-card-step-lead").first()).toHaveText(words.steps[0]!.lead);
@@ -291,7 +296,7 @@ for (const language of LANGUAGES) {
         await page.getByTestId("context-card").getByRole("button", { name: t("contextCard.card.close") }).click();
         await expect(card).toHaveCount(0);
         await selectLayer(page, layer.id, language);
-        await expect(card.getByTestId("layer-explanation")).toHaveAttribute("data-source", "ai");
+        await expect(card).toHaveAttribute("data-explanation-source", "ai");
         await expect(card.getByTestId("layer-explanation-line")).toHaveCount(0);
         expect(model.calls()).toBe(1);
 
@@ -304,11 +309,31 @@ for (const language of LANGUAGES) {
         const refreshed = await fetch(`${server.url}api/refresh`, { method: "POST", body: "{}" });
         expect(refreshed.ok).toBe(true);
         await expect(card.getByTestId("layer-explanation-line")).toBeVisible({ timeout: 15_000 });
-        await expect(card.getByTestId("layer-explanation")).toHaveAttribute("data-source", "fallback");
+        await expect(card).toHaveAttribute("data-explanation-source", "fallback");
         await expect(card.getByTestId("context-card-sentence")).not.toHaveText(words.summary);
         model.release();
-        await expect(card.getByTestId("layer-explanation")).toHaveAttribute("data-source", "ai", { timeout: 15_000 });
+        await expect(card).toHaveAttribute("data-explanation-source", "ai", { timeout: 15_000 });
         expect(model.calls()).toBe(2);
+
+        // A layer the journey crosses in one step has no proven order: how it works is still told,
+        // as unnumbered points with their lead-ins, never as a sequence.
+        // Its neighbour, opened from the card's own Uses / Used by row.
+        const row = card.locator("[data-testid^='context-card-call-']").first();
+        const otherId = (await row.getAttribute("data-layer-id"))!;
+        await row.click();
+        await expect(page.getByTestId("context-card-title")).toHaveText(snap.architecture!.layers.find((l) => l.id === otherId)!.name);
+        await expect(card).toHaveAttribute("data-explanation-source", "ai", { timeout: 15_000 });
+        expect(model.orderOf(otherId), "one step of the journey runs here").toBe(false);
+        const points = card.getByTestId("layer-explanation-steps");
+        await expect(points).toHaveAttribute("data-ordered", "false");
+        await expect(points.locator("ul")).toBeVisible();
+        await expect(points.locator("ol")).toHaveCount(0);
+        await expect(points.locator(".fl-context-card-step-lead")).toHaveText(words.steps.map((s) => s.lead));
+        await settle(page, 300);
+        await expectCalmLayout(page, `${size} unordered`);
+        await page.screenshot({ path: path.join(ARTIFACT_DIR, `layer-explanation-unordered-${size}.png`) });
+        await selectLayer(page, layer.id, language);
+        await expect(card).toHaveAttribute("data-explanation-source", "ai", { timeout: 15_000 });
 
         // A part opens where it lives: a sub-layer on the map, a module as its code.
         const part = parts.first();

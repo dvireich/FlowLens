@@ -5069,6 +5069,14 @@ var LANGUAGES = {
     dir: "ltr",
     script: "Latin",
     aliases: [],
+    sequence: {
+      starts: ["then", "afterwards", "afterward", "after that", "finally", "lastly", "subsequently", "eventually"],
+      openers: ["first", "firstly", "second", "secondly", "third", "thirdly", "next", "later"],
+      commaOpeners: ["at the end", "in the end"],
+      links: ["and then", "and finally", "and afterwards", "and afterward", "and after that", "and later"],
+      pronouns: ["it", "they", "this", "these", "we", "you"],
+      conditions: ["if", "when", "whenever", "once", "unless", "while"]
+    },
     catalog: en
   },
   he: {
@@ -5078,6 +5086,16 @@ var LANGUAGES = {
     dir: "rtl",
     script: "Hebrew",
     aliases: ["iw"],
+    sequence: {
+      conjunction: "\u05D5",
+      starts: ["\u05E8\u05D0\u05E9\u05D9\u05EA", "\u05E9\u05E0\u05D9\u05EA", "\u05E9\u05DC\u05D9\u05E9\u05D9\u05EA", "\u05E7\u05D5\u05D3\u05DD", "\u05EA\u05D7\u05D9\u05DC\u05D4", "\u05D1\u05D4\u05EA\u05D7\u05DC\u05D4", "\u05D0\u05D6"],
+      openers: ["\u05D1\u05E1\u05D5\u05E3"],
+      commaOpeners: ["\u05D1\u05D4\u05DE\u05E9\u05DA"],
+      links: ["\u05D5\u05D0\u05D6", "\u05D5\u05D1\u05E1\u05D5\u05E3", "\u05DC\u05D0\u05D7\u05E8 \u05DE\u05DB\u05DF", "\u05D0\u05D7\u05E8\u05D9 \u05D6\u05D4", "\u05D0\u05D7\u05E8 \u05DB\u05DA", "\u05DC\u05D1\u05E1\u05D5\u05E3", "\u05D1\u05E9\u05DC\u05D1 \u05D4\u05D1\u05D0"],
+      pronouns: ["\u05D4\u05D9\u05D0", "\u05D4\u05D5\u05D0", "\u05D4\u05DD", "\u05D4\u05DF", "\u05D6\u05D4", "\u05D6\u05D5"],
+      conditions: ["\u05D0\u05DD", "\u05DB\u05D0\u05E9\u05E8", "\u05D1\u05E8\u05D2\u05E2 \u05E9"],
+      conditionPrefixes: ["\u05DB\u05E9"]
+    },
     catalog: he
   }
 };
@@ -6348,6 +6366,24 @@ function scanMethodCallsAndExternals(nodeId, methodName, bodyLines, startLine, f
           sourceNodeId: nodeId,
           sourceMethodName: methodName,
           receiverName: mappedType,
+          targetName: calleeMethod,
+          line: startLine + idx
+        });
+        methodInternalOut.push(key);
+      }
+    }
+    const newInstanceCallRegex = /\bnew\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^<>()]*>)?\s*\([^()]*\)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
+    while ((m = newInstanceCallRegex.exec(line)) !== null) {
+      const typeName = m[1];
+      const calleeMethod = m[2];
+      if (ignoredVerbs.has(typeName) || ignoredVerbs.has(calleeMethod)) continue;
+      const key = `${typeName}.${calleeMethod}`;
+      if (!seenCalls.has(key)) {
+        seenCalls.add(key);
+        callsOut.push({
+          sourceNodeId: nodeId,
+          sourceMethodName: methodName,
+          receiverName: typeName,
           targetName: calleeMethod,
           line: startLine + idx
         });

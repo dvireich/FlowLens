@@ -391,6 +391,11 @@ export interface ArchEdge {
   viaInterface?: string;
   /** A direct call between the same two parts was folded into this edge (one edge per pair). */
   alsoCalledDirectly?: boolean;
+  /**
+   * Every call between the two parts, method by method (`sourceMethod`/`targetMethod` keep only the
+   * first): which method of the caller calls which of the callee, as far as the analysis resolved it.
+   */
+  calledMethods?: Array<{ from: string; to: string }>;
 }
 
 export interface MainFlowStage {
@@ -1118,8 +1123,10 @@ export interface LayerExplanation {
   language: LanguageCode;
   /** What the layer is for, in one or two sentences. */
   summary: string;
-  /** How it works, in the order the work happens; empty when the code shows no such order (and in the fallback). */
+  /** How it works: steps in the order the work happens when `ordered`, otherwise points by part or concern (empty in the fallback). */
   steps: LayerExplanationStep[];
+  /** The steps follow calls the code really makes, one after another: they are a numbered sequence. */
+  ordered: boolean;
   /** What it is responsible for. */
   owns: string[];
   /** What it deliberately leaves to other layers. */

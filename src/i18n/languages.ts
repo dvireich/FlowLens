@@ -18,6 +18,14 @@ export const LANGUAGES = {
     dir: "ltr",
     script: "Latin",
     aliases: [],
+    sequence: {
+      starts: ["then", "afterwards", "afterward", "after that", "finally", "lastly", "subsequently", "eventually"],
+      openers: ["first", "firstly", "second", "secondly", "third", "thirdly", "next", "later"],
+      commaOpeners: ["at the end", "in the end"],
+      links: ["and then", "and finally", "and afterwards", "and afterward", "and after that", "and later"],
+      pronouns: ["it", "they", "this", "these", "we", "you"],
+      conditions: ["if", "when", "whenever", "once", "unless", "while"]
+    },
     catalog: en
   },
   he: {
@@ -27,6 +35,16 @@ export const LANGUAGES = {
     dir: "rtl",
     script: "Hebrew",
     aliases: ["iw"],
+    sequence: {
+      conjunction: "ו",
+      starts: ["ראשית", "שנית", "שלישית", "קודם", "תחילה", "בהתחלה", "אז"],
+      openers: ["בסוף"],
+      commaOpeners: ["בהמשך"],
+      links: ["ואז", "ובסוף", "לאחר מכן", "אחרי זה", "אחר כך", "לבסוף", "בשלב הבא"],
+      pronouns: ["היא", "הוא", "הם", "הן", "זה", "זו"],
+      conditions: ["אם", "כאשר", "ברגע ש"],
+      conditionPrefixes: ["כש"]
+    },
     catalog: he
   }
 } as const satisfies Record<LanguageCode, LanguageDefinition>;
@@ -43,6 +61,28 @@ export interface LanguageDefinition {
   readonly script: string;
   /** Legacy or alternative ISO 639 codes that also select this language. */
   readonly aliases: readonly string[];
+  /**
+   * How a sentence is told as following another, so points with no proven sequence can be checked
+   * against it. Only transitions between points count, never words inside a clause:
+   * - `starts` open a sentence ("Then it saves");
+   * - `openers` open it before a comma, colon or dash, or before one of `pronouns` ("First, …", "First
+   *   it reads"), but not before a noun ("First screen", "Next to the cache");
+   * - `commaOpeners` open it only before a comma ("At the end, …");
+   * - `links` join it to the one before anywhere ("… and then …"), unless the sentence opens with one
+   *   of `conditions` (or `conditionPrefixes`, written onto the next word): "If it misses, it reads the
+   *   file and then rebuilds" tells what one case does, not an order between points;
+   * - `conjunction` is a prefix the language writes onto any of them ("ולבסוף").
+   */
+  readonly sequence: {
+    readonly starts: readonly string[];
+    readonly openers: readonly string[];
+    readonly commaOpeners: readonly string[];
+    readonly links: readonly string[];
+    readonly pronouns: readonly string[];
+    readonly conditions: readonly string[];
+    readonly conditionPrefixes?: readonly string[];
+    readonly conjunction?: string;
+  };
   readonly catalog: Catalog;
 }
 

@@ -1767,6 +1767,26 @@ function scanMethodCallsAndExternals(
       }
     }
 
+    // A method called on a fresh instance: `new OrderService().place(sku)` calls `OrderService.place`.
+    const newInstanceCallRegex = /\bnew\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^<>()]*>)?\s*\([^()]*\)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
+    while ((m = newInstanceCallRegex.exec(line)) !== null) {
+      const typeName = m[1];
+      const calleeMethod = m[2];
+      if (ignoredVerbs.has(typeName) || ignoredVerbs.has(calleeMethod)) continue;
+      const key = `${typeName}.${calleeMethod}`;
+      if (!seenCalls.has(key)) {
+        seenCalls.add(key);
+        callsOut.push({
+          sourceNodeId: nodeId,
+          sourceMethodName: methodName,
+          receiverName: typeName,
+          targetName: calleeMethod,
+          line: startLine + idx
+        });
+        methodInternalOut.push(key);
+      }
+    }
+
     // Direct function / constructor calls: analyzeWorkspace(...), new SqlOrderRepo(...)
     const directCallRegex = /\b(?:new\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
     while ((m = directCallRegex.exec(line)) !== null) {

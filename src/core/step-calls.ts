@@ -28,6 +28,7 @@ interface EdgeLike {
   alsoCalledDirectly?: boolean;
   sourceMethod?: string;
   targetMethod?: string;
+  calledMethods?: ReadonlyArray<{ from: string; to: string }>;
 }
 
 /** Who calls whom: `from->to` of current calls between two parts, with the interfaces a call went through. */
@@ -58,6 +59,15 @@ function injectedAndCalled(e: EdgeLike, calledByName: ReadonlySet<string>): bool
   return !e.id.startsWith("di::") || e.alsoCalledDirectly === true || calledByName.has(`${e.source}|${e.viaInterface ?? ""}`);
 }
 
+/** Every call an edge stands for, method by method (one edge per pair of parts carries them all). */
+export function methodPairsOf(e: Pick<EdgeLike, "sourceMethod" | "targetMethod" | "calledMethods">): Array<{ from: string; to?: string }> {
+  const pairs: Array<{ from: string; to?: string }> = [...(e.calledMethods ?? [])];
+  if (e.sourceMethod && !pairs.some((p) => p.from === e.sourceMethod && p.to === e.targetMethod)) {
+    pairs.push({ from: e.sourceMethod, ...(e.targetMethod ? { to: e.targetMethod } : {}) });
+  }
+  return pairs;
+}
+
 /**
  * Who calls whom, built once per snapshot. A call that skips a layer is still a call; an injection
  * counts only when the interface is called; a removed call is gone.
@@ -74,9 +84,9 @@ export function buildCallIndex(edges: readonly EdgeLike[], nodes: readonly NodeL
     const via = calls.get(key) ?? new Set<string>();
     if (e.viaInterface) via.add(e.viaInterface);
     calls.set(key, via);
-    if (e.sourceMethod) {
-      methodCalls.add(`${e.source}#${e.sourceMethod}->${e.target}`);
-      if (e.targetMethod) methodCalls.add(`${e.source}#${e.sourceMethod}->${e.target}#${e.targetMethod}`);
+    for (const { from, to } of methodPairsOf(e)) {
+      methodCalls.add(`${e.source}#${from}->${e.target}`);
+      if (to) methodCalls.add(`${e.source}#${from}->${e.target}#${to}`);
     }
   }
   return { nodeById: new Map(nodes.map((n) => [n.id, n])), calls, methodCalls };

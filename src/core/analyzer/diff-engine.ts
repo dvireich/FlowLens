@@ -200,6 +200,17 @@ function buildGraphFromParsedFiles(
   const edgeMap = new Map<string, ArchEdge>();
   const externalNodesMap = new Map<string, ArchNode>();
 
+  // Every call between two parts, method by method, as it is found: edges are kept by an id that
+  // names only the called method, so two methods calling the same one would otherwise be one.
+  const methodsByPair = new Map<string, Map<string, { from: string; to: string }>>();
+  const recordCallMethods = (source: string, target: string, from: string | undefined, to: string): void => {
+    if (!from || source === target) return;
+    const pairKey = `${source}=>${target}`;
+    const pairs = methodsByPair.get(pairKey) ?? new Map<string, { from: string; to: string }>();
+    pairs.set(`${from}->${to}`, { from, to });
+    methodsByPair.set(pairKey, pairs);
+  };
+
   const addEdge = (edge: ArchEdge): void => {
     if (edge.source === edge.target) {
       return;
@@ -373,6 +384,7 @@ function buildGraphFromParsedFiles(
           nodes.some((n) => n.layer === "application");
 
         const edgeKind: ArchEdge["kind"] = isBypass ? "layer_bypass" : "calls";
+        recordCallMethods(srcNode.id, target.id, call.sourceMethodName, call.targetName);
         addEdge({
           id: `call::${srcNode.id}->${target.id}::${call.targetName}`,
           source: srcNode.id,
@@ -386,6 +398,7 @@ function buildGraphFromParsedFiles(
 
         const concreteImpls = interfaceToImpls.get(target.id) ?? [];
         for (const impl of concreteImpls) {
+          recordCallMethods(srcNode.id, impl.id, call.sourceMethodName, call.targetName);
           addEdge({
             id: `dicall::${srcNode.id}->${impl.id}::${call.targetName}`,
             source: srcNode.id,
@@ -533,6 +546,12 @@ function buildGraphFromParsedFiles(
   for (const edge of collapsedEdges) {
     if (edge.id.startsWith("di::") && calledDirectly.has(`${edge.source}=>${edge.target}`)) {
       edge.alsoCalledDirectly = true;
+    }
+    const methods = methodsByPair.get(`${edge.source}=>${edge.target}`);
+    const only = methods && methods.size === 1 ? Array.from(methods.values())[0]! : undefined;
+    // Kept unless the edge itself already names its one call.
+    if (methods && !(only && only.from === edge.sourceMethod && only.to === edge.targetMethod)) {
+      edge.calledMethods = Array.from(methods.values());
     }
   }
 
