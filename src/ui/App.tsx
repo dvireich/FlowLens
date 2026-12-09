@@ -160,9 +160,25 @@ function applyDocumentTheme(theme: UiTheme): void {
       : theme;
   document.documentElement.setAttribute("data-theme", resolved);
   try {
-    localStorage.setItem("molecode.theme", theme);
+    if (localStorage.getItem(THEME_CACHE_KEY) !== theme) localStorage.setItem(THEME_CACHE_KEY, theme);
   } catch {
     // Ignore storage quota errors
+  }
+}
+
+const THEME_CACHE_KEY = "molecode.theme";
+
+/**
+ * The theme this browser last showed, so a reload paints in it before the settings arrive. Only a
+ * hint for the first frame: the saved setting decides, and the cache is kept per address (the
+ * server takes a new port each time it starts).
+ */
+function readCachedTheme(): UiTheme | null {
+  try {
+    const cached = typeof localStorage === "undefined" ? null : localStorage.getItem(THEME_CACHE_KEY);
+    return cached === "dark" || cached === "light" || cached === "system" ? cached : null;
+  } catch {
+    return null;
   }
 }
 /**
@@ -209,7 +225,11 @@ export function App() {
   const [recentTargets, setRecentTargets] = useState<RecentTarget[]>([]);
   const [staleServer, setStaleServer] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatusPayload | null>(null);
-  const [settings, setSettings] = useState<MoleCodeSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<MoleCodeSettings>(() => {
+    const cached = readCachedTheme();
+    if (!cached) return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, preferences: { ...DEFAULT_SETTINGS.preferences, theme: cached } };
+  });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toastError, setToastError] = useState<string | null>(null);
@@ -366,20 +386,9 @@ export function App() {
         fetchAuthStatus(snap)
       ]);
       setAuthStatus(loadedAuth);
-      const savedTheme =
-        (typeof localStorage !== "undefined" &&
-          (localStorage.getItem("molecode.theme") as UiTheme | null)) ||
-        loadedSettings.preferences.theme;
-      const mergedSettings: MoleCodeSettings = {
-        ...loadedSettings,
-        preferences: {
-          ...loadedSettings.preferences,
-          theme: savedTheme
-        }
-      };
-      setSettings(mergedSettings);
-      applyDocumentTheme(mergedSettings.preferences.theme);
-      applyLanguagePreference(mergedSettings.preferences);
+      setSettings(loadedSettings);
+      applyDocumentTheme(loadedSettings.preferences.theme);
+      applyLanguagePreference(loadedSettings.preferences);
     } catch (err) {
       setLoadError(
         err instanceof Error
