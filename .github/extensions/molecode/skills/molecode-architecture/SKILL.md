@@ -14,7 +14,7 @@ You are given the real evidence: every module (`units`) with what it declares, t
 ## Core Principles (and Why Each Matters)
 
 1. **Start with the big picture.**
-   - *Why:* A newcomer can hold only a handful of boxes in mind at once. The top level should answer "what are the main parts of this system and how do they relate?" in one glance, which is why it has 3 to 7 layers. Detail belongs one level down, where the reader chose to look.
+   - *Why:* A newcomer can hold only a handful of boxes in mind at once. The top level should answer "what are the main parts of this system and how do they relate?" in one glance, which is why it has 3 to 9 layers: the running parts the authors would draw on their first diagram. Below the top level each box splits into 2 to 7. Detail belongs one level down, where the reader chose to look.
 
 2. **Give every layer one clear responsibility.**
    - *Why:* A layer is useful when you can say in one sentence what it is for and what it is not for. If the sentence needs "and also", the box is two boxes. A group of files that merely sit together, or that all happen to use the same helper, is not a layer.
@@ -43,6 +43,11 @@ You are given the real evidence: every module (`units`) with what it declares, t
 
 10. **Write in the requested language the way a native senior engineer would.**
     - *Why:* The reader asked for the language they think in, and prose that reads like a translation makes them work twice. Write natural, native-quality names, purposes and reasons in that language, as a senior engineer who is a native speaker would write their own design doc. Keep code identifiers, file paths, API names and quoted code exactly as written (left to right), and keep the technical terms engineers normally say in English (PR, API, cache) in English. Apart from those terms, never mix languages within a sentence.
+
+## The Top Level Is How the System Runs
+
+11. **Cut the top level along how the system runs, not along who imports whom.**
+    - *Why:* In a modular codebase almost everything imports everything, so boxes drawn from imports end up tangled and say nothing about the running system. The authors draw the parts a request passes through and the parts that run on their own: a gateway, an orchestrator, a sandbox, a broker. The runtime evidence shows them: the processes and containers that exist, the routes each part serves, who calls those routes, which part holds which store, what runs in the background. Around this top level the map draws the rest of the system (who starts work, stores, zones, labelled arrows), so the top-level boxes must be the parts that picture connects.
 
 ## Single Decision Question
 

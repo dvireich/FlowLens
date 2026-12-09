@@ -498,16 +498,25 @@ async function pickStory(page, url) {
   }
   const select = [...(await childrenOf(sub ?? dive))].sort(byChanges)[0];
   const ids = new Set(top.map((l) => l.id));
+  const system = snap.architecture.system ?? null;
+  const touchesDive = (c) => (c.from === dive.id || c.to === dive.id ? 1 : 0);
+  if (system) {
+    // On the system picture the arrows are the runtime ones, each saying what flows.
+    const links = system.links.filter((l) => l.label && (ids.has(l.from) || ids.has(l.to)));
+    const link = [...links].sort((a, b) => touchesDive(b) - touchesDive(a))[0];
+    if (!link) throw new Error("no arrow on the system picture");
+    log(`story: point at ${link.from} -> ${link.to}; follow the central flow; dive ${dive.name}${sub ? ` > ${sub.name}` : ""}; select ${select.name}`);
+    return { dive, sub, select, call: null, link, flow: Boolean(system.centralFlow) };
+  }
   const calls = top.flatMap((l) =>
     l.calls
       .filter((c) => c.toLayerId !== l.id && ids.has(c.toLayerId) && c.why && c.why.length >= 24 && c.why.length <= 120)
       .map((c) => ({ from: l.id, to: c.toLayerId, why: c.why, weight: c.weight }))
   );
-  const touchesDive = (c) => (c.from === dive.id || c.to === dive.id ? 1 : 0);
   const call = calls.sort((a, b) => touchesDive(b) - touchesDive(a) || b.weight - a.weight)[0];
   if (!call) throw new Error("no call between top-level layers with a readable why");
   log(`story: hover ${call.from} -> ${call.to}; dive ${dive.name}${sub ? ` > ${sub.name}` : ""}; select ${select.name}`);
-  return { dive, sub, select, call };
+  return { dive, sub, select, call, link: null, flow: false };
 }
 
 /** Ctrl+wheel in small, evenly timed steps (like a trackpad pinch) until `done` holds. */
@@ -545,6 +554,13 @@ async function callMidpoint(page, from, to) {
     },
     { f: from, t: to }
   );
+}
+
+/** A layer's purpose line when it shows one, else the card (the system picture's boxes hold a name only). */
+async function layerSpot(page, id) {
+  const card = page.locator(`[data-testid='arch-layer'][data-layer-id="${id}"]`);
+  const purpose = card.locator(".fl-arch-layer-purpose");
+  return (await purpose.isVisible()) ? centerOf(purpose) : centerOf(card);
 }
 
 async function centerOf(locator) {
@@ -591,30 +607,53 @@ function createPointer(page, start) {
 
 async function runStory(page, url, { hold, shot, narrate = false }) {
   const say = createNarrator(page, narrate);
-  const { dive, sub, select, call } = await pickStory(page, url);
+  const { dive, sub, select, call, link, flow } = await pickStory(page, url);
   const layer = (id) => page.locator(`[data-testid='arch-layer'][data-layer-id="${id}"]`);
+  const cardSpot = (id) => layerSpot(page, id);
   const pointer = createPointer(page, { x: VIEWPORT.width * 0.62, y: VIEWPORT.height * 0.86 });
   await pointer.place({ x: VIEWPORT.width * 0.62, y: VIEWPORT.height * 0.86 });
 
   // 1. The big picture.
   await shot("molecode-overview");
-  await say.caption("Your repo as a map: each box is a real layer");
+  await say.caption(link ? "Your repo drawn the way its authors would" : "Your repo as a map: each box is a real layer");
   await hold(800);
 
-  // 2. Hover a call: why does this layer call that one?
-  await pointer.glide(await callMidpoint(page, call.from, call.to), 650);
-  await page.getByTestId("arch-call-why").waitFor();
-  await hold(1000);
+  if (link) {
+    // 2. Point at an arrow: it says what flows. Then follow the central flow, step by step.
+    const label = page
+      .locator(`[data-testid='arch-system-link-label'][data-from="${link.from}"][data-to="${link.to}"]`)
+      .first();
+    await pointer.glide(await centerOf(label), 650);
+    await hold(1000);
+    if (flow) {
+      await say.caption("Follow the main flow, one step at a time");
+      await pointer.click(await centerOf(page.getByTestId("arch-central-flow")), 550);
+      const card = page.getByTestId("context-card");
+      await card.waitFor();
+      await cameraStill(page);
+      await hold(900);
+      await pointer.click(await centerOf(card.getByTestId("context-card-sequence-next")), 450);
+      await cameraStill(page);
+      await hold(1100);
+      await page.keyboard.press("Escape");
+      await cameraStill(page);
+    }
+  } else {
+    // 2. Hover a call: why does this layer call that one?
+    await pointer.glide(await callMidpoint(page, call.from, call.to), 650);
+    await page.getByTestId("arch-call-why").waitFor();
+    await hold(1000);
+  }
 
   // 3. Pinch-zoom into a layer: it opens in place and the world around it blurs. Keep going one
   //    layer deeper when the tree has a changed sub-layer with sub-layers of its own.
-  await pointer.glide(await centerOf(layer(dive.id).locator(".fl-arch-layer-purpose")), 550);
+  await pointer.glide(await cardSpot(dive.id), 550);
   await say.caption("Pinch over a layer to dive into its inner parts");
   await hold(600);
   await pinch(page, -24, focusIs(page, dive.id));
   await cameraStill(page);
   if (sub) {
-    await pointer.glide(await centerOf(layer(sub.id).locator(".fl-arch-layer-purpose")), 450);
+    await pointer.glide(await cardSpot(sub.id), 450);
     await hold(600);
     await pinch(page, -24, focusIs(page, sub.id));
     await cameraStill(page);
@@ -653,7 +692,7 @@ async function runStory(page, url, { hold, shot, narrate = false }) {
   await shot("molecode-glass-changes");
 
   // 7. Select a layer: the contextual card.
-  await pointer.click(await centerOf(layer(select.id).locator(".fl-arch-layer-purpose")), 600);
+  await pointer.click(await layerSpot(page, select.id), 600);
   await page.getByTestId("context-card").waitFor();
   await cameraStill(page);
   await shot("molecode-context-card");
@@ -684,28 +723,7 @@ async function runStory(page, url, { hold, shot, narrate = false }) {
   await cameraStill(page);
   await hold(500);
 
-  // 10. Change the design: right-click a layer and split it. The proposal draws at once as the
-  //     planned layer, with Implement with agent → PR on offer (not pressed: no pull request).
-  await say.caption("Describe a design change: it shows as an amber draft");
-  await pointer.click(await centerOf(layer(dive.id).locator(".fl-arch-layer-purpose")), 300, "right");
-  await page.getByTestId("map-context-menu").waitFor();
-  const split = page.locator("[data-menu-item='design:split']");
-  if (await split.isEnabled()) {
-    await pointer.click(await centerOf(split), 250);
-    await page.getByTestId("design-dialog").waitFor();
-    await hold(250);
-    await pointer.click(await centerOf(page.getByTestId("design-submit")), 250);
-    await page.locator(`[data-testid='arch-plan-split'][data-layer-id="${dive.id}"]`).waitFor();
-    await pointer.glide(await centerOf(page.getByTestId("toast-action")), 300);
-    await say.bubble("[data-testid='toast-action']", "One click hands it to an agent for a PR");
-    await hold(550);
-    await say.readable();
-  } else {
-    log(`${dive.name} has nothing to split`);
-    await page.keyboard.press("Escape");
-  }
-
-  // 11. Walk me through it: the mole offers where the app starts, takes the example it suggests,
+  // 10. Walk me through it: the mole offers where the app starts, takes the example it suggests,
   //     and walks the run step by step while the camera follows it over the map.
   await pointer.click(await centerOf(page.getByTestId("composer-walkthrough")), 450);
   const start = page.getByTestId("walkthrough-start").first();
@@ -785,7 +803,7 @@ async function hebrewStill(page, url) {
     (a, b) => (b.overlayCounts?.change ?? 0) - (a.overlayCounts?.change ?? 0) || b.childCount - a.childCount
   )[0];
   const pointer = createPointer(page, { x: VIEWPORT.width * 0.5, y: VIEWPORT.height * 0.5 });
-  await pointer.glide(await centerOf(layer(dive.id).locator(".fl-arch-layer-purpose")), 1);
+  await pointer.glide(await layerSpot(page, dive.id), 1);
   await pinch(page, -24, focusIs(page, dive.id));
   await cameraStill(page);
   const target = layer(select.id);

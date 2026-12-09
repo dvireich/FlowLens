@@ -909,6 +909,13 @@ export interface ArchitectureLayerNode {
   flowSteps?: Record<string, number[]>;
   /** Layers outside this layer's parent (beside it or further out) that call into it. */
   enteredFrom?: ArchitectureLayerEntry[];
+  /** Top level only: the zone of the system picture this layer runs in. */
+  zoneId?: string;
+  /**
+   * Top level only: the ways into the system this layer handles, read from the code (a route group,
+   * a message it consumes, a timer, a background worker), with a few words of what says so.
+   */
+  waysIn?: Array<{ kind: "http" | "message" | "timer" | "background"; group: string; evidence: string }>;
   /** Edges to sibling layers at the same level. */
   calls: ArchitectureLayerCall[];
   /** Overlay item counts for this layer and its descendants. */
@@ -925,6 +932,14 @@ export interface ArchitectureModel {
   /** The product's layers, big picture first. */
   layers: ArchitectureLayerNode[];
   /**
+   * The running system around the top-level layers, the way its authors draw it: who starts work,
+   * where data is kept, what is outside, the boundaries the parts run in, and labelled arrows for
+   * what flows between them.
+   */
+  system?: SystemPicture;
+  /** The exact evidence `system` was drawn from; a model kept on screen over newer evidence drops its picture. */
+  systemFingerprint?: string;
+  /**
    * Scripts, assets and other tooling the product does not depend on: kept beside the layers (not
    * part of the big picture) and hidden unless a reader asks for it.
    */
@@ -937,6 +952,74 @@ export interface ArchitectureModel {
   refinement?: ArchitectureRefinement;
 }
 
+/** Something on the system picture that is not this repository's code: who starts work, where data is kept, an outside service. */
+export interface SystemNode {
+  id: string;
+  /** `actor`: a person or system that starts work; `store`: where data is kept; `external`: a service outside this code. */
+  kind: "actor" | "store" | "external";
+  name: string;
+  /** One short sentence on what it is for this system, when known. */
+  purpose?: string;
+  /** Zone it sits in. */
+  zoneId?: string;
+  /** Files that talk to it (stores and outside services): where to look in the code. */
+  modules?: string[];
+}
+
+/** A boundary the parts run inside (a process, a region, a trust boundary), drawn as a frame. */
+export interface SystemZone {
+  id: string;
+  name: string;
+  /** The zone it sits inside. */
+  parentId?: string;
+}
+
+/** A labelled arrow on the system picture: what flows from one part to another at run time. */
+export interface SystemLink {
+  id: string;
+  /** Id of a top-level layer or a system node. */
+  from: string;
+  to: string;
+  /** A few plain words for what flows ("place an order", "reads and writes"). */
+  label: string;
+  /** Fire-and-forget or background work, drawn dashed. */
+  async?: boolean;
+  /**
+   * What in the code backs it, in its direction: a call at run time (`runtime`), the app host's wiring
+   * (`host`), an entry point (`entry`) or a store or outside-service client (`client`). A plain
+   * import never backs an arrow.
+   */
+  evidence: "runtime" | "host" | "entry" | "client";
+}
+
+/** One message in the central flow: from one part to another, in order. */
+export interface SystemFlowStep {
+  from: string;
+  to: string;
+  label: string;
+  /** The files that do this step. */
+  modules: string[];
+}
+
+/** The system's central flow ("life of a request"), told as a sequence across the parts. */
+export interface SystemFlow {
+  title: string;
+  steps: SystemFlowStep[];
+}
+
+export interface SystemPicture {
+  /** `ai` when the AI drew it from the evidence, `deterministic` when it was read from the runtime facts alone. */
+  source: "deterministic" | "ai";
+  nodes: SystemNode[];
+  zones: SystemZone[];
+  links: SystemLink[];
+  centralFlow?: SystemFlow;
+  /** Where the repository's own design docs and its code disagree, in plain words. */
+  docNotes?: string[];
+  /** Design docs the picture was read with, when there were any. */
+  docs?: string[];
+}
+
 export interface ArchitectureRefinement {
   state: "reading" | "unavailable" | "failed";
   /** Epoch ms the AI started reading. */
@@ -947,6 +1030,8 @@ export interface ArchitectureRefinement {
   moduleCount?: number;
   /** The tree shown is the previous AI tree, kept while the AI reads files that were added or removed. */
   updating?: boolean;
+  /** The tree shown is the AI's; only the system picture around it is being drawn (with `updating`). */
+  drawingPicture?: boolean;
   /** From the second round on: the AI is fixing its own draft (round `attempt` of `maxAttempts`). */
   attempt?: number;
   maxAttempts?: number;

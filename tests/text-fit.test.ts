@@ -9,7 +9,7 @@ describe("Fitting model-written text into its limits", () => {
   });
 
   it("spells a kebab-case id out in words", () => {
-    expect(readableId("factory-agent-publication")).toBe("Factory agent publication");
+    expect(readableId("order-refund-notification")).toBe("Order refund notification");
   });
 
   it("ignores direction marks copied from right-to-left text", () => {
@@ -27,8 +27,8 @@ describe("Fitting model-written text into its limits", () => {
   });
 
   it("leaves an over-long name with no separator to the model rather than dropping words, in Hebrew too", () => {
-    expect(fitLabel("Factory agent publication and distribution", { min: 2, max: 40 })).toBeNull();
-    expect(fitLabel("פרסום סוכני המפעל והפצתם לכל הסביבות של הלקוחות", { min: 2, max: 40 })).toBeNull();
+    expect(fitLabel("Order refund notification and settlement batches", { min: 2, max: 40 })).toBeNull();
+    expect(fitLabel("שליחת התראות על החזרי הזמנות ותיאום ההתחשבנות מול כל הספקים", { min: 2, max: 40 })).toBeNull();
   });
 
   it("keeps whole sentences of a purpose that runs past the limit", () => {

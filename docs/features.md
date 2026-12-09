@@ -16,6 +16,23 @@ The [README](../README.md) draws it in 3D. In words:
 | **Glass layer** | A sheet over the map: changes, a draft, improvements or possibly dead code. |
 | **Card** | Select anything to see what it does, what it **uses** and what it is **used by** (each a click away, lighting its arrow), then ask about it or change it. A layer's card explains it in depth, written by your AI from its code and the repository's design docs: what it is for, how it works step by step, what it takes care of and what it leaves to others, its parts (each opens on the map or as code) and what is worth knowing. A line in the card says while it is being written; without an AI the card says it shows a short version. |
 
+## The system at a glance
+
+When the AI has read the code, the top level is drawn the way the system's own authors draw it on the first page of their design doc:
+
+| You see | What it means |
+|---|---|
+| **Parts** | The system's main running parts: what a request passes through and what runs on its own, each a box with its name (select it for what it does). Dive into any of them, down to the files. Parts no arrow reaches (tests, docs, tooling) wait on a shelf beneath. |
+| **Who starts work** | People and other systems that call in (a customer, a payment provider's webhook, an operator), drawn from the routes nothing inside calls, the screens and the commands. |
+| **Stores and outside services** | Where data is kept (databases, containers, blobs, queues) and what the system calls outside itself (models, cloud APIs), named in plain words with the product they are ("Orders database (PostgreSQL)"). Select one to see the code that uses it. |
+| **Zones** | Frames for the boundaries the parts run in: a process, a region, a cluster, a trust boundary. |
+| **Labelled arrows** | What flows at run time ("place order", "save order"), not every import. Point at a part to light its arrows. Every arrow is backed by something in the code: a call to a route, a generated client, a message, the app host's wiring, an entry point or a store client, in the direction it goes. |
+| **Follow a request** | The chip above the picture tells the central flow step by step: each part is numbered with its steps, the step you are on is lit, and the card lists every step and the files that do it. *Next* and *Previous* walk it, and a file opens its code. |
+
+The picture is drawn after the map: when the AI already knows the layers, the map shows at once with *Drawing the system picture*, and the picture joins it when it is ready. If it can't be drawn, the line says so with *Try again*.
+
+It is read from the code alone: routes and who calls them, generated clients, message topics, background workers, where identity is checked, and the processes, databases and templates an app host (Aspire, Docker Compose, Bicep) declares. When the repository has its own design docs, they only sharpen the names, and the AI says where the doc and the code disagree. Without AI the map stays the rough map of layers and calls: the picture is the AI's reading, never a guess.
+
 ## A map you can trust
 
 The map you see is the one the AI drew after reading the code, never a guess shown as fact.

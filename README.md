@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img alt="MoleCode in action, with a short caption on every step: the layer map of a repository, hovering a call to see why it happens, pinching into a layer as the rest of the system blurs, turning on the Changes glass layer, selecting a layer and asking about it, pinching back out to the big picture, then right-clicking a layer to split it: the proposal appears as an amber planned layer, ready for an agent to implement." src="docs/media/molecode-demo.gif" width="840">
+  <img alt="MoleCode in action, with a short caption on every step: the system drawn the way its authors would (who starts work, the parts, where data lives, labelled arrows), pointing at an arrow, following the main flow step by step, pinching into a layer as the rest of the system blurs, turning on the Changes glass layer, selecting a layer and asking about it, pinching back out to the big picture, then a walkthrough that follows a run step by step over the map." src="docs/media/molecode-demo.gif" width="840">
   <br>
   <sub><a href="docs/media/molecode-demo.mp4">Watch it smooth, in full quality (MP4)</a></sub>
 </p>
@@ -41,8 +41,8 @@ Pull requests on **GitHub** and **Azure DevOps**. One command adds MoleCode to e
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img alt="The top-level layers of a repository as cards, with arrows for the calls between them." src="docs/media/molecode-overview.png">
-      <br><sub><b>The big picture.</b> Your system's top-level layers, and which layer calls which.</sub>
+      <img alt="MoleCode drawn from its own code: the developer, the map in the browser, the local server and engine, where maps and settings are kept and the outside AI and Git services, grouped by where they run, with a short label on every arrow." src="docs/media/molecode-overview.png">
+      <br><sub><b>The big picture.</b> Your running system, drawn the way its authors would, with what flows on every arrow.</sub>
     </td>
     <td width="50%" valign="top">
       <img alt="One layer opened in place with its sub-layers, and the compact Where you are navigator showing the path and the glass layers you can turn on." src="docs/media/molecode-where-you-are.png">
@@ -73,7 +73,7 @@ Pull requests on **GitHub** and **Azure DevOps**. One command adds MoleCode to e
 
 | | Capability | What it does for you |
 |:---:|---|---|
-| 🗺️ | **Architecture layers** | See your system as an engineer would draw it: the big picture first, and which layer calls which. |
+| 🗺️ | **Your system, drawn like its authors do** | The first picture is the running system: who starts work, the main parts, where data lives and labelled arrows for what flows, read from the code. Follow a request step by step ([how](docs/features.md#the-system-at-a-glance)). |
 | 🔍 | **Dive anywhere** | Zoom into any layer to see its sub-layers, the flows that run through it, and finally the code. |
 | 🧊 | **Changes as a layer** | A pull request, branch or working tree floats over the map as glass, showing what changed and why. Works with GitHub and Azure DevOps. |
 | ✨ | **Improvement suggestions** | Another glass layer marks where the design could be better, and says what to change and why it matters. |

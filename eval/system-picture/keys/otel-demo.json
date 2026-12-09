@@ -1,0 +1,903 @@
+{
+  "name": "otel-demo",
+  "url": "https://github.com/open-telemetry/opentelemetry-demo",
+  "commit": "449b6a4a4761e71848a6e70230a30022c48c7d09",
+  "split": "heldout",
+  "sources": [
+    "https://opentelemetry.io/docs/demo/architecture/ (Service Diagram and Telemetry Data Flow mermaid, fetched 2026-12-08)",
+    "https://opentelemetry.io/docs/demo/services/ (service descriptions table)",
+    "https://opentelemetry.io/docs/demo/services/checkout/"
+  ],
+  "hiddenDocs": [
+    "**/*.md",
+    "src/telemetry-docs/**"
+  ],
+  "notes": "The authored docs live on opentelemetry.io, not in this repo; in-repo markdown (README, per-service READMEs, AGENTS.md, CLAUDE.md, CHANGELOG) is hidden anyway, as is src/telemetry-docs (it generates telemetry docs). Components, stores and edges are the 'Service Diagram' mermaid verbatim (edge labels are the authors' protocol labels; three arrows with no label got a short phrase). The second mermaid, 'Telemetry Data Flow', adds the OTel Collector, OpAMP server, Prometheus, Jaeger, OpenSearch and Grafana; the latter four are third-party backends whose repo folders hold only configuration, so they are externals. That diagram draws one generic 'Microservice' sending OTLP to the collector; the key models it as an edge from the 'service-diagram' zone (meaning every service). Dotted arrows: the agent's two HTTP arrows are alternative tool paths (async: false); the OTLP arrows are telemetry export (async: true). 'Internet' and the Locust load generator start work, so they are actors (the load generator's code is src/load-generator). The React Native App is a client in the repo, so it is a component. Store codePaths point at the code that talks to each store. The doc has no sequence: centralFlow ('a user checks out') is derived from the Service Diagram's checkout arrows, the services table ('Retrieves user cart, prepares order and orchestrates the payment, shipping and the email notification'; Kafka 'connecting the checkout service to the accounting and fraud detection services') and the checkout page's span events ('prepared', then 'charged'). Zone members list direct members only.",
+  "actors": [
+    {
+      "id": "internet",
+      "name": "Internet",
+      "aliases": [
+        "user",
+        "shopper",
+        "browser",
+        "customer",
+        "web user"
+      ]
+    },
+    {
+      "id": "load-generator",
+      "name": "Load Generator",
+      "aliases": [
+        "Locust",
+        "load-generator",
+        "fake user traffic",
+        "synthetic users"
+      ]
+    },
+    {
+      "id": "observability-user",
+      "name": "Browser (Grafana, Jaeger, Prometheus and OpAMP UIs)",
+      "aliases": [
+        "operator",
+        "SRE",
+        "observability UI user",
+        "developer"
+      ]
+    }
+  ],
+  "components": [
+    {
+      "id": "frontend-proxy",
+      "name": "Frontend Proxy (Envoy)",
+      "aliases": [
+        "Envoy",
+        "frontend-proxy",
+        "reverse proxy",
+        "edge proxy"
+      ],
+      "codePaths": [
+        "src/frontend-proxy"
+      ]
+    },
+    {
+      "id": "frontend",
+      "name": "Frontend",
+      "aliases": [
+        "web store",
+        "Next.js frontend",
+        "website"
+      ],
+      "codePaths": [
+        "src/frontend"
+      ]
+    },
+    {
+      "id": "react-native-app",
+      "name": "React Native App",
+      "aliases": [
+        "mobile app",
+        "react-native-app"
+      ],
+      "codePaths": [
+        "src/react-native-app"
+      ]
+    },
+    {
+      "id": "image-provider",
+      "name": "Image Provider (nginx)",
+      "aliases": [
+        "nginx",
+        "image-provider",
+        "static images"
+      ],
+      "codePaths": [
+        "src/image-provider"
+      ]
+    },
+    {
+      "id": "ad",
+      "name": "Ad",
+      "aliases": [
+        "ad service",
+        "ads"
+      ],
+      "codePaths": [
+        "src/ad"
+      ]
+    },
+    {
+      "id": "cart",
+      "name": "Cart",
+      "aliases": [
+        "cart service",
+        "basket"
+      ],
+      "codePaths": [
+        "src/cart"
+      ]
+    },
+    {
+      "id": "checkout",
+      "name": "Checkout",
+      "aliases": [
+        "checkout service",
+        "order placement"
+      ],
+      "codePaths": [
+        "src/checkout"
+      ]
+    },
+    {
+      "id": "currency",
+      "name": "Currency",
+      "aliases": [
+        "currency service",
+        "currency conversion"
+      ],
+      "codePaths": [
+        "src/currency"
+      ]
+    },
+    {
+      "id": "email",
+      "name": "Email",
+      "aliases": [
+        "email service",
+        "order confirmation"
+      ],
+      "codePaths": [
+        "src/email"
+      ]
+    },
+    {
+      "id": "payment",
+      "name": "Payment",
+      "aliases": [
+        "payment service",
+        "charge"
+      ],
+      "codePaths": [
+        "src/payment"
+      ]
+    },
+    {
+      "id": "product-catalog",
+      "name": "Product Catalog",
+      "aliases": [
+        "product catalog service",
+        "catalog",
+        "products"
+      ],
+      "codePaths": [
+        "src/product-catalog"
+      ]
+    },
+    {
+      "id": "quote",
+      "name": "Quote",
+      "aliases": [
+        "quote service",
+        "shipping quote"
+      ],
+      "codePaths": [
+        "src/quote"
+      ]
+    },
+    {
+      "id": "recommendation",
+      "name": "Recommendation",
+      "aliases": [
+        "recommendation service",
+        "recommendations"
+      ],
+      "codePaths": [
+        "src/recommendation"
+      ]
+    },
+    {
+      "id": "shipping",
+      "name": "Shipping",
+      "aliases": [
+        "shipping service"
+      ],
+      "codePaths": [
+        "src/shipping"
+      ]
+    },
+    {
+      "id": "accounting",
+      "name": "Accounting",
+      "aliases": [
+        "accounting service"
+      ],
+      "codePaths": [
+        "src/accounting"
+      ]
+    },
+    {
+      "id": "fraud-detection",
+      "name": "Fraud Detection",
+      "aliases": [
+        "fraud detection service",
+        "fraud"
+      ],
+      "codePaths": [
+        "src/fraud-detection"
+      ]
+    },
+    {
+      "id": "chatbot",
+      "name": "Chatbot",
+      "aliases": [
+        "chat UI",
+        "Gradio chatbot",
+        "assistant UI"
+      ],
+      "codePaths": [
+        "src/chatbot"
+      ]
+    },
+    {
+      "id": "agent",
+      "name": "Agent",
+      "aliases": [
+        "AI agent",
+        "LangGraph agent",
+        "assistant"
+      ],
+      "codePaths": [
+        "src/agent"
+      ]
+    },
+    {
+      "id": "mcp",
+      "name": "MCP",
+      "aliases": [
+        "MCP server",
+        "Model Context Protocol server",
+        "shop tools"
+      ],
+      "codePaths": [
+        "src/mcp"
+      ]
+    },
+    {
+      "id": "flagd",
+      "name": "Flagd",
+      "aliases": [
+        "feature flags",
+        "flagd",
+        "OpenFeature"
+      ],
+      "codePaths": [
+        "src/flagd"
+      ]
+    },
+    {
+      "id": "flagd-ui",
+      "name": "Flagd-ui",
+      "aliases": [
+        "feature flag UI",
+        "flagd ui"
+      ],
+      "codePaths": [
+        "src/flagd-ui"
+      ]
+    },
+    {
+      "id": "otel-collector",
+      "name": "OTel Collector",
+      "aliases": [
+        "OpenTelemetry Collector",
+        "collector",
+        "otelcol"
+      ],
+      "codePaths": [
+        "src/otel-collector"
+      ]
+    },
+    {
+      "id": "opamp-server",
+      "name": "OpAMP Server",
+      "aliases": [
+        "OpAMP",
+        "agent management server"
+      ],
+      "codePaths": [
+        "src/opamp-server"
+      ]
+    }
+  ],
+  "stores": [
+    {
+      "id": "cache",
+      "name": "Cache (Valkey)",
+      "aliases": [
+        "Valkey",
+        "Redis",
+        "cart store",
+        "cache"
+      ],
+      "codePaths": [
+        "src/cart/src/cartstore"
+      ]
+    },
+    {
+      "id": "queue",
+      "name": "queue (Kafka)",
+      "aliases": [
+        "Kafka",
+        "message queue",
+        "orders topic",
+        "event stream"
+      ],
+      "codePaths": [
+        "src/kafka",
+        "src/checkout/kafka",
+        "src/accounting/Consumer.cs"
+      ]
+    },
+    {
+      "id": "postgresql",
+      "name": "astronomy-db (PostgreSQL)",
+      "aliases": [
+        "PostgreSQL",
+        "Postgres",
+        "astronomy-db",
+        "database"
+      ],
+      "codePaths": [
+        "src/postgresql",
+        "src/accounting/Entities.cs"
+      ]
+    }
+  ],
+  "externals": [
+    {
+      "id": "prometheus",
+      "name": "Prometheus",
+      "aliases": [
+        "metrics store",
+        "Prometheus TSDB"
+      ]
+    },
+    {
+      "id": "jaeger",
+      "name": "Jaeger",
+      "aliases": [
+        "tracing backend",
+        "Jaeger DB"
+      ]
+    },
+    {
+      "id": "opensearch",
+      "name": "OpenSearch",
+      "aliases": [
+        "log store",
+        "OpenSearch Index"
+      ]
+    },
+    {
+      "id": "grafana",
+      "name": "Grafana",
+      "aliases": [
+        "dashboards"
+      ]
+    }
+  ],
+  "zones": [
+    {
+      "id": "service-diagram",
+      "name": "Service Diagram",
+      "members": [
+        "frontend-proxy",
+        "frontend",
+        "react-native-app",
+        "image-provider",
+        "ad",
+        "cart",
+        "checkout",
+        "currency",
+        "email",
+        "payment",
+        "product-catalog",
+        "quote",
+        "recommendation",
+        "shipping",
+        "accounting",
+        "fraud-detection",
+        "chatbot",
+        "agent",
+        "mcp",
+        "flagd",
+        "flagd-ui",
+        "cache",
+        "queue",
+        "postgresql"
+      ]
+    },
+    {
+      "id": "telemetry-data-flow",
+      "name": "Telemetry Data Flow",
+      "members": [
+        "otel-collector",
+        "opamp-server",
+        "prometheus",
+        "jaeger",
+        "opensearch",
+        "grafana"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "chatbot",
+      "to": "agent",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "agent",
+      "to": "frontend",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "agent",
+      "to": "mcp",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "ad",
+      "to": "flagd",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "checkout",
+      "to": "flagd",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "product-catalog",
+      "to": "flagd",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "email",
+      "to": "flagd",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "shipping",
+      "to": "flagd",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "agent",
+      "to": "flagd",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "load-generator",
+      "to": "flagd",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "checkout",
+      "to": "currency",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "checkout",
+      "to": "cart",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "cart",
+      "to": "cache",
+      "label": "cart items",
+      "async": false
+    },
+    {
+      "from": "cart",
+      "to": "flagd",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "checkout",
+      "to": "payment",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "checkout",
+      "to": "email",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "checkout",
+      "to": "queue",
+      "label": "TCP",
+      "async": true
+    },
+    {
+      "from": "checkout",
+      "to": "product-catalog",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "checkout",
+      "to": "shipping",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "shipping",
+      "to": "quote",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "fraud-detection",
+      "to": "flagd",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "frontend",
+      "to": "ad",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "frontend",
+      "to": "cart",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "frontend",
+      "to": "currency",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "frontend",
+      "to": "checkout",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "frontend",
+      "to": "shipping",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "frontend",
+      "to": "product-catalog",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "frontend",
+      "to": "recommendation",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "frontend-proxy",
+      "to": "flagd",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "frontend-proxy",
+      "to": "flagd-ui",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "frontend-proxy",
+      "to": "image-provider",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "frontend-proxy",
+      "to": "frontend",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "frontend-proxy",
+      "to": "chatbot",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "mcp",
+      "to": "frontend",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "payment",
+      "to": "flagd",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "queue",
+      "to": "fraud-detection",
+      "label": "TCP",
+      "async": true
+    },
+    {
+      "from": "recommendation",
+      "to": "product-catalog",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "recommendation",
+      "to": "flagd",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "product-catalog",
+      "to": "postgresql",
+      "label": "products",
+      "async": false
+    },
+    {
+      "from": "internet",
+      "to": "frontend-proxy",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "load-generator",
+      "to": "frontend-proxy",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "react-native-app",
+      "to": "frontend-proxy",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "accounting",
+      "to": "postgresql",
+      "label": "orders",
+      "async": false
+    },
+    {
+      "from": "queue",
+      "to": "accounting",
+      "label": "TCP",
+      "async": true
+    },
+    {
+      "from": "service-diagram",
+      "to": "otel-collector",
+      "label": "OTLP gRPC and OTLP HTTP POST",
+      "async": true
+    },
+    {
+      "from": "otel-collector",
+      "to": "prometheus",
+      "label": "localhost:9090/api/v1/otlp",
+      "async": false
+    },
+    {
+      "from": "otel-collector",
+      "to": "jaeger",
+      "label": "gRPC",
+      "async": false
+    },
+    {
+      "from": "otel-collector",
+      "to": "opensearch",
+      "label": "HTTP",
+      "async": false
+    },
+    {
+      "from": "otel-collector",
+      "to": "opamp-server",
+      "label": "reports status over WebSocket",
+      "async": false
+    },
+    {
+      "from": "prometheus",
+      "to": "grafana",
+      "label": "localhost:9090/api",
+      "async": false
+    },
+    {
+      "from": "jaeger",
+      "to": "grafana",
+      "label": "localhost:16686/api",
+      "async": false
+    },
+    {
+      "from": "opensearch",
+      "to": "grafana",
+      "label": "localhost:9200/api",
+      "async": false
+    },
+    {
+      "from": "grafana",
+      "to": "observability-user",
+      "label": "localhost:3000/dashboard",
+      "async": false
+    },
+    {
+      "from": "jaeger",
+      "to": "observability-user",
+      "label": "localhost:16686/search",
+      "async": false
+    },
+    {
+      "from": "prometheus",
+      "to": "observability-user",
+      "label": "localhost:9090/graph",
+      "async": false
+    },
+    {
+      "from": "opamp-server",
+      "to": "observability-user",
+      "label": "localhost:8080/opamp/",
+      "async": false
+    }
+  ],
+  "centralFlow": {
+    "title": "A user checks out (derived from the Service Diagram and service descriptions)",
+    "steps": [
+      {
+        "from": "internet",
+        "to": "frontend-proxy",
+        "label": "place order (HTTP)"
+      },
+      {
+        "from": "frontend-proxy",
+        "to": "frontend",
+        "label": "place order (HTTP)"
+      },
+      {
+        "from": "frontend",
+        "to": "checkout",
+        "label": "place order (gRPC)"
+      },
+      {
+        "from": "checkout",
+        "to": "cart",
+        "label": "get the user's cart"
+      },
+      {
+        "from": "cart",
+        "to": "cache",
+        "label": "read cart items"
+      },
+      {
+        "from": "checkout",
+        "to": "product-catalog",
+        "label": "look up the products"
+      },
+      {
+        "from": "checkout",
+        "to": "currency",
+        "label": "convert prices"
+      },
+      {
+        "from": "checkout",
+        "to": "shipping",
+        "label": "get a shipping quote"
+      },
+      {
+        "from": "shipping",
+        "to": "quote",
+        "label": "calculate shipping cost"
+      },
+      {
+        "from": "checkout",
+        "to": "payment",
+        "label": "charge the card"
+      },
+      {
+        "from": "checkout",
+        "to": "shipping",
+        "label": "ship the order"
+      },
+      {
+        "from": "checkout",
+        "to": "email",
+        "label": "send order confirmation"
+      },
+      {
+        "from": "checkout",
+        "to": "queue",
+        "label": "publish the order"
+      },
+      {
+        "from": "queue",
+        "to": "accounting",
+        "label": "order"
+      },
+      {
+        "from": "queue",
+        "to": "fraud-detection",
+        "label": "order"
+      }
+    ]
+  },
+  "questions": [
+    {
+      "q": "What is the single way in for web traffic?",
+      "answer": "The Frontend Proxy (Envoy); the Internet, the load generator and the React Native app all call it over HTTP, and it fronts the web store and the observability UIs on one port.",
+      "docRef": "Service Diagram; Services table (frontend-proxy)"
+    },
+    {
+      "q": "Where is a user's shopping cart kept?",
+      "answer": "The Cart service stores it in the Valkey cache.",
+      "docRef": "Service Diagram; Services table (cart)"
+    },
+    {
+      "q": "Which services does Checkout call to place an order?",
+      "answer": "Cart, Product Catalog, Currency, Shipping, Payment and Email, and it writes the order to the Kafka queue.",
+      "docRef": "Service Diagram; Services table (checkout)"
+    },
+    {
+      "q": "Who reads the orders that Checkout puts on Kafka?",
+      "answer": "Accounting and Fraud Detection, both over TCP from the queue.",
+      "docRef": "Service Diagram; Services table (Kafka)"
+    },
+    {
+      "q": "Which services use the PostgreSQL astronomy-db?",
+      "answer": "Product Catalog and Accounting.",
+      "docRef": "Service Diagram"
+    },
+    {
+      "q": "How do services get feature flags, and where are they edited?",
+      "answer": "Most services ask Flagd over gRPC; flags are toggled and edited in Flagd-ui, reached through the Frontend Proxy.",
+      "docRef": "Service Diagram; Services table (flagd-ui)"
+    },
+    {
+      "q": "Where does fake user traffic come from?",
+      "answer": "The Load Generator (Locust) sends HTTP requests imitating shopping flows to the Frontend Proxy, and also talks to Flagd.",
+      "docRef": "Demo Architecture intro; Service Diagram"
+    },
+    {
+      "q": "How does the chatbot answer a shopper's question?",
+      "answer": "The Chatbot forwards the message over HTTP to the Agent, which uses the shop's tools either directly through the Frontend or through the MCP service, which itself calls the Frontend.",
+      "docRef": "Service Diagram; Services table (chatbot, agent, mcp)"
+    },
+    {
+      "q": "Where does the services' telemetry go?",
+      "answer": "Every service sends OTLP over gRPC or HTTP to the OTel Collector, which exports metrics to Prometheus, traces to Jaeger and logs to OpenSearch; Grafana reads all three.",
+      "docRef": "Telemetry Data Flow"
+    },
+    {
+      "q": "What does Shipping depend on to price an order?",
+      "answer": "It calls the Quote service over HTTP, which calculates shipping cost from the number of items.",
+      "docRef": "Service Diagram; Services table (quote)"
+    }
+  ]
+}

@@ -1,0 +1,850 @@
+{
+  "repo": "file-flow",
+  "commit": "736f66da3cf232901203e5a92c2d92f80f3ab9f0",
+  "language": "en",
+  "model": {
+    "provider": "copilot",
+    "model": "claude-sonnet-5.5",
+    "toolFree": true
+  },
+  "docsHidden": 3,
+  "readAt": "2026-12-09T07:55:59.468Z",
+  "seconds": 89,
+  "source": "ai",
+  "layers": [
+    {
+      "id": "web-app",
+      "name": "Web app",
+      "purpose": "The browser screens where people sign up, log in, upload files, follow their progress and, for admins, watch the processing queues.",
+      "zoneId": "browser-zone",
+      "files": [
+        "frontend/src/app/admin/page.tsx",
+        "frontend/src/app/layout.tsx",
+        "frontend/src/app/login/page.tsx",
+        "frontend/src/app/page.tsx",
+        "frontend/src/app/register/page.tsx",
+        "frontend/src/app/upload/page.tsx",
+        "frontend/src/app/uploads/page.tsx",
+        "frontend/src/components/upload/DropZone.tsx",
+        "frontend/src/components/upload/FileIcon.tsx",
+        "frontend/src/components/upload/FileRow.tsx",
+        "frontend/src/components/upload/UserFileDetailPanel.tsx",
+        "frontend/src/types/upload.ts",
+        "frontend/src/components/admin/AdminIcons.tsx",
+        "frontend/src/components/admin/DLQTab.tsx",
+        "frontend/src/components/admin/DeleteConfirmModal.tsx",
+        "frontend/src/components/admin/FailedTab.tsx",
+        "frontend/src/components/admin/OverviewTab.tsx",
+        "frontend/src/components/admin/UploadDetailPanel.tsx",
+        "frontend/src/components/admin/UploadsTab.tsx",
+        "frontend/src/components/admin/UsersTab.tsx",
+        "frontend/src/types/admin.ts",
+        "frontend/src/components/StatusBadge.tsx",
+        "frontend/src/components/Topbar.tsx",
+        "frontend/src/lib/formatters.ts",
+        "frontend/src/lib/api.ts"
+      ],
+      "calls": []
+    },
+    {
+      "id": "backend-api",
+      "name": "Backend API",
+      "purpose": "The server that registers and logs in users, takes upload requests, hands out files, serves admin data and queues files for processing.",
+      "zoneId": "backend-zone",
+      "files": [
+        "Backend/index.js",
+        "Backend/src/logger.js",
+        "Backend/src/dlq.js",
+        "Backend/src/queue.js",
+        "Backend/src/s3.js",
+        "Backend/init-db.js",
+        "Backend/setup-cors.js",
+        "Backend/test-s3.js"
+      ],
+      "calls": []
+    },
+    {
+      "id": "processing-worker",
+      "name": "Processing worker",
+      "purpose": "A background process that takes jobs from the image, PDF and video queues, processes each file and records the outcome.",
+      "zoneId": "worker-zone",
+      "files": [
+        "worker/index.js",
+        "worker/src/dlq.js",
+        "worker/src/logger.js",
+        "worker/src/metrics.js",
+        "worker/src/processors/imageProcessor.js",
+        "worker/src/processors/pdfProcessor.js",
+        "worker/src/processors/videoProcessor.js",
+        "worker/src/s3.js",
+        "worker/src/utils/s3WithTimeout.js",
+        "worker/src/utils/streamToBuffer.js"
+      ],
+      "calls": []
+    }
+  ],
+  "system": {
+    "source": "ai",
+    "nodes": [
+      {
+        "id": "user",
+        "kind": "actor",
+        "name": "Signed-in user",
+        "purpose": "Signs up, logs in, uploads files and follows their progress on screen."
+      },
+      {
+        "id": "admin",
+        "kind": "actor",
+        "name": "Admin",
+        "purpose": "Watches the processing queues, failed jobs, dead-letter queue, uploads and users on the admin screens."
+      },
+      {
+        "id": "app-database",
+        "kind": "store",
+        "name": "App database (PostgreSQL)",
+        "purpose": "Keeps users, upload records and processing outcomes.",
+        "modules": [
+          "Backend/index.js",
+          "Backend/init-db.js",
+          "Backend/src/dlq.js",
+          "Backend/src/queue.js",
+          "worker/index.js",
+          "worker/src/dlq.js"
+        ]
+      },
+      {
+        "id": "job-queues",
+        "kind": "store",
+        "name": "Job queues (Redis, BullMQ)",
+        "purpose": "Holds the image, PDF and video processing jobs and the dead-letter queue until the worker takes them.",
+        "modules": [
+          "Backend/index.js",
+          "Backend/src/dlq.js",
+          "Backend/src/queue.js",
+          "worker/index.js",
+          "worker/src/dlq.js"
+        ]
+      },
+      {
+        "id": "file-storage",
+        "kind": "store",
+        "name": "Uploaded files (MinIO, S3 API)",
+        "purpose": "Keeps the uploaded files and their processed results.",
+        "modules": [
+          "Backend/src/s3.js",
+          "worker/src/processors/imageProcessor.js",
+          "worker/src/processors/pdfProcessor.js",
+          "worker/src/processors/videoProcessor.js",
+          "worker/src/s3.js"
+        ]
+      }
+    ],
+    "zones": [
+      {
+        "id": "browser-zone",
+        "name": "Frontend (UI)"
+      },
+      {
+        "id": "backend-zone",
+        "name": "Backend service"
+      },
+      {
+        "id": "worker-zone",
+        "name": "Worker service"
+      }
+    ],
+    "links": [
+      {
+        "id": "user->web-app",
+        "from": "user",
+        "to": "web-app",
+        "label": "uploads files, checks progress",
+        "evidence": "entry"
+      },
+      {
+        "id": "admin->web-app",
+        "from": "admin",
+        "to": "web-app",
+        "label": "watches queues and uploads",
+        "evidence": "entry"
+      },
+      {
+        "id": "web-app->backend-api",
+        "from": "web-app",
+        "to": "backend-api",
+        "label": "authorized requests",
+        "evidence": "runtime"
+      },
+      {
+        "id": "backend-api->app-database",
+        "from": "backend-api",
+        "to": "app-database",
+        "label": "reads and writes records",
+        "evidence": "client"
+      },
+      {
+        "id": "backend-api->file-storage",
+        "from": "backend-api",
+        "to": "file-storage",
+        "label": "reads and writes files",
+        "evidence": "client"
+      },
+      {
+        "id": "backend-api->job-queues",
+        "from": "backend-api",
+        "to": "job-queues",
+        "label": "queues files for processing",
+        "async": true,
+        "evidence": "client"
+      },
+      {
+        "id": "job-queues->processing-worker",
+        "from": "job-queues",
+        "to": "processing-worker",
+        "label": "image, PDF and video jobs",
+        "async": true,
+        "evidence": "client"
+      },
+      {
+        "id": "processing-worker->file-storage",
+        "from": "processing-worker",
+        "to": "file-storage",
+        "label": "reads and writes files",
+        "evidence": "client"
+      },
+      {
+        "id": "processing-worker->app-database",
+        "from": "processing-worker",
+        "to": "app-database",
+        "label": "records outcome",
+        "evidence": "client"
+      },
+      {
+        "id": "processing-worker->job-queues",
+        "from": "processing-worker",
+        "to": "job-queues",
+        "label": "moves failed jobs to DLQ",
+        "async": true,
+        "evidence": "client"
+      }
+    ],
+    "centralFlow": {
+      "title": "Life of one file upload",
+      "steps": [
+        {
+          "from": "user",
+          "to": "web-app",
+          "label": "Chooses a file to upload on the upload screen",
+          "modules": [
+            "frontend/src/app/upload/page.tsx"
+          ]
+        },
+        {
+          "from": "web-app",
+          "to": "backend-api",
+          "label": "Starts the upload with the user's credentials",
+          "modules": [
+            "Backend/index.js",
+            "frontend/src/lib/api.ts"
+          ]
+        },
+        {
+          "from": "backend-api",
+          "to": "app-database",
+          "label": "Records the new upload",
+          "modules": [
+            "Backend/index.js"
+          ]
+        },
+        {
+          "from": "web-app",
+          "to": "backend-api",
+          "label": "Reports the upload as complete",
+          "modules": [
+            "frontend/src/lib/api.ts"
+          ]
+        },
+        {
+          "from": "backend-api",
+          "to": "job-queues",
+          "label": "Queues the file for image, PDF or video processing",
+          "modules": [
+            "Backend/src/queue.js"
+          ]
+        },
+        {
+          "from": "job-queues",
+          "to": "processing-worker",
+          "label": "Worker takes the job from its queue",
+          "modules": [
+            "worker/index.js"
+          ]
+        },
+        {
+          "from": "processing-worker",
+          "to": "file-storage",
+          "label": "Reads the file and writes the result",
+          "modules": [
+            "worker/src/processors/imageProcessor.js",
+            "worker/src/processors/pdfProcessor.js",
+            "worker/src/processors/videoProcessor.js"
+          ]
+        },
+        {
+          "from": "processing-worker",
+          "to": "app-database",
+          "label": "Records the processing outcome",
+          "modules": [
+            "worker/index.js"
+          ]
+        },
+        {
+          "from": "web-app",
+          "to": "backend-api",
+          "label": "Asks for upload status",
+          "modules": [
+            "Backend/index.js",
+            "frontend/src/lib/api.ts"
+          ]
+        }
+      ]
+    },
+    "docNotes": [
+      "No design docs were provided, so this picture comes from the code only.",
+      "The zones are the three processes the code declares: frontend, backend and worker. The code does not show where each one is deployed.",
+      "The backend routes for completing an upload, listing uploads, and the admin screens are called by the frontend, but they do not appear in the backend's list of served routes."
+    ]
+  },
+  "facts": {
+    "calls": [
+      {
+        "file": "frontend/src/app/upload/page.tsx",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/app/upload/page.tsx",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/app/uploads/page.tsx",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      },
+      {
+        "file": "frontend/src/lib/api.ts",
+        "servedBy": "Backend/index.js",
+        "via": "http",
+        "service": "Backend"
+      }
+    ],
+    "hostLinks": [],
+    "units": [
+      {
+        "id": "Backend",
+        "kind": "service",
+        "references": []
+      },
+      {
+        "id": "frontend",
+        "kind": "ui",
+        "references": []
+      },
+      {
+        "id": "worker",
+        "kind": "service",
+        "references": []
+      }
+    ],
+    "processes": {
+      "Backend": [
+        "Backend"
+      ],
+      "frontend": [
+        "frontend"
+      ],
+      "worker": [
+        "worker"
+      ]
+    },
+    "unitOfFile": {
+      "Backend/index.js": "Backend",
+      "Backend/init-db.js": "Backend",
+      "Backend/package.json": "Backend",
+      "Backend/setup-cors.js": "Backend",
+      "Backend/src/dlq.js": "Backend",
+      "Backend/src/logger.js": "Backend",
+      "Backend/src/queue.js": "Backend",
+      "Backend/src/s3.js": "Backend",
+      "Backend/test-s3.js": "Backend",
+      "frontend/eslint.config.mjs": "frontend",
+      "frontend/next.config.ts": "frontend",
+      "frontend/package.json": "frontend",
+      "frontend/postcss.config.mjs": "frontend",
+      "frontend/src/app/admin/page.tsx": "frontend",
+      "frontend/src/app/layout.tsx": "frontend",
+      "frontend/src/app/login/page.tsx": "frontend",
+      "frontend/src/app/page.tsx": "frontend",
+      "frontend/src/app/register/page.tsx": "frontend",
+      "frontend/src/app/upload/page.tsx": "frontend",
+      "frontend/src/app/uploads/page.tsx": "frontend",
+      "frontend/src/components/StatusBadge.tsx": "frontend",
+      "frontend/src/components/Topbar.tsx": "frontend",
+      "frontend/src/components/admin/AdminIcons.tsx": "frontend",
+      "frontend/src/components/admin/DLQTab.tsx": "frontend",
+      "frontend/src/components/admin/DeleteConfirmModal.tsx": "frontend",
+      "frontend/src/components/admin/FailedTab.tsx": "frontend",
+      "frontend/src/components/admin/OverviewTab.tsx": "frontend",
+      "frontend/src/components/admin/UploadDetailPanel.tsx": "frontend",
+      "frontend/src/components/admin/UploadsTab.tsx": "frontend",
+      "frontend/src/components/admin/UsersTab.tsx": "frontend",
+      "frontend/src/components/upload/DropZone.tsx": "frontend",
+      "frontend/src/components/upload/FileIcon.tsx": "frontend",
+      "frontend/src/components/upload/FileRow.tsx": "frontend",
+      "frontend/src/components/upload/UserFileDetailPanel.tsx": "frontend",
+      "frontend/src/lib/api.ts": "frontend",
+      "frontend/src/lib/formatters.ts": "frontend",
+      "frontend/src/types/admin.ts": "frontend",
+      "frontend/src/types/upload.ts": "frontend",
+      "worker/index.js": "worker",
+      "worker/package.json": "worker",
+      "worker/src/dlq.js": "worker",
+      "worker/src/logger.js": "worker",
+      "worker/src/metrics.js": "worker",
+      "worker/src/processors/imageProcessor.js": "worker",
+      "worker/src/processors/pdfProcessor.js": "worker",
+      "worker/src/processors/videoProcessor.js": "worker",
+      "worker/src/s3.js": "worker",
+      "worker/src/utils/s3WithTimeout.js": "worker",
+      "worker/src/utils/streamToBuffer.js": "worker"
+    },
+    "messages": [
+      {
+        "file": "Backend/src/dlq.js",
+        "role": "publishes",
+        "topic": "dlq"
+      },
+      {
+        "file": "Backend/src/queue.js",
+        "role": "publishes",
+        "topic": "image-processing"
+      },
+      {
+        "file": "Backend/src/queue.js",
+        "role": "publishes",
+        "topic": "pdf-processing"
+      },
+      {
+        "file": "Backend/src/queue.js",
+        "role": "publishes",
+        "topic": "video-processing"
+      },
+      {
+        "file": "worker/index.js",
+        "role": "consumes",
+        "topic": "image-processing"
+      },
+      {
+        "file": "worker/index.js",
+        "role": "consumes",
+        "topic": "pdf-processing"
+      },
+      {
+        "file": "worker/index.js",
+        "role": "consumes",
+        "topic": "video-processing"
+      },
+      {
+        "file": "worker/src/dlq.js",
+        "role": "publishes",
+        "topic": "dlq"
+      }
+    ],
+    "stores": [
+      {
+        "file": "Backend/index.js",
+        "kind": "PostgreSQL database"
+      },
+      {
+        "file": "Backend/index.js",
+        "kind": "cache"
+      },
+      {
+        "file": "Backend/init-db.js",
+        "kind": "PostgreSQL database"
+      },
+      {
+        "file": "Backend/package.json",
+        "kind": "Redis job queue (BullMQ)"
+      },
+      {
+        "file": "Backend/package.json",
+        "kind": "PostgreSQL database"
+      },
+      {
+        "file": "Backend/src/dlq.js",
+        "kind": "Redis job queue (BullMQ)",
+        "name": "dlq"
+      },
+      {
+        "file": "Backend/src/queue.js",
+        "kind": "Redis job queue (BullMQ)",
+        "name": "image-processing"
+      },
+      {
+        "file": "Backend/src/queue.js",
+        "kind": "Redis job queue (BullMQ)",
+        "name": "pdf-processing"
+      },
+      {
+        "file": "Backend/src/queue.js",
+        "kind": "Redis job queue (BullMQ)",
+        "name": "video-processing"
+      },
+      {
+        "file": "Backend/src/s3.js",
+        "kind": "bucket"
+      },
+      {
+        "file": "worker/index.js",
+        "kind": "Redis job queue (BullMQ)"
+      },
+      {
+        "file": "worker/index.js",
+        "kind": "PostgreSQL database"
+      },
+      {
+        "file": "worker/index.js",
+        "kind": "cache"
+      },
+      {
+        "file": "worker/package.json",
+        "kind": "Redis job queue (BullMQ)"
+      },
+      {
+        "file": "worker/package.json",
+        "kind": "PostgreSQL database"
+      },
+      {
+        "file": "worker/src/dlq.js",
+        "kind": "Redis job queue (BullMQ)",
+        "name": "dlq"
+      },
+      {
+        "file": "worker/src/s3.js",
+        "kind": "bucket"
+      }
+    ],
+    "endpoints": [
+      {
+        "file": "Backend/index.js",
+        "method": "GET",
+        "path": "/health"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "POST",
+        "path": "/auth/register"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "POST",
+        "path": "/auth/login"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "POST",
+        "path": "/uploads/start"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "GET",
+        "path": "/uploads/:id"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "GET",
+        "path": "/uploads/:id/stream"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "POST",
+        "path": "/uploads/complete"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "GET",
+        "path": "/uploads/:id/download"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "GET",
+        "path": "/uploads/:id/preview"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "GET",
+        "path": "/uploads"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "DELETE",
+        "path": "/uploads/:id"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "GET",
+        "path": "/admin/uploads"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "GET",
+        "path": "/admin/metrics"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "GET",
+        "path": "/admin/failed"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "GET",
+        "path": "/admin/dlq"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "DELETE",
+        "path": "/admin/uploads/:id"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "GET",
+        "path": "/admin/uploads/:id"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "GET",
+        "path": "/admin/users"
+      },
+      {
+        "file": "Backend/index.js",
+        "method": "POST",
+        "path": "/admin/dlq/:jobId/replay"
+      },
+      {
+        "file": "frontend/src/components/Topbar.tsx",
+        "method": "ANY",
+        "path": "/upload"
+      },
+      {
+        "file": "frontend/src/components/Topbar.tsx",
+        "method": "ANY",
+        "path": "/uploads"
+      },
+      {
+        "file": "frontend/src/components/Topbar.tsx",
+        "method": "ANY",
+        "path": "/admin"
+      },
+      {
+        "file": "frontend/src/components/Topbar.tsx",
+        "method": "ANY",
+        "path": "/login"
+      }
+    ],
+    "workers": [
+      {
+        "file": "Backend/index.js",
+        "kind": "timer"
+      },
+      {
+        "file": "frontend/src/app/admin/page.tsx",
+        "kind": "timer"
+      },
+      {
+        "file": "worker/index.js",
+        "kind": "timer"
+      },
+      {
+        "file": "worker/index.js",
+        "kind": "queue"
+      },
+      {
+        "file": "worker/index.js",
+        "kind": "queue"
+      },
+      {
+        "file": "worker/index.js",
+        "kind": "queue"
+      }
+    ],
+    "resources": [
+      {
+        "id": "postgres",
+        "name": "postgres",
+        "kind": "database",
+        "usedBy": []
+      },
+      {
+        "id": "redis",
+        "name": "redis",
+        "kind": "cache",
+        "usedBy": []
+      },
+      {
+        "id": "minio",
+        "name": "minio",
+        "kind": "storage",
+        "usedBy": []
+      }
+    ],
+    "outsideSystems": {
+      "Backend/index.js": [
+        "sql-database",
+        "blob-storage",
+        "redis-cache"
+      ],
+      "Backend/init-db.js": [
+        "sql-database"
+      ],
+      "Backend/setup-cors.js": [
+        "blob-storage"
+      ],
+      "Backend/src/s3.js": [
+        "blob-storage"
+      ],
+      "Backend/test-s3.js": [
+        "blob-storage"
+      ],
+      "frontend/src/app/upload/page.tsx": [
+        "http-api"
+      ],
+      "frontend/src/app/uploads/page.tsx": [
+        "http-api"
+      ],
+      "frontend/src/lib/api.ts": [
+        "http-api"
+      ],
+      "worker/index.js": [
+        "sql-database",
+        "redis-cache"
+      ],
+      "worker/src/processors/imageProcessor.js": [
+        "blob-storage"
+      ],
+      "worker/src/processors/pdfProcessor.js": [
+        "blob-storage"
+      ],
+      "worker/src/processors/videoProcessor.js": [
+        "filesystem",
+        "blob-storage"
+      ],
+      "worker/src/s3.js": [
+        "blob-storage"
+      ],
+      "worker/src/utils/s3WithTimeout.js": [
+        "blob-storage"
+      ]
+    }
+  }
+}

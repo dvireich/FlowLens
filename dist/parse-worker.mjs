@@ -642,7 +642,22 @@ var en = {
       method: "Method",
       handoff: "Handoff",
       call: "Call",
-      suggestion: "Suggestion"
+      suggestion: "Suggestion",
+      systemFlow: "How a request flows"
+    },
+    systemFlow: {
+      sentence: plural({ one: "{count} step from start to finish, each read from the code.", other: "{count} steps from start to finish, each read from the code." }),
+      steps: "Step by step",
+      stepTitle: "Step {number}: {from} to {to}",
+      code: "The code that does it",
+      previous: "Previous step",
+      next: "Next step"
+    },
+    systemNode: {
+      actor: "Starts work in the system.",
+      store: "Where the system keeps data.",
+      external: "A service outside this code that it calls.",
+      usedBy: "The code that uses it"
     },
     layer: {
       modulesChanged: plural({
@@ -1141,6 +1156,17 @@ var en = {
       beside: "Beside"
     },
     flyTo: "Fly to {name}",
+    system: {
+      kinds: {
+        actor: "Starts work",
+        store: "Keeps data",
+        external: "Outside service"
+      },
+      nodeTitle: "{kind}: {name}",
+      zoneTitle: "Runs inside {name}",
+      linkTitle: "{from} \u2192 {to}: {label}",
+      flowChipTitle: "Follow {title} step by step"
+    },
     entry: {
       startsHere: "Starts here",
       from: "From {name}",
@@ -1178,6 +1204,10 @@ var en = {
       roughMeanwhile: "A rough map meanwhile; its names are guesses",
       updatingTitle: "Updating the map with AI",
       updatingPhase: "This map stays until the AI's new reading is ready",
+      pictureTitle: "Drawing the system picture of {repo}",
+      picturePhase: "The map is ready; the picture of the running system comes next",
+      pictureFailedTitle: "No picture of the running system yet",
+      pictureFailed: "The map is ready, but the AI couldn't draw the system picture of {repo} this time",
       ready: "The map is ready: AI understood {repo}'s real parts.",
       roughTitle: "Rough map without AI",
       roughTag: "Rough map",
@@ -3112,7 +3142,22 @@ var he = {
       method: "\u05DE\u05EA\u05D5\u05D3\u05D4",
       handoff: "\u05D4\u05E2\u05D1\u05E8\u05D4",
       call: "\u05E7\u05E8\u05D9\u05D0\u05D4",
-      suggestion: "\u05D4\u05E6\u05E2\u05D4"
+      suggestion: "\u05D4\u05E6\u05E2\u05D4",
+      systemFlow: "\u05D0\u05D9\u05DA \u05D1\u05E7\u05E9\u05D4 \u05E2\u05D5\u05D1\u05E8\u05EA \u05D1\u05DE\u05E2\u05E8\u05DB\u05EA"
+    },
+    systemFlow: {
+      sentence: plural({ one: "\u05E9\u05DC\u05D1 \u05D0\u05D7\u05D3 \u05DE\u05D4\u05D4\u05EA\u05D7\u05DC\u05D4 \u05D5\u05E2\u05D3 \u05D4\u05E1\u05D5\u05E3, \u05DB\u05E4\u05D9 \u05E9\u05D4\u05D5\u05D0 \u05D1\u05E7\u05D5\u05D3.", two: "\u05E9\u05E0\u05D9 \u05E9\u05DC\u05D1\u05D9\u05DD \u05DE\u05D4\u05D4\u05EA\u05D7\u05DC\u05D4 \u05D5\u05E2\u05D3 \u05D4\u05E1\u05D5\u05E3, \u05DB\u05DC \u05D0\u05D7\u05D3 \u05DB\u05E4\u05D9 \u05E9\u05D4\u05D5\u05D0 \u05D1\u05E7\u05D5\u05D3.", other: "{count} \u05E9\u05DC\u05D1\u05D9\u05DD \u05DE\u05D4\u05D4\u05EA\u05D7\u05DC\u05D4 \u05D5\u05E2\u05D3 \u05D4\u05E1\u05D5\u05E3, \u05DB\u05DC \u05D0\u05D7\u05D3 \u05DB\u05E4\u05D9 \u05E9\u05D4\u05D5\u05D0 \u05D1\u05E7\u05D5\u05D3." }),
+      steps: "\u05E9\u05DC\u05D1 \u05D0\u05D7\u05E8 \u05E9\u05DC\u05D1",
+      stepTitle: "\u05E9\u05DC\u05D1 {number}: {from} \u05D0\u05DC {to}",
+      code: "\u05D4\u05E7\u05D5\u05D3 \u05E9\u05E2\u05D5\u05E9\u05D4 \u05D0\u05EA \u05D6\u05D4",
+      previous: "\u05D4\u05E9\u05DC\u05D1 \u05D4\u05E7\u05D5\u05D3\u05DD",
+      next: "\u05D4\u05E9\u05DC\u05D1 \u05D4\u05D1\u05D0"
+    },
+    systemNode: {
+      actor: "\u05DE\u05EA\u05D7\u05D9\u05DC \u05E2\u05D1\u05D5\u05D3\u05D4 \u05D1\u05DE\u05E2\u05E8\u05DB\u05EA.",
+      store: "\u05D4\u05DE\u05E7\u05D5\u05DD \u05E9\u05D1\u05D5 \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05E9\u05D5\u05DE\u05E8\u05EA \u05DE\u05D9\u05D3\u05E2.",
+      external: "\u05E9\u05D9\u05E8\u05D5\u05EA \u05DE\u05D7\u05D5\u05E5 \u05DC\u05E7\u05D5\u05D3 \u05D4\u05D6\u05D4 \u05E9\u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05E4\u05D5\u05E0\u05D4 \u05D0\u05DC\u05D9\u05D5.",
+      usedBy: "\u05D4\u05E7\u05D5\u05D3 \u05E9\u05DE\u05E9\u05EA\u05DE\u05E9 \u05D1\u05D5"
     },
     layer: {
       modulesChanged: plural({
@@ -3617,6 +3662,17 @@ var he = {
       beside: "\u05E9\u05DB\u05E0\u05D4"
     },
     flyTo: "\u05DE\u05E2\u05D1\u05E8 \u05D0\u05DC {name}",
+    system: {
+      kinds: {
+        actor: "\u05DE\u05EA\u05D7\u05D9\u05DC \u05D0\u05EA \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4",
+        store: "\u05E9\u05D5\u05DE\u05E8 \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD",
+        external: "\u05E9\u05D9\u05E8\u05D5\u05EA \u05D7\u05D9\u05E6\u05D5\u05E0\u05D9"
+      },
+      nodeTitle: "{kind}: {name}",
+      zoneTitle: "\u05E8\u05E5 \u05D1\u05EA\u05D5\u05DA {name}",
+      linkTitle: "{from} \u2190 {to}: {label}",
+      flowChipTitle: "\u05DC\u05E2\u05E7\u05D5\u05D1 \u05D0\u05D7\u05E8\u05D9 {title} \u05E9\u05DC\u05D1 \u05D0\u05D7\u05E8 \u05E9\u05DC\u05D1"
+    },
     entry: {
       startsHere: "\u05DE\u05EA\u05D7\u05D9\u05DC \u05DB\u05D0\u05DF",
       from: "\u05DE\u05EA\u05D5\u05DA {name}",
@@ -3656,6 +3712,10 @@ var he = {
       roughMeanwhile: "\u05DE\u05E4\u05D4 \u05D2\u05E1\u05D4 \u05D1\u05D9\u05E0\u05EA\u05D9\u05D9\u05DD, \u05D5\u05D4\u05E9\u05DE\u05D5\u05EA \u05D1\u05D4 \u05D4\u05DD \u05E0\u05D9\u05D7\u05D5\u05E9\u05D9\u05DD",
       updatingTitle: "\u05DE\u05E2\u05D3\u05DB\u05E0\u05D9\u05DD \u05D0\u05EA \u05D4\u05DE\u05E4\u05D4 \u05D1\u05E2\u05D6\u05E8\u05EA AI",
       updatingPhase: "\u05D4\u05DE\u05E4\u05D4 \u05D4\u05D6\u05D5 \u05E0\u05E9\u05D0\u05E8\u05EA \u05E2\u05D3 \u05E9\u05D4\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D4\u05D7\u05D3\u05E9\u05D4 \u05E9\u05DC \u05D4-AI \u05EA\u05D4\u05D9\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4",
+      pictureTitle: "\u05DE\u05E6\u05D9\u05D9\u05E8\u05D9\u05DD \u05D0\u05EA \u05EA\u05DE\u05D5\u05E0\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05E9\u05DC {repo}",
+      picturePhase: "\u05D4\u05DE\u05E4\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4, \u05D5\u05EA\u05DE\u05D5\u05E0\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05D1\u05D6\u05DE\u05DF \u05E8\u05D9\u05E6\u05D4 \u05EA\u05D2\u05D9\u05E2 \u05DE\u05D9\u05D3 \u05D0\u05D7\u05E8\u05D9\u05D4",
+      pictureFailedTitle: "\u05E2\u05D3\u05D9\u05D9\u05DF \u05D0\u05D9\u05DF \u05EA\u05DE\u05D5\u05E0\u05D4 \u05E9\u05DC \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05D1\u05D6\u05DE\u05DF \u05E8\u05D9\u05E6\u05D4",
+      pictureFailed: "\u05D4\u05DE\u05E4\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4, \u05D0\u05D1\u05DC \u05D4-AI \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05D4\u05E4\u05E2\u05DD \u05DC\u05E6\u05D9\u05D9\u05E8 \u05D0\u05EA \u05EA\u05DE\u05D5\u05E0\u05EA \u05D4\u05DE\u05E2\u05E8\u05DB\u05EA \u05E9\u05DC {repo}",
       ready: "\u05D4\u05DE\u05E4\u05D4 \u05DE\u05D5\u05DB\u05E0\u05D4: \u05D4-AI \u05D4\u05D1\u05D9\u05DF \u05D0\u05EA \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05D4\u05D0\u05DE\u05D9\u05EA\u05D9\u05D9\u05DD \u05E9\u05DC {repo}.",
       roughTitle: "\u05DE\u05E4\u05D4 \u05D2\u05E1\u05D4, \u05D1\u05DC\u05D9 AI",
       roughTag: "\u05DE\u05E4\u05D4 \u05D2\u05E1\u05D4",

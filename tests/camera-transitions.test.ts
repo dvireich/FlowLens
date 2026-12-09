@@ -29,6 +29,9 @@ function layout(focusId: string | null, layers: PositionedLayer[]): Architecture
     modules: [],
     sections: [],
     placeholders: [],
+    systemNodes: [],
+    systemLinks: [],
+    zones: [],
     worldBounds: box,
     focusBounds: box,
     focusId

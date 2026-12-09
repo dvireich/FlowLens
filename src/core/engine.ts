@@ -28,11 +28,18 @@ import {
 import type { ParsedFileResult } from "./analyzer/polyglot-parser.js";
 import { buildDeterministicArchitecture } from "./architecture-clustering.js";
 import { type ArchitectureEvidence, collectArchitectureEvidence } from "./architecture-model.js";
+import { readDesignDocs, type DesignDocSection } from "./design-docs.js";
+import { collectRuntimeFacts, hasRuntimeFacts, type RuntimeFacts } from "./runtime-facts.js";
+
 import {
   architectureNeedsAi,
   estimateArchitectureDuration,
+  estimateSystemPictureDuration,
+  forgetSystemPictureFailure,
   loadCachedArchitecture,
-  refineArchitectureWithAi
+  refineArchitectureWithAi,
+  systemFingerprintOf,
+  systemPictureState
 } from "./architecture-operation.js";
 import { SharedAiRun } from "./shared-ai-run.js";
 import { targetKey } from "./target-key.js";
@@ -89,7 +96,6 @@ import {
   type WalkOperationOutput
 } from "./run-simulation.js";
 import type { OperationPromptRunner } from "./comprehension-operation.js";
-import { readDesignDocs } from "./design-docs.js";
 import {
   buildLayerExplanationInput,
   fallbackLayerExplanation,
@@ -179,6 +185,26 @@ function mentionsName(words: string, name: string): boolean {
 function partPrint(layer: ArchitectureLayerNode | undefined): string {
   return layer ? createHash("sha1").update(filesInLayer(layer).slice().sort().join("\n")).digest("hex").slice(0, 16) : "";
 }
+/** The repository's design docs are read as a hint unless `MOLECODE_READ_DESIGN_DOCS=0` (code alone, as the evaluation reads it). */
+function designDocsEnabled(): boolean {
+  return process.env.MOLECODE_READ_DESIGN_DOCS !== "0";
+}
+
+/**
+ * The previous AI map kept on screen while the AI reads again: its system picture stays only when
+ * it was drawn from exactly this evidence, never over code it does not describe.
+ */
+function withoutStalePicture(model: ArchitectureModel, evidence: ArchitectureEvidence): ArchitectureModel {
+  if (!model.system || model.systemFingerprint === systemFingerprintOf(evidence)) return model;
+  const { system: _stale, systemFingerprint: _drawnFrom, ...tree } = model;
+  return tree;
+}
+
+/** The AI reads' progress, on stderr unless `MOLECODE_AI_LOG=0`. */
+function aiLog(message: string): void {
+  if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode:ai] ${message}\n`);
+}
+
 /** How many revisions of a draft Undo can step back through. */
 const MAX_DRAFT_REVISIONS = 20;
 
@@ -326,6 +352,10 @@ interface EngineAnalysis {
   productNames: string[];
   /** The project's own description (package.json, README), as written: evidence in any language. */
   projectDescription: string;
+  /** What the code says about the running system (processes, routes, calls, stores), read deterministically. */
+  runtime?: RuntimeFacts;
+  /** The repository's own design docs, an optional hint (off with `MOLECODE_READ_DESIGN_DOCS=0`). */
+  designDocs?: DesignDocSection[];
   prefetchScheduled: boolean;
   /**
    * Exactly which code this analysis read: the commits behind its refs (the working tree stays
@@ -468,7 +498,10 @@ function extractHumanProjectPurpose(
   return "";
 }
 
-/** One architecture read per module set and language. */
+/**
+ * One tree read per module set and language. The system picture is drawn after the tree, for the
+ * newest runtime facts: a route saved during a tree read joins that read instead of starting another.
+ */
 function architectureRunKey(evidence: ArchitectureEvidence): string {
   return `${evidence.signature}:${evidence.language ?? ""}`;
 }
@@ -768,7 +801,7 @@ export class MoleCodeEngine extends EventEmitter {
     const openPullRequests = listForgeOpenPullRequests(resolvedTarget.repoPath, resolvedTarget.forge).catch(
       () => []
     );
-    const [analysis, capabilities] = await Promise.all([
+    const [analysis, capabilities, runtime, designDocs] = await Promise.all([
       analyzeRepositoryGraph(readAt, {
         forceWorkers: this.forceWorkers,
         onProgress: progress ? (done, total) => progress.report({ phase: "reading", done, total }) : undefined,
@@ -783,7 +816,11 @@ export class MoleCodeEngine extends EventEmitter {
             }
           : undefined
       }),
-      detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge)
+      detectEnvironmentCapabilities(resolvedTarget.repoPath, resolvedTarget.forge),
+      // Read beside the graph: routes, clients, hosts and stores say how the system runs.
+      // Both read the same code as the graph: the commit a pull request or branch is read at, or the working tree.
+      collectRuntimeFacts(resolvedTarget.repoPath, { revision: readAt.headRef, log: aiLog }).catch(() => undefined),
+      designDocsEnabled() ? readDesignDocs(resolvedTarget.repoPath, readAt.headRef).catch(() => []) : Promise.resolve([])
     ]);
     // The map never waits for the forge: pull requests that arrive later join the target on screen.
     const listed = await Promise.race([openPullRequests, Promise.resolve(null)]);
@@ -801,6 +838,9 @@ export class MoleCodeEngine extends EventEmitter {
       proseContext: analysis.proseContext,
       productNames: readProductNames(resolvedTarget.repoPath),
       projectDescription: readProjectDescription(resolvedTarget.repoPath, resolvedTarget.repoName),
+      // A library with no running system to speak of has no runtime facts, and no system picture to draw.
+      ...(hasRuntimeFacts(runtime) ? { runtime } : {}),
+      designDocs,
       prefetchScheduled: false,
       revision: { head: readAt.headRef, base: readAt.baseRef, files: analysis.headFileVersions }
     };
@@ -896,6 +936,8 @@ export class MoleCodeEngine extends EventEmitter {
     // can be shown as a purpose is decided where it is shown.
     const evidence = collectArchitectureEvidence(snapshot);
     if (analysis.projectDescription) evidence.projectPurpose = analysis.projectDescription;
+    if (analysis.runtime) evidence.runtime = analysis.runtime;
+    if (analysis.designDocs && analysis.designDocs.length > 0) evidence.designDocs = analysis.designDocs;
     const architecture = loadCachedArchitecture(evidence) ?? buildDeterministicArchitecture(evidence);
     const semanticSignature = computeSemanticSignature(snapshot);
     const enrichment = loadCachedSemanticEnrichment(semanticSignature);
@@ -931,7 +973,7 @@ export class MoleCodeEngine extends EventEmitter {
       this.architectureAiAvailable &&
       architectureNeedsAi(view.evidence) &&
       !this.architectureFailures.has(architectureRunKey(view.evidence));
-    this.architecture = keepPrevious ? previous : view.architecture;
+    this.architecture = keepPrevious ? withoutStalePicture(previous, view.evidence) : view.architecture;
     this.deterministicArchitecture = view.architecture;
 
     const primary: Array<Promise<unknown>> = [];
@@ -940,7 +982,7 @@ export class MoleCodeEngine extends EventEmitter {
       // semantic enrichment starts only once it lands, instead of competing with it for the provider.
       const evidence = view.evidence;
       const architectureRead =
-        view.architecture.source === "deterministic"
+        view.architecture.source === "deterministic" || systemPictureState(evidence) === "missing"
           ? this.refineArchitectureInBackground(evidence, view.analysis.target.repoPath, this.architectureOnScreen(evidence))
           : Promise.resolve();
       this.foregroundArchitectureRead = architectureRead;
@@ -1066,7 +1108,7 @@ export class MoleCodeEngine extends EventEmitter {
       if (language === this.snapshot?.language) continue;
       const view = this.buildView(analysis, language);
       const stillWanted = (): boolean => !this.disposed && this.analysis === analysis;
-      if (view.architecture.source === "deterministic") {
+      if (view.architecture.source === "deterministic" || systemPictureState(view.evidence) === "missing") {
         await this.yieldToForegroundArchitecture();
         if (!stillWanted()) return;
         await this.refineArchitectureInBackground(view.evidence, analysis.target.repoPath, stillWanted);
@@ -1128,8 +1170,13 @@ export class MoleCodeEngine extends EventEmitter {
       model.source === "ai" &&
       (model.signature !== evidence.signature ||
         (model.language !== undefined && evidence.language !== undefined && model.language !== evidence.language));
-    if (model.source === "ai" && !updating) return undefined;
     const clock = this.architectureRunClock.get(key);
+    if (model.source === "ai" && !updating) {
+      // The AI's tree is on screen; only the system picture around it may still be coming, or have failed.
+      if (!evidence.runtime || model.system) return undefined;
+      if (clock) return { state: "reading", ...clock, moduleCount: evidence.modules.length, updating: true, drawingPicture: true };
+      return systemPictureState(evidence) === "failed" ? { state: "failed", updating: true, drawingPicture: true } : undefined;
+    }
     if (clock) {
       return { state: "reading", ...clock, moduleCount: evidence.modules.length, ...(updating ? { updating } : {}) };
     }
@@ -1153,6 +1200,7 @@ export class MoleCodeEngine extends EventEmitter {
     const evidence = this.latestArchitectureEvidence;
     if (!evidence || !this.architectureAiAvailable || !this.snapshot) return false;
     this.architectureFailures.delete(architectureRunKey(evidence));
+    forgetSystemPictureFailure(evidence);
     const read = this.refineArchitectureInBackground(
       evidence,
       this.snapshot.target.repoPath,
@@ -1193,15 +1241,15 @@ export class MoleCodeEngine extends EventEmitter {
       this.architectureRuns.delete(runKey);
       this.architectureRunClock.delete(runKey);
     };
+    // With the AI's tree already kept, only the picture is drawn: it says about how long that takes.
+    const pictureOnly = loadCachedArchitecture(evidence) !== null;
     this.architectureRunClock.set(runKey, {
       startedAt: Date.now(),
-      estimateMs: estimateArchitectureDuration(evidence.modules.length)
+      estimateMs: pictureOnly ? estimateSystemPictureDuration() : estimateArchitectureDuration(evidence.modules.length)
     });
     const run = refineArchitectureWithAi(evidence, this.aiCompleteFn ?? completePrompt, {
       cwd: repoPath,
-      log: (message) => {
-        if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode:ai] ${message}\n`);
-      },
+      log: aiLog,
       beforeEachCall: async () => {
         stopped = this.disposed || !shared.wanted();
         if (stopped) leave();
@@ -1236,8 +1284,17 @@ export class MoleCodeEngine extends EventEmitter {
           return;
         }
         if (!onScreen || latest!.signature !== model.signature) return;
-        this.architecture = loadCachedArchitecture(latest!) ?? model;
+        this.architecture = withoutStalePicture(loadCachedArchitecture(latest!) ?? model, latest!);
         this.publish(this.snapshot!);
+        // The runtime facts changed while this read ran (a route saved midway): draw the picture
+        // once more, for the code as it is now. The tree is kept, so only the picture is asked for.
+        const newer =
+          latest!.runtime !== undefined &&
+          systemFingerprintOf(latest!) !== systemFingerprintOf(evidence) &&
+          systemPictureState(latest!) === "missing";
+        if (newer) {
+          void this.refineArchitectureInBackground(latest!, this.snapshot!.target.repoPath, this.architectureOnScreen(latest!));
+        }
       });
     this.architectureRuns.set(runKey, shared.start(run));
     return run;

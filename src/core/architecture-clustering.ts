@@ -32,6 +32,8 @@ import {
 export const ARCHITECTURE_LIMITS = {
   /** The top level is the big picture: 3 to 7 layers. */
   topMinChildren: 3,
+  /** The AI's top level is the system's running parts, the boxes of the authors' first diagram: up to 9. */
+  topMaxChildren: 9,
   innerMinChildren: 2,
   maxChildren: 7,
   /** The deterministic builder stops splitting at this many files. */

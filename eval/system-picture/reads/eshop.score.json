@@ -1,0 +1,542 @@
+{
+  "repo": "eshop",
+  "split": "tune",
+  "components": {
+    "recall": 0.75,
+    "precision": 1,
+    "extraLayers": [],
+    "report": [
+      {
+        "key": "mobile-app",
+        "layers": [
+          "Mobile and hybrid apps",
+          "Basket"
+        ],
+        "share": 0.9859154929577465,
+        "found": true
+      },
+      {
+        "key": "mobile-bff",
+        "layers": [
+          "Event bus and hosting setup"
+        ],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "webapp",
+        "layers": [
+          "Web store"
+        ],
+        "share": 1,
+        "found": true
+      },
+      {
+        "key": "identity-api",
+        "layers": [
+          "Identity"
+        ],
+        "share": 1,
+        "found": true
+      },
+      {
+        "key": "catalog-api",
+        "layers": [
+          "Catalog"
+        ],
+        "share": 1,
+        "found": true
+      },
+      {
+        "key": "ordering-api",
+        "layers": [
+          "Ordering"
+        ],
+        "share": 1,
+        "found": true
+      },
+      {
+        "key": "order-processor",
+        "layers": [
+          "Order and payment processors"
+        ],
+        "share": 1,
+        "found": true
+      },
+      {
+        "key": "basket-api",
+        "layers": [
+          "Basket"
+        ],
+        "share": 1,
+        "found": true
+      },
+      {
+        "key": "payment-processor",
+        "layers": [
+          "Order and payment processors"
+        ],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "webhooks-api",
+        "layers": [
+          "Webhooks"
+        ],
+        "share": 1,
+        "found": true
+      },
+      {
+        "key": "webhook-client",
+        "layers": [
+          "Webhooks"
+        ],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "observability",
+        "layers": [
+          "Event bus and hosting setup"
+        ],
+        "share": 1,
+        "found": true
+      }
+    ]
+  },
+  "actors": {
+    "found": 1,
+    "of": 1
+  },
+  "stores": {
+    "found": 3,
+    "of": 6
+  },
+  "externals": {
+    "found": 0,
+    "of": 1
+  },
+  "mapping": {
+    "direct": {
+      "web-store": "webapp",
+      "identity": "identity-api",
+      "catalog": "catalog-api",
+      "ordering": "ordering-api",
+      "mobile-apps": "mobile-app",
+      "shared-platform": "observability",
+      "basket": "basket-api",
+      "webhooks": "webhooks-api",
+      "order-payment-processors": "order-processor",
+      "basket-redis": "basket-redis",
+      "postgres-databases": "ordering-db",
+      "event-bus": "event-bus",
+      "customer-web": "browser"
+    },
+    "merged": {
+      "order-payment-processors": [
+        "payment-processor"
+      ],
+      "webhooks": [
+        "webhook-client"
+      ],
+      "shared-platform": [
+        "mobile-bff"
+      ],
+      "postgres-databases": [
+        "catalog-db",
+        "webhooks-db",
+        "identity-db"
+      ]
+    }
+  },
+  "edges": {
+    "recall": 0.42857142857142855,
+    "recallUndirected": 0.4642857142857143,
+    "precision": 0.8,
+    "mergedMatches": 2,
+    "mergedMatchesReversed": 0,
+    "precisionWithMerged": 0.9333333333333333,
+    "labelAgreement": 0.7916666666666666,
+    "labelsJudged": true,
+    "report": [
+      {
+        "key": "mobile-app ΓåÆ mobile-bff (app API calls)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "mobile-apps (mobile-app) and shared-platform (mobile-bff) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "browser ΓåÆ webapp (browse and shop)",
+        "mark": "Γ£ô",
+        "matched": [
+          "customer-web ΓåÆ web-store \"browse, basket, checkout\""
+        ],
+        "why": "browser = actor \"Shopper on the website\" by name; webapp = layer \"Web store\" holds 100% of webapp's files"
+      },
+      {
+        "key": "mobile-bff ΓåÆ identity-api (sign-in)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "shared-platform (mobile-bff) and identity (identity-api) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "mobile-bff ΓåÆ catalog-api (catalog requests)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "shared-platform (mobile-bff) and catalog (catalog-api) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "mobile-bff ΓåÆ ordering-api (order requests)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "shared-platform (mobile-bff) and ordering (ordering-api) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "mobile-bff ΓåÆ basket-api (basket calls (gRPC))",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "shared-platform (mobile-bff) and basket (basket-api) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "webapp ΓåÆ identity-api (sign-in)",
+        "mark": "Γ£ô",
+        "matched": [
+          "web-store ΓåÆ identity \"sign in\""
+        ],
+        "why": "webapp = layer \"Web store\" holds 100% of webapp's files; identity-api = layer \"Identity\" holds 100% of identity-api's files"
+      },
+      {
+        "key": "webapp ΓåÆ catalog-api (catalog requests)",
+        "mark": "Γ£ô",
+        "matched": [
+          "web-store ΓåÆ catalog \"browse products\""
+        ],
+        "why": "webapp = layer \"Web store\" holds 100% of webapp's files; catalog-api = layer \"Catalog\" holds 100% of catalog-api's files"
+      },
+      {
+        "key": "webapp ΓåÆ ordering-api (order requests)",
+        "mark": "Γ£ô",
+        "matched": [
+          "web-store ΓåÆ ordering \"place and view orders\""
+        ],
+        "why": "webapp = layer \"Web store\" holds 100% of webapp's files; ordering-api = layer \"Ordering\" holds 100% of ordering-api's files"
+      },
+      {
+        "key": "webapp ΓåÆ basket-api (basket calls (gRPC))",
+        "mark": "Γ£ô",
+        "matched": [
+          "web-store ΓåÆ basket \"reads and updates basket\""
+        ],
+        "why": "webapp = layer \"Web store\" holds 100% of webapp's files; basket-api = layer \"Basket\" holds 100% of basket-api's files"
+      },
+      {
+        "key": "identity-api ΓåÆ identity-db (users and logins)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "identity (identity-api) and postgres-databases (identity-db) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "catalog-api ΓåÆ catalog-db (catalog items)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "catalog (catalog-api) and postgres-databases (catalog-db) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "ordering-api ΓåÆ ordering-db (orders)",
+        "mark": "Γ£ô",
+        "matched": [
+          "ordering ΓåÆ postgres-databases \"reads and writes orders\""
+        ],
+        "why": "ordering-api = layer \"Ordering\" holds 100% of ordering-api's files; ordering-db = store \"Shop databases (PostgreSQL)\" by name"
+      },
+      {
+        "key": "order-processor ΓåÆ ordering-db (orders)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "order-payment-processors (order-processor) and postgres-databases (ordering-db) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "basket-api ΓåÆ basket-redis (baskets)",
+        "mark": "Γ£ô",
+        "matched": [
+          "basket ΓåÆ basket-redis \"reads and writes\""
+        ],
+        "why": "basket-api = layer \"Basket\" holds 100% of basket-api's files; basket-redis = store \"Baskets (Redis)\" by its files (100%)"
+      },
+      {
+        "key": "webhook-client ΓåÆ webhooks-api (webhook subscriptions)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "webhooks (webhook-client) and webhooks (webhooks-api) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "webhooks-api ΓåÆ webhooks-db (subscriptions)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "webhooks (webhooks-api) and postgres-databases (webhooks-db) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "catalog-api ΓåÆ event-bus (integration events)",
+        "mark": "Γåö",
+        "matched": [
+          "event-bus ΓåÆ catalog \"orders to check stock\""
+        ],
+        "why": "catalog-api = layer \"Catalog\" holds 100% of catalog-api's files; event-bus = store \"Event bus (RabbitMQ)\" by name"
+      },
+      {
+        "key": "ordering-api ΓåÆ event-bus (integration events)",
+        "mark": "Γ£ô",
+        "matched": [
+          "ordering ΓåÆ event-bus \"publishes order events\""
+        ],
+        "why": "ordering-api = layer \"Ordering\" holds 100% of ordering-api's files; event-bus = store \"Event bus (RabbitMQ)\" by name"
+      },
+      {
+        "key": "event-bus ΓåÆ catalog-api (integration events)",
+        "mark": "Γ£ô",
+        "matched": [
+          "event-bus ΓåÆ catalog \"orders to check stock\""
+        ],
+        "why": "event-bus = store \"Event bus (RabbitMQ)\" by name; catalog-api = layer \"Catalog\" holds 100% of catalog-api's files"
+      },
+      {
+        "key": "event-bus ΓåÆ ordering-api (integration events)",
+        "mark": "Γ£ô",
+        "matched": [
+          "event-bus ΓåÆ ordering \"stock, payment, grace results\""
+        ],
+        "why": "event-bus = store \"Event bus (RabbitMQ)\" by name; ordering-api = layer \"Ordering\" holds 100% of ordering-api's files"
+      },
+      {
+        "key": "event-bus ΓåÆ basket-api (integration events)",
+        "mark": "Γ£ô",
+        "matched": [
+          "event-bus ΓåÆ basket \"order started\""
+        ],
+        "why": "event-bus = store \"Event bus (RabbitMQ)\" by name; basket-api = layer \"Basket\" holds 100% of basket-api's files"
+      },
+      {
+        "key": "event-bus ΓåÆ payment-processor (integration events)",
+        "mark": "Γëê",
+        "matched": [
+          "event-bus ΓåÆ order-payment-processors \"stock confirmed\""
+        ],
+        "why": "event-bus = store \"Event bus (RabbitMQ)\" by name; payment-processor = merged layer \"Order and payment processors\" also holds 100% of payment-processor's files"
+      },
+      {
+        "key": "payment-processor ΓåÆ event-bus (payment result events)",
+        "mark": "Γëê",
+        "matched": [
+          "order-payment-processors ΓåÆ event-bus \"grace and payment results\""
+        ],
+        "why": "payment-processor = merged layer \"Order and payment processors\" also holds 100% of payment-processor's files; event-bus = store \"Event bus (RabbitMQ)\" by name"
+      },
+      {
+        "key": "event-bus ΓåÆ webapp (order status events)",
+        "mark": "Γ£ô",
+        "matched": [
+          "event-bus ΓåÆ web-store \"order status updates\""
+        ],
+        "why": "event-bus = store \"Event bus (RabbitMQ)\" by name; webapp = layer \"Web store\" holds 100% of webapp's files"
+      },
+      {
+        "key": "event-bus ΓåÆ webhooks-api (integration events)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "event-bus (event-bus) and webhooks (webhooks-api) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "catalog-api ΓåÆ openai (AI model calls (optional))",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for openai"
+      },
+      {
+        "key": "webapp ΓåÆ openai (AI model calls (optional))",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for openai"
+      }
+    ]
+  },
+  "sequence": {
+    "similarity": 0.375,
+    "predicted": [
+      "browser>webapp",
+      "webapp>ordering-api",
+      "ordering-api>ordering-db",
+      "ordering-api>event-bus",
+      "event-bus>basket-api",
+      "order-processor>event-bus",
+      "event-bus>ordering-api",
+      "ordering-api>event-bus",
+      "event-bus>catalog-api",
+      "catalog-api>event-bus",
+      "event-bus>ordering-api",
+      "ordering-api>event-bus",
+      "event-bus>order-processor",
+      "order-processor>event-bus",
+      "event-bus>ordering-api",
+      "event-bus>webapp"
+    ],
+    "key": [
+      "browser>webapp",
+      "webapp>identity-api",
+      "webapp>basket-api",
+      "webapp>ordering-api",
+      "ordering-api>ordering-db",
+      "ordering-api>event-bus",
+      "event-bus>basket-api",
+      "event-bus>catalog-api",
+      "order-processor>ordering-db",
+      "event-bus>payment-processor",
+      "payment-processor>event-bus",
+      "event-bus>ordering-api",
+      "event-bus>webapp"
+    ]
+  },
+  "zones": {
+    "meanBestJaccard": 0.10606060606060606,
+    "predicted": 1,
+    "key": 9
+  },
+  "grounding": {
+    "ungrounded": 0,
+    "items": [],
+    "grounded": [
+      {
+        "what": "arrow customer-web ΓåÆ web-store (\"browse, basket, checkout\")",
+        "how": "web entry src/WebApp"
+      },
+      {
+        "what": "arrow customer-mobile ΓåÆ mobile-apps (\"shop and sign in\")",
+        "how": "ui entry src/ClientApp"
+      },
+      {
+        "what": "arrow web-store ΓåÆ basket (\"reads and updates basket\")",
+        "how": "grpc call to src/Basket.API/Grpc/BasketService.cs"
+      },
+      {
+        "what": "arrow mobile-apps ΓåÆ basket (\"reads and updates basket\")",
+        "how": "grpc call to src/Basket.API/Grpc/BasketService.cs"
+      },
+      {
+        "what": "arrow web-store ΓåÆ catalog (\"browse products\")",
+        "how": "host wiring"
+      },
+      {
+        "what": "arrow web-store ΓåÆ ordering (\"place and view orders\")",
+        "how": "host wiring"
+      },
+      {
+        "what": "arrow web-store ΓåÆ identity (\"sign in\")",
+        "how": "host wiring"
+      },
+      {
+        "what": "arrow basket ΓåÆ basket-redis (\"reads and writes\")",
+        "how": "cache client in src/Basket.API/Repositories/RedisBasketRepository.cs"
+      },
+      {
+        "what": "arrow ordering ΓåÆ postgres-databases (\"reads and writes orders\")",
+        "how": "sql database client in src/Ordering.Infrastructure/OrderingContext.cs"
+      },
+      {
+        "what": "arrow ordering ΓåÆ event-bus (\"publishes order events\")",
+        "how": "publishes OrderStartedIntegrationEvent in src/Ordering.API/Application/Commands/CreateOrderCommandHandler.cs"
+      },
+      {
+        "what": "arrow event-bus ΓåÆ basket (\"order started\")",
+        "how": "consumes OrderStartedIntegrationEvent"
+      },
+      {
+        "what": "arrow event-bus ΓåÆ catalog (\"orders to check stock\")",
+        "how": "consumes OrderStatusChangedToAwaitingValidationIntegrationEvent"
+      },
+      {
+        "what": "arrow event-bus ΓåÆ web-store (\"order status updates\")",
+        "how": "consumes OrderStatusChangedToAwaitingValidationIntegrationEvent"
+      },
+      {
+        "what": "arrow event-bus ΓåÆ ordering (\"stock, payment, grace results\")",
+        "how": "consumes GracePeriodConfirmedIntegrationEvent"
+      },
+      {
+        "what": "arrow event-bus ΓåÆ order-payment-processors (\"stock confirmed\")",
+        "how": "consumes OrderStatusChangedToStockConfirmedIntegrationEvent"
+      },
+      {
+        "what": "arrow order-payment-processors ΓåÆ event-bus (\"grace and payment results\")",
+        "how": "publishes confirmGracePeriodEvent in src/OrderProcessor/Services/GracePeriodManagerService.cs"
+      },
+      {
+        "what": "step customer-web ΓåÆ web-store (\"Shopper checks out the basket in the web store\")",
+        "how": "web entry src/WebApp"
+      },
+      {
+        "what": "step web-store ΓåÆ ordering (\"Web store submits the order (POST /api/orders/)\")",
+        "how": "host wiring"
+      },
+      {
+        "what": "step ordering ΓåÆ postgres-databases (\"Ordering saves the new order\")",
+        "how": "sql database client in src/Ordering.Infrastructure/OrderingContext.cs"
+      },
+      {
+        "what": "step ordering ΓåÆ event-bus (\"Ordering announces that the order started\")",
+        "how": "publishes OrderStartedIntegrationEvent in src/Ordering.API/Application/Commands/CreateOrderCommandHandler.cs"
+      },
+      {
+        "what": "step event-bus ΓåÆ basket (\"Basket service hears it and clears the basket\")",
+        "how": "consumes OrderStartedIntegrationEvent"
+      },
+      {
+        "what": "step order-payment-processors ΓåÆ event-bus (\"Order processor announces the grace period is over\")",
+        "how": "publishes confirmGracePeriodEvent in src/OrderProcessor/Services/GracePeriodManagerService.cs"
+      },
+      {
+        "what": "step event-bus ΓåÆ ordering (\"Ordering receives the grace period confirmation\")",
+        "how": "consumes GracePeriodConfirmedIntegrationEvent"
+      },
+      {
+        "what": "step ordering ΓåÆ event-bus (\"Ordering announces the order awaits validation\")",
+        "how": "publishes OrderStartedIntegrationEvent in src/Ordering.API/Application/Commands/CreateOrderCommandHandler.cs"
+      },
+      {
+        "what": "step event-bus ΓåÆ catalog (\"Catalog receives the order to check stock\")",
+        "how": "consumes OrderStatusChangedToAwaitingValidationIntegrationEvent"
+      },
+      {
+        "what": "step catalog ΓåÆ event-bus (\"Catalog announces stock is confirmed\")",
+        "how": "publishes priceChangedEvent in src/Catalog.API/Apis/CatalogApi.cs"
+      },
+      {
+        "what": "step event-bus ΓåÆ ordering (\"Ordering receives the stock result\")",
+        "how": "consumes GracePeriodConfirmedIntegrationEvent"
+      },
+      {
+        "what": "step ordering ΓåÆ event-bus (\"Ordering announces the order is stock confirmed\")",
+        "how": "publishes OrderStartedIntegrationEvent in src/Ordering.API/Application/Commands/CreateOrderCommandHandler.cs"
+      },
+      {
+        "what": "step event-bus ΓåÆ order-payment-processors (\"Payment processor receives it and handles payment\")",
+        "how": "consumes OrderStatusChangedToStockConfirmedIntegrationEvent"
+      },
+      {
+        "what": "step order-payment-processors ΓåÆ event-bus (\"Payment processor announces payment result\")",
+        "how": "publishes confirmGracePeriodEvent in src/OrderProcessor/Services/GracePeriodManagerService.cs"
+      },
+      {
+        "what": "step event-bus ΓåÆ ordering (\"Ordering receives the payment result\")",
+        "how": "consumes GracePeriodConfirmedIntegrationEvent"
+      },
+      {
+        "what": "step event-bus ΓåÆ web-store (\"Web store gets status changes for the shopper\")",
+        "how": "consumes OrderStatusChangedToAwaitingValidationIntegrationEvent"
+      },
+      {
+        "what": "zone eShop services (Aspire app host)",
+        "how": "every part is deployed by a manifest"
+      }
+    ]
+  }
+}

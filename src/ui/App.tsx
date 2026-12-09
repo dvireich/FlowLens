@@ -873,6 +873,14 @@ export function App() {
         }
       } else if (el.kind === "node") {
         handleOpenNodeCode(el.id);
+      } else if (el.kind === "system-flow" && snapshot) {
+        const step = snapshot.architecture?.system?.centralFlow?.steps[el.step];
+        const node = step?.modules.map((f) => findNodeForFile(snapshot, f)).find((n) => n !== undefined);
+        if (node) handleOpenNodeCode(node.id);
+      } else if (el.kind === "system-node" && snapshot) {
+        const part = snapshot.architecture?.system?.nodes.find((n) => n.id === el.id);
+        const node = part?.modules?.map((f) => findNodeForFile(snapshot, f)).find((n) => n !== undefined);
+        if (node) handleOpenNodeCode(node.id);
       } else if (el.kind === "method") {
         handleOpenNodeCode(el.nodeId, el.methodId);
       } else if (el.kind === "stage" && snapshot) {
@@ -883,6 +891,15 @@ export function App() {
       }
     },
     [archIndex, handleOpenNodeCode, handleOpenStepCode, scenarios, snapshot]
+  );
+
+  /** Opens one file's code, from a list of files on the card. */
+  const handleOpenFile = useCallback(
+    (filePath: string) => {
+      const node = snapshot ? findNodeForFile(snapshot, filePath) : undefined;
+      if (node) handleOpenNodeCode(node.id);
+    },
+    [handleOpenNodeCode, snapshot]
   );
 
   const handleJumpToDepth = useCallback(
@@ -2267,6 +2284,7 @@ export function App() {
             onClose={() => setSelected(null)}
             onDiveIn={handleCardDiveIn}
             onViewCode={handleOpenCodeFromElement}
+            onOpenFile={handleOpenFile}
             onAsk={(scope) => openScopedComposer("ask", scope)}
             onChange={(scope) => openScopedComposer("build", scope)}
             onOpenImprovement={(impId) =>

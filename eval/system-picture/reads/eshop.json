@@ -1,0 +1,2609 @@
+{
+  "repo": "eshop",
+  "commit": "efd97c08c13a624133cc4a74015f0b3af93a4b6c",
+  "language": "en",
+  "model": {
+    "provider": "copilot",
+    "model": "claude-sonnet-5.5",
+    "toolFree": true
+  },
+  "docsHidden": 7,
+  "readAt": "2026-12-09T08:19:05.124Z",
+  "seconds": 317,
+  "source": "ai",
+  "layers": [
+    {
+      "id": "mobile-apps",
+      "name": "Mobile and hybrid apps",
+      "purpose": "The phone and desktop shopping apps (MAUI ClientApp and HybridApp) that let customers browse, fill a basket, sign in and order.",
+      "files": [
+        "src/ClientApp/MauiProgram.cs",
+        "src/ClientApp/Platforms/Android/MainActivity.cs",
+        "src/ClientApp/Platforms/Android/MainApplication.cs",
+        "src/ClientApp/Platforms/Android/WebAuthenticationCallbackActivity.cs",
+        "src/ClientApp/Platforms/MacCatalyst/AppDelegate.cs",
+        "src/ClientApp/Platforms/MacCatalyst/Program.cs",
+        "src/ClientApp/Platforms/Windows/App.xaml.cs",
+        "src/ClientApp/Platforms/iOS/AppDelegate.cs",
+        "src/ClientApp/Platforms/iOS/Program.cs",
+        "src/ClientApp/Views/BadgeView.cs",
+        "src/ClientApp/Views/BasketView.xaml.cs",
+        "src/ClientApp/Views/CatalogItemView.xaml.cs",
+        "src/ClientApp/Views/CatalogView.xaml.cs",
+        "src/ClientApp/Views/CheckoutView.xaml.cs",
+        "src/ClientApp/Views/ContentPageBase.cs",
+        "src/ClientApp/Views/CustomNavigationView.xaml.cs",
+        "src/ClientApp/Views/FiltersView.xaml.cs",
+        "src/ClientApp/Controls/AddBasketButton.xaml.cs",
+        "src/ClientApp/Controls/ToggleButton.cs",
+        "src/ClientApp/Effects/EntryLineColorEffect.cs",
+        "src/ClientApp/Effects/ThemeEffects.cs",
+        "src/ClientApp/Views/Templates/BasketItemTemplate.xaml.cs",
+        "src/ClientApp/Views/Templates/CampaignTemplate.xaml.cs",
+        "src/ClientApp/Views/Templates/OrderItemTemplate.xaml.cs",
+        "src/ClientApp/Views/Templates/OrderTemplate.xaml.cs",
+        "src/ClientApp/Views/Templates/ProductTemplate.xaml.cs",
+        "src/ClientApp/Views/LoginView.xaml.cs",
+        "src/ClientApp/Views/MapView.xaml.cs",
+        "src/ClientApp/Views/MauiAuthenticationBrowser.cs",
+        "src/ClientApp/Views/OrderDetailView.xaml.cs",
+        "src/ClientApp/Views/ProfileView.xaml.cs",
+        "src/ClientApp/Views/SettingsView.xaml.cs",
+        "src/ClientApp/Animations/Base/AnimationBase.cs",
+        "src/ClientApp/Animations/FadeToAnimation.cs",
+        "src/ClientApp/Animations/StoryBoard.cs",
+        "src/ClientApp/Extensions/DictionaryExtensions.cs",
+        "src/ClientApp/Extensions/ICommandExtensions.cs",
+        "src/ClientApp/Extensions/VisualElementExtensions.cs",
+        "src/ClientApp/Triggers/BeginAnimation.cs",
+        "src/ClientApp/Converters/DoesNotHaveCountConverter.cs",
+        "src/ClientApp/Converters/DoubleConverter.cs",
+        "src/ClientApp/Converters/FirstValidationErrorConverter.cs",
+        "src/ClientApp/Converters/HasCountConverter.cs",
+        "src/ClientApp/Converters/ItemsToHeightConverter.cs",
+        "src/ClientApp/Converters/WebNavigatedEventArgsConverter.cs",
+        "src/ClientApp/Converters/WebNavigatingEventArgsConverter.cs",
+        "src/ClientApp/Validations/IValidationRule.cs",
+        "src/ClientApp/Validations/IValidity.cs",
+        "src/ClientApp/Validations/IsNotNullOrEmptyRule.cs",
+        "src/ClientApp/Validations/ValidatableObject.cs",
+        "src/ClientApp/Messages/ProductCountChangedMessage.cs",
+        "src/ClientApp/ViewModels/BasketViewModel.cs",
+        "src/ClientApp/ViewModels/CatalogItemViewModel.cs",
+        "src/ClientApp/ViewModels/CatalogViewModel.cs",
+        "src/ClientApp/ViewModels/CheckoutViewModel.cs",
+        "src/ClientApp/ViewModels/ObservableCollectionEx.cs",
+        "src/ClientApp/ViewModels/ProfileViewModel.cs",
+        "src/ClientApp/ViewModels/Base/IViewModelBase.cs",
+        "src/ClientApp/ViewModels/Base/ViewModelBase.cs",
+        "src/ClientApp/ViewModels/LoginViewModel.cs",
+        "src/ClientApp/ViewModels/MainViewModel.cs",
+        "src/ClientApp/ViewModels/MapViewModel.cs",
+        "src/ClientApp/ViewModels/OrderDetailViewModel.cs",
+        "src/ClientApp/ViewModels/SelectionViewModel.cs",
+        "src/ClientApp/ViewModels/SettingsViewModel.cs",
+        "src/ClientApp/Exceptions/ServiceAuthenticationException.cs",
+        "src/ClientApp/Services/AppEnvironment/AppEnvironmentService.cs",
+        "src/ClientApp/Services/AppEnvironment/IAppEnvironmentService.cs",
+        "src/ClientApp/Services/Catalog/CatalogMockService.cs",
+        "src/ClientApp/Services/Catalog/CatalogService.cs",
+        "src/ClientApp/Services/Catalog/ICatalogService.cs",
+        "src/ClientApp/Services/Order/IOrderService.cs",
+        "src/ClientApp/Services/Order/OrderMockService.cs",
+        "src/ClientApp/Services/Order/OrderService.cs",
+        "src/ClientApp/Services/RequestProvider/HttpRequestExceptionEx.cs",
+        "src/ClientApp/Services/RequestProvider/IRequestProvider.cs",
+        "src/ClientApp/Services/RequestProvider/RequestProvider.cs",
+        "src/ClientApp/Services/Basket/BasketMockService.cs",
+        "src/ClientApp/Services/Basket/BasketService.cs",
+        "src/ClientApp/Services/Basket/IBasketService.cs",
+        "src/ClientApp/Services/Basket/Protos/Basket.cs",
+        "src/ClientApp/Services/Basket/Protos/BasketGrpc.cs",
+        "src/ClientApp/Services/Identity/AuthorizeRequest.cs",
+        "src/ClientApp/Services/Identity/IIdentityService.cs",
+        "src/ClientApp/Services/Identity/IdentityMockService.cs",
+        "src/ClientApp/Services/Identity/IdentityService.cs",
+        "src/ClientApp/Services/Location/ILocationService.cs",
+        "src/ClientApp/Services/Location/LocationService.cs",
+        "src/ClientApp/Helpers/EasingHelper.cs",
+        "src/ClientApp/Helpers/UriHelper.cs",
+        "src/ClientApp/Services/Common/Common.cs",
+        "src/ClientApp/Services/EShopJsonSerializerContext.cs",
+        "src/ClientApp/Services/FixUri/FixUriService.cs",
+        "src/ClientApp/Services/FixUri/IFixUriService.cs",
+        "src/ClientApp/Services/Settings/ISettingsService.cs",
+        "src/ClientApp/Services/Settings/SettingsService.cs",
+        "src/ClientApp/App.xaml.cs",
+        "src/ClientApp/AppActions.cs",
+        "src/ClientApp/AppShell.xaml.cs",
+        "src/ClientApp/Services/Dialog/DialogService.cs",
+        "src/ClientApp/Services/Dialog/IDialogService.cs",
+        "src/ClientApp/Services/Navigation/INavigationService.cs",
+        "src/ClientApp/Services/Navigation/MauiNavigationService.cs",
+        "src/ClientApp/Services/OpenUrl/IOpenUrlService.cs",
+        "src/ClientApp/Services/OpenUrl/OpenUrlService.cs",
+        "src/ClientApp/Services/Theme/ITheme.cs",
+        "src/ClientApp/Services/Theme/Theme.shared.cs",
+        "src/ClientApp/Models/Catalog/CatalogBrand.cs",
+        "src/ClientApp/Models/Catalog/CatalogItem.cs",
+        "src/ClientApp/Models/Catalog/CatalogRoot.cs",
+        "src/ClientApp/Models/Catalog/CatalogType.cs",
+        "src/ClientApp/Models/Marketing/Campaign.cs",
+        "src/ClientApp/Models/Marketing/CampaignItem.cs",
+        "src/ClientApp/Models/Marketing/CampaignRoot.cs",
+        "src/ClientApp/Models/Orders/CancelOrderCommand.cs",
+        "src/ClientApp/Models/Orders/Order.cs",
+        "src/ClientApp/Models/Orders/OrderCheckout.cs",
+        "src/ClientApp/Models/Orders/OrderItem.cs",
+        "src/ClientApp/Models/Location/GeolocationException.cs",
+        "src/ClientApp/Models/Location/Location.cs",
+        "src/ClientApp/Models/Location/Position.cs",
+        "src/ClientApp/Models/Navigation/TabParameter.cs",
+        "src/ClientApp/Models/Token/UserToken.cs",
+        "src/ClientApp/Models/User/Address.cs",
+        "src/ClientApp/Models/User/LogoutParameter.cs",
+        "src/ClientApp/Models/User/UserInfo.cs",
+        "src/HybridApp/MauiProgram.cs",
+        "src/HybridApp/Platforms/Android/MainActivity.cs",
+        "src/HybridApp/Platforms/Android/MainApplication.cs",
+        "src/HybridApp/Platforms/MacCatalyst/AppDelegate.cs",
+        "src/HybridApp/Platforms/MacCatalyst/Program.cs",
+        "src/HybridApp/Platforms/Tizen/Main.cs",
+        "src/HybridApp/Platforms/Windows/App.xaml.cs",
+        "src/HybridApp/Platforms/iOS/AppDelegate.cs",
+        "src/HybridApp/Platforms/iOS/Program.cs",
+        "src/HybridApp/App.xaml.cs",
+        "src/HybridApp/MainPage.xaml.cs",
+        "src/HybridApp/Services/CatalogJsonContext.cs",
+        "src/HybridApp/Services/CatalogService.cs",
+        "src/HybridApp/Services/ProductImageUrlProvider.cs"
+      ],
+      "calls": [
+        {
+          "to": "web-store",
+          "why": "Reuses the catalog components and basket types of the web store."
+        },
+        {
+          "to": "identity",
+          "why": "Signs the customer in and out through the login pages."
+        },
+        {
+          "to": "catalog",
+          "why": "Loads products, brands and types to show in the shop."
+        },
+        {
+          "to": "basket",
+          "why": "Reads and updates the customer's basket over gRPC."
+        },
+        {
+          "to": "ordering",
+          "why": "Places orders and reads order history and status."
+        }
+      ]
+    },
+    {
+      "id": "web-store",
+      "name": "Web store",
+      "purpose": "The WebApp storefront: catalog pages, basket and checkout, the chatbot, and live order status updates for the signed-in customer.",
+      "zoneId": "eshop-services",
+      "files": [
+        "src/WebApp/Extensions/Extensions.cs",
+        "src/WebApp/Services/BasketCheckoutInfo.cs",
+        "src/WebApp/Services/BasketItem.cs",
+        "src/WebApp/Services/BasketService.cs",
+        "src/WebApp/Services/BasketState.cs",
+        "src/WebApp/Services/LogOutService.cs",
+        "src/WebApp/Services/OrderingService.cs",
+        "src/WebAppComponents/Catalog/CatalogFacets.cs",
+        "src/WebAppComponents/Catalog/CatalogItem.cs",
+        "src/WebAppComponents/Item/ItemHelper.cs",
+        "src/WebAppComponents/Services/CatalogService.cs",
+        "src/WebAppComponents/Services/ICatalogService.cs",
+        "src/WebAppComponents/Services/IProductImageUrlProvider.cs",
+        "src/WebAppComponents/Services/PriceFormatter.cs",
+        "src/WebApp/Components/Chatbot/ChatState.cs",
+        "src/WebApp/Components/Chatbot/Chatbot.razor.js",
+        "src/WebApp/Components/Chatbot/MessageProcessor.cs",
+        "src/WebApp/Services/IBasketState.cs",
+        "src/WebApp/Services/ProductImageUrlProvider.cs",
+        "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToAwaitingValidationIntegrationEventHandler.cs",
+        "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToCancelledIntegrationEventHandler.cs",
+        "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToPaidIntegrationEventHandler.cs",
+        "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToShippedIntegrationEventHandler.cs",
+        "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToStockConfirmedIntegrationEventHandler.cs",
+        "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToSubmittedIntegrationEventHandler.cs",
+        "src/WebApp/Services/OrderStatus/OrderStatusNotificationService.cs",
+        "src/WebApp/Services/OrderStatus/IntegrationEvents/Events/OrderStatusChangedToAwaitingValidationIntegrationEvent.cs",
+        "src/WebApp/Services/OrderStatus/IntegrationEvents/Events/OrderStatusChangedToCancelledIntegrationEvent.cs",
+        "src/WebApp/Services/OrderStatus/IntegrationEvents/Events/OrderStatusChangedToPaidIntegrationEvent.cs",
+        "src/WebApp/Services/OrderStatus/IntegrationEvents/Events/OrderStatusChangedToShippedIntegrationEvent.cs",
+        "src/WebApp/Services/OrderStatus/IntegrationEvents/Events/OrderStatusChangedToStockConfirmedIntegrationEvent.cs",
+        "src/WebApp/Services/OrderStatus/IntegrationEvents/Events/OrderStatusChangedToSubmittedIntegrationEvent.cs",
+        "src/WebApp/wwwroot/js/card-tilt.js",
+        "src/WebApp/wwwroot/js/cart-quantity.js",
+        "src/WebApp/wwwroot/js/catalog-sort.js",
+        "src/WebApp/wwwroot/js/chat-dock.js",
+        "src/WebApp/wwwroot/js/chat-eyes.js",
+        "src/WebApp/wwwroot/js/chat-fab.js",
+        "src/WebApp/wwwroot/js/image-zoom.js",
+        "src/WebApp/wwwroot/js/page-transitions.js"
+      ],
+      "calls": [
+        {
+          "to": "mobile-apps",
+          "why": ""
+        },
+        {
+          "to": "ordering",
+          "why": "Creates orders and lists past orders."
+        },
+        {
+          "to": "shared-platform",
+          "why": "Uses the event bus and service defaults for events and secure calls."
+        }
+      ]
+    },
+    {
+      "id": "identity",
+      "name": "Identity",
+      "purpose": "Identity.API: the sign-in server that handles login, logout, consent and tokens, and keeps the user accounts.",
+      "zoneId": "eshop-services",
+      "files": [
+        "src/Identity.API/Quickstart/Account/AccountController.cs",
+        "src/Identity.API/Quickstart/Account/AccountOptions.cs",
+        "src/Identity.API/Quickstart/Account/ExternalController.cs",
+        "src/Identity.API/Quickstart/Account/ExternalProvider.cs",
+        "src/Identity.API/Quickstart/Account/LoggedOutViewModel.cs",
+        "src/Identity.API/Quickstart/Account/LoginInputModel.cs",
+        "src/Identity.API/Quickstart/Account/LoginViewModel.cs",
+        "src/Identity.API/Quickstart/Account/LogoutInputModel.cs",
+        "src/Identity.API/Quickstart/Account/LogoutViewModel.cs",
+        "src/Identity.API/Quickstart/Account/RedirectViewModel.cs",
+        "src/Identity.API/Quickstart/Extensions.cs",
+        "src/Identity.API/Quickstart/Consent/ConsentController.cs",
+        "src/Identity.API/Quickstart/Consent/ConsentInputModel.cs",
+        "src/Identity.API/Quickstart/Consent/ConsentOptions.cs",
+        "src/Identity.API/Quickstart/Consent/ConsentViewModel.cs",
+        "src/Identity.API/Quickstart/Consent/ProcessConsentResult.cs",
+        "src/Identity.API/Quickstart/Consent/ScopeViewModel.cs",
+        "src/Identity.API/Quickstart/Device/DeviceAuthorizationInputModel.cs",
+        "src/Identity.API/Quickstart/Device/DeviceAuthorizationViewModel.cs",
+        "src/Identity.API/Quickstart/Device/DeviceController.cs",
+        "src/Identity.API/Quickstart/Diagnostics/DiagnosticsController.cs",
+        "src/Identity.API/Quickstart/Diagnostics/DiagnosticsViewModel.cs",
+        "src/Identity.API/Quickstart/Grants/GrantsController.cs",
+        "src/Identity.API/Quickstart/Grants/GrantsViewModel.cs",
+        "src/Identity.API/Quickstart/Home/ErrorViewModel.cs",
+        "src/Identity.API/Quickstart/Home/HomeController.cs",
+        "src/Identity.API/Quickstart/SecurityHeadersAttribute.cs",
+        "src/Identity.API/Models/AccountViewModels/ForgotPasswordViewModel.cs",
+        "src/Identity.API/Models/AccountViewModels/LoggedOutViewModel.cs",
+        "src/Identity.API/Models/AccountViewModels/LoginViewModel.cs",
+        "src/Identity.API/Models/AccountViewModels/LogoutViewModel.cs",
+        "src/Identity.API/Models/AccountViewModels/RedirectViewModel.cs",
+        "src/Identity.API/Models/AccountViewModels/RegisterViewModel.cs",
+        "src/Identity.API/Models/AccountViewModels/ResetPasswordViewModel.cs",
+        "src/Identity.API/Models/AccountViewModels/SendCodeViewModel.cs",
+        "src/Identity.API/Models/AccountViewModels/VerifyCodeViewModel.cs",
+        "src/Identity.API/Models/ApplicationUser.cs",
+        "src/Identity.API/Models/ErrorViewModel.cs",
+        "src/Identity.API/Models/ConsentViewModels/ConsentInputModel.cs",
+        "src/Identity.API/Models/ConsentViewModels/ConsentOptions.cs",
+        "src/Identity.API/Models/ConsentViewModels/ConsentViewModel.cs",
+        "src/Identity.API/Models/ConsentViewModels/ProcessConsentResult.cs",
+        "src/Identity.API/Models/ConsentViewModels/ScopeViewModel.cs",
+        "src/Identity.API/Models/ManageViewModels/AddPhoneNumberViewModel.cs",
+        "src/Identity.API/Models/ManageViewModels/ChangePasswordViewModel.cs",
+        "src/Identity.API/Models/ManageViewModels/ConfigureTwoFactorViewModel.cs",
+        "src/Identity.API/Models/ManageViewModels/FactorViewModel.cs",
+        "src/Identity.API/Models/ManageViewModels/IndexViewModel.cs",
+        "src/Identity.API/Models/ManageViewModels/SetPasswordViewModel.cs",
+        "src/Identity.API/Models/ManageViewModels/VerifyPhoneNumberViewModel.cs",
+        "src/Identity.API/Data/ApplicationDbContext.cs",
+        "src/Identity.API/Data/Migrations/20230925223402_InitialMigration.Designer.cs",
+        "src/Identity.API/Data/Migrations/20230925223402_InitialMigration.cs",
+        "src/Identity.API/Data/Migrations/20261117125859_RemoveSensitiveCardProfileData.Designer.cs",
+        "src/Identity.API/Data/Migrations/20261117125859_RemoveSensitiveCardProfileData.cs",
+        "src/Identity.API/Data/Migrations/ApplicationDbContextModelSnapshot.cs",
+        "src/Identity.API/Services/EFLoginService.cs",
+        "src/Identity.API/Services/ILoginService.cs",
+        "src/Identity.API/Services/IRedirectService.cs",
+        "src/Identity.API/Services/ProfileService.cs",
+        "src/Identity.API/Services/RedirectService.cs",
+        "src/Identity.API/Configuration/Config.cs",
+        "src/Identity.API/UsersSeed.cs",
+        "src/Identity.API/wwwroot/_references.js",
+        "src/Identity.API/wwwroot/js/signin-redirect.js",
+        "src/Identity.API/wwwroot/js/signout-redirect.js",
+        "src/Identity.API/wwwroot/js/site.js",
+        "src/Shared/ActivityExtensions.cs",
+        "src/Shared/MigrateDbContextExtensions.cs"
+      ],
+      "calls": [
+        {
+          "to": "mobile-apps",
+          "why": ""
+        },
+        {
+          "to": "ordering",
+          "why": ""
+        }
+      ]
+    },
+    {
+      "id": "catalog",
+      "name": "Catalog",
+      "purpose": "Catalog.API: serves products, brands and prices over HTTP, keeps them in its own database and reserves stock when orders arrive.",
+      "zoneId": "eshop-services",
+      "files": [
+        "src/Catalog.API/Apis/CatalogApi.cs",
+        "src/Catalog.API/CatalogOptions.cs",
+        "src/Catalog.API/Extensions/Extensions.cs",
+        "src/Catalog.API/Extensions/HostEnvironmentExtensions.cs",
+        "src/Catalog.API/Program.Testing.cs",
+        "src/Catalog.API/Model/CatalogBrand.cs",
+        "src/Catalog.API/Model/CatalogFacets.cs",
+        "src/Catalog.API/Model/CatalogItem.cs",
+        "src/Catalog.API/Model/CatalogServices.cs",
+        "src/Catalog.API/Model/CatalogType.cs",
+        "src/Catalog.API/Model/PaginatedItems.cs",
+        "src/Catalog.API/Model/PaginationRequest.cs",
+        "src/Catalog.API/Services/CatalogAI.cs",
+        "src/Catalog.API/Services/ICatalogAI.cs",
+        "src/Catalog.API/Infrastructure/CatalogContext.cs",
+        "src/Catalog.API/Infrastructure/CatalogContextSeed.cs",
+        "src/Catalog.API/Infrastructure/EntityConfigurations/CatalogBrandEntityTypeConfiguration.cs",
+        "src/Catalog.API/Infrastructure/EntityConfigurations/CatalogItemEntityTypeConfiguration.cs",
+        "src/Catalog.API/Infrastructure/EntityConfigurations/CatalogTypeEntityTypeConfiguration.cs",
+        "src/Catalog.API/Infrastructure/Exceptions/CatalogDomainException.cs",
+        "src/Catalog.API/Infrastructure/Migrations/20231009153249_Initial.Designer.cs",
+        "src/Catalog.API/Infrastructure/Migrations/20231009153249_Initial.cs",
+        "src/Catalog.API/Infrastructure/Migrations/20231018163051_RemoveHiLoAndIndexCatalogName.Designer.cs",
+        "src/Catalog.API/Infrastructure/Migrations/20231018163051_RemoveHiLoAndIndexCatalogName.cs",
+        "src/Catalog.API/Infrastructure/Migrations/20231026091140_Outbox.Designer.cs",
+        "src/Catalog.API/Infrastructure/Migrations/20231026091140_Outbox.cs",
+        "src/Catalog.API/Infrastructure/Migrations/CatalogContextModelSnapshot.cs",
+        "src/Catalog.API/IntegrationEvents/CatalogIntegrationEventService.cs",
+        "src/Catalog.API/IntegrationEvents/EventHandling/OrderStatusChangedToAwaitingValidationIntegrationEventHandler.cs",
+        "src/Catalog.API/IntegrationEvents/EventHandling/OrderStatusChangedToPaidIntegrationEventHandler.cs",
+        "src/Catalog.API/IntegrationEvents/Events/ConfirmedOrderStockItem.cs",
+        "src/Catalog.API/IntegrationEvents/Events/OrderStatusChangedToAwaitingValidationIntegrationEvent.cs",
+        "src/Catalog.API/IntegrationEvents/Events/OrderStatusChangedToPaidIntegrationEvent.cs",
+        "src/Catalog.API/IntegrationEvents/Events/OrderStockConfirmedIntegrationEvent.cs",
+        "src/Catalog.API/IntegrationEvents/Events/OrderStockItem.cs",
+        "src/Catalog.API/IntegrationEvents/Events/OrderStockRejectedIntegrationEvent.cs",
+        "src/Catalog.API/IntegrationEvents/Events/ProductPriceChangedIntegrationEvent.cs",
+        "src/Catalog.API/IntegrationEvents/ICatalogIntegrationEventService.cs"
+      ],
+      "calls": [
+        {
+          "to": "mobile-apps",
+          "why": ""
+        },
+        {
+          "to": "web-store",
+          "why": ""
+        },
+        {
+          "to": "ordering",
+          "why": "Reacts to order status events to confirm or reject stock."
+        },
+        {
+          "to": "shared-platform",
+          "why": "Uses the event bus, outbox log and service defaults."
+        }
+      ]
+    },
+    {
+      "id": "basket",
+      "name": "Basket",
+      "purpose": "Basket.API: a gRPC service that keeps each customer's basket in Redis and clears it when an order starts.",
+      "zoneId": "eshop-services",
+      "files": [
+        "src/Basket.API/Extensions/Extensions.cs",
+        "src/Basket.API/Extensions/ServerCallContextIdentityExtensions.cs",
+        "src/Basket.API/Grpc/BasketService.cs",
+        "src/ClientApp/Models/Basket/BasketItem.cs",
+        "src/ClientApp/Models/Basket/CustomerBasket.cs",
+        "src/Basket.API/Model/BasketItem.cs",
+        "src/Basket.API/Model/CustomerBasket.cs",
+        "src/Basket.API/Repositories/IBasketRepository.cs",
+        "src/Basket.API/Repositories/RedisBasketRepository.cs",
+        "src/Basket.API/IntegrationEvents/EventHandling/OrderStartedIntegrationEventHandler.cs",
+        "src/Basket.API/IntegrationEvents/Events/OrderStartedIntegrationEvent.cs"
+      ],
+      "calls": [
+        {
+          "to": "mobile-apps",
+          "why": ""
+        },
+        {
+          "to": "web-store",
+          "why": ""
+        },
+        {
+          "to": "ordering",
+          "why": "Clears the basket on order-started events."
+        },
+        {
+          "to": "shared-platform",
+          "why": "Uses the event bus and service defaults."
+        }
+      ]
+    },
+    {
+      "id": "ordering",
+      "name": "Ordering",
+      "purpose": "Ordering.API: takes orders, runs them through their statuses, stores them in SQL and announces each status change as an event.",
+      "zoneId": "eshop-services",
+      "files": [
+        "src/Ordering.API/Apis/OrderServices.cs",
+        "src/Ordering.API/Apis/OrdersApi.cs",
+        "src/Ordering.API/Application/Models/BasketItem.cs",
+        "src/Ordering.API/Application/Models/CustomerBasket.cs",
+        "src/Ordering.API/Application/Queries/IOrderQueries.cs",
+        "src/Ordering.API/Application/Queries/OrderQueries.cs",
+        "src/Ordering.API/Application/Queries/OrderViewModel.cs",
+        "src/Ordering.API/Infrastructure/OrderingContextSeed.cs",
+        "src/Ordering.API/Infrastructure/Services/IIdentityService.cs",
+        "src/Ordering.API/Infrastructure/Services/IdentityService.cs",
+        "src/Ordering.API/Program.Testing.cs",
+        "src/Ordering.API/Application/Behaviors/LoggingBehavior.cs",
+        "src/Ordering.API/Application/Behaviors/TransactionBehavior.cs",
+        "src/Ordering.API/Application/Behaviors/ValidatorBehavior.cs",
+        "src/Ordering.API/Application/Validations/CancelOrderCommandValidator.cs",
+        "src/Ordering.API/Application/Validations/CreateOrderCommandValidator.cs",
+        "src/Ordering.API/Application/Validations/IdentifiedCommandValidator.cs",
+        "src/Ordering.API/Application/Validations/ShipOrderCommandValidator.cs",
+        "src/Ordering.API/Extensions/BasketItemExtensions.cs",
+        "src/Ordering.API/Extensions/Extensions.cs",
+        "src/Ordering.API/Extensions/LinqSelectExtensions.cs",
+        "src/Ordering.API/Extensions/OrderingApiTrace.cs",
+        "src/Ordering.API/Application/Commands/CancelOrderCommand.cs",
+        "src/Ordering.API/Application/Commands/CancelOrderCommandHandler.cs",
+        "src/Ordering.API/Application/Commands/CreateOrderCommand.cs",
+        "src/Ordering.API/Application/Commands/CreateOrderCommandHandler.cs",
+        "src/Ordering.API/Application/Commands/CreateOrderDraftCommand.cs",
+        "src/Ordering.API/Application/Commands/CreateOrderDraftCommandHandler.cs",
+        "src/Ordering.API/Application/Commands/IdentifiedCommand.cs",
+        "src/Ordering.API/Application/Commands/IdentifiedCommandHandler.cs",
+        "src/Ordering.API/Application/Commands/SetAwaitingValidationOrderStatusCommand.cs",
+        "src/Ordering.API/Application/Commands/SetAwaitingValidationOrderStatusCommandHandler.cs",
+        "src/Ordering.API/Application/Commands/SetPaidOrderStatusCommand.cs",
+        "src/Ordering.API/Application/Commands/SetPaidOrderStatusCommandHandler.cs",
+        "src/Ordering.API/Application/Commands/SetStockConfirmedOrderStatusCommand.cs",
+        "src/Ordering.API/Application/Commands/SetStockConfirmedOrderStatusCommandHandler.cs",
+        "src/Ordering.API/Application/Commands/SetStockRejectedOrderStatusCommand.cs",
+        "src/Ordering.API/Application/Commands/SetStockRejectedOrderStatusCommandHandler.cs",
+        "src/Ordering.API/Application/Commands/ShipOrderCommand.cs",
+        "src/Ordering.API/Application/Commands/ShipOrderCommandHandler.cs",
+        "src/Ordering.API/Application/DomainEventHandlers/OrderCancelledDomainEventHandler.cs",
+        "src/Ordering.API/Application/DomainEventHandlers/OrderShippedDomainEventHandler.cs",
+        "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToAwaitingValidationDomainEventHandler.cs",
+        "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToPaidDomainEventHandler.cs",
+        "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToStockConfirmedDomainEventHandler.cs",
+        "src/Ordering.API/Application/DomainEventHandlers/UpdateOrderWhenBuyerAndPaymentMethodVerifiedDomainEventHandler.cs",
+        "src/Ordering.API/Application/DomainEventHandlers/ValidateOrAddBuyerAggregateWhenOrderStartedDomainEventHandler.cs",
+        "src/Ordering.API/Application/IntegrationEvents/EventHandling/GracePeriodConfirmedIntegrationEventHandler.cs",
+        "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderPaymentFailedIntegrationEventHandler.cs",
+        "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderPaymentSucceededIntegrationEventHandler.cs",
+        "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderStockConfirmedIntegrationEventHandler.cs",
+        "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderStockRejectedIntegrationEventHandler.cs",
+        "src/Ordering.API/Application/IntegrationEvents/Events/GracePeriodConfirmedIntegrationEvent.cs",
+        "src/Ordering.API/Application/IntegrationEvents/Events/OrderPaymentFailedIntegrationEvent .cs",
+        "src/Ordering.API/Application/IntegrationEvents/Events/OrderPaymentSucceededIntegrationEvent.cs",
+        "src/Ordering.API/Application/IntegrationEvents/Events/OrderStartedIntegrationEvent.cs",
+        "src/Ordering.API/Application/IntegrationEvents/Events/OrderStatusChangedToAwaitingValidationIntegrationEvent.cs",
+        "src/Ordering.API/Application/IntegrationEvents/Events/OrderStatusChangedToCancelledIntegrationEvent.cs",
+        "src/Ordering.API/Application/IntegrationEvents/Events/OrderStatusChangedToPaidIntegrationEvent.cs",
+        "src/Ordering.API/Application/IntegrationEvents/Events/OrderStatusChangedToShippedIntegrationEvent.cs",
+        "src/Ordering.API/Application/IntegrationEvents/Events/OrderStatusChangedToStockConfirmedIntegrationEvent.cs",
+        "src/Ordering.API/Application/IntegrationEvents/Events/OrderStatusChangedTosubmittedIntegrationEvent.cs",
+        "src/Ordering.API/Application/IntegrationEvents/Events/OrderStockConfirmedIntegrationEvent.cs",
+        "src/Ordering.API/Application/IntegrationEvents/Events/OrderStockRejectedIntegrationEvent.cs",
+        "src/Ordering.API/Application/IntegrationEvents/IOrderingIntegrationEventService.cs",
+        "src/Ordering.API/Application/IntegrationEvents/OrderingIntegrationEventService.cs",
+        "src/Ordering.Domain/AggregatesModel/BuyerAggregate/Buyer.cs",
+        "src/Ordering.Domain/AggregatesModel/BuyerAggregate/IBuyerRepository.cs",
+        "src/Ordering.Domain/AggregatesModel/BuyerAggregate/PaymentMethod.cs",
+        "src/Ordering.Domain/AggregatesModel/OrderAggregate/Address.cs",
+        "src/Ordering.Domain/AggregatesModel/OrderAggregate/IOrderRepository.cs",
+        "src/Ordering.Domain/AggregatesModel/OrderAggregate/Order.cs",
+        "src/Ordering.Domain/AggregatesModel/OrderAggregate/OrderItem.cs",
+        "src/Ordering.Domain/Exceptions/OrderingDomainException.cs",
+        "src/Ordering.Domain/Events/BuyerPaymentMethodVerifiedDomainEvent.cs",
+        "src/Ordering.Domain/Events/OrderCancelledDomainEvent.cs",
+        "src/Ordering.Domain/Events/OrderShippedDomainEvent.cs",
+        "src/Ordering.Domain/Events/OrderStartedDomainEvent.cs",
+        "src/Ordering.Domain/Events/OrderStatusChangedToAwaitingValidationDomainEvent.cs",
+        "src/Ordering.Domain/Events/OrderStatusChangedToPaidDomainEvent.cs",
+        "src/Ordering.Domain/Events/OrderStatusChangedToStockConfirmedDomainEvent.cs",
+        "src/Ordering.Domain/SeedWork/Entity.cs",
+        "src/Ordering.Domain/SeedWork/IAggregateRoot.cs",
+        "src/Ordering.Domain/SeedWork/IRepository.cs",
+        "src/Ordering.Domain/SeedWork/IUnitOfWork.cs",
+        "src/Ordering.Domain/SeedWork/ValueObject.cs",
+        "src/Ordering.Infrastructure/EntityConfigurations/BuyerEntityTypeConfiguration.cs",
+        "src/Ordering.Infrastructure/EntityConfigurations/ClientRequestEntityTypeConfiguration.cs",
+        "src/Ordering.Infrastructure/EntityConfigurations/OrderEntityTypeConfiguration.cs",
+        "src/Ordering.Infrastructure/EntityConfigurations/OrderItemEntityTypeConfiguration.cs",
+        "src/Ordering.Infrastructure/EntityConfigurations/PaymentMethodEntityTypeConfiguration.cs",
+        "src/Ordering.Infrastructure/Idempotency/ClientRequest.cs",
+        "src/Ordering.Infrastructure/Idempotency/IRequestManager.cs",
+        "src/Ordering.Infrastructure/Idempotency/RequestManager.cs",
+        "src/Ordering.Infrastructure/MediatorExtension.cs",
+        "src/Ordering.Infrastructure/OrderingContext.cs",
+        "src/Ordering.Infrastructure/Repositories/BuyerRepository.cs",
+        "src/Ordering.Infrastructure/Repositories/OrderRepository.cs",
+        "src/Ordering.Infrastructure/Migrations/20230925222426_Initial.Designer.cs",
+        "src/Ordering.Infrastructure/Migrations/20230925222426_Initial.cs",
+        "src/Ordering.Infrastructure/Migrations/20231021004633_FixOrderitemseqSchema.Designer.cs",
+        "src/Ordering.Infrastructure/Migrations/20231021004633_FixOrderitemseqSchema.cs",
+        "src/Ordering.Infrastructure/Migrations/20231026091055_Outbox.Designer.cs",
+        "src/Ordering.Infrastructure/Migrations/20231026091055_Outbox.cs",
+        "src/Ordering.Infrastructure/Migrations/20240106121712_UseEnumForOrderStatus.Designer.cs",
+        "src/Ordering.Infrastructure/Migrations/20240106121712_UseEnumForOrderStatus.cs",
+        "src/Ordering.Infrastructure/Migrations/20261118154013_RemoveSensitivePaymentMethodData.Designer.cs",
+        "src/Ordering.Infrastructure/Migrations/20261118154013_RemoveSensitivePaymentMethodData.cs",
+        "src/Ordering.Infrastructure/Migrations/OrderingContextModelSnapshot.cs"
+      ],
+      "calls": [
+        {
+          "to": "mobile-apps",
+          "why": ""
+        },
+        {
+          "to": "web-store",
+          "why": ""
+        },
+        {
+          "to": "identity",
+          "why": ""
+        },
+        {
+          "to": "catalog",
+          "why": "Sends stock-check requests and gets confirmed or rejected stock."
+        },
+        {
+          "to": "basket",
+          "why": "Announces that an order started so the basket is cleared."
+        },
+        {
+          "to": "order-payment-processors",
+          "why": "Sends orders to payment and gets payment results."
+        },
+        {
+          "to": "webhooks",
+          "why": "Tells subscribers when orders are paid or shipped."
+        },
+        {
+          "to": "shared-platform",
+          "why": "Uses the event bus and outbox log to publish events safely."
+        }
+      ]
+    },
+    {
+      "id": "order-payment-processors",
+      "name": "Order and payment processors",
+      "purpose": "Two standalone workers that react to order events: one confirms the grace period, the other handles payment.",
+      "zoneId": "eshop-services",
+      "files": [
+        "src/OrderProcessor/BackgroundTaskOptions.cs",
+        "src/OrderProcessor/Events/GracePeriodConfirmedIntegrationEvent.cs",
+        "src/OrderProcessor/Extensions/Extensions.cs",
+        "src/OrderProcessor/Services/GracePeriodManagerService.cs",
+        "src/OrderProcessor/Services/GracePeriodOrdersRepository.cs",
+        "src/PaymentProcessor/IntegrationEvents/EventHandling/OrderStatusChangedToStockConfirmedIntegrationEventHandler.cs",
+        "src/PaymentProcessor/IntegrationEvents/Events/OrderPaymentFailedIntegrationEvent.cs",
+        "src/PaymentProcessor/IntegrationEvents/Events/OrderPaymentSucceededIntegrationEvent.cs",
+        "src/PaymentProcessor/IntegrationEvents/Events/OrderStatusChangedToStockConfirmedIntegrationEvent.cs",
+        "src/PaymentProcessor/PaymentOptions.cs"
+      ],
+      "calls": [
+        {
+          "to": "ordering",
+          "why": "Shares order event contracts and reports results back."
+        },
+        {
+          "to": "shared-platform",
+          "why": "Uses the event bus and service defaults."
+        }
+      ]
+    },
+    {
+      "id": "webhooks",
+      "name": "Webhooks",
+      "purpose": "Lets outside systems subscribe to shop events: the Webhooks.API manages subscriptions and sends calls, and the WebhookClient receives them.",
+      "zoneId": "eshop-services",
+      "files": [
+        "src/Webhooks.API/Apis/WebHooksApi.cs",
+        "src/Webhooks.API/Exceptions/WebhooksDomainException.cs",
+        "src/Webhooks.API/Extensions/Extensions.cs",
+        "src/Webhooks.API/Extensions/RouteHandlerBuilderExtensions.cs",
+        "src/Webhooks.API/Model/WebhookData.cs",
+        "src/Webhooks.API/Model/WebhookSubscription.cs",
+        "src/Webhooks.API/Model/WebhookSubscriptionRequest.cs",
+        "src/Webhooks.API/Infrastructure/WebhooksContext.cs",
+        "src/Webhooks.API/Migrations/20230925222606_Initial.Designer.cs",
+        "src/Webhooks.API/Migrations/20230925222606_Initial.cs",
+        "src/Webhooks.API/Migrations/WebhooksContextModelSnapshot.cs",
+        "src/Webhooks.API/Services/GrantUrlTesterService.cs",
+        "src/Webhooks.API/Services/IGrantUrlTesterService.cs",
+        "src/Webhooks.API/Services/IWebhooksRetriever.cs",
+        "src/Webhooks.API/Services/IWebhooksSender.cs",
+        "src/Webhooks.API/Services/WebhooksRetriever.cs",
+        "src/Webhooks.API/Services/WebhooksSender.cs",
+        "src/Webhooks.API/IntegrationEvents/OrderStatusChangedToPaidIntegrationEvent.cs",
+        "src/Webhooks.API/IntegrationEvents/OrderStatusChangedToPaidIntegrationEventHandler.cs",
+        "src/Webhooks.API/IntegrationEvents/OrderStatusChangedToShippedIntegrationEvent.cs",
+        "src/Webhooks.API/IntegrationEvents/OrderStatusChangedToShippedIntegrationEventHandler.cs",
+        "src/Webhooks.API/IntegrationEvents/OrderStockItem.cs",
+        "src/Webhooks.API/IntegrationEvents/ProductPriceChangedIntegrationEvent.cs",
+        "src/Webhooks.API/IntegrationEvents/ProductPriceChangedIntegrationEventHandler.cs",
+        "src/WebhookClient/Endpoints/AuthenticationEndpoints.cs",
+        "src/WebhookClient/Endpoints/WebhookEndpoints.cs",
+        "src/WebhookClient/Extensions/Extensions.cs",
+        "src/WebhookClient/Services/HooksRepository.cs",
+        "src/WebhookClient/Services/WebHookReceived.cs",
+        "src/WebhookClient/Services/WebHooksClient.cs",
+        "src/WebhookClient/Services/WebhookClientOptions.cs",
+        "src/WebhookClient/Services/WebhookData.cs",
+        "src/WebhookClient/Services/WebhookResponse.cs",
+        "src/WebhookClient/Services/WebhookSubscriptionRequest.cs"
+      ],
+      "calls": [
+        {
+          "to": "mobile-apps",
+          "why": ""
+        },
+        {
+          "to": "ordering",
+          "why": "Takes order paid and shipped events to send on."
+        },
+        {
+          "to": "shared-platform",
+          "why": "Uses the event bus, outbox log and service defaults."
+        }
+      ]
+    },
+    {
+      "id": "shared-platform",
+      "name": "Event bus and hosting setup",
+      "purpose": "Common pieces every service builds on: the RabbitMQ event bus, the outbox event log, service defaults and the Aspire app host.",
+      "zoneId": "eshop-services",
+      "files": [
+        "src/EventBus/Abstractions/EventBusSubscriptionInfo.cs",
+        "src/EventBus/Abstractions/IEventBus.cs",
+        "src/EventBus/Abstractions/IEventBusBuilder.cs",
+        "src/EventBus/Abstractions/IIntegrationEventHandler.cs",
+        "src/EventBus/Events/IntegrationEvent.cs",
+        "src/EventBus/Extensions/EventBusBuilderExtensions.cs",
+        "src/EventBus/Extensions/GenericTypeExtensions.cs",
+        "src/EventBusRabbitMQ/EventBusOptions.cs",
+        "src/EventBusRabbitMQ/RabbitMQEventBus.cs",
+        "src/EventBusRabbitMQ/RabbitMQTelemetry.cs",
+        "src/EventBusRabbitMQ/RabbitMqDependencyInjectionExtensions.cs",
+        "src/IntegrationEventLogEF/IntegrationEventLogEntry.cs",
+        "src/IntegrationEventLogEF/IntegrationLogExtensions.cs",
+        "src/IntegrationEventLogEF/Services/IIntegrationEventLogService.cs",
+        "src/IntegrationEventLogEF/Services/IntegrationEventLogService.cs",
+        "src/IntegrationEventLogEF/Utilities/ResilientTransaction.cs",
+        "src/eShop.ServiceDefaults/AuthenticationExtensions.cs",
+        "src/eShop.ServiceDefaults/ClaimsPrincipalExtensions.cs",
+        "src/eShop.ServiceDefaults/ConfigurationExtensions.cs",
+        "src/eShop.ServiceDefaults/Extensions.cs",
+        "src/eShop.ServiceDefaults/HttpClientExtensions.cs",
+        "src/eShop.ServiceDefaults/OpenApi.Extensions.cs",
+        "src/eShop.ServiceDefaults/OpenApiOptionsExtensions.cs",
+        "src/eShop.AppHost/Extensions.cs"
+      ],
+      "calls": [
+        {
+          "to": "web-store",
+          "why": ""
+        },
+        {
+          "to": "identity",
+          "why": ""
+        },
+        {
+          "to": "ordering",
+          "why": ""
+        },
+        {
+          "to": "order-payment-processors",
+          "why": ""
+        }
+      ]
+    }
+  ],
+  "system": {
+    "source": "ai",
+    "nodes": [
+      {
+        "id": "customer-web",
+        "kind": "actor",
+        "name": "Shopper on the website",
+        "purpose": "Browses the catalog, fills a basket, signs in, checks out and watches order status in the browser."
+      },
+      {
+        "id": "customer-mobile",
+        "kind": "actor",
+        "name": "Shopper on a phone or desktop",
+        "purpose": "Uses the MAUI ClientApp or HybridApp to browse, sign in, fill a basket and order."
+      },
+      {
+        "id": "basket-redis",
+        "kind": "store",
+        "name": "Baskets (Redis)",
+        "purpose": "Holds each customer's basket.",
+        "modules": [
+          "src/Basket.API/Repositories/IBasketRepository.cs",
+          "src/Basket.API/Repositories/RedisBasketRepository.cs"
+        ],
+        "zoneId": "eshop-services"
+      },
+      {
+        "id": "event-bus",
+        "kind": "store",
+        "name": "Event bus (RabbitMQ)",
+        "purpose": "Hub for order, stock, payment, grace-period and price events. Services publish to it and consume from it instead of calling each other.",
+        "modules": [
+          "src/EventBusRabbitMQ/EventBusOptions.cs",
+          "src/EventBusRabbitMQ/RabbitMQEventBus.cs",
+          "src/EventBusRabbitMQ/RabbitMQTelemetry.cs",
+          "src/EventBusRabbitMQ/RabbitMqDependencyInjectionExtensions.cs",
+          "src/Ordering.API/Application/Commands/CancelOrderCommand.cs",
+          "src/Ordering.API/Application/Commands/CancelOrderCommandHandler.cs",
+          "src/Ordering.API/Application/Commands/CreateOrderCommand.cs",
+          "src/Ordering.API/Application/Commands/CreateOrderCommandHandler.cs",
+          "src/Ordering.API/Application/DomainEventHandlers/OrderCancelledDomainEventHandler.cs",
+          "src/Ordering.API/Application/DomainEventHandlers/OrderShippedDomainEventHandler.cs",
+          "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToAwaitingValidationDomainEventHandler.cs",
+          "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToPaidDomainEventHandler.cs",
+          "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToStockConfirmedDomainEventHandler.cs",
+          "src/Ordering.API/Application/DomainEventHandlers/UpdateOrderWhenBuyerAndPaymentMethodVerifiedDomainEventHandler.cs",
+          "src/Ordering.API/Application/DomainEventHandlers/ValidateOrAddBuyerAggregateWhenOrderStartedDomainEventHandler.cs"
+        ],
+        "zoneId": "eshop-services"
+      },
+      {
+        "id": "postgres-databases",
+        "kind": "store",
+        "name": "Shop databases (PostgreSQL)",
+        "purpose": "One PostgreSQL server holding the catalog, identity, ordering and webhooks databases.",
+        "modules": [
+          "src/Catalog.API/Infrastructure/CatalogContext.cs",
+          "src/Catalog.API/Infrastructure/EntityConfigurations/CatalogBrandEntityTypeConfiguration.cs",
+          "src/Catalog.API/Infrastructure/EntityConfigurations/CatalogItemEntityTypeConfiguration.cs",
+          "src/Catalog.API/Infrastructure/EntityConfigurations/CatalogTypeEntityTypeConfiguration.cs",
+          "src/Identity.API/UsersSeed.cs",
+          "src/OrderProcessor/BackgroundTaskOptions.cs",
+          "src/OrderProcessor/Events/GracePeriodConfirmedIntegrationEvent.cs",
+          "src/OrderProcessor/Extensions/Extensions.cs",
+          "src/OrderProcessor/Services/GracePeriodManagerService.cs",
+          "src/OrderProcessor/Services/GracePeriodOrdersRepository.cs",
+          "src/Ordering.Infrastructure/EntityConfigurations/BuyerEntityTypeConfiguration.cs",
+          "src/Ordering.Infrastructure/EntityConfigurations/ClientRequestEntityTypeConfiguration.cs",
+          "src/Ordering.Infrastructure/EntityConfigurations/OrderEntityTypeConfiguration.cs",
+          "src/Ordering.Infrastructure/EntityConfigurations/OrderItemEntityTypeConfiguration.cs",
+          "src/Ordering.Infrastructure/EntityConfigurations/PaymentMethodEntityTypeConfiguration.cs",
+          "src/Ordering.Infrastructure/MediatorExtension.cs",
+          "src/Ordering.Infrastructure/OrderingContext.cs",
+          "src/Shared/ActivityExtensions.cs",
+          "src/Shared/MigrateDbContextExtensions.cs",
+          "src/Webhooks.API/Infrastructure/WebhooksContext.cs",
+          "src/Webhooks.API/Services/GrantUrlTesterService.cs",
+          "src/Webhooks.API/Services/IGrantUrlTesterService.cs",
+          "src/Webhooks.API/Services/IWebhooksRetriever.cs",
+          "src/Webhooks.API/Services/IWebhooksSender.cs",
+          "src/Webhooks.API/Services/WebhooksRetriever.cs",
+          "src/Webhooks.API/Services/WebhooksSender.cs"
+        ],
+        "zoneId": "eshop-services"
+      }
+    ],
+    "zones": [
+      {
+        "id": "eshop-services",
+        "name": "eShop services (Aspire app host)"
+      }
+    ],
+    "links": [
+      {
+        "id": "customer-web->web-store",
+        "from": "customer-web",
+        "to": "web-store",
+        "label": "browse, basket, checkout",
+        "evidence": "entry"
+      },
+      {
+        "id": "customer-mobile->mobile-apps",
+        "from": "customer-mobile",
+        "to": "mobile-apps",
+        "label": "shop and sign in",
+        "evidence": "entry"
+      },
+      {
+        "id": "web-store->basket",
+        "from": "web-store",
+        "to": "basket",
+        "label": "reads and updates basket",
+        "evidence": "runtime"
+      },
+      {
+        "id": "mobile-apps->basket",
+        "from": "mobile-apps",
+        "to": "basket",
+        "label": "reads and updates basket",
+        "evidence": "runtime"
+      },
+      {
+        "id": "web-store->catalog",
+        "from": "web-store",
+        "to": "catalog",
+        "label": "browse products",
+        "evidence": "host"
+      },
+      {
+        "id": "web-store->ordering",
+        "from": "web-store",
+        "to": "ordering",
+        "label": "place and view orders",
+        "evidence": "host"
+      },
+      {
+        "id": "web-store->identity",
+        "from": "web-store",
+        "to": "identity",
+        "label": "sign in",
+        "evidence": "host"
+      },
+      {
+        "id": "basket->basket-redis",
+        "from": "basket",
+        "to": "basket-redis",
+        "label": "reads and writes",
+        "evidence": "client"
+      },
+      {
+        "id": "ordering->postgres-databases",
+        "from": "ordering",
+        "to": "postgres-databases",
+        "label": "reads and writes orders",
+        "evidence": "client"
+      },
+      {
+        "id": "ordering->event-bus",
+        "from": "ordering",
+        "to": "event-bus",
+        "label": "publishes order events",
+        "async": true,
+        "evidence": "client"
+      },
+      {
+        "id": "event-bus->basket",
+        "from": "event-bus",
+        "to": "basket",
+        "label": "order started",
+        "async": true,
+        "evidence": "client"
+      },
+      {
+        "id": "event-bus->catalog",
+        "from": "event-bus",
+        "to": "catalog",
+        "label": "orders to check stock",
+        "async": true,
+        "evidence": "client"
+      },
+      {
+        "id": "event-bus->web-store",
+        "from": "event-bus",
+        "to": "web-store",
+        "label": "order status updates",
+        "async": true,
+        "evidence": "client"
+      },
+      {
+        "id": "event-bus->ordering",
+        "from": "event-bus",
+        "to": "ordering",
+        "label": "stock, payment, grace results",
+        "async": true,
+        "evidence": "client"
+      },
+      {
+        "id": "event-bus->order-payment-processors",
+        "from": "event-bus",
+        "to": "order-payment-processors",
+        "label": "stock confirmed",
+        "async": true,
+        "evidence": "client"
+      },
+      {
+        "id": "order-payment-processors->event-bus",
+        "from": "order-payment-processors",
+        "to": "event-bus",
+        "label": "grace and payment results",
+        "async": true,
+        "evidence": "client"
+      }
+    ],
+    "centralFlow": {
+      "title": "Placing an order",
+      "steps": [
+        {
+          "from": "customer-web",
+          "to": "web-store",
+          "label": "Shopper checks out the basket in the web store",
+          "modules": [
+            "src/WebApp/Extensions/Extensions.cs",
+            "src/WebApp/Services/BasketService.cs",
+            "src/WebApp/Services/BasketState.cs",
+            "src/WebApp/Services/OrderingService.cs"
+          ]
+        },
+        {
+          "from": "web-store",
+          "to": "ordering",
+          "label": "Web store submits the order (POST /api/orders/)",
+          "modules": [
+            "src/Ordering.API/Apis/OrderServices.cs",
+            "src/Ordering.API/Apis/OrdersApi.cs",
+            "src/Ordering.API/Application/Queries/IOrderQueries.cs",
+            "src/Ordering.API/Application/Queries/OrderQueries.cs",
+            "src/Ordering.API/Application/Queries/OrderViewModel.cs",
+            "src/Ordering.API/Infrastructure/OrderingContextSeed.cs",
+            "src/Ordering.API/Infrastructure/Services/IIdentityService.cs",
+            "src/Ordering.API/Infrastructure/Services/IdentityService.cs",
+            "src/WebApp/Extensions/Extensions.cs",
+            "src/WebApp/Services/BasketService.cs",
+            "src/WebApp/Services/BasketState.cs",
+            "src/WebApp/Services/OrderingService.cs"
+          ]
+        },
+        {
+          "from": "ordering",
+          "to": "postgres-databases",
+          "label": "Ordering saves the new order",
+          "modules": [
+            "src/Ordering.Infrastructure/EntityConfigurations/BuyerEntityTypeConfiguration.cs",
+            "src/Ordering.Infrastructure/EntityConfigurations/ClientRequestEntityTypeConfiguration.cs",
+            "src/Ordering.Infrastructure/EntityConfigurations/OrderEntityTypeConfiguration.cs",
+            "src/Ordering.Infrastructure/EntityConfigurations/OrderItemEntityTypeConfiguration.cs",
+            "src/Ordering.Infrastructure/EntityConfigurations/PaymentMethodEntityTypeConfiguration.cs",
+            "src/Ordering.Infrastructure/MediatorExtension.cs",
+            "src/Ordering.Infrastructure/OrderingContext.cs"
+          ]
+        },
+        {
+          "from": "ordering",
+          "to": "event-bus",
+          "label": "Ordering announces that the order started",
+          "modules": [
+            "src/Ordering.API/Application/Commands/CancelOrderCommand.cs",
+            "src/Ordering.API/Application/Commands/CancelOrderCommandHandler.cs",
+            "src/Ordering.API/Application/Commands/CreateOrderCommand.cs",
+            "src/Ordering.API/Application/Commands/CreateOrderCommandHandler.cs"
+          ]
+        },
+        {
+          "from": "event-bus",
+          "to": "basket",
+          "label": "Basket service hears it and clears the basket",
+          "modules": [
+            "src/Basket.API/IntegrationEvents/EventHandling/OrderStartedIntegrationEventHandler.cs",
+            "src/Basket.API/IntegrationEvents/Events/OrderStartedIntegrationEvent.cs"
+          ]
+        },
+        {
+          "from": "order-payment-processors",
+          "to": "event-bus",
+          "label": "Order processor announces the grace period is over",
+          "modules": [
+            "src/OrderProcessor/BackgroundTaskOptions.cs",
+            "src/OrderProcessor/Events/GracePeriodConfirmedIntegrationEvent.cs",
+            "src/OrderProcessor/Extensions/Extensions.cs",
+            "src/OrderProcessor/Services/GracePeriodManagerService.cs",
+            "src/OrderProcessor/Services/GracePeriodOrdersRepository.cs"
+          ]
+        },
+        {
+          "from": "event-bus",
+          "to": "ordering",
+          "label": "Ordering receives the grace period confirmation",
+          "modules": [
+            "src/Ordering.API/Application/IntegrationEvents/EventHandling/GracePeriodConfirmedIntegrationEventHandler.cs",
+            "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderPaymentFailedIntegrationEventHandler.cs",
+            "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderPaymentSucceededIntegrationEventHandler.cs",
+            "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderStockConfirmedIntegrationEventHandler.cs",
+            "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderStockRejectedIntegrationEventHandler.cs"
+          ]
+        },
+        {
+          "from": "ordering",
+          "to": "event-bus",
+          "label": "Ordering announces the order awaits validation",
+          "modules": [
+            "src/Ordering.API/Application/DomainEventHandlers/OrderCancelledDomainEventHandler.cs",
+            "src/Ordering.API/Application/DomainEventHandlers/OrderShippedDomainEventHandler.cs",
+            "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToAwaitingValidationDomainEventHandler.cs",
+            "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToPaidDomainEventHandler.cs",
+            "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToStockConfirmedDomainEventHandler.cs",
+            "src/Ordering.API/Application/DomainEventHandlers/UpdateOrderWhenBuyerAndPaymentMethodVerifiedDomainEventHandler.cs",
+            "src/Ordering.API/Application/DomainEventHandlers/ValidateOrAddBuyerAggregateWhenOrderStartedDomainEventHandler.cs"
+          ]
+        },
+        {
+          "from": "event-bus",
+          "to": "catalog",
+          "label": "Catalog receives the order to check stock",
+          "modules": [
+            "src/Catalog.API/IntegrationEvents/EventHandling/OrderStatusChangedToAwaitingValidationIntegrationEventHandler.cs",
+            "src/Catalog.API/IntegrationEvents/EventHandling/OrderStatusChangedToPaidIntegrationEventHandler.cs"
+          ]
+        },
+        {
+          "from": "catalog",
+          "to": "event-bus",
+          "label": "Catalog announces stock is confirmed",
+          "modules": [
+            "src/Catalog.API/IntegrationEvents/EventHandling/OrderStatusChangedToAwaitingValidationIntegrationEventHandler.cs",
+            "src/Catalog.API/IntegrationEvents/EventHandling/OrderStatusChangedToPaidIntegrationEventHandler.cs"
+          ]
+        },
+        {
+          "from": "event-bus",
+          "to": "ordering",
+          "label": "Ordering receives the stock result",
+          "modules": [
+            "src/Ordering.API/Application/IntegrationEvents/EventHandling/GracePeriodConfirmedIntegrationEventHandler.cs",
+            "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderPaymentFailedIntegrationEventHandler.cs",
+            "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderPaymentSucceededIntegrationEventHandler.cs",
+            "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderStockConfirmedIntegrationEventHandler.cs",
+            "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderStockRejectedIntegrationEventHandler.cs"
+          ]
+        },
+        {
+          "from": "ordering",
+          "to": "event-bus",
+          "label": "Ordering announces the order is stock confirmed",
+          "modules": [
+            "src/Ordering.API/Application/DomainEventHandlers/OrderCancelledDomainEventHandler.cs",
+            "src/Ordering.API/Application/DomainEventHandlers/OrderShippedDomainEventHandler.cs",
+            "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToAwaitingValidationDomainEventHandler.cs",
+            "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToPaidDomainEventHandler.cs",
+            "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToStockConfirmedDomainEventHandler.cs",
+            "src/Ordering.API/Application/DomainEventHandlers/UpdateOrderWhenBuyerAndPaymentMethodVerifiedDomainEventHandler.cs",
+            "src/Ordering.API/Application/DomainEventHandlers/ValidateOrAddBuyerAggregateWhenOrderStartedDomainEventHandler.cs"
+          ]
+        },
+        {
+          "from": "event-bus",
+          "to": "order-payment-processors",
+          "label": "Payment processor receives it and handles payment",
+          "modules": [
+            "src/PaymentProcessor/IntegrationEvents/EventHandling/OrderStatusChangedToStockConfirmedIntegrationEventHandler.cs",
+            "src/PaymentProcessor/IntegrationEvents/Events/OrderPaymentFailedIntegrationEvent.cs",
+            "src/PaymentProcessor/IntegrationEvents/Events/OrderPaymentSucceededIntegrationEvent.cs",
+            "src/PaymentProcessor/IntegrationEvents/Events/OrderStatusChangedToStockConfirmedIntegrationEvent.cs",
+            "src/PaymentProcessor/PaymentOptions.cs"
+          ]
+        },
+        {
+          "from": "order-payment-processors",
+          "to": "event-bus",
+          "label": "Payment processor announces payment result",
+          "modules": [
+            "src/PaymentProcessor/IntegrationEvents/EventHandling/OrderStatusChangedToStockConfirmedIntegrationEventHandler.cs",
+            "src/PaymentProcessor/IntegrationEvents/Events/OrderPaymentFailedIntegrationEvent.cs",
+            "src/PaymentProcessor/IntegrationEvents/Events/OrderPaymentSucceededIntegrationEvent.cs",
+            "src/PaymentProcessor/IntegrationEvents/Events/OrderStatusChangedToStockConfirmedIntegrationEvent.cs",
+            "src/PaymentProcessor/PaymentOptions.cs"
+          ]
+        },
+        {
+          "from": "event-bus",
+          "to": "ordering",
+          "label": "Ordering receives the payment result",
+          "modules": [
+            "src/Ordering.API/Application/IntegrationEvents/EventHandling/GracePeriodConfirmedIntegrationEventHandler.cs",
+            "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderPaymentFailedIntegrationEventHandler.cs",
+            "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderPaymentSucceededIntegrationEventHandler.cs",
+            "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderStockConfirmedIntegrationEventHandler.cs",
+            "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderStockRejectedIntegrationEventHandler.cs"
+          ]
+        },
+        {
+          "from": "event-bus",
+          "to": "web-store",
+          "label": "Web store gets status changes for the shopper",
+          "modules": [
+            "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToAwaitingValidationIntegrationEventHandler.cs",
+            "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToCancelledIntegrationEventHandler.cs",
+            "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToPaidIntegrationEventHandler.cs",
+            "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToShippedIntegrationEventHandler.cs",
+            "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToStockConfirmedIntegrationEventHandler.cs",
+            "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToSubmittedIntegrationEventHandler.cs"
+          ]
+        }
+      ]
+    },
+    "docNotes": [
+      "No design docs were provided; the picture comes from the code alone.",
+      "Webhooks, the Identity database and the Catalog database are not drawn as separate arrows, to keep the diagram within 16 links. Webhooks.API consumes paid, shipped and price-change events from the bus.",
+      "The mobile apps are only shown calling the Basket service. The code shows no other service calls from the ClientApp, and the mobile-bff resource has no wiring."
+    ]
+  },
+  "facts": {
+    "calls": [
+      {
+        "file": "src/WebhookClient/Services/WebHooksClient.cs",
+        "servedBy": "src/Webhooks.API/Apis/WebHooksApi.cs",
+        "via": "http",
+        "service": "src/Webhooks.API"
+      },
+      {
+        "file": "src/WebhookClient/Services/WebHooksClient.cs",
+        "servedBy": "src/Webhooks.API/Apis/WebHooksApi.cs",
+        "via": "http",
+        "service": "src/Webhooks.API"
+      },
+      {
+        "file": "src/ClientApp/Services/Basket/BasketService.cs",
+        "servedBy": "src/Basket.API/Grpc/BasketService.cs",
+        "via": "grpc",
+        "service": "src/Basket.API"
+      },
+      {
+        "file": "src/WebApp/Extensions/Extensions.cs",
+        "servedBy": "src/Basket.API/Grpc/BasketService.cs",
+        "via": "grpc",
+        "service": "src/Basket.API"
+      },
+      {
+        "file": "src/WebApp/Services/BasketService.cs",
+        "servedBy": "src/Basket.API/Grpc/BasketService.cs",
+        "via": "grpc",
+        "service": "src/Basket.API"
+      }
+    ],
+    "hostLinks": [
+      {
+        "from": "src/OrderProcessor",
+        "to": "src/Ordering.API"
+      },
+      {
+        "from": "src/WebhookClient",
+        "to": "src/Webhooks.API"
+      },
+      {
+        "from": "src/WebApp",
+        "to": "src/Basket.API"
+      },
+      {
+        "from": "src/WebApp",
+        "to": "src/Catalog.API"
+      },
+      {
+        "from": "src/WebApp",
+        "to": "src/Ordering.API"
+      },
+      {
+        "from": "src/WebApp",
+        "to": "src/Identity.API"
+      }
+    ],
+    "units": [
+      {
+        "id": "",
+        "kind": "ui",
+        "hostName": "aca",
+        "references": []
+      },
+      {
+        "id": "src/Basket.API",
+        "kind": "web",
+        "hostName": "basket-api",
+        "references": [
+          "src/eShop.ServiceDefaults",
+          "src/EventBusRabbitMQ"
+        ]
+      },
+      {
+        "id": "src/Catalog.API",
+        "kind": "web",
+        "hostName": "catalog-api",
+        "references": [
+          "src/EventBusRabbitMQ",
+          "src/IntegrationEventLogEF",
+          "src/eShop.ServiceDefaults"
+        ]
+      },
+      {
+        "id": "src/ClientApp",
+        "kind": "ui",
+        "references": []
+      },
+      {
+        "id": "src/EventBus",
+        "kind": "library",
+        "references": []
+      },
+      {
+        "id": "src/EventBusRabbitMQ",
+        "kind": "library",
+        "references": [
+          "src/EventBus"
+        ]
+      },
+      {
+        "id": "src/HybridApp",
+        "kind": "ui",
+        "references": [
+          "src/WebAppComponents"
+        ]
+      },
+      {
+        "id": "src/Identity.API",
+        "kind": "web",
+        "hostName": "identity-api",
+        "references": [
+          "src/eShop.ServiceDefaults"
+        ]
+      },
+      {
+        "id": "src/IntegrationEventLogEF",
+        "kind": "library",
+        "references": [
+          "src/EventBus"
+        ]
+      },
+      {
+        "id": "src/OrderProcessor",
+        "kind": "worker",
+        "hostName": "order-processor",
+        "references": [
+          "src/eShop.ServiceDefaults",
+          "src/EventBusRabbitMQ"
+        ]
+      },
+      {
+        "id": "src/Ordering.API",
+        "kind": "web",
+        "hostName": "ordering-api",
+        "references": [
+          "src/EventBusRabbitMQ",
+          "src/IntegrationEventLogEF",
+          "src/eShop.ServiceDefaults",
+          "src/Ordering.Domain",
+          "src/Ordering.Infrastructure"
+        ]
+      },
+      {
+        "id": "src/Ordering.Domain",
+        "kind": "library",
+        "references": []
+      },
+      {
+        "id": "src/Ordering.Infrastructure",
+        "kind": "library",
+        "references": [
+          "src/IntegrationEventLogEF",
+          "src/Ordering.Domain"
+        ]
+      },
+      {
+        "id": "src/PaymentProcessor",
+        "kind": "web",
+        "hostName": "payment-processor",
+        "references": [
+          "src/eShop.ServiceDefaults",
+          "src/EventBusRabbitMQ"
+        ]
+      },
+      {
+        "id": "src/WebApp",
+        "kind": "web",
+        "hostName": "webapp",
+        "references": [
+          "src/eShop.ServiceDefaults",
+          "src/EventBusRabbitMQ",
+          "src/WebAppComponents"
+        ]
+      },
+      {
+        "id": "src/WebAppComponents",
+        "kind": "web",
+        "references": []
+      },
+      {
+        "id": "src/WebhookClient",
+        "kind": "web",
+        "hostName": "webhooksclient",
+        "references": [
+          "src/eShop.ServiceDefaults"
+        ]
+      },
+      {
+        "id": "src/Webhooks.API",
+        "kind": "web",
+        "hostName": "webhooks-api",
+        "references": [
+          "src/EventBusRabbitMQ",
+          "src/IntegrationEventLogEF",
+          "src/eShop.ServiceDefaults"
+        ]
+      },
+      {
+        "id": "src/eShop.AppHost",
+        "kind": "host",
+        "references": []
+      },
+      {
+        "id": "src/eShop.ServiceDefaults",
+        "kind": "library",
+        "references": []
+      }
+    ],
+    "processes": {
+      "": [
+        ""
+      ],
+      "src/Basket.API": [
+        "src/Basket.API"
+      ],
+      "src/EventBusRabbitMQ": [
+        "src/Basket.API",
+        "src/Catalog.API",
+        "src/OrderProcessor",
+        "src/Ordering.API",
+        "src/PaymentProcessor",
+        "src/WebApp",
+        "src/Webhooks.API"
+      ],
+      "src/EventBus": [
+        "src/Basket.API",
+        "src/Catalog.API",
+        "src/OrderProcessor",
+        "src/Ordering.API",
+        "src/PaymentProcessor",
+        "src/WebApp",
+        "src/Webhooks.API"
+      ],
+      "src/eShop.ServiceDefaults": [
+        "src/Basket.API",
+        "src/Catalog.API",
+        "src/Identity.API",
+        "src/OrderProcessor",
+        "src/Ordering.API",
+        "src/PaymentProcessor",
+        "src/WebApp",
+        "src/WebhookClient",
+        "src/Webhooks.API"
+      ],
+      "src/Catalog.API": [
+        "src/Catalog.API"
+      ],
+      "src/IntegrationEventLogEF": [
+        "src/Catalog.API",
+        "src/Ordering.API",
+        "src/Webhooks.API"
+      ],
+      "src/ClientApp": [
+        "src/ClientApp"
+      ],
+      "src/HybridApp": [
+        "src/HybridApp"
+      ],
+      "src/WebAppComponents": [
+        "src/HybridApp",
+        "src/WebApp",
+        "src/WebAppComponents"
+      ],
+      "src/Identity.API": [
+        "src/Identity.API"
+      ],
+      "src/OrderProcessor": [
+        "src/OrderProcessor"
+      ],
+      "src/Ordering.API": [
+        "src/Ordering.API"
+      ],
+      "src/Ordering.Infrastructure": [
+        "src/Ordering.API"
+      ],
+      "src/Ordering.Domain": [
+        "src/Ordering.API"
+      ],
+      "src/PaymentProcessor": [
+        "src/PaymentProcessor"
+      ],
+      "src/WebApp": [
+        "src/WebApp"
+      ],
+      "src/WebhookClient": [
+        "src/WebhookClient"
+      ],
+      "src/Webhooks.API": [
+        "src/Webhooks.API"
+      ]
+    },
+    "unitOfFile": {
+      "package.json": "",
+      "playwright.config.ts": "",
+      "src/Basket.API/Basket.API.csproj": "src/Basket.API",
+      "src/Basket.API/Extensions/Extensions.cs": "src/Basket.API",
+      "src/Basket.API/Extensions/ServerCallContextIdentityExtensions.cs": "src/Basket.API",
+      "src/Basket.API/GlobalUsings.cs": "src/Basket.API",
+      "src/Basket.API/Grpc/BasketService.cs": "src/Basket.API",
+      "src/Basket.API/IntegrationEvents/EventHandling/OrderStartedIntegrationEventHandler.cs": "src/Basket.API",
+      "src/Basket.API/IntegrationEvents/Events/OrderStartedIntegrationEvent.cs": "src/Basket.API",
+      "src/Basket.API/Model/BasketItem.cs": "src/Basket.API",
+      "src/Basket.API/Model/CustomerBasket.cs": "src/Basket.API",
+      "src/Basket.API/Program.cs": "src/Basket.API",
+      "src/Basket.API/Proto/basket.proto": "src/Basket.API",
+      "src/Basket.API/Repositories/IBasketRepository.cs": "src/Basket.API",
+      "src/Basket.API/Repositories/RedisBasketRepository.cs": "src/Basket.API",
+      "src/Basket.API/appsettings.Development.json": "src/Basket.API",
+      "src/Basket.API/appsettings.json": "src/Basket.API",
+      "src/Catalog.API/Apis/CatalogApi.cs": "src/Catalog.API",
+      "src/Catalog.API/Catalog.API.csproj": "src/Catalog.API",
+      "src/Catalog.API/CatalogOptions.cs": "src/Catalog.API",
+      "src/Catalog.API/Extensions/Extensions.cs": "src/Catalog.API",
+      "src/Catalog.API/Extensions/HostEnvironmentExtensions.cs": "src/Catalog.API",
+      "src/Catalog.API/GlobalUsings.cs": "src/Catalog.API",
+      "src/Catalog.API/Infrastructure/CatalogContext.cs": "src/Catalog.API",
+      "src/Catalog.API/Infrastructure/CatalogContextSeed.cs": "src/Catalog.API",
+      "src/Catalog.API/Infrastructure/EntityConfigurations/CatalogBrandEntityTypeConfiguration.cs": "src/Catalog.API",
+      "src/Catalog.API/Infrastructure/EntityConfigurations/CatalogItemEntityTypeConfiguration.cs": "src/Catalog.API",
+      "src/Catalog.API/Infrastructure/EntityConfigurations/CatalogTypeEntityTypeConfiguration.cs": "src/Catalog.API",
+      "src/Catalog.API/Infrastructure/Exceptions/CatalogDomainException.cs": "src/Catalog.API",
+      "src/Catalog.API/Infrastructure/Migrations/20231009153249_Initial.Designer.cs": "src/Catalog.API",
+      "src/Catalog.API/Infrastructure/Migrations/20231009153249_Initial.cs": "src/Catalog.API",
+      "src/Catalog.API/Infrastructure/Migrations/20231018163051_RemoveHiLoAndIndexCatalogName.Designer.cs": "src/Catalog.API",
+      "src/Catalog.API/Infrastructure/Migrations/20231018163051_RemoveHiLoAndIndexCatalogName.cs": "src/Catalog.API",
+      "src/Catalog.API/Infrastructure/Migrations/20231026091140_Outbox.Designer.cs": "src/Catalog.API",
+      "src/Catalog.API/Infrastructure/Migrations/20231026091140_Outbox.cs": "src/Catalog.API",
+      "src/Catalog.API/Infrastructure/Migrations/CatalogContextModelSnapshot.cs": "src/Catalog.API",
+      "src/Catalog.API/IntegrationEvents/CatalogIntegrationEventService.cs": "src/Catalog.API",
+      "src/Catalog.API/IntegrationEvents/EventHandling/OrderStatusChangedToAwaitingValidationIntegrationEventHandler.cs": "src/Catalog.API",
+      "src/Catalog.API/IntegrationEvents/EventHandling/OrderStatusChangedToPaidIntegrationEventHandler.cs": "src/Catalog.API",
+      "src/Catalog.API/IntegrationEvents/Events/ConfirmedOrderStockItem.cs": "src/Catalog.API",
+      "src/Catalog.API/IntegrationEvents/Events/OrderStatusChangedToAwaitingValidationIntegrationEvent.cs": "src/Catalog.API",
+      "src/Catalog.API/IntegrationEvents/Events/OrderStatusChangedToPaidIntegrationEvent.cs": "src/Catalog.API",
+      "src/Catalog.API/IntegrationEvents/Events/OrderStockConfirmedIntegrationEvent.cs": "src/Catalog.API",
+      "src/Catalog.API/IntegrationEvents/Events/OrderStockItem.cs": "src/Catalog.API",
+      "src/Catalog.API/IntegrationEvents/Events/OrderStockRejectedIntegrationEvent.cs": "src/Catalog.API",
+      "src/Catalog.API/IntegrationEvents/Events/ProductPriceChangedIntegrationEvent.cs": "src/Catalog.API",
+      "src/Catalog.API/IntegrationEvents/ICatalogIntegrationEventService.cs": "src/Catalog.API",
+      "src/Catalog.API/Model/CatalogBrand.cs": "src/Catalog.API",
+      "src/Catalog.API/Model/CatalogFacets.cs": "src/Catalog.API",
+      "src/Catalog.API/Model/CatalogItem.cs": "src/Catalog.API",
+      "src/Catalog.API/Model/CatalogServices.cs": "src/Catalog.API",
+      "src/Catalog.API/Model/CatalogType.cs": "src/Catalog.API",
+      "src/Catalog.API/Model/PaginatedItems.cs": "src/Catalog.API",
+      "src/Catalog.API/Model/PaginationRequest.cs": "src/Catalog.API",
+      "src/Catalog.API/Program.Testing.cs": "src/Catalog.API",
+      "src/Catalog.API/Program.cs": "src/Catalog.API",
+      "src/Catalog.API/Services/CatalogAI.cs": "src/Catalog.API",
+      "src/Catalog.API/Services/ICatalogAI.cs": "src/Catalog.API",
+      "src/Catalog.API/appsettings.Development.json": "src/Catalog.API",
+      "src/Catalog.API/appsettings.json": "src/Catalog.API",
+      "src/ClientApp/Animations/Base/AnimationBase.cs": "src/ClientApp",
+      "src/ClientApp/Animations/Base/EasingType.cs": "src/ClientApp",
+      "src/ClientApp/Animations/FadeToAnimation.cs": "src/ClientApp",
+      "src/ClientApp/Animations/StoryBoard.cs": "src/ClientApp",
+      "src/ClientApp/App.xaml.cs": "src/ClientApp",
+      "src/ClientApp/AppActions.cs": "src/ClientApp",
+      "src/ClientApp/AppShell.xaml.cs": "src/ClientApp",
+      "src/ClientApp/ClientApp.csproj": "src/ClientApp",
+      "src/ClientApp/Controls/AddBasketButton.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Controls/ToggleButton.cs": "src/ClientApp",
+      "src/ClientApp/Converters/DoesNotHaveCountConverter.cs": "src/ClientApp",
+      "src/ClientApp/Converters/DoubleConverter.cs": "src/ClientApp",
+      "src/ClientApp/Converters/FirstValidationErrorConverter.cs": "src/ClientApp",
+      "src/ClientApp/Converters/HasCountConverter.cs": "src/ClientApp",
+      "src/ClientApp/Converters/ItemsToHeightConverter.cs": "src/ClientApp",
+      "src/ClientApp/Converters/WebNavigatedEventArgsConverter.cs": "src/ClientApp",
+      "src/ClientApp/Converters/WebNavigatingEventArgsConverter.cs": "src/ClientApp",
+      "src/ClientApp/Effects/EntryLineColorEffect.cs": "src/ClientApp",
+      "src/ClientApp/Effects/ThemeEffects.cs": "src/ClientApp",
+      "src/ClientApp/Exceptions/ServiceAuthenticationException.cs": "src/ClientApp",
+      "src/ClientApp/Extensions/DictionaryExtensions.cs": "src/ClientApp",
+      "src/ClientApp/Extensions/ICommandExtensions.cs": "src/ClientApp",
+      "src/ClientApp/Extensions/VisualElementExtensions.cs": "src/ClientApp",
+      "src/ClientApp/GlobalSuppressions.cs": "src/ClientApp",
+      "src/ClientApp/GlobalUsings.cs": "src/ClientApp",
+      "src/ClientApp/Helpers/EasingHelper.cs": "src/ClientApp",
+      "src/ClientApp/Helpers/UriHelper.cs": "src/ClientApp",
+      "src/ClientApp/MauiProgram.cs": "src/ClientApp",
+      "src/ClientApp/Messages/ProductCountChangedMessage.cs": "src/ClientApp",
+      "src/ClientApp/Models/Basket/BasketItem.cs": "src/ClientApp",
+      "src/ClientApp/Models/Basket/CustomerBasket.cs": "src/ClientApp",
+      "src/ClientApp/Models/Catalog/CatalogBrand.cs": "src/ClientApp",
+      "src/ClientApp/Models/Catalog/CatalogItem.cs": "src/ClientApp",
+      "src/ClientApp/Models/Catalog/CatalogRoot.cs": "src/ClientApp",
+      "src/ClientApp/Models/Catalog/CatalogType.cs": "src/ClientApp",
+      "src/ClientApp/Models/Location/GeolocationError.cs": "src/ClientApp",
+      "src/ClientApp/Models/Location/GeolocationException.cs": "src/ClientApp",
+      "src/ClientApp/Models/Location/Location.cs": "src/ClientApp",
+      "src/ClientApp/Models/Location/Position.cs": "src/ClientApp",
+      "src/ClientApp/Models/Marketing/Campaign.cs": "src/ClientApp",
+      "src/ClientApp/Models/Marketing/CampaignItem.cs": "src/ClientApp",
+      "src/ClientApp/Models/Marketing/CampaignRoot.cs": "src/ClientApp",
+      "src/ClientApp/Models/Navigation/TabParameter.cs": "src/ClientApp",
+      "src/ClientApp/Models/Orders/CancelOrderCommand.cs": "src/ClientApp",
+      "src/ClientApp/Models/Orders/Order.cs": "src/ClientApp",
+      "src/ClientApp/Models/Orders/OrderCheckout.cs": "src/ClientApp",
+      "src/ClientApp/Models/Orders/OrderItem.cs": "src/ClientApp",
+      "src/ClientApp/Models/Permissions/Permission.cs": "src/ClientApp",
+      "src/ClientApp/Models/Permissions/PermissionStatus.cs": "src/ClientApp",
+      "src/ClientApp/Models/Token/UserToken.cs": "src/ClientApp",
+      "src/ClientApp/Models/User/Address.cs": "src/ClientApp",
+      "src/ClientApp/Models/User/LogoutParameter.cs": "src/ClientApp",
+      "src/ClientApp/Models/User/UserInfo.cs": "src/ClientApp",
+      "src/ClientApp/Platforms/Android/MainActivity.cs": "src/ClientApp",
+      "src/ClientApp/Platforms/Android/MainApplication.cs": "src/ClientApp",
+      "src/ClientApp/Platforms/Android/WebAuthenticationCallbackActivity.cs": "src/ClientApp",
+      "src/ClientApp/Platforms/MacCatalyst/AppDelegate.cs": "src/ClientApp",
+      "src/ClientApp/Platforms/MacCatalyst/Program.cs": "src/ClientApp",
+      "src/ClientApp/Platforms/Windows/App.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Platforms/iOS/AppDelegate.cs": "src/ClientApp",
+      "src/ClientApp/Platforms/iOS/Program.cs": "src/ClientApp",
+      "src/ClientApp/Services/AppEnvironment/AppEnvironmentService.cs": "src/ClientApp",
+      "src/ClientApp/Services/AppEnvironment/IAppEnvironmentService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Basket/BasketMockService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Basket/BasketService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Basket/IBasketService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Basket/Protos/Basket.cs": "src/ClientApp",
+      "src/ClientApp/Services/Basket/Protos/BasketGrpc.cs": "src/ClientApp",
+      "src/ClientApp/Services/Basket/Protos/basket.proto": "src/ClientApp",
+      "src/ClientApp/Services/Catalog/CatalogMockService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Catalog/CatalogService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Catalog/ICatalogService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Common/Common.cs": "src/ClientApp",
+      "src/ClientApp/Services/Dialog/DialogService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Dialog/IDialogService.cs": "src/ClientApp",
+      "src/ClientApp/Services/EShopJsonSerializerContext.cs": "src/ClientApp",
+      "src/ClientApp/Services/FixUri/FixUriService.cs": "src/ClientApp",
+      "src/ClientApp/Services/FixUri/IFixUriService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Identity/AuthorizeRequest.cs": "src/ClientApp",
+      "src/ClientApp/Services/Identity/IIdentityService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Identity/IdentityMockService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Identity/IdentityService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Location/ILocationService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Location/LocationService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Navigation/INavigationService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Navigation/MauiNavigationService.cs": "src/ClientApp",
+      "src/ClientApp/Services/OpenUrl/IOpenUrlService.cs": "src/ClientApp",
+      "src/ClientApp/Services/OpenUrl/OpenUrlService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Order/IOrderService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Order/OrderMockService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Order/OrderService.cs": "src/ClientApp",
+      "src/ClientApp/Services/RequestProvider/HttpRequestExceptionEx.cs": "src/ClientApp",
+      "src/ClientApp/Services/RequestProvider/IRequestProvider.cs": "src/ClientApp",
+      "src/ClientApp/Services/RequestProvider/RequestProvider.cs": "src/ClientApp",
+      "src/ClientApp/Services/Settings/ISettingsService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Settings/SettingsService.cs": "src/ClientApp",
+      "src/ClientApp/Services/Theme/ITheme.cs": "src/ClientApp",
+      "src/ClientApp/Services/Theme/Theme.shared.cs": "src/ClientApp",
+      "src/ClientApp/Triggers/BeginAnimation.cs": "src/ClientApp",
+      "src/ClientApp/Validations/IValidationRule.cs": "src/ClientApp",
+      "src/ClientApp/Validations/IValidity.cs": "src/ClientApp",
+      "src/ClientApp/Validations/IsNotNullOrEmptyRule.cs": "src/ClientApp",
+      "src/ClientApp/Validations/ValidatableObject.cs": "src/ClientApp",
+      "src/ClientApp/ViewModels/Base/IViewModelBase.cs": "src/ClientApp",
+      "src/ClientApp/ViewModels/Base/ViewModelBase.cs": "src/ClientApp",
+      "src/ClientApp/ViewModels/BasketViewModel.cs": "src/ClientApp",
+      "src/ClientApp/ViewModels/CatalogItemViewModel.cs": "src/ClientApp",
+      "src/ClientApp/ViewModels/CatalogViewModel.cs": "src/ClientApp",
+      "src/ClientApp/ViewModels/CheckoutViewModel.cs": "src/ClientApp",
+      "src/ClientApp/ViewModels/LoginViewModel.cs": "src/ClientApp",
+      "src/ClientApp/ViewModels/MainViewModel.cs": "src/ClientApp",
+      "src/ClientApp/ViewModels/MapViewModel.cs": "src/ClientApp",
+      "src/ClientApp/ViewModels/ObservableCollectionEx.cs": "src/ClientApp",
+      "src/ClientApp/ViewModels/OrderDetailViewModel.cs": "src/ClientApp",
+      "src/ClientApp/ViewModels/ProfileViewModel.cs": "src/ClientApp",
+      "src/ClientApp/ViewModels/SelectionViewModel.cs": "src/ClientApp",
+      "src/ClientApp/ViewModels/SettingsViewModel.cs": "src/ClientApp",
+      "src/ClientApp/Views/BadgeView.cs": "src/ClientApp",
+      "src/ClientApp/Views/BasketView.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Views/CatalogItemView.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Views/CatalogView.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Views/CheckoutView.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Views/ContentPageBase.cs": "src/ClientApp",
+      "src/ClientApp/Views/CustomNavigationView.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Views/FiltersView.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Views/LoginView.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Views/MapView.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Views/MauiAuthenticationBrowser.cs": "src/ClientApp",
+      "src/ClientApp/Views/OrderDetailView.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Views/ProfileView.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Views/SettingsView.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Views/Templates/BasketItemTemplate.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Views/Templates/CampaignTemplate.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Views/Templates/OrderItemTemplate.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Views/Templates/OrderTemplate.xaml.cs": "src/ClientApp",
+      "src/ClientApp/Views/Templates/ProductTemplate.xaml.cs": "src/ClientApp",
+      "src/EventBus/Abstractions/EventBusSubscriptionInfo.cs": "src/EventBus",
+      "src/EventBus/Abstractions/IEventBus.cs": "src/EventBus",
+      "src/EventBus/Abstractions/IEventBusBuilder.cs": "src/EventBus",
+      "src/EventBus/Abstractions/IIntegrationEventHandler.cs": "src/EventBus",
+      "src/EventBus/EventBus.csproj": "src/EventBus",
+      "src/EventBus/Events/IntegrationEvent.cs": "src/EventBus",
+      "src/EventBus/Extensions/EventBusBuilderExtensions.cs": "src/EventBus",
+      "src/EventBus/Extensions/GenericTypeExtensions.cs": "src/EventBus",
+      "src/EventBus/GlobalUsings.cs": "src/EventBus",
+      "src/EventBusRabbitMQ/EventBusOptions.cs": "src/EventBusRabbitMQ",
+      "src/EventBusRabbitMQ/EventBusRabbitMQ.csproj": "src/EventBusRabbitMQ",
+      "src/EventBusRabbitMQ/GlobalUsings.cs": "src/EventBusRabbitMQ",
+      "src/EventBusRabbitMQ/RabbitMQEventBus.cs": "src/EventBusRabbitMQ",
+      "src/EventBusRabbitMQ/RabbitMQTelemetry.cs": "src/EventBusRabbitMQ",
+      "src/EventBusRabbitMQ/RabbitMqDependencyInjectionExtensions.cs": "src/EventBusRabbitMQ",
+      "src/HybridApp/App.xaml.cs": "src/HybridApp",
+      "src/HybridApp/GlobalSuppressions.cs": "src/HybridApp",
+      "src/HybridApp/HybridApp.csproj": "src/HybridApp",
+      "src/HybridApp/MainPage.xaml.cs": "src/HybridApp",
+      "src/HybridApp/MauiProgram.cs": "src/HybridApp",
+      "src/HybridApp/Platforms/Android/MainActivity.cs": "src/HybridApp",
+      "src/HybridApp/Platforms/Android/MainApplication.cs": "src/HybridApp",
+      "src/HybridApp/Platforms/MacCatalyst/AppDelegate.cs": "src/HybridApp",
+      "src/HybridApp/Platforms/MacCatalyst/Program.cs": "src/HybridApp",
+      "src/HybridApp/Platforms/Tizen/Main.cs": "src/HybridApp",
+      "src/HybridApp/Platforms/Windows/App.xaml.cs": "src/HybridApp",
+      "src/HybridApp/Platforms/iOS/AppDelegate.cs": "src/HybridApp",
+      "src/HybridApp/Platforms/iOS/Program.cs": "src/HybridApp",
+      "src/HybridApp/Services/CatalogJsonContext.cs": "src/HybridApp",
+      "src/HybridApp/Services/CatalogService.cs": "src/HybridApp",
+      "src/HybridApp/Services/ProductImageUrlProvider.cs": "src/HybridApp",
+      "src/Identity.API/Configuration/Config.cs": "src/Identity.API",
+      "src/Identity.API/Data/ApplicationDbContext.cs": "src/Identity.API",
+      "src/Identity.API/Data/Migrations/20230925223402_InitialMigration.Designer.cs": "src/Identity.API",
+      "src/Identity.API/Data/Migrations/20230925223402_InitialMigration.cs": "src/Identity.API",
+      "src/Identity.API/Data/Migrations/20261117125859_RemoveSensitiveCardProfileData.Designer.cs": "src/Identity.API",
+      "src/Identity.API/Data/Migrations/20261117125859_RemoveSensitiveCardProfileData.cs": "src/Identity.API",
+      "src/Identity.API/Data/Migrations/ApplicationDbContextModelSnapshot.cs": "src/Identity.API",
+      "src/Identity.API/GlobalUsings.cs": "src/Identity.API",
+      "src/Identity.API/Identity.API.csproj": "src/Identity.API",
+      "src/Identity.API/Models/AccountViewModels/ForgotPasswordViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/AccountViewModels/LoggedOutViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/AccountViewModels/LoginViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/AccountViewModels/LogoutViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/AccountViewModels/RedirectViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/AccountViewModels/RegisterViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/AccountViewModels/ResetPasswordViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/AccountViewModels/SendCodeViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/AccountViewModels/VerifyCodeViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/ApplicationUser.cs": "src/Identity.API",
+      "src/Identity.API/Models/ConsentViewModels/ConsentInputModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/ConsentViewModels/ConsentOptions.cs": "src/Identity.API",
+      "src/Identity.API/Models/ConsentViewModels/ConsentViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/ConsentViewModels/ProcessConsentResult.cs": "src/Identity.API",
+      "src/Identity.API/Models/ConsentViewModels/ScopeViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/ErrorViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/ManageViewModels/AddPhoneNumberViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/ManageViewModels/ChangePasswordViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/ManageViewModels/ConfigureTwoFactorViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/ManageViewModels/FactorViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/ManageViewModels/IndexViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/ManageViewModels/SetPasswordViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Models/ManageViewModels/VerifyPhoneNumberViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Program.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Account/AccountController.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Account/AccountOptions.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Account/ExternalController.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Account/ExternalProvider.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Account/LoggedOutViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Account/LoginInputModel.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Account/LoginViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Account/LogoutInputModel.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Account/LogoutViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Account/RedirectViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Consent/ConsentController.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Consent/ConsentInputModel.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Consent/ConsentOptions.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Consent/ConsentViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Consent/ProcessConsentResult.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Consent/ScopeViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Device/DeviceAuthorizationInputModel.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Device/DeviceAuthorizationViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Device/DeviceController.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Diagnostics/DiagnosticsController.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Diagnostics/DiagnosticsViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Extensions.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Grants/GrantsController.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Grants/GrantsViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Home/ErrorViewModel.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/Home/HomeController.cs": "src/Identity.API",
+      "src/Identity.API/Quickstart/SecurityHeadersAttribute.cs": "src/Identity.API",
+      "src/Identity.API/Services/EFLoginService.cs": "src/Identity.API",
+      "src/Identity.API/Services/ILoginService.cs": "src/Identity.API",
+      "src/Identity.API/Services/IRedirectService.cs": "src/Identity.API",
+      "src/Identity.API/Services/ProfileService.cs": "src/Identity.API",
+      "src/Identity.API/Services/RedirectService.cs": "src/Identity.API",
+      "src/Identity.API/UsersSeed.cs": "src/Identity.API",
+      "src/Identity.API/appsettings.Development.json": "src/Identity.API",
+      "src/Identity.API/appsettings.json": "src/Identity.API",
+      "src/Identity.API/wwwroot/_references.js": "src/Identity.API",
+      "src/Identity.API/wwwroot/js/signin-redirect.js": "src/Identity.API",
+      "src/Identity.API/wwwroot/js/signout-redirect.js": "src/Identity.API",
+      "src/Identity.API/wwwroot/js/site.js": "src/Identity.API",
+      "src/Identity.API/wwwroot/js/site.min.js": "src/Identity.API",
+      "src/IntegrationEventLogEF/EventStateEnum.cs": "src/IntegrationEventLogEF",
+      "src/IntegrationEventLogEF/GlobalUsings.cs": "src/IntegrationEventLogEF",
+      "src/IntegrationEventLogEF/IntegrationEventLogEF.csproj": "src/IntegrationEventLogEF",
+      "src/IntegrationEventLogEF/IntegrationEventLogEntry.cs": "src/IntegrationEventLogEF",
+      "src/IntegrationEventLogEF/IntegrationLogExtensions.cs": "src/IntegrationEventLogEF",
+      "src/IntegrationEventLogEF/Services/IIntegrationEventLogService.cs": "src/IntegrationEventLogEF",
+      "src/IntegrationEventLogEF/Services/IntegrationEventLogService.cs": "src/IntegrationEventLogEF",
+      "src/IntegrationEventLogEF/Utilities/ResilientTransaction.cs": "src/IntegrationEventLogEF",
+      "src/OrderProcessor/BackgroundTaskOptions.cs": "src/OrderProcessor",
+      "src/OrderProcessor/Events/GracePeriodConfirmedIntegrationEvent.cs": "src/OrderProcessor",
+      "src/OrderProcessor/Extensions/Extensions.cs": "src/OrderProcessor",
+      "src/OrderProcessor/GlobalUsings.cs": "src/OrderProcessor",
+      "src/OrderProcessor/OrderProcessor.csproj": "src/OrderProcessor",
+      "src/OrderProcessor/Program.cs": "src/OrderProcessor",
+      "src/OrderProcessor/Services/GracePeriodManagerService.cs": "src/OrderProcessor",
+      "src/OrderProcessor/Services/GracePeriodOrdersRepository.cs": "src/OrderProcessor",
+      "src/OrderProcessor/appsettings.Development.json": "src/OrderProcessor",
+      "src/OrderProcessor/appsettings.json": "src/OrderProcessor",
+      "src/Ordering.API/Apis/OrderServices.cs": "src/Ordering.API",
+      "src/Ordering.API/Apis/OrdersApi.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Behaviors/LoggingBehavior.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Behaviors/TransactionBehavior.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Behaviors/ValidatorBehavior.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/CancelOrderCommand.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/CancelOrderCommandHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/CreateOrderCommand.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/CreateOrderCommandHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/CreateOrderDraftCommand.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/CreateOrderDraftCommandHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/IdentifiedCommand.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/IdentifiedCommandHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/SetAwaitingValidationOrderStatusCommand.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/SetAwaitingValidationOrderStatusCommandHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/SetPaidOrderStatusCommand.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/SetPaidOrderStatusCommandHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/SetStockConfirmedOrderStatusCommand.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/SetStockConfirmedOrderStatusCommandHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/SetStockRejectedOrderStatusCommand.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/SetStockRejectedOrderStatusCommandHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/ShipOrderCommand.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Commands/ShipOrderCommandHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/DomainEventHandlers/OrderCancelledDomainEventHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/DomainEventHandlers/OrderShippedDomainEventHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToAwaitingValidationDomainEventHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToPaidDomainEventHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToStockConfirmedDomainEventHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/DomainEventHandlers/UpdateOrderWhenBuyerAndPaymentMethodVerifiedDomainEventHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/DomainEventHandlers/ValidateOrAddBuyerAggregateWhenOrderStartedDomainEventHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/EventHandling/GracePeriodConfirmedIntegrationEventHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderPaymentFailedIntegrationEventHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderPaymentSucceededIntegrationEventHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderStockConfirmedIntegrationEventHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderStockRejectedIntegrationEventHandler.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/Events/GracePeriodConfirmedIntegrationEvent.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/Events/OrderPaymentFailedIntegrationEvent .cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/Events/OrderPaymentSucceededIntegrationEvent.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/Events/OrderStartedIntegrationEvent.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/Events/OrderStatusChangedToAwaitingValidationIntegrationEvent.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/Events/OrderStatusChangedToCancelledIntegrationEvent.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/Events/OrderStatusChangedToPaidIntegrationEvent.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/Events/OrderStatusChangedToShippedIntegrationEvent.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/Events/OrderStatusChangedToStockConfirmedIntegrationEvent.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/Events/OrderStatusChangedTosubmittedIntegrationEvent.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/Events/OrderStockConfirmedIntegrationEvent.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/Events/OrderStockRejectedIntegrationEvent.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/IOrderingIntegrationEventService.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/IntegrationEvents/OrderingIntegrationEventService.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Models/BasketItem.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Models/CustomerBasket.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Queries/IOrderQueries.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Queries/OrderQueries.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Queries/OrderViewModel.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Validations/CancelOrderCommandValidator.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Validations/CreateOrderCommandValidator.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Validations/IdentifiedCommandValidator.cs": "src/Ordering.API",
+      "src/Ordering.API/Application/Validations/ShipOrderCommandValidator.cs": "src/Ordering.API",
+      "src/Ordering.API/Extensions/BasketItemExtensions.cs": "src/Ordering.API",
+      "src/Ordering.API/Extensions/Extensions.cs": "src/Ordering.API",
+      "src/Ordering.API/Extensions/LinqSelectExtensions.cs": "src/Ordering.API",
+      "src/Ordering.API/Extensions/OrderingApiTrace.cs": "src/Ordering.API",
+      "src/Ordering.API/GlobalUsings.cs": "src/Ordering.API",
+      "src/Ordering.API/Infrastructure/OrderingContextSeed.cs": "src/Ordering.API",
+      "src/Ordering.API/Infrastructure/Services/IIdentityService.cs": "src/Ordering.API",
+      "src/Ordering.API/Infrastructure/Services/IdentityService.cs": "src/Ordering.API",
+      "src/Ordering.API/Ordering.API.csproj": "src/Ordering.API",
+      "src/Ordering.API/Program.Testing.cs": "src/Ordering.API",
+      "src/Ordering.API/Program.cs": "src/Ordering.API",
+      "src/Ordering.API/appsettings.Development.json": "src/Ordering.API",
+      "src/Ordering.API/appsettings.json": "src/Ordering.API",
+      "src/Ordering.Domain/AggregatesModel/BuyerAggregate/Buyer.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/AggregatesModel/BuyerAggregate/IBuyerRepository.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/AggregatesModel/BuyerAggregate/PaymentMethod.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/AggregatesModel/OrderAggregate/Address.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/AggregatesModel/OrderAggregate/IOrderRepository.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/AggregatesModel/OrderAggregate/Order.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/AggregatesModel/OrderAggregate/OrderItem.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/AggregatesModel/OrderAggregate/OrderStatus.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/Events/BuyerPaymentMethodVerifiedDomainEvent.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/Events/OrderCancelledDomainEvent.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/Events/OrderShippedDomainEvent.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/Events/OrderStartedDomainEvent.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/Events/OrderStatusChangedToAwaitingValidationDomainEvent.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/Events/OrderStatusChangedToPaidDomainEvent.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/Events/OrderStatusChangedToStockConfirmedDomainEvent.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/Exceptions/OrderingDomainException.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/GlobalUsings.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/Ordering.Domain.csproj": "src/Ordering.Domain",
+      "src/Ordering.Domain/SeedWork/Entity.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/SeedWork/IAggregateRoot.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/SeedWork/IRepository.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/SeedWork/IUnitOfWork.cs": "src/Ordering.Domain",
+      "src/Ordering.Domain/SeedWork/ValueObject.cs": "src/Ordering.Domain",
+      "src/Ordering.Infrastructure/EntityConfigurations/BuyerEntityTypeConfiguration.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/EntityConfigurations/ClientRequestEntityTypeConfiguration.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/EntityConfigurations/OrderEntityTypeConfiguration.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/EntityConfigurations/OrderItemEntityTypeConfiguration.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/EntityConfigurations/PaymentMethodEntityTypeConfiguration.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/GlobalUsings.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Idempotency/ClientRequest.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Idempotency/IRequestManager.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Idempotency/RequestManager.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/MediatorExtension.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Migrations/20230925222426_Initial.Designer.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Migrations/20230925222426_Initial.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Migrations/20231021004633_FixOrderitemseqSchema.Designer.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Migrations/20231021004633_FixOrderitemseqSchema.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Migrations/20231026091055_Outbox.Designer.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Migrations/20231026091055_Outbox.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Migrations/20240106121712_UseEnumForOrderStatus.Designer.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Migrations/20240106121712_UseEnumForOrderStatus.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Migrations/20261118154013_RemoveSensitivePaymentMethodData.Designer.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Migrations/20261118154013_RemoveSensitivePaymentMethodData.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Migrations/OrderingContextModelSnapshot.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Ordering.Infrastructure.csproj": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/OrderingContext.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Repositories/BuyerRepository.cs": "src/Ordering.Infrastructure",
+      "src/Ordering.Infrastructure/Repositories/OrderRepository.cs": "src/Ordering.Infrastructure",
+      "src/PaymentProcessor/GlobalUsings.cs": "src/PaymentProcessor",
+      "src/PaymentProcessor/IntegrationEvents/EventHandling/OrderStatusChangedToStockConfirmedIntegrationEventHandler.cs": "src/PaymentProcessor",
+      "src/PaymentProcessor/IntegrationEvents/Events/OrderPaymentFailedIntegrationEvent.cs": "src/PaymentProcessor",
+      "src/PaymentProcessor/IntegrationEvents/Events/OrderPaymentSucceededIntegrationEvent.cs": "src/PaymentProcessor",
+      "src/PaymentProcessor/IntegrationEvents/Events/OrderStatusChangedToStockConfirmedIntegrationEvent.cs": "src/PaymentProcessor",
+      "src/PaymentProcessor/PaymentOptions.cs": "src/PaymentProcessor",
+      "src/PaymentProcessor/PaymentProcessor.csproj": "src/PaymentProcessor",
+      "src/PaymentProcessor/Program.cs": "src/PaymentProcessor",
+      "src/PaymentProcessor/appsettings.Development.json": "src/PaymentProcessor",
+      "src/PaymentProcessor/appsettings.json": "src/PaymentProcessor",
+      "src/Shared/ActivityExtensions.cs": "",
+      "src/Shared/MigrateDbContextExtensions.cs": "",
+      "src/WebApp/Components/Chatbot/ChatState.cs": "src/WebApp",
+      "src/WebApp/Components/Chatbot/Chatbot.razor.js": "src/WebApp",
+      "src/WebApp/Components/Chatbot/MessageProcessor.cs": "src/WebApp",
+      "src/WebApp/Extensions/Extensions.cs": "src/WebApp",
+      "src/WebApp/GlobalUsings.cs": "src/WebApp",
+      "src/WebApp/Program.cs": "src/WebApp",
+      "src/WebApp/Services/BasketCheckoutInfo.cs": "src/WebApp",
+      "src/WebApp/Services/BasketItem.cs": "src/WebApp",
+      "src/WebApp/Services/BasketService.cs": "src/WebApp",
+      "src/WebApp/Services/BasketState.cs": "src/WebApp",
+      "src/WebApp/Services/IBasketState.cs": "src/WebApp",
+      "src/WebApp/Services/LogOutService.cs": "src/WebApp",
+      "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToAwaitingValidationIntegrationEventHandler.cs": "src/WebApp",
+      "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToCancelledIntegrationEventHandler.cs": "src/WebApp",
+      "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToPaidIntegrationEventHandler.cs": "src/WebApp",
+      "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToShippedIntegrationEventHandler.cs": "src/WebApp",
+      "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToStockConfirmedIntegrationEventHandler.cs": "src/WebApp",
+      "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToSubmittedIntegrationEventHandler.cs": "src/WebApp",
+      "src/WebApp/Services/OrderStatus/IntegrationEvents/Events/OrderStatusChangedToAwaitingValidationIntegrationEvent.cs": "src/WebApp",
+      "src/WebApp/Services/OrderStatus/IntegrationEvents/Events/OrderStatusChangedToCancelledIntegrationEvent.cs": "src/WebApp",
+      "src/WebApp/Services/OrderStatus/IntegrationEvents/Events/OrderStatusChangedToPaidIntegrationEvent.cs": "src/WebApp",
+      "src/WebApp/Services/OrderStatus/IntegrationEvents/Events/OrderStatusChangedToShippedIntegrationEvent.cs": "src/WebApp",
+      "src/WebApp/Services/OrderStatus/IntegrationEvents/Events/OrderStatusChangedToStockConfirmedIntegrationEvent.cs": "src/WebApp",
+      "src/WebApp/Services/OrderStatus/IntegrationEvents/Events/OrderStatusChangedToSubmittedIntegrationEvent.cs": "src/WebApp",
+      "src/WebApp/Services/OrderStatus/OrderStatusNotificationService.cs": "src/WebApp",
+      "src/WebApp/Services/OrderingService.cs": "src/WebApp",
+      "src/WebApp/Services/ProductImageUrlProvider.cs": "src/WebApp",
+      "src/WebApp/WebApp.csproj": "src/WebApp",
+      "src/WebApp/appsettings.Development.json": "src/WebApp",
+      "src/WebApp/appsettings.json": "src/WebApp",
+      "src/WebApp/wwwroot/js/card-tilt.js": "src/WebApp",
+      "src/WebApp/wwwroot/js/cart-quantity.js": "src/WebApp",
+      "src/WebApp/wwwroot/js/catalog-sort.js": "src/WebApp",
+      "src/WebApp/wwwroot/js/chat-dock.js": "src/WebApp",
+      "src/WebApp/wwwroot/js/chat-eyes.js": "src/WebApp",
+      "src/WebApp/wwwroot/js/chat-fab.js": "src/WebApp",
+      "src/WebApp/wwwroot/js/image-zoom.js": "src/WebApp",
+      "src/WebApp/wwwroot/js/page-transitions.js": "src/WebApp",
+      "src/WebAppComponents/Catalog/CatalogFacets.cs": "src/WebAppComponents",
+      "src/WebAppComponents/Catalog/CatalogItem.cs": "src/WebAppComponents",
+      "src/WebAppComponents/Item/ItemHelper.cs": "src/WebAppComponents",
+      "src/WebAppComponents/Services/CatalogService.cs": "src/WebAppComponents",
+      "src/WebAppComponents/Services/ICatalogService.cs": "src/WebAppComponents",
+      "src/WebAppComponents/Services/IProductImageUrlProvider.cs": "src/WebAppComponents",
+      "src/WebAppComponents/Services/PriceFormatter.cs": "src/WebAppComponents",
+      "src/WebAppComponents/WebAppComponents.csproj": "src/WebAppComponents",
+      "src/WebhookClient/Endpoints/AuthenticationEndpoints.cs": "src/WebhookClient",
+      "src/WebhookClient/Endpoints/WebhookEndpoints.cs": "src/WebhookClient",
+      "src/WebhookClient/Extensions/Extensions.cs": "src/WebhookClient",
+      "src/WebhookClient/GlobalUsings.cs": "src/WebhookClient",
+      "src/WebhookClient/Program.cs": "src/WebhookClient",
+      "src/WebhookClient/Services/HooksRepository.cs": "src/WebhookClient",
+      "src/WebhookClient/Services/WebHookReceived.cs": "src/WebhookClient",
+      "src/WebhookClient/Services/WebHooksClient.cs": "src/WebhookClient",
+      "src/WebhookClient/Services/WebhookClientOptions.cs": "src/WebhookClient",
+      "src/WebhookClient/Services/WebhookData.cs": "src/WebhookClient",
+      "src/WebhookClient/Services/WebhookResponse.cs": "src/WebhookClient",
+      "src/WebhookClient/Services/WebhookSubscriptionRequest.cs": "src/WebhookClient",
+      "src/WebhookClient/Services/WebhookType.cs": "src/WebhookClient",
+      "src/WebhookClient/WebhookClient.csproj": "src/WebhookClient",
+      "src/WebhookClient/appsettings.Development.json": "src/WebhookClient",
+      "src/WebhookClient/appsettings.json": "src/WebhookClient",
+      "src/Webhooks.API/Apis/WebHooksApi.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Exceptions/WebhooksDomainException.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Extensions/Extensions.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Extensions/RouteHandlerBuilderExtensions.cs": "src/Webhooks.API",
+      "src/Webhooks.API/GlobalUsings.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Infrastructure/WebhooksContext.cs": "src/Webhooks.API",
+      "src/Webhooks.API/IntegrationEvents/OrderStatusChangedToPaidIntegrationEvent.cs": "src/Webhooks.API",
+      "src/Webhooks.API/IntegrationEvents/OrderStatusChangedToPaidIntegrationEventHandler.cs": "src/Webhooks.API",
+      "src/Webhooks.API/IntegrationEvents/OrderStatusChangedToShippedIntegrationEvent.cs": "src/Webhooks.API",
+      "src/Webhooks.API/IntegrationEvents/OrderStatusChangedToShippedIntegrationEventHandler.cs": "src/Webhooks.API",
+      "src/Webhooks.API/IntegrationEvents/OrderStockItem.cs": "src/Webhooks.API",
+      "src/Webhooks.API/IntegrationEvents/ProductPriceChangedIntegrationEvent.cs": "src/Webhooks.API",
+      "src/Webhooks.API/IntegrationEvents/ProductPriceChangedIntegrationEventHandler.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Migrations/20230925222606_Initial.Designer.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Migrations/20230925222606_Initial.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Migrations/WebhooksContextModelSnapshot.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Model/WebhookData.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Model/WebhookSubscription.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Model/WebhookSubscriptionRequest.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Model/WebhookType.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Program.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Services/GrantUrlTesterService.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Services/IGrantUrlTesterService.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Services/IWebhooksRetriever.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Services/IWebhooksSender.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Services/WebhooksRetriever.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Services/WebhooksSender.cs": "src/Webhooks.API",
+      "src/Webhooks.API/Webhooks.API.csproj": "src/Webhooks.API",
+      "src/Webhooks.API/appsettings.Development.json": "src/Webhooks.API",
+      "src/Webhooks.API/appsettings.json": "src/Webhooks.API",
+      "src/eShop.AppHost/AppHost.cs": "src/eShop.AppHost",
+      "src/eShop.AppHost/Extensions.cs": "src/eShop.AppHost",
+      "src/eShop.AppHost/appsettings.json": "src/eShop.AppHost",
+      "src/eShop.AppHost/eShop.AppHost.csproj": "src/eShop.AppHost",
+      "src/eShop.ServiceDefaults/AuthenticationExtensions.cs": "src/eShop.ServiceDefaults",
+      "src/eShop.ServiceDefaults/ClaimsPrincipalExtensions.cs": "src/eShop.ServiceDefaults",
+      "src/eShop.ServiceDefaults/ConfigurationExtensions.cs": "src/eShop.ServiceDefaults",
+      "src/eShop.ServiceDefaults/Extensions.cs": "src/eShop.ServiceDefaults",
+      "src/eShop.ServiceDefaults/HttpClientExtensions.cs": "src/eShop.ServiceDefaults",
+      "src/eShop.ServiceDefaults/OpenApi.Extensions.cs": "src/eShop.ServiceDefaults",
+      "src/eShop.ServiceDefaults/OpenApiOptionsExtensions.cs": "src/eShop.ServiceDefaults",
+      "src/eShop.ServiceDefaults/eShop.ServiceDefaults.csproj": "src/eShop.ServiceDefaults"
+    },
+    "messages": [
+      {
+        "file": "src/Basket.API/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "OrderStartedIntegrationEvent"
+      },
+      {
+        "file": "src/Basket.API/IntegrationEvents/EventHandling/OrderStartedIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "OrderStartedIntegrationEvent"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "role": "publishes",
+        "topic": "priceChangedEvent"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "role": "publishes",
+        "topic": "ProductPriceChangedIntegrationEvent"
+      },
+      {
+        "file": "src/Catalog.API/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToAwaitingValidationIntegrationEvent"
+      },
+      {
+        "file": "src/Catalog.API/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToPaidIntegrationEvent"
+      },
+      {
+        "file": "src/Catalog.API/IntegrationEvents/CatalogIntegrationEventService.cs",
+        "role": "publishes",
+        "topic": "IntegrationEvent"
+      },
+      {
+        "file": "src/Catalog.API/IntegrationEvents/EventHandling/OrderStatusChangedToAwaitingValidationIntegrationEventHandler.cs",
+        "role": "publishes",
+        "topic": "confirmedIntegrationEvent"
+      },
+      {
+        "file": "src/Catalog.API/IntegrationEvents/EventHandling/OrderStatusChangedToAwaitingValidationIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToAwaitingValidationIntegrationEvent"
+      },
+      {
+        "file": "src/Catalog.API/IntegrationEvents/EventHandling/OrderStatusChangedToPaidIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToPaidIntegrationEvent"
+      },
+      {
+        "file": "src/Catalog.API/IntegrationEvents/ICatalogIntegrationEventService.cs",
+        "role": "publishes",
+        "topic": "IntegrationEvent"
+      },
+      {
+        "file": "src/EventBus/Abstractions/IEventBus.cs",
+        "role": "publishes",
+        "topic": "IntegrationEvent"
+      },
+      {
+        "file": "src/EventBusRabbitMQ/RabbitMQEventBus.cs",
+        "role": "publishes",
+        "topic": "IntegrationEvent"
+      },
+      {
+        "file": "src/OrderProcessor/Services/GracePeriodManagerService.cs",
+        "role": "publishes",
+        "topic": "confirmGracePeriodEvent"
+      },
+      {
+        "file": "src/OrderProcessor/Services/GracePeriodManagerService.cs",
+        "role": "publishes",
+        "topic": "GracePeriodConfirmedIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Application/Commands/CreateOrderCommandHandler.cs",
+        "role": "publishes",
+        "topic": "OrderStartedIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Application/DomainEventHandlers/OrderCancelledDomainEventHandler.cs",
+        "role": "publishes",
+        "topic": "OrderStatusChangedToCancelledIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Application/DomainEventHandlers/OrderShippedDomainEventHandler.cs",
+        "role": "publishes",
+        "topic": "OrderStatusChangedToShippedIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToAwaitingValidationDomainEventHandler.cs",
+        "role": "publishes",
+        "topic": "OrderStatusChangedToAwaitingValidationIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToPaidDomainEventHandler.cs",
+        "role": "publishes",
+        "topic": "OrderStatusChangedToPaidIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Application/DomainEventHandlers/OrderStatusChangedToStockConfirmedDomainEventHandler.cs",
+        "role": "publishes",
+        "topic": "OrderStatusChangedToStockConfirmedIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Application/DomainEventHandlers/ValidateOrAddBuyerAggregateWhenOrderStartedDomainEventHandler.cs",
+        "role": "publishes",
+        "topic": "OrderStatusChangedToSubmittedIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Application/IntegrationEvents/EventHandling/GracePeriodConfirmedIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "GracePeriodConfirmedIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderPaymentFailedIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "OrderPaymentFailedIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderPaymentSucceededIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "OrderPaymentSucceededIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderStockConfirmedIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "OrderStockConfirmedIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Application/IntegrationEvents/EventHandling/OrderStockRejectedIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "OrderStockRejectedIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "GracePeriodConfirmedIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "OrderStockConfirmedIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "OrderStockRejectedIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "OrderPaymentFailedIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.API/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "OrderPaymentSucceededIntegrationEvent"
+      },
+      {
+        "file": "src/Ordering.Infrastructure/MediatorExtension.cs",
+        "role": "publishes",
+        "topic": "domainEvent"
+      },
+      {
+        "file": "src/PaymentProcessor/IntegrationEvents/EventHandling/OrderStatusChangedToStockConfirmedIntegrationEventHandler.cs",
+        "role": "publishes",
+        "topic": "orderPaymentIntegrationEvent"
+      },
+      {
+        "file": "src/PaymentProcessor/IntegrationEvents/EventHandling/OrderStatusChangedToStockConfirmedIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToStockConfirmedIntegrationEvent"
+      },
+      {
+        "file": "src/PaymentProcessor/Program.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToStockConfirmedIntegrationEvent"
+      },
+      {
+        "file": "src/WebApp/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToAwaitingValidationIntegrationEvent"
+      },
+      {
+        "file": "src/WebApp/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToPaidIntegrationEvent"
+      },
+      {
+        "file": "src/WebApp/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToStockConfirmedIntegrationEvent"
+      },
+      {
+        "file": "src/WebApp/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToShippedIntegrationEvent"
+      },
+      {
+        "file": "src/WebApp/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToCancelledIntegrationEvent"
+      },
+      {
+        "file": "src/WebApp/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToSubmittedIntegrationEvent"
+      },
+      {
+        "file": "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToAwaitingValidationIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToAwaitingValidationIntegrationEvent"
+      },
+      {
+        "file": "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToCancelledIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToCancelledIntegrationEvent"
+      },
+      {
+        "file": "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToPaidIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToPaidIntegrationEvent"
+      },
+      {
+        "file": "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToShippedIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToShippedIntegrationEvent"
+      },
+      {
+        "file": "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToStockConfirmedIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToStockConfirmedIntegrationEvent"
+      },
+      {
+        "file": "src/WebApp/Services/OrderStatus/IntegrationEvents/EventHandling/OrderStatusChangedToSubmittedIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToSubmittedIntegrationEvent"
+      },
+      {
+        "file": "src/Webhooks.API/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "ProductPriceChangedIntegrationEvent"
+      },
+      {
+        "file": "src/Webhooks.API/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToShippedIntegrationEvent"
+      },
+      {
+        "file": "src/Webhooks.API/Extensions/Extensions.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToPaidIntegrationEvent"
+      },
+      {
+        "file": "src/Webhooks.API/IntegrationEvents/OrderStatusChangedToPaidIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToPaidIntegrationEvent"
+      },
+      {
+        "file": "src/Webhooks.API/IntegrationEvents/OrderStatusChangedToShippedIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "OrderStatusChangedToShippedIntegrationEvent"
+      },
+      {
+        "file": "src/Webhooks.API/IntegrationEvents/ProductPriceChangedIntegrationEventHandler.cs",
+        "role": "consumes",
+        "topic": "ProductPriceChangedIntegrationEvent"
+      },
+      {
+        "file": "src/eShop.AppHost/Extensions.cs",
+        "role": "consumes",
+        "topic": "BeforeStartEvent"
+      }
+    ],
+    "stores": [
+      {
+        "file": "src/Basket.API/Repositories/RedisBasketRepository.cs",
+        "kind": "cache"
+      },
+      {
+        "file": "src/Catalog.API/Infrastructure/CatalogContext.cs",
+        "kind": "sql database"
+      },
+      {
+        "file": "src/Catalog.API/Infrastructure/CatalogContextSeed.cs",
+        "kind": "sql database"
+      },
+      {
+        "file": "src/EventBusRabbitMQ/GlobalUsings.cs",
+        "kind": "message queue"
+      },
+      {
+        "file": "src/EventBusRabbitMQ/RabbitMQEventBus.cs",
+        "kind": "message queue"
+      },
+      {
+        "file": "src/IntegrationEventLogEF/Services/IntegrationEventLogService.cs",
+        "kind": "sql database"
+      },
+      {
+        "file": "src/IntegrationEventLogEF/Utilities/ResilientTransaction.cs",
+        "kind": "sql database"
+      },
+      {
+        "file": "src/Ordering.Infrastructure/OrderingContext.cs",
+        "kind": "sql database"
+      },
+      {
+        "file": "src/Shared/MigrateDbContextExtensions.cs",
+        "kind": "sql database"
+      },
+      {
+        "file": "src/Webhooks.API/Infrastructure/WebhooksContext.cs",
+        "kind": "sql database"
+      }
+    ],
+    "endpoints": [
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "GET",
+        "path": "/api/catalog/items"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "GET",
+        "path": "/api/catalog/items"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "GET",
+        "path": "/api/catalog/items/by"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "GET",
+        "path": "/api/catalog/items/{id:int}"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "GET",
+        "path": "/api/catalog/items/by/{name:minlength(1)}"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "GET",
+        "path": "/api/catalog/items/{id:int}/pic"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "GET",
+        "path": "/api/catalog/items/facets"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "GET",
+        "path": "/api/catalog/items/withsemanticrelevance/{text:minlength(1)}"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "GET",
+        "path": "/api/catalog/items/withsemanticrelevance"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "GET",
+        "path": "/api/catalog/items/type/{typeId}/brand/{brandId?}"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "GET",
+        "path": "/api/catalog/items/type/all/brand/{brandId:int?}"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "GET",
+        "path": "/api/catalog/catalogtypes"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "GET",
+        "path": "/api/catalog/catalogbrands"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "PUT",
+        "path": "/api/catalog/items"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "PUT",
+        "path": "/api/catalog/items/{id:int}"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "POST",
+        "path": "/api/catalog/items"
+      },
+      {
+        "file": "src/Catalog.API/Apis/CatalogApi.cs",
+        "method": "DELETE",
+        "path": "/api/catalog/items/{id:int}"
+      },
+      {
+        "file": "src/Ordering.API/Apis/OrdersApi.cs",
+        "method": "PUT",
+        "path": "/api/orders/cancel"
+      },
+      {
+        "file": "src/Ordering.API/Apis/OrdersApi.cs",
+        "method": "PUT",
+        "path": "/api/orders/ship"
+      },
+      {
+        "file": "src/Ordering.API/Apis/OrdersApi.cs",
+        "method": "GET",
+        "path": "/api/orders{orderId:int}"
+      },
+      {
+        "file": "src/Ordering.API/Apis/OrdersApi.cs",
+        "method": "GET",
+        "path": "/api/orders/"
+      },
+      {
+        "file": "src/Ordering.API/Apis/OrdersApi.cs",
+        "method": "POST",
+        "path": "/api/orders/draft"
+      },
+      {
+        "file": "src/Ordering.API/Apis/OrdersApi.cs",
+        "method": "POST",
+        "path": "/api/orders/"
+      },
+      {
+        "file": "src/WebhookClient/Endpoints/AuthenticationEndpoints.cs",
+        "method": "POST",
+        "path": "/logout"
+      },
+      {
+        "file": "src/WebhookClient/Endpoints/WebhookEndpoints.cs",
+        "method": "HTTPMETHODS.OPTIONS",
+        "path": "/check"
+      },
+      {
+        "file": "src/WebhookClient/Endpoints/WebhookEndpoints.cs",
+        "method": "POST",
+        "path": "/webhook-received"
+      },
+      {
+        "file": "src/Webhooks.API/Apis/WebHooksApi.cs",
+        "method": "GET",
+        "path": "/api/webhooks/"
+      },
+      {
+        "file": "src/Webhooks.API/Apis/WebHooksApi.cs",
+        "method": "GET",
+        "path": "/api/webhooks/{id:int}"
+      },
+      {
+        "file": "src/Webhooks.API/Apis/WebHooksApi.cs",
+        "method": "POST",
+        "path": "/api/webhooks/"
+      },
+      {
+        "file": "src/Webhooks.API/Apis/WebHooksApi.cs",
+        "method": "DELETE",
+        "path": "/api/webhooks/{id:int}"
+      },
+      {
+        "file": "src/eShop.ServiceDefaults/OpenApi.Extensions.cs",
+        "method": "GET",
+        "path": "/"
+      }
+    ],
+    "workers": [
+      {
+        "file": "src/EventBusRabbitMQ/RabbitMQEventBus.cs",
+        "kind": "background"
+      },
+      {
+        "file": "src/OrderProcessor/Services/GracePeriodManagerService.cs",
+        "kind": "background"
+      }
+    ],
+    "resources": [
+      {
+        "id": "redis",
+        "name": "redis",
+        "kind": "cache",
+        "usedBy": [
+          "src/Basket.API"
+        ]
+      },
+      {
+        "id": "eventbus",
+        "name": "eventbus",
+        "kind": "queue",
+        "usedBy": [
+          "src/Basket.API",
+          "src/Catalog.API",
+          "src/Ordering.API",
+          "src/OrderProcessor",
+          "src/PaymentProcessor",
+          "src/Webhooks.API",
+          "src/WebApp"
+        ]
+      },
+      {
+        "id": "postgres",
+        "name": "postgres",
+        "kind": "database",
+        "usedBy": []
+      },
+      {
+        "id": "postgres/catalogdb",
+        "name": "catalogdb",
+        "kind": "database",
+        "usedBy": [
+          "src/Catalog.API"
+        ]
+      },
+      {
+        "id": "postgres/identitydb",
+        "name": "identitydb",
+        "kind": "database",
+        "usedBy": [
+          "src/Identity.API"
+        ]
+      },
+      {
+        "id": "postgres/orderingdb",
+        "name": "orderingdb",
+        "kind": "database",
+        "usedBy": [
+          "src/Ordering.API",
+          "src/OrderProcessor"
+        ]
+      },
+      {
+        "id": "postgres/webhooksdb",
+        "name": "webhooksdb",
+        "kind": "database",
+        "usedBy": [
+          "src/Webhooks.API"
+        ]
+      },
+      {
+        "id": "mobile-bff",
+        "name": "mobile-bff",
+        "kind": "resource",
+        "usedBy": []
+      }
+    ],
+    "outsideSystems": {
+      "src/Catalog.API/Infrastructure/CatalogContextSeed.cs": [
+        "sql-database"
+      ],
+      "src/Catalog.API/Infrastructure/Migrations/20231009153249_Initial.Designer.cs": [
+        "sql-database"
+      ],
+      "src/Catalog.API/Infrastructure/Migrations/20231018163051_RemoveHiLoAndIndexCatalogName.Designer.cs": [
+        "sql-database"
+      ],
+      "src/Catalog.API/Infrastructure/Migrations/20231026091140_Outbox.Designer.cs": [
+        "sql-database"
+      ],
+      "src/Catalog.API/Infrastructure/Migrations/CatalogContextModelSnapshot.cs": [
+        "sql-database"
+      ],
+      "src/ClientApp/Services/RequestProvider/RequestProvider.cs": [
+        "http-api"
+      ],
+      "src/Identity.API/Data/Migrations/20230925223402_InitialMigration.Designer.cs": [
+        "sql-database"
+      ],
+      "src/Identity.API/Data/Migrations/20261117125859_RemoveSensitiveCardProfileData.Designer.cs": [
+        "sql-database"
+      ],
+      "src/Identity.API/Data/Migrations/ApplicationDbContextModelSnapshot.cs": [
+        "sql-database"
+      ],
+      "src/IntegrationEventLogEF/Utilities/ResilientTransaction.cs": [
+        "sql-database"
+      ],
+      "src/OrderProcessor/Services/GracePeriodOrdersRepository.cs": [
+        "sql-database"
+      ],
+      "src/Ordering.Infrastructure/Migrations/20230925222426_Initial.Designer.cs": [
+        "sql-database"
+      ],
+      "src/Ordering.Infrastructure/Migrations/20231021004633_FixOrderitemseqSchema.Designer.cs": [
+        "sql-database"
+      ],
+      "src/Ordering.Infrastructure/Migrations/20231026091055_Outbox.Designer.cs": [
+        "sql-database"
+      ],
+      "src/Ordering.Infrastructure/Migrations/20240106121712_UseEnumForOrderStatus.Designer.cs": [
+        "sql-database"
+      ],
+      "src/Ordering.Infrastructure/Migrations/20261118154013_RemoveSensitivePaymentMethodData.Designer.cs": [
+        "sql-database"
+      ],
+      "src/Ordering.Infrastructure/Migrations/OrderingContextModelSnapshot.cs": [
+        "sql-database"
+      ],
+      "src/Webhooks.API/Migrations/20230925222606_Initial.Designer.cs": [
+        "sql-database"
+      ],
+      "src/Webhooks.API/Migrations/WebhooksContextModelSnapshot.cs": [
+        "sql-database"
+      ],
+      "src/Webhooks.API/Services/WebhooksSender.cs": [
+        "http-api"
+      ],
+      "src/eShop.ServiceDefaults/HttpClientExtensions.cs": [
+        "http-api"
+      ]
+    }
+  }
+}

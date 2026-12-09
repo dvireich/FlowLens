@@ -1,5 +1,5 @@
 import type { LanguageCode, LanguagePreference } from "../i18n/types";
-import type { AgentRunState as CoreAgentRunState, DesignDraft } from "../core/types";
+import type { AgentRunState as CoreAgentRunState, DesignDraft, SystemPicture } from "../core/types";
 
 /** The design draft and walkthroughs are one model shared with the server (type-only, so nothing of it is bundled). */
 export type {
@@ -20,6 +20,12 @@ export type {
   RunSimulation,
   RunSimulationResponse,
   RunSimulationStep,
+  SystemFlow,
+  SystemFlowStep,
+  SystemLink,
+  SystemNode,
+  SystemPicture,
+  SystemZone,
   WalkthroughAnswer,
   WalkthroughQuestion,
   WalkthroughStart,
@@ -711,6 +717,8 @@ export interface ArchitectureLayerNode {
   flowSteps?: Record<string, number[]>;
   /** Layers outside this layer's parent (beside it or further out) that call into it. */
   enteredFrom?: Array<{ fromLayerId: string; weight: number }>;
+  /** Top level only: the zone of the system picture this layer runs in. */
+  zoneId?: string;
   /** Edges to sibling layers at the same level. */
   calls: ArchitectureLayerCall[];
   overlayCounts?: Partial<Record<ArchitectureOverlayKind, number>>;
@@ -720,6 +728,10 @@ export interface ArchitectureModel {
   source: "deterministic" | "ai";
   signature: string;
   layers: ArchitectureLayerNode[];
+  /** The running system around the top-level layers (see the server's `SystemPicture`). */
+  system?: SystemPicture;
+  /** Which evidence the system picture was drawn from: a new one is a new picture. */
+  systemFingerprint?: string;
   /** Only on a deterministic tree: whether the AI is still reading the code, or can't. */
   refinement?: ArchitectureRefinement;
 }
@@ -731,6 +743,8 @@ export interface ArchitectureRefinement {
   estimateMs?: number;
   moduleCount?: number;
   updating?: boolean;
+  /** The tree shown is the AI's; only the system picture around it is being drawn, or failed. */
+  drawingPicture?: boolean;
   attempt?: number;
   maxAttempts?: number;
 }
@@ -976,4 +990,8 @@ export type SelectedElement =
   | { kind: "method"; nodeId: string; methodId: string }
   | { kind: "edge"; id: string; isMainFlow?: boolean; label?: string; summary?: string; diffStatus?: DiffStatus }
   | { kind: "improvement"; id: string }
-  | { kind: "rule"; scenarioId: string; stepId: string; ruleId: string };
+  | { kind: "rule"; scenarioId: string; stepId: string; ruleId: string }
+  /** The system's central flow, told step by step on the system picture; `step` is the one shown. */
+  | { kind: "system-flow"; step: number }
+  /** An actor, store or outside service on the system picture. */
+  | { kind: "system-node"; id: string };

@@ -1,0 +1,716 @@
+{
+  "repo": "otel-demo",
+  "split": "heldout",
+  "components": {
+    "recall": 0.2608695652173913,
+    "precision": 0.8571428571428571,
+    "extraLayers": [
+      "Load generator",
+      "Image and pipeline checks"
+    ],
+    "report": [
+      {
+        "key": "frontend-proxy",
+        "layers": [],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "frontend",
+        "layers": [
+          "Web storefront"
+        ],
+        "share": 1,
+        "found": true
+      },
+      {
+        "key": "react-native-app",
+        "layers": [
+          "Mobile app"
+        ],
+        "share": 1,
+        "found": true
+      },
+      {
+        "key": "image-provider",
+        "layers": [],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "ad",
+        "layers": [
+          "Shop services"
+        ],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "cart",
+        "layers": [
+          "Shop services"
+        ],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "checkout",
+        "layers": [
+          "Checkout service"
+        ],
+        "share": 1,
+        "found": true
+      },
+      {
+        "key": "currency",
+        "layers": [],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "email",
+        "layers": [],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "payment",
+        "layers": [
+          "Shop services"
+        ],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "product-catalog",
+        "layers": [
+          "Shop services"
+        ],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "quote",
+        "layers": [],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "recommendation",
+        "layers": [
+          "Shop services"
+        ],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "shipping",
+        "layers": [
+          "Shop services"
+        ],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "accounting",
+        "layers": [
+          "Order consumers"
+        ],
+        "share": 1,
+        "found": true
+      },
+      {
+        "key": "fraud-detection",
+        "layers": [
+          "Order consumers"
+        ],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "chatbot",
+        "layers": [
+          "Chatbot, agent and MCP tools"
+        ],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "agent",
+        "layers": [
+          "Chatbot, agent and MCP tools"
+        ],
+        "share": 1,
+        "found": true
+      },
+      {
+        "key": "mcp",
+        "layers": [
+          "Chatbot, agent and MCP tools"
+        ],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "flagd",
+        "layers": [],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "flagd-ui",
+        "layers": [
+          "Feature flag UI"
+        ],
+        "share": 1,
+        "found": true
+      },
+      {
+        "key": "otel-collector",
+        "layers": [],
+        "share": 0,
+        "found": false
+      },
+      {
+        "key": "opamp-server",
+        "layers": [],
+        "share": 0,
+        "found": false
+      }
+    ]
+  },
+  "actors": {
+    "found": 1,
+    "of": 3
+  },
+  "stores": {
+    "found": 3,
+    "of": 3
+  },
+  "externals": {
+    "found": 0,
+    "of": 4
+  },
+  "mapping": {
+    "direct": {
+      "storefront": "frontend",
+      "mobile-app": "react-native-app",
+      "checkout": "checkout",
+      "flag-ui": "flagd-ui",
+      "order-consumers": "accounting",
+      "ai-assistant": "agent",
+      "load-generator": "load-generator",
+      "cart-store": "cache",
+      "order-queue": "queue",
+      "accounting-db": "postgresql",
+      "shopper": "internet"
+    },
+    "merged": {
+      "ai-assistant": [
+        "chatbot",
+        "mcp"
+      ],
+      "shop-services": [
+        "ad",
+        "cart",
+        "payment",
+        "product-catalog",
+        "recommendation",
+        "shipping"
+      ],
+      "order-consumers": [
+        "fraud-detection"
+      ]
+    }
+  },
+  "edges": {
+    "recall": 0.05357142857142857,
+    "recallUndirected": 0.05357142857142857,
+    "precision": 0.42857142857142855,
+    "mergedMatches": 10,
+    "mergedMatchesReversed": 0,
+    "precisionWithMerged": 0.5454545454545454,
+    "labelAgreement": 0.16666666666666666,
+    "labelsJudged": true,
+    "report": [
+      {
+        "key": "chatbot ΓåÆ agent (HTTP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "ai-assistant (chatbot) and ai-assistant (agent) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "agent ΓåÆ frontend (HTTP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "ai-assistant (agent) and storefront (frontend) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "agent ΓåÆ mcp (HTTP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "ai-assistant (agent) and ai-assistant (mcp) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "ad ΓåÆ flagd (gRPC)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for flagd"
+      },
+      {
+        "key": "checkout ΓåÆ flagd (gRPC)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for flagd"
+      },
+      {
+        "key": "product-catalog ΓåÆ flagd (gRPC)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for flagd"
+      },
+      {
+        "key": "email ΓåÆ flagd (gRPC)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for email or flagd"
+      },
+      {
+        "key": "shipping ΓåÆ flagd (gRPC)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for flagd"
+      },
+      {
+        "key": "agent ΓåÆ flagd (gRPC)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for flagd"
+      },
+      {
+        "key": "load-generator ΓåÆ flagd (HTTP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for flagd"
+      },
+      {
+        "key": "checkout ΓåÆ currency (gRPC)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for currency"
+      },
+      {
+        "key": "checkout ΓåÆ cart (gRPC)",
+        "mark": "Γëê",
+        "matched": [
+          "checkout ΓåÆ shop-services \"read cart and products\""
+        ],
+        "why": "checkout = layer \"Checkout service\" holds 100% of checkout's files; cart = merged layer \"Shop services\" also holds 100% of cart's files"
+      },
+      {
+        "key": "cart ΓåÆ cache (cart items)",
+        "mark": "Γëê",
+        "matched": [
+          "shop-services ΓåÆ cart-store \"reads and writes carts\""
+        ],
+        "why": "cart = merged layer \"Shop services\" also holds 100% of cart's files; cache = store \"Shopping carts (Valkey)\" by name"
+      },
+      {
+        "key": "cart ΓåÆ flagd (gRPC)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for flagd"
+      },
+      {
+        "key": "checkout ΓåÆ payment (gRPC)",
+        "mark": "Γëê",
+        "matched": [
+          "checkout ΓåÆ shop-services \"read cart and products\""
+        ],
+        "why": "checkout = layer \"Checkout service\" holds 100% of checkout's files; payment = merged layer \"Shop services\" also holds 100% of payment's files"
+      },
+      {
+        "key": "checkout ΓåÆ email (HTTP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for email"
+      },
+      {
+        "key": "checkout ΓåÆ queue (TCP)",
+        "mark": "Γ£ô",
+        "matched": [
+          "checkout ΓåÆ order-queue \"publish new order\""
+        ],
+        "why": "checkout = layer \"Checkout service\" holds 100% of checkout's files; queue = store \"Order messages (Kafka)\" by name"
+      },
+      {
+        "key": "checkout ΓåÆ product-catalog (gRPC)",
+        "mark": "Γëê",
+        "matched": [
+          "checkout ΓåÆ shop-services \"read cart and products\""
+        ],
+        "why": "checkout = layer \"Checkout service\" holds 100% of checkout's files; product-catalog = merged layer \"Shop services\" also holds 100% of product-catalog's files"
+      },
+      {
+        "key": "checkout ΓåÆ shipping (HTTP)",
+        "mark": "Γëê",
+        "matched": [
+          "checkout ΓåÆ shop-services \"read cart and products\""
+        ],
+        "why": "checkout = layer \"Checkout service\" holds 100% of checkout's files; shipping = merged layer \"Shop services\" also holds 100% of shipping's files"
+      },
+      {
+        "key": "shipping ΓåÆ quote (HTTP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for quote"
+      },
+      {
+        "key": "fraud-detection ΓåÆ flagd (gRPC)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for flagd"
+      },
+      {
+        "key": "frontend ΓåÆ ad (gRPC)",
+        "mark": "Γëê",
+        "matched": [
+          "storefront ΓåÆ shop-services \"cart, products, ads, picks\""
+        ],
+        "why": "frontend = layer \"Web storefront\" holds 100% of frontend's files; ad = merged layer \"Shop services\" also holds 100% of ad's files"
+      },
+      {
+        "key": "frontend ΓåÆ cart (gRPC)",
+        "mark": "Γëê",
+        "matched": [
+          "storefront ΓåÆ shop-services \"cart, products, ads, picks\""
+        ],
+        "why": "frontend = layer \"Web storefront\" holds 100% of frontend's files; cart = merged layer \"Shop services\" also holds 100% of cart's files"
+      },
+      {
+        "key": "frontend ΓåÆ currency (gRPC)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for currency"
+      },
+      {
+        "key": "frontend ΓåÆ checkout (gRPC)",
+        "mark": "Γ£ô",
+        "matched": [
+          "storefront ΓåÆ checkout \"place order\""
+        ],
+        "why": "frontend = layer \"Web storefront\" holds 100% of frontend's files; checkout = layer \"Checkout service\" holds 100% of checkout's files"
+      },
+      {
+        "key": "frontend ΓåÆ shipping (HTTP)",
+        "mark": "Γëê",
+        "matched": [
+          "storefront ΓåÆ shop-services \"cart, products, ads, picks\""
+        ],
+        "why": "frontend = layer \"Web storefront\" holds 100% of frontend's files; shipping = merged layer \"Shop services\" also holds 100% of shipping's files"
+      },
+      {
+        "key": "frontend ΓåÆ product-catalog (gRPC)",
+        "mark": "Γëê",
+        "matched": [
+          "storefront ΓåÆ shop-services \"cart, products, ads, picks\""
+        ],
+        "why": "frontend = layer \"Web storefront\" holds 100% of frontend's files; product-catalog = merged layer \"Shop services\" also holds 100% of product-catalog's files"
+      },
+      {
+        "key": "frontend ΓåÆ recommendation (gRPC)",
+        "mark": "Γëê",
+        "matched": [
+          "storefront ΓåÆ shop-services \"cart, products, ads, picks\""
+        ],
+        "why": "frontend = layer \"Web storefront\" holds 100% of frontend's files; recommendation = merged layer \"Shop services\" also holds 100% of recommendation's files"
+      },
+      {
+        "key": "frontend-proxy ΓåÆ flagd (gRPC)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for frontend-proxy or flagd"
+      },
+      {
+        "key": "frontend-proxy ΓåÆ flagd-ui (HTTP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for frontend-proxy"
+      },
+      {
+        "key": "frontend-proxy ΓåÆ image-provider (HTTP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for frontend-proxy or image-provider"
+      },
+      {
+        "key": "frontend-proxy ΓåÆ frontend (HTTP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for frontend-proxy"
+      },
+      {
+        "key": "frontend-proxy ΓåÆ chatbot (HTTP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for frontend-proxy"
+      },
+      {
+        "key": "mcp ΓåÆ frontend (HTTP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "ai-assistant (mcp) and storefront (frontend) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "payment ΓåÆ flagd (gRPC)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for flagd"
+      },
+      {
+        "key": "queue ΓåÆ fraud-detection (TCP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "order-queue (queue) and order-consumers (fraud-detection) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "recommendation ΓåÆ product-catalog (gRPC)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "shop-services (recommendation) and shop-services (product-catalog) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "recommendation ΓåÆ flagd (gRPC)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for flagd"
+      },
+      {
+        "key": "product-catalog ΓåÆ postgresql (products)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "shop-services (product-catalog) and accounting-db (postgresql) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "internet ΓåÆ frontend-proxy (HTTP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for frontend-proxy"
+      },
+      {
+        "key": "load-generator ΓåÆ frontend-proxy (HTTP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for frontend-proxy"
+      },
+      {
+        "key": "react-native-app ΓåÆ frontend-proxy (HTTP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for frontend-proxy"
+      },
+      {
+        "key": "accounting ΓåÆ postgresql (orders)",
+        "mark": "Γ£ô",
+        "matched": [
+          "order-consumers ΓåÆ accounting-db \"record orders\""
+        ],
+        "why": "accounting = layer \"Order consumers\" holds 100% of accounting's files; postgresql = store \"Accounting database (SQL)\" by name"
+      },
+      {
+        "key": "queue ΓåÆ accounting (TCP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "order-queue (queue) and order-consumers (accounting) are drawn, but no arrow joins them"
+      },
+      {
+        "key": "service-diagram ΓåÆ otel-collector (OTLP gRPC and OTLP HTTP POST)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for service-diagram or otel-collector"
+      },
+      {
+        "key": "otel-collector ΓåÆ prometheus (localhost:9090/api/v1/otlp)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for otel-collector or prometheus"
+      },
+      {
+        "key": "otel-collector ΓåÆ jaeger (gRPC)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for otel-collector or jaeger"
+      },
+      {
+        "key": "otel-collector ΓåÆ opensearch (HTTP)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for otel-collector or opensearch"
+      },
+      {
+        "key": "otel-collector ΓåÆ opamp-server (reports status over WebSocket)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for otel-collector or opamp-server"
+      },
+      {
+        "key": "prometheus ΓåÆ grafana (localhost:9090/api)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for prometheus or grafana"
+      },
+      {
+        "key": "jaeger ΓåÆ grafana (localhost:16686/api)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for jaeger or grafana"
+      },
+      {
+        "key": "opensearch ΓåÆ grafana (localhost:9200/api)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for opensearch or grafana"
+      },
+      {
+        "key": "grafana ΓåÆ observability-user (localhost:3000/dashboard)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for grafana or observability-user"
+      },
+      {
+        "key": "jaeger ΓåÆ observability-user (localhost:16686/search)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for jaeger or observability-user"
+      },
+      {
+        "key": "prometheus ΓåÆ observability-user (localhost:9090/graph)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for prometheus or observability-user"
+      },
+      {
+        "key": "opamp-server ΓåÆ observability-user (localhost:8080/opamp/)",
+        "mark": "Γ£ù",
+        "matched": [],
+        "why": "nothing drawn stands for opamp-server or observability-user"
+      }
+    ]
+  },
+  "sequence": {
+    "similarity": 0.1333333333333333,
+    "predicted": [
+      "internet>frontend",
+      "frontend>checkout",
+      "checkout>?shop-services",
+      "?shop-services>cache",
+      "checkout>?shop-services",
+      "checkout>queue",
+      "accounting>postgresql"
+    ],
+    "key": [
+      "internet>frontend-proxy",
+      "frontend-proxy>frontend",
+      "frontend>checkout",
+      "checkout>cart",
+      "cart>cache",
+      "checkout>product-catalog",
+      "checkout>currency",
+      "checkout>shipping",
+      "shipping>quote",
+      "checkout>payment",
+      "checkout>shipping",
+      "checkout>email",
+      "checkout>queue",
+      "queue>accounting",
+      "queue>fraud-detection"
+    ]
+  },
+  "zones": {
+    "meanBestJaccard": 0.08,
+    "predicted": 1,
+    "key": 2
+  },
+  "grounding": {
+    "ungrounded": 0,
+    "items": [],
+    "grounded": [
+      {
+        "what": "arrow shopper ΓåÆ storefront (\"browse and place order\")",
+        "how": "ui entry src/frontend"
+      },
+      {
+        "what": "arrow shopper ΓåÆ mobile-app (\"browse and place order\")",
+        "how": "ui entry src/react-native-app"
+      },
+      {
+        "what": "arrow load-generator ΓåÆ storefront (\"simulated shopper traffic\")",
+        "how": "deployment references frontend"
+      },
+      {
+        "what": "arrow storefront ΓåÆ shop-services (\"cart, products, ads, picks\")",
+        "how": "grpc call to src/cart/src/services/CartService.cs"
+      },
+      {
+        "what": "arrow mobile-app ΓåÆ shop-services (\"cart, products, ads, picks\")",
+        "how": "grpc call to src/cart/src/services/CartService.cs"
+      },
+      {
+        "what": "arrow storefront ΓåÆ checkout (\"place order\")",
+        "how": "grpc call to src/checkout/main.go"
+      },
+      {
+        "what": "arrow mobile-app ΓåÆ checkout (\"place order\")",
+        "how": "grpc call to src/checkout/main.go"
+      },
+      {
+        "what": "arrow checkout ΓåÆ shop-services (\"read cart and products\")",
+        "how": "grpc call to src/cart/src/services/CartService.cs"
+      },
+      {
+        "what": "arrow shop-services ΓåÆ cart-store (\"reads and writes carts\")",
+        "how": "redis-cache import in src/cart/src/cartstore/ValkeyCartStore.cs"
+      },
+      {
+        "what": "arrow checkout ΓåÆ order-queue (\"publish new order\")",
+        "how": "message queue client in src/checkout/kafka/producer.go"
+      },
+      {
+        "what": "arrow order-consumers ΓåÆ accounting-db (\"record orders\")",
+        "how": "sql database client in src/accounting/Consumer.cs"
+      },
+      {
+        "what": "step shopper ΓåÆ storefront (\"Opens the cart and places the order\")",
+        "how": "ui entry src/frontend"
+      },
+      {
+        "what": "step storefront ΓåÆ checkout (\"Sends the order request\")",
+        "how": "grpc call to src/checkout/main.go"
+      },
+      {
+        "what": "step checkout ΓåÆ shop-services (\"Reads the shopper's cart\")",
+        "how": "grpc call to src/cart/src/services/CartService.cs"
+      },
+      {
+        "what": "step shop-services ΓåÆ cart-store (\"Loads the cart items\")",
+        "how": "redis-cache import in src/cart/src/cartstore/ValkeyCartStore.cs"
+      },
+      {
+        "what": "step checkout ΓåÆ shop-services (\"Looks up the products in the order\")",
+        "how": "grpc call to src/cart/src/services/CartService.cs"
+      },
+      {
+        "what": "step checkout ΓåÆ order-queue (\"Publishes the new order\")",
+        "how": "message queue client in src/checkout/kafka/producer.go"
+      },
+      {
+        "what": "step order-consumers ΓåÆ accounting-db (\"Records the order for bookkeeping\")",
+        "how": "sql database client in src/accounting/Consumer.cs"
+      },
+      {
+        "what": "zone Shop containers",
+        "how": "every part is deployed by a manifest"
+      }
+    ]
+  }
+}

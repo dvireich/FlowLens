@@ -1,0 +1,70 @@
+| immich (heldout) | 44% / 80% | 1/1 ┬╖ 2/3 ┬╖ 0/0 | 20% (20% any dir) / 60% ┬╖ +2 merged (+1 reversed) | 33% | 0% | 27% | 0 |
+
+components:
+  Γ£ô web-app: Web app, API server (99%)
+  Γ£ù mobile-app: - (0%)
+  Γ£ô immich-cli: Command-line client (100%)
+  Γ£ô api-controllers: API server (100%)
+  Γ£ù core-services: API server (0%)
+  Γ£ù repositories: API server (0%)
+  Γ£ù jobs: API server (0%)
+  Γ£ù cron: API server (0%)
+  Γ£ô machine-learning: Machine learning service, SDK, plugins and test tools (97%)
+nodes mapped: {"postgres-db":"postgres","redis-queue":"redis","photo-user":"user"} judged: {"photo-user":"user"}
+merged boxes: {"api-server":["core-services","repositories","jobs","cron"]}
+edges (Γ£ô same direction, Γåö reversed, Γëê only through a merged box, Γ£ù missing):
+  Γ£ô user ΓåÆ web-app (uses)
+      matched photo-user ΓåÆ web-app "browse and manage photos"
+      why: user = a model judged the names the same; web-app = layer "Web app" holds 99% of web-app's files
+  Γ£ù user ΓåÆ mobile-app (uses)
+      why: nothing drawn stands for mobile-app
+  Γ£ù user ΓåÆ immich-cli (bulk upload)
+      why: photo-user (user) and cli-client (immich-cli) are drawn, but no arrow joins them
+  Γ£ô web-app ΓåÆ api-controllers (HTTP (OpenAPI))
+      matched web-app ΓåÆ api-server "API requests through the SDK"
+      why: web-app = layer "Web app" holds 99% of web-app's files; api-controllers = layer "API server" holds 100% of api-controllers's files
+  Γ£ù mobile-app ΓåÆ api-controllers (HTTP (OpenAPI))
+      why: nothing drawn stands for mobile-app
+  Γ£ô immich-cli ΓåÆ api-controllers (HTTP (OpenAPI))
+      matched cli-client ΓåÆ api-server "uploads and server info"
+      why: immich-cli = layer "Command-line client" holds 100% of immich-cli's files; api-controllers = layer "API server" holds 100% of api-controllers's files
+  Γ£ù api-controllers ΓåÆ core-services (requests to domain logic)
+      why: api-server (api-controllers) and api-server (core-services) are drawn, but no arrow joins them
+  Γ£ù cron ΓåÆ core-services (scheduled work)
+      why: api-server (cron) and api-server (core-services) are drawn, but no arrow joins them
+  Γ£ù core-services ΓåÆ repositories (through repository interfaces)
+      why: api-server (core-services) and api-server (repositories) are drawn, but no arrow joins them
+  Γ£ù repositories ΓåÆ machine-learning (HTTP)
+      why: api-server (repositories) and machine-learning (machine-learning) are drawn, but no arrow joins them
+  Γ£ù repositories ΓåÆ file-system (files)
+      why: nothing drawn stands for file-system
+  Γëê repositories ΓåÆ postgres (persistent data)
+      matched api-server ΓåÆ postgres-db "reads and writes records"
+      why: repositories = merged layer "API server" also holds 100% of repositories's files; postgres = store "Main database (PostgreSQL)" by name
+  Γëê repositories ΓåÆ redis (queue jobs)
+      matched api-server ΓåÆ redis-queue "queues background jobs"
+      why: repositories = merged layer "API server" also holds 100% of repositories's files; redis = store "Job queue (Redis, BullMQ)" by name
+  ΓëêΓåö redis ΓåÆ jobs (Queue)
+      matched api-server ΓåÆ redis-queue "queues background jobs"
+      why: redis = store "Job queue (Redis, BullMQ)" by name; jobs = merged layer "API server" also holds 100% of jobs's files
+  Γ£ù jobs ΓåÆ core-services (job requests)
+      why: api-server (jobs) and api-server (core-services) are drawn, but no arrow joins them
+drawn arrows the authors did not draw:
+  cli-client ΓåÆ github-host "outside web requests" (= immich-cli ΓåÆ ?)
+sequence:
+  pred user>web-app | web-app>api-controllers | api-controllers>api-controllers | api-controllers>postgres | api-controllers>redis
+  key  user>mobile-app | mobile-app>api-controllers | api-controllers>core-services | core-services>repositories | repositories>file-system | repositories>postgres | repositories>redis | api-controllers>mobile-app | redis>jobs | jobs>core-services | core-services>repositories | repositories>postgres | repositories>machine-learning | repositories>redis
+grounded:
+  arrow photo-user ΓåÆ web-app ("browse and manage photos"): ui entry web
+  arrow web-app ΓåÆ api-server ("API requests through the SDK"): client of server
+  arrow cli-client ΓåÆ api-server ("uploads and server info"): client of server
+  arrow cli-client ΓåÆ github-host ("outside web requests"): calls github.com from packages/cli/src/commands/asset.ts
+  arrow api-server ΓåÆ postgres-db ("reads and writes records"): sql database client in server/src/constants.ts
+  arrow api-server ΓåÆ redis-queue ("queues background jobs"): Redis job queue (BullMQ) client in server/src/app.module.ts
+  step photo-user ΓåÆ web-app ("Opens a page, such as the albums list"): ui entry web
+  step web-app ΓåÆ api-server ("Sends an API request through the SDK client"): client of server
+  step api-server ΓåÆ postgres-db ("Reads or writes the album records"): sql database client in server/src/constants.ts
+  step api-server ΓåÆ redis-queue ("Queues follow-up background jobs"): Redis job queue (BullMQ) client in server/src/app.module.ts
+  zone Immich server container: one process: server
+  zone Machine learning container: named for deployed machine
+  zone Command-line container: one process: packages/cli

@@ -17,6 +17,10 @@ import type {
   ArchEdge,
   ArchitectureLayerDetail,
   ArchitectureLayerNode,
+  SystemLink,
+  SystemNode,
+  SystemPicture,
+  SystemZone,
   ArchitectureModel,
   ArchitectureRefinement,
   ArchNode,
@@ -918,8 +922,82 @@ export function normalizeArchitectureLayer(
     flows: asStringArray(raw.flows),
     ...(flowSteps ? { flowSteps } : {}),
     ...(enteredFrom ? { enteredFrom } : {}),
+    ...(typeof raw.zoneId === "string" && raw.zoneId ? { zoneId: raw.zoneId } : {}),
     calls,
     overlayCounts
+  };
+}
+
+/** The system picture as the server sent it, keeping only well-formed parts. */
+export function normalizeSystemPicture(raw: unknown): SystemPicture | undefined {
+  if (!isRecord(raw)) return undefined;
+  const kinds = new Set(["actor", "store", "external"]);
+  const nodes: SystemNode[] = Array.isArray(raw.nodes)
+    ? raw.nodes.flatMap((n) => {
+        if (!isRecord(n)) return [];
+        const id = asString(n.id, "");
+        const kind = asString(n.kind, "");
+        if (!id || !kinds.has(kind)) return [];
+        return [
+          {
+            id,
+            kind: kind as SystemNode["kind"],
+            name: asString(n.name, id),
+            ...(typeof n.purpose === "string" && n.purpose ? { purpose: n.purpose } : {}),
+            ...(typeof n.zoneId === "string" && n.zoneId ? { zoneId: n.zoneId } : {}),
+            ...(Array.isArray(n.modules) ? { modules: asStringArray(n.modules) } : {})
+          }
+        ];
+      })
+    : [];
+  const zones: SystemZone[] = Array.isArray(raw.zones)
+    ? raw.zones.flatMap((z) => {
+        if (!isRecord(z)) return [];
+        const id = asString(z.id, "");
+        return id ? [{ id, name: asString(z.name, id), ...(typeof z.parentId === "string" && z.parentId ? { parentId: z.parentId } : {}) }] : [];
+      })
+    : [];
+  const evidence = new Set(["runtime", "host", "entry", "client"]);
+  const links: SystemLink[] = Array.isArray(raw.links)
+    ? raw.links.flatMap((l) => {
+        if (!isRecord(l)) return [];
+        const from = asString(l.from, "");
+        const to = asString(l.to, "");
+        if (!from || !to) return [];
+        const ev = asString(l.evidence, "");
+        // An arrow is drawn only with what in the code backs it.
+        if (!evidence.has(ev)) return [];
+        return [
+          {
+            id: asString(l.id, `${from}->${to}`),
+            from,
+            to,
+            label: asString(l.label, ""),
+            ...(l.async === true ? { async: true } : {}),
+            evidence: ev as SystemLink["evidence"]
+          }
+        ];
+      })
+    : [];
+  const flow = isRecord(raw.centralFlow) && Array.isArray(raw.centralFlow.steps) ? raw.centralFlow : null;
+  const centralFlow = flow
+    ? {
+        title: asString(flow.title, ""),
+        steps: (flow.steps as unknown[]).flatMap((s) =>
+          isRecord(s) && typeof s.from === "string" && typeof s.to === "string"
+            ? [{ from: s.from, to: s.to, label: asString(s.label, ""), modules: asStringArray(s.modules) }]
+            : []
+        )
+      }
+    : undefined;
+  return {
+    source: asString(raw.source) === "ai" ? "ai" : "deterministic",
+    nodes,
+    zones,
+    links,
+    ...(centralFlow && centralFlow.steps.length > 0 ? { centralFlow } : {}),
+    ...(Array.isArray(raw.docNotes) ? { docNotes: asStringArray(raw.docNotes) } : {}),
+    ...(Array.isArray(raw.docs) ? { docs: asStringArray(raw.docs) } : {})
   };
 }
 
@@ -929,10 +1007,12 @@ export function normalizeArchitecture(raw: unknown): ArchitectureModel | undefin
     .map((l) => normalizeArchitectureLayer(l, 0))
     .filter((l): l is ArchitectureLayerNode => l !== null);
   if (layers.length === 0) return undefined;
+  const system = normalizeSystemPicture(raw.system);
   return {
     source: asString(raw.source) === "ai" ? "ai" : "deterministic",
     signature: asString(raw.signature, ""),
     layers,
+    ...(system ? { system } : {}),
     refinement: normalizeRefinement(raw.refinement)
   };
 }
@@ -948,6 +1028,7 @@ function normalizeRefinement(raw: unknown): ArchitectureRefinement | undefined {
     estimateMs: num(raw.estimateMs),
     moduleCount: num(raw.moduleCount),
     updating: raw.updating === true ? true : undefined,
+    drawingPicture: raw.drawingPicture === true ? true : undefined,
     attempt: num(raw.attempt),
     maxAttempts: num(raw.maxAttempts)
   };

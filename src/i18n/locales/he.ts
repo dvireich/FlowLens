@@ -575,7 +575,22 @@ export const he: typeof en = {
       method: "מתודה",
       handoff: "העברה",
       call: "קריאה",
-      suggestion: "הצעה"
+      suggestion: "הצעה",
+      systemFlow: "איך בקשה עוברת במערכת"
+    },
+    systemFlow: {
+      sentence: plural({ one: "שלב אחד מההתחלה ועד הסוף, כפי שהוא בקוד.", two: "שני שלבים מההתחלה ועד הסוף, כל אחד כפי שהוא בקוד.", other: "{count} שלבים מההתחלה ועד הסוף, כל אחד כפי שהוא בקוד." }),
+      steps: "שלב אחר שלב",
+      stepTitle: "שלב {number}: {from} אל {to}",
+      code: "הקוד שעושה את זה",
+      previous: "השלב הקודם",
+      next: "השלב הבא"
+    },
+    systemNode: {
+      actor: "מתחיל עבודה במערכת.",
+      store: "המקום שבו המערכת שומרת מידע.",
+      external: "שירות מחוץ לקוד הזה שהמערכת פונה אליו.",
+      usedBy: "הקוד שמשתמש בו"
     },
     layer: {
       modulesChanged: plural({
@@ -1163,6 +1178,17 @@ export const he: typeof en = {
       beside: "שכנה"
     },
     flyTo: "מעבר אל {name}",
+    system: {
+      kinds: {
+        actor: "מתחיל את העבודה",
+        store: "שומר נתונים",
+        external: "שירות חיצוני"
+      },
+      nodeTitle: "{kind}: {name}",
+      zoneTitle: "רץ בתוך {name}",
+      linkTitle: "{from} ← {to}: {label}",
+      flowChipTitle: "לעקוב אחרי {title} שלב אחר שלב"
+    },
     entry: {
       startsHere: "מתחיל כאן",
       from: "מתוך {name}",
@@ -1202,6 +1228,10 @@ export const he: typeof en = {
       roughMeanwhile: "מפה גסה בינתיים, והשמות בה הם ניחושים",
       updatingTitle: "מעדכנים את המפה בעזרת AI",
       updatingPhase: "המפה הזו נשארת עד שהקריאה החדשה של ה-AI תהיה מוכנה",
+      pictureTitle: "מציירים את תמונת המערכת של {repo}",
+      picturePhase: "המפה מוכנה, ותמונת המערכת בזמן ריצה תגיע מיד אחריה",
+      pictureFailedTitle: "עדיין אין תמונה של המערכת בזמן ריצה",
+      pictureFailed: "המפה מוכנה, אבל ה-AI לא הצליח הפעם לצייר את תמונת המערכת של {repo}",
       ready: "המפה מוכנה: ה-AI הבין את החלקים האמיתיים של {repo}.",
       roughTitle: "מפה גסה, בלי AI",
       roughTag: "מפה גסה",
