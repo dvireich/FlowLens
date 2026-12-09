@@ -5085,6 +5085,7 @@ var LANGUAGES = {
       links: ["and then", "and finally", "and afterwards", "and afterward", "and after that", "and later"],
       pronouns: ["it", "they", "this", "these", "we", "you"],
       articles: ["the", "a", "an"],
+      abbreviations: ["e.g.", "i.e.", "etc.", "vs."],
       conditions: ["if", "when", "whenever", "once", "unless", "while"]
     },
     catalog: en
@@ -5104,14 +5105,42 @@ var LANGUAGES = {
       links: ["\u05D5\u05D0\u05D6", "\u05D5\u05D1\u05E1\u05D5\u05E3", "\u05DC\u05D0\u05D7\u05E8 \u05DE\u05DB\u05DF", "\u05D0\u05D7\u05E8\u05D9 \u05D6\u05D4", "\u05D0\u05D7\u05E8 \u05DB\u05DA", "\u05DC\u05D1\u05E1\u05D5\u05E3", "\u05D1\u05E9\u05DC\u05D1 \u05D4\u05D1\u05D0"],
       pronouns: ["\u05D4\u05D9\u05D0", "\u05D4\u05D5\u05D0", "\u05D4\u05DD", "\u05D4\u05DF", "\u05D6\u05D4", "\u05D6\u05D5"],
       articles: [],
-      // A verb ("שומרת"), not a definite noun ("הקובץ"), "כל" ("בסוף כל בקשה"), or the head of a
-      // construct phrase, which a definite noun follows ("בסוף יום העבודה", like "at the end of").
-      verbForm: "(?!\u05D4|\u05DB\u05DC(?!\\p{L}))\\p{L}{2,}(?!\\s+\u05D4\\p{L})",
+      // A verb ("שומרת", "נשמרת"), not a definite noun ("הקובץ")…
+      verbForm: "(?!\u05D4)\\p{L}{2,}",
+      // …nor a word that opens a scope ("בסוף כל בקשה", "בסוף יום העבודה", like "at the end of").
+      scopeHeads: [
+        "\u05DB\u05DC",
+        "\u05D9\u05D5\u05DD",
+        "\u05D9\u05DE\u05D9",
+        "\u05E9\u05D1\u05D5\u05E2",
+        "\u05D7\u05D5\u05D3\u05E9",
+        "\u05E9\u05E0\u05D4",
+        "\u05E9\u05E0\u05EA",
+        "\u05EA\u05D4\u05DC\u05D9\u05DA",
+        "\u05E9\u05DC\u05D1",
+        "\u05E1\u05D1\u05D1",
+        "\u05EA\u05D5\u05E8",
+        "\u05E7\u05E8\u05D9\u05D0\u05D4",
+        "\u05E7\u05E8\u05D9\u05D0\u05EA",
+        "\u05E8\u05D9\u05E6\u05D4",
+        "\u05E8\u05D9\u05E6\u05EA",
+        "\u05D8\u05E2\u05D9\u05E0\u05D4",
+        "\u05D8\u05E2\u05D9\u05E0\u05EA",
+        "\u05D1\u05E0\u05D9\u05D9\u05D4",
+        "\u05D1\u05E0\u05D9\u05D9\u05EA",
+        "\u05D4\u05E8\u05E6\u05D4",
+        "\u05D4\u05E8\u05E6\u05EA",
+        "\u05E2\u05D1\u05D5\u05D3\u05D4",
+        "\u05E2\u05D1\u05D5\u05D3\u05EA",
+        "\u05E4\u05E2\u05D5\u05DC\u05D4",
+        "\u05E4\u05E2\u05D5\u05DC\u05EA"
+      ],
       conditions: ["\u05D0\u05DD", "\u05DB\u05D0\u05E9\u05E8", "\u05D1\u05E2\u05D5\u05D3"],
       // "When" written onto the next word ("כשבקשה מגיעה", "ברגע שהמטמון ריק")…
       conditionPrefixes: ["\u05DB\u05E9", "\u05D1\u05E8\u05D2\u05E2 \u05E9", "\u05D1\u05D6\u05DE\u05DF \u05E9"],
-      // …but not words that only start like it ("כשלון", failure).
-      conditionLookalikes: ["\u05DB\u05E9\u05DC", "\u05DB\u05E9\u05DC\u05D9\u05DD", "\u05DB\u05E9\u05DC\u05D5\u05DF", "\u05DB\u05E9\u05DC\u05D5\u05E0\u05D5\u05EA", "\u05DB\u05E9\u05E8", "\u05DB\u05E9\u05E8\u05D5\u05DF", "\u05DB\u05E9\u05E8\u05D5\u05EA", "\u05DB\u05E9\u05D9\u05E8", "\u05DB\u05E9\u05D9\u05E8\u05D5\u05EA"]
+      // …but not words that only start like it ("כשלון", failure), nor their forms ("כשלונה").
+      conditionLookalikes: ["\u05DB\u05E9\u05DC", "\u05DB\u05E9\u05DC\u05D9\u05DD", "\u05DB\u05E9\u05DC\u05D5\u05DF", "\u05DB\u05E9\u05E8", "\u05DB\u05E9\u05E8\u05D4", "\u05DB\u05E9\u05E8\u05D5\u05DF", "\u05DB\u05E9\u05D9\u05E8", "\u05DB\u05E9\u05D9\u05E8\u05D4"],
+      conditionLookalikeStems: ["\u05DB\u05E9\u05DC\u05D5\u05E0", "\u05DB\u05E9\u05E8\u05D5\u05E0", "\u05DB\u05E9\u05E8\u05D5\u05EA", "\u05DB\u05E9\u05D9\u05E8\u05D5\u05EA"]
     },
     catalog: he
   }
@@ -24945,7 +24974,7 @@ function designDocSectionsAbout(sections, names, options = {}) {
 import crypto9 from "node:crypto";
 import fs19 from "node:fs";
 import path25 from "node:path";
-var LAYER_EXPLANATION_VERSION = "layer-explanation-v10";
+var LAYER_EXPLANATION_VERSION = "layer-explanation-v11";
 var MAX_ATTEMPTS5 = 2;
 var MAX_MODULES = 16;
 var MAX_EXCERPTS = 8;
@@ -25232,10 +25261,12 @@ function orderPatternsOf(language) {
   const seq = LANGUAGES[language].sequence;
   const prefix = seq.conjunction ? `(?:${escapeRegExp(seq.conjunction)})?` : "";
   const any = (words) => words.map(escapeRegExp).join("|");
+  const notAny = (words, end) => words?.length ? `(?!(?:${any(words)})${end})` : "";
+  const abbreviation = seq.abbreviations?.length ? `(?<!${BEFORE}(?:${any(seq.abbreviations)}))` : "";
   const opened = (words, end) => words.length > 0 ? new RegExp(`${AT_START}${prefix}(?:${any(words)})${end}`, "iu") : null;
   const followers = [...seq.pronouns, ...seq.articles];
-  const pronoun = (followers.length > 0 ? `|\\s+(?:${any(followers)})${AFTER}` : "") + (seq.verbForm ? `|\\s+${seq.verbForm}${AFTER}` : "");
-  const lookalikes = seq.conditionLookalikes?.length ? `(?!(?:${any(seq.conditionLookalikes)})${AFTER})` : "";
+  const pronoun = (followers.length > 0 ? `|\\s+(?:${any(followers)})${AFTER}` : "") + (seq.verbForm ? `|\\s+${notAny(seq.scopeHeads, AFTER)}${seq.verbForm}${AFTER}` : "");
+  const lookalikes = notAny(seq.conditionLookalikes, AFTER) + notAny(seq.conditionLookalikeStems, "");
   const conditions = [
     ...seq.conditions.map((c) => `(?:${escapeRegExp(c)})${AFTER}`),
     ...(seq.conditionPrefixes ?? []).map((c) => `${lookalikes}${escapeRegExp(c)}\\p{L}`)
@@ -25247,7 +25278,8 @@ function orderPatternsOf(language) {
       opened(seq.commaOpeners, "\\s*,")
     ].filter((p) => p !== null),
     links: seq.links.length > 0 ? new RegExp(`${BEFORE}${prefix}(?:${any(seq.links)})${AFTER}`, "iu") : null,
-    condition: conditions.length > 0 ? new RegExp(`${AT_START}${prefix}(?:${conditions.join("|")})`, "iu") : null
+    condition: conditions.length > 0 ? new RegExp(`${AT_START}${prefix}(?:${conditions.join("|")})`, "iu") : null,
+    sentenceBreak: new RegExp(`(?<=[.!?])${abbreviation}\\s+`, "iu")
   };
   orderPatterns.set(language, patterns);
   return patterns;
@@ -25255,8 +25287,8 @@ function orderPatternsOf(language) {
 function claimsOrder(text, language) {
   const trimmed = text.trim();
   if (!trimmed) return false;
-  const { transitions, links, condition } = orderPatternsOf(language);
-  return trimmed.split(/(?<=[.!?])\s+/u).some(
+  const { transitions, links, condition, sentenceBreak } = orderPatternsOf(language);
+  return trimmed.split(sentenceBreak).some(
     (sentence) => transitions.some((p) => p.test(sentence)) || Boolean(links?.test(sentence)) && !condition?.test(sentence)
   );
 }
@@ -27578,7 +27610,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "8b314038c088" : "dev";
+var BUILD_ID = true ? "3f880a9d7aa3" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {

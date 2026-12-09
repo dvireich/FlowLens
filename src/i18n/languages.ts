@@ -25,6 +25,7 @@ export const LANGUAGES = {
       links: ["and then", "and finally", "and afterwards", "and afterward", "and after that", "and later"],
       pronouns: ["it", "they", "this", "these", "we", "you"],
       articles: ["the", "a", "an"],
+      abbreviations: ["e.g.", "i.e.", "etc.", "vs."],
       conditions: ["if", "when", "whenever", "once", "unless", "while"]
     },
     catalog: en
@@ -44,14 +45,19 @@ export const LANGUAGES = {
       links: ["ואז", "ובסוף", "לאחר מכן", "אחרי זה", "אחר כך", "לבסוף", "בשלב הבא"],
       pronouns: ["היא", "הוא", "הם", "הן", "זה", "זו"],
       articles: [],
-      // A verb ("שומרת"), not a definite noun ("הקובץ"), "כל" ("בסוף כל בקשה"), or the head of a
-      // construct phrase, which a definite noun follows ("בסוף יום העבודה", like "at the end of").
-      verbForm: "(?!ה|כל(?!\\p{L}))\\p{L}{2,}(?!\\s+ה\\p{L})",
+      // A verb ("שומרת", "נשמרת"), not a definite noun ("הקובץ")…
+      verbForm: "(?!ה)\\p{L}{2,}",
+      // …nor a word that opens a scope ("בסוף כל בקשה", "בסוף יום העבודה", like "at the end of").
+      scopeHeads: [
+        "כל", "יום", "ימי", "שבוע", "חודש", "שנה", "שנת", "תהליך", "שלב", "סבב", "תור", "קריאה", "קריאת",
+        "ריצה", "ריצת", "טעינה", "טעינת", "בנייה", "בניית", "הרצה", "הרצת", "עבודה", "עבודת", "פעולה", "פעולת"
+      ],
       conditions: ["אם", "כאשר", "בעוד"],
       // "When" written onto the next word ("כשבקשה מגיעה", "ברגע שהמטמון ריק")…
       conditionPrefixes: ["כש", "ברגע ש", "בזמן ש"],
-      // …but not words that only start like it ("כשלון", failure).
-      conditionLookalikes: ["כשל", "כשלים", "כשלון", "כשלונות", "כשר", "כשרון", "כשרות", "כשיר", "כשירות"]
+      // …but not words that only start like it ("כשלון", failure), nor their forms ("כשלונה").
+      conditionLookalikes: ["כשל", "כשלים", "כשלון", "כשר", "כשרה", "כשרון", "כשיר", "כשירה"],
+      conditionLookalikeStems: ["כשלונ", "כשרונ", "כשרות", "כשירות"]
     },
     catalog: he
   }
@@ -75,13 +81,14 @@ export interface LanguageDefinition {
    * - `starts` open a sentence ("Then it saves");
    * - `openers` open it before a comma, colon or dash, or before one of `pronouns` or `articles` or, where
    *   the form of a word tells a verb, a word of `verbForm` ("First, …", "First it reads", "First the map
-   *   is drawn", "בסוף שומרת"), but not before a noun ("First screen", "first time", "Next to the cache");
+   *   is drawn", "בסוף שומרת") that is not one of `scopeHeads`, but not before a noun ("First screen",
+   *   "first time", "Next to the cache", "בסוף יום העבודה");
    * - `commaOpeners` open it only before a comma ("At the end, …");
    * - `links` join it to the one before anywhere ("… and then …"), unless the sentence opens with one
    *   of `conditions` (or `conditionPrefixes`, written onto the next word, unless the word is one of
-   *   `conditionLookalikes`): "If it misses, it reads the file and then rebuilds" tells what one case
+   *   `conditionLookalikes` or starts with one of `conditionLookalikeStems`): "If it misses, it reads the file and then rebuilds" tells what one case
    *   does, not an order between points;
-   * - each sentence of a point is checked on its own.
+   * - each sentence of a point is checked on its own; a period that ends one of `abbreviations` ends no sentence.
    * - `conjunction` is a prefix the language writes onto any of them ("ולבסוף").
    */
   readonly sequence: {
@@ -93,9 +100,12 @@ export interface LanguageDefinition {
     readonly articles: readonly string[];
     /** Regular-expression source for a word that is a verb, where its form tells (not English: "steps"). */
     readonly verbForm?: string;
+    readonly scopeHeads?: readonly string[];
+    readonly abbreviations?: readonly string[];
     readonly conditions: readonly string[];
     readonly conditionPrefixes?: readonly string[];
     readonly conditionLookalikes?: readonly string[];
+    readonly conditionLookalikeStems?: readonly string[];
     readonly conjunction?: string;
   };
   readonly catalog: Catalog;
