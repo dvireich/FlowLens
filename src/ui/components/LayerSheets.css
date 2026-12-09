@@ -289,7 +289,7 @@
 
 /* Descend onto the map with a short spring; lift away when switched off. */
 .fl-layer-sheet.is-landing {
-  animation: flSheetDescend 460ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation: none;
 }
 .fl-layer-sheet.is-leaving {
   animation: flSheetLift 340ms cubic-bezier(0.4, 0, 0.7, 0.2) both;
