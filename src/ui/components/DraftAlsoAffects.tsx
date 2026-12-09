@@ -17,6 +17,8 @@ export interface AlsoAffectedPart {
   path: string;
   why: string;
   included: boolean;
+  /** Named by an earlier revision of the draft, not the latest: the build still leaves it alone. */
+  earlier?: boolean;
 }
 
 export interface DraftAlsoAffectsProps {
@@ -188,9 +190,16 @@ export function DraftAlsoAffects({ parts, onInclude, onShow, disabled = false }:
                     {t("design.also.where", { path: part.path })}
                   </span>
                 )}
-                <p className="fl-draft-also-why" dir="auto">
-                  {part.why}
-                </p>
+                {part.earlier && (
+                  <p className="fl-draft-also-earlier" data-testid="draft-also-earlier">
+                    {t("design.also.earlier")}
+                  </p>
+                )}
+                {part.why && (
+                  <p className="fl-draft-also-why" dir="auto">
+                    {part.why}
+                  </p>
+                )}
                 <label className="fl-draft-also-include">
                   <input
                     type="checkbox"

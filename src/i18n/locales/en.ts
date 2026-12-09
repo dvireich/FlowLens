@@ -853,8 +853,8 @@ export const en = {
         prNotOpened: "The change is saved on a new branch, but the pull request could not be opened. Details says why.",
         prMoved: "The pull request got new commits after you reviewed this draft, so nothing was built. Open the pull request again to see them, then review the draft and build.",
         prUnverified: "MoleCode couldn't check the pull request's latest commit, so nothing was built. Check the connection to the repository, then try again. A pull request from a fork can be checked only on GitHub.",
-        outOfScope: "The agent changed a part you kept out of the build, so nothing was published. Let the build change that part in Also affects, or describe the change another way, then build again.",
-        outOfScopeLocal: "The agent changed a part you kept out of the build. Its changes are still in your working tree, so look them over and undo the ones you don't want.",
+        outOfScope: "The agent changed {parts}, which you kept out of the build, so nothing was published. Let the build change that part in Also affects, or describe the change another way, then build again.",
+        outOfScopeLocal: "{parts} changed while the agent ran, and you kept it out of the build. The changes are still in your working tree, so look them over and undo the ones you don't want.",
         busy: "Another build is still running. Wait for it to finish.",
         unknown: "Something went wrong before the build finished."
       },
@@ -1384,6 +1384,7 @@ export const en = {
       showHint: "Show {name} on the map",
       include: "Let the build change it",
       cardDot: plural({ one: "The draft also needs code in {count} part here", other: "The draft also needs code in {count} parts here" }),
+      earlier: "Kept out earlier: the change no longer names it, so the build still leaves it alone unless you let it in.",
       askedAgain: "Look again at Also affects: the reason or the code changed for {list}, so the build won't change it until you say yes again.",
       close: "Close"
     },

@@ -26,13 +26,15 @@ const saved = { home: process.env.MOLECODE_HOME, settings: process.env.MOLECODE_
 const tempDirs: string[] = [];
 /** The part elsewhere the stub says the change also needs, as the last request saw it. */
 let affected: { id: string; name: string } | null = null;
+/** Whether the stub names the part elsewhere (a later answer may stop naming it). */
+let namesAffected = true;
 
 /** The stubbed draft operation: one behaviour change here, and the first part elsewhere it also needs. */
 function stubDraft(prompt: string): string {
   const input = JSON.parse(prompt.split("\n").pop()!) as DraftOperationInput;
   const he = input.language === "he";
-  const there = input.elsewhere[0];
-  affected = there ? { id: there.id, name: there.name } : null;
+  const there = namesAffected ? input.elsewhere[0] : undefined;
+  if (there) affected = { id: there.id, name: there.name };
   return JSON.stringify({
     understood: he ? "לשמור רישום של כל שינוי." : "Keep a record of each change.",
     edits: [
@@ -158,14 +160,6 @@ for (const language of LANGUAGES) {
       await page.screenshot({ path: path.join(ARTIFACT_DIR, `draft-also-review-${tag}.png`) });
       const include = popover.getByTestId("draft-also-include");
       await expect(include).not.toBeChecked();
-      // A refused answer puts the box back by itself.
-      await page.route("**/api/draft/also/**", (route) =>
-        route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ errors: [{ code: "draftChanged" }], message: "Changed." }) })
-      );
-      await include.click();
-      await expect(include).not.toBeChecked();
-      await expect(include).not.toHaveAttribute("aria-busy", "true");
-      await page.unroute("**/api/draft/also/**");
       // The box answers the click at once, even while the server takes its time.
       let releaseInclude: () => void = () => undefined;
       const includeHeld = new Promise<void>((resolve) => (releaseInclude = resolve));
@@ -175,13 +169,37 @@ for (const language of LANGUAGES) {
       });
       await include.check();
       await expect(include).toHaveAttribute("aria-busy", "true");
+      // Nothing is built on an answer still on its way: Build waits, and Ctrl+Enter starts nothing.
+      await expect(page.getByTestId("draft-build")).toBeDisabled();
+      let builds = 0;
+      const countBuild = (request: { url(): string }) => {
+        if (request.url().endsWith("/api/apply")) builds += 1;
+      };
+      page.on("request", countBuild);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.keyboard.press("Control+Enter");
+      // ...and says why, rather than doing nothing without a word.
+      await expect(page.getByTestId("toast-info")).toBeVisible();
+      page.off("request", countBuild);
+      expect(builds, `no build while the include is on its way ${tag}`).toBe(0);
+      await expect(page.getByTestId("toast-info")).toHaveCount(0, { timeout: 8000 });
       releaseInclude();
       await expect(include).not.toHaveAttribute("aria-busy", "true");
       await page.unroute("**/api/draft/also/**");
       await expect(include).toBeChecked();
+      await expect(page.getByTestId("draft-build")).toBeEnabled();
       await expect
         .poll(async () => ((await (await fetch(`${server!.url}api/draft`)).json()) as { draft: { alsoAffects: Array<{ included?: boolean }> } }).draft.alsoAffects[0]?.included)
         .toBe(true);
+      // A refused answer puts the box back by itself.
+      await page.route("**/api/draft/also/**", (route) =>
+        route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ errors: [{ code: "draftChanged" }], message: "Changed." }) })
+      );
+      await include.click();
+      await expect(include).toBeChecked();
+      await expect(include).not.toHaveAttribute("aria-busy", "true");
+      await page.unroute("**/api/draft/also/**");
+      await expect(page.locator(".fl-toast-error")).toHaveCount(0, { timeout: 8000 });
       // The ticked box is the answer: nothing pops up over the open Review to say it again.
       await page.waitForTimeout(400);
       expect(await page.getByTestId("toast-info").count(), `no toast over review ${tag}`).toBe(0);
@@ -207,6 +225,24 @@ for (const language of LANGUAGES) {
       await expect(dot).toHaveText("1");
       await settle(page);
       await page.screenshot({ path: path.join(ARTIFACT_DIR, `draft-also-shown-${tag}.png`) });
+
+      // A later answer that no longer names it: it stays in Also affects, kept out earlier, with its box.
+      namesAffected = false;
+      const { draft: shown } = (await (await fetch(`${server!.url}api/draft`)).json()) as { draft: { levelId: string } };
+      const refined = await fetch(`${server!.url}api/draft`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ levelId: shown.levelId, scope: { kind: "level" }, intent: language === "he" ? "בקצרה" : "Keep it short" })
+      });
+      namesAffected = true;
+      expect(refined.ok).toBe(true);
+      await expect(chip).toBeVisible();
+      await chip.click();
+      await expect(popover.getByTestId("draft-also-earlier")).toBeVisible();
+      await expect(popover.getByTestId("draft-also-include")).not.toBeChecked();
+      await expectChromeClear(page, `review earlier ${tag}`);
+      await page.screenshot({ path: path.join(ARTIFACT_DIR, `draft-also-earlier-${tag}.png`) });
+      await page.keyboard.press("Escape");
       await fetch(`${server!.url}api/draft`, { method: "DELETE" });
     });
   }

@@ -219,6 +219,13 @@
   line-height: 1.45;
   color: var(--fl-text-secondary);
 }
+.fl-draft-also-earlier {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--fl-text-tertiary, var(--fl-text-secondary));
+  font-style: italic;
+}
 .fl-draft-also-include {
   display: inline-flex;
   align-items: center;

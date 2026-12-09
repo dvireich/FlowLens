@@ -592,14 +592,16 @@ export interface DesignDraft {
     included?: boolean;
     /** The part's code when it was included: a yes holds only for that code. */
     includedPrint?: string;
+    /** Named by an earlier revision, not the latest: kept out still (until the user lets it in), and shown so. */
+    earlier?: boolean;
+    /**
+     * What the build is kept out of for it, as the map had it when it was named: still guarded if the
+     * map regroups and its id goes.
+     */
+    guard?: { name: string; files: string[]; dirs?: string[] };
   }>;
   /** Parts the user had let the build change whose reason or code changed since: asked again, said once. */
   askedAgain?: string[];
-  /**
-   * Parts elsewhere a revision named that the latest one no longer does (layer ids). The user never
-   * let the build into them under the newest reason, so the build still keeps out of them.
-   */
-  keptOut?: string[];
 }
 
 /** The draft as the user saw it when they changed it: which revision, on which view. */
@@ -673,6 +675,8 @@ export interface AgentRunState {
   failure?: "nothingChanged" | "agent" | "git" | "draft" | "destination" | "prNotOpened" | "prMoved" | "prUnverified" | "outOfScope" | "outOfScopeLocal" | "busy";
   /** The branch the pull request went into when it is not the one the map showed (that one is not on the repository). */
   intoDefault?: string;
+  /** The parts the user kept out that the agent changed anyway (outOfScope), by name. */
+  keptOutTouched?: string[];
   branchName?: string;
   prUrl?: string;
   prNumber?: number;

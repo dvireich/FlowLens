@@ -932,8 +932,8 @@ var en = {
         prNotOpened: "The change is saved on a new branch, but the pull request could not be opened. Details says why.",
         prMoved: "The pull request got new commits after you reviewed this draft, so nothing was built. Open the pull request again to see them, then review the draft and build.",
         prUnverified: "MoleCode couldn't check the pull request's latest commit, so nothing was built. Check the connection to the repository, then try again. A pull request from a fork can be checked only on GitHub.",
-        outOfScope: "The agent changed a part you kept out of the build, so nothing was published. Let the build change that part in Also affects, or describe the change another way, then build again.",
-        outOfScopeLocal: "The agent changed a part you kept out of the build. Its changes are still in your working tree, so look them over and undo the ones you don't want.",
+        outOfScope: "The agent changed {parts}, which you kept out of the build, so nothing was published. Let the build change that part in Also affects, or describe the change another way, then build again.",
+        outOfScopeLocal: "{parts} changed while the agent ran, and you kept it out of the build. The changes are still in your working tree, so look them over and undo the ones you don't want.",
         busy: "Another build is still running. Wait for it to finish.",
         unknown: "Something went wrong before the build finished."
       },
@@ -1376,6 +1376,7 @@ var en = {
       showHint: "Show {name} on the map",
       include: "Let the build change it",
       cardDot: plural({ one: "The draft also needs code in {count} part here", other: "The draft also needs code in {count} parts here" }),
+      earlier: "Kept out earlier: the change no longer names it, so the build still leaves it alone unless you let it in.",
       askedAgain: "Look again at Also affects: the reason or the code changed for {list}, so the build won't change it until you say yes again.",
       close: "Close"
     },
@@ -3406,8 +3407,8 @@ var he = {
         prNotOpened: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E0\u05E9\u05DE\u05E8 \u05D1-branch \u05D7\u05D3\u05E9, \u05D0\u05D1\u05DC \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05E0\u05D5 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05EA \u05D4-pull request. \u05D1\u05E4\u05E8\u05D8\u05D9\u05DD \u05DB\u05EA\u05D5\u05D1 \u05DC\u05DE\u05D4.",
         prMoved: "\u05D4-pull request \u05E7\u05D9\u05D1\u05DC commits \u05D7\u05D3\u05E9\u05D9\u05DD \u05D0\u05D7\u05E8\u05D9 \u05E9\u05D1\u05D3\u05E7\u05EA \u05D0\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4, \u05D5\u05DC\u05DB\u05DF \u05DC\u05D0 \u05E0\u05D1\u05E0\u05D4 \u05DB\u05DC\u05D5\u05DD. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05EA \u05D4-pull request \u05E9\u05D5\u05D1 \u05DB\u05D3\u05D9 \u05DC\u05E8\u05D0\u05D5\u05EA \u05D0\u05D5\u05EA\u05DD, \u05DC\u05E2\u05D1\u05D5\u05E8 \u05E2\u05DC \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D5\u05D0\u05D6 \u05DC\u05D1\u05E0\u05D5\u05EA.",
         prUnverified: "MoleCode \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05D4-commit \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF \u05E9\u05DC \u05D4-pull request, \u05D5\u05DC\u05DB\u05DF \u05DC\u05D0 \u05E0\u05D1\u05E0\u05D4 \u05DB\u05DC\u05D5\u05DD. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05D4\u05D7\u05D9\u05D1\u05D5\u05E8 \u05DC\u05DE\u05D0\u05D2\u05E8 \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1. pull request \u05DE-fork \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05E8\u05E7 \u05D1-GitHub.",
-        outOfScope: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05E9\u05D9\u05E0\u05D4 \u05D7\u05DC\u05E7 \u05E9\u05D4\u05E9\u05D0\u05E8\u05EA\u05DD \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4, \u05D5\u05DC\u05DB\u05DF \u05E9\u05D5\u05DD \u05D3\u05D1\u05E8 \u05DC\u05D0 \u05E4\u05D5\u05E8\u05E1\u05DD. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05EA \u05D4\u05D7\u05DC\u05E7 \u05D4\u05D6\u05D4 \u05D1'\u05DE\u05E9\u05E4\u05D9\u05E2 \u05D2\u05DD \u05E2\u05DC', \u05D0\u05D5 \u05DC\u05EA\u05D0\u05E8 \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D0\u05D7\u05E8\u05EA, \u05D5\u05D0\u05D6 \u05DC\u05D1\u05E0\u05D5\u05EA \u05E9\u05D5\u05D1.",
-        outOfScopeLocal: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05E9\u05D9\u05E0\u05D4 \u05D7\u05DC\u05E7 \u05E9\u05D4\u05E9\u05D0\u05E8\u05EA\u05DD \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4. \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05E9\u05DC\u05D5 \u05E2\u05D3\u05D9\u05D9\u05DF \u05E0\u05DE\u05E6\u05D0\u05D9\u05DD \u05D1\u05E7\u05D5\u05D3 \u05E9\u05D1\u05DE\u05D7\u05E9\u05D1 \u05E9\u05DC\u05DB\u05DD, \u05D0\u05D6 \u05DB\u05D3\u05D0\u05D9 \u05DC\u05E2\u05D1\u05D5\u05E8 \u05E2\u05DC\u05D9\u05D4\u05DD \u05D5\u05DC\u05D1\u05D8\u05DC \u05D0\u05EA \u05DE\u05D4 \u05E9\u05DC\u05D0 \u05E8\u05E6\u05D9\u05EA\u05DD.",
+        outOfScope: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05E9\u05D9\u05E0\u05D4 \u05D0\u05EA {parts}, \u05E9\u05D4\u05E9\u05D0\u05E8\u05EA\u05DD \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4, \u05D5\u05DC\u05DB\u05DF \u05E9\u05D5\u05DD \u05D3\u05D1\u05E8 \u05DC\u05D0 \u05E4\u05D5\u05E8\u05E1\u05DD. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05EA \u05D4\u05D7\u05DC\u05E7 \u05D4\u05D6\u05D4 \u05D1'\u05DE\u05E9\u05E4\u05D9\u05E2 \u05D2\u05DD \u05E2\u05DC', \u05D0\u05D5 \u05DC\u05EA\u05D0\u05E8 \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D0\u05D7\u05E8\u05EA, \u05D5\u05D0\u05D6 \u05DC\u05D1\u05E0\u05D5\u05EA \u05E9\u05D5\u05D1.",
+        outOfScopeLocal: "{parts} \u05D4\u05E9\u05EA\u05E0\u05D4 \u05D1\u05D6\u05DE\u05DF \u05E9\u05D4\u05E1\u05D5\u05DB\u05DF \u05E2\u05D1\u05D3, \u05D5\u05D4\u05E9\u05D0\u05E8\u05EA\u05DD \u05D0\u05D5\u05EA\u05D5 \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4. \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05E2\u05D3\u05D9\u05D9\u05DF \u05E0\u05DE\u05E6\u05D0\u05D9\u05DD \u05D1\u05E7\u05D5\u05D3 \u05E9\u05D1\u05DE\u05D7\u05E9\u05D1 \u05E9\u05DC\u05DB\u05DD, \u05D0\u05D6 \u05DB\u05D3\u05D0\u05D9 \u05DC\u05E2\u05D1\u05D5\u05E8 \u05E2\u05DC\u05D9\u05D4\u05DD \u05D5\u05DC\u05D1\u05D8\u05DC \u05D0\u05EA \u05DE\u05D4 \u05E9\u05DC\u05D0 \u05E8\u05E6\u05D9\u05EA\u05DD.",
         busy: "\u05D1\u05E0\u05D9\u05D9\u05D4 \u05D0\u05D7\u05E8\u05EA \u05E2\u05D3\u05D9\u05D9\u05DF \u05E8\u05E6\u05D4. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D7\u05DB\u05D5\u05EA \u05E9\u05EA\u05E1\u05EA\u05D9\u05D9\u05DD.",
         unknown: "\u05DE\u05E9\u05D4\u05D5 \u05D4\u05E9\u05EA\u05D1\u05E9 \u05DC\u05E4\u05E0\u05D9 \u05E9\u05D4\u05D1\u05E0\u05D9\u05D9\u05D4 \u05D4\u05E1\u05EA\u05D9\u05D9\u05DE\u05D4."
       },
@@ -3852,6 +3853,7 @@ var he = {
       showHint: "\u05D4\u05E6\u05D2\u05EA {name} \u05D1\u05DE\u05E4\u05D4",
       include: "\u05DC\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05D5\u05EA\u05D5",
       cardDot: plural({ one: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05E7\u05D5\u05D3 \u05D2\u05DD \u05D1\u05D7\u05DC\u05E7 \u05D0\u05D7\u05D3 \u05DB\u05D0\u05DF", two: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05E7\u05D5\u05D3 \u05D2\u05DD \u05D1\u05E9\u05E0\u05D9 \u05D7\u05DC\u05E7\u05D9\u05DD \u05DB\u05D0\u05DF", other: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05E7\u05D5\u05D3 \u05D2\u05DD \u05D1-{count} \u05D7\u05DC\u05E7\u05D9\u05DD \u05DB\u05D0\u05DF" }),
+      earlier: "\u05D4\u05D5\u05E9\u05D0\u05E8 \u05D1\u05D7\u05D5\u05E5 \u05E7\u05D5\u05D3\u05DD: \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05D6\u05DB\u05D9\u05E8 \u05D0\u05D5\u05EA\u05D5, \u05D5\u05DC\u05DB\u05DF \u05D4\u05D1\u05E0\u05D9\u05D9\u05D4 \u05DE\u05DE\u05E9\u05D9\u05DB\u05D4 \u05DC\u05D0 \u05DC\u05D2\u05E2\u05EA \u05D1\u05D5, \u05D0\u05DC\u05D0 \u05D0\u05DD \u05EA\u05D0\u05E4\u05E9\u05E8\u05D5.",
       askedAgain: "\u05DB\u05D3\u05D0\u05D9 \u05DC\u05D4\u05E6\u05D9\u05E5 \u05E9\u05D5\u05D1 \u05D1'\u05DE\u05E9\u05E4\u05D9\u05E2 \u05D2\u05DD \u05E2\u05DC': \u05D4\u05E1\u05D9\u05D1\u05D4 \u05D0\u05D5 \u05D4\u05E7\u05D5\u05D3 \u05D4\u05E9\u05EA\u05E0\u05D5 \u05E2\u05D1\u05D5\u05E8 {list}, \u05D5\u05DC\u05DB\u05DF \u05D4\u05D1\u05E0\u05D9\u05D9\u05D4 \u05DC\u05D0 \u05EA\u05E9\u05E0\u05D4 \u05D0\u05D5\u05EA\u05D5 \u05E2\u05D3 \u05E9\u05EA\u05D0\u05E9\u05E8\u05D5 \u05E9\u05D5\u05D1.",
       close: "\u05E1\u05D2\u05D9\u05E8\u05D4"
     },
@@ -16901,19 +16903,47 @@ function contentPrint(repoPath, paths) {
   const print = /* @__PURE__ */ new Map();
   for (const file of paths) {
     try {
-      print.set(slash(file), createHash("sha1").update(fs10.readFileSync(path14.join(repoPath, file))).digest("hex"));
+      print.set(pathKey(file), createHash("sha1").update(fs10.readFileSync(path14.join(repoPath, file))).digest("hex"));
     } catch {
-      print.set(slash(file), null);
+      print.set(pathKey(file), null);
     }
   }
   return print;
 }
+function folderPrint(repoPath, folders) {
+  const print = /* @__PURE__ */ new Map();
+  const walk = (rel) => {
+    let names;
+    try {
+      names = fs10.readdirSync(path14.join(repoPath, rel));
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (name === ".git") continue;
+      const child = `${rel}/${name}`;
+      let stat;
+      try {
+        stat = fs10.lstatSync(path14.join(repoPath, child));
+      } catch {
+        continue;
+      }
+      if (stat.isDirectory()) walk(child);
+      else if (stat.isSymbolicLink()) print.set(pathKey(child), `link:${fs10.readlinkSync(path14.join(repoPath, child))}`);
+      else print.set(pathKey(child), `${stat.size}:${stat.mtimeMs}`);
+    }
+  };
+  for (const folder of new Set(folders.map(slash))) walk(folder);
+  return print;
+}
 async function committedPaths(repoPath, from, to) {
-  const fromStart = await runCmd("git", ["--no-replace-objects", "merge-base", "--is-ancestor", from, to], repoPath);
-  if (fromStart.code !== 0) return null;
+  if (from !== null) {
+    const fromStart = await runCmd("git", ["--no-replace-objects", "merge-base", "--is-ancestor", from, to], repoPath);
+    if (fromStart.code !== 0) return null;
+  }
   const log = await runCmd(
     "git",
-    ["--no-replace-objects", "-c", "core.quotePath=false", "log", "--format=", "--name-only", "-z", "--no-renames", "-m", `${from}..${to}`],
+    ["--no-replace-objects", "-c", "core.quotePath=false", "log", "--format=", "--name-only", "-z", "--no-renames", "-m", from === null ? to : `${from}..${to}`],
     repoPath
   );
   return log.code === 0 ? log.stdout.split("\0").filter(Boolean).map(slash) : null;
@@ -17014,39 +17044,45 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
       emit("Running coding agent on working tree...", "Invoking coding agent in local checkout.", "changing");
       const root = snapshot.target.repoPath;
       let before = null;
+      const folders = keepOut.flatMap((p) => p.dirs ?? []);
       if (keepOut.length > 0) {
-        const head = (await runCmd("git", ["rev-parse", "HEAD"], root)).stdout.trim();
+        const headRes = await runCmd("git", ["rev-parse", "--verify", "-q", "HEAD"], root);
+        const head = headRes.code === 0 ? headRes.stdout.trim() : "";
         const status = await changedPaths(root);
-        if (status === null || !head) {
+        if (status === null) {
           state.status = "failed";
           state.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
-          state.error = "Could not read your working tree, so the agent did not run.";
+          state.error = "Git could not say what is changed in your working tree, so the agent did not run.";
           state.failure = "git";
           emit("Working tree could not be read", state.error, "failed");
           return state;
         }
         const watched = [...keepOut.flatMap((p) => p.files), ...status.filter((p) => partsTouched(keepOut, [p]).length > 0)];
-        before = { head, status: new Set(status), print: contentPrint(root, watched) };
+        before = { head, status: new Set(status.map(pathKey)), print: contentPrint(root, watched), folders: folderPrint(root, folders) };
       }
       await runCodingCliInDir(root);
       if (before) {
         const { print, status } = before;
         const after = await changedPaths(root);
-        const head = (await runCmd("git", ["rev-parse", "HEAD"], root)).stdout.trim();
-        const committed = head === before.head ? [] : await committedPaths(root, before.head, head);
+        const headRes = await runCmd("git", ["rev-parse", "--verify", "-q", "HEAD"], root);
+        const head = headRes.code === 0 ? headRes.stdout.trim() : "";
+        const committed = head === before.head ? [] : await committedPaths(root, before.head || null, head);
         const now = contentPrint(root, print.keys());
+        const nowFolders = folderPrint(root, folders);
         const changed = [
           ...[...print].filter(([file, hash]) => now.get(file) !== hash).map(([file]) => file),
-          ...(after ?? []).filter((p) => !print.has(p) && !status.has(p)),
-          ...committed ?? []
+          ...(after ?? []).filter((p) => !print.has(pathKey(p)) && !status.has(pathKey(p))),
+          ...committed ?? [],
+          ...[.../* @__PURE__ */ new Set([...before.folders.keys(), ...nowFolders.keys()])].filter((p) => before.folders.get(p) !== nowFolders.get(p))
         ];
         const touched = after === null || committed === null ? keepOut.map((p) => p.name) : partsTouched(keepOut, changed);
         if (touched.length > 0) {
           state.status = "failed";
           state.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
-          state.error = `The agent changed ${touched.join(", ")}, which you kept out of the build; its changes are left in your working tree for you to look at.`;
+          state.error = `${touched.join(", ")} changed while the agent ran, and you kept it out of the build; the changes are left in your working tree for you to look at.`;
           state.failure = "outOfScopeLocal";
-          emit("Agent changed a part kept out of the build", state.error, "failed");
+          state.keptOutTouched = touched;
+          emit("A part kept out of the build changed", state.error, "failed");
           return state;
         }
       }
@@ -17185,6 +17221,7 @@ Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
       if (touched.length > 0) {
         dropBranch = true;
         failure = "outOfScope";
+        state.keptOutTouched = touched;
         throw new Error(`The agent changed ${touched.join(", ")}, which you kept out of the build.`);
       }
     }
@@ -21958,17 +21995,25 @@ function isDelta(value) {
   return typeof op === "string" && KNOWN_OPS.has(op);
 }
 function withUsableHistory(draft) {
-  if (!draft.history) return draft;
-  const history = draft.history.filter((h) => isDraft(h) && h.history === void 0);
-  return { ...draft, history };
+  if (!draft.history) return withEarlierParts(draft);
+  const history = draft.history.filter((h) => isDraft(h) && h.history === void 0).map(withEarlierParts);
+  return { ...withEarlierParts(draft), history };
 }
+function withEarlierParts(draft) {
+  const { keptOut, ...rest } = draft;
+  if (!keptOut?.length) return rest;
+  const named = new Set((rest.alsoAffects ?? []).map((a) => a.layerId));
+  const earlier = keptOut.filter((id) => !named.has(id)).map((layerId) => ({ layerId, why: "", earlier: true }));
+  return { ...rest, alsoAffects: [...rest.alsoAffects ?? [], ...earlier] };
+}
+var isStrings = (list) => list === void 0 || Array.isArray(list) && list.every((x) => typeof x === "string");
 function isDraft(value) {
   const d = value;
   return Boolean(
     d && typeof d.id === "string" && typeof d.levelId === "string" && typeof d.understood === "string" && typeof d.updatedAt === "string" && (d.source === "ai" || d.source === "words") && d.scope && SCOPE_KINDS.has(d.scope.kind) && Array.isArray(d.intents) && d.intents.every((i) => typeof i === "string") && Array.isArray(d.edits) && d.edits.every(
       (e) => e && typeof e.id === "string" && typeof e.summary === "string" && Array.isArray(e.affectedFiles) && isDelta(e.delta)
     ) && (d.baseCommit === void 0 || typeof d.baseCommit === "string") && (d.mapPrint === void 0 || typeof d.mapPrint === "string") && (d.dropped === void 0 || Array.isArray(d.dropped) && d.dropped.every((x) => x && typeof x.summary === "string" && isDelta(x.delta))) && // Earlier revisions are checked one by one when read (withUsableHistory): a bad one costs only itself.
-    (d.history === void 0 || Array.isArray(d.history)) && (d.alsoAffects === void 0 || Array.isArray(d.alsoAffects) && d.alsoAffects.every((a) => a && typeof a.layerId === "string" && typeof a.why === "string" && (a.included === void 0 || typeof a.included === "boolean") && (a.includedPrint === void 0 || typeof a.includedPrint === "string"))) && [d.keptOut, d.askedAgain, d.lostHandEdits].every((list) => list === void 0 || Array.isArray(list) && list.every((x) => typeof x === "string"))
+    (d.history === void 0 || Array.isArray(d.history)) && (d.alsoAffects === void 0 || Array.isArray(d.alsoAffects) && d.alsoAffects.every((a) => a && typeof a.layerId === "string" && typeof a.why === "string" && (a.included === void 0 || typeof a.included === "boolean") && (a.includedPrint === void 0 || typeof a.includedPrint === "string") && (a.earlier === void 0 || typeof a.earlier === "boolean") && (a.guard === void 0 || typeof a.guard.name === "string" && Array.isArray(a.guard.files) && isStrings(a.guard.files) && isStrings(a.guard.dirs)))) && [d.keptOut, d.askedAgain, d.lostHandEdits].every(isStrings)
   );
 }
 function loadDesignDraft(repoPath) {
@@ -25483,6 +25528,7 @@ function keptOutPartOf(layer, model) {
   const owned = new Set(files.flatMap(foldersOf).filter((d) => !shared.has(d)));
   return { name: layer.name, files, dirs: [...owned].filter((d) => !owned.has(path26.posix.dirname(d))) };
 }
+var sameName2 = (a, b) => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
 function mentionsName(words, name) {
   const word = name.toLocaleLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return name.length >= 3 && new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, "u").test(words.toLocaleLowerCase());
@@ -25501,15 +25547,51 @@ function withLiveInclusions(draft, model) {
   const live = (a) => !a.included || a.includedPrint === partPrint(findArchitectureLayer(model, a.layerId));
   return draft.alsoAffects.every(live) ? draft : { ...draft, alsoAffects: draft.alsoAffects.map((a) => live(a) ? a : { ...a, included: false }) };
 }
+function joinGuards(a, b) {
+  if (!a || !b) return a ?? b;
+  return { name: a.name, files: [.../* @__PURE__ */ new Set([...a.files, ...b.files])], dirs: [.../* @__PURE__ */ new Set([...a.dirs ?? [], ...b.dirs ?? []])] };
+}
+function withGuards(entries, model) {
+  if (!model) return entries;
+  return entries.map((a) => {
+    const layer = findArchitectureLayer(model, a.layerId);
+    const guard = layer ? joinGuards(keptOutPartOf(layer, model), a.guard) : a.guard;
+    return guard ? { ...a, guard } : a;
+  });
+}
+function layersNowHolding(part, model, levelId) {
+  if (findArchitectureLayer(model, part.layerId) || !part.guard) return [];
+  const files = new Set(part.guard.files);
+  const own = /* @__PURE__ */ new Set([levelId, ...layersOnLevel(model, levelId).map((l) => l.id)]);
+  const all = [];
+  const walk = (layers) => layers.forEach((l) => (all.push(l), walk(l.children)));
+  walk(model.layers);
+  const holders = all.filter((l) => filesInLayer(l).some((f) => files.has(f)));
+  return holders.filter((l) => !own.has(l.id) && !l.children.some((c) => holders.includes(c)));
+}
+function rehomeAlsoAffected(entries, model, levelId) {
+  const out = [];
+  for (const a of entries) {
+    const holders = layersNowHolding(a, model, levelId);
+    if (holders.length === 0) {
+      out.push(a);
+      continue;
+    }
+    for (const layer of holders) {
+      if (!out.some((o) => o.layerId === layer.id)) out.push({ layerId: layer.id, why: a.why, earlier: true, ...a.guard ? { guard: a.guard } : {} });
+    }
+  }
+  return out;
+}
 function draftReach(draft, model) {
-  const named = new Set((draft.alsoAffects ?? []).map((a) => a.layerId));
-  return {
-    ...draft,
-    alsoAffects: [
-      ...withLiveInclusions(draft, model)?.alsoAffects ?? [],
-      ...(draft.keptOut ?? []).filter((id) => !named.has(id)).map((layerId) => ({ layerId, why: "" }))
-    ]
-  };
+  return withLiveInclusions(draft, model) ?? draft;
+}
+function keptOutParts(draft, model) {
+  return (draftReach(draft, model).alsoAffects ?? []).filter((a) => !a.included).flatMap((a) => {
+    const layer = findArchitectureLayer(model, a.layerId);
+    const guard = joinGuards(layer ? keptOutPartOf(layer, model) : void 0, a.guard);
+    return guard ? [{ name: layer?.name ?? guard.name, files: guard.files, ...guard.dirs ? { dirs: guard.dirs } : {} }] : [];
+  });
 }
 var PROGRESS_INTERVAL_MS = 100;
 function sameCodeRead(a, b) {
@@ -26322,24 +26404,29 @@ var MoleCodeEngine = class extends EventEmitter {
     let understood;
     let edits;
     let source;
-    let alsoAffects = (redraw ?? usable)?.alsoAffects ?? [];
-    let keptOut = (redraw ?? usable)?.keptOut ?? [];
+    const before = rehomeAlsoAffected((redraw ?? usable)?.alsoAffects ?? [], model, levelId);
+    let alsoAffects = before;
     const askedAgain = [];
     if (result && !result.approved && !result.noModel) return this.draftError([{ code: "draftUnclear" }]);
     if (result?.approved && result.output) {
       understood = result.output.understood;
       edits = result.output.edits.filter((e) => !droppedExact.has(designEffectKey(e.delta))).map(toEdit);
       source = "ai";
-      const included = new Map(alsoAffects.filter((a) => a.included).map((a) => [a.layerId, a]));
-      alsoAffects = (result.output.alsoAffects ?? []).map((a) => {
+      const included = new Map(before.filter((a) => a.included).map((a) => [a.layerId, a]));
+      const guards = new Map(before.map((a) => [a.layerId, a.guard]));
+      const named = (result.output.alsoAffects ?? []).map((a) => {
         const yes = included.get(a.layerId);
         const print = partPrint(findArchitectureLayer(model, a.layerId));
-        if (yes && yes.why === a.why && yes.includedPrint === print) return { ...a, included: true, includedPrint: print };
+        const guard = guards.get(a.layerId);
+        const kept = { ...a, ...guard ? { guard } : {} };
+        if (yes && yes.why === a.why && yes.includedPrint === print) return { ...kept, included: true, includedPrint: print };
         if (yes) askedAgain.push(findArchitectureLayer(model, a.layerId)?.name ?? a.layerId);
-        return a;
+        return kept;
       });
-      const named = new Set(alsoAffects.map((a) => a.layerId));
-      keptOut = [.../* @__PURE__ */ new Set([...keptOut, ...((redraw ?? usable)?.alsoAffects ?? []).map((a) => a.layerId)])].filter((id) => !named.has(id));
+      const now2 = new Set(named.map((a) => a.layerId));
+      const unnamed = before.filter((a) => !now2.has(a.layerId));
+      for (const a of unnamed) if (a.included) askedAgain.push(findArchitectureLayer(model, a.layerId)?.name ?? a.guard?.name ?? a.layerId);
+      alsoAffects = [...named, ...unnamed.map(({ included: _yes, includedPrint: _print, ...a }) => ({ ...a, earlier: true }))];
     } else {
       if (redraw && redraw.source === "ai") return this.draftError([{ code: "draftFailed" }]);
       const layerId = scope.kind === "layer" || scope.kind === "module" ? scope.layerId : scope.kind === "call" ? scope.fromId : levelId;
@@ -26380,7 +26467,6 @@ var MoleCodeEngine = class extends EventEmitter {
       ...carried.lost.length > 0 ? { lostHandEdits: carried.lost } : {},
       ...alsoAffects.length > 0 ? { alsoAffects } : {},
       ...askedAgain.length > 0 ? { askedAgain } : {},
-      ...keptOut.length > 0 ? { keptOut } : {},
       mapPrint: architectureFingerprint(model)
     };
     if (edits.length === 0) return this.draftError([{ code: "draftEmpty" }]);
@@ -26633,7 +26719,7 @@ var MoleCodeEngine = class extends EventEmitter {
         }
         const handName = "name" in hand.delta ? hand.delta.name : void 0;
         const aiName = hand.aiDelta && "name" in hand.aiDelta ? hand.aiDelta.name : void 0;
-        const revertsToAi = Boolean(theirs && aiName !== void 0 && "name" in theirs.delta && theirs.delta.name === aiName && !mentionsName(request.intent, aiName));
+        const revertsToAi = Boolean(theirs && aiName !== void 0 && "name" in theirs.delta && sameName2(theirs.delta.name, aiName) && !mentionsName(request.intent, aiName));
         if ((touch === "points" || revertsToAi) && theirs && handName !== void 0 && "name" in theirs.delta && theirs.delta.name !== handName) {
           const named = { ...theirs.delta, name: handName };
           const others2 = edits.filter((e) => e !== theirs && !sameEdit(e));
@@ -26743,6 +26829,7 @@ var MoleCodeEngine = class extends EventEmitter {
       const before = { ...replaces, history: void 0, undoable: void 0, stale: void 0, lostHandEdits: void 0, askedAgain: void 0 };
       draft = { ...draft, history: [...replaces.history ?? [], before].slice(-MAX_DRAFT_REVISIONS) };
     }
+    if (draft.alsoAffects) draft = { ...draft, alsoAffects: withGuards(draft.alsoAffects, this.architecture) };
     saveDesignDraft(repoPath, draft);
     this.designDraft = draft;
     this.designDraftRepo = repoPath;
@@ -27030,6 +27117,7 @@ var MoleCodeEngine = class extends EventEmitter {
         createdAt: draft.updatedAt
       }));
       const reach = draftReach(draft, this.architecture);
+      const guardOf = (id) => reach.alsoAffects?.find((a) => a.layerId === id)?.guard;
       const requestItem = {
         id: `design-request-${draft.id}`,
         targetType: "stage",
@@ -27037,10 +27125,10 @@ var MoleCodeEngine = class extends EventEmitter {
         targetLabel: resolved.edits[0] ? publicLabel(resolved.edits[0]) : draft.id,
         instruction: draftBriefInstruction(
           reach,
-          (id) => findArchitectureLayer(this.architecture, id)?.name ?? id,
+          (id) => findArchitectureLayer(this.architecture, id)?.name ?? guardOf(id)?.name ?? id,
           (id) => {
             const layer = findArchitectureLayer(this.architecture, id);
-            return layer ? filesInLayer(layer) : [];
+            return layer ? filesInLayer(layer) : guardOf(id)?.files ?? [];
           }
         ),
         createdAt: draft.updatedAt
@@ -27053,10 +27141,7 @@ var MoleCodeEngine = class extends EventEmitter {
       };
       builtDraft = `${draft.id}@${draft.updatedAt}`;
       builtOn = draft.baseCommit ?? commit;
-      keepOut = (reach.alsoAffects ?? []).filter((a) => !a.included).flatMap((a) => {
-        const layer = findArchitectureLayer(this.architecture, a.layerId);
-        return layer ? [keptOutPartOf(layer, this.architecture)] : [];
-      });
+      keepOut = keptOutParts(draft, this.architecture);
     }
     const place = builtDraft ? { startPoint: builtOn, targetBranch: reviewedPlace(snap.target).targetBranch } : void 0;
     const targetKey2 = this.shownTargetKey();
@@ -27385,7 +27470,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "7132b4ba1ee7" : "dev";
+var BUILD_ID = true ? "0eb26285d26c" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {
@@ -28712,6 +28797,7 @@ export {
   isSupportedSourceFile,
   keepProductNames,
   keptOutPartOf,
+  keptOutParts,
   knowsQuestionElement,
   listBranches,
   listForgeOpenPullRequests,
@@ -28738,6 +28824,7 @@ export {
   readPullRequestHead,
   readSourceTree,
   readStoredTokens,
+  rehomeAlsoAffected,
   resolveAzdoAuth,
   resolveConnectedAccounts,
   resolveGitHubAuth,

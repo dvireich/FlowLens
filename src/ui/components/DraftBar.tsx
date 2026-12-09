@@ -13,6 +13,8 @@ export interface DraftBarProps {
   /** A request is being drawn (a first draft or a revision). */
   drafting: boolean;
   building: boolean;
+  /** A change to the draft is on its way to MoleCode: Build waits for its answer. */
+  saving?: boolean;
   view: DraftView;
   onViewChange: (view: DraftView) => void;
   onBuild: () => void;
@@ -36,7 +38,7 @@ export interface DraftBarProps {
  * Now | Draft to compare, and the one button that builds it. It reserves its band in the safe
  * zone, so the map never fits a card under it.
  */
-export function DraftBar({ draft, drafting, building, view, onViewChange, onBuild, onDiscard, onUndo, onRedraw, branchOnly, elsewhere, connectingFrom, also }: DraftBarProps) {
+export function DraftBar({ draft, drafting, building, saving = false, view, onViewChange, onBuild, onDiscard, onUndo, onRedraw, branchOnly, elsewhere, connectingFrom, also }: DraftBarProps) {
   const t = useT();
   const { setDraftBarOpen } = useChromeSafeZone();
   useLayoutEffect(() => {
@@ -130,8 +132,9 @@ export function DraftBar({ draft, drafting, building, view, onViewChange, onBuil
             type="button"
             className="fl-btn fl-btn-primary fl-btn-sm fl-draft-bar-build"
             data-testid="draft-build"
-            disabled={busy || empty}
-            title={empty ? t("design.bar.nothingToBuild") : branchOnly ? t("design.bar.buildBranchHint") : t("design.bar.buildHint")}
+            disabled={busy || empty || saving}
+            aria-busy={saving || undefined}
+            title={empty ? t("design.bar.nothingToBuild") : saving ? t("design.bar.stillSaving") : branchOnly ? t("design.bar.buildBranchHint") : t("design.bar.buildHint")}
             onClick={onBuild}
           >
             {building ? <Loader2 size={12} className="fl-spin" aria-hidden="true" /> : <Rocket size={12} aria-hidden="true" />}

@@ -50,10 +50,22 @@ function isDelta(value: unknown): value is DesignDelta {
 
 /** Earlier revisions Undo can trust: drafts themselves, one level deep (no history of their own). */
 function withUsableHistory(draft: DesignDraft): DesignDraft {
-  if (!draft.history) return draft;
-  const history = draft.history.filter((h) => isDraft(h) && h.history === undefined);
-  return { ...draft, history };
+  if (!draft.history) return withEarlierParts(draft);
+  const history = draft.history.filter((h) => isDraft(h) && h.history === undefined).map(withEarlierParts);
+  return { ...withEarlierParts(draft), history };
 }
+
+/** A draft saved with the parts kept out earlier as a bare list of ids reads them as the parts they are. */
+function withEarlierParts(draft: DesignDraft): DesignDraft {
+  const { keptOut, ...rest } = draft as DesignDraft & { keptOut?: string[] };
+  if (!keptOut?.length) return rest;
+  const named = new Set((rest.alsoAffects ?? []).map((a) => a.layerId));
+  const earlier = keptOut.filter((id) => !named.has(id)).map((layerId) => ({ layerId, why: "", earlier: true }));
+  return { ...rest, alsoAffects: [...(rest.alsoAffects ?? []), ...earlier] };
+}
+
+const isStrings = (list: unknown): boolean => list === undefined || (Array.isArray(list) && list.every((x) => typeof x === "string"));
+
 
 /** A file this MoleCode can read in full; anything else (half-written, from a newer version) is left alone. */
 function isDraft(value: unknown): value is DesignDraft {
@@ -81,8 +93,8 @@ function isDraft(value: unknown): value is DesignDraft {
       (d.history === undefined || Array.isArray(d.history)) &&
       (d.alsoAffects === undefined ||
         (Array.isArray(d.alsoAffects) &&
-          d.alsoAffects.every((a) => a && typeof a.layerId === "string" && typeof a.why === "string" && (a.included === undefined || typeof a.included === "boolean") && (a.includedPrint === undefined || typeof a.includedPrint === "string")))) &&
-      [d.keptOut, d.askedAgain, d.lostHandEdits].every((list) => list === undefined || (Array.isArray(list) && list.every((x) => typeof x === "string")))
+          d.alsoAffects.every((a) => a && typeof a.layerId === "string" && typeof a.why === "string" && (a.included === undefined || typeof a.included === "boolean") && (a.includedPrint === undefined || typeof a.includedPrint === "string") && (a.earlier === undefined || typeof a.earlier === "boolean") && (a.guard === undefined || (typeof a.guard.name === "string" && Array.isArray(a.guard.files) && isStrings(a.guard.files) && isStrings(a.guard.dirs)))))) &&
+      [(d as { keptOut?: unknown }).keptOut, d.askedAgain, d.lostHandEdits].every(isStrings)
   );
 }
 
