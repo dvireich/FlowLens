@@ -27385,7 +27385,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "c57aacc9c6cc" : "dev";
+var BUILD_ID = true ? "15c40798c29c" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {

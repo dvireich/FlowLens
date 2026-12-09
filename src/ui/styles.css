@@ -6450,3 +6450,10 @@ textarea {
   transform: translateX(-17px);
 }
 
+
+/* EXPERIMENT: no backdrop blur anywhere. */
+* {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
