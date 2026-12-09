@@ -932,8 +932,8 @@ var en = {
         prNotOpened: "The change is saved on a new branch, but the pull request could not be opened. Details says why.",
         prMoved: "The pull request got new commits after you reviewed this draft, so nothing was built. Open the pull request again to see them, then review the draft and build.",
         prUnverified: "MoleCode couldn't check the pull request's latest commit, so nothing was built. Check the connection to the repository, then try again. A pull request from a fork can be checked only on GitHub.",
-        outOfScope: "The agent changed {parts}, which you kept out of the build, so nothing was published. Let the build change that part in Also affects, or describe the change another way, then build again.",
-        outOfScopeLocal: "{parts} changed while the agent ran, and you kept it out of the build. The changes are still in your working tree, so look them over and undo the ones you don't want.",
+        outOfScope: plural({ one: "The agent changed {parts}, which you kept out of the build, so nothing was published. Let the build change that part in Also affects, or describe the change another way, then build again.", other: "The agent changed {parts}, which you kept out of the build, so nothing was published. Let the build change those parts in Also affects, or describe the change another way, then build again." }),
+        outOfScopeLocal: plural({ one: "{parts} changed while the agent ran, and you kept it out of the build. The changes are still in your working tree, so look them over and undo the ones you don't want.", other: "{parts} changed while the agent ran, and you kept them out of the build. The changes are still in your working tree, so look them over and undo the ones you don't want." }),
         busy: "Another build is still running. Wait for it to finish.",
         unknown: "Something went wrong before the build finished."
       },
@@ -1376,6 +1376,7 @@ var en = {
       showHint: "Show {name} on the map",
       include: "Let the build change it",
       cardDot: plural({ one: "The draft also needs code in {count} part here", other: "The draft also needs code in {count} parts here" }),
+      missing: "This part is no longer on the map; the build still leaves its files alone.",
       earlier: "Kept out earlier: the change no longer names it, so the build still leaves it alone unless you let it in.",
       askedAgain: "Look again at Also affects: the reason or the code changed for {list}, so the build won't change it until you say yes again.",
       close: "Close"
@@ -3407,8 +3408,8 @@ var he = {
         prNotOpened: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E0\u05E9\u05DE\u05E8 \u05D1-branch \u05D7\u05D3\u05E9, \u05D0\u05D1\u05DC \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05E0\u05D5 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05EA \u05D4-pull request. \u05D1\u05E4\u05E8\u05D8\u05D9\u05DD \u05DB\u05EA\u05D5\u05D1 \u05DC\u05DE\u05D4.",
         prMoved: "\u05D4-pull request \u05E7\u05D9\u05D1\u05DC commits \u05D7\u05D3\u05E9\u05D9\u05DD \u05D0\u05D7\u05E8\u05D9 \u05E9\u05D1\u05D3\u05E7\u05EA \u05D0\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4, \u05D5\u05DC\u05DB\u05DF \u05DC\u05D0 \u05E0\u05D1\u05E0\u05D4 \u05DB\u05DC\u05D5\u05DD. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05EA \u05D4-pull request \u05E9\u05D5\u05D1 \u05DB\u05D3\u05D9 \u05DC\u05E8\u05D0\u05D5\u05EA \u05D0\u05D5\u05EA\u05DD, \u05DC\u05E2\u05D1\u05D5\u05E8 \u05E2\u05DC \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D5\u05D0\u05D6 \u05DC\u05D1\u05E0\u05D5\u05EA.",
         prUnverified: "MoleCode \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05D4-commit \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF \u05E9\u05DC \u05D4-pull request, \u05D5\u05DC\u05DB\u05DF \u05DC\u05D0 \u05E0\u05D1\u05E0\u05D4 \u05DB\u05DC\u05D5\u05DD. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05D4\u05D7\u05D9\u05D1\u05D5\u05E8 \u05DC\u05DE\u05D0\u05D2\u05E8 \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1. pull request \u05DE-fork \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05E8\u05E7 \u05D1-GitHub.",
-        outOfScope: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05E9\u05D9\u05E0\u05D4 \u05D0\u05EA {parts}, \u05E9\u05D4\u05E9\u05D0\u05E8\u05EA\u05DD \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4, \u05D5\u05DC\u05DB\u05DF \u05E9\u05D5\u05DD \u05D3\u05D1\u05E8 \u05DC\u05D0 \u05E4\u05D5\u05E8\u05E1\u05DD. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05EA \u05D4\u05D7\u05DC\u05E7 \u05D4\u05D6\u05D4 \u05D1'\u05DE\u05E9\u05E4\u05D9\u05E2 \u05D2\u05DD \u05E2\u05DC', \u05D0\u05D5 \u05DC\u05EA\u05D0\u05E8 \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D0\u05D7\u05E8\u05EA, \u05D5\u05D0\u05D6 \u05DC\u05D1\u05E0\u05D5\u05EA \u05E9\u05D5\u05D1.",
-        outOfScopeLocal: "{parts} \u05D4\u05E9\u05EA\u05E0\u05D4 \u05D1\u05D6\u05DE\u05DF \u05E9\u05D4\u05E1\u05D5\u05DB\u05DF \u05E2\u05D1\u05D3, \u05D5\u05D4\u05E9\u05D0\u05E8\u05EA\u05DD \u05D0\u05D5\u05EA\u05D5 \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4. \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05E2\u05D3\u05D9\u05D9\u05DF \u05E0\u05DE\u05E6\u05D0\u05D9\u05DD \u05D1\u05E7\u05D5\u05D3 \u05E9\u05D1\u05DE\u05D7\u05E9\u05D1 \u05E9\u05DC\u05DB\u05DD, \u05D0\u05D6 \u05DB\u05D3\u05D0\u05D9 \u05DC\u05E2\u05D1\u05D5\u05E8 \u05E2\u05DC\u05D9\u05D4\u05DD \u05D5\u05DC\u05D1\u05D8\u05DC \u05D0\u05EA \u05DE\u05D4 \u05E9\u05DC\u05D0 \u05E8\u05E6\u05D9\u05EA\u05DD.",
+        outOfScope: plural({ one: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05E9\u05D9\u05E0\u05D4 \u05D0\u05EA {parts}, \u05E9\u05D4\u05E9\u05D0\u05E8\u05EA\u05DD \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4, \u05D5\u05DC\u05DB\u05DF \u05E9\u05D5\u05DD \u05D3\u05D1\u05E8 \u05DC\u05D0 \u05E4\u05D5\u05E8\u05E1\u05DD. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05EA \u05D4\u05D7\u05DC\u05E7 \u05D4\u05D6\u05D4 \u05D1'\u05DE\u05E9\u05E4\u05D9\u05E2 \u05D2\u05DD \u05E2\u05DC', \u05D0\u05D5 \u05DC\u05EA\u05D0\u05E8 \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D0\u05D7\u05E8\u05EA, \u05D5\u05D0\u05D6 \u05DC\u05D1\u05E0\u05D5\u05EA \u05E9\u05D5\u05D1.", other: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05E9\u05D9\u05E0\u05D4 \u05D0\u05EA {parts}, \u05E9\u05D4\u05E9\u05D0\u05E8\u05EA\u05DD \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4, \u05D5\u05DC\u05DB\u05DF \u05E9\u05D5\u05DD \u05D3\u05D1\u05E8 \u05DC\u05D0 \u05E4\u05D5\u05E8\u05E1\u05DD. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05EA \u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05D4\u05D0\u05DC\u05D4 \u05D1'\u05DE\u05E9\u05E4\u05D9\u05E2 \u05D2\u05DD \u05E2\u05DC', \u05D0\u05D5 \u05DC\u05EA\u05D0\u05E8 \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D0\u05D7\u05E8\u05EA, \u05D5\u05D0\u05D6 \u05DC\u05D1\u05E0\u05D5\u05EA \u05E9\u05D5\u05D1." }),
+        outOfScopeLocal: plural({ one: "{parts} \u05D4\u05E9\u05EA\u05E0\u05D4 \u05D1\u05D6\u05DE\u05DF \u05E9\u05D4\u05E1\u05D5\u05DB\u05DF \u05E2\u05D1\u05D3, \u05D5\u05D4\u05E9\u05D0\u05E8\u05EA\u05DD \u05D0\u05D5\u05EA\u05D5 \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4. \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05E2\u05D3\u05D9\u05D9\u05DF \u05E0\u05DE\u05E6\u05D0\u05D9\u05DD \u05D1\u05E7\u05D5\u05D3 \u05E9\u05D1\u05DE\u05D7\u05E9\u05D1 \u05E9\u05DC\u05DB\u05DD, \u05D0\u05D6 \u05DB\u05D3\u05D0\u05D9 \u05DC\u05E2\u05D1\u05D5\u05E8 \u05E2\u05DC\u05D9\u05D4\u05DD \u05D5\u05DC\u05D1\u05D8\u05DC \u05D0\u05EA \u05DE\u05D4 \u05E9\u05DC\u05D0 \u05E8\u05E6\u05D9\u05EA\u05DD.", other: "{parts} \u05D4\u05E9\u05EA\u05E0\u05D5 \u05D1\u05D6\u05DE\u05DF \u05E9\u05D4\u05E1\u05D5\u05DB\u05DF \u05E2\u05D1\u05D3, \u05D5\u05D4\u05E9\u05D0\u05E8\u05EA\u05DD \u05D0\u05D5\u05EA\u05DD \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4. \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05E2\u05D3\u05D9\u05D9\u05DF \u05E0\u05DE\u05E6\u05D0\u05D9\u05DD \u05D1\u05E7\u05D5\u05D3 \u05E9\u05D1\u05DE\u05D7\u05E9\u05D1 \u05E9\u05DC\u05DB\u05DD, \u05D0\u05D6 \u05DB\u05D3\u05D0\u05D9 \u05DC\u05E2\u05D1\u05D5\u05E8 \u05E2\u05DC\u05D9\u05D4\u05DD \u05D5\u05DC\u05D1\u05D8\u05DC \u05D0\u05EA \u05DE\u05D4 \u05E9\u05DC\u05D0 \u05E8\u05E6\u05D9\u05EA\u05DD." }),
         busy: "\u05D1\u05E0\u05D9\u05D9\u05D4 \u05D0\u05D7\u05E8\u05EA \u05E2\u05D3\u05D9\u05D9\u05DF \u05E8\u05E6\u05D4. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D7\u05DB\u05D5\u05EA \u05E9\u05EA\u05E1\u05EA\u05D9\u05D9\u05DD.",
         unknown: "\u05DE\u05E9\u05D4\u05D5 \u05D4\u05E9\u05EA\u05D1\u05E9 \u05DC\u05E4\u05E0\u05D9 \u05E9\u05D4\u05D1\u05E0\u05D9\u05D9\u05D4 \u05D4\u05E1\u05EA\u05D9\u05D9\u05DE\u05D4."
       },
@@ -3853,6 +3854,7 @@ var he = {
       showHint: "\u05D4\u05E6\u05D2\u05EA {name} \u05D1\u05DE\u05E4\u05D4",
       include: "\u05DC\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05D5\u05EA\u05D5",
       cardDot: plural({ one: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05E7\u05D5\u05D3 \u05D2\u05DD \u05D1\u05D7\u05DC\u05E7 \u05D0\u05D7\u05D3 \u05DB\u05D0\u05DF", two: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05E7\u05D5\u05D3 \u05D2\u05DD \u05D1\u05E9\u05E0\u05D9 \u05D7\u05DC\u05E7\u05D9\u05DD \u05DB\u05D0\u05DF", other: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05E7\u05D5\u05D3 \u05D2\u05DD \u05D1-{count} \u05D7\u05DC\u05E7\u05D9\u05DD \u05DB\u05D0\u05DF" }),
+      missing: "\u05D4\u05D7\u05DC\u05E7 \u05D4\u05D6\u05D4 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05D5\u05E4\u05D9\u05E2 \u05D1\u05DE\u05E4\u05D4, \u05D5\u05D4\u05D1\u05E0\u05D9\u05D9\u05D4 \u05E2\u05D3\u05D9\u05D9\u05DF \u05DC\u05D0 \u05E0\u05D5\u05D2\u05E2\u05EA \u05D1\u05E7\u05D1\u05E6\u05D9\u05DD \u05E9\u05DC\u05D5.",
       earlier: "\u05D4\u05D5\u05E9\u05D0\u05E8 \u05D1\u05D7\u05D5\u05E5 \u05E7\u05D5\u05D3\u05DD: \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05DB\u05D1\u05E8 \u05DC\u05D0 \u05DE\u05D6\u05DB\u05D9\u05E8 \u05D0\u05D5\u05EA\u05D5, \u05D5\u05DC\u05DB\u05DF \u05D4\u05D1\u05E0\u05D9\u05D9\u05D4 \u05DE\u05DE\u05E9\u05D9\u05DB\u05D4 \u05DC\u05D0 \u05DC\u05D2\u05E2\u05EA \u05D1\u05D5, \u05D0\u05DC\u05D0 \u05D0\u05DD \u05EA\u05D0\u05E4\u05E9\u05E8\u05D5.",
       askedAgain: "\u05DB\u05D3\u05D0\u05D9 \u05DC\u05D4\u05E6\u05D9\u05E5 \u05E9\u05D5\u05D1 \u05D1'\u05DE\u05E9\u05E4\u05D9\u05E2 \u05D2\u05DD \u05E2\u05DC': \u05D4\u05E1\u05D9\u05D1\u05D4 \u05D0\u05D5 \u05D4\u05E7\u05D5\u05D3 \u05D4\u05E9\u05EA\u05E0\u05D5 \u05E2\u05D1\u05D5\u05E8 {list}, \u05D5\u05DC\u05DB\u05DF \u05D4\u05D1\u05E0\u05D9\u05D9\u05D4 \u05DC\u05D0 \u05EA\u05E9\u05E0\u05D4 \u05D0\u05D5\u05EA\u05D5 \u05E2\u05D3 \u05E9\u05EA\u05D0\u05E9\u05E8\u05D5 \u05E9\u05D5\u05D1.",
       close: "\u05E1\u05D2\u05D9\u05E8\u05D4"
@@ -16910,32 +16912,6 @@ function contentPrint(repoPath, paths) {
   }
   return print;
 }
-function folderPrint(repoPath, folders) {
-  const print = /* @__PURE__ */ new Map();
-  const walk = (rel) => {
-    let names;
-    try {
-      names = fs10.readdirSync(path14.join(repoPath, rel));
-    } catch {
-      return;
-    }
-    for (const name of names) {
-      if (name === ".git") continue;
-      const child = `${rel}/${name}`;
-      let stat;
-      try {
-        stat = fs10.lstatSync(path14.join(repoPath, child));
-      } catch {
-        continue;
-      }
-      if (stat.isDirectory()) walk(child);
-      else if (stat.isSymbolicLink()) print.set(pathKey(child), `link:${fs10.readlinkSync(path14.join(repoPath, child))}`);
-      else print.set(pathKey(child), `${stat.size}:${stat.mtimeMs}`);
-    }
-  };
-  for (const folder of new Set(folders.map(slash))) walk(folder);
-  return print;
-}
 async function committedPaths(repoPath, from, to) {
   if (from !== null) {
     const fromStart = await runCmd("git", ["--no-replace-objects", "merge-base", "--is-ancestor", from, to], repoPath);
@@ -17044,7 +17020,6 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
       emit("Running coding agent on working tree...", "Invoking coding agent in local checkout.", "changing");
       const root = snapshot.target.repoPath;
       let before = null;
-      const folders = keepOut.flatMap((p) => p.dirs ?? []);
       if (keepOut.length > 0) {
         const headRes = await runCmd("git", ["rev-parse", "--verify", "-q", "HEAD"], root);
         const head = headRes.code === 0 ? headRes.stdout.trim() : "";
@@ -17058,7 +17033,7 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
           return state;
         }
         const watched = [...keepOut.flatMap((p) => p.files), ...status.filter((p) => partsTouched(keepOut, [p]).length > 0)];
-        before = { head, status: new Set(status.map(pathKey)), print: contentPrint(root, watched), folders: folderPrint(root, folders) };
+        before = { head, status: new Set(status.map(pathKey)), watched, print: contentPrint(root, watched) };
       }
       await runCodingCliInDir(root);
       if (before) {
@@ -17067,13 +17042,11 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
         const headRes = await runCmd("git", ["rev-parse", "--verify", "-q", "HEAD"], root);
         const head = headRes.code === 0 ? headRes.stdout.trim() : "";
         const committed = head === before.head ? [] : await committedPaths(root, before.head || null, head);
-        const now = contentPrint(root, print.keys());
-        const nowFolders = folderPrint(root, folders);
+        const now = contentPrint(root, before.watched);
         const changed = [
           ...[...print].filter(([file, hash]) => now.get(file) !== hash).map(([file]) => file),
           ...(after ?? []).filter((p) => !print.has(pathKey(p)) && !status.has(pathKey(p))),
-          ...committed ?? [],
-          ...[.../* @__PURE__ */ new Set([...before.folders.keys(), ...nowFolders.keys()])].filter((p) => before.folders.get(p) !== nowFolders.get(p))
+          ...committed ?? []
         ];
         const touched = after === null || committed === null ? keepOut.map((p) => p.name) : partsTouched(keepOut, changed);
         if (touched.length > 0) {
@@ -17270,6 +17243,7 @@ Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
     );
     return state;
   } catch (err) {
+    if (!state.commitSha) dropBranch = true;
     state.status = "failed";
     state.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
     state.error = err instanceof Error ? err.message : String(err);
@@ -25554,9 +25528,9 @@ function joinGuards(a, b) {
 function withGuards(entries, model) {
   if (!model) return entries;
   return entries.map((a) => {
+    if (a.guard) return a;
     const layer = findArchitectureLayer(model, a.layerId);
-    const guard = layer ? joinGuards(keptOutPartOf(layer, model), a.guard) : a.guard;
-    return guard ? { ...a, guard } : a;
+    return layer ? { ...a, guard: keptOutPartOf(layer, model) } : a;
   });
 }
 function layersNowHolding(part, model, levelId) {
@@ -25578,7 +25552,9 @@ function rehomeAlsoAffected(entries, model, levelId) {
       continue;
     }
     for (const layer of holders) {
-      if (!out.some((o) => o.layerId === layer.id)) out.push({ layerId: layer.id, why: a.why, earlier: true, ...a.guard ? { guard: a.guard } : {} });
+      const at = out.findIndex((o) => o.layerId === layer.id);
+      if (at >= 0) out[at] = { ...out[at], guard: joinGuards(out[at].guard, a.guard) };
+      else out.push({ layerId: layer.id, why: a.why, earlier: true, ...a.guard ? { guard: a.guard } : {} });
     }
   }
   return out;
@@ -26782,9 +26758,14 @@ var MoleCodeEngine = class extends EventEmitter {
     const entry = also.find((a) => a.layerId === change.layerId);
     if (!entry) return this.draftError([{ code: "unknownLayer", subject: change.layerId }]);
     if (Boolean(entry.included) === change.include) return { ok: true, draft: this.snapshot.designDraft };
-    const alsoAffects = also.map(
-      (a) => a.layerId === change.layerId ? change.include ? { ...a, included: true, includedPrint: partPrint(this.architecture ? findArchitectureLayer(this.architecture, a.layerId) : void 0) } : { layerId: a.layerId, why: a.why } : a
-    );
+    const layer = this.architecture ? findArchitectureLayer(this.architecture, change.layerId) : void 0;
+    const guard = layer && this.architecture ? keptOutPartOf(layer, this.architecture) : void 0;
+    const alsoAffects = also.map((a) => {
+      if (a.layerId !== change.layerId) return a;
+      const { included: _yes, includedPrint: _print, ...rest } = a;
+      const answered = guard ? { ...rest, guard } : rest;
+      return change.include ? { ...answered, included: true, includedPrint: partPrint(layer) } : answered;
+    });
     this.storeDraft(snapshot.target.repoPath, { ...draft, alsoAffects, updatedAt: (/* @__PURE__ */ new Date()).toISOString() }, draft);
     return { ok: true, draft: this.snapshot.designDraft };
   }
@@ -27470,7 +27451,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "0eb26285d26c" : "dev";
+var BUILD_ID = true ? "4d444faf09df" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {

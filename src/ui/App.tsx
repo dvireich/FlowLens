@@ -1590,7 +1590,10 @@ export function App() {
     if (!draft?.alsoAffects?.length || !archIndex) return [];
     return draft.alsoAffects.flatMap((a) => {
       const layer = archIndex.byId.get(a.layerId);
-      if (!layer) return [];
+      // A part the map no longer has is still kept out, by what it guards: it stays in the list, by its name then.
+      if (!layer) {
+        return a.guard ? [{ layerId: a.layerId, name: a.guard.name, path: "", why: a.why, included: Boolean(a.included), earlier: Boolean(a.earlier), missing: true }] : [];
+      }
       const around = layerPathIds(archIndex, a.layerId)
         .slice(0, -1)
         .map((id) => archIndex.byId.get(id)?.name ?? id);
@@ -1640,7 +1643,7 @@ export function App() {
     lastFailure !== "busy" &&
     (!lastApplyRef.current.req.draft ||
       Boolean(draft && !draft.stale && lastApplyRef.current.req.draftRevision === `${draft.id}@${draft.updatedAt}`))
-      ? () => void handleApplyAgent(lastApplyRef.current!.req)
+      ? () => void buildWhenSaved(lastApplyRef.current!.req)
       : undefined;
 
   const handleCancelDraft = useCallback(() => {
@@ -1674,22 +1677,37 @@ export function App() {
     }
   }, [applyDraft, showTransientError, t]);
 
+  /**
+   * Every way a build starts (Build, Ctrl+Enter, Retry): never on an answer still on its way (a part
+   * just let in or kept out), which it would build without. It waits for that answer, and says so.
+   */
+  const buildWhenSaved = useCallback(
+    (req: ApplyChangesRequest): boolean => {
+      if (draftChangeBusyRef.current) {
+        showTransientInfo(t("design.bar.stillSaving"));
+        return false;
+      }
+      void handleApplyAgent(req);
+      return true;
+    },
+    [handleApplyAgent, showTransientInfo, t]
+  );
+
   const handleBuildDraft = useCallback(() => {
     if (!draft || draft.stale || draft.edits.length === 0 || applyingAgent || drafting) return;
-    // Never built on an answer still on its way (a part just let in or kept out): the build waits for it.
     if (draftChangeBusyRef.current) {
       showTransientInfo(t("design.bar.stillSaving"));
       return;
     }
     setOpenMark(null);
     setDraftView("draft");
-    void handleApplyAgent({
+    buildWhenSaved({
       mode: "pr",
       draft: true,
       draftRevision: `${draft.id}@${draft.updatedAt}`,
       reviewedTarget: snapshot ? `${snapshot.target.repoPath}|${snapshot.target.displayLabel}` : ""
     });
-  }, [draft, applyingAgent, drafting, handleApplyAgent, snapshot, showTransientInfo, t]);
+  }, [draft, applyingAgent, drafting, buildWhenSaved, snapshot, showTransientInfo, t]);
 
   // `\` compares Now and Draft, Ctrl+Z undoes the last change and Ctrl+Enter builds, from anywhere
   // but a text field.
@@ -2098,8 +2116,8 @@ export function App() {
           onDisconnectAccount={handleDisconnectAccount}
         />
 
-        {/* One working line at a time: a switch in progress speaks first. */}
-        {!targetLoad && refinement && showReadStatus && (
+        {/* One working line at a time: a switch in progress speaks first, then a build (its progress, or why it stopped, with Retry). */}
+        {!targetLoad && !agentRun && refinement && showReadStatus && (
           <ArchitectureReadStatus
             refinement={refinement}
             repoName={snapshot.target.repoName}

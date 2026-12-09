@@ -862,37 +862,6 @@ function contentPrint(repoPath: string, paths: Iterable<string>): Map<string, st
   return print;
 }
 
-/**
- * Everything inside these folders as it is on disk (Git-ignored files too, links never followed):
- * each file's size and time, each link's target.
- */
-function folderPrint(repoPath: string, folders: readonly string[]): Map<string, string> {
-  const print = new Map<string, string>();
-  const walk = (rel: string) => {
-    let names: string[];
-    try {
-      names = fs.readdirSync(path.join(repoPath, rel));
-    } catch {
-      return;
-    }
-    for (const name of names) {
-      if (name === ".git") continue;
-      const child = `${rel}/${name}`;
-      let stat: fs.Stats;
-      try {
-        stat = fs.lstatSync(path.join(repoPath, child));
-      } catch {
-        continue;
-      }
-      if (stat.isDirectory()) walk(child);
-      else if (stat.isSymbolicLink()) print.set(pathKey(child), `link:${fs.readlinkSync(path.join(repoPath, child))}`);
-      else print.set(pathKey(child), `${stat.size}:${stat.mtimeMs}`);
-    }
-  };
-  for (const folder of new Set(folders.map(slash))) walk(folder);
-  return print;
-}
-
 /** The files the commits after `from` up to `to` touch, or null when `to` does not come from `from` or Git can't say. */
 async function committedPaths(repoPath: string, from: string | null, to: string): Promise<string[] | null> {
   // From nothing (a repository that had no commit): all of its history is new.
@@ -1033,8 +1002,9 @@ export async function executeAgentChanges(
       // (a kept-out file, or anything already changed or new in a kept-out part, whose content moved; a
       // path that became changed; and any commit it made).
       const root = snapshot.target.repoPath;
-      let before: { head: string; status: Set<string>; print: Map<string, string | null>; folders: Map<string, string> } | null = null;
-      const folders = keepOut.flatMap((p) => p.dirs ?? []);
+      // What Git reports (tracked, and new files it does not ignore): ignored files are never published,
+      // and builds write them all the time.
+      let before: { head: string; status: Set<string>; watched: string[]; print: Map<string, string | null> } | null = null;
       if (keepOut.length > 0) {
         // A repository with no commit yet has no HEAD: then every commit the agent makes is new.
         const headRes = await runCmd("git", ["rev-parse", "--verify", "-q", "HEAD"], root);
@@ -1050,7 +1020,7 @@ export async function executeAgentChanges(
           return state;
         }
         const watched = [...keepOut.flatMap((p) => p.files), ...status.filter((p) => partsTouched(keepOut, [p]).length > 0)];
-        before = { head, status: new Set(status.map(pathKey)), print: contentPrint(root, watched), folders: folderPrint(root, folders) };
+        before = { head, status: new Set(status.map(pathKey)), watched, print: contentPrint(root, watched) };
       }
       await runCodingCliInDir(root);
       if (before) {
@@ -1059,14 +1029,12 @@ export async function executeAgentChanges(
         const headRes = await runCmd("git", ["rev-parse", "--verify", "-q", "HEAD"], root);
         const head = headRes.code === 0 ? headRes.stdout.trim() : "";
         const committed = head === before.head ? [] : await committedPaths(root, before.head || null, head);
-        const now = contentPrint(root, print.keys());
-        // Everything in a kept-out part's folders, Git-ignored files too: anything new, gone or rewritten there.
-        const nowFolders = folderPrint(root, folders);
+        // Read by the paths as they are (a case-sensitive disk), compared by pathKey.
+        const now = contentPrint(root, before.watched);
         const changed = [
           ...[...print].filter(([file, hash]) => now.get(file) !== hash).map(([file]) => file),
           ...(after ?? []).filter((p) => !print.has(pathKey(p)) && !status.has(pathKey(p))),
-          ...(committed ?? []),
-          ...[...new Set([...before.folders.keys(), ...nowFolders.keys()])].filter((p) => before!.folders.get(p) !== nowFolders.get(p))
+          ...(committed ?? [])
         ];
         // Unreadable status, or commits that can't be read: not taken on trust.
         const touched = after === null || committed === null ? keepOut.map((p) => p.name) : partsTouched(keepOut, changed);
@@ -1312,6 +1280,8 @@ export async function executeAgentChanges(
     );
     return state;
   } catch (err: unknown) {
+    // Stopped before anything was committed: the empty branch it started is not left behind.
+    if (!state.commitSha) dropBranch = true;
     state.status = "failed";
     state.finishedAt = new Date().toISOString();
     state.error = err instanceof Error ? err.message : String(err);

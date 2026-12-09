@@ -66,7 +66,11 @@ test.beforeAll(async () => {
     aiCompleteFn: async () => {
       throw new Error("Only the draft is stubbed.");
     },
-    draftCompleteFn: async (prompt) => ({ text: stubDraft(prompt) })
+    draftCompleteFn: async (prompt) => ({ text: stubDraft(prompt) }),
+    // A build that stops as soon as the agent starts: nothing is committed, and Retry is offered.
+    changeApplier: async () => {
+      throw new Error("The agent stopped.");
+    }
   });
 });
 
@@ -243,6 +247,34 @@ for (const language of LANGUAGES) {
       await expectChromeClear(page, `review earlier ${tag}`);
       await page.screenshot({ path: path.join(ARTIFACT_DIR, `draft-also-earlier-${tag}.png`) });
       await page.keyboard.press("Escape");
+
+      // Retry starts a build like Build does: never while a part is being let in or kept out.
+      await page.getByTestId("draft-build").click();
+      const retry = page.getByTestId("run-strip-retry");
+      await expect(retry).toBeVisible({ timeout: 60_000 });
+      let releaseAgain: () => void = () => undefined;
+      const heldAgain = new Promise<void>((resolve) => (releaseAgain = resolve));
+      await page.route("**/api/draft/also/**", async (route) => {
+        await heldAgain;
+        await route.continue();
+      });
+      await chip.click();
+      await popover.getByTestId("draft-also-include").check();
+      await page.keyboard.press("Escape");
+      let retried = 0;
+      const countRetry = (request: { url(): string }) => {
+        if (request.url().endsWith("/api/apply")) retried += 1;
+      };
+      page.on("request", countRetry);
+      await retry.click();
+      await expect(page.getByTestId("toast-info")).toBeVisible();
+      page.off("request", countRetry);
+      expect(retried, `no retry while the include is on its way ${tag}`).toBe(0);
+      releaseAgain();
+      await expect
+        .poll(async () => ((await (await fetch(`${server!.url}api/draft`)).json()) as { draft: { alsoAffects: Array<{ included?: boolean }> } }).draft.alsoAffects[0]?.included)
+        .toBe(true);
+      await page.unroute("**/api/draft/also/**");
       await fetch(`${server!.url}api/draft`, { method: "DELETE" });
     });
   }

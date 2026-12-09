@@ -1993,6 +1993,29 @@ describe("Design drafts: checked against the real layers, kept per repository", 
       expect(engine.includeAlsoAffected({ layerId: other.id, include: true, seen: seen() }).ok).toBe(true);
       expect(keptOutParts(engine.getDesignDraft()!, snap.architecture!)).toEqual([]);
       expect(engine.includeAlsoAffected({ layerId: other.id, include: false, seen: seen() }).ok).toBe(true);
+      // Kept out again, it is still the part kept out earlier, guarding the same files: only the answer changed.
+      const again = engine.getDesignDraft()!.alsoAffects!.find((a) => a.layerId === other.id)!;
+      expect([again.earlier, again.included, again.why]).toEqual([true, undefined, quiet.ok && quiet.draft.alsoAffects![0]!.why]);
+      expect(again.guard?.files).toEqual(expect.arrayContaining(filesInLayer(other)));
+      // Two parts the map regrouped into one layer: one entry, guarding what both did.
+      const leaf = (function find(layers: readonly ArchitectureLayerNode[]): ArchitectureLayerNode | undefined {
+        for (const l of layers) {
+          const hit = l.children.length === 0 && l.id !== level.id && !level.children.some((c) => c.id === l.id) && filesInLayer(l).length >= 2 ? l : find(l.children);
+          if (hit) return hit;
+        }
+        return undefined;
+      })(snap.architecture!.layers)!;
+      const [first, ...rest] = filesInLayer(leaf);
+      const merged = rehomeAlsoAffected(
+        [
+          { layerId: "gone-a", why: "A", earlier: true, guard: { name: "A", files: [first!, "src/gone-a.ts"] } },
+          { layerId: "gone-b", why: "B", earlier: true, guard: { name: "B", files: [...rest, "src/gone-b.ts"] } }
+        ],
+        snap.architecture!,
+        level.id
+      );
+      expect(merged.map((a) => a.layerId)).toEqual([leaf.id]);
+      expect(merged[0]!.guard?.files).toEqual(expect.arrayContaining([...filesInLayer(leaf), "src/gone-a.ts", "src/gone-b.ts"]));
       // Named again, it is the AI's to ask about once more: one entry, no longer "earlier".
       answer = JSON.stringify({ understood: "Rename the first part.", edits: [rename], alsoAffects: [{ layerId: other.id, why }] });
       const back = await engine.draftChange({ levelId: level.id, intent: "And pass the name on" });
@@ -2779,20 +2802,24 @@ describe("Design drafts: checked against the real layers, kept per repository", 
     // kept-out folder, still counts when the agent edits it again; so does a commit the agent makes there.
     fs.appendFileSync(path.join(repo, "src/data/db.ts"), "// mine\n");
     fs.writeFileSync(path.join(repo, "src/data/notes.ts"), "// mine\n");
-    // Files Git ignores are there too: an agent's scratch file in a kept-out folder counts.
-    fs.writeFileSync(path.join(repo, ".git", "info", "exclude"), "*.tmp\n");
     // (A commit it then undoes too: the tree looks the same, the history does not.)
-    for (const [edit, commit] of [["src/data/db.ts", false], ["src/data/notes.ts", false], ["src/data/db.ts", true], ["src/data/helpers/scratch.tmp", false]] as const) {
+    for (const [edit, commit] of [["src/data/db.ts", false], ["src/data/notes.ts", false], ["src/data/db.ts", true]] as const) {
       const local = await build(edit, { mode: "local", commit, revert: commit });
       expect([edit, commit, local.status, local.failure]).toEqual([edit, commit, "failed", "outOfScopeLocal"]);
       expect(local.keptOutTouched).toEqual(["Data"]);
-      fs.rmSync(path.join(repo, "src/data/helpers"), { recursive: true, force: true });
       await runCmd("git", ["reset", "--hard", head], repo);
       fs.writeFileSync(path.join(repo, "src/data/notes.ts"), "// mine\n");
     }
     // The user's own edits there, untouched by the agent, are theirs: the build goes on.
     const localMine = await build("src/api/routes.ts", { mode: "local" });
     expect(localMine.status).toBe("succeeded");
+    // What Git ignores is never published, and every build writes some (a cache, bin/): it does not stop a build.
+    fs.writeFileSync(path.join(repo, ".git", "info", "exclude"), "__pycache__/\nbin/\n");
+    for (const ignored of ["src/data/__pycache__/db.cpython-312.pyc", "src/data/bin/out.dll"]) {
+      expect((await build(ignored, { mode: "local" })).status).toBe("succeeded");
+    }
+    fs.rmSync(path.join(repo, "src/data/__pycache__"), { recursive: true, force: true });
+    fs.rmSync(path.join(repo, "src/data/bin"), { recursive: true, force: true });
     fs.rmSync(path.join(repo, "src/data/notes.ts"));
     await runCmd("git", ["checkout", "--", "."], repo);
 

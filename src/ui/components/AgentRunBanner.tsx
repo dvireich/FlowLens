@@ -66,7 +66,7 @@ export function AgentRunBanner({
   const failure = isFailed
     ? run.failure === "draft" && run.error
       ? run.error
-      : t(`banners.agentRun.failures.${run.failure ?? "unknown"}`, { parts: run.keptOutTouched?.join(t("design.popover.listSeparator")) ?? "" })
+      : t(`banners.agentRun.failures.${run.failure ?? "unknown"}`, { parts: run.keptOutTouched?.join(t("design.popover.listSeparator")) ?? "", count: run.keptOutTouched?.length ?? 1 })
     : null;
   const details = [...run.logs, ...(run.error && !run.logs.includes(run.error) ? [run.error] : [])];
   const startedAt = Date.parse(run.startedAt);
