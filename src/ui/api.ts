@@ -848,6 +848,7 @@ export function normalizeAgentRun(raw: unknown): AgentRunState | undefined {
     phase: AGENT_RUN_PHASES.find((p) => p === raw.phase),
     failure: AGENT_RUN_FAILURES.find((f) => f === raw.failure),
     intoDefault: typeof raw.intoDefault === "string" ? raw.intoDefault : undefined,
+    keptOutTouched: Array.isArray(raw.keptOutTouched) ? raw.keptOutTouched.filter((p: unknown): p is string => typeof p === "string") : undefined,
     branchName: raw.branchName ? asString(raw.branchName) : undefined,
     prUrl: raw.prUrl ? asString(raw.prUrl) : undefined,
     prNumber: typeof raw.prNumber === "number" ? raw.prNumber : undefined,

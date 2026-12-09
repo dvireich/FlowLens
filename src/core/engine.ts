@@ -166,6 +166,9 @@ export function keptOutPartOf(layer: ArchitectureLayerNode, model: ArchitectureM
   return { name: layer.name, files, dirs: [...owned].filter((d) => !owned.has(path.posix.dirname(d))) };
 }
 
+/** One name, as edits are matched (a different case is the same name). */
+const sameName = (a: string, b: string): boolean => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
+
 /** Whether words say a name, as a whole word: "Api" is not in "rapid", nor "Core" in "score". */
 function mentionsName(words: string, name: string): boolean {
   const word = name.toLocaleLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -197,20 +200,82 @@ function withLiveInclusions(draft: DesignDraft | undefined, model: ArchitectureM
   return draft.alsoAffects.every(live) ? draft : { ...draft, alsoAffects: draft.alsoAffects.map((a) => (live(a) ? a : { ...a, included: false })) };
 }
 
+type AlsoAffected = NonNullable<DesignDraft["alsoAffects"]>[number];
+
+/** Both guards at once: every file and folder either keeps the build out of. */
+function joinGuards(a: AlsoAffected["guard"], b: AlsoAffected["guard"]): AlsoAffected["guard"] {
+  if (!a || !b) return a ?? b;
+  return { name: a.name, files: [...new Set([...a.files, ...b.files])], dirs: [...new Set([...(a.dirs ?? []), ...(b.dirs ?? [])])] };
+}
+
 /**
- * Where a build of the draft may reach, as its brief and its check take it: a part the user let in only
- * while it holds the files they said yes to, and every part named before and never let in kept out,
- * also when the AI stopped naming it.
+ * Each part elsewhere with what the build is kept out of for it, as the map had it when the part was
+ * named (or last let in or kept out): set once then, never grown since. The build adds what it holds now.
+ */
+function withGuards(entries: AlsoAffected[], model: ArchitectureModel | undefined): AlsoAffected[] {
+  if (!model) return entries;
+  return entries.map((a) => {
+    if (a.guard) return a;
+    const layer = findArchitectureLayer(model, a.layerId);
+    return layer ? { ...a, guard: keptOutPartOf(layer, model) } : a;
+  });
+}
+
+/**
+ * The layers that now hold a part the map regrouped away (its id is gone, its files are not), deepest
+ * first, never the draft's own level or its layers. Empty when nothing holds its files any more.
+ */
+function layersNowHolding(part: AlsoAffected, model: ArchitectureModel, levelId: string): ArchitectureLayerNode[] {
+  if (findArchitectureLayer(model, part.layerId) || !part.guard) return [];
+  const files = new Set(part.guard.files);
+  const own = new Set([levelId, ...layersOnLevel(model, levelId).map((l) => l.id)]);
+  const all: ArchitectureLayerNode[] = [];
+  const walk = (layers: readonly ArchitectureLayerNode[]) => layers.forEach((l) => (all.push(l), walk(l.children)));
+  walk(model.layers);
+  const holders = all.filter((l) => filesInLayer(l).some((f) => files.has(f)));
+  return holders.filter((l) => !own.has(l.id) && !l.children.some((c) => holders.includes(c)));
+}
+
+/**
+ * Parts elsewhere as the map has them now: one regrouped away becomes the layers holding its files
+ * (kept out, under its old guard too: the user never saw them named). One whose files are all gone
+ * stays as its guard.
+ */
+export function rehomeAlsoAffected(entries: AlsoAffected[], model: ArchitectureModel, levelId: string): AlsoAffected[] {
+  const out: AlsoAffected[] = [];
+  for (const a of entries) {
+    const holders = layersNowHolding(a, model, levelId);
+    if (holders.length === 0) {
+      out.push(a);
+      continue;
+    }
+    for (const layer of holders) {
+      // Two parts regrouped into one layer: it guards what both did.
+      const at = out.findIndex((o) => o.layerId === layer.id);
+      if (at >= 0) out[at] = { ...out[at]!, guard: joinGuards(out[at]!.guard, a.guard) };
+      else out.push({ layerId: layer.id, why: a.why, earlier: true, ...(a.guard ? { guard: a.guard } : {}) });
+    }
+  }
+  return out;
+}
+
+/**
+ * Where a build of the draft may reach, as its brief takes it: a part the user let in only while it
+ * holds the files they said yes to; every other part named, now or earlier, kept out.
  */
 export function draftReach(draft: DesignDraft, model: ArchitectureModel): DesignDraft {
-  const named = new Set((draft.alsoAffects ?? []).map((a) => a.layerId));
-  return {
-    ...draft,
-    alsoAffects: [
-      ...(withLiveInclusions(draft, model)?.alsoAffects ?? []),
-      ...(draft.keptOut ?? []).filter((id) => !named.has(id)).map((layerId) => ({ layerId, why: "" }))
-    ]
-  };
+  return withLiveInclusions(draft, model) ?? draft;
+}
+
+/** What the build's check keeps it out of: each part not let in, by its files now and the ones it had. */
+export function keptOutParts(draft: DesignDraft, model: ArchitectureModel): KeptOutPart[] {
+  return (draftReach(draft, model).alsoAffects ?? [])
+    .filter((a) => !a.included)
+    .flatMap((a) => {
+      const layer = findArchitectureLayer(model, a.layerId);
+      const guard = joinGuards(layer ? keptOutPartOf(layer, model) : undefined, a.guard);
+      return guard ? [{ name: layer?.name ?? guard.name, files: guard.files, ...(guard.dirs ? { dirs: guard.dirs } : {}) }] : [];
+    });
 }
 
 export interface MoleCodeEngineOptions {
@@ -1325,9 +1390,10 @@ export class MoleCodeEngine extends EventEmitter {
     let edits: DesignDraftEdit[];
     let source: DesignDraft["source"];
     // Parts elsewhere the change needs: what the AI says now, keeping the user's say on each it keeps.
-    let alsoAffects = (redraw ?? usable)?.alsoAffects ?? [];
-    // A part named before stays kept out when the AI stops naming it: the user never said yes under the new reason.
-    let keptOut = (redraw ?? usable)?.keptOut ?? [];
+    // A part named before and not named now stays ("kept out earlier"): the user's say on it holds.
+    // One the map regrouped away is found again by its files.
+    const before = rehomeAlsoAffected((redraw ?? usable)?.alsoAffects ?? [], model, levelId);
+    let alsoAffects = before;
     const askedAgain: string[] = [];
     // The model answered, but not with changes that fit this level: the draft stays as it was.
     if (result && !result.approved && !result.noModel) return this.draftError([{ code: "draftUnclear" }]);
@@ -1336,16 +1402,22 @@ export class MoleCodeEngine extends EventEmitter {
       edits = result.output.edits.filter((e) => !droppedExact.has(designEffectKey(e.delta))).map(toEdit);
       source = "ai";
       // The user's yes holds only for what they said yes to: a part the AI now needs for another reason is asked again.
-      const included = new Map(alsoAffects.filter((a) => a.included).map((a) => [a.layerId, a]));
-      alsoAffects = (result.output.alsoAffects ?? []).map((a) => {
+      const included = new Map(before.filter((a) => a.included).map((a) => [a.layerId, a]));
+      const guards = new Map(before.map((a) => [a.layerId, a.guard]));
+      const named = (result.output.alsoAffects ?? []).map((a) => {
         const yes = included.get(a.layerId);
         const print = partPrint(findArchitectureLayer(model, a.layerId));
-        if (yes && yes.why === a.why && yes.includedPrint === print) return { ...a, included: true, includedPrint: print };
+        const guard = guards.get(a.layerId);
+        const kept = { ...a, ...(guard ? { guard } : {}) };
+        if (yes && yes.why === a.why && yes.includedPrint === print) return { ...kept, included: true, includedPrint: print };
         if (yes) askedAgain.push(findArchitectureLayer(model, a.layerId)?.name ?? a.layerId);
-        return a;
+        return kept;
       });
-      const named = new Set(alsoAffects.map((a) => a.layerId));
-      keptOut = [...new Set([...keptOut, ...((redraw ?? usable)?.alsoAffects ?? []).map((a) => a.layerId)])].filter((id) => !named.has(id));
+      const now = new Set(named.map((a) => a.layerId));
+      // One no longer named is kept out again (the reason the user said yes to is gone), and said.
+      const unnamed = before.filter((a) => !now.has(a.layerId));
+      for (const a of unnamed) if (a.included) askedAgain.push(findArchitectureLayer(model, a.layerId)?.name ?? a.guard?.name ?? a.layerId);
+      alsoAffects = [...named, ...unnamed.map(({ included: _yes, includedPrint: _print, ...a }) => ({ ...a, earlier: true }))];
     } else {
       // A draft the AI drew is not turned back into the words it came from: it waits for a model.
       if (redraw && redraw.source === "ai") return this.draftError([{ code: "draftFailed" }]);
@@ -1393,7 +1465,6 @@ export class MoleCodeEngine extends EventEmitter {
       ...(carried.lost.length > 0 ? { lostHandEdits: carried.lost } : {}),
       ...(alsoAffects.length > 0 ? { alsoAffects } : {}),
       ...(askedAgain.length > 0 ? { askedAgain } : {}),
-      ...(keptOut.length > 0 ? { keptOut } : {}),
       mapPrint: architectureFingerprint(model)
     };
     if (edits.length === 0) return this.draftError([{ code: "draftEmpty" }]);
@@ -1717,7 +1788,7 @@ export class MoleCodeEngine extends EventEmitter {
         // Back to the name the AI first gave it is never a quiet undo of the user's name: only a
         // request that says that name itself asks for it, whichever layer it names.
         const aiName = hand.aiDelta && "name" in hand.aiDelta ? hand.aiDelta.name : undefined;
-        const revertsToAi = Boolean(theirs && aiName !== undefined && "name" in theirs.delta && theirs.delta.name === aiName && !mentionsName(request!.intent, aiName));
+        const revertsToAi = Boolean(theirs && aiName !== undefined && "name" in theirs.delta && sameName(theirs.delta.name, aiName) && !mentionsName(request!.intent, aiName));
         if ((touch === "points" || revertsToAi) && theirs && handName !== undefined && "name" in theirs.delta && theirs.delta.name !== handName) {
           const named = { ...theirs.delta, name: handName } as DesignDelta;
           const others = edits.filter((e) => e !== theirs && !sameEdit(e));
@@ -1790,13 +1861,15 @@ export class MoleCodeEngine extends EventEmitter {
     const entry = also.find((a) => a.layerId === change.layerId);
     if (!entry) return this.draftError([{ code: "unknownLayer", subject: change.layerId }]);
     if (Boolean(entry.included) === change.include) return { ok: true, draft: this.snapshot!.designDraft! };
-    const alsoAffects = also.map((a) =>
-      a.layerId === change.layerId
-        ? change.include
-          ? { ...a, included: true, includedPrint: partPrint(this.architecture ? findArchitectureLayer(this.architecture, a.layerId) : undefined) }
-          : { layerId: a.layerId, why: a.why }
-        : a
-    );
+    // Only the answer changes: an earlier part stays earlier. Its guard is what the part holds now, as the user just saw it.
+    const layer = this.architecture ? findArchitectureLayer(this.architecture, change.layerId) : undefined;
+    const guard = layer && this.architecture ? keptOutPartOf(layer, this.architecture) : undefined;
+    const alsoAffects = also.map((a) => {
+      if (a.layerId !== change.layerId) return a;
+      const { included: _yes, includedPrint: _print, ...rest } = a;
+      const answered = guard ? { ...rest, guard } : rest;
+      return change.include ? { ...answered, included: true, includedPrint: partPrint(layer) } : answered;
+    });
     this.storeDraft(snapshot.target.repoPath, { ...draft, alsoAffects, updatedAt: new Date().toISOString() }, draft);
     return { ok: true, draft: this.snapshot!.designDraft! };
   }
@@ -1846,6 +1919,8 @@ export class MoleCodeEngine extends EventEmitter {
       const before: DesignDraft = { ...replaces, history: undefined, undoable: undefined, stale: undefined, lostHandEdits: undefined, askedAgain: undefined };
       draft = { ...draft, history: [...(replaces.history ?? []), before].slice(-MAX_DRAFT_REVISIONS) };
     }
+    // What each part elsewhere keeps the build out of is kept with it, so a regroup never loses it.
+    if (draft.alsoAffects) draft = { ...draft, alsoAffects: withGuards(draft.alsoAffects, this.architecture) };
     saveDesignDraftFile(repoPath, draft);
     this.designDraft = draft;
     this.designDraftRepo = repoPath;
@@ -2210,6 +2285,8 @@ export class MoleCodeEngine extends EventEmitter {
         createdAt: draft!.updatedAt
       }));
       const reach = draftReach(draft!, this.architecture!);
+      // A part whose files are all gone from the map is still named, and kept out, by what it was.
+      const guardOf = (id: string) => reach.alsoAffects?.find((a) => a.layerId === id)?.guard;
       // The reviewed edits are the change; the engineer's words only constrain it ("keep the API"),
       // and what they dropped is named so the agent leaves it out even where the words asked for it.
       const requestItem: PinnedChangeItem = {
@@ -2219,10 +2296,10 @@ export class MoleCodeEngine extends EventEmitter {
         targetLabel: resolved.edits[0] ? publicLabel(resolved.edits[0]) : draft!.id,
         instruction: draftBriefInstruction(
           reach,
-          (id) => findArchitectureLayer(this.architecture!, id)?.name ?? id,
+          (id) => findArchitectureLayer(this.architecture!, id)?.name ?? guardOf(id)?.name ?? id,
           (id) => {
             const layer = findArchitectureLayer(this.architecture!, id);
-            return layer ? filesInLayer(layer) : [];
+            return layer ? filesInLayer(layer) : (guardOf(id)?.files ?? []);
           }
         ),
         createdAt: draft!.updatedAt
@@ -2236,12 +2313,7 @@ export class MoleCodeEngine extends EventEmitter {
       builtDraft = `${draft!.id}@${draft!.updatedAt}`;
       builtOn = draft!.baseCommit ?? commit;
       // Parts the user kept out: the build stops if the agent changes any of their files.
-      keepOut = (reach.alsoAffects ?? [])
-        .filter((a) => !a.included)
-        .flatMap((a) => {
-          const layer = findArchitectureLayer(this.architecture!, a.layerId);
-          return layer ? [keptOutPartOf(layer, this.architecture!)] : [];
-        });
+      keepOut = keptOutParts(draft!, this.architecture!);
     }
     const place = builtDraft ? { startPoint: builtOn, targetBranch: reviewedPlace(snap.target).targetBranch } : undefined;
     const targetKey = this.shownTargetKey();

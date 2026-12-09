@@ -1028,7 +1028,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   );
   // Parts elsewhere the draft also needs: a card shows how many it is or holds.
   const alsoCounts = useMemo(
-    () => (draft && !draft.stale && draft.alsoAffects?.length ? alsoAffectedCounts(modelIndex, draft.alsoAffects.map((a) => a.layerId)) : null),
+    () => (draft && !draft.stale && draft.alsoAffects?.length ? alsoAffectedCounts(modelIndex, draft.alsoAffects.filter((a) => !a.earlier).map((a) => a.layerId)) : null),
     [draft, modelIndex]
   );
 

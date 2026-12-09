@@ -854,21 +854,24 @@ function contentPrint(repoPath: string, paths: Iterable<string>): Map<string, st
   const print = new Map<string, string | null>();
   for (const file of paths) {
     try {
-      print.set(slash(file), createHash("sha1").update(fs.readFileSync(path.join(repoPath, file))).digest("hex"));
+      print.set(pathKey(file), createHash("sha1").update(fs.readFileSync(path.join(repoPath, file))).digest("hex"));
     } catch {
-      print.set(slash(file), null);
+      print.set(pathKey(file), null);
     }
   }
   return print;
 }
 
 /** The files the commits after `from` up to `to` touch, or null when `to` does not come from `from` or Git can't say. */
-async function committedPaths(repoPath: string, from: string, to: string): Promise<string[] | null> {
-  const fromStart = await runCmd("git", ["--no-replace-objects", "merge-base", "--is-ancestor", from, to], repoPath);
-  if (fromStart.code !== 0) return null;
+async function committedPaths(repoPath: string, from: string | null, to: string): Promise<string[] | null> {
+  // From nothing (a repository that had no commit): all of its history is new.
+  if (from !== null) {
+    const fromStart = await runCmd("git", ["--no-replace-objects", "merge-base", "--is-ancestor", from, to], repoPath);
+    if (fromStart.code !== 0) return null;
+  }
   const log = await runCmd(
     "git",
-    ["--no-replace-objects", "-c", "core.quotePath=false", "log", "--format=", "--name-only", "-z", "--no-renames", "-m", `${from}..${to}`],
+    ["--no-replace-objects", "-c", "core.quotePath=false", "log", "--format=", "--name-only", "-z", "--no-renames", "-m", from === null ? to : `${from}..${to}`],
     repoPath
   );
   return log.code === 0 ? log.stdout.split("\0").filter(Boolean).map(slash) : null;
@@ -999,32 +1002,38 @@ export async function executeAgentChanges(
       // (a kept-out file, or anything already changed or new in a kept-out part, whose content moved; a
       // path that became changed; and any commit it made).
       const root = snapshot.target.repoPath;
-      let before: { head: string; status: Set<string>; print: Map<string, string | null> } | null = null;
+      // What Git reports (tracked, and new files it does not ignore): ignored files are never published,
+      // and builds write them all the time.
+      let before: { head: string; status: Set<string>; watched: string[]; print: Map<string, string | null> } | null = null;
       if (keepOut.length > 0) {
-        const head = (await runCmd("git", ["rev-parse", "HEAD"], root)).stdout.trim();
+        // A repository with no commit yet has no HEAD: then every commit the agent makes is new.
+        const headRes = await runCmd("git", ["rev-parse", "--verify", "-q", "HEAD"], root);
+        const head = headRes.code === 0 ? headRes.stdout.trim() : "";
         const status = await changedPaths(root);
         // What the tree held before can't be read: the agent can't be held to the parts kept out, so it doesn't run.
-        if (status === null || !head) {
+        if (status === null) {
           state.status = "failed";
           state.finishedAt = new Date().toISOString();
-          state.error = "Could not read your working tree, so the agent did not run.";
+          state.error = "Git could not say what is changed in your working tree, so the agent did not run.";
           state.failure = "git";
           emit("Working tree could not be read", state.error, "failed");
           return state;
         }
         const watched = [...keepOut.flatMap((p) => p.files), ...status.filter((p) => partsTouched(keepOut, [p]).length > 0)];
-        before = { head, status: new Set(status), print: contentPrint(root, watched) };
+        before = { head, status: new Set(status.map(pathKey)), watched, print: contentPrint(root, watched) };
       }
       await runCodingCliInDir(root);
       if (before) {
         const { print, status } = before;
         const after = await changedPaths(root);
-        const head = (await runCmd("git", ["rev-parse", "HEAD"], root)).stdout.trim();
-        const committed = head === before.head ? [] : await committedPaths(root, before.head, head);
-        const now = contentPrint(root, print.keys());
+        const headRes = await runCmd("git", ["rev-parse", "--verify", "-q", "HEAD"], root);
+        const head = headRes.code === 0 ? headRes.stdout.trim() : "";
+        const committed = head === before.head ? [] : await committedPaths(root, before.head || null, head);
+        // Read by the paths as they are (a case-sensitive disk), compared by pathKey.
+        const now = contentPrint(root, before.watched);
         const changed = [
           ...[...print].filter(([file, hash]) => now.get(file) !== hash).map(([file]) => file),
-          ...(after ?? []).filter((p) => !print.has(p) && !status.has(p)),
+          ...(after ?? []).filter((p) => !print.has(pathKey(p)) && !status.has(pathKey(p))),
           ...(committed ?? [])
         ];
         // Unreadable status, or commits that can't be read: not taken on trust.
@@ -1032,9 +1041,10 @@ export async function executeAgentChanges(
         if (touched.length > 0) {
           state.status = "failed";
           state.finishedAt = new Date().toISOString();
-          state.error = `The agent changed ${touched.join(", ")}, which you kept out of the build; its changes are left in your working tree for you to look at.`;
+          state.error = `${touched.join(", ")} changed while the agent ran, and you kept it out of the build; the changes are left in your working tree for you to look at.`;
           state.failure = "outOfScopeLocal";
-          emit("Agent changed a part kept out of the build", state.error, "failed");
+          state.keptOutTouched = touched;
+          emit("A part kept out of the build changed", state.error, "failed");
           return state;
         }
       }
@@ -1211,6 +1221,7 @@ export async function executeAgentChanges(
       if (touched.length > 0) {
         dropBranch = true;
         failure = "outOfScope";
+        state.keptOutTouched = touched;
         throw new Error(`The agent changed ${touched.join(", ")}, which you kept out of the build.`);
       }
     }
@@ -1269,6 +1280,8 @@ export async function executeAgentChanges(
     );
     return state;
   } catch (err: unknown) {
+    // Stopped before anything was committed: the empty branch it started is not left behind.
+    if (!state.commitSha) dropBranch = true;
     state.status = "failed";
     state.finishedAt = new Date().toISOString();
     state.error = err instanceof Error ? err.message : String(err);

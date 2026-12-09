@@ -531,6 +531,7 @@ export interface AgentRunState {
   failure?: AgentRunFailure;
   /** The branch the PR went into when the one the map showed is not on the repository. */
   intoDefault?: string;
+  keptOutTouched?: string[];
   branchName?: string;
   prUrl?: string;
   prNumber?: number;

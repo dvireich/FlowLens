@@ -1497,12 +1497,18 @@ export function App() {
   // One change to the draft at a time: a double click or a held Ctrl+Z is one request, and the next
   // waits until the answer to this one is on screen, so it always names what the user sees.
   const draftChangeBusyRef = useRef(false);
+  // The same, for what is on screen: Build waits while a change to the draft (an include, say) is on its way.
+  const [draftSaving, setDraftSaving] = useState(false);
+  const markDraftBusy = useCallback((busy: boolean) => {
+    draftChangeBusyRef.current = busy;
+    setDraftSaving(busy);
+  }, []);
   const awaitingRenderRef = useRef<string | null>(null);
   useLayoutEffect(() => {
     renderedDraftRef.current = draft;
     if (awaitingRenderRef.current && draft && `${draft.id}@${draft.updatedAt}` === awaitingRenderRef.current) {
       awaitingRenderRef.current = null;
-      draftChangeBusyRef.current = false;
+      markDraftBusy(false);
     }
   }, [draft]);
   const seenDraft = useCallback((): DraftSeen | null => {
@@ -1529,7 +1535,7 @@ export function App() {
         showTransientInfo(t("design.bar.stillSaving"));
         return;
       }
-      draftChangeBusyRef.current = true;
+      markDraftBusy(true);
       setOpenMark(null);
       let waitsForRender = false;
       try {
@@ -1550,7 +1556,7 @@ export function App() {
             window.setTimeout(() => {
               if (awaitingRenderRef.current === answered) {
                 awaitingRenderRef.current = null;
-                draftChangeBusyRef.current = false;
+                markDraftBusy(false);
               }
             }, 2000);
           }
@@ -1561,10 +1567,10 @@ export function App() {
           showTransientError(err instanceof Error ? err.message : t("design.errors.draftFailed"));
         }
       } finally {
-        if (!waitsForRender) draftChangeBusyRef.current = false;
+        if (!waitsForRender) markDraftBusy(false);
       }
     },
-    [seenDraft, drafting, applyingAgent, applyDraft, showTransientError, showTransientInfo, t]
+    [seenDraft, drafting, applyingAgent, applyDraft, markDraftBusy, showTransientError, showTransientInfo, t]
   );
   /** Steps the draft back one change (a request, a drop or a change made on the map). */
   const handleUndoDraft = useCallback(async () => {
@@ -1584,11 +1590,14 @@ export function App() {
     if (!draft?.alsoAffects?.length || !archIndex) return [];
     return draft.alsoAffects.flatMap((a) => {
       const layer = archIndex.byId.get(a.layerId);
-      if (!layer) return [];
+      // A part the map no longer has is still kept out, by what it guards: it stays in the list, by its name then.
+      if (!layer) {
+        return a.guard ? [{ layerId: a.layerId, name: a.guard.name, path: "", why: a.why, included: Boolean(a.included), earlier: Boolean(a.earlier), missing: true }] : [];
+      }
       const around = layerPathIds(archIndex, a.layerId)
         .slice(0, -1)
         .map((id) => archIndex.byId.get(id)?.name ?? id);
-      return [{ layerId: a.layerId, name: layer.name, path: around.join(" › "), why: a.why, included: Boolean(a.included) }];
+      return [{ layerId: a.layerId, name: layer.name, path: around.join(" › "), why: a.why, included: Boolean(a.included), earlier: Boolean(a.earlier) }];
     });
   }, [draft, archIndex]);
   const handleIncludeAlsoAffected = useCallback(
@@ -1634,7 +1643,7 @@ export function App() {
     lastFailure !== "busy" &&
     (!lastApplyRef.current.req.draft ||
       Boolean(draft && !draft.stale && lastApplyRef.current.req.draftRevision === `${draft.id}@${draft.updatedAt}`))
-      ? () => void handleApplyAgent(lastApplyRef.current!.req)
+      ? () => void buildWhenSaved(lastApplyRef.current!.req)
       : undefined;
 
   const handleCancelDraft = useCallback(() => {
@@ -1668,17 +1677,37 @@ export function App() {
     }
   }, [applyDraft, showTransientError, t]);
 
+  /**
+   * Every way a build starts (Build, Ctrl+Enter, Retry): never on an answer still on its way (a part
+   * just let in or kept out), which it would build without. It waits for that answer, and says so.
+   */
+  const buildWhenSaved = useCallback(
+    (req: ApplyChangesRequest): boolean => {
+      if (draftChangeBusyRef.current) {
+        showTransientInfo(t("design.bar.stillSaving"));
+        return false;
+      }
+      void handleApplyAgent(req);
+      return true;
+    },
+    [handleApplyAgent, showTransientInfo, t]
+  );
+
   const handleBuildDraft = useCallback(() => {
     if (!draft || draft.stale || draft.edits.length === 0 || applyingAgent || drafting) return;
+    if (draftChangeBusyRef.current) {
+      showTransientInfo(t("design.bar.stillSaving"));
+      return;
+    }
     setOpenMark(null);
     setDraftView("draft");
-    void handleApplyAgent({
+    buildWhenSaved({
       mode: "pr",
       draft: true,
       draftRevision: `${draft.id}@${draft.updatedAt}`,
       reviewedTarget: snapshot ? `${snapshot.target.repoPath}|${snapshot.target.displayLabel}` : ""
     });
-  }, [draft, applyingAgent, drafting, handleApplyAgent, snapshot]);
+  }, [draft, applyingAgent, drafting, buildWhenSaved, snapshot, showTransientInfo, t]);
 
   // `\` compares Now and Draft, Ctrl+Z undoes the last change and Ctrl+Enter builds, from anywhere
   // but a text field.
@@ -2087,8 +2116,8 @@ export function App() {
           onDisconnectAccount={handleDisconnectAccount}
         />
 
-        {/* One working line at a time: a switch in progress speaks first. */}
-        {!targetLoad && refinement && showReadStatus && (
+        {/* One working line at a time: a switch in progress speaks first, then a build (its progress, or why it stopped, with Retry). */}
+        {!targetLoad && !agentRun && refinement && showReadStatus && (
           <ArchitectureReadStatus
             refinement={refinement}
             repoName={snapshot.target.repoName}
@@ -2106,7 +2135,7 @@ export function App() {
           onOpenRecent={(r) => void handleSwitchTarget(recentTargetPayload(r))}
           architecture={
             archModel
-              ? { model: archModel, focusPath, onGoTo: goToLayer, alsoAffected: draft && !draft.stale ? alsoAffected.map((a) => a.layerId) : undefined }
+              ? { model: archModel, focusPath, onGoTo: goToLayer, alsoAffected: draft && !draft.stale ? alsoAffected.filter((a) => !a.earlier).map((a) => a.layerId) : undefined }
               : undefined
           }
           scenarios={scenarios}
@@ -2167,6 +2196,7 @@ export function App() {
                 draft={draft}
                 drafting={drafting}
                 building={applyingAgent}
+                saving={draftSaving}
                 view={draftView}
                 onViewChange={(view) => {
                   setOpenMark(null);

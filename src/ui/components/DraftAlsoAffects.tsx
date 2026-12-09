@@ -17,6 +17,10 @@ export interface AlsoAffectedPart {
   path: string;
   why: string;
   included: boolean;
+  /** Named by an earlier revision of the draft, not the latest: the build still leaves it alone. */
+  earlier?: boolean;
+  /** No longer on the map (its files are gone or regrouped): still kept out, by its name then, and nowhere to show. */
+  missing?: boolean;
 }
 
 export interface DraftAlsoAffectsProps {
@@ -173,7 +177,8 @@ export function DraftAlsoAffects({ parts, onInclude, onShow, disabled = false }:
                     type="button"
                     className="fl-btn fl-btn-secondary fl-btn-sm"
                     data-testid="draft-also-show"
-                    title={t("design.also.showHint", { name: part.name })}
+                    disabled={part.missing}
+                    title={part.missing ? t("design.also.missing") : t("design.also.showHint", { name: part.name })}
                     onClick={() => {
                       setOpen(false);
                       onShow(part.layerId);
@@ -188,9 +193,16 @@ export function DraftAlsoAffects({ parts, onInclude, onShow, disabled = false }:
                     {t("design.also.where", { path: part.path })}
                   </span>
                 )}
-                <p className="fl-draft-also-why" dir="auto">
-                  {part.why}
-                </p>
+                {part.earlier && (
+                  <p className="fl-draft-also-earlier" data-testid="draft-also-earlier">
+                    {t("design.also.earlier")}
+                  </p>
+                )}
+                {part.why && (
+                  <p className="fl-draft-also-why" dir="auto">
+                    {part.why}
+                  </p>
+                )}
                 <label className="fl-draft-also-include">
                   <input
                     type="checkbox"
