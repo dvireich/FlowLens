@@ -169,6 +169,8 @@ export interface ArchitectureMapProps {
   onDraftMark?: (editId: string, action: DraftMarkAction, el: HTMLElement) => void;
   /** A change drawn on the draft itself (a call taken away or drawn); absent while it can't change. */
   onDraftTweak?: (delta: DesignDelta) => void;
+  /** The card a call is being drawn from by hand (its name), or null. */
+  onDraftConnecting?: (fromName: string | null) => void;
   /** A walkthrough in progress: its journey's cards, numbered steps and the card it is on. */
   walk?: MapWalkMarks | null;
   /** An arrow the context card points at (a Uses / Used by row): drawn and labelled as hovered. */
@@ -968,6 +970,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   activeEditId = null,
   onDraftMark,
   onDraftTweak,
+  onDraftConnecting,
   walk = null,
   highlightedCall = null
 }: ArchitectureMapProps) {
@@ -1643,7 +1646,8 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   // What can be changed on the draft by hand: the real cards on its level and the calls between them
   // that the draft leaves alone (not the cards it removes, splits or merges away).
   const tweakable = useMemo(() => {
-    if (!draft || !onDraftTweak || draft.stale) return null;
+    // Only while the draft is shown: comparing with Now changes nothing by hand.
+    if (!draft || !onDraftTweak || draft.stale || !showDraft) return null;
     const onLevel = (l: PositionedLayer) =>
       !l.open &&
       (l.parentId ?? ARCHITECTURE_ROOT_ID) === draft.levelId &&
@@ -1652,14 +1656,21 @@ export const ArchitectureMap = memo(function ArchitectureMap({
       !projection.marks.get(l.id)?.some((m) => m.kind === "remove");
     const cards = closedLayers.filter(onLevel);
     const ids = new Set(cards.map((c) => c.id));
-    const calls = new Set(visibleCalls.flatMap((c) => [`${c.fromId}->${c.toId}`, ...(c.both ? [`${c.toId}->${c.fromId}`] : [])]));
+    // A call the draft takes away is not there any more: it can be drawn back.
+    const removed = (from: string, to: string) => projection.calls.get(`${from}->${to}`)?.kind === "remove";
+    const calls = new Set(
+      visibleCalls.flatMap((c) => [
+        ...(removed(c.fromId, c.toId) ? [] : [`${c.fromId}->${c.toId}`]),
+        ...(c.both && !removed(c.toId, c.fromId) ? [`${c.toId}->${c.fromId}`] : [])
+      ])
+    );
     const removableCalls = visibleCalls.filter(
-      // A two-way arrow is two calls: which one × would take away is unclear, so it has none.
+      // A two-way arrow is two calls: which one scissors would take away is unclear, so it has none.
       (c) => !c.both && ids.has(c.fromId) && ids.has(c.toId) && !projection.calls.has(`${c.fromId}->${c.toId}`)
     );
     return { cards, calls, removableCalls };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, onDraftTweak, projection, layout, focusId]);
+  }, [draft, onDraftTweak, showDraft, projection, layout, focusId]);
   // The arrow the card's Uses / Used by points at: a two-way arrow stands for both directions.
   const cardCall = highlightedCall
     ? visibleCalls.find(
@@ -2103,7 +2114,9 @@ export const ArchitectureMap = memo(function ArchitectureMap({
             removableCalls={tweakable.removableCalls}
             cards={tweakable.cards}
             calls={tweakable.calls}
+            rtl={rtl}
             onTweak={onDraftTweak}
+            onConnectingChange={onDraftConnecting}
           />
         )}
         {visibleChips.map((chip) => {

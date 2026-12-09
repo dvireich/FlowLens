@@ -100,6 +100,7 @@ import type {
   DeepQuestionRequest,
   DeepQuestionResponse,
   DesignDraft,
+  DraftSeen,
   DesignDelta,
   DesignDraftEdit,
   DesignError,
@@ -1264,6 +1265,13 @@ export class MoleCodeEngine extends EventEmitter {
       ];
       source = usable?.source ?? "words";
     }
+    // Changes the user drew by hand stay unless this request took them back.
+    const carried = this.carryHandEdits((usable ?? redraw)?.edits ?? [], edits, {
+      model,
+      levelId,
+      request: redraw ? undefined : { intent, scope }
+    });
+    edits = carried.edits;
     const draft: DesignDraft = {
       id: usable?.id ?? redraw?.id ?? `draft-${randomUUID().replace(/-/g, "").slice(0, 8)}`,
       levelId,
@@ -1277,6 +1285,7 @@ export class MoleCodeEngine extends EventEmitter {
       updatedAt: now,
       ...(dropped.length > 0 ? { dropped } : {}),
       ...(baseCommit ? { baseCommit } : {}),
+      ...(carried.lost.length > 0 ? { lostHandEdits: carried.lost } : {}),
       mapPrint: architectureFingerprint(model)
     };
     if (edits.length === 0) return this.draftError([{ code: "draftEmpty" }]);
@@ -1305,7 +1314,9 @@ export class MoleCodeEngine extends EventEmitter {
     const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : undefined;
     if (!snapshot || !model || !draft) return this.draftError([{ code: "noDraft" }]);
     const moved = this.codeMovedUnder(draft);
-    if (!withDraftPlacement(draft, model).stale && !moved && !this.regrouped(draft)) return { ok: true, draft: withDraftPlacement(draft, model) };
+    if (!withDraftPlacement(draft, model).stale && !moved && !this.regrouped(draft)) {
+      return { ok: true, draft: withDraftPlacement(draftForScreen(draft)!, model) };
+    }
     // Owned from here, through reading the code again, so Stop and every other request see it.
     const run = (async () => {
       // The code moved under it: the map is read again first, so the redraw sees the code it records.
@@ -1391,34 +1402,56 @@ export class MoleCodeEngine extends EventEmitter {
     return true;
   }
 
-  /** Drops one edit from the draft (the whole draft when it was the last one). */
-  dropDraftEdit(editId: string): { ok: true; draft?: DesignDraft } | { ok: false; errors: DesignError[]; message: string } {
+  /**
+   * Drops one edit from the draft. Dropping the last one leaves an empty draft (nothing to build)
+   * that Undo can still step back from; only Discard ends the draft.
+   */
+  dropDraftEdit(editId: string): { ok: true; draft: DesignDraft } | { ok: false; errors: DesignError[]; message: string } {
     const snapshot = this.snapshot;
     const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : undefined;
     if (!snapshot || !draft) return this.draftError([{ code: "noDraft" }]);
     // A draft being written now would overwrite this, and one being built is already on its way:
     // the map disables review until either lands.
     if (this.drafting || this.building) return this.draftError([{ code: "draftChanged" }]);
-    const gone = draft.edits.find((e) => e.id === editId);
-    if (!gone) return this.draftError([{ code: "unknownEdit", subject: editId }]);
-    const edits = draft.edits.filter((e) => e.id !== editId);
-    if (edits.length === 0) {
-      this.discardDraft();
-      return { ok: true };
-    }
-    // Remembered, so a refine or a redraw never brings it back and the agent is told to leave it out.
-    const dropped = [...(draft.dropped ?? []), { summary: gone.summary, delta: gone.delta }];
-    const next = { ...draft, edits, dropped, updatedAt: new Date().toISOString() };
-    this.storeDraft(snapshot.target.repoPath, next, draft);
-    return { ok: true, draft: this.snapshot?.designDraft };
+    if (!draft.edits.some((e) => e.id === editId)) return this.draftError([{ code: "unknownEdit", subject: editId }]);
+    this.storeDraft(snapshot.target.repoPath, this.withoutEdit(draft, editId), draft);
+    return { ok: true, draft: this.snapshot!.designDraft! };
   }
 
-  /** Steps the draft back to the revision before the last change (a request, a drop or a tweak). */
-  undoDraft(): { ok: true; draft: DesignDraft } | { ok: false; errors: DesignError[]; message: string } {
+  /**
+   * The draft without one edit. One the AI proposed is remembered as dropped, so a refine or a
+   * redraw never brings it back and the agent is told to leave it out; one the user drew is just gone.
+   */
+  private withoutEdit(draft: DesignDraft, editId: string): DesignDraft {
+    const gone = draft.edits.find((e) => e.id === editId)!;
+    const dropped = gone.byUser ? (draft.dropped ?? []) : [...(draft.dropped ?? []), { summary: gone.summary, delta: gone.delta }];
+    return {
+      ...draft,
+      edits: draft.edits.filter((e) => e.id !== editId),
+      ...(dropped.length > 0 ? { dropped } : {}),
+      updatedAt: new Date().toISOString()
+    };
+  }
+
+  /** Whether the user changed the draft they see: the same revision, on the same view. */
+  private seesDraft(draft: DesignDraft, snapshot: MoleCodeSnapshot, seen: DraftSeen | undefined): boolean {
+    return (
+      seen !== undefined &&
+      seen.revision === `${draft.id}@${draft.updatedAt}` &&
+      seen.target === reviewedTargetOf(snapshot.target)
+    );
+  }
+
+  /**
+   * Steps the draft back to the revision before the last change (a request, a drop or a tweak).
+   * Only the revision the user sees is stepped back: another tab's newer change, or another
+   * repository's draft after a switch, is refused (`draftChanged`).
+   */
+  undoDraft(seen: DraftSeen | undefined): { ok: true; draft: DesignDraft } | { ok: false; errors: DesignError[]; message: string } {
     const snapshot = this.snapshot;
     const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : undefined;
     if (!snapshot || !draft) return this.draftError([{ code: "noDraft" }]);
-    if (this.drafting || this.building) return this.draftError([{ code: "draftChanged" }]);
+    if (this.drafting || this.building || !this.seesDraft(draft, snapshot, seen)) return this.draftError([{ code: "draftChanged" }]);
     const history = draft.history ?? [];
     const before = history[history.length - 1];
     if (!before) return this.draftError([{ code: "nothingToUndo" }]);
@@ -1432,18 +1465,22 @@ export class MoleCodeEngine extends EventEmitter {
    * A change the user draws on the map itself: a rename, a call drawn from one card to another or
    * taken away. It is checked like a change the AI drew (it must fit this level and the rest of the
    * draft) and becomes a revision Undo can step back from. Taking away a call the draft adds drops
-   * that edit, and drawing a call the draft takes away drops that one, rather than stacking both.
+   * that edit, and drawing a call the draft takes away drops that one, rather than stacking both;
+   * drawing one the draft already has changes nothing. Bound to the revision the user sees.
    */
   tweakDraft(change: {
     delta: DesignDelta;
     /** The edit this one rewrites (a new name for a new layer). */
     replaceEditId?: string;
-  }): { ok: true; draft?: DesignDraft } | { ok: false; errors: DesignError[]; message: string } {
+    seen: DraftSeen | undefined;
+  }): { ok: true; draft: DesignDraft } | { ok: false; errors: DesignError[]; message: string } {
     const snapshot = this.snapshot;
     const model = this.architecture;
     const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : undefined;
     if (!snapshot || !model || !draft) return this.draftError([{ code: "noDraft" }]);
-    if (this.drafting || this.building) return this.draftError([{ code: "draftChanged" }]);
+    if (this.drafting || this.building || !this.seesDraft(draft, snapshot, change.seen)) {
+      return this.draftError([{ code: "draftChanged" }]);
+    }
     if (withDraftPlacement(draft, model).stale || this.regrouped(draft) || this.codeMovedUnder(draft)) {
       return this.draftError([{ code: "draftStale" }]);
     }
@@ -1451,6 +1488,7 @@ export class MoleCodeEngine extends EventEmitter {
     if (replaceEditId !== undefined && !draft.edits.some((e) => e.id === replaceEditId)) {
       return this.draftError([{ code: "unknownEdit", subject: replaceEditId }]);
     }
+    const repoPath = snapshot.target.repoPath;
     if (delta.op === "add-call" || delta.op === "remove-call") {
       const undoes = draft.edits.find(
         (e) =>
@@ -1459,7 +1497,10 @@ export class MoleCodeEngine extends EventEmitter {
           e.delta.fromId === delta.fromId &&
           e.delta.toId === delta.toId
       );
-      if (undoes) return this.dropDraftEdit(undoes.id);
+      if (undoes) {
+        this.storeDraft(repoPath, this.withoutEdit(draft, undoes.id), draft);
+        return { ok: true, draft: this.snapshot!.designDraft! };
+      }
     }
     // A rename of a layer the draft already renames takes that edit's place.
     const replaces =
@@ -1471,6 +1512,12 @@ export class MoleCodeEngine extends EventEmitter {
     const checked = validateDesignDelta(delta, model, movedAwayBy(others.map((e) => e.delta)));
     if (!checked.ok) return this.draftError(checked.errors);
     if (designLevelOf(checked.delta, model) !== draft.levelId) return this.draftError([{ code: "scopeOffLevel" }]);
+    // The same change twice (a double click) is one change.
+    const key = designEditKey(checked.delta);
+    const exact = JSON.stringify(checked.delta);
+    if (others.some((e) => designEditKey(e.delta) === key && JSON.stringify(e.delta) === exact)) {
+      return { ok: true, draft: this.snapshot!.designDraft! };
+    }
     const conflicts = findDraftConflicts(
       [...others.map((e) => e.delta), checked.delta],
       layersOnLevel(model, draft.levelId),
@@ -1487,8 +1534,71 @@ export class MoleCodeEngine extends EventEmitter {
       byUser: true
     };
     const edits = replaces ? draft.edits.map((e) => (e.id === replaces ? made : e)) : [...draft.edits, made];
-    this.storeDraft(snapshot.target.repoPath, { ...draft, edits, updatedAt: new Date().toISOString() }, draft);
-    return { ok: true, draft: this.snapshot?.designDraft };
+    // Drawn back by hand, a change the user dropped earlier is wanted again: the agent must make it.
+    const effect = designEffectKey(checked.delta);
+    const dropped = (draft.dropped ?? []).filter((d) => designEffectKey(d.delta) !== effect);
+    const { dropped: _was, ...rest } = draft;
+    this.storeDraft(
+      repoPath,
+      { ...rest, edits, ...(dropped.length > 0 ? { dropped } : {}), updatedAt: new Date().toISOString() },
+      draft
+    );
+    return { ok: true, draft: this.snapshot!.designDraft! };
+  }
+  /**
+   * Keeps the changes the user drew by hand through a refine or a redraw: the model is shown them,
+   * but code makes sure of it. One the model left out or changed comes back as the user drew it,
+   * unless the new request names a layer it touches or points at one (then the request decides);
+   * a redraw asks nothing new, so it keeps them all. One that no longer fits the level or the rest
+   * of the draft is left out and reported by summary.
+   */
+  private carryHandEdits(
+    before: DesignDraftEdit[],
+    after: DesignDraftEdit[],
+    ctx: { model: ArchitectureModel; levelId: string; request?: { intent: string; scope: DraftScope } }
+  ): { edits: DesignDraftEdit[]; lost: string[] } {
+    const { model, levelId, request } = ctx;
+    let edits = after;
+    const lost: string[] = [];
+    for (const hand of before.filter((e) => e.byUser)) {
+      const key = designEditKey(hand.delta);
+      const now = edits.find((e) => designEditKey(e.delta) === key);
+      if (now && JSON.stringify(now.delta) === JSON.stringify(hand.delta)) continue;
+      if (request && this.requestTouches(request, hand.delta, model)) continue;
+      // The opposite of a call drawn by hand is the model undoing it: the hand drawing wins.
+      const opposite = (e: DesignDraftEdit) =>
+        (hand.delta.op === "add-call" || hand.delta.op === "remove-call") &&
+        e.delta.op === (hand.delta.op === "add-call" ? "remove-call" : "add-call") &&
+        e.delta.fromId === hand.delta.fromId &&
+        e.delta.toId === hand.delta.toId;
+      const others = edits.filter((e) => designEditKey(e.delta) !== key && !opposite(e));
+      const check = validateDesignDelta(hand.delta, model, movedAwayBy(others.map((e) => e.delta)));
+      const fits =
+        check.ok &&
+        designLevelOf(check.delta, model) === levelId &&
+        findDraftConflicts([...others.map((e) => e.delta), check.delta], layersOnLevel(model, levelId), memberModules(model)).length === 0;
+      if (!fits) {
+        lost.push(hand.summary);
+        continue;
+      }
+      edits = [...others, { ...hand, delta: check.delta }];
+    }
+    return { edits, lost };
+  }
+
+  /** Whether a request is about the layers a change touches: it points at one, or names one. */
+  private requestTouches(request: { intent: string; scope: DraftScope }, delta: DesignDelta, model: ArchitectureModel): boolean {
+    const ids = new Set<string>();
+    const d = delta as unknown as Record<string, unknown>;
+    for (const field of ["layerId", "fromId", "toId", "parentId", "toLayerId"]) if (typeof d[field] === "string") ids.add(d[field] as string);
+    for (const field of ["layerIds", "calls", "calledBy"]) if (Array.isArray(d[field])) for (const id of d[field] as unknown[]) if (typeof id === "string") ids.add(id);
+    const scope = request.scope;
+    const pointed = scope.kind === "layer" || scope.kind === "module" ? [scope.layerId] : scope.kind === "call" ? [scope.fromId, scope.toId] : [];
+    if (pointed.some((id) => ids.has(id))) return true;
+    const names = [...ids].map((id) => findArchitectureLayer(model, id)?.name).filter((n): n is string => Boolean(n));
+    if (typeof d.name === "string") names.push(d.name);
+    const asked = request.intent.toLocaleLowerCase();
+    return names.some((name) => name.length >= 3 && asked.includes(name.toLocaleLowerCase()));
   }
 
   /** Marks an edit as looked at and kept. */
@@ -1528,8 +1638,11 @@ export class MoleCodeEngine extends EventEmitter {
    * few), so Undo can step back to it; marking an edit as kept is no revision of its own.
    */
   private storeDraft(repoPath: string, draft: DesignDraft, replaces?: DesignDraft): void {
+    // Hand changes a revision lost are said by that revision only, never carried to the next.
+    const stored = this.draftOf(repoPath);
+    if (stored && draft.lostHandEdits === stored.lostHandEdits) draft = { ...draft, lostHandEdits: undefined };
     if (replaces) {
-      const before: DesignDraft = { ...replaces, history: undefined, undoable: undefined, stale: undefined };
+      const before: DesignDraft = { ...replaces, history: undefined, undoable: undefined, stale: undefined, lostHandEdits: undefined };
       draft = { ...draft, history: [...(replaces.history ?? []), before].slice(-MAX_DRAFT_REVISIONS) };
     }
     saveDesignDraftFile(repoPath, draft);

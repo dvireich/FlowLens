@@ -1468,7 +1468,7 @@ describe("Stopping a model call", () => {
       () => undefined
     );
     groups.track(42);
-    expect(groups.stop(42)).toBe(false);
+    expect(groups.stop(42)).toBe("gone");
     expect(groups.has(42)).toBe(false);
     // The id comes back for another process: exiting kills only what is tracked, and it isn't.
     gone.clear();
@@ -1482,7 +1482,7 @@ describe("Stopping a model call", () => {
       (run) => (finalKill = run)
     );
     stubborn.track(7);
-    expect(stubborn.stop(7)).toBe(true);
+    expect(stubborn.stop(7)).toBe("sent");
     stubborn.exited(7);
     expect(stubborn.has(7)).toBe(true);
     finalKill!();
@@ -1501,7 +1501,7 @@ describe("Stopping a model call", () => {
       (message) => reports.push(message)
     );
     refused.track(9);
-    expect(refused.stop(9)).toBe(true);
+    expect(refused.stop(9)).toBe("refused");
     expect(refused.has(9)).toBe(true);
     expect(reports).toEqual([expect.stringContaining("EPERM")]);
     escalate!();

@@ -69,7 +69,10 @@ function isDraft(value: unknown): value is DesignDraft {
       (d.baseCommit === undefined || typeof d.baseCommit === "string") &&
       (d.mapPrint === undefined || typeof d.mapPrint === "string") &&
       (d.dropped === undefined ||
-        (Array.isArray(d.dropped) && d.dropped.every((x) => x && typeof x.summary === "string" && isDelta(x.delta))))
+        (Array.isArray(d.dropped) && d.dropped.every((x) => x && typeof x.summary === "string" && isDelta(x.delta)))) &&
+      // Earlier revisions are drafts themselves, one level deep (they carry no history of their own).
+      (d.history === undefined ||
+        (Array.isArray(d.history) && d.history.every((h) => isDraft(h) && (h as DesignDraft).history === undefined)))
   );
 }
 

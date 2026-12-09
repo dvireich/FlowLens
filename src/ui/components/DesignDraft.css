@@ -42,6 +42,11 @@
   gap: 6px;
   color: var(--fl-text-secondary);
 }
+/* While a call is drawn by hand, the bar says how to finish it, in the draft's amber. */
+.fl-draft-bar-hint {
+  color: var(--fl-amber);
+  font-weight: 650;
+}
 .fl-draft-bar-count {
   flex: none;
   font-size: 11.5px;

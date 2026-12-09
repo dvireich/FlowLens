@@ -550,7 +550,8 @@ export const en = {
       failures: {
         offline: "MoleCode can't be reached. Check that it's still running, then try again.",
         server: "Something went wrong while answering. Try again.",
-        moved: "MoleCode read the code again while you asked. Ask again to get an answer about the map you see now."
+        moved: "MoleCode read the code again while you asked. Ask again to get an answer about the map you see now.",
+        gone: "What you asked about isn't on the map any more. Select it again on the map you see now, then ask."
       },
       stopped: "Stopped",
       stoppedHint: "Ask again whenever you like",
@@ -1336,7 +1337,10 @@ export const en = {
       redraw: "Draw again",
       undo: "Undo",
       undoHint: "Step back to the draft before your last change (Ctrl+Z)",
-      undone: "Back to the draft before your last change"
+      undone: "Back to the draft before your last change",
+      empty: "Every change is dropped. Undo brings the last one back, or describe a new change.",
+      nothingToBuild: "Nothing to build yet: every change is dropped",
+      handEditsLost: "A change you drew no longer fits, so it was left out: {list}"
     },
     tweaks: {
       removeCall: "Take away the call from {from} to {to}",

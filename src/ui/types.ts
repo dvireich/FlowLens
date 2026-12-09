@@ -11,6 +11,7 @@ export type {
   DesignOp,
   DesignSplitPart,
   DraftScope,
+  DraftSeen,
   RunSimulation,
   RunSimulationResponse,
   RunSimulationStep,

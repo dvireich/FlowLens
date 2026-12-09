@@ -406,16 +406,18 @@ for (const language of LANGUAGES) {
         await expect(page.getByTestId("draft-tweak-target")).toHaveCount(0);
 
         // The same from the keyboard: Enter on the handle, Esc stops, Enter on the card draws it.
-        const keyHandle = page.getByTestId("draft-tweak-connect").last();
+        const keyFrom = (await page.getByTestId("draft-tweak-connect").last().getAttribute("data-connect-from"))!;
+        const keyHandle = page.locator(`[data-testid='draft-tweak-connect'][data-connect-from="${keyFrom}"]`);
         await keyHandle.focus();
         await page.keyboard.press("Enter");
-        await expect(page.getByTestId("draft-tweak-status")).toBeVisible();
+        // The draft bar says how to finish, in place of what MoleCode understood.
+        await expect(page.getByTestId("draft-connecting")).toBeVisible();
         await expect(page.getByTestId("draft-tweak-target").first()).toBeFocused();
         await settle(page);
         await expectChromeClear(page, `connecting ${tag}`);
         await page.screenshot({ path: path.join(ARTIFACT_DIR, `draft-connect-keys-${tag}.png`) });
         await page.keyboard.press("Escape");
-        await expect(page.getByTestId("draft-tweak-status")).toHaveCount(0);
+        await expect(page.getByTestId("draft-connecting")).toHaveCount(0);
         await expect(keyHandle).toBeFocused();
         await expect(page.getByTestId("draft-bar")).toBeVisible();
         await page.keyboard.press("Enter");

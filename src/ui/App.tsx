@@ -114,6 +114,7 @@ import type {
   AuthStatusPayload,
   CodeSheetState,
   DesignDelta,
+  DraftSeen,
   DesignDraft,
   DesignDraftEdit,
   DraftScope,
@@ -232,9 +233,17 @@ export function App() {
     setDraft(next);
     if (withOverlays) setDraftVersion((v) => v + 1);
   }, []);
+  /** A request or a redraw that could not keep a change the user drew says which, once. */
+  const sayLostHandEdits = (next: DesignDraft | null) => {
+    if (next?.lostHandEdits?.length) {
+      showTransientInfo(t("design.bar.handEditsLost", { list: next.lostHandEdits.join(t("design.popover.listSeparator")) }));
+    }
+  };
   /** Draft compares with Now (the map as it is) without moving the camera. */
   const [draftView, setDraftView] = useState<DraftView>("draft");
   const [drafting, setDrafting] = useState(false);
+  /** A call being drawn by hand from this card (its name): the draft bar says what to do next. */
+  const [connectingFrom, setConnectingFrom] = useState<string | null>(null);
   /** The draft mark whose reason is open, and the element it was opened from. */
   const [openMark, setOpenMark] = useState<{ editId: string; anchor: HTMLElement } | null>(null);
   const [currentDepth, setCurrentDepth] = useState<StrataDepthLevel>(0);
@@ -1378,6 +1387,7 @@ export function App() {
             t("design.summary.changeBehaviour", { name: archIndex?.byId.get(layerId)?.name ?? layerId, what: intent })
         });
         applyDraft(next);
+        sayLostHandEdits(next);
         setDraftView("draft");
         // A new change: the line about the last finished build has had its say.
         setAgentRun((prev) => {
@@ -1446,32 +1456,52 @@ export function App() {
     [reviewEdit, drafting, applyingAgent]
   );
 
+  /** The draft on screen, as Undo and changes made on the map name it to the server. */
+  const seenDraft = useCallback(
+    (): DraftSeen | null =>
+      draft && snapshot
+        ? { revision: `${draft.id}@${draft.updatedAt}`, target: `${snapshot.target.repoPath}|${snapshot.target.displayLabel}` }
+        : null,
+    [draft, snapshot]
+  );
+  // One change to the draft at a time: a double click or a held Ctrl+Z is one request.
+  const draftChangeBusyRef = useRef(false);
+  /**
+   * Sends one change made on the draft on screen. Its answer lands only while that draft is still
+   * the one shown: a newer one (another tab, a refine) that arrived meanwhile is never overwritten.
+   */
+  const changeShownDraft = useCallback(
+    async (send: (seen: DraftSeen) => Promise<DesignDraft | null>, done?: string) => {
+      const seen = seenDraft();
+      if (!seen || drafting || applyingAgent || draftChangeBusyRef.current) return;
+      draftChangeBusyRef.current = true;
+      setOpenMark(null);
+      try {
+        const next = await send(seen);
+        if (draftSignatureRef.current.startsWith(`${seen.revision}:`)) {
+          applyDraft(next);
+          if (done) showTransientInfo(done);
+        }
+      } catch (err) {
+        showTransientError(err instanceof Error ? err.message : t("design.errors.draftFailed"));
+      } finally {
+        draftChangeBusyRef.current = false;
+      }
+    },
+    [seenDraft, drafting, applyingAgent, applyDraft, showTransientError, showTransientInfo, t]
+  );
+
   /** Steps the draft back one change (a request, a drop or a change made on the map). */
   const handleUndoDraft = useCallback(async () => {
-    if (!draft?.undoable || drafting || applyingAgent) return;
-    setOpenMark(null);
-    try {
-      applyDraft(await undoDraft());
-      showTransientInfo(t("design.bar.undone"));
-    } catch (err) {
-      showTransientError(err instanceof Error ? err.message : t("design.errors.draftFailed"));
-    }
-  }, [draft, drafting, applyingAgent, applyDraft, showTransientError, showTransientInfo, t]);
+    if (!draft?.undoable) return;
+    await changeShownDraft((seen) => undoDraft(seen), t("design.bar.undone"));
+  }, [draft, changeShownDraft, t]);
 
   /** A change drawn on the map itself: renamed in place, a call drawn or taken away. */
   const handleTweakDraft = useCallback(
-    async (delta: DesignDelta, replaceEditId?: string) => {
-      if (drafting || applyingAgent) return;
-      setOpenMark(null);
-      try {
-        applyDraft(await tweakDraft(delta, replaceEditId));
-      } catch (err) {
-        showTransientError(err instanceof Error ? err.message : t("design.errors.draftFailed"));
-      }
-    },
-    [drafting, applyingAgent, applyDraft, showTransientError, t]
+    (delta: DesignDelta, replaceEditId?: string) => changeShownDraft((seen) => tweakDraft(delta, seen, replaceEditId)),
+    [changeShownDraft]
   );
-
   const handleDrawnTweak = useCallback((delta: DesignDelta) => void handleTweakDraft(delta), [handleTweakDraft]);
 
   const handleDiscardDraft = useCallback(async () => {
@@ -1524,6 +1554,7 @@ export function App() {
       const next = await redrawDraft();
       if (abort.signal.aborted) return;
       applyDraft(next);
+      sayLostHandEdits(next);
       setDraftView("draft");
     } catch (err) {
       if (abort.signal.aborted || (err instanceof DraftRejected && err.errors.some((e) => e.code === "draftCancelled"))) return;
@@ -1537,7 +1568,7 @@ export function App() {
   }, [applyDraft, showTransientError, t]);
 
   const handleBuildDraft = useCallback(() => {
-    if (!draft || draft.stale || applyingAgent || drafting) return;
+    if (!draft || draft.stale || draft.edits.length === 0 || applyingAgent || drafting) return;
     setOpenMark(null);
     setDraftView("draft");
     void handleApplyAgent({
@@ -1563,7 +1594,15 @@ export function App() {
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !askingInComposer && (!typing || composer)) {
         e.preventDefault();
         handleBuildDraft();
-      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && !typing) {
+      } else if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.shiftKey &&
+        !e.altKey &&
+        (e.key.toLowerCase() === "z" || e.code === "KeyZ") &&
+        !typing
+      ) {
+        // Undo changes the draft, so it works only while the draft is shown, not while comparing with Now.
+        if (draftView !== "draft") return;
         e.preventDefault();
         void handleUndoDraft();
       } else if (e.key === "\\" && !typing && !draft.stale && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1574,7 +1613,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [draft, handleBuildDraft, handleUndoDraft, settingsOpen, codeSheet]);
+  }, [draft, draftView, handleBuildDraft, handleUndoDraft, settingsOpen, codeSheet]);
 
   // A mark's reason belongs to the level and the repository it was opened on.
   const shownViewKey = snapshot ? `${snapshot.target.repoPath}|${snapshot.target.displayLabel}` : "";
@@ -1867,6 +1906,7 @@ export function App() {
             activeEditId={openEdit?.id ?? null}
             onDraftMark={handleDraftMark}
             onDraftTweak={drafting || applyingAgent ? undefined : handleDrawnTweak}
+            onDraftConnecting={setConnectingFrom}
             walk={walkMarks}
             highlightedCall={litCall}
           />
@@ -2033,6 +2073,7 @@ export function App() {
                 onBuild={handleBuildDraft}
                 onDiscard={() => void handleDiscardDraft()}
                 onUndo={() => void handleUndoDraft()}
+                connectingFrom={connectingFrom}
                 onRedraw={() => void handleRedrawDraft()}
                 branchOnly={snapshot.target.forge.provider === "local"}
                 elsewhere={draftElsewhere}

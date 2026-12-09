@@ -22,6 +22,8 @@ export interface DraftBarProps {
   onRedraw: () => void;
   /** The repository has nowhere to open a pull request: Build saves the change on a new branch. */
   branchOnly?: boolean;
+  /** A call is being drawn by hand from this card: the line says how to finish it instead. */
+  connectingFrom?: string | null;
   /** Set when the draft is drawn on another level than the one on screen. */
   elsewhere?: { name: string; onShow: () => void };
 }
@@ -31,7 +33,7 @@ export interface DraftBarProps {
  * Now | Draft to compare, and the one button that builds it. It reserves its band in the safe
  * zone, so the map never fits a card under it.
  */
-export function DraftBar({ draft, drafting, building, view, onViewChange, onBuild, onDiscard, onUndo, onRedraw, branchOnly, elsewhere }: DraftBarProps) {
+export function DraftBar({ draft, drafting, building, view, onViewChange, onBuild, onDiscard, onUndo, onRedraw, branchOnly, elsewhere, connectingFrom }: DraftBarProps) {
   const t = useT();
   const { setDraftBarOpen } = useChromeSafeZone();
   useLayoutEffect(() => {
@@ -40,8 +42,12 @@ export function DraftBar({ draft, drafting, building, view, onViewChange, onBuil
   }, [setDraftBarOpen]);
 
   const stale = Boolean(draft.stale);
+  // Every change dropped: the draft stays, so Undo can bring the last one back, but there is nothing to build.
+  const empty = draft.edits.length === 0;
   const understood = stale
     ? t("design.bar.stale")
+    : empty
+      ? t("design.bar.empty")
     : draft.source === "words" && draft.intents.length > 0
       ? t("design.bar.inYourWords")
       : draft.understood;
@@ -59,21 +65,25 @@ export function DraftBar({ draft, drafting, building, view, onViewChange, onBuil
         className="fl-draft-bar-understood"
         data-testid="draft-understood"
         data-truncate="tooltip"
-        title={drafting ? t("design.bar.revising") : stale ? understood : `${t("design.bar.understood")} ${understood}`}
+        title={connectingFrom ? t("design.tweaks.connecting", { name: connectingFrom }) : drafting ? t("design.bar.revising") : stale || empty ? understood : `${t("design.bar.understood")} ${understood}`}
       >
-        {drafting ? (
+        {connectingFrom ? (
+          <span className="fl-draft-bar-hint" data-testid="draft-connecting" dir="auto">
+            {t("design.tweaks.connecting", { name: connectingFrom })}
+          </span>
+        ) : drafting ? (
           <span className="fl-draft-bar-busy">
             <Loader2 size={12} className="fl-spin" aria-hidden="true" />
             {t("design.bar.revising")}
           </span>
         ) : (
           <>
-            {!stale && <b>{t("design.bar.understood")}</b>}{" "}
+            {!stale && !empty && <b>{t("design.bar.understood")}</b>}{" "}
             <span dir="auto">{understood}</span>
           </>
         )}
       </p>
-      {!stale && (
+      {!stale && !empty && (
         <span className="fl-draft-bar-count" title={t("design.bar.reviewCue")}>
           {t("design.bar.changes", { count: draft.edits.length })}
         </span>
@@ -116,8 +126,8 @@ export function DraftBar({ draft, drafting, building, view, onViewChange, onBuil
             type="button"
             className="fl-btn fl-btn-primary fl-btn-sm fl-draft-bar-build"
             data-testid="draft-build"
-            disabled={busy}
-            title={branchOnly ? t("design.bar.buildBranchHint") : t("design.bar.buildHint")}
+            disabled={busy || empty}
+            title={empty ? t("design.bar.nothingToBuild") : branchOnly ? t("design.bar.buildBranchHint") : t("design.bar.buildHint")}
             onClick={onBuild}
           >
             {building ? <Loader2 size={12} className="fl-spin" aria-hidden="true" /> : <Rocket size={12} aria-hidden="true" />}

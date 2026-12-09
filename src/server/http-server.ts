@@ -12,7 +12,7 @@ import {
   produceScopedLayers,
   SYSTEM_SCOPE_ID
 } from "../core/map-layers.js";
-import type { DesignDelta, MoleCodeSnapshot, LayerDepthLevel, TargetLoadProgress } from "../core/types.js";
+import type { DesignDelta, DraftSeen, MoleCodeSnapshot, LayerDepthLevel, TargetLoadProgress } from "../core/types.js";
 import { parseDraftScope } from "../core/design-draft.js";
 import {
   invalidateConnectedAccountsCache,
@@ -98,6 +98,14 @@ function draftErrorStatus(errors: ReadonlyArray<{ code: string }>): number {
   if (errors.some((e) => e.code === "draftChanged" || e.code === "mapChanged" || e.code === "draftElsewhere")) return 409;
   if (errors.some((e) => e.code === "noDraft" || e.code === "unknownEdit")) return 404;
   return 400;
+}
+
+/** The draft a request says it was made on; anything malformed is no draft (refused as changed). */
+function draftSeenOf(body: unknown): DraftSeen | undefined {
+  const seen = body && typeof body === "object" ? (body as { seen?: unknown }).seen : undefined;
+  if (!seen || typeof seen !== "object") return undefined;
+  const { revision, target } = seen as { revision?: unknown; target?: unknown };
+  return typeof revision === "string" && typeof target === "string" ? { revision, target } : undefined;
 }
 
 function readJsonBody<T>(req: http.IncomingMessage): Promise<T> {
@@ -578,7 +586,7 @@ export async function startMoleCodeServer(
         // The same reading can carry another layer tree (the AI's in place of the rough one): a
         // question about a part this map no longer has is refused the same way.
         if (!knowsQuestionElement(read.snap, body)) {
-          sendJson(res, 409, { error: "The map changed while this was asked.", code: "stale_snapshot" });
+          sendJson(res, 409, { error: "What this asks about is not on the map any more.", code: "unknown_element" });
           return;
         }
         // A language sent with the question wins over the settings; anything else falls back to them.
@@ -725,8 +733,9 @@ export async function startMoleCodeServer(
         return;
       }
 
+      // Undo and changes drawn by hand carry the draft they were made on: { seen: { revision, target } }.
       if (req.method === "POST" && pathname === "/api/draft/undo") {
-        const result = engine.undoDraft();
+        const result = engine.undoDraft(draftSeenOf(await readJsonBody<unknown>(req)));
         if (!result.ok) {
           sendJson(res, draftErrorStatus(result.errors), { error: result.message, errors: result.errors });
           return;
@@ -737,15 +746,17 @@ export async function startMoleCodeServer(
 
       // A change drawn on the map itself: { delta, replaceEditId? }, checked like the AI's.
       if (req.method === "POST" && pathname === "/api/draft/edits") {
-        const body = (await readJsonBody<unknown>(req)) as { delta?: unknown; replaceEditId?: unknown } | null;
+        const raw = await readJsonBody<unknown>(req);
+        const body = raw as { delta?: unknown; replaceEditId?: unknown } | null;
         if (!body || typeof body !== "object" || !body.delta || typeof body.delta !== "object" ||
             (body.replaceEditId !== undefined && typeof body.replaceEditId !== "string")) {
-          sendJson(res, 400, { error: "Send { delta, replaceEditId? } as JSON.", errors: [{ code: "badRequest" }] });
+          sendJson(res, 400, { error: "Send { delta, replaceEditId?, seen } as JSON.", errors: [{ code: "badRequest" }] });
           return;
         }
         const result = engine.tweakDraft({
           delta: body.delta as DesignDelta,
-          replaceEditId: body.replaceEditId as string | undefined
+          replaceEditId: body.replaceEditId as string | undefined,
+          seen: draftSeenOf(raw)
         });
         if (!result.ok) {
           sendJson(res, draftErrorStatus(result.errors), { error: result.message, errors: result.errors });

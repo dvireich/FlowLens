@@ -806,8 +806,9 @@ html.fl-map-interacting .fl-arch-plane * {
   color: #fff;
 }
 
-/* ---- Changing the draft by hand: × on a call, a handle on a card's edge to draw a call ---------
-   Quiet until pointed at, so the draft's own marks stay the loudest thing on the level. */
+/* ---- Changing the draft by hand: scissors on a call, a handle on a card's outgoing side ----------
+   Quiet until pointed at or focused (no opacity: colours only, nothing extra to composite), so the
+   draft's own marks stay the loudest thing on the level. */
 .fl-draft-tweak-cut,
 .fl-draft-tweak-handle {
   position: absolute;
@@ -820,10 +821,15 @@ html.fl-map-interacting .fl-arch-plane * {
   margin: -9px 0 0 -9px;
   padding: 0;
   border-radius: 999px;
-  border: 1px solid var(--fl-border-strong, rgba(148, 163, 184, 0.45));
+  border: 1px solid rgba(148, 163, 184, 0.22);
   background: var(--fl-bg-surface);
-  color: var(--fl-text-secondary);
+  color: rgba(148, 163, 184, 0.55);
   cursor: pointer;
+}
+[data-theme="light"] .fl-draft-tweak-cut,
+[data-theme="light"] .fl-draft-tweak-handle {
+  border-color: rgba(71, 85, 105, 0.2);
+  color: rgba(71, 85, 105, 0.5);
 }
 .fl-draft-tweak-cut:hover,
 .fl-draft-tweak-cut:focus-visible {
@@ -862,26 +868,7 @@ html.fl-map-interacting .fl-arch-plane * {
 .fl-draft-tweak-target.is-over {
   border-style: solid;
   border-color: var(--fl-amber);
-}
-/* Above the card it is drawn from; it wraps rather than cut the sentence short. */
-.fl-draft-tweak-status {
-  position: absolute;
-  z-index: 7;
-  margin: 0;
-  transform: translateY(calc(-100% - 6px));
-  padding: 2px 10px;
-  box-sizing: border-box;
-  border-radius: 10px;
-  border: 1px solid var(--fl-amber-border);
-  background: var(--fl-bg-surface);
-  color: var(--fl-amber);
-  font-size: 11.5px;
-  line-height: 20px;
-  font-weight: 650;
-  text-align: center;
-  pointer-events: none;
-}
-/* The call being drawn follows the pointer above everything. */
+}/* The call being drawn follows the pointer above everything. */
 .fl-draft-tweak-drag {
   position: fixed;
   inset: 0;

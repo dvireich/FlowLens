@@ -570,6 +570,19 @@ export interface DesignDraft {
   history?: DesignDraft[];
   /** Filled in by the engine for the map: how many revisions Undo can step back through. */
   undoable?: number;
+  /**
+   * Changes the user drew by hand that the latest request or redraw could not keep (they no longer
+   * fit the level or the rest of the draft), by summary: said once, on the revision that lost them.
+   */
+  lostHandEdits?: string[];
+}
+
+/** The draft as the user saw it when they changed it: which revision, on which view. */
+export interface DraftSeen {
+  /** `id@updatedAt` of the draft on screen. */
+  revision: string;
+  /** The view it was on (`reviewedTargetOf`). */
+  target: string;
 }
 
 export type DesignErrorCode =

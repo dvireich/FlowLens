@@ -30,9 +30,18 @@ export function DraftEditPopover({ edit, details = [], anchor, onKeep, onDrop, o
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(namedAs);
   const nameRef = useRef<HTMLInputElement | null>(null);
+  const renameRef = useRef<HTMLButtonElement | null>(null);
+  const wasRenamingRef = useRef(false);
+  // Into the field when renaming starts; back to Rename when it ends without a new name.
   useEffect(() => {
     if (renaming) nameRef.current?.select();
+    else if (wasRenamingRef.current) renameRef.current?.focus({ preventScroll: true });
+    wasRenamingRef.current = renaming;
   }, [renaming]);
+  const stopRenaming = () => {
+    setName(namedAs);
+    setRenaming(false);
+  };
   const { t, dir } = useI18n();
   const { insets, viewportWidth, viewportHeight } = useChromeSafeZone();
   const ref = useRef<HTMLDivElement | null>(null);
@@ -59,7 +68,8 @@ export function DraftEditPopover({ edit, details = [], anchor, onKeep, onDrop, o
     el.style.left = `${Math.round(left)}px`;
     el.style.top = `${Math.round(Math.min(top, maxY - height))}px`;
     el.style.visibility = "visible";
-  }, [anchor, edit, insets, viewportWidth, viewportHeight, dir]);
+    // Renaming adds a row: measured again, so it never grows past the safe zone.
+  }, [anchor, edit, insets, viewportWidth, viewportHeight, dir, renaming]);
 
   useEffect(() => {
     keepRef.current?.focus({ preventScroll: true });
@@ -68,7 +78,7 @@ export function DraftEditPopover({ edit, details = [], anchor, onKeep, onDrop, o
       if (restoreFocus && anchor.isConnected) anchor.focus({ preventScroll: true });
     };
     const onKey = (e: KeyboardEvent) => {
-      // Esc in the name field only leaves renaming (the field handles it).
+      // Esc while renaming only leaves renaming (the form handles it).
       if (e.key === "Escape" && (e.target as HTMLElement | null)?.closest?.(".fl-draft-popover-rename")) return;
       if (e.key === "Escape") {
         e.preventDefault();
@@ -157,7 +167,15 @@ export function DraftEditPopover({ edit, details = [], anchor, onKeep, onDrop, o
             e.preventDefault();
             const next = name.trim();
             if (next && next !== namedAs) onRename(next);
-            else setRenaming(false);
+            else stopRenaming();
+          }}
+          onKeyDown={(e) => {
+            // Esc (from the field or Save) leaves the name as it was, and the popover open.
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              stopRenaming();
+            }
           }}
         >
           <input
@@ -168,15 +186,6 @@ export function DraftEditPopover({ edit, details = [], anchor, onKeep, onDrop, o
             value={name}
             maxLength={60}
             onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => {
-              // Esc leaves the name as it was, and the popover open.
-              if (e.key === "Escape") {
-                e.preventDefault();
-                e.stopPropagation();
-                setName(namedAs);
-                setRenaming(false);
-              }
-            }}
           />
           <button type="submit" className="fl-btn fl-btn-primary fl-btn-sm" data-testid="draft-rename-save">
             {t("design.popover.renameSave")}
@@ -207,6 +216,7 @@ export function DraftEditPopover({ edit, details = [], anchor, onKeep, onDrop, o
         </button>
         {onRename && namedAs && !renaming && (
           <button
+            ref={renameRef}
             type="button"
             className="fl-btn fl-btn-secondary fl-btn-sm"
             data-testid="draft-rename"

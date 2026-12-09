@@ -30,6 +30,7 @@ import type {
   DeepQuestionRequest,
   DeepQuestionResponse,
   DesignDelta,
+  DraftSeen,
   DesignDraft,
   DesignError,
   DraftScope,
@@ -2008,7 +2009,8 @@ function answersMap(scope: string, from: AskFollow["from"], headers: Headers): b
 }
 
 /** Why a question got no answer, said on screen in plain words (`composer.answer.failures.*`). */
-export type AskFailure = "offline" | "server" | "moved";
+/** `gone`: the same reading of the code, but the part asked about is not on its map any more. */
+export type AskFailure = "offline" | "server" | "moved" | "gone";
 
 /** A question that could not be answered; `kind` picks the sentence shown. */
 export class AskFailed extends Error {
@@ -2097,7 +2099,10 @@ export async function askDeepQuestion(
     if (signal?.aborted) throw signal.reason;
     throw new AskFailed("offline", err instanceof Error ? err.message : String(err));
   }
-  if (response.status === 409) throw new AskFailed("moved", translate("api.ask.noResponse"), from?.analysis);
+  if (response.status === 409) {
+    const code = ((await response.json().catch(() => ({}))) as { code?: unknown }).code;
+    throw new AskFailed(code === "unknown_element" ? "gone" : "moved", translate("api.ask.noResponse"), from?.analysis);
+  }
   if (!response.ok || !response.body) {
     throw new AskFailed("server", translate("api.errors.requestFailed", { status: String(response.status) }));
   }
@@ -2257,18 +2262,20 @@ export async function reviewDraftEdit(editId: string, action: "keep" | "drop"): 
 }
 
 /** Steps the draft back to its revision before the last change. */
-export async function undoDraft(): Promise<DesignDraft | null> {
+/** Steps the draft on screen (seen) back one revision; a draft changed since is refused. */
+export async function undoDraft(seen: DraftSeen): Promise<DesignDraft | null> {
   if (isDemoModeRequested()) return demoDraft;
-  return draftRequest("/api/draft/undo", { method: "POST" });
+  return draftRequest("/api/draft/undo", { method: "POST", body: JSON.stringify({ seen }) });
 }
 
 /**
  * A change drawn on the map itself (a rename, a call drawn or taken away), checked on the server
- * like the AI's; `replaceEditId` rewrites that edit (a new name for a new layer).
+ * like the AI's, on the draft on screen (`seen`); `replaceEditId` rewrites that edit (a new name for a
+ * new layer).
  */
-export async function tweakDraft(delta: DesignDelta, replaceEditId?: string): Promise<DesignDraft | null> {
+export async function tweakDraft(delta: DesignDelta, seen: DraftSeen, replaceEditId?: string): Promise<DesignDraft | null> {
   if (isDemoModeRequested()) return demoDraft;
-  return draftRequest("/api/draft/edits", { method: "POST", body: JSON.stringify({ delta, replaceEditId }) });
+  return draftRequest("/api/draft/edits", { method: "POST", body: JSON.stringify({ delta, replaceEditId, seen }) });
 }
 
 /** Draws a draft the map no longer fits again from what the user asked for. */

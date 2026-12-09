@@ -196,15 +196,19 @@ export class ProcessGroups {
     if (!this.stopping.has(group)) this.live.delete(group);
   }
 
-  /** SIGTERM to the whole group, then SIGKILL a moment later; false when the group was already gone. */
-  stop(group: number): boolean {
+  /**
+   * SIGTERM to the whole group, then SIGKILL a moment later. Says whether the group got it, was
+   * already gone, or refused it (it stays tracked, so SIGKILL is still tried).
+   */
+  stop(group: number): "sent" | "gone" | "refused" {
     this.stopping.add(group);
-    if (this.signal(group, "SIGTERM") === "gone") return false;
+    const sent = this.signal(group, "SIGTERM");
+    if (sent === "gone") return sent;
     this.later(() => {
-      this.signal(group, "SIGKILL");
-      this.forget(group);
+      // Still refused: kept, so exiting tries once more.
+      if (this.signal(group, "SIGKILL") !== "refused") this.forget(group);
     }, KILL_GRACE_MS);
-    return true;
+    return sent;
   }
 
   killAll(): void {
@@ -268,7 +272,8 @@ function killProcessTree(child: ChildProcess): void {
     killer.on("error", () => child.kill());
     return;
   }
-  if (!processGroups.stop(child.pid)) child.kill();
+  // The group gone or refusing the signal: the CLI itself is still told to stop.
+  if (processGroups.stop(child.pid) !== "sent") child.kill();
 }
 /** A request's own time limit, joined with the caller's Stop when there is one (Node 20.0 has no `AbortSignal.any`). */
 function withStop(timeout: AbortSignal, stop?: AbortSignal): AbortSignal {
