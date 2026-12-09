@@ -1972,7 +1972,7 @@ export const ArchitectureMap = memo(function ArchitectureMap({
           ))}
         </svg>
 
-        {visibleSources.map((item) => (
+        {[].map((item: PositionedSource) => (
           <SourceChip
             key={item.id}
             item={item}
