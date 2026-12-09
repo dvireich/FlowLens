@@ -10641,9 +10641,9 @@ function contentPrint(repoPath, paths) {
   const print = /* @__PURE__ */ new Map();
   for (const file of paths) {
     try {
-      print.set(pathKey(file), createHash("sha1").update(fs7.readFileSync(path9.join(repoPath, file))).digest("hex"));
+      print.set(slash(file), createHash("sha1").update(fs7.readFileSync(path9.join(repoPath, file))).digest("hex"));
     } catch {
-      print.set(pathKey(file), null);
+      print.set(slash(file), null);
     }
   }
   return print;
@@ -10779,9 +10779,10 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
         const head = headRes.code === 0 ? headRes.stdout.trim() : "";
         const committed = head === before.head ? [] : await committedPaths(root, before.head || null, head);
         const now = contentPrint(root, before.watched);
+        const printed = new Set([...print.keys()].map(pathKey));
         const changed = [
           ...[...print].filter(([file, hash]) => now.get(file) !== hash).map(([file]) => file),
-          ...(after ?? []).filter((p) => !print.has(pathKey(p)) && !status.has(pathKey(p))),
+          ...(after ?? []).filter((p) => !printed.has(pathKey(p)) && !status.has(pathKey(p))),
           ...committed ?? []
         ];
         const touched = after === null || committed === null ? keepOut.map((p) => p.name) : partsTouched(keepOut, changed);
@@ -10817,6 +10818,7 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
   fs7.mkdirSync(path9.dirname(worktreeDir), { recursive: true });
   let failure = "git";
   let dropBranch = false;
+  let copied = false;
   try {
     emit(
       `Creating isolated Git worktree (${branchName})...`,
@@ -10880,6 +10882,7 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
     if (wtAdd.code !== 0) {
       throw new Error(`Failed to create Git worktree: ${wtAdd.stderr}`);
     }
+    copied = true;
     const startSha = (await runCmd("git", ["rev-parse", "HEAD"], worktreeDir)).stdout.trim();
     emit("Running autonomous coding agent in isolated worktree...", "Agent modifying files...", "changing");
     try {
@@ -10979,7 +10982,7 @@ Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
     );
     return state;
   } catch (err) {
-    if (!state.commitSha) dropBranch = true;
+    if (copied && !state.commitSha) dropBranch = true;
     state.status = "failed";
     state.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
     state.error = err instanceof Error ? err.message : String(err);
@@ -24107,20 +24110,23 @@ function layersNowHolding(part, model, levelId) {
   return holders.filter((l) => !own.has(l.id) && !l.children.some((c) => holders.includes(c)));
 }
 function rehomeAlsoAffected(entries, model, levelId) {
-  const out = [];
+  const out = /* @__PURE__ */ new Map();
+  const add = (entry, moved) => {
+    const had = out.get(entry.layerId);
+    if (!had) {
+      out.set(entry.layerId, { entry, moved });
+      return;
+    }
+    const base = had.moved && !moved ? entry : had.entry;
+    const guard = joinGuards(had.entry.guard, entry.guard);
+    out.set(entry.layerId, { entry: guard ? { ...base, guard } : base, moved: had.moved && moved });
+  };
   for (const a of entries) {
     const holders = layersNowHolding(a, model, levelId);
-    if (holders.length === 0) {
-      out.push(a);
-      continue;
-    }
-    for (const layer of holders) {
-      const at = out.findIndex((o) => o.layerId === layer.id);
-      if (at >= 0) out[at] = { ...out[at], guard: joinGuards(out[at].guard, a.guard) };
-      else out.push({ layerId: layer.id, why: a.why, earlier: true, ...a.guard ? { guard: a.guard } : {} });
-    }
+    if (holders.length === 0) add(a, false);
+    else for (const layer of holders) add({ layerId: layer.id, why: a.why, earlier: true, ...a.guard ? { guard: a.guard } : {} }, true);
   }
-  return out;
+  return [...out.values()].map((o) => o.entry);
 }
 function draftReach(draft, model) {
   return withLiveInclusions(draft, model) ?? draft;
@@ -25326,7 +25332,8 @@ var MoleCodeEngine = class extends EventEmitter {
     const alsoAffects = also.map((a) => {
       if (a.layerId !== change.layerId) return a;
       const { included: _yes, includedPrint: _print, ...rest } = a;
-      const answered = guard ? { ...rest, guard } : rest;
+      const kept = joinGuards(guard, rest.guard);
+      const answered = kept ? { ...rest, guard: kept } : rest;
       return change.include ? { ...answered, included: true, includedPrint: partPrint(layer) } : answered;
     });
     this.storeDraft(snapshot.target.repoPath, { ...draft, alsoAffects, updatedAt: (/* @__PURE__ */ new Date()).toISOString() }, draft);
@@ -27438,7 +27445,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "64a33c17ceca" : "dev";
+var BUILD_ID = true ? "1ac3c61a5c9a" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {

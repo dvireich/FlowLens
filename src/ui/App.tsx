@@ -524,6 +524,9 @@ export function App() {
   // stays, so Try again is always one click away). With no AI tool set up the tag alone says it:
   // a strip that never leaves would cost the map its room and a repaint on every dive.
   const showReadStatus = refinement !== undefined && refinement.state !== "unavailable";
+  // One working line at a time: a target opening, then a build that runs, then the map being read,
+  // then a finished build (why it stopped, with Retry), then how the map was read.
+  const runLine = Boolean(agentRun && !targetLoad && (agentRun.status === "running" || refinement?.state !== "reading"));
   const handleRetryArchitecture = useCallback(() => {
     void retryArchitectureRead().catch(() => showTransientError(t("architecture.reading.retryFailed")));
   }, [showTransientError, t]);
@@ -1695,19 +1698,16 @@ export function App() {
 
   const handleBuildDraft = useCallback(() => {
     if (!draft || draft.stale || draft.edits.length === 0 || applyingAgent || drafting) return;
-    if (draftChangeBusyRef.current) {
-      showTransientInfo(t("design.bar.stillSaving"));
-      return;
-    }
-    setOpenMark(null);
-    setDraftView("draft");
-    buildWhenSaved({
+    const started = buildWhenSaved({
       mode: "pr",
       draft: true,
       draftRevision: `${draft.id}@${draft.updatedAt}`,
       reviewedTarget: snapshot ? `${snapshot.target.repoPath}|${snapshot.target.displayLabel}` : ""
     });
-  }, [draft, applyingAgent, drafting, buildWhenSaved, snapshot, showTransientInfo, t]);
+    if (!started) return;
+    setOpenMark(null);
+    setDraftView("draft");
+  }, [draft, applyingAgent, drafting, buildWhenSaved, snapshot]);
 
   // `\` compares Now and Draft, Ctrl+Z undoes the last change and Ctrl+Enter builds, from anywhere
   // but a text field.
@@ -1986,7 +1986,7 @@ export function App() {
       )}
 
       {/* One working line at a time: a target opening (the build's own result, say) goes first. */}
-      {agentRun && !targetLoad && (
+      {runLine && agentRun && (
         <AgentRunBanner
           run={agentRun}
           currentTargetUrl={snapshot.target.prMetadata?.url}
@@ -2116,8 +2116,8 @@ export function App() {
           onDisconnectAccount={handleDisconnectAccount}
         />
 
-        {/* One working line at a time: a switch in progress speaks first, then a build (its progress, or why it stopped, with Retry). */}
-        {!targetLoad && !agentRun && refinement && showReadStatus && (
+        {/* One working line at a time (runLine says which). */}
+        {!targetLoad && !runLine && refinement && showReadStatus && (
           <ArchitectureReadStatus
             refinement={refinement}
             repoName={snapshot.target.repoName}

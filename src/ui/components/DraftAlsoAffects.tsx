@@ -137,7 +137,10 @@ export function DraftAlsoAffects({ parts, onInclude, onShow, disabled = false }:
             />
           </span>
         ) : (
-          <span className="fl-draft-also-label">{label}</span>
+          // Short already; at the narrowest bar it is cut at its end and said in full on hover.
+          <span className="fl-draft-also-label" data-truncate="tooltip" title={label}>
+            {label}
+          </span>
         )}
       </button>
       {open &&

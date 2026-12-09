@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { startMoleCodeServer, type RunningMoleCodeServer } from "../../src/server/http-server.js";
 import type { DraftOperationInput } from "../../src/core/draft-operation.js";
+import type { DesignDraft } from "../../src/core/types.js";
 import { createTranslator, stripBidiIsolates } from "../../src/i18n/index.js";
 import { collectChromeSafeZoneReport, fetchArchSnapshot, settle, waitForArchMap } from "./archMapHelpers.js";
 
@@ -270,11 +271,30 @@ for (const language of LANGUAGES) {
       await expect(page.getByTestId("toast-info")).toBeVisible();
       page.off("request", countRetry);
       expect(retried, `no retry while the include is on its way ${tag}`).toBe(0);
+      await expect(page.getByTestId("toast-info")).toHaveCount(0, { timeout: 8000 });
       releaseAgain();
       await expect
         .poll(async () => ((await (await fetch(`${server!.url}api/draft`)).json()) as { draft: { alsoAffects: Array<{ included?: boolean }> } }).draft.alsoAffects[0]?.included)
         .toBe(true);
       await page.unroute("**/api/draft/also/**");
+
+      // A part the map no longer has stays in Review by the name it had, kept out, with nowhere to show.
+      const live = server!.engine as unknown as { designDraft: DesignDraft; publishDraft(): void };
+      const goneName = language === "he" ? "חיובים ישנים" : "Old billing";
+      live.designDraft = {
+        ...live.designDraft,
+        updatedAt: new Date().toISOString(),
+        alsoAffects: [...(live.designDraft.alsoAffects ?? []), { layerId: "gone-part", why: "", earlier: true, guard: { name: goneName, files: ["src/old-billing.ts"] } }]
+      };
+      live.publishDraft();
+      await chip.click();
+      const gone = popover.locator("[data-testid='draft-also-part'][data-layer-id='gone-part']");
+      await expect(gone).toContainText(goneName);
+      await expect(gone.getByTestId("draft-also-show")).toBeDisabled();
+      await expect(gone.getByTestId("draft-also-include")).not.toBeChecked();
+      await expectChromeClear(page, `review gone ${tag}`);
+      await page.screenshot({ path: path.join(ARTIFACT_DIR, `draft-also-gone-${tag}.png`) });
+      await page.keyboard.press("Escape");
       await fetch(`${server!.url}api/draft`, { method: "DELETE" });
     });
   }

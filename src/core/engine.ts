@@ -242,21 +242,25 @@ function layersNowHolding(part: AlsoAffected, model: ArchitectureModel, levelId:
  * stays as its guard.
  */
 export function rehomeAlsoAffected(entries: AlsoAffected[], model: ArchitectureModel, levelId: string): AlsoAffected[] {
-  const out: AlsoAffected[] = [];
+  // One entry per layer, whichever comes first: a part listed for it keeps its own say, and the
+  // guard of every part that lands on it joins in.
+  const out = new Map<string, { entry: AlsoAffected; moved: boolean }>();
+  const add = (entry: AlsoAffected, moved: boolean) => {
+    const had = out.get(entry.layerId);
+    if (!had) {
+      out.set(entry.layerId, { entry, moved });
+      return;
+    }
+    const base = had.moved && !moved ? entry : had.entry;
+    const guard = joinGuards(had.entry.guard, entry.guard);
+    out.set(entry.layerId, { entry: guard ? { ...base, guard } : base, moved: had.moved && moved });
+  };
   for (const a of entries) {
     const holders = layersNowHolding(a, model, levelId);
-    if (holders.length === 0) {
-      out.push(a);
-      continue;
-    }
-    for (const layer of holders) {
-      // Two parts regrouped into one layer: it guards what both did.
-      const at = out.findIndex((o) => o.layerId === layer.id);
-      if (at >= 0) out[at] = { ...out[at]!, guard: joinGuards(out[at]!.guard, a.guard) };
-      else out.push({ layerId: layer.id, why: a.why, earlier: true, ...(a.guard ? { guard: a.guard } : {}) });
-    }
+    if (holders.length === 0) add(a, false);
+    else for (const layer of holders) add({ layerId: layer.id, why: a.why, earlier: true, ...(a.guard ? { guard: a.guard } : {}) }, true);
   }
-  return out;
+  return [...out.values()].map((o) => o.entry);
 }
 
 /**
@@ -1861,13 +1865,15 @@ export class MoleCodeEngine extends EventEmitter {
     const entry = also.find((a) => a.layerId === change.layerId);
     if (!entry) return this.draftError([{ code: "unknownLayer", subject: change.layerId }]);
     if (Boolean(entry.included) === change.include) return { ok: true, draft: this.snapshot!.designDraft! };
-    // Only the answer changes: an earlier part stays earlier. Its guard is what the part holds now, as the user just saw it.
+    // Only the answer changes: an earlier part stays earlier.
     const layer = this.architecture ? findArchitectureLayer(this.architecture, change.layerId) : undefined;
     const guard = layer && this.architecture ? keptOutPartOf(layer, this.architecture) : undefined;
     const alsoAffects = also.map((a) => {
       if (a.layerId !== change.layerId) return a;
       const { included: _yes, includedPrint: _print, ...rest } = a;
-      const answered = guard ? { ...rest, guard } : rest;
+      // What it holds now joins what it guarded before: an answer never lets go of a file.
+      const kept = joinGuards(guard, rest.guard);
+      const answered = kept ? { ...rest, guard: kept } : rest;
       return change.include ? { ...answered, included: true, includedPrint: partPrint(layer) } : answered;
     });
     this.storeDraft(snapshot.target.repoPath, { ...draft, alsoAffects, updatedAt: new Date().toISOString() }, draft);

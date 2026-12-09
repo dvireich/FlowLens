@@ -145,6 +145,10 @@
   overflow: hidden;
   white-space: nowrap;
 }
+.fl-draft-also-label[data-truncate] {
+  display: block;
+  text-overflow: ellipsis;
+}
 .fl-draft-also-label bdi {
   min-width: 0;
   overflow: hidden;
