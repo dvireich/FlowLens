@@ -286,12 +286,14 @@ function GlassSheet({
     height: `${bounds.height}px`,
     "--sheet-lift": `${sheet.lift}px`
   };
-  const motion = leaving ? "is-leaving" : "is-landing";
+  const [landed, setLanded] = useState(false);
+  const motion = leaving ? "is-leaving" : landed ? "" : "is-landing";
   return (
     <>
       <div
         className={`fl-layer-sheet is-${sheet.tint} is-kind-${sheet.kind} ${motion}`}
         data-testid={leaving ? "layer-sheet-leaving" : "layer-sheet"}
+        onAnimationEnd={() => setLanded(true)}
         data-layer-kind={sheet.kind}
         data-layer-level={sheet.level}
         data-layer-scope={sheet.scopeId}
