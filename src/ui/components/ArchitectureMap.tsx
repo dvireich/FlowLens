@@ -1674,7 +1674,8 @@ export const ArchitectureMap = memo(function ArchitectureMap({
     );
     const removableCalls = visibleCalls.filter(
       // A two-way arrow is two calls: which one scissors would take away is unclear, so it has none.
-      (c) => !c.both && ids.has(c.fromId) && ids.has(c.toId) && !projection.calls.has(`${c.fromId}->${c.toId}`)
+      // A call the draft adds can be cut too (that drops it); one it already takes away cannot.
+      (c) => !c.both && ids.has(c.fromId) && ids.has(c.toId) && !removed(c.fromId, c.toId)
     );
     return { cards, calls, removableCalls };
     // eslint-disable-next-line react-hooks/exhaustive-deps

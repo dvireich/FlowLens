@@ -140,7 +140,8 @@ export function DraftBar({ draft, drafting, building, view, onViewChange, onBuil
           type="button"
           className="fl-icon-ghost-btn fl-draft-bar-undo"
           data-testid="draft-undo"
-          disabled={busy}
+          // Like Ctrl+Z: it changes the draft, so not while comparing with Now.
+          disabled={busy || view !== "draft"}
           aria-label={t("design.bar.undo")}
           title={t("design.bar.undoHint")}
           onClick={onUndo}

@@ -81,13 +81,37 @@ export function DraftTweaks({ removableCalls, cards, calls, rtl, onTweak, onConn
     setOverId(null);
   }, []);
 
+  // After a call drawn from the keyboard, focus goes back to where it started: the handle while it
+  // is still there (the card may have nothing left to call), else the card itself.
+  const refocusRef = useRef<string | null>(null);
+  const focusSource = useCallback((id: string) => {
+    const handle = handleRefs.current.get(id);
+    const card = document.querySelector<HTMLElement>(`[data-testid='arch-layer'][data-layer-id="${CSS.escape(id)}"]`);
+    (handle ?? card)?.focus({ preventScroll: true });
+  }, []);
+
   const connect = useCallback(
-    (from: string, to: string) => {
+    (from: string, to: string, fromKeyboard = false) => {
       stop(false);
       onTweak({ op: "add-call", fromId: from, toId: to });
+      if (fromKeyboard) {
+        refocusRef.current = from;
+        focusSource(from);
+        // A refused change never moves focus later, out of the blue.
+        window.setTimeout(() => {
+          if (refocusRef.current === from) refocusRef.current = null;
+        }, 3000);
+      }
     },
-    [onTweak, stop]
+    [onTweak, stop, focusSource]
   );
+  // The draft has changed (its handles with it): settle focus once more.
+  useEffect(() => {
+    const id = refocusRef.current;
+    if (!id) return;
+    refocusRef.current = null;
+    focusSource(id);
+  }, [cards, calls, focusSource]);
 
   // The card it is drawn from, or a card that can no longer call anything, ends choosing.
   useEffect(() => {
@@ -271,7 +295,7 @@ export function DraftTweaks({ removableCalls, cards, calls, rtl, onTweak, onConn
             }}
             onClick={(e) => {
               e.stopPropagation();
-              connect(fromId, card.id);
+              connect(fromId, card.id, e.detail === 0);
             }}
           />
         ))}

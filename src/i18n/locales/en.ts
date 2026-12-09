@@ -1359,7 +1359,7 @@ export const en = {
       undone: "Back to the draft before your last change",
       empty: "Every change is dropped. Undo brings the last one back, or describe a new change.",
       nothingToBuild: "Nothing to build yet: every change is dropped",
-      handEditsLost: "A change you drew no longer fits, so it was left out: {list}"
+      handEditsLost: "The new draft leaves out what you drew: {list}. Undo brings it back."
     },
     tweaks: {
       removeCall: "Take away the call from {from} to {to}",

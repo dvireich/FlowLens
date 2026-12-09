@@ -4,6 +4,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState
@@ -226,12 +227,16 @@ export function App() {
   const [draftVersion, setDraftVersion] = useState(0);
   const [scopeOverlays, setScopeOverlays] = useState<Record<string, { version: number; overlays: MapLayer[] }>>({});
   const draftSignatureRef = useRef("");
+  // The draft as last applied, ahead of the render that shows it: a change sent right after another
+  // (a held Ctrl+Z) names the revision the server has now, not the one the last render saw.
+  const appliedDraftRef = useRef<DesignDraft | null>(null);
   /** `withOverlays` is false when the draft came with a whole snapshot, whose overlays are current. */
   const applyDraft = useCallback((next: DesignDraft | null, withOverlays = true) => {
     // Staleness is not in the stored draft: the same revision can stop fitting a new layer tree.
     const signature = next ? `${next.id}@${next.updatedAt}:${next.stale ? "stale" : "fits"}` : "";
     if (signature === draftSignatureRef.current) return;
     draftSignatureRef.current = signature;
+    appliedDraftRef.current = next;
     setDraft(next);
     if (withOverlays) setDraftVersion((v) => v + 1);
   }, []);
@@ -1480,13 +1485,17 @@ export function App() {
   );
 
   /** The draft on screen, as Undo and changes made on the map name it to the server. */
-  const seenDraft = useCallback(
-    (): DraftSeen | null =>
-      draft && snapshot
-        ? { revision: `${draft.id}@${draft.updatedAt}`, target: `${snapshot.target.repoPath}|${snapshot.target.displayLabel}` }
-        : null,
-    [draft, snapshot]
-  );
+  const seenDraft = useCallback((): DraftSeen | null => {
+    const shown = appliedDraftRef.current;
+    return shown && shownViewRef.current
+      ? { revision: `${shown.id}@${shown.updatedAt}`, target: shownViewRef.current }
+      : null;
+  }, []);
+  // The view on screen as committed (not a render in progress), for answers that arrive later.
+  const shownViewRef = useRef("");
+  useLayoutEffect(() => {
+    shownViewRef.current = snapshot ? `${snapshot.target.repoPath}|${snapshot.target.displayLabel}` : "";
+  }, [snapshot]);
   // One change to the draft at a time: a double click or a held Ctrl+Z is one request.
   const draftChangeBusyRef = useRef(false);
   /**
@@ -1501,7 +1510,12 @@ export function App() {
       setOpenMark(null);
       try {
         const next = await send(seen);
-        if (draftSignatureRef.current.startsWith(`${seen.revision}:`)) {
+        // Still on the view it was made on (a branch switch meanwhile shows another draft) ...
+        if (shownViewRef.current !== seen.target) return;
+        const shown = draftSignatureRef.current;
+        // ... and the draft shown is the one it changed, or already this answer (its event came first).
+        const answered = next ? `${next.id}@${next.updatedAt}:` : "";
+        if (shown.startsWith(`${seen.revision}:`) || (answered && shown.startsWith(answered))) {
           applyDraft(next);
           if (done) showTransientInfo(done);
         }
@@ -1516,9 +1530,9 @@ export function App() {
 
   /** Steps the draft back one change (a request, a drop or a change made on the map). */
   const handleUndoDraft = useCallback(async () => {
-    if (!draft?.undoable) return;
+    if (!appliedDraftRef.current?.undoable) return;
     await changeShownDraft((seen) => undoDraft(seen), t("design.bar.undone"));
-  }, [draft, changeShownDraft, t]);
+  }, [changeShownDraft, t]);
 
   /** A change drawn on the map itself: renamed in place, a call drawn or taken away. */
   const handleTweakDraft = useCallback(

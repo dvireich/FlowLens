@@ -100,6 +100,8 @@ test.beforeAll(async () => {
   writeSampleRepo(repo);
   await runCmd("git", ["add", "-A"], repo);
   await runCmd("git", ["commit", "-m", "Initial shop"], repo);
+  // Another view of the same repository (the draft is kept per repository, so it shows there too).
+  await runCmd("git", ["branch", "other"], repo);
   server = await startMoleCodeServer({
     port: 0,
     watch: false,
@@ -423,13 +425,59 @@ for (const language of LANGUAGES) {
         await page.keyboard.press("Enter");
         await page.keyboard.press("Enter");
         await expect(added).toHaveCount(addedBefore + 2);
+        // Focus goes back to where the call was drawn from: its handle, or its card once it can call nothing more.
+        await expect
+          .poll(() => page.evaluate((id) => (document.activeElement?.closest(`[data-connect-from="${id}"], [data-layer-id="${id}"]`) ?? null) !== null, keyFrom))
+          .toBe(true);
 
-        // The Undo button steps back too, one change at a time.
+        // The Undo button steps back too, one change at a time; never while comparing with Now.
+        await page.getByTestId("draft-view-now").click();
+        await expect(undo).toBeDisabled();
+        await page.getByTestId("draft-view-draft").click();
         await undo.click();
         await expect(added).toHaveCount(addedBefore + 1);
         await settle(page);
         await expectArchInvariants(page, `tweaked ${tag}`);
         await page.screenshot({ path: path.join(ARTIFACT_DIR, `draft-tweaked-${tag}.png`) });
+        await resetToWorkingTree();
+      });
+    }
+
+    if (language === "en") {
+      test("an Undo answered after the map switched to another branch changes nothing on it", async ({ page }) => {
+        await resetToWorkingTree();
+        await openMap(page, VIEWPORTS[0]);
+        await page.locator(".fl-composer-mode-btn.is-build").click();
+        await page.getByTestId("composer-input").fill("Add an audit log");
+        await page.getByTestId("composer-submit").click();
+        await expect(page.getByTestId("draft-bar")).toBeVisible();
+        await page.getByTestId("draft-tweak-cut").first().click();
+        const undo = page.getByTestId("draft-undo");
+        await expect(undo).toBeEnabled();
+        // The server answers at once; the answer reaches the page only after the switch.
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        await page.route("**/api/draft/undo", async (route) => {
+          const response = await route.fetch();
+          await gate;
+          await route.fulfill({ response });
+        });
+        const answered = page.waitForResponse((r) => r.url().endsWith("/api/draft/undo"));
+        await undo.click();
+        const switched = await fetch(`${server!.url}api/target`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ kind: "branch", branch: "other" })
+        });
+        expect(switched.ok).toBe(true);
+        await expect(page.getByTestId("chrome-topbar")).toContainText("other");
+        release();
+        await answered;
+        // Something that should not happen: give it a moment, then look once (a retrying assertion
+        // would wait for the message to time out and pass anyway).
+        await page.waitForTimeout(600);
+        expect(await page.getByText(t("design.bar.undone")).count()).toBe(0);
+        await page.unroute("**/api/draft/undo");
         await resetToWorkingTree();
       });
     }

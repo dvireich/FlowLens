@@ -945,14 +945,31 @@ export async function executeAgentChanges(
       // a repository that cannot be reached is a Git failure, not a missing branch.
       const listing = await runCmd("git", ["ls-remote", "--heads", "origin"], repoPath, 20000);
       if (listing.code !== 0) throw new Error(`Could not reach origin: ${listing.stderr.trim()}`);
-      const heads = new Set(
+      const headCommits = new Map(
         listing.stdout
           .split("\n")
-          .map((line) => line.split("\t")[1]?.trim() ?? "")
-          .filter((ref) => ref.startsWith("refs/heads/"))
-          .map((ref) => ref.slice("refs/heads/".length))
+          .map((line) => line.split("\t").map((part) => part.trim()))
+          .filter(([, ref]) => ref?.startsWith("refs/heads/"))
+          .map(([sha, ref]) => [ref!.slice("refs/heads/".length), sha!] as const)
       );
+      const heads = new Set(headCommits.keys());
       const onRemote = async (branch: string) => heads.has(branch);
+      // A pull request is built on the head the draft was reviewed on. One that got new commits
+      // since is refused: the change would land on code the user never saw.
+      const pr = snapshot.target.kind === "pr" ? snapshot.target.prMetadata : undefined;
+      if (pr && reviewed) {
+        let live = headCommits.get(pr.headRefName);
+        if (!live && snapshot.target.forge.provider === "github") {
+          // A pull request from a fork: its head lives under the pull request's own ref.
+          const ref = await runCmd("git", ["ls-remote", "origin", `refs/pull/${pr.number}/head`], repoPath, 20000);
+          live = ref.code === 0 ? ref.stdout.split("\t")[0]?.trim() || undefined : undefined;
+        }
+        if (live && live !== reviewed) {
+          failure = "prMoved";
+          throw new Error(`Pull request #${pr.number} moved from ${reviewed.slice(0, 12)} to ${live.slice(0, 12)} since the draft was reviewed.`);
+        }
+        if (!live) state.logs.push(`Could not read the current head of pull request #${pr.number}; building on the reviewed commit.`);
+      }
       baseBranch = baseBranch.replace(/^origin\//, "");
       if (!(await onRemote(baseBranch))) {
         const fallback = snapshot.target.defaultBranch;
