@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -799,22 +799,105 @@ function slugifyBranchSegment(text: string): string {
  */
 export async function readPullRequestHead(
   provider: string,
-  pr: { number: number; headRefName: string },
+  pr: { number: number; headRefName: string; crossRepository?: boolean },
   repoPath: string,
   headCommits: ReadonlyMap<string, string>
 ): Promise<string | undefined> {
-  if (provider !== "github") return headCommits.get(pr.headRefName);
+  // Without pull refs, only a branch known to live on origin is the pull request's head.
+  if (provider !== "github") return pr.crossRepository === false ? headCommits.get(pr.headRefName) : undefined;
   const ref = await runCmd("git", ["ls-remote", "origin", `refs/pull/${pr.number}/head`], repoPath, 20000);
   return ref.code === 0 ? ref.stdout.split("\t")[0]?.trim() || undefined : undefined;
 }
 
+/**
+ * Where a change built on a pull request goes: into the pull request's own branch only when the
+ * forge says it lives in this repository. A fork's branch can share its name, and even its commit,
+ * with one on origin, so a fork, or a pull request the forge said nothing about, gets the change in
+ * the branch it merges into instead.
+ */
+export function pullRequestDestination(pr: { headRefName: string; baseRefName: string; crossRepository?: boolean }): string {
+  return pr.crossRepository === false ? pr.headRefName : pr.baseRefName;
+}
+
+/**
+ * A part elsewhere on the map the user kept out of a build: its name, the files it is made of, and
+ * the folders that hold only its files (a new file there is part of it too).
+ */
+export interface KeptOutPart {
+  name: string;
+  files: string[];
+  dirs?: string[];
+}
+
+const slash = (p: string) => p.replace(/\\/g, "/");
+// Windows and macOS file systems usually ignore case: "Src/Data/DB.ts" is src/data/db.ts there.
+const pathKey = (p: string) => (process.platform === "win32" || process.platform === "darwin" ? slash(p).toLowerCase() : slash(p));
+
+/** Paths in `git status` (unquoted and NUL-separated, so any name reads as it is; a rename gives both). */
+async function changedPaths(repoPath: string): Promise<string[] | null> {
+  const res = await runCmd("git", ["-c", "core.quotePath=false", "status", "--porcelain", "-z", "--untracked-files=all"], repoPath);
+  if (res.code !== 0) return null;
+  const tokens = res.stdout.split("\0");
+  const paths: string[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]!;
+    if (token.length < 4) continue;
+    paths.push(slash(token.slice(3)));
+    // A rename or copy is followed by its old path, on its own.
+    if (token[0] === "R" || token[0] === "C") paths.push(slash(tokens[(i += 1)] ?? ""));
+  }
+  return paths.filter(Boolean);
+}
+
+/** Each path's content now (null when it is not there), to see what an agent changed in place. */
+function contentPrint(repoPath: string, paths: Iterable<string>): Map<string, string | null> {
+  const print = new Map<string, string | null>();
+  for (const file of paths) {
+    try {
+      print.set(slash(file), createHash("sha1").update(fs.readFileSync(path.join(repoPath, file))).digest("hex"));
+    } catch {
+      print.set(slash(file), null);
+    }
+  }
+  return print;
+}
+
+/** The files the commits after `from` up to `to` touch, or null when `to` does not come from `from` or Git can't say. */
+async function committedPaths(repoPath: string, from: string, to: string): Promise<string[] | null> {
+  const fromStart = await runCmd("git", ["--no-replace-objects", "merge-base", "--is-ancestor", from, to], repoPath);
+  if (fromStart.code !== 0) return null;
+  const log = await runCmd(
+    "git",
+    ["--no-replace-objects", "-c", "core.quotePath=false", "log", "--format=", "--name-only", "-z", "--no-renames", "-m", `${from}..${to}`],
+    repoPath
+  );
+  return log.code === 0 ? log.stdout.split("\0").filter(Boolean).map(slash) : null;
+}
+
+/** The kept-out parts any of these changed paths belong to (a file of theirs, or a new one in their folders), by name. */
+export function partsTouched(keepOut: readonly KeptOutPart[], changed: readonly string[]): string[] {
+  const paths = changed.map(pathKey);
+  return keepOut
+    .filter((part) => {
+      const files = new Set(part.files.map(pathKey));
+      const dirs = new Set((part.dirs ?? []).map(pathKey));
+      const under = (p: string) => {
+        for (let dir = path.posix.dirname(p); dir !== "." && dir !== "/" && dir !== ""; dir = path.posix.dirname(dir)) if (dirs.has(dir)) return true;
+        return false;
+      };
+      return paths.some((p) => files.has(p) || under(p));
+    })
+    .map((part) => part.name);
+}
 export async function executeAgentChanges(
   snapshot: MoleCodeSnapshot,
   req: ApplyChangesRequest,
   onProgress: (state: AgentRunState) => void,
   customApplier?: CustomChangeApplier,
   /** Where the copy starts and which branch the PR targets: the code the user reviewed, when known. */
-  place?: { startPoint: string; targetBranch: string }
+  place?: { startPoint: string; targetBranch: string },
+  /** Parts the user kept out of the build: a change to any of their files stops it before anything is kept. */
+  keepOut: KeptOutPart[] = []
 ): Promise<AgentRunState> {
   const runId = randomUUID().slice(0, 8);
   const items: PinnedChangeItem[] = [];
@@ -912,7 +995,49 @@ export async function executeAgentChanges(
   if (req.mode === "local") {
     try {
       emit("Running coding agent on working tree...", "Invoking coding agent in local checkout.", "changing");
-      await runCodingCliInDir(snapshot.target.repoPath);
+      // The working tree may hold the user's own edits: what the agent did is what changed while it ran
+      // (a kept-out file, or anything already changed or new in a kept-out part, whose content moved; a
+      // path that became changed; and any commit it made).
+      const root = snapshot.target.repoPath;
+      let before: { head: string; status: Set<string>; print: Map<string, string | null> } | null = null;
+      if (keepOut.length > 0) {
+        const head = (await runCmd("git", ["rev-parse", "HEAD"], root)).stdout.trim();
+        const status = await changedPaths(root);
+        // What the tree held before can't be read: the agent can't be held to the parts kept out, so it doesn't run.
+        if (status === null || !head) {
+          state.status = "failed";
+          state.finishedAt = new Date().toISOString();
+          state.error = "Could not read your working tree, so the agent did not run.";
+          state.failure = "git";
+          emit("Working tree could not be read", state.error, "failed");
+          return state;
+        }
+        const watched = [...keepOut.flatMap((p) => p.files), ...status.filter((p) => partsTouched(keepOut, [p]).length > 0)];
+        before = { head, status: new Set(status), print: contentPrint(root, watched) };
+      }
+      await runCodingCliInDir(root);
+      if (before) {
+        const { print, status } = before;
+        const after = await changedPaths(root);
+        const head = (await runCmd("git", ["rev-parse", "HEAD"], root)).stdout.trim();
+        const committed = head === before.head ? [] : await committedPaths(root, before.head, head);
+        const now = contentPrint(root, print.keys());
+        const changed = [
+          ...[...print].filter(([file, hash]) => now.get(file) !== hash).map(([file]) => file),
+          ...(after ?? []).filter((p) => !print.has(p) && !status.has(p)),
+          ...(committed ?? [])
+        ];
+        // Unreadable status, or commits that can't be read: not taken on trust.
+        const touched = after === null || committed === null ? keepOut.map((p) => p.name) : partsTouched(keepOut, changed);
+        if (touched.length > 0) {
+          state.status = "failed";
+          state.finishedAt = new Date().toISOString();
+          state.error = `The agent changed ${touched.join(", ")}, which you kept out of the build; its changes are left in your working tree for you to look at.`;
+          state.failure = "outOfScopeLocal";
+          emit("Agent changed a part kept out of the build", state.error, "failed");
+          return state;
+        }
+      }
       state.status = "succeeded";
       state.finishedAt = new Date().toISOString();
       emit("Changes applied to local working tree", "Working tree updated successfully.", "done");
@@ -938,6 +1063,8 @@ export async function executeAgentChanges(
 
   fs.mkdirSync(path.dirname(worktreeDir), { recursive: true });
   let failure: NonNullable<AgentRunState["failure"]> = "git";
+  // Set when the change is refused after it was committed: the branch then goes too.
+  let dropBranch = false;
 
   try {
     emit(
@@ -984,7 +1111,15 @@ export async function executeAgentChanges(
           failure = "prMoved";
           throw new Error(`Pull request #${pr.number} moved from ${reviewed.slice(0, 12)} to ${live.slice(0, 12)} since the draft was reviewed.`);
         }
-      }      baseBranch = baseBranch.replace(/^origin\//, "");
+        const into = pullRequestDestination(pr);
+        // Said whenever it may be a fork, even when its base shares the branch's name.
+        if (pr.crossRepository !== false) {
+          state.logs.push(`Pull request #${pr.number} may come from another repository, so the change goes into ${into} as a new pull request, which also carries the commits of #${pr.number}.`);
+          baseBranch = into;
+          state.intoDefault = into;
+        }
+      }
+      baseBranch = baseBranch.replace(/^origin\//, "");
       if (!(await onRemote(baseBranch))) {
         const fallback = snapshot.target.defaultBranch;
         if (!(await onRemote(fallback))) {
@@ -1013,6 +1148,8 @@ export async function executeAgentChanges(
     if (wtAdd.code !== 0) {
       throw new Error(`Failed to create Git worktree: ${wtAdd.stderr}`);
     }
+    // What the copy starts from: whatever the agent does (commits included), the change is measured from here.
+    const startSha = (await runCmd("git", ["rev-parse", "HEAD"], worktreeDir)).stdout.trim();
 
     emit("Running autonomous coding agent in isolated worktree...", "Agent modifying files...", "changing");
     try {
@@ -1023,8 +1160,9 @@ export async function executeAgentChanges(
     }
 
     emit("Checking the changes...", undefined, "checking");
-    const statusRes = await runCmd("git", ["status", "--porcelain"], worktreeDir);
-    if (!statusRes.stdout.trim()) {
+    const statusRes = await runCmd("git", ["status", "--porcelain", "--untracked-files=all"], worktreeDir);
+    const agentCommitted = (await runCmd("git", ["rev-parse", "HEAD"], worktreeDir)).stdout.trim() !== startSha;
+    if (!statusRes.stdout.trim() && !agentCommitted) {
       failure = "nothingChanged";
       throw new Error("Agent finished without producing any file changes.");
     }
@@ -1036,25 +1174,51 @@ export async function executeAgentChanges(
       req.title?.trim() || `MoleCode: ${items[0].targetLabel}`.slice(0, 72);
     const commitMsg = `${commitTitle}\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
 
-    const commitRes = await runCmd(
-      "git",
-      [
-        "-c",
-        "user.name=MoleCode Agent",
-        "-c",
-        "user.email=molecode@users.noreply.github.com",
-        "commit",
-        "-m",
-        commitMsg
-      ],
-      worktreeDir
-    );
-    if (commitRes.code !== 0) {
-      throw new Error(`Git commit failed: ${commitRes.stderr || commitRes.stdout}`);
+    if (statusRes.stdout.trim()) {
+      const commitRes = await runCmd(
+        "git",
+        [
+          "-c",
+          "user.name=MoleCode Agent",
+          "-c",
+          "user.email=molecode@users.noreply.github.com",
+          "commit",
+          "-m",
+          commitMsg
+        ],
+        worktreeDir
+      );
+      if (commitRes.code !== 0) {
+        throw new Error(`Git commit failed: ${commitRes.stderr || commitRes.stdout}`);
+      }
     }
 
-    const shaRes = await runCmd("git", ["rev-parse", "HEAD"], worktreeDir);
-    const commitSha = shaRes.stdout.trim();
+    // What is published is one commit, resolved once: it is checked, and that same commit is what the
+    // branch points at and what is pushed.
+    const commitSha = (await runCmd("git", ["rev-parse", "HEAD"], worktreeDir)).stdout.trim();
+
+    // The commit published comes from the code that was reviewed, whatever the agent did to history.
+    // The parts the user kept out stay out: every commit that would be published (the agent's own
+    // included, even one a later commit undid) is checked before anything leaves this machine, and a
+    // hit keeps nothing.
+    const published = await committedPaths(worktreeDir, startSha, commitSha);
+    if (published === null) {
+      dropBranch = true;
+      throw new Error("The agent's work could not be traced back to the code you reviewed, so nothing was kept.");
+    }
+    if (keepOut.length > 0) {
+      const touched = partsTouched(keepOut, published);
+      if (touched.length > 0) {
+        dropBranch = true;
+        failure = "outOfScope";
+        throw new Error(`The agent changed ${touched.join(", ")}, which you kept out of the build.`);
+      }
+    }
+
+    // The branch points at the checked commit, and the push names that commit itself, never a ref that
+    // could have moved since.
+    const pinned = await runCmd("git", ["update-ref", `refs/heads/${branchName}`, commitSha], worktreeDir);
+    if (pinned.code !== 0) throw new Error(`Could not keep the change on ${branchName}: ${pinned.stderr.trim()}`);
     state.branchName = branchName;
     state.commitSha = commitSha;
 
@@ -1063,7 +1227,7 @@ export async function executeAgentChanges(
       emit(`Pushing branch ${branchName} to origin...`, `Pushing ${branchName}...`, "publishing");
       const pushRes = await runCmd(
         "git",
-        ["push", "-u", "origin", branchName],
+        ["push", "origin", `${commitSha}:refs/heads/${branchName}`],
         worktreeDir,
         45000
       );
@@ -1118,5 +1282,7 @@ export async function executeAgentChanges(
     } catch {
       // Ignore temp cleanup error
     }
+    // A refused change is not kept anywhere, not even as a local branch.
+    if (dropBranch) await runCmd("git", ["branch", "-D", branchName], repoPath, 15000);
   }
 }

@@ -189,6 +189,8 @@ export interface PullRequestSummary {
   state: string;
   headRefName: string;
   baseRefName: string;
+  /** Opened from another repository (a fork); undefined when the forge didn't say. */
+  crossRepository?: boolean;
   url: string;
   additions?: number;
   deletions?: number;
@@ -580,6 +582,24 @@ export interface DesignDraft {
    * fit the level or the rest of the draft), by summary: said once, on the revision that lost them.
    */
   lostHandEdits?: string[];
+  /**
+   * Parts elsewhere on the map (off the draft's level) the change would also need code in, as the AI
+   * said, with why. The build may touch one only once the user includes it (`included`).
+   */
+  alsoAffects?: Array<{
+    layerId: string;
+    why: string;
+    included?: boolean;
+    /** The part's code when it was included: a yes holds only for that code. */
+    includedPrint?: string;
+  }>;
+  /** Parts the user had let the build change whose reason or code changed since: asked again, said once. */
+  askedAgain?: string[];
+  /**
+   * Parts elsewhere a revision named that the latest one no longer does (layer ids). The user never
+   * let the build into them under the newest reason, so the build still keeps out of them.
+   */
+  keptOut?: string[];
 }
 
 /** The draft as the user saw it when they changed it: which revision, on which view. */
@@ -650,7 +670,7 @@ export interface AgentRunState {
   /** Where the run is, for a plain progress line: a copy, the agent, the checks, the pull request. */
   phase?: "preparing" | "changing" | "checking" | "publishing" | "done" | "failed";
   /** Why a failed run stopped, for one plain sentence (the technical error stays in `error`). */
-  failure?: "nothingChanged" | "agent" | "git" | "draft" | "destination" | "prNotOpened" | "prMoved" | "prUnverified" | "busy";
+  failure?: "nothingChanged" | "agent" | "git" | "draft" | "destination" | "prNotOpened" | "prMoved" | "prUnverified" | "outOfScope" | "outOfScopeLocal" | "busy";
   /** The branch the pull request went into when it is not the one the map showed (that one is not on the repository). */
   intoDefault?: string;
   branchName?: string;

@@ -117,6 +117,119 @@
   }
 }
 
+/* "Also affects …": parts elsewhere on the map the change needs; said here, never drawn. */
+.fl-draft-bar-also {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 340px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px dashed var(--fl-amber-border);
+  background: transparent;
+  color: var(--fl-amber);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fl-draft-also-label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3em;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.fl-draft-also-label bdi {
+  min-width: 0;
+  overflow: hidden;
+}
+.fl-draft-also-label bdi > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-draft-also-popover {
+  overflow-y: auto;
+}
+.fl-draft-bar-also:hover,
+.fl-draft-bar-also[aria-expanded="true"] {
+  border-style: solid;
+}
+.fl-draft-bar-also:focus-visible {
+  outline: 2px solid var(--fl-amber);
+  outline-offset: 1px;
+}
+.fl-draft-also-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--fl-amber);
+}
+@media (max-width: 900px) {
+  .fl-draft-bar-also {
+    max-width: 150px;
+  }
+}
+.fl-draft-also-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fl-draft-also-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--fl-border-subtle);
+}
+.fl-draft-also-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+.fl-draft-also-name b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fl-draft-also-name .fl-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.fl-draft-also-where {
+  font-size: 11.5px;
+  color: var(--fl-text-muted);
+}
+.fl-draft-also-why {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--fl-text-secondary);
+}
+.fl-draft-also-include {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.fl-draft-also-include input {
+  accent-color: #f59e0b;
+}
+
 .fl-draft-popover {
   position: fixed;
   z-index: 60;

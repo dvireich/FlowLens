@@ -478,6 +478,39 @@ for (const language of LANGUAGES) {
         await page.waitForTimeout(600);
         expect(await page.getByText(t("design.bar.undone")).count()).toBe(0);
         await page.unroute("**/api/draft/undo");
+
+        // A refusal that arrives after the switch is about a draft no longer shown: not said either.
+        await fetch(`${server!.url}api/target`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ kind: "working", input: "" })
+        });
+        await expect(page.getByTestId("chrome-topbar")).not.toContainText("other");
+        await page.getByTestId("draft-tweak-cut").first().click();
+        await expect(undo).toBeEnabled();
+        let refuse!: () => void;
+        const refusal = new Promise<void>((resolve) => (refuse = resolve));
+        await page.route("**/api/draft/undo", async (route) => {
+          await refusal;
+          await route.fulfill({
+            status: 409,
+            contentType: "application/json",
+            body: JSON.stringify({ error: t("design.errors.draftChanged"), errors: [{ code: "draftChanged" }] })
+          });
+        });
+        const refused = page.waitForResponse((r) => r.url().endsWith("/api/draft/undo"));
+        await undo.click();
+        await fetch(`${server!.url}api/target`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ kind: "branch", branch: "other" })
+        });
+        await expect(page.getByTestId("chrome-topbar")).toContainText("other");
+        refuse();
+        await refused;
+        await page.waitForTimeout(600);
+        expect(await page.getByText(t("design.errors.draftChanged")).count()).toBe(0);
+        await page.unroute("**/api/draft/undo");
         await resetToWorkingTree();
       });
     }

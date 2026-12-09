@@ -24,6 +24,8 @@ export type DesignValidation = { ok: true; delta: DesignDelta } | { ok: false; e
 export const MAX_NAME_LENGTH = 60;
 export const MAX_PURPOSE_LENGTH = 240;
 export const MAX_INTENT_LENGTH = 2000;
+/** Files of a part elsewhere the agent's brief lists by name. */
+const BRIEF_FILES_SHOWN = 12;
 
 const clean = (text: unknown): string => (typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "");
 const cleanList = (list: unknown): string[] =>
@@ -696,7 +698,11 @@ export function resolveDraftForAgent(
  * What the agent reads before the edits: the reviewed edits are the change, the engineer's words
  * only constrain how it is made, and what they dropped stays out even if their words asked for it.
  */
-export function draftBriefInstruction(draft: DesignDraft): string {
+export function draftBriefInstruction(
+  draft: DesignDraft,
+  nameOf: (layerId: string) => string = (id) => id,
+  filesOf: (layerId: string) => string[] = () => []
+): string {
   const lines = [
     "The engineer reviewed the design edits that follow on their architecture map and approved them. Build exactly those edits: they are the whole change."
   ];
@@ -708,6 +714,29 @@ export function draftBriefInstruction(draft: DesignDraft): string {
   }
   if (draft.dropped && draft.dropped.length > 0) {
     lines.push("The engineer looked at these changes and dropped them. Do not make them:", ...draft.dropped.map((d) => `- ${d.summary}`));
+  }
+  // Parts elsewhere on the map: only the ones the engineer let in may be changed, and only for this.
+  const also = draft.alsoAffects ?? [];
+  // Which code a part is, so the agent need not guess from its name.
+  const codeOf = (layerId: string): string => {
+    const files = filesOf(layerId);
+    if (files.length === 0) return "";
+    const shown = files.slice(0, BRIEF_FILES_SHOWN).join(", ");
+    return files.length > BRIEF_FILES_SHOWN ? `. Its code: ${shown} and ${files.length - BRIEF_FILES_SHOWN} more files` : `. Its code: ${shown}`;
+  };
+  const included = also.filter((a) => a.included);
+  const excluded = also.filter((a) => !a.included);
+  if (included.length > 0) {
+    lines.push(
+      "The engineer let the change reach into these parts elsewhere in the code, only as far as it needs:",
+      ...included.map((a) => `- ${nameOf(a.layerId)} (layer ${a.layerId}): ${a.why}${codeOf(a.layerId)}`)
+    );
+  }
+  if (excluded.length > 0) {
+    lines.push(
+      "Do not change the code of these parts; the engineer kept the change out of them. If the edits cannot be made without them, change nothing there and say so in your summary:",
+      ...excluded.map((a) => `- ${nameOf(a.layerId)} (layer ${a.layerId})${codeOf(a.layerId)}`)
+    );
   }
   return lines.join("\n");
 }

@@ -5485,6 +5485,23 @@ textarea {
   flex-shrink: 0;
 }
 
+/* How many parts the draft also needs are in a level on the way (a count, unlike the change dot). */
+.fl-stair-also-dot,
+.fl-strata-also-dot {
+  flex-shrink: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--fl-amber);
+  color: #1c1300;
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 16px;
+  text-align: center;
+}
+
 /* Sheet toggles: count pills along the bottom edge of the slab you are on */
 .fl-stair-sheets {
   display: flex;

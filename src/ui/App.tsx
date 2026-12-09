@@ -37,6 +37,7 @@ import {
   requestDraft,
   reviewDraftEdit,
   tweakDraft,
+  includeAlsoAffected,
   undoDraft,
   retryArchitectureRead,
   saveSettings,
@@ -135,6 +136,10 @@ import { resolveFallbackLayersFromSnapshot } from "./worldLayoutEngine";
 
 /** How long the AI's map fades in when it takes the place of the wait. */
 const MAP_ARRIVE_MS = 420;
+/** How long a passing notice stays. */
+const TOAST_MS = 2200;
+/** About an unhurried reading pace, for notices that say something the user must take in. */
+const READ_MS_PER_CHAR = 60;
 
 const SettingsModal = lazy(() =>
   import("./components/SettingsModal").then((m) => ({
@@ -238,9 +243,12 @@ export function App() {
   }, []);
   /** A request or a redraw that could not keep a change the user drew says which, once. */
   const sayLostHandEdits = (next: DesignDraft | null) => {
-    if (next?.lostHandEdits?.length) {
-      showTransientInfo(t("design.bar.handEditsLost", { list: next.lostHandEdits.join(t("design.popover.listSeparator")) }));
-    }
+    const said: string[] = [];
+    if (next?.lostHandEdits?.length) said.push(t("design.bar.handEditsLost", { list: next.lostHandEdits.join(t("design.popover.listSeparator")) }));
+    // A yes to a part elsewhere that no longer holds (its reason or its files changed): asked again, out loud.
+    if (next?.askedAgain?.length) said.push(t("design.also.askedAgain", { list: next.askedAgain.join(t("design.popover.listSeparator")) }));
+    // One toast says both, and stays long enough to read.
+    if (said.length > 0) showTransientInfo(said.join(" "), { readable: true });
   };
   /** Draft compares with Now (the map as it is) without moving the camera. */
   const [draftView, setDraftView] = useState<DraftView>("draft");
@@ -331,12 +339,14 @@ export function App() {
     }, 4500);
   }, []);
 
-  const showTransientInfo = useCallback((message: string) => {
+  const showTransientInfo = useCallback((message: string, opts?: { readable?: boolean }) => {
     const toast = { message };
     setToastInfo(toast);
+    // A sentence the user must take in stays about as long as it takes to read.
+    const ms = opts?.readable ? Math.max(TOAST_MS, message.length * READ_MS_PER_CHAR) : TOAST_MS;
     window.setTimeout(() => {
       setToastInfo((curr) => (curr === toast ? null : curr));
-    }, 2200);
+    }, ms);
   }, []);
 
   const loadInitial = useCallback(async () => {
@@ -1513,7 +1523,12 @@ export function App() {
   const changeShownDraft = useCallback(
     async (send: (seen: DraftSeen) => Promise<DesignDraft | null>, done?: string) => {
       const seen = seenDraft();
-      if (!seen || drafting || applyingAgent || draftChangeBusyRef.current) return;
+      if (!seen || drafting || applyingAgent) return;
+      // A change made while the last one is still on its way is not lost without a word.
+      if (draftChangeBusyRef.current) {
+        showTransientInfo(t("design.bar.stillSaving"));
+        return;
+      }
       draftChangeBusyRef.current = true;
       setOpenMark(null);
       let waitsForRender = false;
@@ -1541,7 +1556,10 @@ export function App() {
           }
         }
       } catch (err) {
-        showTransientError(err instanceof Error ? err.message : t("design.errors.draftFailed"));
+        // Said only on the view it was made on: after a switch it is about a draft no longer shown.
+        if (shownViewRef.current === seen.target) {
+          showTransientError(err instanceof Error ? err.message : t("design.errors.draftFailed"));
+        }
       } finally {
         if (!waitsForRender) draftChangeBusyRef.current = false;
       }
@@ -1560,6 +1578,30 @@ export function App() {
     [changeShownDraft]
   );
   const handleDrawnTweak = useCallback((delta: DesignDelta) => void handleTweakDraft(delta), [handleTweakDraft]);
+
+  /** The parts elsewhere on the map the draft says it also needs, as the draft bar names them. */
+  const alsoAffected = useMemo(() => {
+    if (!draft?.alsoAffects?.length || !archIndex) return [];
+    return draft.alsoAffects.flatMap((a) => {
+      const layer = archIndex.byId.get(a.layerId);
+      if (!layer) return [];
+      const around = layerPathIds(archIndex, a.layerId)
+        .slice(0, -1)
+        .map((id) => archIndex.byId.get(id)?.name ?? id);
+      return [{ layerId: a.layerId, name: layer.name, path: around.join(" › "), why: a.why, included: Boolean(a.included) }];
+    });
+  }, [draft, archIndex]);
+  const handleIncludeAlsoAffected = useCallback(
+    (layerId: string, include: boolean) => {
+      // The ticked box beside the part is the answer: no toast over the popover saying it again.
+      return changeShownDraft((seen) => includeAlsoAffected(layerId, include, seen));
+    },
+    [changeShownDraft]
+  );
+  const handleShowAlsoAffected = useCallback(
+    (layerId: string) => handleAnswerLink({ kind: "layer", id: layerId, label: archIndex?.byId.get(layerId)?.name ?? layerId }),
+    [archIndex, handleAnswerLink]
+  );
 
   const handleDiscardDraft = useCallback(async () => {
     setOpenMark(null);
@@ -2064,7 +2106,7 @@ export function App() {
           onOpenRecent={(r) => void handleSwitchTarget(recentTargetPayload(r))}
           architecture={
             archModel
-              ? { model: archModel, focusPath, onGoTo: goToLayer }
+              ? { model: archModel, focusPath, onGoTo: goToLayer, alsoAffected: draft && !draft.stale ? alsoAffected.map((a) => a.layerId) : undefined }
               : undefined
           }
           scenarios={scenarios}
@@ -2134,6 +2176,11 @@ export function App() {
                 onDiscard={() => void handleDiscardDraft()}
                 onUndo={() => void handleUndoDraft()}
                 connectingFrom={connectingFrom}
+                also={
+                  alsoAffected.length > 0
+                    ? { parts: alsoAffected, onInclude: handleIncludeAlsoAffected, onShow: handleShowAlsoAffected }
+                    : undefined
+                }
                 onRedraw={() => void handleRedrawDraft()}
                 branchOnly={snapshot.target.forge.provider === "local"}
                 elsewhere={draftElsewhere}

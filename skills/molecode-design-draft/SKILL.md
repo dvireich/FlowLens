@@ -40,6 +40,9 @@ You are given the level of the map they are looking at: its layers, what each is
 9. **Write in the requested language the way a native senior engineer would.**
    - *Why:* Names, the understanding line and reasons are read by someone who thinks in that language. Keep code identifiers and paths as written, keep the technical terms engineers normally say in English (API, PR, cache) in English, and never mix languages otherwise.
 
+10. **Say where else the code would have to change, but draw only here.**
+   - *Why:* A change drawn on one level sometimes needs code in a part that lives elsewhere on the map (a caller in another layer that must pass a new value, a shared type two places use). Your colleague must decide whether the build may touch it, so name each such part from `elsewhere` in `alsoAffects` with one plain line saying why. Name only parts the change truly needs, at most three, and never one on this level: those are drawn as edits.
+
 ## Single Decision Question
 
 > *"If I drew exactly these marks on the whiteboard and said this sentence, would my colleague say 'yes, that is what I meant', with nothing to take back?"*

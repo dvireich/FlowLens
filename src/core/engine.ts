@@ -9,7 +9,8 @@ import {
   type CustomQuestionRunner,
   type DeepQuestionOptions,
   detectEnvironmentCapabilities,
-  executeAgentChanges
+  executeAgentChanges,
+  type KeptOutPart
 } from "./agent-bridge.js";
 import {
   applySemanticEnrichmentToSnapshot,
@@ -61,7 +62,7 @@ import {
 } from "./design-draft.js";
 import { buildDraftOperationInput, fitSentence, runDraftOperation, type DraftOperationEdit } from "./draft-operation.js";
 
-import { ARCHITECTURE_ROOT_ID, findArchitectureLayer } from "./architecture-model.js";
+import { ARCHITECTURE_ROOT_ID, filesInLayer, findArchitectureLayer } from "./architecture-model.js";
 import { synthesizeMainSystemFlow } from "./flow-synthesizer.js";
 import { isInAnalysisIgnoredDir } from "./git-utils.js";
 import { detectImprovements } from "./improvements.js";
@@ -147,6 +148,34 @@ import {
   type Translator
 } from "../i18n/index.js";
 
+/**
+ * A part the user kept out of a build, as the build checks it: its files, and the folders only its
+ * files are in, all the way down (an agent's new file anywhere under one belongs to it too).
+ */
+export function keptOutPartOf(layer: ArchitectureLayerNode, model: ArchitectureModel): KeptOutPart {
+  const files = filesInLayer(layer);
+  const own = new Set(files);
+  const foldersOf = (file: string): string[] => {
+    const folders: string[] = [];
+    for (let dir = path.posix.dirname(file.replace(/\\/g, "/")); dir !== "." && dir !== "/" && dir !== ""; dir = path.posix.dirname(dir)) folders.push(dir);
+    return folders;
+  };
+  const shared = new Set(model.layers.flatMap(filesInLayer).filter((f) => !own.has(f)).flatMap(foldersOf));
+  const owned = new Set(files.flatMap(foldersOf).filter((d) => !shared.has(d)));
+  // The top owned folder is enough: the build checks a new path against every folder above it.
+  return { name: layer.name, files, dirs: [...owned].filter((d) => !owned.has(path.posix.dirname(d))) };
+}
+
+/** Whether words say a name, as a whole word: "Api" is not in "rapid", nor "Core" in "score". */
+function mentionsName(words: string, name: string): boolean {
+  const word = name.toLocaleLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return name.length >= 3 && new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, "u").test(words.toLocaleLowerCase());
+}
+
+/** Which code a part elsewhere is, so a yes to changing it holds only for the code the user saw. */
+function partPrint(layer: ArchitectureLayerNode | undefined): string {
+  return layer ? createHash("sha1").update(filesInLayer(layer).slice().sort().join("\n")).digest("hex").slice(0, 16) : "";
+}
 /** How many revisions of a draft Undo can step back through. */
 const MAX_DRAFT_REVISIONS = 20;
 
@@ -155,6 +184,33 @@ function draftForScreen(draft: DesignDraft | undefined): DesignDraft | undefined
   if (!draft) return undefined;
   const { history, ...rest } = draft;
   return { ...rest, undoable: history?.length ?? 0 };
+}
+
+/**
+ * A yes to a part elsewhere holds only for the files it had when the user said it: once the part
+ * holds other files, the map shows it as not included, as the build treats it.
+ */
+function withLiveInclusions(draft: DesignDraft | undefined, model: ArchitectureModel | undefined): DesignDraft | undefined {
+  if (!draft?.alsoAffects || !model) return draft;
+  const live = (a: NonNullable<DesignDraft["alsoAffects"]>[number]) =>
+    !a.included || a.includedPrint === partPrint(findArchitectureLayer(model, a.layerId));
+  return draft.alsoAffects.every(live) ? draft : { ...draft, alsoAffects: draft.alsoAffects.map((a) => (live(a) ? a : { ...a, included: false })) };
+}
+
+/**
+ * Where a build of the draft may reach, as its brief and its check take it: a part the user let in only
+ * while it holds the files they said yes to, and every part named before and never let in kept out,
+ * also when the AI stopped naming it.
+ */
+export function draftReach(draft: DesignDraft, model: ArchitectureModel): DesignDraft {
+  const named = new Set((draft.alsoAffects ?? []).map((a) => a.layerId));
+  return {
+    ...draft,
+    alsoAffects: [
+      ...(withLiveInclusions(draft, model)?.alsoAffects ?? []),
+      ...(draft.keptOut ?? []).filter((id) => !named.has(id)).map((layerId) => ({ layerId, why: "" }))
+    ]
+  };
 }
 
 export interface MoleCodeEngineOptions {
@@ -970,7 +1026,7 @@ export class MoleCodeEngine extends EventEmitter {
       pinnedChanges: [...this.pinnedChanges],
       activeAgentRun: this.activeAgentRun,
       architecture: this.architecture && refinement ? { ...this.architecture, refinement } : this.architecture,
-      designDraft: draftForScreen(this.draftOf(base.target.repoPath))
+      designDraft: withLiveInclusions(draftForScreen(this.draftOf(base.target.repoPath)), this.architecture)
     };
     // A snapshot re-composed from one on screen (a draft, a build's progress) belongs to the same
     // reading of the code as it; a new view belongs to the reading it was built from.
@@ -1221,7 +1277,13 @@ export class MoleCodeEngine extends EventEmitter {
       requests: [...earlier, intent],
       language,
       ...(usable
-        ? { current: { understood: usable.understood, edits: usable.edits.map((e) => ({ delta: e.delta, reason: e.reason })) } }
+        ? {
+            current: {
+              understood: usable.understood,
+              edits: usable.edits.map((e) => ({ delta: e.delta, reason: e.reason })),
+              ...(usable.alsoAffects?.length ? { alsoAffects: usable.alsoAffects.map(({ layerId, why }) => ({ layerId, why })) } : {})
+            }
+          }
         : {}),
       dropped
     });
@@ -1262,12 +1324,28 @@ export class MoleCodeEngine extends EventEmitter {
     let understood: string;
     let edits: DesignDraftEdit[];
     let source: DesignDraft["source"];
+    // Parts elsewhere the change needs: what the AI says now, keeping the user's say on each it keeps.
+    let alsoAffects = (redraw ?? usable)?.alsoAffects ?? [];
+    // A part named before stays kept out when the AI stops naming it: the user never said yes under the new reason.
+    let keptOut = (redraw ?? usable)?.keptOut ?? [];
+    const askedAgain: string[] = [];
     // The model answered, but not with changes that fit this level: the draft stays as it was.
     if (result && !result.approved && !result.noModel) return this.draftError([{ code: "draftUnclear" }]);
     if (result?.approved && result.output) {
       understood = result.output.understood;
       edits = result.output.edits.filter((e) => !droppedExact.has(designEffectKey(e.delta))).map(toEdit);
       source = "ai";
+      // The user's yes holds only for what they said yes to: a part the AI now needs for another reason is asked again.
+      const included = new Map(alsoAffects.filter((a) => a.included).map((a) => [a.layerId, a]));
+      alsoAffects = (result.output.alsoAffects ?? []).map((a) => {
+        const yes = included.get(a.layerId);
+        const print = partPrint(findArchitectureLayer(model, a.layerId));
+        if (yes && yes.why === a.why && yes.includedPrint === print) return { ...a, included: true, includedPrint: print };
+        if (yes) askedAgain.push(findArchitectureLayer(model, a.layerId)?.name ?? a.layerId);
+        return a;
+      });
+      const named = new Set(alsoAffects.map((a) => a.layerId));
+      keptOut = [...new Set([...keptOut, ...((redraw ?? usable)?.alsoAffects ?? []).map((a) => a.layerId)])].filter((id) => !named.has(id));
     } else {
       // A draft the AI drew is not turned back into the words it came from: it waits for a model.
       if (redraw && redraw.source === "ai") return this.draftError([{ code: "draftFailed" }]);
@@ -1313,6 +1391,9 @@ export class MoleCodeEngine extends EventEmitter {
       ...(dropped.length > 0 ? { dropped } : {}),
       ...(baseCommit ? { baseCommit } : {}),
       ...(carried.lost.length > 0 ? { lostHandEdits: carried.lost } : {}),
+      ...(alsoAffects.length > 0 ? { alsoAffects } : {}),
+      ...(askedAgain.length > 0 ? { askedAgain } : {}),
+      ...(keptOut.length > 0 ? { keptOut } : {}),
       mapPrint: architectureFingerprint(model)
     };
     if (edits.length === 0) return this.draftError([{ code: "draftEmpty" }]);
@@ -1623,12 +1704,41 @@ export class MoleCodeEngine extends EventEmitter {
         e.delta.fromId === hand.delta.fromId &&
         e.delta.toId === hand.delta.toId;
       // Only a request about it may change it: then the model's new version of it stands. A request
-      // about it that simply leaves it out takes it out, but says so (Undo brings it back).
-      // Turning it back into what the AI first proposed is not a new version: the hand edit stays.
-      const revertsToAi = (e: DesignDraftEdit) =>
-        hand.aiDelta !== undefined && designEditKey(e.delta) === aiKey && JSON.stringify(e.delta) === JSON.stringify(hand.aiDelta);
-      if (request && this.requestTouches(request, hand.delta, model) && !edits.some(revertsToAi)) {
-        if (!edits.some((e) => sameEdit(e) || opposite(e))) lost.push(hand.summary);
+      // about it that simply leaves it out takes it out, but says so (Undo brings it back). A name the
+      // user chose changes only when the request names the layer; pointing at it changes the rest.
+      const touch = request ? this.requestTouch(request, hand.delta, model) : null;
+      if (touch) {
+        const theirs = edits.find(sameEdit);
+        if (!theirs && !edits.some(opposite)) {
+          lost.push(hand.summary);
+          continue;
+        }
+        const handName = "name" in hand.delta ? hand.delta.name : undefined;
+        // Back to the name the AI first gave it is never a quiet undo of the user's name: only a
+        // request that says that name itself asks for it, whichever layer it names.
+        const aiName = hand.aiDelta && "name" in hand.aiDelta ? hand.aiDelta.name : undefined;
+        const revertsToAi = Boolean(theirs && aiName !== undefined && "name" in theirs.delta && theirs.delta.name === aiName && !mentionsName(request!.intent, aiName));
+        if ((touch === "points" || revertsToAi) && theirs && handName !== undefined && "name" in theirs.delta && theirs.delta.name !== handName) {
+          const named = { ...theirs.delta, name: handName } as DesignDelta;
+          const others = edits.filter((e) => e !== theirs && !sameEdit(e));
+          const check = validateDesignDelta(named, model, movedAwayBy(others.map((e) => e.delta)));
+          // The name must still fit with the rest of the new draft (no other layer given it meanwhile).
+          if (
+            !check.ok ||
+            findDraftConflicts([...others.map((e) => e.delta), check.delta], layersOnLevel(model, levelId), memberModules(model)).length > 0
+          ) {
+            lost.push(hand.summary);
+            continue;
+          }
+          const kept: DesignDraftEdit = {
+            ...this.makeEdit(check.delta, theirs.reason, model, createTranslator(this.getLanguage())),
+            id: hand.id,
+            byUser: true,
+            kept: true,
+            aiDelta: hand.aiDelta ?? theirs.delta
+          };
+          edits = [...others, kept];
+        }
         continue;
       }
       // Anything else the model did to it is undone: the hand drawing wins.
@@ -1647,23 +1757,48 @@ export class MoleCodeEngine extends EventEmitter {
     return { edits, lost };
   }
 
-  /** Whether a request is about the layers a change touches: it points at one, or names one. */
-  private requestTouches(request: { intent: string; scope: DraftScope }, delta: DesignDelta, model: ArchitectureModel): boolean {
+  /**
+   * Whether a request is about the layers a change touches: it names one (as a whole word), or only
+   * points at one. Null when it is about neither.
+   */
+  private requestTouch(request: { intent: string; scope: DraftScope }, delta: DesignDelta, model: ArchitectureModel): "names" | "points" | null {
     const ids = new Set<string>();
     const d = delta as unknown as Record<string, unknown>;
     for (const field of ["layerId", "fromId", "toId", "parentId", "toLayerId"]) if (typeof d[field] === "string") ids.add(d[field] as string);
     for (const field of ["layerIds", "calls", "calledBy"]) if (Array.isArray(d[field])) for (const id of d[field] as unknown[]) if (typeof id === "string") ids.add(id);
     const scope = request.scope;
     const pointed = scope.kind === "layer" || scope.kind === "module" ? [scope.layerId] : scope.kind === "call" ? [scope.fromId, scope.toId] : [];
-    if (pointed.some((id) => ids.has(id))) return true;
+    const points = pointed.some((id) => ids.has(id));
     const names = [...ids].map((id) => findArchitectureLayer(model, id)?.name).filter((n): n is string => Boolean(n));
     if (typeof d.name === "string") names.push(d.name);
-    // Whole words only: "Api" is not in "rapid", nor "Core" in "score".
-    const asked = request.intent.toLocaleLowerCase();
-    return names.some((name) => {
-      const word = name.toLocaleLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      return name.length >= 3 && new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, "u").test(asked);
-    });
+    const named = names.some((name) => mentionsName(request.intent, name));
+    return named ? "names" : points ? "points" : null;
+  }
+
+  /**
+   * Lets the build reach into a part elsewhere on the map the draft says it needs (or keeps it out
+   * again). A revision of its own, bound like every change to the draft the user sees.
+   */
+  includeAlsoAffected(change: { layerId: string; include: boolean; seen: DraftSeen | undefined }):
+    | { ok: true; draft: DesignDraft }
+    | { ok: false; errors: DesignError[]; message: string } {
+    const snapshot = this.snapshot;
+    const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : undefined;
+    if (!snapshot || !draft) return this.draftError([{ code: change.seen ? "draftChanged" : "noDraft" }]);
+    if (this.drafting || this.building || !this.seesDraft(draft, snapshot, change.seen)) return this.draftError([{ code: "draftChanged" }]);
+    const also = draft.alsoAffects ?? [];
+    const entry = also.find((a) => a.layerId === change.layerId);
+    if (!entry) return this.draftError([{ code: "unknownLayer", subject: change.layerId }]);
+    if (Boolean(entry.included) === change.include) return { ok: true, draft: this.snapshot!.designDraft! };
+    const alsoAffects = also.map((a) =>
+      a.layerId === change.layerId
+        ? change.include
+          ? { ...a, included: true, includedPrint: partPrint(this.architecture ? findArchitectureLayer(this.architecture, a.layerId) : undefined) }
+          : { layerId: a.layerId, why: a.why }
+        : a
+    );
+    this.storeDraft(snapshot.target.repoPath, { ...draft, alsoAffects, updatedAt: new Date().toISOString() }, draft);
+    return { ok: true, draft: this.snapshot!.designDraft! };
   }
 
   /** Marks an edit as looked at and kept. */
@@ -1706,8 +1841,9 @@ export class MoleCodeEngine extends EventEmitter {
     // Hand changes a revision lost are said by that revision only, never carried to the next.
     const stored = this.draftOf(repoPath);
     if (stored && draft.lostHandEdits === stored.lostHandEdits) draft = { ...draft, lostHandEdits: undefined };
+    if (stored && draft.askedAgain === stored.askedAgain) draft = { ...draft, askedAgain: undefined };
     if (replaces) {
-      const before: DesignDraft = { ...replaces, history: undefined, undoable: undefined, stale: undefined, lostHandEdits: undefined };
+      const before: DesignDraft = { ...replaces, history: undefined, undoable: undefined, stale: undefined, lostHandEdits: undefined, askedAgain: undefined };
       draft = { ...draft, history: [...(replaces.history ?? []), before].slice(-MAX_DRAFT_REVISIONS) };
     }
     saveDesignDraftFile(repoPath, draft);
@@ -2022,6 +2158,7 @@ export class MoleCodeEngine extends EventEmitter {
     let request = req;
     let builtDraft: string | undefined;
     let builtOn = "";
+    let keepOut: KeptOutPart[] = [];
     if (req.draft) {
       const draft = this.draftOf(snap.target.repoPath);
       // Only the revision the user looked at is built; one changed since is refused, not swapped in.
@@ -2072,6 +2209,7 @@ export class MoleCodeEngine extends EventEmitter {
         instruction: designEditInstruction(edit, this.architecture!),
         createdAt: draft!.updatedAt
       }));
+      const reach = draftReach(draft!, this.architecture!);
       // The reviewed edits are the change; the engineer's words only constrain it ("keep the API"),
       // and what they dropped is named so the agent leaves it out even where the words asked for it.
       const requestItem: PinnedChangeItem = {
@@ -2079,7 +2217,14 @@ export class MoleCodeEngine extends EventEmitter {
         targetType: "stage",
         targetId: draft!.id,
         targetLabel: resolved.edits[0] ? publicLabel(resolved.edits[0]) : draft!.id,
-        instruction: draftBriefInstruction(draft!),
+        instruction: draftBriefInstruction(
+          reach,
+          (id) => findArchitectureLayer(this.architecture!, id)?.name ?? id,
+          (id) => {
+            const layer = findArchitectureLayer(this.architecture!, id);
+            return layer ? filesInLayer(layer) : [];
+          }
+        ),
         createdAt: draft!.updatedAt
       };
       request = {
@@ -2090,6 +2235,13 @@ export class MoleCodeEngine extends EventEmitter {
       };
       builtDraft = `${draft!.id}@${draft!.updatedAt}`;
       builtOn = draft!.baseCommit ?? commit;
+      // Parts the user kept out: the build stops if the agent changes any of their files.
+      keepOut = (reach.alsoAffects ?? [])
+        .filter((a) => !a.included)
+        .flatMap((a) => {
+          const layer = findArchitectureLayer(this.architecture!, a.layerId);
+          return layer ? [keptOutPartOf(layer, this.architecture!)] : [];
+        });
     }
     const place = builtDraft ? { startPoint: builtOn, targetBranch: reviewedPlace(snap.target).targetBranch } : undefined;
     const targetKey = this.shownTargetKey();
@@ -2106,7 +2258,8 @@ export class MoleCodeEngine extends EventEmitter {
         if (progress.status === "running") publishRun(progress);
       },
       this.changeApplier,
-      place
+      place,
+      keepOut
     );
     const finish = (): AgentRunState => {
       publishRun(result);

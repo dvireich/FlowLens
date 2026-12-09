@@ -852,7 +852,9 @@ export const en = {
         destination: "There is no branch on your repository to open a pull request into.",
         prNotOpened: "The change is saved on a new branch, but the pull request could not be opened. Details says why.",
         prMoved: "The pull request got new commits after you reviewed this draft, so nothing was built. Open the pull request again to see them, then review the draft and build.",
-        prUnverified: "MoleCode couldn't check the pull request's latest commit, so nothing was built. Check the connection to the repository, then try again.",
+        prUnverified: "MoleCode couldn't check the pull request's latest commit, so nothing was built. Check the connection to the repository, then try again. A pull request from a fork can be checked only on GitHub.",
+        outOfScope: "The agent changed a part you kept out of the build, so nothing was published. Let the build change that part in Also affects, or describe the change another way, then build again.",
+        outOfScopeLocal: "The agent changed a part you kept out of the build. Its changes are still in your working tree, so look them over and undo the ones you don't want.",
         busy: "Another build is still running. Wait for it to finish.",
         unknown: "Something went wrong before the build finished."
       },
@@ -1359,6 +1361,7 @@ export const en = {
       undo: "Undo",
       undoHint: "Step back to the draft before your last change (Ctrl+Z)",
       undone: "Back to the draft before your last change",
+      stillSaving: "One moment: your last change to the draft is still being saved.",
       empty: "Every change is dropped. Undo brings the last one back, or describe a new change.",
       nothingToBuild: "Nothing to build yet: every change is dropped",
       handEditsLost: "The new draft leaves out what you drew: {list}. Undo brings it back."
@@ -1369,6 +1372,20 @@ export const en = {
       connectHint: "Drag to the layer {name} should call, or press here and then choose it",
       connecting: "Choose the layer {name} should call. Esc stops.",
       connectTo: "Make {from} call {to}"
+    },
+    also: {
+      chipOne: "Also affects {name}",
+      chipMany: plural({ one: "Also affects {count} part", other: "Also affects {count} parts" }),
+      chipHint: "The change would also need code elsewhere on the map. Review where, and whether the build may change it.",
+      title: "Also affects",
+      intro: "This change would also need code in these parts, which are not on this level. MoleCode checks that the build leaves each one alone until you include it.",
+      where: "In {path}",
+      show: "Show",
+      showHint: "Show {name} on the map",
+      include: "Let the build change it",
+      cardDot: plural({ one: "The draft also needs code in {count} part here", other: "The draft also needs code in {count} parts here" }),
+      askedAgain: "Look again at Also affects: the reason or the code changed for {list}, so the build won't change it until you say yes again.",
+      close: "Close"
     },
     popover: {
       why: "Why:",

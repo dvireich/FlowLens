@@ -231,3 +231,17 @@ function ownerAtLevel(index: ArchitectureIndex, module: string, levelId: string)
 function loadedFiles(layer: ArchitectureLayerNode): string[] {
   return layer.children.length === 0 ? layer.modules : layer.children.flatMap(loadedFiles);
 }
+
+/**
+ * How many of the parts elsewhere the draft also needs sit in each layer: the part itself and every
+ * layer that contains it, so a card or a level on the way shows how many are inside. Unknown ids
+ * (a part the map no longer has) count nowhere.
+ */
+export function alsoAffectedCounts(index: ArchitectureIndex, layerIds: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const id of layerIds) {
+    if (!index.byId.has(id)) continue;
+    for (let at: string | null | undefined = id; at; at = index.parentOf.get(at)) counts.set(at, (counts.get(at) ?? 0) + 1);
+  }
+  return counts;
+}

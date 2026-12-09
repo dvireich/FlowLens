@@ -29,6 +29,10 @@ const MAX_ATTEMPTS = 3;
 const MAX_EDITS = 8;
 const MAX_MODULES_SHOWN = 12;
 const MAX_UNDERSTOOD_LENGTH = 240;
+/** Layers elsewhere on the map the model is shown, nearest the top first. */
+const MAX_ELSEWHERE = 60;
+/** Parts elsewhere a draft may say it also needs. */
+export const MAX_ALSO_AFFECTS = 3;
 const AI_CALL_TIMEOUT_MS = 180_000;
 /** The whole operation, every attempt included. */
 const DRAFT_DEADLINE_MS = 240_000;
@@ -63,6 +67,11 @@ export interface DraftOperationInput {
   current?: DraftOperationOutput;
   /** Edits the user looked at and dropped: never propose them again. */
   dropped?: Array<{ summary: string; delta: DesignDelta }>;
+  /**
+   * Layers elsewhere on the map (not this level, nor the ones that contain it), by id, name and
+   * where they sit: the only ones `alsoAffects` may name.
+   */
+  elsewhere: Array<{ id: string; name: string; path: string }>;
 }
 
 export interface DraftOperationEdit {
@@ -70,10 +79,18 @@ export interface DraftOperationEdit {
   reason: string;
 }
 
+/** A layer outside the draft's level whose code the change would also need, and why. */
+export interface DraftAlsoAffects {
+  layerId: string;
+  why: string;
+}
+
 /** Typed output: what MoleCode understood, and the edits that make it so. */
 export interface DraftOperationOutput {
   understood: string;
   edits: DraftOperationEdit[];
+  /** Parts elsewhere on the map the change would also need code in (never drawn here). */
+  alsoAffects?: DraftAlsoAffects[];
 }
 
 export interface DraftOperationResult {
@@ -131,8 +148,34 @@ export function buildDraftOperationInput(params: {
     scope: params.scope,
     requests: params.requests,
     ...(params.current ? { current: params.current } : {}),
-    ...(params.dropped && params.dropped.length > 0 ? { dropped: params.dropped } : {})
+    ...(params.dropped && params.dropped.length > 0 ? { dropped: params.dropped } : {}),
+    elsewhere: layersElsewhere(model, levelId)
   };
+}
+
+/**
+ * Every layer off the draft's level, nearest the top first, with where it sits ("Engine › Drafts"):
+ * not the level's own layers (edits name those), nor the level and the layers that contain it.
+ */
+export function layersElsewhere(model: ArchitectureModel, levelId: string): Array<{ id: string; name: string; path: string }> {
+  const out: Array<{ id: string; name: string; path: string; depth: number }> = [];
+  const visit = (nodes: ArchitectureLayerNode[], trail: string[], depth: number, insideLevel: boolean) => {
+    for (const node of nodes) {
+      const onLevel = (node.parentId ?? ARCHITECTURE_ROOT_ID) === levelId;
+      const holdsLevel = node.id === levelId || isAncestorOf(node, levelId);
+      if (!onLevel && !holdsLevel && !insideLevel) out.push({ id: node.id, name: node.name, path: [...trail, node.name].join(" › "), depth });
+      visit(node.children, [...trail, node.name], depth + 1, insideLevel || onLevel);
+    }
+  };
+  visit(model.layers, [], 0, levelId === ARCHITECTURE_ROOT_ID);
+  return out
+    .sort((a, b) => a.depth - b.depth)
+    .slice(0, MAX_ELSEWHERE)
+    .map(({ id, name, path }) => ({ id, name, path }));
+}
+
+function isAncestorOf(node: ArchitectureLayerNode, id: string): boolean {
+  return node.children.some((c) => c.id === id || isAncestorOf(c, id));
 }
 
 function readText(value: unknown): string {
@@ -356,12 +399,74 @@ export function validateDraftSubmission(
   if (rawEdits.length > 0 && edits.length === 0 && issues.length === 0) {
     issues.push("Every edit asked for something the map already shows; change what the request asks for.");
   }
-  const normalized = { understood, edits };
+  const alsoAffects = readAlsoAffects(input, model, raw.alsoAffects, issues, repairs);
+  const normalized = { understood, edits, ...(alsoAffects.length > 0 ? { alsoAffects } : {}) };
   return { approved: issues.length === 0, issues, repairs, normalized };
 }
 
 function isModuleUnder(layer: ArchitectureLayerNode, module: string): boolean {
   return layer.modules.includes(module) || layer.children.some((c) => isModuleUnder(c, module));
+}
+
+/**
+ * The parts elsewhere the draft says it also needs. Mechanical slips are mended in code (a name for
+ * an id, a repeat, a part on this level, which is drawn as an edit instead); a part the map does not
+ * have, or more than the few allowed, is the model's call and is sent back.
+ */
+function readAlsoAffects(input: DraftOperationInput, model: ArchitectureModel, raw: unknown, issues: string[], repairs: string[]): DraftAlsoAffects[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    issues.push("`alsoAffects` must be a list of {layerId, why}.");
+    return [];
+  }
+  const elsewhere = new Map(input.elsewhere.map((l) => [l.id, l]));
+  // A name is read as an id only when one part elsewhere has it.
+  const byName = new Map<string, string[]>();
+  for (const l of input.elsewhere) {
+    const key = l.name.toLocaleLowerCase();
+    byName.set(key, [...(byName.get(key) ?? []), l.id]);
+  }
+  // Everything else on the map (this level, what is inside it, what holds it) is drawn here or not a
+  // part elsewhere: named by id or name, it is left out rather than sinking the draft.
+  const notElsewhere = new Set<string>();
+  const walk = (nodes: ArchitectureLayerNode[]) => {
+    for (const n of nodes) {
+      if (!elsewhere.has(n.id)) notElsewhere.add(n.id).add(n.name.toLocaleLowerCase());
+      walk(n.children);
+    }
+  };
+  walk(model.layers);
+  notElsewhere.add(input.level.id);
+  const out: DraftAlsoAffects[] = [];
+  raw.forEach((entry, i) => {
+    const e = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+    const text = readText(e.layerId ?? e.id ?? e.name);
+    const named = byName.get(text.toLocaleLowerCase()) ?? [];
+    // A name is guessed only when it is one layer's on the whole map.
+    const shared = named.length > 1 || (named.length === 1 && notElsewhere.has(text.toLocaleLowerCase()));
+    if (!elsewhere.has(text) && shared) {
+      issues.push(`alsoAffects ${i + 1}: more than one layer is called "${text}"; give the id of the one you mean from \`elsewhere\`.`);
+      return;
+    }
+    const id = elsewhere.has(text) ? text : named[0];
+    if (!id) {
+      if (notElsewhere.has(text) || notElsewhere.has(text.toLocaleLowerCase())) {
+        repairs.push(`alsoAffects ${i + 1}: ${text} is on this level or holds it (drawn here, not elsewhere); left out`);
+      } else issues.push(`alsoAffects ${i + 1}: "${text}" is not one of the layers in \`elsewhere\`; use their ids.`);
+      return;
+    }
+    if (id !== text) repairs.push(`alsoAffects ${i + 1}: "${text}" read as layer ${id}`);
+    if (out.some((a) => a.layerId === id)) {
+      repairs.push(`alsoAffects ${i + 1}: repeats ${id}; left out`);
+      return;
+    }
+    const why = fitProse(readText(e.why ?? e.reason), MAX_PURPOSE_LENGTH);
+    if (!why) issues.push(`alsoAffects ${i + 1}: say in \`why\`, in one plain line, what the change needs there.`);
+    else if (why.length > MAX_PURPOSE_LENGTH) issues.push(`alsoAffects ${i + 1}: keep \`why\` to one sentence under ${MAX_PURPOSE_LENGTH} characters.`);
+    out.push({ layerId: id, why });
+  });
+  if (out.length > MAX_ALSO_AFFECTS) issues.push(`Name at most ${MAX_ALSO_AFFECTS} parts in \`alsoAffects\`: only the ones the change truly needs.`);
+  return out.slice(0, MAX_ALSO_AFFECTS);
 }
 
 function renderScope(input: DraftOperationInput): string {
@@ -402,7 +507,10 @@ function renderPrompt(
     "3. Edits (one JSON object each, with a `reason`):",
     '   {"op":"add-layer","name":…,"purpose":…,"calls":[ids],"calledBy":[ids]} · {"op":"split-layer","layerId":…,"parts":[{"name":…,"purpose":…,"members":[member ids]}]} (every member in exactly one part) · {"op":"merge-layers","layerIds":[ids],"name":…,"purpose":…} · {"op":"rename-layer","layerId":…,"name":…} · {"op":"remove-layer","layerId":…} · {"op":"move-module","module":path,"toLayerId":…} · {"op":"add-call","fromId":…,"toId":…,"why":…} · {"op":"remove-call","fromId":…,"toId":…,"why":…} · {"op":"change-behaviour","layerId":…,"what":one plain line} (when the shape stays and what it does changes; the level id for the whole level).',
     `4. Names are short (under ${MAX_NAME_LENGTH} characters) and plain; purposes, reasons and \`understood\` are one plain sentence each.`,
-    '5. Submit ONLY valid JSON: {"understood": string, "edits": [Edit]}. The host repairs mechanical slips itself (a name instead of an id, a call already on the map), then accepts the draft or rejects it with reasons. Reply with the JSON once; do not run tools or check it yourself.'
+    input.elsewhere.length > 0
+      ? `5. If the change would also need code changed in a part elsewhere on the map (\`elsewhere\`: the layers off this level, with where each sits), name it in \`alsoAffects\` as {"layerId", "why"} with one plain line; at most ${MAX_ALSO_AFFECTS}, only what the change truly needs, and no edits there. Most changes need none: then leave it out.`
+      : "5. Draw only on this level.",
+    '6. Submit ONLY valid JSON: {"understood": string, "edits": [Edit], "alsoAffects"?: [{"layerId", "why"}]}. The host repairs mechanical slips itself (a name instead of an id, a call already on the map), then accepts the draft or rejects it with reasons. Reply with the JSON once; do not run tools or check it yourself.'
   ];
   if (priorIssues.length > 0) {
     lines.push("", "# Previous submission rejected", ...priorIssues.slice(0, 20).map((i) => `- ${i}`));

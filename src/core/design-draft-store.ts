@@ -78,7 +78,11 @@ function isDraft(value: unknown): value is DesignDraft {
       (d.dropped === undefined ||
         (Array.isArray(d.dropped) && d.dropped.every((x) => x && typeof x.summary === "string" && isDelta(x.delta)))) &&
       // Earlier revisions are checked one by one when read (withUsableHistory): a bad one costs only itself.
-      (d.history === undefined || Array.isArray(d.history))
+      (d.history === undefined || Array.isArray(d.history)) &&
+      (d.alsoAffects === undefined ||
+        (Array.isArray(d.alsoAffects) &&
+          d.alsoAffects.every((a) => a && typeof a.layerId === "string" && typeof a.why === "string" && (a.included === undefined || typeof a.included === "boolean") && (a.includedPrint === undefined || typeof a.includedPrint === "string")))) &&
+      [d.keptOut, d.askedAgain, d.lostHandEdits].every((list) => list === undefined || (Array.isArray(list) && list.every((x) => typeof x === "string")))
   );
 }
 

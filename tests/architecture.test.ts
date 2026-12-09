@@ -30,17 +30,17 @@ import {
   splitWords,
   walkArchitecture
 } from "../src/core/architecture-model.js";
-import { designEditInstruction, findDraftConflicts, memberModules, validateDesignDelta, withDraftPlacement } from "../src/core/design-draft.js";
+import { designEditInstruction, draftBriefInstruction, findDraftConflicts, memberModules, validateDesignDelta, withDraftPlacement } from "../src/core/design-draft.js";
 import { designDraftFile, saveDesignDraft } from "../src/core/design-draft-store.js";
 import { buildDraftOperationInput, validateDraftSubmission } from "../src/core/draft-operation.js";
-import { executeAgentChanges, readPullRequestHead } from "../src/core/agent-bridge.js";
-import { MoleCodeEngine, reviewedTargetOf } from "../src/core/engine.js";
+import { executeAgentChanges, partsTouched, pullRequestDestination, readPullRequestHead } from "../src/core/agent-bridge.js";
+import { draftReach, keptOutPartOf, MoleCodeEngine, reviewedTargetOf } from "../src/core/engine.js";
 import { getParseCacheDir } from "../src/core/parse-cache.js";
 import { keepProductNames, readProductNames } from "../src/core/scenario-synthesizer.js";
 import { runCmd } from "../src/core/git-utils.js";
 import { produceArchitectureLayerOverlays, withArchitectureOverlayCounts } from "../src/core/map-layers.js";
-import type { ArchitectureDraftLayer } from "../src/core/architecture-model.js";
-import type { ArchitectureLayerNode, DesignDelta, MoleCodeSnapshot } from "../src/core/types.js";
+import { filesInLayer, findArchitectureLayer, type ArchitectureDraftLayer } from "../src/core/architecture-model.js";
+import type { ArchitectureLayerNode, DesignDelta, DesignDraft, MoleCodeSnapshot } from "../src/core/types.js";
 import { startMoleCodeServer } from "../src/server/http-server.js";
 import { LANGUAGES, stripBidiIsolates } from "../src/i18n/index.js";
 
@@ -1873,6 +1873,120 @@ describe("Design drafts: checked against the real layers, kept per repository", 
     expect(rejected.issues.join("\n")).toContain(`Layer ${second!.id} is split, merged, renamed or removed by more than one edit`);
   });
 
+  it("says which parts elsewhere the change also needs, checked against the map, and lets the build reach one only once included", async () => {
+    const level = withChildren();
+    const child = level.children[0]!;
+    const other = model().layers.find((l) => l.id !== level.id)!;
+    const input = buildDraftOperationInput({
+      model: model(),
+      levelId: level.id,
+      systemName: "MoleCode",
+      scope: { kind: "level" },
+      requests: ["Rename the first part"],
+      language: "en"
+    });
+    // Elsewhere is the rest of the map: never this level, its layers, or what holds it.
+    expect(input.elsewhere.some((l) => l.id === other.id)).toBe(true);
+    expect(input.elsewhere.some((l) => l.id === level.id || l.id === child.id)).toBe(false);
+    const rename = { op: "rename-layer", layerId: child.id, name: "Front door", reason: "Says what it is for." };
+    const why = "It passes the new name on to the people who call it.";
+    // A name for an id is mended; a part on this level or a repeat is left out (drawn as edits instead).
+    const verdict = validateDraftSubmission(input, model(), {
+      understood: "Rename the first part.",
+      edits: [rename],
+      alsoAffects: [{ layerId: other.name, why }, { layerId: child.id, why: "Here." }, { layerId: other.id, why: "Again." }]
+    });
+    expect(verdict.issues).toEqual([]);
+    expect(verdict.normalized?.alsoAffects).toEqual([{ layerId: other.id, why }]);
+    // A part the map does not have is the model's mistake: sent back.
+    const unknown = validateDraftSubmission(input, model(), { understood: "Rename it.", edits: [rename], alsoAffects: [{ layerId: "nowhere", why }] });
+    expect(unknown.approved).toBe(false);
+    // This level's own parts, or the layer that holds it, named by name: left out, never sinking the draft.
+    const onLevel = validateDraftSubmission(input, model(), {
+      understood: "Rename it.",
+      edits: [rename],
+      alsoAffects: [{ layerId: child.name, why }, { layerId: level.name, why }]
+    });
+    expect(onLevel.approved).toBe(true);
+    expect(onLevel.normalized?.alsoAffects).toBeUndefined();
+    // A name two parts elsewhere share is not guessed: the model is asked for the id.
+    const twin = input.elsewhere.find((l) => l.id !== other.id)!;
+    const twins = { ...input, elsewhere: [...input.elsewhere, { ...twin, id: `${twin.id}-twin`, name: other.name }] };
+    const ambiguous = validateDraftSubmission(twins, model(), { understood: "Rename it.", edits: [rename], alsoAffects: [{ layerId: other.name, why }] });
+    expect(ambiguous.approved).toBe(false);
+    expect(ambiguous.issues.join("\n")).toContain("give the id");
+    // So is a name an elsewhere part shares with a part on this level.
+    const onLevelTwin = { ...input, elsewhere: [...input.elsewhere, { ...twin, id: `${twin.id}-here`, name: child.name }] };
+    const sharedHere = validateDraftSubmission(onLevelTwin, model(), { understood: "Rename it.", edits: [rename], alsoAffects: [{ layerId: child.name, why }] });
+    expect(sharedHere.approved).toBe(false);
+    expect(sharedHere.issues.join("\n")).toContain("give the id");
+
+    let answer = JSON.stringify({ understood: "Rename the first part.", edits: [rename], alsoAffects: [{ layerId: other.id, why }] });
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: process.cwd() }, language: "en", draftCompleteFn: async () => ({ text: answer }) });
+    const snap = await engine.initialize();
+    const seen = () => {
+      const d = engine.getDesignDraft()!;
+      return { revision: `${d.id}@${d.updatedAt}`, target: reviewedTargetOf(snap.target) };
+    };
+    const nameOf = (id: string) => findArchitectureLayer(snap.architecture, id)?.name ?? id;
+    try {
+      const drawn = await engine.draftChange({ levelId: level.id, intent: "Rename the first part" });
+      expect(drawn.ok && drawn.draft.alsoAffects).toEqual([{ layerId: other.id, why }]);
+      // Until it is included, the agent is told to keep out of it.
+      expect(draftBriefInstruction(engine.getDesignDraft()!, nameOf)).toContain(`Do not change the code of these parts`);
+      expect(draftBriefInstruction(engine.getDesignDraft()!, nameOf)).toContain(`- ${other.name} (layer ${other.id})`);
+      const before = seen();
+      const included = engine.includeAlsoAffected({ layerId: other.id, include: true, seen: seen() });
+      expect(included.ok && [included.draft.alsoAffects?.[0]?.included, included.draft.undoable]).toEqual([true, 1]);
+      // Bound to the draft on screen, like every change to it.
+      expect(engine.includeAlsoAffected({ layerId: other.id, include: false, seen: before })).toMatchObject({ ok: false, errors: [{ code: "draftChanged" }] });
+      // A refine that still needs it keeps the user's say on it.
+      answer = JSON.stringify({ understood: "Rename it and keep the API.", edits: [rename], alsoAffects: [{ layerId: other.id, why }] });
+      const refined = await engine.draftChange({ levelId: level.id, intent: "And keep the API" });
+      expect(refined.ok && refined.draft.alsoAffects?.[0]).toMatchObject({ layerId: other.id, included: true });
+      expect(draftBriefInstruction(engine.getDesignDraft()!, nameOf)).toContain(`- ${other.name} (layer ${other.id}): ${why}`);
+      // A part needed for another reason is asked again: the user's yes was to the reason they read.
+      answer = JSON.stringify({ understood: "Rename it and keep the API.", edits: [rename], alsoAffects: [{ layerId: other.id, why: "It now has to store the name too." }] });
+      const changed = await engine.draftChange({ levelId: level.id, intent: "And store the name" });
+      expect(changed.ok && changed.draft.alsoAffects?.[0]?.included).toBeUndefined();
+      expect(changed.ok && changed.draft.askedAgain).toEqual([other.name]);
+      // So is one that now holds other files than the ones the user said yes to, and the user is told.
+      const yes = engine.includeAlsoAffected({ layerId: other.id, include: true, seen: seen() });
+      expect(yes.ok && yes.draft.alsoAffects?.[0]?.includedPrint).toMatch(/^[0-9a-f]+$/);
+      const internals = engine as unknown as { designDraft: DesignDraft };
+      internals.designDraft = { ...internals.designDraft, alsoAffects: internals.designDraft.alsoAffects!.map((a) => ({ ...a, includedPrint: "0" })) };
+      answer = JSON.stringify({ understood: "Rename it and keep the API.", edits: [rename], alsoAffects: [{ layerId: other.id, why: "It now has to store the name too." }] });
+      const moved = await engine.draftChange({ levelId: level.id, intent: "And keep it short" });
+      expect(moved.ok && [moved.draft.alsoAffects?.[0]?.included, moved.draft.askedAgain]).toEqual([undefined, [other.name]]);
+      // Said once: the next change to the draft does not say it again.
+      const next = engine.includeAlsoAffected({ layerId: other.id, include: true, seen: seen() });
+      expect(next.ok && next.draft.askedAgain).toBeUndefined();
+      // A yes whose part now holds other files shows, and builds, as not included.
+      const live = engine as unknown as { designDraft: DesignDraft; publishDraft(): void };
+      const yesPrint = live.designDraft.alsoAffects![0]!.includedPrint;
+      live.designDraft = { ...live.designDraft, alsoAffects: live.designDraft.alsoAffects!.map((a) => ({ ...a, includedPrint: "0" })) };
+      live.publishDraft();
+      expect((await engine.getSnapshot()).designDraft?.alsoAffects?.[0]?.included).toBe(false);
+      expect(draftReach(live.designDraft, snap.architecture!).alsoAffects?.[0]?.included).toBe(false);
+      live.designDraft = { ...live.designDraft, alsoAffects: live.designDraft.alsoAffects!.map((a) => ({ ...a, includedPrint: yesPrint })) };
+      live.publishDraft();
+      expect((await engine.getSnapshot()).designDraft?.alsoAffects?.[0]?.included).toBe(true);
+      // A part the AI stops naming stays kept out: the user never let the build in under a newer reason.
+      answer = JSON.stringify({ understood: "Rename the first part.", edits: [rename] });
+      const quiet = await engine.draftChange({ levelId: level.id, intent: "Just rename it" });
+      expect(quiet.ok && [quiet.draft.alsoAffects, quiet.draft.keptOut]).toEqual([undefined, [other.id]]);
+      // The build's reach keeps it out: in the brief, and in the check.
+      expect(draftReach(engine.getDesignDraft()!, snap.architecture!).alsoAffects).toEqual([{ layerId: other.id, why: "" }]);
+      // Named again, it is the AI's to ask about once more, not kept out twice.
+      answer = JSON.stringify({ understood: "Rename the first part.", edits: [rename], alsoAffects: [{ layerId: other.id, why }] });
+      const back = await engine.draftChange({ levelId: level.id, intent: "And pass the name on" });
+      expect(back.ok && [back.draft.alsoAffects?.map((a) => a.layerId), back.draft.keptOut]).toEqual([[other.id], undefined]);
+    } finally {
+      engine.discardDraftByUser();
+      engine.dispose();
+    }
+  }, 120_000);
+
   async function draftRepo(prefix: string, files: Record<string, string>): Promise<string> {
     const repo = createTempDir(prefix);
     for (const [rel, text] of Object.entries(files)) {
@@ -2159,12 +2273,30 @@ describe("Design drafts: checked against the real layers, kept per repository", 
     expect(both.ok && both.draft.edits.filter((e) => e.delta.op === "add-layer").map((e) => [e.id, (e.delta as { name: string }).name, e.byUser])).toEqual([
       [ai.id, "Change trail", true]
     ]);
-    // A request pointed at a layer it touches may change it, but not quietly turn it back into the AI's name.
-    answer = JSON.stringify({ understood: "Add an audit log and cache prices.", edits: [auditLog, cache] });
+    // Pointing at a layer it touches may change the rest of it, but the name the user chose stays.
+    answer = JSON.stringify({ understood: "Add an audit log and cache prices.", edits: [{ ...auditLog, purpose: "Keeps who changed what, and why." }, cache] });
     const scoped = await engine.draftChange({ levelId: "root", scope: { kind: "layer", layerId: caller.id }, intent: "Tidy it" });
-    expect(scoped.ok && scoped.draft.edits.filter((e) => e.delta.op === "add-layer").map((e) => (e.delta as { name: string }).name)).toEqual(["Change trail"]);
+    expect(
+      scoped.ok &&
+        scoped.draft.edits
+          .filter((e) => e.delta.op === "add-layer")
+          .map((e) => [e.id, (e.delta as { name: string }).name, (e.delta as { purpose: string }).purpose])
+    ).toEqual([[ai.id, "Change trail", "Keeps who changed what, and why."]]);
+    // A request that names another layer the renamed one touches does not quietly bring back the AI's name.
+    answer = JSON.stringify({ understood: "Add an audit log and cache prices.", edits: [auditLog, cache] });
+    const touched = await engine.draftChange({ intent: `Let ${caller.name} log every change` });
+    expect(touched.ok && touched.draft.edits.filter((e) => e.delta.op === "add-layer").map((e) => [e.id, (e.delta as { name: string }).name])).toEqual([
+      [ai.id, "Change trail"]
+    ]);
+    // Naming it is asking about it: then the model's name stands.
+    answer = JSON.stringify({ understood: "Call it Audit log again.", edits: [auditLog, cache] });
+    const named = await engine.draftChange({ intent: "Call Change trail Audit log again" });
+    expect(named.ok && named.draft.edits.filter((e) => e.delta.op === "add-layer").map((e) => (e.delta as { name: string }).name)).toEqual(["Audit log"]);
+    // Renamed by hand once more, for what follows.
+    const aiAgain = engine.getDesignDraft()!.edits.find((e) => e.delta.op === "add-layer")!;
+    expect(engine.tweakDraft({ delta: { ...(aiAgain.delta as Extract<DesignDelta, { op: "add-layer" }>), name: "Change trail" }, replaceEditId: aiAgain.id, seen: seen() }).ok).toBe(true);
     // Dropping it drops it under both names: the model proposing it again, under either, is refused.
-    expect(engine.dropDraftEdit(ai.id).ok).toBe(true);
+    expect(engine.dropDraftEdit(aiAgain.id).ok).toBe(true);
     expect(engine.getDesignDraft()!.dropped?.map((d) => (d.delta as { name?: string }).name)).toEqual(["Change trail", "Audit log"]);
     const gone = await engine.draftChange({ intent: "Make it tidy" });
     expect(gone).toMatchObject({ ok: false, errors: [{ code: "draftUnclear" }] });
@@ -2471,7 +2603,16 @@ describe("Design drafts: checked against the real layers, kept per repository", 
     const originHeads = new Map([["feature", (await git(["rev-parse", "main"])).stdout.trim()]]);
     // On GitHub the pull request's own ref is its head, not origin's same-named branch.
     expect(await readPullRequestHead("github", pr, repo, originHeads)).toBe(reviewed);
-    expect(await readPullRequestHead("azure-devops", pr, repo, originHeads)).not.toBe(reviewed);
+    // Without pull refs, only a branch the forge says lives on origin is read; a fork's head, or one the
+    // forge said nothing about, can't be checked there, so it is not taken from a same-named branch.
+    expect(await readPullRequestHead("azure-devops", pr, repo, originHeads)).toBeUndefined();
+    expect(await readPullRequestHead("azure-devops", { ...pr, crossRepository: true }, repo, originHeads)).toBeUndefined();
+    expect(await readPullRequestHead("azure-devops", { ...pr, crossRepository: false }, repo, originHeads)).toBe(originHeads.get("feature"));
+    // ...and the change goes into the pull request's own branch only when the forge says it lives here:
+    // a fork, or one the forge said nothing about, gets it in the branch it merges into.
+    expect(pullRequestDestination({ ...pr, crossRepository: true })).toBe("main");
+    expect(pullRequestDestination(pr)).toBe("main");
+    expect(pullRequestDestination({ ...pr, crossRepository: false })).toBe("feature");
 
     const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, language: "en" });
     const snap = await engine.initialize();
@@ -2500,6 +2641,116 @@ describe("Design drafts: checked against the real layers, kept per repository", 
     expect(await build(8)).toEqual({ failure: "prUnverified", applied: false });
     engine.dispose();
     fs.rmSync(origin, { recursive: true, force: true });
+  }, 60_000);
+
+  it("stops a build whose agent changed a part the user kept out, before anything is committed", async () => {
+    const repo = await draftRepo("draft-keep-out", SHOP);
+    const engine = new MoleCodeEngine({ watch: false, initialTarget: { cwd: repo }, language: "en" });
+    const snap = await engine.initialize();
+    const accented = "src/data/רשומות.ts";
+    fs.writeFileSync(path.join(repo, accented), "export const rows = [];\n");
+    await runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", "add", "-A"], repo);
+    await runCmd("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "rows"], repo);
+    // The engine hands the build the folders only that part's files are in.
+    const map = snap.architecture!;
+    const data = map.layers.find((l) => filesInLayer(l).includes("src/data/db.ts"))!;
+    expect(keptOutPartOf(data, map).dirs).toContain("src/data");
+    expect(keptOutPartOf(data, map).dirs).not.toContain("src");
+    const keepOut = [{ name: "Data", files: ["src/data/db.ts", accented], dirs: ["src/data"] }];
+    expect(partsTouched(keepOut, ["src\\data\\db.ts", "src/api/routes.ts"])).toEqual(["Data"]);
+    // Where the file system ignores case, so does the check.
+    expect(partsTouched(keepOut, ["SRC/Data/DB.ts"])).toEqual(process.platform === "win32" || process.platform === "darwin" ? ["Data"] : []);
+    const instruction = { targetType: "node" as const, targetId: "system", targetLabel: "System", instruction: "Add a log" };
+    const build = (edit: string, opts: { commit?: boolean; revert?: boolean; rewrite?: boolean; keep?: typeof keepOut; mode?: "pr" | "local" } = {}) =>
+      executeAgentChanges(
+        snap,
+        { mode: opts.mode ?? "pr", directInstruction: instruction },
+        () => undefined,
+        async ({ worktreePath }) => {
+          // An agent that rewrites history from under the reviewed code.
+          if (opts.rewrite) await runCmd("git", ["reset", "--hard", "HEAD~1"], worktreePath);
+          const file = path.join(worktreePath, edit);
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.appendFileSync(file, "// changed\n");
+          // An agent that commits its own work: the check reads what was committed, not only the working tree.
+          if (opts.commit) {
+            await runCmd("git", ["add", "--", edit], worktreePath);
+            await runCmd("git", ["-c", "user.name=a", "-c", "user.email=a@a", "commit", "-m", "agent"], worktreePath);
+          }
+          // Then undoes it in a later commit: the edit is still in what would be pushed.
+          if (opts.revert) await runCmd("git", ["-c", "user.name=a", "-c", "user.email=a@a", "revert", "--no-edit", "HEAD"], worktreePath);
+        },
+        { startPoint: "HEAD", targetBranch: "main" },
+        opts.keep ?? keepOut
+      );
+    const head = (await runCmd("git", ["rev-parse", "HEAD"], repo)).stdout.trim();
+    const branchCount = async () => (await runCmd("git", ["branch", "--list", "molecode/*"], repo)).stdout.trim().split("\n").filter(Boolean).length;
+    for (const [edit, commit, revert] of [
+      ["src/data/db.ts", false, false],
+      ["src/data/db.ts", true, false],
+      ["src/data/db.ts", true, true],
+      [accented, false, false],
+      // A new file in a folder that holds only the kept-out part, or anywhere under it.
+      ["src/data/cache.ts", true, false],
+      ["src/data/helpers/cache.ts", false, false]
+    ] as const) {
+      const stopped = await build(edit, { commit, revert });
+      expect([edit, commit, revert, stopped.status, stopped.failure]).toEqual([edit, commit, revert, "failed", "outOfScope"]);
+      expect(stopped.error).toContain("Data");
+      // Nothing was kept: no branch is left behind, and the checkout is where it was.
+      expect(await branchCount()).toBe(0);
+      expect((await runCmd("git", ["rev-parse", "HEAD"], repo)).stdout.trim()).toBe(head);
+    }
+    // Work that does not come from the reviewed code is never kept, kept-out parts or not.
+    const rewritten = await build("src/api/routes.ts", { rewrite: true, keep: [] });
+    expect([rewritten.status, rewritten.error]).toEqual(["failed", expect.stringContaining("traced back")]);
+    expect(await branchCount()).toBe(0);
+    // A change only to the parts it may touch goes on, and what is pushed is the commit that was checked,
+    // even if the branch moves after the check (here, a hook moves it back as soon as it is pinned).
+    const remote = createTempDir("draft-keep-out-remote");
+    await runCmd("git", ["init", "--bare", "-b", "main"], remote);
+    await runCmd("git", ["remote", "add", "origin", remote], repo);
+    const hook = path.join(repo, ".git", "hooks", "reference-transaction");
+    fs.writeFileSync(
+      hook,
+      [
+        "#!/bin/sh",
+        '[ "$1" = committed ] || exit 0',
+        "while read old new ref; do",
+        // Only when MoleCode pins the branch to the commit it made (not when the copy starts).
+        '  case "$ref" in refs/heads/molecode/*) [ "$old" = 0000000000000000000000000000000000000000 ] && git log -1 --format=%s "$new" | grep -q "^MoleCode:" && git update-ref "$ref" "$new^" ;; esac',
+        "done",
+        "exit 0",
+        ""
+      ].join("\n"),
+      { mode: 0o755 }
+    );
+    const allowed = await build("src/api/routes.ts");
+    fs.rmSync(hook);
+    expect([allowed.status, allowed.failure]).toEqual(["succeeded", undefined]);
+    const pushed = (await runCmd("git", ["--git-dir", remote, "rev-parse", `refs/heads/${allowed.branchName}`], repo)).stdout.trim();
+    expect(pushed).toBe(allowed.commitSha);
+    expect(pushed).not.toBe(head);
+
+    // In the user's own checkout, a kept-out file they had already edited, or a new file of theirs in a
+    // kept-out folder, still counts when the agent edits it again; so does a commit the agent makes there.
+    fs.appendFileSync(path.join(repo, "src/data/db.ts"), "// mine\n");
+    fs.writeFileSync(path.join(repo, "src/data/notes.ts"), "// mine\n");
+    // (A commit it then undoes too: the tree looks the same, the history does not.)
+    for (const [edit, commit] of [["src/data/db.ts", false], ["src/data/notes.ts", false], ["src/data/db.ts", true]] as const) {
+      const local = await build(edit, { mode: "local", commit, revert: commit });
+      expect([edit, commit, local.status, local.failure]).toEqual([edit, commit, "failed", "outOfScopeLocal"]);
+      await runCmd("git", ["reset", "--hard", head], repo);
+      fs.writeFileSync(path.join(repo, "src/data/notes.ts"), "// mine\n");
+    }
+    // The user's own edits there, untouched by the agent, are theirs: the build goes on.
+    const localMine = await build("src/api/routes.ts", { mode: "local" });
+    expect(localMine.status).toBe("succeeded");
+    fs.rmSync(path.join(repo, "src/data/notes.ts"));
+    await runCmd("git", ["checkout", "--", "."], repo);
+    const localAllowed = await build("src/api/routes.ts", { mode: "local" });
+    expect(localAllowed.status).toBe("succeeded");
+    engine.dispose();
   }, 60_000);
 
   it("builds on the commit the draft was drawn on: one build at a time, and code that moved is drawn again first", async () => {
