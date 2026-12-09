@@ -606,6 +606,25 @@ export const en = {
       why: "Why",
       couldBeBetter: "Could be better"
     },
+    explanation: {
+      howItWorks: "How it works",
+      owns: "What it takes care of",
+      avoids: "What it leaves to others",
+      parts: "Its parts",
+      notes: "Worth knowing",
+      writing: "Writing a fuller explanation",
+      writingPhase: plural({
+        one: "Reading the code of its one module",
+        other: "Reading the code of its {count} modules"
+      }),
+      waitingTurn: "Waiting its turn: the map's own reading or another explanation comes first",
+      shortNoAi: "A short version: with no AI set up, this is what the map itself knows.",
+      shortFailed: "A short version: the AI couldn't write a fuller explanation this time.",
+      retry: "Try again",
+      openPart: "Show {name} on the map",
+      openModule: "See the code of {name}",
+      moreParts: plural({ one: "One more part", other: "{count} more parts" })
+    },
     actions: {
       diveIn: "Dive in",
       nothingDeeper: "Nothing deeper to open here",
@@ -2434,6 +2453,11 @@ export const en = {
         other: "It went through {count} steps, across {layers}."
       }),
       summarySteps: plural({ one: "It went through {count} step.", other: "It went through {count} steps." })
+    },
+    layerExplanation: {
+      reaches: "It reaches outside the app: {systems}.",
+      journeys: plural({ one: "One journey runs through it.", other: "{count} journeys run through it." }),
+      changed: plural({ one: "One of its modules changed.", other: "{count} of its modules changed." })
     }
   },
   mapLayers: {

@@ -611,6 +611,26 @@ export const he: typeof en = {
       why: "למה",
       couldBeBetter: "מה אפשר לשפר"
     },
+    explanation: {
+      howItWorks: "איך היא עובדת",
+      owns: "על מה היא אחראית",
+      avoids: "מה היא משאירה לאחרים",
+      parts: "החלקים שלה",
+      notes: "כדאי לדעת",
+      writing: "כותב הסבר מלא יותר",
+      writingPhase: plural({
+        one: "קורא את הקוד של המודול שלה",
+        two: "קורא את הקוד של שני המודולים שלה",
+        other: "קורא את הקוד של {count} המודולים שלה"
+      }),
+      waitingTurn: "ממתין לתורו: קודם קריאת המפה עצמה או הסבר אחר",
+      shortNoAi: "גרסה קצרה: אין AI מוגדר, אז זה מה שהמפה עצמה יודעת.",
+      shortFailed: "גרסה קצרה: ה-AI לא הצליח לכתוב הסבר מלא יותר הפעם.",
+      retry: "לנסות שוב",
+      openPart: "להציג את {name} במפה",
+      openModule: "לראות את הקוד של {name}",
+      moreParts: plural({ one: "עוד חלק אחד", two: "עוד שני חלקים", other: "עוד {count} חלקים" })
+    },
     actions: {
       diveIn: "לצלול פנימה",
       nothingDeeper: "אין כאן רמה עמוקה יותר",
@@ -2437,6 +2457,11 @@ export const he: typeof en = {
         other: "היא עברה {count} צעדים, דרך {layers}."
       }),
       summarySteps: plural({ one: "היא עברה צעד אחד.", two: "היא עברה שני צעדים.", other: "היא עברה {count} צעדים." })
+    },
+    layerExplanation: {
+      reaches: "היא פונה אל מחוץ לאפליקציה: {systems}.",
+      journeys: plural({ one: "זרימה אחת עוברת דרכה.", two: "שתי זרימות עוברות דרכה.", other: "{count} זרימות עוברות דרכה." }),
+      changed: plural({ one: "אחד המודולים שלה השתנה.", two: "שניים מהמודולים שלה השתנו.", other: "{count} מהמודולים שלה השתנו." })
     }
   },
   mapLayers: {

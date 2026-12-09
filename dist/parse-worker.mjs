@@ -677,6 +677,25 @@ var en = {
       why: "Why",
       couldBeBetter: "Could be better"
     },
+    explanation: {
+      howItWorks: "How it works",
+      owns: "What it takes care of",
+      avoids: "What it leaves to others",
+      parts: "Its parts",
+      notes: "Worth knowing",
+      writing: "Writing a fuller explanation",
+      writingPhase: plural({
+        one: "Reading the code of its one module",
+        other: "Reading the code of its {count} modules"
+      }),
+      waitingTurn: "Waiting its turn: the map's own reading or another explanation comes first",
+      shortNoAi: "A short version: with no AI set up, this is what the map itself knows.",
+      shortFailed: "A short version: the AI couldn't write a fuller explanation this time.",
+      retry: "Try again",
+      openPart: "Show {name} on the map",
+      openModule: "See the code of {name}",
+      moreParts: plural({ one: "One more part", other: "{count} more parts" })
+    },
     actions: {
       diveIn: "Dive in",
       nothingDeeper: "Nothing deeper to open here",
@@ -2379,6 +2398,11 @@ var en = {
         other: "It went through {count} steps, across {layers}."
       }),
       summarySteps: plural({ one: "It went through {count} step.", other: "It went through {count} steps." })
+    },
+    layerExplanation: {
+      reaches: "It reaches outside the app: {systems}.",
+      journeys: plural({ one: "One journey runs through it.", other: "{count} journeys run through it." }),
+      changed: plural({ one: "One of its modules changed.", other: "{count} of its modules changed." })
     }
   },
   mapLayers: {
@@ -3102,6 +3126,26 @@ var he = {
       whatChanged: "\u05DE\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4",
       why: "\u05DC\u05DE\u05D4",
       couldBeBetter: "\u05DE\u05D4 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05E4\u05E8"
+    },
+    explanation: {
+      howItWorks: "\u05D0\u05D9\u05DA \u05D4\u05D9\u05D0 \u05E2\u05D5\u05D1\u05D3\u05EA",
+      owns: "\u05E2\u05DC \u05DE\u05D4 \u05D4\u05D9\u05D0 \u05D0\u05D7\u05E8\u05D0\u05D9\u05EA",
+      avoids: "\u05DE\u05D4 \u05D4\u05D9\u05D0 \u05DE\u05E9\u05D0\u05D9\u05E8\u05D4 \u05DC\u05D0\u05D7\u05E8\u05D9\u05DD",
+      parts: "\u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05E9\u05DC\u05D4",
+      notes: "\u05DB\u05D3\u05D0\u05D9 \u05DC\u05D3\u05E2\u05EA",
+      writing: "\u05DB\u05D5\u05EA\u05D1 \u05D4\u05E1\u05D1\u05E8 \u05DE\u05DC\u05D0 \u05D9\u05D5\u05EA\u05E8",
+      writingPhase: plural({
+        one: "\u05E7\u05D5\u05E8\u05D0 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05E9\u05DC \u05D4\u05DE\u05D5\u05D3\u05D5\u05DC \u05E9\u05DC\u05D4",
+        two: "\u05E7\u05D5\u05E8\u05D0 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05E9\u05DC \u05E9\u05E0\u05D9 \u05D4\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05DC\u05D4",
+        other: "\u05E7\u05D5\u05E8\u05D0 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05E9\u05DC {count} \u05D4\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05DC\u05D4"
+      }),
+      waitingTurn: "\u05DE\u05DE\u05EA\u05D9\u05DF \u05DC\u05EA\u05D5\u05E8\u05D5: \u05E7\u05D5\u05D3\u05DD \u05E7\u05E8\u05D9\u05D0\u05EA \u05D4\u05DE\u05E4\u05D4 \u05E2\u05E6\u05DE\u05D4 \u05D0\u05D5 \u05D4\u05E1\u05D1\u05E8 \u05D0\u05D7\u05E8",
+      shortNoAi: "\u05D2\u05E8\u05E1\u05D4 \u05E7\u05E6\u05E8\u05D4: \u05D0\u05D9\u05DF AI \u05DE\u05D5\u05D2\u05D3\u05E8, \u05D0\u05D6 \u05D6\u05D4 \u05DE\u05D4 \u05E9\u05D4\u05DE\u05E4\u05D4 \u05E2\u05E6\u05DE\u05D4 \u05D9\u05D5\u05D3\u05E2\u05EA.",
+      shortFailed: "\u05D2\u05E8\u05E1\u05D4 \u05E7\u05E6\u05E8\u05D4: \u05D4-AI \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05DC\u05DB\u05EA\u05D5\u05D1 \u05D4\u05E1\u05D1\u05E8 \u05DE\u05DC\u05D0 \u05D9\u05D5\u05EA\u05E8 \u05D4\u05E4\u05E2\u05DD.",
+      retry: "\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1",
+      openPart: "\u05DC\u05D4\u05E6\u05D9\u05D2 \u05D0\u05EA {name} \u05D1\u05DE\u05E4\u05D4",
+      openModule: "\u05DC\u05E8\u05D0\u05D5\u05EA \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05E9\u05DC {name}",
+      moreParts: plural({ one: "\u05E2\u05D5\u05D3 \u05D7\u05DC\u05E7 \u05D0\u05D7\u05D3", two: "\u05E2\u05D5\u05D3 \u05E9\u05E0\u05D9 \u05D7\u05DC\u05E7\u05D9\u05DD", other: "\u05E2\u05D5\u05D3 {count} \u05D7\u05DC\u05E7\u05D9\u05DD" })
     },
     actions: {
       diveIn: "\u05DC\u05E6\u05DC\u05D5\u05DC \u05E4\u05E0\u05D9\u05DE\u05D4",
@@ -4818,6 +4862,11 @@ var he = {
         other: "\u05D4\u05D9\u05D0 \u05E2\u05D1\u05E8\u05D4 {count} \u05E6\u05E2\u05D3\u05D9\u05DD, \u05D3\u05E8\u05DA {layers}."
       }),
       summarySteps: plural({ one: "\u05D4\u05D9\u05D0 \u05E2\u05D1\u05E8\u05D4 \u05E6\u05E2\u05D3 \u05D0\u05D7\u05D3.", two: "\u05D4\u05D9\u05D0 \u05E2\u05D1\u05E8\u05D4 \u05E9\u05E0\u05D9 \u05E6\u05E2\u05D3\u05D9\u05DD.", other: "\u05D4\u05D9\u05D0 \u05E2\u05D1\u05E8\u05D4 {count} \u05E6\u05E2\u05D3\u05D9\u05DD." })
+    },
+    layerExplanation: {
+      reaches: "\u05D4\u05D9\u05D0 \u05E4\u05D5\u05E0\u05D4 \u05D0\u05DC \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4: {systems}.",
+      journeys: plural({ one: "\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D0\u05D7\u05EA \u05E2\u05D5\u05D1\u05E8\u05EA \u05D3\u05E8\u05DB\u05D4.", two: "\u05E9\u05EA\u05D9 \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05E2\u05D5\u05D1\u05E8\u05D5\u05EA \u05D3\u05E8\u05DB\u05D4.", other: "{count} \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05E2\u05D5\u05D1\u05E8\u05D5\u05EA \u05D3\u05E8\u05DB\u05D4." }),
+      changed: plural({ one: "\u05D0\u05D7\u05D3 \u05D4\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05DC\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4.", two: "\u05E9\u05E0\u05D9\u05D9\u05DD \u05DE\u05D4\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05DC\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D5.", other: "{count} \u05DE\u05D4\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05DC\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D5." })
     }
   },
   mapLayers: {

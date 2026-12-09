@@ -40,6 +40,8 @@ export interface ContextCardModel {
     out: LayerCallSummary[];
     in: LayerCallSummary[];
   };
+  /** For an architecture layer: how many modules it holds, with its sub-layers. */
+  moduleCount?: number;
   improvements: Array<Pick<ImprovementRecommendation, "id" | "title">>;
   canDive: boolean;
   canViewCode: boolean;
@@ -153,6 +155,7 @@ export function resolveContextCard(
             why: c.why
           }))
         },
+        moduleCount: layer.moduleCount,
         improvements: pickImprovements(snapshot, (imp) =>
           imp.affectedFiles.some((f) => fileSet.has(f.replace(/\\/g, "/")))
         ),

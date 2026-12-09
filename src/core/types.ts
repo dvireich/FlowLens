@@ -1055,6 +1055,69 @@ export type AskStage =
   | { stage: "asking"; provider: string }
   | { stage: "fallback" };
 
+/** One neighbour of a layer on the card: who calls it (or whom it calls) and why, in plain words. */
+export interface LayerExplanationCall {
+  layerId: string;
+  name: string;
+  why: string;
+}
+
+/** One part of a layer: a sub-layer (opens on the map) or, in a leaf, one of its modules (opens its code). */
+export interface LayerExplanationPart {
+  kind: "layer" | "module";
+  /** The sub-layer's id, or the module's file path. */
+  id: string;
+  name: string;
+  /** What this part does for the layer, in one plain sentence ("" when nothing is known). */
+  what: string;
+}
+
+/** One step of how a layer works: a short subject lead-in, then one plain sentence. */
+export interface LayerExplanationStep {
+  /** A few words naming what happens ("Reads the request"); "" when the model gave none. */
+  lead: string;
+  text: string;
+}
+
+/**
+ * A layer explained in depth, for someone who has never seen its code: what it is for, how it works,
+ * what it takes care of and what it leaves to others, its calls in and out, its parts and anything
+ * worth knowing. Written by the AI from the layer's real code, or (`fallback`) only what the map knows.
+ */
+export interface LayerExplanation {
+  layerId: string;
+  language: LanguageCode;
+  /** What the layer is for, in one or two sentences. */
+  summary: string;
+  /** How it works, in the order the work happens; empty when the code shows no such order (and in the fallback). */
+  steps: LayerExplanationStep[];
+  /** What it is responsible for. */
+  owns: string[];
+  /** What it deliberately leaves to other layers. */
+  avoids: string[];
+  /** Layers that call it, and why. */
+  callsIn: LayerExplanationCall[];
+  /** Layers it calls, and why. */
+  callsOut: LayerExplanationCall[];
+  parts: LayerExplanationPart[];
+  /** Anything notable or surprising: risks, hot spots, outside systems it reaches. */
+  notes: string[];
+  source: "ai" | "fallback";
+}
+
+export interface LayerExplanationResponse {
+  explanation: LayerExplanation;
+  /** True while the AI can still write it: ask again with `wait` to get it. */
+  pending: boolean;
+  /**
+   * While a run for it is under way: `waiting` for its turn (other explanations, or the map's own
+   * reading, come first) or `writing`.
+   */
+  phase?: "waiting" | "writing";
+  /** Whether an AI can write it at all (without one the fallback is all there is). */
+  ai: boolean;
+}
+
 export interface ApplyChangesRequest {
   mode: "pr" | "local";
   title?: string;

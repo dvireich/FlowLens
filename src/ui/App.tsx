@@ -119,6 +119,7 @@ import type {
   DesignDraft,
   DesignDraftEdit,
   DraftScope,
+  LayerExplanationPart,
   MoleCodeSettings,
   MoleCodeSnapshot,
   MapLayer,
@@ -480,7 +481,8 @@ export function App() {
   );
   /** The snapshot as the card and composer see it: with every loaded architecture level. */
   const viewSnapshot = useMemo(
-    () => (snapshot && archModel ? { ...snapshot, architecture: archModel } : snapshot),
+    // The copy is still that snapshot: details asked from it name the snapshot and reading on screen.
+    () => (snapshot && archModel ? keepSnapshotIdentity(snapshot, { ...snapshot, architecture: archModel }) : snapshot),
     [snapshot, archModel]
   );
   const answerLinks = useMemo(() => (viewSnapshot ? lazyAnswerLinks(viewSnapshot) : undefined), [viewSnapshot]);
@@ -1005,6 +1007,25 @@ export function App() {
   );
   // Selecting anything again, even the same layer, makes a new selection: the arrow goes out.
   const litCall = cardHoveredCall ?? (openedCall && selected === openedCall.selection ? openedCall : null);
+
+  /** A layer's part from its card: a sub-layer is shown inside the layer, a module opens its code. */
+  const handleOpenCardPart = useCallback(
+    (part: LayerExplanationPart, layerId: string) => {
+      if (part.kind === "module") {
+        const node = snapshot ? findNodeForFile(snapshot, part.id) : undefined;
+        if (node) handleOpenNodeCode(node.id);
+        return;
+      }
+      const path = archIndex ? layerPathIds(archIndex, layerId) : [];
+      startTransition(() => {
+        setFocusPath(path);
+        setSelected({ kind: "layer", id: part.id });
+        setCodeSheet(null);
+        setNavigationSeq((s) => s + 1);
+      });
+    },
+    [archIndex, snapshot, handleOpenNodeCode]
+  );
 
   const openScopedComposer = useCallback(
     (mode: "ask" | "build", scope: ComposerScope) => {
@@ -2142,6 +2163,7 @@ export function App() {
             onHoverCall={setCardHoveredCall}
             onOpenCall={handleOpenCardCall}
             onSelect={handleSelectElement}
+            onOpenPart={handleOpenCardPart}
           />
         )}
 

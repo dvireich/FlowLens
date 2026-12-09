@@ -463,6 +463,34 @@ export async function startMoleCodeServer(
         return;
       }
 
+      // A layer explained in depth (`?wait=1` waits for the AI's), for the map that asked.
+      if (req.method === "GET" && pathname.startsWith("/api/layer/") && pathname.endsWith("/explanation")) {
+        const layerId = decodeURIComponent(pathname.slice("/api/layer/".length, pathname.length - "/explanation".length));
+        const read = await detailSnapshot(reqUrl, res);
+        if (!read) return;
+        const { snap, analysis } = read;
+        const language = reqUrl.searchParams.get("language");
+        // A reader who goes away (another layer selected, the card closed) no longer waits for this one.
+        const gone = new AbortController();
+        res.on("close", () => {
+          if (!res.writableFinished) gone.abort();
+        });
+        const answer = await engine.explainLayer(snap, {
+          layerId,
+          language: isLanguageCode(language) ? language : undefined,
+          wait: reqUrl.searchParams.get("wait") === "1",
+          retry: reqUrl.searchParams.get("retry") === "1",
+          signal: gone.signal
+        });
+        if (gone.signal.aborted) return;
+        if (!answer) {
+          sendJson(res, 404, { error: `Layer '${layerId}' not found.` });
+          return;
+        }
+        sendJson(res, 200, answer, { headers: { [ANALYSIS_ID_HEADER]: analysis } });
+        return;
+      }
+
       // Architecture layer, lazily: its sub-layers, calls, flows, modules and scoped overlays.
       if (req.method === "GET" && pathname.startsWith("/api/layer/")) {
         const layerId = decodeURIComponent(pathname.slice("/api/layer/".length));

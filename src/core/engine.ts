@@ -88,6 +88,22 @@ import {
   type WalkOperationOutput
 } from "./run-simulation.js";
 import type { OperationPromptRunner } from "./comprehension-operation.js";
+import { readDesignDocs } from "./design-docs.js";
+import {
+  buildLayerExplanationInput,
+  fallbackLayerExplanation,
+  layerExplanationSignature,
+  mergeLayerExplanation,
+  readLayerExplanationCache,
+  runLayerExplanationOperation,
+  writeLayerExplanationCache,
+  type LayerExplanationEvidence,
+  type LayerExplanationOutput
+} from "./layer-explanation.js";
+import { AiRunQueue } from "./ai-run-queue.js";
+
+/** Layer explanations the model writes at once; the rest wait, the newest selection first. */
+const MAX_LAYER_EXPLANATION_RUNS = 2;
 import { emptyTarget } from "./target-errors.js";
 import { listForgeOpenPullRequests } from "./forge.js";
 import { type ResolveTargetOptions, resolveTarget } from "./target-resolver.js";
@@ -108,6 +124,7 @@ import type {
   EnvironmentCapabilities,
   MoleCodeSnapshot,
   FlowScenario,
+  LayerExplanationResponse,
   PinnedChangeItem,
   PullRequestSummary,
   ResolvedTarget,
@@ -386,6 +403,14 @@ export class MoleCodeEngine extends EventEmitter {
   /** The architecture read of the view on screen; other AI calls wait for it (`yieldToForegroundArchitecture`). */
   private foregroundArchitectureRead: Promise<unknown> = Promise.resolve();
   private readonly walkthroughRuns = new Map<string, Promise<unknown>>();
+  /** Layer explanations being written: two at a time, the newest selection first (`AiRunQueue`). */
+  private readonly layerExplanationRuns = new AiRunQueue<LayerExplanationOutput>(MAX_LAYER_EXPLANATION_RUNS);
+  /** Explanations no answer passed for this session: asking again shows the short version until a retry. */
+  private readonly layerExplanationFailures = new Set<string>();
+  /** Explanations whose run waits for the architecture read of the map on screen. */
+  private readonly layerExplanationsWaiting = new Set<string>();
+  /** The evidence of each layer, worked out once per snapshot and language. */
+  private readonly layerEvidenceMemo = new WeakMap<MoleCodeSnapshot, Map<string, Promise<LayerExplanationEvidence | null>>>();
   private disposed = false;
   /** Bumped by every switch: a read that started before it is stale and is not shown. */
   private readGeneration = 0;
@@ -826,6 +851,8 @@ export class MoleCodeEngine extends EventEmitter {
     this.snapshot = composed;
     this.lastRefreshSnapshot = composed;
     this.lastRefreshContentKey = contentKey;
+    // Explanations of another reading are nobody's now: dropped before they start, or stopped.
+    this.layerExplanationRuns.prune();
     this.emit("snapshot", composed);
     return composed;
   }
@@ -1695,14 +1722,15 @@ export class MoleCodeEngine extends EventEmitter {
    * them: the snapshot, the analysis behind it, the model bound to that analysis's repository (null
    * without AI), and the cache scope of the code that analysis read.
    */
-  private async walkthroughContext(): Promise<{
+  private async walkthroughContext(given?: MoleCodeSnapshot): Promise<{
     snap: MoleCodeSnapshot;
     architecture: ArchitectureModel | undefined;
     runner: OperationPromptRunner | null;
     scopeOf: (flows: FlowScenario[]) => Record<string, string | undefined>;
     isCurrent: () => boolean;
+    fileVersions?: ReadonlyMap<string, string>;
   }> {
-    const snap = await this.getSnapshot();
+    const snap = given ?? (await this.getSnapshot());
     // The analysis this snapshot was read from (a later read may already be in `this.analysis`).
     const own = this.readings.get(snap) as EngineAnalysis | undefined;
     const analysis =
@@ -1712,6 +1740,7 @@ export class MoleCodeEngine extends EventEmitter {
       snap,
       architecture: this.architecture,
       runner: this.walkthroughRunner(analysis),
+      fileVersions: revision?.files,
       scopeOf: (flows) => ({
         repo: snap.target.repoPath,
         head: revision?.head ?? snap.target.headRef,
@@ -1720,6 +1749,7 @@ export class MoleCodeEngine extends EventEmitter {
       }),
       // Same reading of the same code (an unchanged re-read keeps it): the walk is still about the map on screen.
       isCurrent: () => {
+        if (this.disposed) return false;
         const now = this.snapshot;
         if (!now || now.target.repoPath !== snap.target.repoPath) return false;
         const reading = this.readings.get(snap);
@@ -1840,6 +1870,92 @@ export class MoleCodeEngine extends EventEmitter {
     if (!run) return { simulation: fallback, pending: false };
     if (!opts.wait) return { simulation: fallback, pending: true };
     return { simulation: mergeWalk(fallback, await run), pending: false };
+  }
+
+  /**
+   * One layer of the snapshot's map explained in depth from its real code. It answers at once from
+   * the cache, or with what the map knows and `pending` when an AI can write more; `wait` writes it
+   * (or joins the run already writing it) and returns it when it lands, or what the map knows when no
+   * answer passes the checks. A run belongs to whoever waits for it: when every waiter goes away
+   * (`signal`), it is dropped before it starts or stopped. `retry` asks again after a failed run.
+   * Null for an unknown layer.
+   */
+  async explainLayer(
+    snap: MoleCodeSnapshot,
+    req: { layerId: string; language?: LanguageCode; wait?: boolean; retry?: boolean; signal?: AbortSignal }
+  ): Promise<LayerExplanationResponse | null> {
+    const context = await this.walkthroughContext(snap);
+    const language = req.language ?? (isLanguageCode(snap.language) ? snap.language : this.getLanguage());
+    const evidence = await this.layerEvidence(snap, req.layerId, language);
+    if (!evidence) return null;
+    const ai = context.runner !== null;
+    const fallback = fallbackLayerExplanation(evidence);
+    const signature = layerExplanationSignature(evidence, { repo: snap.target.repoPath, fileVersions: context.fileVersions });
+    const cached = readLayerExplanationCache(signature, evidence);
+    if (cached) return { explanation: mergeLayerExplanation(fallback, cached), pending: false, ai };
+    if (!ai) return { explanation: fallback, pending: false, ai };
+    if (req.retry) this.layerExplanationFailures.delete(signature);
+    if (this.layerExplanationFailures.has(signature)) return { explanation: fallback, pending: false, ai };
+    if (!req.wait) {
+      const state = this.layerExplanationRuns.stateOf(signature);
+      const phase = state === "running" && !this.layerExplanationsWaiting.has(signature) ? "writing" : state ? "waiting" : undefined;
+      return { explanation: fallback, pending: true, ai, ...(phase ? { phase } : {}) };
+    }
+    const runner = context.runner!;
+    const log = (message: string) => {
+      if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode:ai] ${message}\n`);
+    };
+    const output = await this.layerExplanationRuns.join(
+      signature,
+      async (signal) => {
+        // The architecture read of the map on screen has the provider to itself.
+        this.layerExplanationsWaiting.add(signature);
+        try {
+          await this.yieldToForegroundArchitecture();
+        } finally {
+          this.layerExplanationsWaiting.delete(signature);
+        }
+        if (signal.aborted || !context.isCurrent()) return null;
+        const result = await runLayerExplanationOperation(evidence, runner, { log, isCurrent: context.isCurrent, signal });
+        // An approved explanation is kept even when the map moved on meanwhile: it is true of that code.
+        if (result.approved && result.output) writeLayerExplanationCache(signature, result.output);
+        // Remembered as failed only when it really ran out of answers for the map on screen.
+        else if (!signal.aborted && context.isCurrent()) {
+          this.layerExplanationFailures.add(signature);
+          if (this.layerExplanationFailures.size > 200) this.layerExplanationFailures.delete(this.layerExplanationFailures.values().next().value!);
+        }
+        return result.output;
+      },
+      { wanted: req.signal, stillWanted: context.isCurrent }
+    );
+    return { explanation: mergeLayerExplanation(fallback, output), pending: false, ai };
+  }
+
+  /**
+   * The evidence for one layer of one snapshot in one language, worked out once: its code, and what
+   * the design docs at the revision it was read from say of it.
+   */
+  private async layerEvidence(
+    snap: MoleCodeSnapshot,
+    layerId: string,
+    language: LanguageCode
+  ): Promise<LayerExplanationEvidence | null> {
+    let bySnapshot = this.layerEvidenceMemo.get(snap);
+    if (!bySnapshot) {
+      bySnapshot = new Map();
+      this.layerEvidenceMemo.set(snap, bySnapshot);
+    }
+    const key = `${layerId}\u0000${language}`;
+    const known = bySnapshot.get(key);
+    if (known) return known;
+    const evidence = (async () => {
+      const own = this.readings.get(snap) as EngineAnalysis | undefined;
+      const revision = own?.revision.head ?? snap.target.headRef;
+      const docs = await readDesignDocs(snap.target.repoPath, revision);
+      return buildLayerExplanationInput(snap, layerId, language, own?.projectDescription, docs);
+    })();
+    bySnapshot.set(key, evidence);
+    return evidence;
   }
 
   /**
@@ -2106,6 +2222,7 @@ export class MoleCodeEngine extends EventEmitter {
 
   dispose(): void {
     this.disposed = true;
+    this.layerExplanationRuns.clear();
     this.stopWatcher();
     this.removeAllListeners();
   }

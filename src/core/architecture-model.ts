@@ -172,7 +172,7 @@ const SOURCE_ROOT_DIRS = new Set(["", ".", "src", "lib", "source", "app", "pkg"]
  * A module's plain name from its file name. An entry file at the source root ("src/index.ts") is
  * named for the package it opens, in the translator's language.
  */
-function moduleTitle(filePath: string, t: Translator): string {
+export function moduleTitle(filePath: string, t: Translator): string {
   const stem = path.posix.basename(filePath).replace(/\.[^.]+$/, "");
   if (/^(index|main|mod|__init__|program)$/i.test(stem)) {
     const dir = path.posix.basename(path.posix.dirname(filePath));

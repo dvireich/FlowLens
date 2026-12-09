@@ -686,6 +686,25 @@ var en = {
       why: "Why",
       couldBeBetter: "Could be better"
     },
+    explanation: {
+      howItWorks: "How it works",
+      owns: "What it takes care of",
+      avoids: "What it leaves to others",
+      parts: "Its parts",
+      notes: "Worth knowing",
+      writing: "Writing a fuller explanation",
+      writingPhase: plural({
+        one: "Reading the code of its one module",
+        other: "Reading the code of its {count} modules"
+      }),
+      waitingTurn: "Waiting its turn: the map's own reading or another explanation comes first",
+      shortNoAi: "A short version: with no AI set up, this is what the map itself knows.",
+      shortFailed: "A short version: the AI couldn't write a fuller explanation this time.",
+      retry: "Try again",
+      openPart: "Show {name} on the map",
+      openModule: "See the code of {name}",
+      moreParts: plural({ one: "One more part", other: "{count} more parts" })
+    },
     actions: {
       diveIn: "Dive in",
       nothingDeeper: "Nothing deeper to open here",
@@ -2388,6 +2407,11 @@ var en = {
         other: "It went through {count} steps, across {layers}."
       }),
       summarySteps: plural({ one: "It went through {count} step.", other: "It went through {count} steps." })
+    },
+    layerExplanation: {
+      reaches: "It reaches outside the app: {systems}.",
+      journeys: plural({ one: "One journey runs through it.", other: "{count} journeys run through it." }),
+      changed: plural({ one: "One of its modules changed.", other: "{count} of its modules changed." })
     }
   },
   mapLayers: {
@@ -3111,6 +3135,26 @@ var he = {
       whatChanged: "\u05DE\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4",
       why: "\u05DC\u05DE\u05D4",
       couldBeBetter: "\u05DE\u05D4 \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E9\u05E4\u05E8"
+    },
+    explanation: {
+      howItWorks: "\u05D0\u05D9\u05DA \u05D4\u05D9\u05D0 \u05E2\u05D5\u05D1\u05D3\u05EA",
+      owns: "\u05E2\u05DC \u05DE\u05D4 \u05D4\u05D9\u05D0 \u05D0\u05D7\u05E8\u05D0\u05D9\u05EA",
+      avoids: "\u05DE\u05D4 \u05D4\u05D9\u05D0 \u05DE\u05E9\u05D0\u05D9\u05E8\u05D4 \u05DC\u05D0\u05D7\u05E8\u05D9\u05DD",
+      parts: "\u05D4\u05D7\u05DC\u05E7\u05D9\u05DD \u05E9\u05DC\u05D4",
+      notes: "\u05DB\u05D3\u05D0\u05D9 \u05DC\u05D3\u05E2\u05EA",
+      writing: "\u05DB\u05D5\u05EA\u05D1 \u05D4\u05E1\u05D1\u05E8 \u05DE\u05DC\u05D0 \u05D9\u05D5\u05EA\u05E8",
+      writingPhase: plural({
+        one: "\u05E7\u05D5\u05E8\u05D0 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05E9\u05DC \u05D4\u05DE\u05D5\u05D3\u05D5\u05DC \u05E9\u05DC\u05D4",
+        two: "\u05E7\u05D5\u05E8\u05D0 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05E9\u05DC \u05E9\u05E0\u05D9 \u05D4\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05DC\u05D4",
+        other: "\u05E7\u05D5\u05E8\u05D0 \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05E9\u05DC {count} \u05D4\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05DC\u05D4"
+      }),
+      waitingTurn: "\u05DE\u05DE\u05EA\u05D9\u05DF \u05DC\u05EA\u05D5\u05E8\u05D5: \u05E7\u05D5\u05D3\u05DD \u05E7\u05E8\u05D9\u05D0\u05EA \u05D4\u05DE\u05E4\u05D4 \u05E2\u05E6\u05DE\u05D4 \u05D0\u05D5 \u05D4\u05E1\u05D1\u05E8 \u05D0\u05D7\u05E8",
+      shortNoAi: "\u05D2\u05E8\u05E1\u05D4 \u05E7\u05E6\u05E8\u05D4: \u05D0\u05D9\u05DF AI \u05DE\u05D5\u05D2\u05D3\u05E8, \u05D0\u05D6 \u05D6\u05D4 \u05DE\u05D4 \u05E9\u05D4\u05DE\u05E4\u05D4 \u05E2\u05E6\u05DE\u05D4 \u05D9\u05D5\u05D3\u05E2\u05EA.",
+      shortFailed: "\u05D2\u05E8\u05E1\u05D4 \u05E7\u05E6\u05E8\u05D4: \u05D4-AI \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05DC\u05DB\u05EA\u05D5\u05D1 \u05D4\u05E1\u05D1\u05E8 \u05DE\u05DC\u05D0 \u05D9\u05D5\u05EA\u05E8 \u05D4\u05E4\u05E2\u05DD.",
+      retry: "\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1",
+      openPart: "\u05DC\u05D4\u05E6\u05D9\u05D2 \u05D0\u05EA {name} \u05D1\u05DE\u05E4\u05D4",
+      openModule: "\u05DC\u05E8\u05D0\u05D5\u05EA \u05D0\u05EA \u05D4\u05E7\u05D5\u05D3 \u05E9\u05DC {name}",
+      moreParts: plural({ one: "\u05E2\u05D5\u05D3 \u05D7\u05DC\u05E7 \u05D0\u05D7\u05D3", two: "\u05E2\u05D5\u05D3 \u05E9\u05E0\u05D9 \u05D7\u05DC\u05E7\u05D9\u05DD", other: "\u05E2\u05D5\u05D3 {count} \u05D7\u05DC\u05E7\u05D9\u05DD" })
     },
     actions: {
       diveIn: "\u05DC\u05E6\u05DC\u05D5\u05DC \u05E4\u05E0\u05D9\u05DE\u05D4",
@@ -4827,6 +4871,11 @@ var he = {
         other: "\u05D4\u05D9\u05D0 \u05E2\u05D1\u05E8\u05D4 {count} \u05E6\u05E2\u05D3\u05D9\u05DD, \u05D3\u05E8\u05DA {layers}."
       }),
       summarySteps: plural({ one: "\u05D4\u05D9\u05D0 \u05E2\u05D1\u05E8\u05D4 \u05E6\u05E2\u05D3 \u05D0\u05D7\u05D3.", two: "\u05D4\u05D9\u05D0 \u05E2\u05D1\u05E8\u05D4 \u05E9\u05E0\u05D9 \u05E6\u05E2\u05D3\u05D9\u05DD.", other: "\u05D4\u05D9\u05D0 \u05E2\u05D1\u05E8\u05D4 {count} \u05E6\u05E2\u05D3\u05D9\u05DD." })
+    },
+    layerExplanation: {
+      reaches: "\u05D4\u05D9\u05D0 \u05E4\u05D5\u05E0\u05D4 \u05D0\u05DC \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D0\u05E4\u05DC\u05D9\u05E7\u05E6\u05D9\u05D4: {systems}.",
+      journeys: plural({ one: "\u05D6\u05E8\u05D9\u05DE\u05D4 \u05D0\u05D7\u05EA \u05E2\u05D5\u05D1\u05E8\u05EA \u05D3\u05E8\u05DB\u05D4.", two: "\u05E9\u05EA\u05D9 \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05E2\u05D5\u05D1\u05E8\u05D5\u05EA \u05D3\u05E8\u05DB\u05D4.", other: "{count} \u05D6\u05E8\u05D9\u05DE\u05D5\u05EA \u05E2\u05D5\u05D1\u05E8\u05D5\u05EA \u05D3\u05E8\u05DB\u05D4." }),
+      changed: plural({ one: "\u05D0\u05D7\u05D3 \u05D4\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05DC\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D4.", two: "\u05E9\u05E0\u05D9\u05D9\u05DD \u05DE\u05D4\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05DC\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D5.", other: "{count} \u05DE\u05D4\u05DE\u05D5\u05D3\u05D5\u05DC\u05D9\u05DD \u05E9\u05DC\u05D4 \u05D4\u05E9\u05EA\u05E0\u05D5." })
     }
   },
   mapLayers: {
@@ -8631,8 +8680,8 @@ var MIN_DOC_EVIDENCE_LENGTH = 22;
 function cleanDocEvidence(doc, symbolName) {
   if (!doc) return "";
   const flattened = doc.replace(/`+/g, "").replace(/\s+/g, " ").trim();
-  const firstSentence3 = flattened.match(/^(.+?[.!?])(?:\s|$)/)?.[1] ?? "";
-  const cleaned = firstSentence3 || (flattened.length < 200 ? flattened : "");
+  const firstSentence4 = flattened.match(/^(.+?[.!?])(?:\s|$)/)?.[1] ?? "";
+  const cleaned = firstSentence4 || (flattened.length < 200 ? flattened : "");
   if (cleaned.length < MIN_DOC_EVIDENCE_LENGTH) return "";
   const lower = cleaned.toLowerCase();
   if (lower.includes("copyright") || lower.includes("license") || lower.includes("important:") || lower.startsWith("todo") || lower.startsWith("eslint") || lower.startsWith("@ts-")) {
@@ -11706,8 +11755,8 @@ function synthesizeConcreteNodeDiffSummary(node, allEdges, nodeById, t) {
 function cleanCommitOrPrSentence(raw) {
   const stripped = raw.replace(/^(?:feat|fix|refactor|perf|chore|docs|test|style|build|ci)(?:\([^)]*\))?!?:\s*/i, "").replace(/^#+\s*/gm, "").replace(/<!--[\s\S]*?-->/g, "").replace(/\s+/g, " ").trim();
   if (!stripped) return "";
-  const firstSentence3 = stripped.split(/(?<=[.!?])\s+/)[0] ?? stripped;
-  const capped = firstSentence3.length > 180 ? `${firstSentence3.slice(0, 177).trim()}...` : firstSentence3;
+  const firstSentence4 = stripped.split(/(?<=[.!?])\s+/)[0] ?? stripped;
+  const capped = firstSentence4.length > 180 ? `${firstSentence4.slice(0, 177).trim()}...` : firstSentence4;
   const formatted = capped.charAt(0).toUpperCase() + capped.slice(1);
   return /[.!?]$/.test(formatted) ? formatted : `${formatted}.`;
 }
@@ -12996,10 +13045,10 @@ function finalizeArchitecture(productDraft, evidence, productUnitFiles, source, 
   for (const u of tooling?.units ?? []) unitFiles.set(u, [u]);
   const kernel = new Set(evidence.modules.filter((m) => m.sharedKernel).map((m) => m.path));
   const callTargets = (files) => new Set(Array.from(files).filter((f) => !kernel.has(f)));
-  const filesOf = /* @__PURE__ */ new Map();
+  const filesOf2 = /* @__PURE__ */ new Map();
   const collect = (layer) => {
     const files = layer.children && layer.children.length > 0 ? layer.children.flatMap(collect) : (layer.units ?? []).flatMap((u) => unitFiles.get(u) ?? []);
-    filesOf.set(layer, files);
+    filesOf2.set(layer, files);
     return files;
   };
   draft.forEach(collect);
@@ -13011,9 +13060,9 @@ function finalizeArchitecture(productDraft, evidence, productUnitFiles, source, 
     return weight;
   };
   const build = (siblings, depth, parentId, outer) => {
-    const siblingFiles = siblings.map((s) => new Set(filesOf.get(s) ?? []));
+    const siblingFiles = siblings.map((s) => new Set(filesOf2.get(s) ?? []));
     return siblings.map((layer, i) => {
-      const files = filesOf.get(layer) ?? [];
+      const files = filesOf2.get(layer) ?? [];
       const fileSet = siblingFiles[i];
       const draftedWhy = new Map((layer.calls ?? []).map((c) => [c.toLayerId, c.why]));
       const calls = [];
@@ -18459,8 +18508,8 @@ async function testForgeProviderConnection(_cwd, targetProvider = "github", over
 // src/core/engine.ts
 import { createHash, randomUUID as randomUUID4 } from "node:crypto";
 import { EventEmitter } from "node:events";
-import fs18 from "node:fs";
-import path24 from "node:path";
+import fs20 from "node:fs";
+import path26 from "node:path";
 
 // src/core/ai-enricher.ts
 import crypto6 from "node:crypto";
@@ -19307,11 +19356,11 @@ function buildJourneysOperationInput(snapshot) {
 async function runJourneysPass(snapshot, runner) {
   if ((snapshot.scenarios ?? []).length === 0) return null;
   const signature = computeJourneysSignature(snapshot);
-  const cacheFile2 = path17.join(getCacheDir(), `semantic-journeys-${signature}.json`);
+  const cacheFile3 = path17.join(getCacheDir(), `semantic-journeys-${signature}.json`);
   try {
-    if (fs13.existsSync(cacheFile2)) {
+    if (fs13.existsSync(cacheFile3)) {
       logAi("journeys: cache hit");
-      return JSON.parse(fs13.readFileSync(cacheFile2, "utf8"));
+      return JSON.parse(fs13.readFileSync(cacheFile3, "utf8"));
     }
   } catch {
   }
@@ -19332,7 +19381,7 @@ async function runJourneysPass(snapshot, runner) {
     nodes: {},
     scenarios: result.output.scenarios
   };
-  if (result.approved) writeJsonCacheAtomic(cacheFile2, fragment);
+  if (result.approved) writeJsonCacheAtomic(cacheFile3, fragment);
   return fragment;
 }
 function loadCachedSemanticEnrichment(signature) {
@@ -22016,8 +22065,8 @@ function layerName(model, id, t) {
   if (id === ARCHITECTURE_ROOT_ID) return t("design.summary.topLevel");
   return findArchitectureLayer(model, id)?.name ?? id;
 }
-function baseName(path27) {
-  return path27.split("/").pop() || path27;
+function baseName(path29) {
+  return path29.split("/").pop() || path29;
 }
 function summarizeDesignDelta(delta, model, t) {
   const name = (id) => layerName(model, id, t);
@@ -24312,7 +24361,775 @@ function writeSimulationCache(signature, value) {
   writeJsonCacheAtomic(cacheFile(signature), value);
 }
 
+// src/core/design-docs.ts
+import fs18 from "node:fs";
+import path24 from "node:path";
+var MAX_DOC_FILES = 40;
+var MAX_DOC_BYTES = 2e5;
+var MAX_DOC_DEPTH = 4;
+var ROOT_DOC = /^(architecture|design|system[-_ ]?design|overview)\.md$/i;
+var DOC_DIRS = ["docs", "doc", "documentation", "adr", "adrs", "architecture", "design"];
+var SKIPPED_DIRS = /* @__PURE__ */ new Set(["node_modules", ".git", "dist", "build", "out", "media", "images", "img", "assets"]);
+function sectionsOf(source, markdown) {
+  const sections = [];
+  let heading = path24.posix.basename(source).replace(/\.mdx?$/i, "");
+  let lines = [];
+  let fenced = false;
+  const flush = () => {
+    const text = lines.join("\n").trim();
+    if (text) sections.push({ source, heading, text });
+    lines = [];
+  };
+  for (const line of markdown.split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    const match = !fenced && line.match(/^#{1,4}\s+(.+?)\s*#*\s*$/);
+    if (match) {
+      flush();
+      heading = match[1];
+    } else {
+      lines.push(line);
+    }
+  }
+  flush();
+  return sections;
+}
+function isDocPath(rel) {
+  const parts = rel.split("/");
+  if (parts.length === 1) return ROOT_DOC.test(rel);
+  if (!DOC_DIRS.includes(parts[0].toLowerCase()) || parts.length > MAX_DOC_DEPTH + 2) return false;
+  if (parts.slice(0, -1).some((p) => p.startsWith(".") || SKIPPED_DIRS.has(p.toLowerCase()))) return false;
+  return /\.mdx?$/i.test(parts[parts.length - 1]);
+}
+function workingTreeDocs(repoPath) {
+  let root;
+  try {
+    root = fs18.realpathSync(repoPath);
+  } catch {
+    return [];
+  }
+  const inside = (full) => {
+    try {
+      const real = fs18.realpathSync(full);
+      return real === root || real.startsWith(root + path24.sep);
+    } catch {
+      return false;
+    }
+  };
+  const found = [];
+  const visit = (dir, depth) => {
+    if (depth > MAX_DOC_DEPTH + 1 || found.length >= MAX_DOC_FILES) return;
+    let names;
+    try {
+      names = fs18.readdirSync(dir).sort((a, b) => a.localeCompare(b));
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (found.length >= MAX_DOC_FILES) return;
+      const full = path24.join(dir, name);
+      let stat;
+      try {
+        stat = fs18.lstatSync(full);
+      } catch {
+        continue;
+      }
+      if (stat.isSymbolicLink() || !inside(full)) continue;
+      const rel = path24.relative(root, full).replace(/\\/g, "/");
+      if (stat.isDirectory()) {
+        if (depth === 0 ? DOC_DIRS.includes(name.toLowerCase()) : isDocPath(`${rel}/x.md`)) visit(full, depth + 1);
+      } else if (stat.isFile() && stat.size <= MAX_DOC_BYTES && isDocPath(rel)) {
+        found.push({ rel, full, stamp: `${rel}:${stat.size}:${stat.mtimeMs}` });
+      }
+    }
+  };
+  visit(root, 0);
+  return found;
+}
+async function committedDocs(repoPath, revision) {
+  const tree = await runCmd("git", ["ls-tree", "-r", "-l", "--full-tree", revision], repoPath, 1e4);
+  if (tree.code !== 0) return [];
+  const blobs = tree.stdout.split("\n").map((line) => line.match(/^(\d+) blob ([0-9a-f]+)\s+(\d+)\t(.+)$/)).filter((m) => Boolean(m) && m[1] !== "120000" && Number(m[3]) <= MAX_DOC_BYTES && isDocPath(m[4])).slice(0, MAX_DOC_FILES);
+  const sections = [];
+  for (const [, , object, , rel] of blobs) {
+    const blob = await runCmd("git", ["cat-file", "blob", object], repoPath, 1e4);
+    if (blob.code === 0) sections.push(...sectionsOf(rel, blob.stdout));
+  }
+  return sections;
+}
+var cache2 = /* @__PURE__ */ new Map();
+async function readDesignDocs(repoPath, revision) {
+  if (revision && revision !== "WORKING") {
+    const resolved = await runCmd("git", ["rev-parse", "--verify", "--quiet", `${revision}^{commit}`], repoPath, 5e3);
+    const commit = resolved.code === 0 ? resolved.stdout.trim() : "";
+    if (!commit) return [];
+    const key2 = `${path24.resolve(repoPath)}@${commit}`;
+    const hit2 = cache2.get(key2);
+    if (hit2) return hit2.sections;
+    const sections2 = await committedDocs(repoPath, commit);
+    remember(key2, { stamp: commit, sections: sections2 });
+    return sections2;
+  }
+  const files = workingTreeDocs(repoPath);
+  const stamp = files.map((f) => f.stamp).join("|");
+  const key = path24.resolve(repoPath);
+  const hit = cache2.get(key);
+  if (hit && hit.stamp === stamp) return hit.sections;
+  const sections = files.flatMap(({ rel, full }) => {
+    try {
+      return sectionsOf(rel, fs18.readFileSync(full, "utf8"));
+    } catch {
+      return [];
+    }
+  });
+  remember(key, { stamp, sections });
+  return sections;
+}
+var MAX_CACHED_DOC_SETS = 16;
+function remember(key, value) {
+  cache2.delete(key);
+  cache2.set(key, value);
+  while (cache2.size > MAX_CACHED_DOC_SETS) cache2.delete(cache2.keys().next().value);
+}
+function designDocSectionsAbout(sections, names, options = {}) {
+  const { maxSections = 3, maxChars = 900 } = options;
+  const terms = new Set(names.flatMap((n) => splitWords(n)).filter((w) => w.length >= 4));
+  if (terms.size === 0) return [];
+  const scored = sections.map((section) => {
+    const headingWords = splitWords(section.heading);
+    const textWords = splitWords(section.text);
+    let score = 0;
+    for (const term of terms) {
+      if (headingWords.some((w) => sameWordFamily(w, term))) score += 3;
+      score += Math.min(3, textWords.filter((w) => sameWordFamily(w, term)).length);
+    }
+    return { section, score };
+  }).filter((s) => s.score >= 3).sort((a, b) => b.score - a.score);
+  return scored.slice(0, maxSections).map(({ section }) => ({
+    ...section,
+    text: section.text.length > maxChars ? `${section.text.slice(0, maxChars)}
+\u2026` : section.text
+  }));
+}
+
+// src/core/layer-explanation.ts
+import crypto9 from "node:crypto";
+import fs19 from "node:fs";
+import path25 from "node:path";
+var LAYER_EXPLANATION_VERSION = "layer-explanation-v2";
+var MAX_ATTEMPTS5 = 2;
+var MAX_MODULES = 16;
+var MAX_EXCERPTS = 8;
+var MAX_EXCERPT_CHARS2 = 700;
+var MAX_OPERATIONS = 5;
+var MAX_CHECKS = 4;
+var MAX_JOURNEYS = 6;
+var MAX_PATHS = 4;
+var MAX_PATH_STEPS = 8;
+var MAX_PROMPT_PARTS = 12;
+var MIN_SUMMARY_CHARS = 20;
+var MAX_SUMMARY_CHARS = 220;
+var MAX_STEPS = 5;
+var MAX_STEP_CHARS = 160;
+var MAX_LEAD_CHARS = 40;
+var MAX_LEAD_WORDS = 6;
+var MAX_OWNS = 4;
+var MAX_AVOIDS = 3;
+var MAX_POINT_CHARS = 180;
+var MAX_WHY_CHARS = 200;
+var MAX_PART_CHARS = 180;
+var MAX_NOTES = 3;
+var MAX_NOTE_CHARS = 220;
+var MIN_ITEM_CHARS = 8;
+var AI_TIMEOUT_MS2 = 18e4;
+var MIN_ORDERED_STEPS = 2;
+function normalizePath2(p) {
+  return p.replace(/\\/g, "/");
+}
+function excerpt2(code) {
+  const clean2 = (code ?? "").trim();
+  if (!clean2) return void 0;
+  return clean2.length > MAX_EXCERPT_CHARS2 ? `${clean2.slice(0, MAX_EXCERPT_CHARS2)}
+\u2026` : clean2;
+}
+function firstSentence3(text) {
+  const clean2 = collapseWhitespace(text ?? "");
+  const match = clean2.match(/^.+?[.!?](?=\s|$)/);
+  return (match ? match[0] : clean2).trim();
+}
+function ancestorsOf(layers, layerId) {
+  const byId = new Map(Array.from(walkArchitecture(layers)).map((l) => [l.id, l]));
+  const chain = [];
+  let parentId = byId.get(layerId)?.parentId;
+  while (parentId && byId.has(parentId)) {
+    chain.unshift(byId.get(parentId));
+    parentId = byId.get(parentId).parentId;
+  }
+  return chain;
+}
+function filesOf(layer) {
+  return layer.children.length === 0 ? layer.modules.map(normalizePath2) : layer.children.flatMap(filesOf);
+}
+function aboutOf(nodes) {
+  for (const n of nodes) {
+    const about = firstSentence3(n.authorDoc ?? (n.summarySource === "ai" ? void 0 : n.summary));
+    if (about.length >= MIN_ITEM_CHARS) return about;
+  }
+  return void 0;
+}
+function sampleAcrossParts(modules, limit) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const m of modules) {
+    const key = m.part ?? "";
+    const list = groups.get(key) ?? [];
+    list.push(m);
+    groups.set(key, list);
+  }
+  for (const list of groups.values()) list.sort((a, b) => b.usedFromOutside - a.usedFromOutside);
+  const queues = Array.from(groups.values());
+  const picked = [];
+  for (let round = 0; picked.length < limit && queues.some((q) => q.length > round); round += 1) {
+    for (const q of queues) {
+      if (picked.length >= limit) break;
+      if (q[round]) picked.push(q[round]);
+    }
+  }
+  return picked;
+}
+function buildLayerExplanationInput(snapshot, layerId, language, projectPurpose, designDocs = []) {
+  const model = snapshot.architecture;
+  const layer = findArchitectureLayer(model, layerId);
+  if (!model || !layer) return null;
+  const t = createTranslator(language);
+  const all = model.tooling ? [...model.layers, model.tooling] : model.layers;
+  const ancestors = ancestorsOf(all, layer.id);
+  const parent = ancestors[ancestors.length - 1];
+  const siblings = parent ? parent.children : layer.kind === "tooling" ? [] : model.layers;
+  const files = filesOf(layer);
+  const fileSet = new Set(files);
+  const partOfFile = /* @__PURE__ */ new Map();
+  for (const child of layer.children) for (const f of filesOf(child)) partOfFile.set(f, child.name);
+  const nodesByFile = /* @__PURE__ */ new Map();
+  const fileOfNode = /* @__PURE__ */ new Map();
+  const nodeById = /* @__PURE__ */ new Map();
+  for (const n of snapshot.nodes) {
+    nodeById.set(n.id, n);
+    if (n.kind === "external" || !n.filePath) continue;
+    const file = normalizePath2(n.filePath);
+    fileOfNode.set(n.id, file);
+    if (!fileSet.has(file)) continue;
+    const list = nodesByFile.get(file) ?? [];
+    list.push(n);
+    nodesByFile.set(file, list);
+  }
+  const usedFromOutside = /* @__PURE__ */ new Map();
+  const systemsOfFile = /* @__PURE__ */ new Map();
+  for (const e of snapshot.edges) {
+    const from = fileOfNode.get(e.source);
+    const to = fileOfNode.get(e.target);
+    if (to && fileSet.has(to) && from && !fileSet.has(from)) {
+      const set = usedFromOutside.get(to) ?? /* @__PURE__ */ new Set();
+      set.add(from);
+      usedFromOutside.set(to, set);
+    }
+    if (from && fileSet.has(from)) {
+      const kind = nodeById.get(e.target)?.externalServiceKind;
+      if (kind) {
+        const set = systemsOfFile.get(from) ?? /* @__PURE__ */ new Set();
+        set.add(kind);
+        systemsOfFile.set(from, set);
+      }
+    }
+  }
+  const systemName = (kind) => t(`fallback.externalSystems.${kind}`);
+  const allModules = files.map((file) => {
+    const nodes = (nodesByFile.get(file) ?? []).filter((n) => !n.isBarrel);
+    const methods = nodes.flatMap((n) => n.methods);
+    const operations = methods.filter((m) => m.visibility === void 0 || m.visibility === "public" || m.visibility === "export").map((m) => m.summary ? `${m.name}: ${firstSentence3(m.summary)}` : m.name).slice(0, MAX_OPERATIONS);
+    const checks = Array.from(
+      new Set(
+        [...nodes.flatMap((n) => n.decisions ?? []), ...methods.flatMap((m) => m.decisions ?? [])].map((d) => d.plainLanguage.trim()).filter(Boolean)
+      )
+    ).slice(0, MAX_CHECKS);
+    const entry = nodes.find((n) => n.triggerKind)?.triggerKind;
+    const about = aboutOf(nodes);
+    return {
+      file,
+      title: moduleTitle(file, t),
+      ...partOfFile.has(file) ? { part: partOfFile.get(file) } : {},
+      ...about ? { about } : {},
+      ...entry ? { entry: t(`fallback.entryKinds.${entry}`) } : {},
+      operations,
+      checks,
+      outsideSystems: Array.from(systemsOfFile.get(file) ?? []).map(systemName),
+      usedFromOutside: usedFromOutside.get(file)?.size ?? 0,
+      codeExcerpt: excerpt2(nodes.find((n) => n.codeSnippet)?.codeSnippet)
+    };
+  });
+  const modules = sampleAcrossParts(allModules, MAX_MODULES).map((m, i) => {
+    const { codeExcerpt, ...rest } = m;
+    return i < MAX_EXCERPTS && codeExcerpt ? { ...rest, codeExcerpt } : rest;
+  });
+  const nameOf = new Map(siblings.map((s) => [s.id, s.name]));
+  const callsOut = layer.calls.filter((c) => c.toLayerId !== layer.id && nameOf.has(c.toLayerId)).map((c) => ({ layerId: c.toLayerId, name: nameOf.get(c.toLayerId), why: c.why }));
+  const callsIn = siblings.filter((s) => s.id !== layer.id).flatMap((s) => s.calls.filter((c) => c.toLayerId === layer.id).map((c) => ({ layerId: s.id, name: s.name, why: c.why })));
+  const childName = new Map(layer.children.map((c) => [c.id, c.name]));
+  const internalCalls = layer.children.flatMap(
+    (c) => c.calls.filter((call) => call.toLayerId !== c.id && childName.has(call.toLayerId)).map((call) => ({ from: c.name, to: childName.get(call.toLayerId), why: call.why }))
+  );
+  const allParts = layer.children.length > 0 ? layer.children.map((c) => ({ id: c.id, kind: "layer", name: c.name, purpose: c.purpose })) : allModules.map((m) => ({ id: m.file, kind: "module", name: m.title, ...m.about ? { purpose: m.about } : {} }));
+  const journeyIds = new Set(layer.flows);
+  const through = (snapshot.scenarios ?? []).filter((s) => journeyIds.has(s.id));
+  const journeys = through.slice(0, MAX_JOURNEYS).map((s) => ({ id: s.id, title: s.title, story: firstSentence3(s.story) }));
+  const paths = through.map((s) => ({
+    journeyId: s.id,
+    journey: s.title,
+    steps: [...s.steps].sort((a, b) => a.order - b.order).filter((st) => st.diffStatus !== "removed" && fileSet.has(normalizePath2(st.filePath))).slice(0, MAX_PATH_STEPS).map((st) => ({
+      stepId: st.id,
+      title: st.title,
+      ...partOfFile.has(normalizePath2(st.filePath)) ? { part: partOfFile.get(normalizePath2(st.filePath)) } : {},
+      does: firstSentence3(st.story)
+    }))
+  })).filter((p) => p.steps.length > 0).sort((a, b) => b.steps.length - a.steps.length).slice(0, MAX_PATHS);
+  const orderKnown = paths.some((p) => p.steps.length >= MIN_ORDERED_STEPS);
+  const outsideSystems = Array.from(new Set(allModules.flatMap((m) => m.outsideSystems)));
+  const changedModules = files.filter((f) => (nodesByFile.get(f) ?? []).some((n) => n.diffStatus !== "unchanged")).length;
+  const docs = designDocSectionsAbout(designDocs, [
+    layer.name,
+    ...allParts.map((p) => p.name),
+    ...allModules.map((m) => m.title),
+    ...files.flatMap((f) => (nodesByFile.get(f) ?? []).map((n) => n.name))
+  ]);
+  const input = {
+    task: "explain-layer",
+    language,
+    repoName: snapshot.target.repoName,
+    ...projectPurpose ? { projectPurpose: projectPurpose.slice(0, 300) } : {},
+    layer: {
+      id: layer.id,
+      name: layer.name,
+      purpose: layer.purpose,
+      within: ancestors.map((a) => a.name),
+      moduleCount: layer.moduleCount
+    },
+    parts: allParts.slice(0, MAX_PROMPT_PARTS),
+    partCount: allParts.length,
+    modules,
+    callsIn,
+    callsOut,
+    internalCalls,
+    paths,
+    orderKnown,
+    journeys,
+    journeyCount: through.length,
+    outsideSystems,
+    changedModules,
+    ...docs.length > 0 ? { designDocs: docs } : {}
+  };
+  const codeNames = Array.from(
+    new Set(
+      files.flatMap((f) => {
+        const nodes = nodesByFile.get(f) ?? [];
+        const stem = path25.posix.basename(f).replace(/\.[^.]+$/, "");
+        return [stem, ...nodes.map((n) => n.name), ...nodes.flatMap((n) => n.methods.map((m) => m.name))];
+      })
+    )
+  ).filter((n) => n.length >= 3);
+  return { input, codeNames, files, allParts };
+}
+var CAMEL_CASE = /\b[a-z][a-z0-9]*[A-Z][a-z]+/;
+var LONG_PASCAL_CASE = /\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+){2,}\b/;
+var SNAKE_CASE = /\b[A-Za-z0-9]+_[A-Za-z0-9_]+\b/;
+var CALL = /\b\w+(?:\.\w+)*\(\)|\b\w+\.\w+\(/;
+var SOURCE_FILE = /\b[\w-]+\.(?:[cm]?[jt]sx?|py|cs|go|rs|java|kt|rb|php|swift|json|ya?ml|md|toml|sql|sh|ps1)\b/i;
+var PATH = /[\w.-]+\/[\w.-]+\.[A-Za-z]{1,5}\b|(?:[\w.-]+\/){2,}[\w.-]+/;
+var LayerProseRules = class {
+  identifiers;
+  constructor(input, codeNames) {
+    const plain = /* @__PURE__ */ new Set(
+      [
+        input.layer.name,
+        ...input.layer.within,
+        ...input.parts.map((p) => p.name),
+        ...input.callsIn.map((c) => c.name),
+        ...input.callsOut.map((c) => c.name)
+      ]
+    );
+    const written = codeNames.filter((n) => !plain.has(n) && /[a-z0-9][A-Z]|_/.test(n));
+    const escaped = written.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    this.identifiers = escaped.length > 0 ? new RegExp(`(?<![\\w])(?:${escaped.join("|")})(?![\\w])`) : null;
+  }
+  /** Why a sentence breaks a rule, or null. */
+  problem(text) {
+    const prose = text.replace(/\d+\.\d+/g, " ");
+    if (SOURCE_FILE.test(prose) || PATH.test(prose)) {
+      return "names a file or a path; say what the code does instead of where it lives";
+    }
+    if (prose.includes("`") || CAMEL_CASE.test(prose) || LONG_PASCAL_CASE.test(prose) || SNAKE_CASE.test(prose) || CALL.test(prose) || this.identifiers?.test(prose)) {
+      return "names a class, function or other code identifier; describe the behaviour in everyday words";
+    }
+    return null;
+  }
+};
+function readText3(value) {
+  return typeof value === "string" ? collapseWhitespace(value) : "";
+}
+function cleanItem(value) {
+  return readText3(value).replace(/^(?:[-*•+→>]|\d+[.)])\s*/u, "").replace(/^["'“”‘’]+|["'“”‘’]+$/gu, "").trim();
+}
+function normalizeWords2(text) {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+function keyedTexts(value, idKey, textKey) {
+  if (Array.isArray(value)) {
+    return value.filter((v) => Boolean(v) && typeof v === "object").map((v) => [readText3(v[idKey]), v[textKey]]);
+  }
+  return value && typeof value === "object" ? Object.entries(value) : [];
+}
+function minStepsOf(input) {
+  return input.orderKnown ? Math.min(MIN_ORDERED_STEPS, input.layer.moduleCount) : 0;
+}
+function missingParts(input, candidate) {
+  const missing = [];
+  if (!candidate.summary) missing.push("Write a summary: what the layer is for, in one or two sentences.");
+  const minSteps = minStepsOf(input);
+  if (candidate.steps.length < minSteps) {
+    missing.push(`Write ${minSteps} to ${MAX_STEPS} steps of how the layer works, following the paths in the evidence.`);
+  }
+  if (candidate.owns.length === 0) missing.push(`Write 1 to ${MAX_OWNS} things the layer takes care of.`);
+  return missing;
+}
+function validateLayerExplanation(input, raw, codeNames = [], accepted = null) {
+  if (!raw) return { approved: false, issues: ["Response did not contain a valid JSON object."], normalized: null };
+  const issues = [];
+  const rules = new LayerProseRules(input, codeNames);
+  const out = { steps: [], owns: [], avoids: [], callsIn: {}, callsOut: {}, parts: {}, notes: [] };
+  const prose = (field, value, min, max, report = true) => {
+    const text = cleanItem(value);
+    if (!text) return null;
+    const fitted = fitSentences(text, min, max);
+    const problem = !fitted ? `must be ${min}..${max} characters of whole sentences` : rules.problem(fitted);
+    if (problem) {
+      if (report) issues.push(`${field} ${problem}.`);
+      return null;
+    }
+    return fitted;
+  };
+  const summary = prose("summary", raw.summary, MIN_SUMMARY_CHARS, MAX_SUMMARY_CHARS);
+  if (summary && normalizeWords2(summary) === normalizeWords2(input.layer.purpose)) {
+    issues.push("summary copies the map's one-line purpose; explain the layer more deeply in your own words.");
+  } else if (summary) {
+    out.summary = summary;
+  }
+  const list = (field, value, max, maxChars) => {
+    const items = [];
+    for (const [i, item] of (Array.isArray(value) ? value : []).slice(0, max).entries()) {
+      const text = prose(`${field}[${i + 1}]`, item, MIN_ITEM_CHARS, maxChars);
+      if (text) items.push(text);
+    }
+    return items;
+  };
+  out.owns = list("owns", raw.owns, MAX_OWNS, MAX_POINT_CHARS);
+  out.avoids = list("avoids", raw.avoids, MAX_AVOIDS, MAX_POINT_CHARS);
+  out.notes = list("notes", raw.notes, MAX_NOTES, MAX_NOTE_CHARS);
+  const rawSteps = input.orderKnown && Array.isArray(raw.steps) ? raw.steps.slice(0, MAX_STEPS) : [];
+  const steps = [];
+  for (const [i, item] of rawSteps.entries()) {
+    const record = item && typeof item === "object" && !Array.isArray(item) ? item : null;
+    const text = prose(`steps[${i + 1}].text`, record ? record.text : item, MIN_ITEM_CHARS, MAX_STEP_CHARS);
+    const rawLead = record ? readText3(record.lead) : "";
+    const lead = rawLead ? fitLabel(rawLead, { min: 2, max: MAX_LEAD_CHARS, maxWords: MAX_LEAD_WORDS }) ?? "" : "";
+    const leadProblem = lead ? rules.problem(lead) : null;
+    if (leadProblem) issues.push(`steps[${i + 1}].lead ${leadProblem}.`);
+    if (text) steps.push({ lead: leadProblem ? "" : lead, text });
+  }
+  const minSteps = minStepsOf(input);
+  if (steps.length === rawSteps.length && steps.length >= minSteps) out.steps = steps;
+  else if (rawSteps.length > 0 && steps.length === rawSteps.length) issues.push(`Write ${minSteps} to ${MAX_STEPS} steps.`);
+  const keyed = (field, known, idKey, textKey, maxChars) => {
+    for (const [id, value] of keyedTexts(raw[field], idKey, textKey)) {
+      if (!known.has(id) || out[field][id]) continue;
+      const text = prose(`${field}['${id}']`, value, MIN_ITEM_CHARS, maxChars, false);
+      if (text) out[field][id] = text;
+    }
+  };
+  keyed("callsIn", new Set(input.callsIn.map((c) => c.layerId)), "layerId", "why", MAX_WHY_CHARS);
+  keyed("callsOut", new Set(input.callsOut.map((c) => c.layerId)), "layerId", "why", MAX_WHY_CHARS);
+  keyed("parts", new Set(input.parts.map((p) => p.id)), "id", "what", MAX_PART_CHARS);
+  const candidate = mergeExplanationAttempts(accepted, out);
+  const missing = missingParts(input, candidate);
+  issues.push(...missing);
+  return { approved: missing.length === 0, issues, normalized: out };
+}
+function mergeExplanationAttempts(prev, next) {
+  const pick = (a, b) => a.length > 0 ? a : b ?? [];
+  return {
+    summary: next.summary ?? prev?.summary,
+    steps: pick(next.steps, prev?.steps),
+    owns: pick(next.owns, prev?.owns),
+    avoids: pick(next.avoids, prev?.avoids),
+    callsIn: { ...prev?.callsIn ?? {}, ...next.callsIn },
+    callsOut: { ...prev?.callsOut ?? {}, ...next.callsOut },
+    parts: { ...prev?.parts ?? {}, ...next.parts },
+    notes: pick(next.notes, prev?.notes)
+  };
+}
+function approvedExplanation(input, output, codeNames = []) {
+  if (!output || typeof output !== "object" || Array.isArray(output)) return null;
+  const verdict = validateLayerExplanation(input, output, codeNames);
+  return verdict.approved ? verdict.normalized : null;
+}
+function fallbackNotes(input, t) {
+  const notes = [];
+  if (input.outsideSystems.length > 0) {
+    notes.push(t("fallback.layerExplanation.reaches", { systems: t.formatList(input.outsideSystems.slice(0, 4)) }));
+  }
+  if (input.journeyCount > 0) {
+    notes.push(t("fallback.layerExplanation.journeys", { count: input.journeyCount }));
+  }
+  if (input.changedModules > 0) {
+    notes.push(t("fallback.layerExplanation.changed", { count: input.changedModules }));
+  }
+  return notes;
+}
+function fallbackLayerExplanation(evidence) {
+  const { input } = evidence;
+  const t = createTranslator(input.language);
+  return {
+    layerId: input.layer.id,
+    language: input.language,
+    summary: input.layer.purpose,
+    steps: [],
+    owns: [],
+    avoids: [],
+    callsIn: input.callsIn,
+    callsOut: input.callsOut,
+    parts: evidence.allParts.map((p) => ({ kind: p.kind, id: p.id, name: p.name, what: firstSentence3(p.purpose) })),
+    notes: fallbackNotes(input, t),
+    source: "fallback"
+  };
+}
+function mergeLayerExplanation(fallback, output) {
+  if (!output?.summary) return fallback;
+  return {
+    ...fallback,
+    summary: output.summary,
+    steps: output.steps,
+    owns: output.owns,
+    avoids: output.avoids,
+    callsIn: fallback.callsIn.map((c) => ({ ...c, why: output.callsIn[c.layerId] ?? c.why })),
+    callsOut: fallback.callsOut.map((c) => ({ ...c, why: output.callsOut[c.layerId] ?? c.why })),
+    parts: fallback.parts.map((p) => ({ ...p, what: output.parts[p.id] ?? p.what })),
+    notes: output.notes.length > 0 ? output.notes : fallback.notes,
+    source: "ai"
+  };
+}
+function loadLayerExplanationSkillMarkdown() {
+  return loadSkillMarkdown(
+    "molecode-layer-explanation",
+    "Explain one layer of the codebase to a developer who has never seen it, like a senior engineer at a whiteboard: what it is for, how it works step by step, what it owns and what it leaves to others, grounded only in the evidence, never naming files, classes or functions."
+  );
+}
+var SCHEMA = '{ "summary": string, "steps": [ { "lead": string, "text": string } ], "owns": string[], "avoids": string[], "callsIn": { [layerId]: string }, "callsOut": { [layerId]: string }, "parts": { [partId]: string }, "notes": string[] }';
+function renderPrompt4(input, skill, attempt, priorIssues, previous) {
+  const steps = input.orderKnown ? `"steps" are ${minStepsOf(input)} to ${MAX_STEPS} entries in the order the work really happens, following "paths" (the journeys' own steps through this layer, in the order each journey takes them); "internalCalls" say which part uses which, a relationship and not an order; never invent an order the evidence does not show. Each has a "lead" of a few words naming what happens (at most ${MAX_LEAD_CHARS} characters) and a "text" of one sentence (at most ${MAX_STEP_CHARS} characters).` : `The evidence shows no order of work through this layer, so leave "steps" empty.`;
+  const lines = [
+    "# Mission",
+    "Explain this one layer of the codebase in depth, so a developer who has never seen its code really understands what it does and how: what it is for, how it works, what it takes care of and what it leaves to others, why its neighbours call it and why it calls them, what each of its parts does, and anything worth knowing.",
+    "",
+    "# Skill: molecode-layer-explanation",
+    skill,
+    "",
+    "# Language",
+    renderLanguageInstruction(input.language),
+    "",
+    "# Instructions",
+    `1. Read the structured JSON input at the end of this prompt (attempt ${attempt} of ${MAX_ATTEMPTS5}). Everything you need is in it: answer from it alone, without reading files or running tools.`,
+    `2. "summary" is one or two sentences (${MIN_SUMMARY_CHARS}..${MAX_SUMMARY_CHARS} characters) and must say more than the layer's draft purpose. ${steps}`,
+    `3. "owns" has 1 to ${MAX_OWNS} and "avoids" 0 to ${MAX_AVOIDS} short sentences (at most ${MAX_POINT_CHARS} characters); put in "avoids" only what the evidence shows is left to another layer.`,
+    `4. "callsIn" and "callsOut" give, per neighbour by its exact layerId, one sentence of why the call happens (at most ${MAX_WHY_CHARS} characters). "parts" gives, per part by its exact id, one sentence of what it does for this layer (at most ${MAX_PART_CHARS} characters). "notes" has 0 to ${MAX_NOTES} sentences on anything notable or surprising: a risk, a hot spot, an outside system it depends on (at most ${MAX_NOTE_CHARS} characters).`,
+    "5. Never name a file, path, class, function or other code identifier in any text; the names of layers and parts may be used as written.",
+    `6. "designDocs", when present, is what the repository's own design docs say: the authors' intent. Use it to explain why the layer is shaped the way it is, but trust the code for what it does; where the two disagree, say so plainly in "notes". Never name the doc itself.`,
+    `7. Submit ONLY valid JSON: ${SCHEMA}`
+  ];
+  if (priorIssues.length > 0) {
+    lines.push(
+      "",
+      `# Previous answer rejected (${MAX_ATTEMPTS5 - attempt + 1} attempt left); fix only these and keep the rest`,
+      ...priorIssues.map((issue) => `- ${issue}`),
+      "",
+      "Previous answer:",
+      JSON.stringify(previous)
+    );
+  }
+  lines.push("", JSON.stringify(input));
+  return lines.join("\n");
+}
+async function runLayerExplanationOperation(evidence, runner, options = {}) {
+  const { input, codeNames } = evidence;
+  const log = options.log ?? (() => void 0);
+  const skill = loadLayerExplanationSkillMarkdown();
+  let accepted = null;
+  let issues = [];
+  let previous = null;
+  const stopped = () => options.signal?.aborted === true || options.isCurrent !== void 0 && !options.isCurrent();
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS5; attempt += 1) {
+    if (stopped()) break;
+    try {
+      const prompt = renderPrompt4(input, skill, attempt, issues, previous);
+      const startedAt = Date.now();
+      const completion = await runner(prompt, { timeoutMs: options.timeoutMs ?? AI_TIMEOUT_MS2, signal: options.signal });
+      const raw = parseJsonObjectFromText(completion.text);
+      const verdict = validateLayerExplanation(input, raw, codeNames, accepted);
+      const kinds = Array.from(new Set(verdict.issues.map((i) => i.split(/[\s[.']/)[0])));
+      log(
+        `layer explanation (${input.modules.length} modules) attempt ${attempt}: ${verdict.approved ? "approved" : "rejected"} after ${Date.now() - startedAt}ms via ${completion.provider ?? "provider"}` + (kinds.length > 0 ? ` (${kinds.join(", ")})` : "")
+      );
+      if (verdict.normalized) accepted = mergeExplanationAttempts(accepted, verdict.normalized);
+      const final = verdict.approved ? approvedExplanation(input, accepted, codeNames) : null;
+      if (final) return { approved: true, output: final, issues: [] };
+      issues = verdict.issues;
+      previous = raw;
+    } catch (err) {
+      issues = [err instanceof Error ? err.message : "Model completion failed."];
+      log(`layer explanation attempt ${attempt}: failed`);
+    }
+  }
+  return { approved: false, output: null, issues };
+}
+function layerExplanationSignature(evidence, scope) {
+  const { input, files } = evidence;
+  const stable = {
+    ...input,
+    journeys: input.journeys.map((j) => j.id),
+    paths: input.paths.map((p) => ({ journeyId: p.journeyId, steps: p.steps.map((s) => s.stepId) }))
+  };
+  const hash = crypto9.createHash("sha256");
+  hash.update(`${LAYER_EXPLANATION_VERSION}\0${path25.resolve(scope.repo)}\0${JSON.stringify(stable)}`);
+  for (const file of [...files].sort()) hash.update(`\0${file}:${scope.fileVersions?.get(file) ?? ""}`);
+  return hash.digest("hex").slice(0, 32);
+}
+function cacheFile2(signature) {
+  return path25.join(getCacheDir(), "layer-explanation", `${signature}.json`);
+}
+function readLayerExplanationCache(signature, evidence) {
+  try {
+    const file = cacheFile2(signature);
+    if (!fs19.existsSync(file)) return null;
+    const cached = JSON.parse(fs19.readFileSync(file, "utf8"));
+    return approvedExplanation(evidence.input, cached, evidence.codeNames);
+  } catch {
+    return null;
+  }
+}
+function writeLayerExplanationCache(signature, value) {
+  writeJsonCacheAtomic(cacheFile2(signature), value);
+}
+
+// src/core/ai-run-queue.ts
+var AiRunQueue = class {
+  constructor(maxRunning) {
+    this.maxRunning = maxRunning;
+  }
+  runs = /* @__PURE__ */ new Map();
+  waiting = [];
+  active = 0;
+  /**
+   * The result of the run for `key`, started (or queued) when there is none yet. `wanted` is this
+   * waiter's own interest: when it aborts, this waiter gets null at once, and a run nobody else waits
+   * for is dropped or stopped. `stillWanted` says whether the run is still worth doing at all (the
+   * map it is about is still on screen), checked again by `prune`.
+   */
+  join(key, work, options = {}) {
+    const { wanted } = options;
+    if (wanted?.aborted) return Promise.resolve(null);
+    let run = this.runs.get(key);
+    if (!run) {
+      run = new Run(key, work, options.stillWanted ?? (() => true));
+      this.runs.set(key, run);
+      this.waiting.unshift(run);
+    }
+    const own = run;
+    own.waiters += 1;
+    const result = own.result.finally(() => void 0);
+    this.pump();
+    if (!wanted) return result;
+    return new Promise((resolve2) => {
+      const leave = () => {
+        own.waiters -= 1;
+        if (own.waiters === 0) this.drop(own);
+        resolve2(null);
+      };
+      wanted.addEventListener("abort", leave, { once: true });
+      void result.then((value) => {
+        wanted.removeEventListener("abort", leave);
+        resolve2(value);
+      });
+    });
+  }
+  /** Drops or stops every run that is no longer worth doing (another map is on screen, the engine closed). */
+  prune() {
+    for (const run of [...this.runs.values()]) if (!run.stillWanted()) this.drop(run);
+  }
+  /** Stops everything. */
+  clear() {
+    for (const run of [...this.runs.values()]) this.drop(run);
+  }
+  /** Whether the run for `key` waits for a slot, is under way, or does not exist. */
+  stateOf(key) {
+    const run = this.runs.get(key);
+    if (!run) return void 0;
+    return this.waiting.includes(run) ? "queued" : "running";
+  }
+  /** How many runs are started and how many wait for a slot, for tests and logs. */
+  get size() {
+    return { running: this.active, queued: this.waiting.length };
+  }
+  drop(run) {
+    const at = this.waiting.indexOf(run);
+    if (at >= 0) {
+      this.waiting.splice(at, 1);
+      this.forget(run);
+      run.settle(null);
+      return;
+    }
+    this.forget(run);
+    run.controller.abort(new Error("Nobody waits for this explanation any more."));
+  }
+  forget(run) {
+    if (this.runs.get(run.key) === run) this.runs.delete(run.key);
+  }
+  pump() {
+    while (this.active < this.maxRunning && this.waiting.length > 0) {
+      const run = this.waiting.shift();
+      if (!run.stillWanted()) {
+        this.forget(run);
+        run.settle(null);
+        continue;
+      }
+      this.active += 1;
+      void run.work(run.controller.signal).catch(() => null).then((value) => run.settle(run.controller.signal.aborted ? null : value)).finally(() => {
+        this.active -= 1;
+        this.forget(run);
+        this.pump();
+      });
+    }
+  }
+};
+var Run = class {
+  constructor(key, work, stillWanted) {
+    this.key = key;
+    this.work = work;
+    this.stillWanted = stillWanted;
+    this.result = new Promise((resolve2) => this.settle = resolve2);
+  }
+  controller = new AbortController();
+  result;
+  waiters = 0;
+  settle;
+};
+
 // src/core/engine.ts
+var MAX_LAYER_EXPLANATION_RUNS = 2;
 var MAX_DRAFT_REVISIONS = 20;
 function draftForScreen(draft) {
   if (!draft) return void 0;
@@ -24339,14 +25156,14 @@ async function resolveCommits(target) {
 function cleanHumanSentence(raw) {
   const stripped = raw.replace(/!\[[^\]]*]\([^)]*\)/g, "").replace(/\[([^\]]+)]\([^)]*\)/g, "$1").replace(/<[^>]+>/g, "").replace(/`+/g, "").replace(/\*\*|__/g, "").replace(/\s+/g, " ").trim();
   if (!stripped) return "";
-  const firstSentence3 = stripped.match(/^(.{18,165}?[.!?])(?:\s|$)/)?.[1] ?? stripped.slice(0, 160);
-  return firstSentence3.endsWith(".") || firstSentence3.endsWith("!") || firstSentence3.endsWith("?") ? firstSentence3 : `${firstSentence3}.`;
+  const firstSentence4 = stripped.match(/^(.{18,165}?[.!?])(?:\s|$)/)?.[1] ?? stripped.slice(0, 160);
+  return firstSentence4.endsWith(".") || firstSentence4.endsWith("!") || firstSentence4.endsWith("?") ? firstSentence4 : `${firstSentence4}.`;
 }
 function readProjectDescription(repoPath, repoName) {
   try {
-    const pkgPath = path24.join(repoPath, "package.json");
-    if (fs18.existsSync(pkgPath)) {
-      const pkg = JSON.parse(fs18.readFileSync(pkgPath, "utf8"));
+    const pkgPath = path26.join(repoPath, "package.json");
+    if (fs20.existsSync(pkgPath)) {
+      const pkg = JSON.parse(fs20.readFileSync(pkgPath, "utf8"));
       if (typeof pkg.description === "string" && pkg.description.trim().length >= 16) {
         return `${repoName} \u2014 ${cleanHumanSentence(pkg.description)}`;
       }
@@ -24356,9 +25173,9 @@ function readProjectDescription(repoPath, repoName) {
   try {
     const readmeCandidates = ["README.md", "readme.md", "Readme.md"];
     for (const name of readmeCandidates) {
-      const p = path24.join(repoPath, name);
-      if (!fs18.existsSync(p)) continue;
-      const lines = fs18.readFileSync(p, "utf8").split(/\r?\n/);
+      const p = path26.join(repoPath, name);
+      if (!fs20.existsSync(p)) continue;
+      const lines = fs20.readFileSync(p, "utf8").split(/\r?\n/);
       for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("![") || trimmed.startsWith("[![") || trimmed.startsWith(">") || trimmed.startsWith("```") || trimmed.startsWith("|") || trimmed.startsWith("-")) {
@@ -24441,6 +25258,14 @@ var MoleCodeEngine = class extends EventEmitter {
   /** The architecture read of the view on screen; other AI calls wait for it (`yieldToForegroundArchitecture`). */
   foregroundArchitectureRead = Promise.resolve();
   walkthroughRuns = /* @__PURE__ */ new Map();
+  /** Layer explanations being written: two at a time, the newest selection first (`AiRunQueue`). */
+  layerExplanationRuns = new AiRunQueue(MAX_LAYER_EXPLANATION_RUNS);
+  /** Explanations no answer passed for this session: asking again shows the short version until a retry. */
+  layerExplanationFailures = /* @__PURE__ */ new Set();
+  /** Explanations whose run waits for the architecture read of the map on screen. */
+  layerExplanationsWaiting = /* @__PURE__ */ new Set();
+  /** The evidence of each layer, worked out once per snapshot and language. */
+  layerEvidenceMemo = /* @__PURE__ */ new WeakMap();
   disposed = false;
   /** Bumped by every switch: a read that started before it is stale and is not shown. */
   readGeneration = 0;
@@ -24791,6 +25616,7 @@ var MoleCodeEngine = class extends EventEmitter {
     this.snapshot = composed;
     this.lastRefreshSnapshot = composed;
     this.lastRefreshContentKey = contentKey;
+    this.layerExplanationRuns.prune();
     this.emit("snapshot", composed);
     return composed;
   }
@@ -25492,8 +26318,8 @@ var MoleCodeEngine = class extends EventEmitter {
    * them: the snapshot, the analysis behind it, the model bound to that analysis's repository (null
    * without AI), and the cache scope of the code that analysis read.
    */
-  async walkthroughContext() {
-    const snap = await this.getSnapshot();
+  async walkthroughContext(given) {
+    const snap = given ?? await this.getSnapshot();
     const own = this.readings.get(snap);
     const analysis = own ?? (this.analysis && this.analysis.target.repoPath === snap.target.repoPath ? this.analysis : void 0);
     const revision = analysis?.revision;
@@ -25501,6 +26327,7 @@ var MoleCodeEngine = class extends EventEmitter {
       snap,
       architecture: this.architecture,
       runner: this.walkthroughRunner(analysis),
+      fileVersions: revision?.files,
       scopeOf: (flows) => ({
         repo: snap.target.repoPath,
         head: revision?.head ?? snap.target.headRef,
@@ -25509,6 +26336,7 @@ var MoleCodeEngine = class extends EventEmitter {
       }),
       // Same reading of the same code (an unchanged re-read keeps it): the walk is still about the map on screen.
       isCurrent: () => {
+        if (this.disposed) return false;
         const now = this.snapshot;
         if (!now || now.target.repoPath !== snap.target.repoPath) return false;
         const reading = this.readings.get(snap);
@@ -25609,6 +26437,81 @@ var MoleCodeEngine = class extends EventEmitter {
     if (!run) return { simulation: fallback, pending: false };
     if (!opts.wait) return { simulation: fallback, pending: true };
     return { simulation: mergeWalk(fallback, await run), pending: false };
+  }
+  /**
+   * One layer of the snapshot's map explained in depth from its real code. It answers at once from
+   * the cache, or with what the map knows and `pending` when an AI can write more; `wait` writes it
+   * (or joins the run already writing it) and returns it when it lands, or what the map knows when no
+   * answer passes the checks. A run belongs to whoever waits for it: when every waiter goes away
+   * (`signal`), it is dropped before it starts or stopped. `retry` asks again after a failed run.
+   * Null for an unknown layer.
+   */
+  async explainLayer(snap, req) {
+    const context = await this.walkthroughContext(snap);
+    const language = req.language ?? (isLanguageCode(snap.language) ? snap.language : this.getLanguage());
+    const evidence = await this.layerEvidence(snap, req.layerId, language);
+    if (!evidence) return null;
+    const ai = context.runner !== null;
+    const fallback = fallbackLayerExplanation(evidence);
+    const signature = layerExplanationSignature(evidence, { repo: snap.target.repoPath, fileVersions: context.fileVersions });
+    const cached = readLayerExplanationCache(signature, evidence);
+    if (cached) return { explanation: mergeLayerExplanation(fallback, cached), pending: false, ai };
+    if (!ai) return { explanation: fallback, pending: false, ai };
+    if (req.retry) this.layerExplanationFailures.delete(signature);
+    if (this.layerExplanationFailures.has(signature)) return { explanation: fallback, pending: false, ai };
+    if (!req.wait) {
+      const state = this.layerExplanationRuns.stateOf(signature);
+      const phase = state === "running" && !this.layerExplanationsWaiting.has(signature) ? "writing" : state ? "waiting" : void 0;
+      return { explanation: fallback, pending: true, ai, ...phase ? { phase } : {} };
+    }
+    const runner = context.runner;
+    const log = (message) => {
+      if (process.env.MOLECODE_AI_LOG !== "0") process.stderr.write(`[molecode:ai] ${message}
+`);
+    };
+    const output = await this.layerExplanationRuns.join(
+      signature,
+      async (signal) => {
+        this.layerExplanationsWaiting.add(signature);
+        try {
+          await this.yieldToForegroundArchitecture();
+        } finally {
+          this.layerExplanationsWaiting.delete(signature);
+        }
+        if (signal.aborted || !context.isCurrent()) return null;
+        const result = await runLayerExplanationOperation(evidence, runner, { log, isCurrent: context.isCurrent, signal });
+        if (result.approved && result.output) writeLayerExplanationCache(signature, result.output);
+        else if (!signal.aborted && context.isCurrent()) {
+          this.layerExplanationFailures.add(signature);
+          if (this.layerExplanationFailures.size > 200) this.layerExplanationFailures.delete(this.layerExplanationFailures.values().next().value);
+        }
+        return result.output;
+      },
+      { wanted: req.signal, stillWanted: context.isCurrent }
+    );
+    return { explanation: mergeLayerExplanation(fallback, output), pending: false, ai };
+  }
+  /**
+   * The evidence for one layer of one snapshot in one language, worked out once: its code, and what
+   * the design docs at the revision it was read from say of it.
+   */
+  async layerEvidence(snap, layerId, language) {
+    let bySnapshot = this.layerEvidenceMemo.get(snap);
+    if (!bySnapshot) {
+      bySnapshot = /* @__PURE__ */ new Map();
+      this.layerEvidenceMemo.set(snap, bySnapshot);
+    }
+    const key = `${layerId}\0${language}`;
+    const known = bySnapshot.get(key);
+    if (known) return known;
+    const evidence = (async () => {
+      const own = this.readings.get(snap);
+      const revision = own?.revision.head ?? snap.target.headRef;
+      const docs = await readDesignDocs(snap.target.repoPath, revision);
+      return buildLayerExplanationInput(snap, layerId, language, own?.projectDescription, docs);
+    })();
+    bySnapshot.set(key, evidence);
+    return evidence;
   }
   /**
    * Runs one build at a time: a second Build (another tab, a double click) is refused, and the
@@ -25774,11 +26677,11 @@ var MoleCodeEngine = class extends EventEmitter {
   }
   setupWatcher(repoPath) {
     this.stopWatcher();
-    if (!fs18.existsSync(repoPath)) {
+    if (!fs20.existsSync(repoPath)) {
       return;
     }
     try {
-      this.watcher = fs18.watch(
+      this.watcher = fs20.watch(
         repoPath,
         { recursive: true },
         (_eventType, filename) => {
@@ -25817,6 +26720,7 @@ var MoleCodeEngine = class extends EventEmitter {
   }
   dispose() {
     this.disposed = true;
+    this.layerExplanationRuns.clear();
     this.stopWatcher();
     this.removeAllListeners();
   }
@@ -25872,9 +26776,9 @@ function reviewedTargetOf(target) {
 }
 
 // src/server/http-server.ts
-import fs20 from "node:fs";
+import fs22 from "node:fs";
 import http from "node:http";
-import path26 from "node:path";
+import path28 from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 
 // src/core/ask-stream.ts
@@ -25939,19 +26843,19 @@ function uninstallIntegrations(requested, options) {
 }
 
 // src/server/directory-browser.ts
-import fs19 from "node:fs";
+import fs21 from "node:fs";
 import os10 from "node:os";
-import path25 from "node:path";
+import path27 from "node:path";
 var MAX_ENTRIES = 500;
 function isGitRepositoryFolder(dirPath) {
-  return fs19.existsSync(path25.join(dirPath, ".git"));
+  return fs21.existsSync(path27.join(dirPath, ".git"));
 }
 function listRoots(platform) {
   if (platform !== "win32") return ["/"];
   const drives = [];
   for (let code = "A".charCodeAt(0); code <= "Z".charCodeAt(0); code += 1) {
     const drive = `${String.fromCharCode(code)}:\\`;
-    if (fs19.existsSync(drive)) drives.push(drive);
+    if (fs21.existsSync(drive)) drives.push(drive);
   }
   return drives;
 }
@@ -25959,27 +26863,27 @@ function listDirectory(requestedPath, options = {}) {
   const home = options.homeDir ?? os10.homedir();
   const platform = options.platform ?? process.platform;
   const typed = requestedPath?.trim() ? normalizeLocalPathInput(requestedPath, home) : home;
-  const dirPath = path25.resolve(home, typed);
-  if (!fs19.existsSync(dirPath)) {
+  const dirPath = path27.resolve(home, typed);
+  if (!fs21.existsSync(dirPath)) {
     throw pathNotFound(dirPath);
   }
-  if (!fs19.statSync(dirPath).isDirectory()) {
+  if (!fs21.statSync(dirPath).isDirectory()) {
     throw notADirectory(dirPath);
   }
   const entries = [];
   let dirents;
   try {
-    dirents = fs19.readdirSync(dirPath, { withFileTypes: true });
+    dirents = fs21.readdirSync(dirPath, { withFileTypes: true });
   } catch {
     throw notReadable(dirPath);
   }
   for (const dirent of dirents) {
     if (dirent.name.startsWith(".")) continue;
-    const childPath = path25.join(dirPath, dirent.name);
+    const childPath = path27.join(dirPath, dirent.name);
     let isDirectory = dirent.isDirectory();
     if (!isDirectory && dirent.isSymbolicLink()) {
       try {
-        isDirectory = fs19.statSync(childPath).isDirectory();
+        isDirectory = fs21.statSync(childPath).isDirectory();
       } catch {
         isDirectory = false;
       }
@@ -25993,7 +26897,7 @@ function listDirectory(requestedPath, options = {}) {
     if (entries.length >= MAX_ENTRIES) break;
   }
   entries.sort((a, b) => a.name.localeCompare(b.name, void 0, { sensitivity: "base" }));
-  const parent = path25.dirname(dirPath);
+  const parent = path27.dirname(dirPath);
   return {
     path: dirPath,
     ...parent !== dirPath ? { parent } : {},
@@ -26005,7 +26909,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "67b8f970f785" : "dev";
+var BUILD_ID = true ? "45c611278d6f" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {
@@ -26020,15 +26924,15 @@ var MIME_TYPES = {
   ".woff2": "font/woff2"
 };
 function resolveDefaultStaticDir() {
-  const here = path26.dirname(fileURLToPath5(import.meta.url));
+  const here = path28.dirname(fileURLToPath5(import.meta.url));
   const candidates = [
-    path26.join(here, "public"),
-    path26.join(here, "..", "dist", "public"),
-    path26.join(here, "..", "..", "dist", "public"),
-    path26.join(process.cwd(), "dist", "public")
+    path28.join(here, "public"),
+    path28.join(here, "..", "dist", "public"),
+    path28.join(here, "..", "..", "dist", "public"),
+    path28.join(process.cwd(), "dist", "public")
   ];
   for (const dir of candidates) {
-    if (fs20.existsSync(path26.join(dir, "index.html"))) {
+    if (fs22.existsSync(path28.join(dir, "index.html"))) {
       return dir;
     }
   }
@@ -26327,6 +27231,31 @@ data: ${JSON.stringify({ connected: true })}
         const nodes = snap.nodes.filter((n) => refNodeIds.has(n.id));
         const layers = produceScopedFlowLayers(snap, flow.id);
         sendJson(res, 200, { flow, nodes, layers }, { headers: { [ANALYSIS_ID_HEADER]: analysis } });
+        return;
+      }
+      if (req.method === "GET" && pathname.startsWith("/api/layer/") && pathname.endsWith("/explanation")) {
+        const layerId = decodeURIComponent(pathname.slice("/api/layer/".length, pathname.length - "/explanation".length));
+        const read = await detailSnapshot(reqUrl, res);
+        if (!read) return;
+        const { snap, analysis } = read;
+        const language = reqUrl.searchParams.get("language");
+        const gone = new AbortController();
+        res.on("close", () => {
+          if (!res.writableFinished) gone.abort();
+        });
+        const answer = await engine.explainLayer(snap, {
+          layerId,
+          language: isLanguageCode(language) ? language : void 0,
+          wait: reqUrl.searchParams.get("wait") === "1",
+          retry: reqUrl.searchParams.get("retry") === "1",
+          signal: gone.signal
+        });
+        if (gone.signal.aborted) return;
+        if (!answer) {
+          sendJson(res, 404, { error: `Layer '${layerId}' not found.` });
+          return;
+        }
+        sendJson(res, 200, answer, { headers: { [ANALYSIS_ID_HEADER]: analysis } });
         return;
       }
       if (req.method === "GET" && pathname.startsWith("/api/layer/")) {
@@ -26819,24 +27748,24 @@ data: ${JSON.stringify({ connected: true })}
       const staticDir = options.staticDir ?? resolveDefaultStaticDir();
       if (staticDir) {
         const relReq = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-        const resolvedAsset = path26.resolve(staticDir, relReq);
-        if (resolvedAsset.startsWith(path26.resolve(staticDir)) && fs20.existsSync(resolvedAsset) && fs20.statSync(resolvedAsset).isFile()) {
-          const ext = path26.extname(resolvedAsset).toLowerCase();
+        const resolvedAsset = path28.resolve(staticDir, relReq);
+        if (resolvedAsset.startsWith(path28.resolve(staticDir)) && fs22.existsSync(resolvedAsset) && fs22.statSync(resolvedAsset).isFile()) {
+          const ext = path28.extname(resolvedAsset).toLowerCase();
           res.writeHead(200, {
             "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream",
             "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600"
           });
-          fs20.createReadStream(resolvedAsset).pipe(res);
+          fs22.createReadStream(resolvedAsset).pipe(res);
           return;
         }
         if (!pathname.startsWith("/api/")) {
-          const indexFile = path26.join(staticDir, "index.html");
-          if (fs20.existsSync(indexFile)) {
+          const indexFile = path28.join(staticDir, "index.html");
+          if (fs22.existsSync(indexFile)) {
             res.writeHead(200, {
               "Content-Type": "text/html; charset=utf-8",
               "Cache-Control": "no-cache"
             });
-            fs20.createReadStream(indexFile).pipe(res);
+            fs22.createReadStream(indexFile).pipe(res);
             return;
           }
         }
