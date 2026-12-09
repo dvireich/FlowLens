@@ -931,7 +931,9 @@ var en = {
         destination: "There is no branch on your repository to open a pull request into.",
         prNotOpened: "The change is saved on a new branch, but the pull request could not be opened. Details says why.",
         prMoved: "The pull request got new commits after you reviewed this draft, so nothing was built. Open the pull request again to see them, then review the draft and build.",
-        prUnverified: "MoleCode couldn't check the pull request's latest commit, so nothing was built. Check the connection to the repository, then try again.",
+        prUnverified: "MoleCode couldn't check the pull request's latest commit, so nothing was built. Check the connection to the repository, then try again. A pull request from a fork can be checked only on GitHub.",
+        outOfScope: "The agent changed a part you kept out of the build, so nothing was published. Let the build change that part in Also affects, or describe the change another way, then build again.",
+        outOfScopeLocal: "The agent changed a part you kept out of the build. Its changes are still in your working tree, so look them over and undo the ones you don't want.",
         busy: "Another build is still running. Wait for it to finish.",
         unknown: "Something went wrong before the build finished."
       },
@@ -1351,6 +1353,7 @@ var en = {
       undo: "Undo",
       undoHint: "Step back to the draft before your last change (Ctrl+Z)",
       undone: "Back to the draft before your last change",
+      stillSaving: "One moment: your last change to the draft is still being saved.",
       empty: "Every change is dropped. Undo brings the last one back, or describe a new change.",
       nothingToBuild: "Nothing to build yet: every change is dropped",
       handEditsLost: "The new draft leaves out what you drew: {list}. Undo brings it back."
@@ -1361,6 +1364,20 @@ var en = {
       connectHint: "Drag to the layer {name} should call, or press here and then choose it",
       connecting: "Choose the layer {name} should call. Esc stops.",
       connectTo: "Make {from} call {to}"
+    },
+    also: {
+      chipOne: "Also affects {name}",
+      chipMany: plural({ one: "Also affects {count} part", other: "Also affects {count} parts" }),
+      chipHint: "The change would also need code elsewhere on the map. Review where, and whether the build may change it.",
+      title: "Also affects",
+      intro: "This change would also need code in these parts, which are not on this level. MoleCode checks that the build leaves each one alone until you include it.",
+      where: "In {path}",
+      show: "Show",
+      showHint: "Show {name} on the map",
+      include: "Let the build change it",
+      cardDot: plural({ one: "The draft also needs code in {count} part here", other: "The draft also needs code in {count} parts here" }),
+      askedAgain: "Look again at Also affects: the reason or the code changed for {list}, so the build won't change it until you say yes again.",
+      close: "Close"
     },
     popover: {
       why: "Why:",
@@ -3388,7 +3405,9 @@ var he = {
         destination: "\u05D0\u05D9\u05DF \u05D1\u05DE\u05D0\u05D2\u05E8 \u05E9\u05DC\u05DA branch \u05E9\u05D0\u05E4\u05E9\u05E8 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05DC\u05D9\u05D5 pull request.",
         prNotOpened: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05E0\u05E9\u05DE\u05E8 \u05D1-branch \u05D7\u05D3\u05E9, \u05D0\u05D1\u05DC \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D7\u05E0\u05D5 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05EA \u05D4-pull request. \u05D1\u05E4\u05E8\u05D8\u05D9\u05DD \u05DB\u05EA\u05D5\u05D1 \u05DC\u05DE\u05D4.",
         prMoved: "\u05D4-pull request \u05E7\u05D9\u05D1\u05DC commits \u05D7\u05D3\u05E9\u05D9\u05DD \u05D0\u05D7\u05E8\u05D9 \u05E9\u05D1\u05D3\u05E7\u05EA \u05D0\u05EA \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4, \u05D5\u05DC\u05DB\u05DF \u05DC\u05D0 \u05E0\u05D1\u05E0\u05D4 \u05DB\u05DC\u05D5\u05DD. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05E4\u05EA\u05D5\u05D7 \u05D0\u05EA \u05D4-pull request \u05E9\u05D5\u05D1 \u05DB\u05D3\u05D9 \u05DC\u05E8\u05D0\u05D5\u05EA \u05D0\u05D5\u05EA\u05DD, \u05DC\u05E2\u05D1\u05D5\u05E8 \u05E2\u05DC \u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D5\u05D0\u05D6 \u05DC\u05D1\u05E0\u05D5\u05EA.",
-        prUnverified: "MoleCode \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05D4-commit \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF \u05E9\u05DC \u05D4-pull request, \u05D5\u05DC\u05DB\u05DF \u05DC\u05D0 \u05E0\u05D1\u05E0\u05D4 \u05DB\u05DC\u05D5\u05DD. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05D4\u05D7\u05D9\u05D1\u05D5\u05E8 \u05DC\u05DE\u05D0\u05D2\u05E8 \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1.",
+        prUnverified: "MoleCode \u05DC\u05D0 \u05D4\u05E6\u05DC\u05D9\u05D7 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05D4-commit \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF \u05E9\u05DC \u05D4-pull request, \u05D5\u05DC\u05DB\u05DF \u05DC\u05D0 \u05E0\u05D1\u05E0\u05D4 \u05DB\u05DC\u05D5\u05DD. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05EA \u05D4\u05D7\u05D9\u05D1\u05D5\u05E8 \u05DC\u05DE\u05D0\u05D2\u05E8 \u05D5\u05DC\u05E0\u05E1\u05D5\u05EA \u05E9\u05D5\u05D1. pull request \u05DE-fork \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05E8\u05E7 \u05D1-GitHub.",
+        outOfScope: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05E9\u05D9\u05E0\u05D4 \u05D7\u05DC\u05E7 \u05E9\u05D4\u05E9\u05D0\u05E8\u05EA\u05DD \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4, \u05D5\u05DC\u05DB\u05DF \u05E9\u05D5\u05DD \u05D3\u05D1\u05E8 \u05DC\u05D0 \u05E4\u05D5\u05E8\u05E1\u05DD. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05EA \u05D4\u05D7\u05DC\u05E7 \u05D4\u05D6\u05D4 \u05D1'\u05DE\u05E9\u05E4\u05D9\u05E2 \u05D2\u05DD \u05E2\u05DC', \u05D0\u05D5 \u05DC\u05EA\u05D0\u05E8 \u05D0\u05EA \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D0\u05D7\u05E8\u05EA, \u05D5\u05D0\u05D6 \u05DC\u05D1\u05E0\u05D5\u05EA \u05E9\u05D5\u05D1.",
+        outOfScopeLocal: "\u05D4\u05E1\u05D5\u05DB\u05DF \u05E9\u05D9\u05E0\u05D4 \u05D7\u05DC\u05E7 \u05E9\u05D4\u05E9\u05D0\u05E8\u05EA\u05DD \u05DE\u05D7\u05D5\u05E5 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4. \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05E9\u05DC\u05D5 \u05E2\u05D3\u05D9\u05D9\u05DF \u05E0\u05DE\u05E6\u05D0\u05D9\u05DD \u05D1\u05E7\u05D5\u05D3 \u05E9\u05D1\u05DE\u05D7\u05E9\u05D1 \u05E9\u05DC\u05DB\u05DD, \u05D0\u05D6 \u05DB\u05D3\u05D0\u05D9 \u05DC\u05E2\u05D1\u05D5\u05E8 \u05E2\u05DC\u05D9\u05D4\u05DD \u05D5\u05DC\u05D1\u05D8\u05DC \u05D0\u05EA \u05DE\u05D4 \u05E9\u05DC\u05D0 \u05E8\u05E6\u05D9\u05EA\u05DD.",
         busy: "\u05D1\u05E0\u05D9\u05D9\u05D4 \u05D0\u05D7\u05E8\u05EA \u05E2\u05D3\u05D9\u05D9\u05DF \u05E8\u05E6\u05D4. \u05DB\u05D3\u05D0\u05D9 \u05DC\u05D7\u05DB\u05D5\u05EA \u05E9\u05EA\u05E1\u05EA\u05D9\u05D9\u05DD.",
         unknown: "\u05DE\u05E9\u05D4\u05D5 \u05D4\u05E9\u05EA\u05D1\u05E9 \u05DC\u05E4\u05E0\u05D9 \u05E9\u05D4\u05D1\u05E0\u05D9\u05D9\u05D4 \u05D4\u05E1\u05EA\u05D9\u05D9\u05DE\u05D4."
       },
@@ -3810,6 +3829,7 @@ var he = {
       undo: "\u05D1\u05D9\u05D8\u05D5\u05DC",
       undoHint: "\u05D7\u05D6\u05E8\u05D4 \u05DC\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05DC\u05E4\u05E0\u05D9 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF (Ctrl+Z)",
       undone: "\u05D7\u05D6\u05E8\u05E0\u05D5 \u05DC\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E9\u05DC\u05E4\u05E0\u05D9 \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF",
+      stillSaving: "\u05E8\u05E7 \u05E8\u05D2\u05E2: \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF \u05E9\u05DC\u05DB\u05DD \u05D1\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E2\u05D3\u05D9\u05D9\u05DF \u05E0\u05E9\u05DE\u05E8.",
       empty: "\u05DB\u05DC \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D4\u05D5\u05E1\u05E8\u05D5. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05D8\u05DC \u05DB\u05D3\u05D9 \u05DC\u05D4\u05D7\u05D6\u05D9\u05E8 \u05D0\u05EA \u05D4\u05D0\u05D7\u05E8\u05D5\u05DF, \u05D0\u05D5 \u05DC\u05EA\u05D0\u05E8 \u05E9\u05D9\u05E0\u05D5\u05D9 \u05D7\u05D3\u05E9.",
       nothingToBuild: "\u05D0\u05D9\u05DF \u05E2\u05D3\u05D9\u05D9\u05DF \u05DE\u05D4 \u05DC\u05D1\u05E0\u05D5\u05EA: \u05DB\u05DC \u05D4\u05E9\u05D9\u05E0\u05D5\u05D9\u05D9\u05DD \u05D4\u05D5\u05E1\u05E8\u05D5",
       handEditsLost: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05D4\u05D7\u05D3\u05E9\u05D4 \u05DE\u05E9\u05DE\u05D9\u05D8\u05D4 \u05D0\u05EA \u05DE\u05D4 \u05E9\u05E9\u05E8\u05D8\u05D8\u05EA: {list}. \u05D1\u05D9\u05D8\u05D5\u05DC \u05DE\u05D7\u05D6\u05D9\u05E8 \u05D0\u05D5\u05EA\u05D5."
@@ -3820,6 +3840,20 @@ var he = {
       connectHint: "\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D2\u05E8\u05D5\u05E8 \u05D0\u05DC \u05D4\u05E9\u05DB\u05D1\u05D4 \u05E9-{name} \u05E6\u05E8\u05D9\u05DB\u05D4 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05DC\u05D4, \u05D0\u05D5 \u05DC\u05DC\u05D7\u05D5\u05E5 \u05DB\u05D0\u05DF \u05D5\u05D0\u05D6 \u05DC\u05D1\u05D7\u05D5\u05E8 \u05D0\u05D5\u05EA\u05D4",
       connecting: "\u05D1\u05D7\u05E8\u05D5 \u05D0\u05EA \u05D4\u05E9\u05DB\u05D1\u05D4 \u05E9-{name} \u05E6\u05E8\u05D9\u05DB\u05D4 \u05DC\u05E7\u05E8\u05D5\u05D0 \u05DC\u05D4. Esc \u05DE\u05E4\u05E1\u05D9\u05E7.",
       connectTo: "\u05E9-{from} \u05EA\u05E7\u05E8\u05D0 \u05DC-{to}"
+    },
+    also: {
+      chipOne: "\u05DE\u05E9\u05E4\u05D9\u05E2 \u05D2\u05DD \u05E2\u05DC {name}",
+      chipMany: plural({ one: "\u05DE\u05E9\u05E4\u05D9\u05E2 \u05D2\u05DD \u05E2\u05DC \u05D7\u05DC\u05E7 \u05D0\u05D7\u05D3", two: "\u05DE\u05E9\u05E4\u05D9\u05E2 \u05D2\u05DD \u05E2\u05DC \u05E9\u05E0\u05D9 \u05D7\u05DC\u05E7\u05D9\u05DD", other: "\u05DE\u05E9\u05E4\u05D9\u05E2 \u05D2\u05DD \u05E2\u05DC {count} \u05D7\u05DC\u05E7\u05D9\u05DD" }),
+      chipHint: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D9\u05E6\u05D8\u05E8\u05DA \u05E7\u05D5\u05D3 \u05D2\u05DD \u05D1\u05DE\u05E7\u05D5\u05DE\u05D5\u05EA \u05D0\u05D7\u05E8\u05D9\u05DD \u05D1\u05DE\u05E4\u05D4. \u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05D3\u05D5\u05E7 \u05D0\u05D9\u05E4\u05D4, \u05D5\u05DC\u05D4\u05D7\u05DC\u05D9\u05D8 \u05D0\u05DD \u05D4\u05D1\u05E0\u05D9\u05D9\u05D4 \u05EA\u05E9\u05E0\u05D4 \u05D0\u05D5\u05EA\u05DD.",
+      title: "\u05DE\u05E9\u05E4\u05D9\u05E2 \u05D2\u05DD \u05E2\u05DC",
+      intro: "\u05D4\u05E9\u05D9\u05E0\u05D5\u05D9 \u05D9\u05E6\u05D8\u05E8\u05DA \u05E7\u05D5\u05D3 \u05D2\u05DD \u05D1\u05D7\u05DC\u05E7\u05D9\u05DD \u05D4\u05D0\u05DC\u05D4, \u05E9\u05DC\u05D0 \u05E0\u05DE\u05E6\u05D0\u05D9\u05DD \u05D1\u05E8\u05DE\u05D4 \u05D4\u05D6\u05D5. MoleCode \u05D1\u05D5\u05D3\u05E7 \u05E9\u05D4\u05D1\u05E0\u05D9\u05D9\u05D4 \u05DC\u05D0 \u05E0\u05D5\u05D2\u05E2\u05EA \u05D1\u05D7\u05DC\u05E7 \u05E2\u05D3 \u05E9\u05EA\u05DB\u05DC\u05DC\u05D5 \u05D0\u05D5\u05EA\u05D5.",
+      where: "\u05D1\u05EA\u05D5\u05DA {path}",
+      show: "\u05D4\u05E6\u05D2\u05D4",
+      showHint: "\u05D4\u05E6\u05D2\u05EA {name} \u05D1\u05DE\u05E4\u05D4",
+      include: "\u05DC\u05D0\u05E4\u05E9\u05E8 \u05DC\u05D1\u05E0\u05D9\u05D9\u05D4 \u05DC\u05E9\u05E0\u05D5\u05EA \u05D0\u05D5\u05EA\u05D5",
+      cardDot: plural({ one: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05E7\u05D5\u05D3 \u05D2\u05DD \u05D1\u05D7\u05DC\u05E7 \u05D0\u05D7\u05D3 \u05DB\u05D0\u05DF", two: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05E7\u05D5\u05D3 \u05D2\u05DD \u05D1\u05E9\u05E0\u05D9 \u05D7\u05DC\u05E7\u05D9\u05DD \u05DB\u05D0\u05DF", other: "\u05D4\u05D8\u05D9\u05D5\u05D8\u05D4 \u05E6\u05E8\u05D9\u05DB\u05D4 \u05E7\u05D5\u05D3 \u05D2\u05DD \u05D1-{count} \u05D7\u05DC\u05E7\u05D9\u05DD \u05DB\u05D0\u05DF" }),
+      askedAgain: "\u05DB\u05D3\u05D0\u05D9 \u05DC\u05D4\u05E6\u05D9\u05E5 \u05E9\u05D5\u05D1 \u05D1'\u05DE\u05E9\u05E4\u05D9\u05E2 \u05D2\u05DD \u05E2\u05DC': \u05D4\u05E1\u05D9\u05D1\u05D4 \u05D0\u05D5 \u05D4\u05E7\u05D5\u05D3 \u05D4\u05E9\u05EA\u05E0\u05D5 \u05E2\u05D1\u05D5\u05E8 {list}, \u05D5\u05DC\u05DB\u05DF \u05D4\u05D1\u05E0\u05D9\u05D9\u05D4 \u05DC\u05D0 \u05EA\u05E9\u05E0\u05D4 \u05D0\u05D5\u05EA\u05D5 \u05E2\u05D3 \u05E9\u05EA\u05D0\u05E9\u05E8\u05D5 \u05E9\u05D5\u05D1.",
+      close: "\u05E1\u05D2\u05D9\u05E8\u05D4"
     },
     popover: {
       why: "\u05DC\u05DE\u05D4:",
@@ -7109,6 +7143,8 @@ async function listForgeOpenPullRequests(repoPath, forge) {
           author: pr.user?.login ?? "unknown",
           state: pr.state.toUpperCase(),
           headRefName: pr.head.ref,
+          // A deleted fork has no head repository: still not this one.
+          crossRepository: !pr.head.repo?.full_name || pr.head.repo.full_name !== pr.base.repo?.full_name,
           baseRefName: pr.base.ref,
           url: pr.html_url
         }));
@@ -7127,7 +7163,7 @@ async function listForgeOpenPullRequests(repoPath, forge) {
         "--limit",
         "20",
         "--json",
-        "number,title,author,state,headRefName,baseRefName,url"
+        "number,title,author,state,headRefName,baseRefName,url,isCrossRepository"
       ],
       repoPath,
       8e3
@@ -7141,6 +7177,7 @@ async function listForgeOpenPullRequests(repoPath, forge) {
           author: p.author?.login ?? "unknown",
           state: p.state,
           headRefName: p.headRefName,
+          crossRepository: p.isCrossRepository,
           baseRefName: p.baseRefName,
           url: p.url
         }));
@@ -7176,6 +7213,7 @@ async function listForgeOpenPullRequests(repoPath, forge) {
             author: pr.createdBy?.displayName ?? pr.createdBy?.uniqueName ?? "unknown",
             state: pr.status.toUpperCase(),
             headRefName: pr.sourceRefName.replace(/^refs\/heads\//, ""),
+            crossRepository: Boolean(pr.forkSource),
             baseRefName: pr.targetRefName.replace(/^refs\/heads\//, ""),
             url: `${forge.webUrl}/pullrequest/${pr.pullRequestId}`
           }));
@@ -7213,6 +7251,7 @@ async function listForgeOpenPullRequests(repoPath, forge) {
             author: pr.createdBy?.displayName ?? "unknown",
             state: pr.status.toUpperCase(),
             headRefName: pr.sourceRefName.replace(/^refs\/heads\//, ""),
+            crossRepository: Boolean(pr.forkSource),
             baseRefName: pr.targetRefName.replace(/^refs\/heads\//, ""),
             url: `${forge.webUrl}/pullrequest/${pr.pullRequestId}`
           }));
@@ -7251,6 +7290,8 @@ async function fetchForgePullRequestMetadata(repoPath, forge, prNumber) {
           author: pr.user?.login ?? "unknown",
           state: pr.state.toUpperCase(),
           headRefName: pr.head.ref,
+          // A deleted fork has no head repository: still not this one.
+          crossRepository: !pr.head.repo?.full_name || pr.head.repo.full_name !== pr.base.repo?.full_name,
           baseRefName: pr.base.ref,
           url: pr.html_url,
           additions: pr.additions,
@@ -7267,7 +7308,7 @@ async function fetchForgePullRequestMetadata(repoPath, forge, prNumber) {
       "--repo",
       forge.host === "github.com" ? forge.fullName : `${forge.host}/${forge.fullName}`,
       "--json",
-      "number,title,author,state,headRefName,baseRefName,url,additions,deletions,body"
+      "number,title,author,state,headRefName,baseRefName,url,additions,deletions,body,isCrossRepository"
     ];
     const ghRes = await runCmd("gh", ghArgs, repoPath, 1e4);
     if (ghRes.code === 0 && ghRes.stdout.trim()) {
@@ -7279,6 +7320,7 @@ async function fetchForgePullRequestMetadata(repoPath, forge, prNumber) {
           author: p.author?.login ?? "unknown",
           state: p.state,
           headRefName: p.headRefName,
+          crossRepository: p.isCrossRepository,
           baseRefName: p.baseRefName,
           url: p.url,
           additions: p.additions,
@@ -7316,6 +7358,7 @@ async function fetchForgePullRequestMetadata(repoPath, forge, prNumber) {
             author: pr.createdBy?.displayName ?? pr.createdBy?.uniqueName ?? "unknown",
             state: pr.status.toUpperCase(),
             headRefName: pr.sourceRefName.replace(/^refs\/heads\//, ""),
+            crossRepository: Boolean(pr.forkSource),
             baseRefName: pr.targetRefName.replace(/^refs\/heads\//, ""),
             url: `${forge.webUrl}/pullrequest/${pr.pullRequestId}`,
             body: pr.description
@@ -7350,6 +7393,7 @@ async function fetchForgePullRequestMetadata(repoPath, forge, prNumber) {
             author: pr.createdBy?.displayName ?? "unknown",
             state: pr.status.toUpperCase(),
             headRefName: pr.sourceRefName.replace(/^refs\/heads\//, ""),
+            crossRepository: Boolean(pr.forkSource),
             baseRefName: pr.targetRefName.replace(/^refs\/heads\//, ""),
             url: `${forge.webUrl}/pullrequest/${pr.pullRequestId}`,
             body: pr.description
@@ -12810,8 +12854,8 @@ function findSharedKernel(candidates, dependencies) {
   return kernel;
 }
 function topFolderOf(filePath) {
-  const slash = filePath.indexOf("/");
-  return slash < 0 ? "" : filePath.slice(0, slash);
+  const slash2 = filePath.indexOf("/");
+  return slash2 < 0 ? "" : filePath.slice(0, slash2);
 }
 var MAX_TOOLING_SHARE = 0.2;
 function findTooling(paths, dependencies, flows, subsystemRoots) {
@@ -14790,7 +14834,7 @@ function detectImprovements(nodes, edges, stages, parsedFiles, allFilePaths, lan
 }
 
 // src/core/agent-bridge.ts
-import { randomUUID as randomUUID3 } from "node:crypto";
+import { createHash, randomUUID as randomUUID3 } from "node:crypto";
 import fs10 from "node:fs";
 import os6 from "node:os";
 import path14 from "node:path";
@@ -16831,11 +16875,62 @@ function slugifyBranchSegment(text) {
   return clean2 || "graph-update";
 }
 async function readPullRequestHead(provider, pr, repoPath, headCommits) {
-  if (provider !== "github") return headCommits.get(pr.headRefName);
+  if (provider !== "github") return pr.crossRepository === false ? headCommits.get(pr.headRefName) : void 0;
   const ref = await runCmd("git", ["ls-remote", "origin", `refs/pull/${pr.number}/head`], repoPath, 2e4);
   return ref.code === 0 ? ref.stdout.split("	")[0]?.trim() || void 0 : void 0;
 }
-async function executeAgentChanges(snapshot, req, onProgress, customApplier, place) {
+function pullRequestDestination(pr) {
+  return pr.crossRepository === false ? pr.headRefName : pr.baseRefName;
+}
+var slash = (p) => p.replace(/\\/g, "/");
+var pathKey = (p) => process.platform === "win32" || process.platform === "darwin" ? slash(p).toLowerCase() : slash(p);
+async function changedPaths(repoPath) {
+  const res = await runCmd("git", ["-c", "core.quotePath=false", "status", "--porcelain", "-z", "--untracked-files=all"], repoPath);
+  if (res.code !== 0) return null;
+  const tokens = res.stdout.split("\0");
+  const paths = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    if (token.length < 4) continue;
+    paths.push(slash(token.slice(3)));
+    if (token[0] === "R" || token[0] === "C") paths.push(slash(tokens[i += 1] ?? ""));
+  }
+  return paths.filter(Boolean);
+}
+function contentPrint(repoPath, paths) {
+  const print = /* @__PURE__ */ new Map();
+  for (const file of paths) {
+    try {
+      print.set(slash(file), createHash("sha1").update(fs10.readFileSync(path14.join(repoPath, file))).digest("hex"));
+    } catch {
+      print.set(slash(file), null);
+    }
+  }
+  return print;
+}
+async function committedPaths(repoPath, from, to) {
+  const fromStart = await runCmd("git", ["--no-replace-objects", "merge-base", "--is-ancestor", from, to], repoPath);
+  if (fromStart.code !== 0) return null;
+  const log = await runCmd(
+    "git",
+    ["--no-replace-objects", "-c", "core.quotePath=false", "log", "--format=", "--name-only", "-z", "--no-renames", "-m", `${from}..${to}`],
+    repoPath
+  );
+  return log.code === 0 ? log.stdout.split("\0").filter(Boolean).map(slash) : null;
+}
+function partsTouched(keepOut, changed) {
+  const paths = changed.map(pathKey);
+  return keepOut.filter((part) => {
+    const files = new Set(part.files.map(pathKey));
+    const dirs = new Set((part.dirs ?? []).map(pathKey));
+    const under = (p) => {
+      for (let dir = path14.posix.dirname(p); dir !== "." && dir !== "/" && dir !== ""; dir = path14.posix.dirname(dir)) if (dirs.has(dir)) return true;
+      return false;
+    };
+    return paths.some((p) => files.has(p) || under(p));
+  }).map((part) => part.name);
+}
+async function executeAgentChanges(snapshot, req, onProgress, customApplier, place, keepOut = []) {
   const runId = randomUUID3().slice(0, 8);
   const items = [];
   if (req.items && req.items.length > 0) {
@@ -16917,7 +17012,44 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
   if (req.mode === "local") {
     try {
       emit("Running coding agent on working tree...", "Invoking coding agent in local checkout.", "changing");
-      await runCodingCliInDir(snapshot.target.repoPath);
+      const root = snapshot.target.repoPath;
+      let before = null;
+      if (keepOut.length > 0) {
+        const head = (await runCmd("git", ["rev-parse", "HEAD"], root)).stdout.trim();
+        const status = await changedPaths(root);
+        if (status === null || !head) {
+          state.status = "failed";
+          state.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
+          state.error = "Could not read your working tree, so the agent did not run.";
+          state.failure = "git";
+          emit("Working tree could not be read", state.error, "failed");
+          return state;
+        }
+        const watched = [...keepOut.flatMap((p) => p.files), ...status.filter((p) => partsTouched(keepOut, [p]).length > 0)];
+        before = { head, status: new Set(status), print: contentPrint(root, watched) };
+      }
+      await runCodingCliInDir(root);
+      if (before) {
+        const { print, status } = before;
+        const after = await changedPaths(root);
+        const head = (await runCmd("git", ["rev-parse", "HEAD"], root)).stdout.trim();
+        const committed = head === before.head ? [] : await committedPaths(root, before.head, head);
+        const now = contentPrint(root, print.keys());
+        const changed = [
+          ...[...print].filter(([file, hash]) => now.get(file) !== hash).map(([file]) => file),
+          ...(after ?? []).filter((p) => !print.has(p) && !status.has(p)),
+          ...committed ?? []
+        ];
+        const touched = after === null || committed === null ? keepOut.map((p) => p.name) : partsTouched(keepOut, changed);
+        if (touched.length > 0) {
+          state.status = "failed";
+          state.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
+          state.error = `The agent changed ${touched.join(", ")}, which you kept out of the build; its changes are left in your working tree for you to look at.`;
+          state.failure = "outOfScopeLocal";
+          emit("Agent changed a part kept out of the build", state.error, "failed");
+          return state;
+        }
+      }
       state.status = "succeeded";
       state.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
       emit("Changes applied to local working tree", "Working tree updated successfully.", "done");
@@ -16939,6 +17071,7 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
   const worktreeDir = path14.join(os6.tmpdir(), "molecode-worktrees", `wt-${runId}`);
   fs10.mkdirSync(path14.dirname(worktreeDir), { recursive: true });
   let failure = "git";
+  let dropBranch = false;
   try {
     emit(
       `Creating isolated Git worktree (${branchName})...`,
@@ -16968,6 +17101,12 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
           failure = "prMoved";
           throw new Error(`Pull request #${pr.number} moved from ${reviewed.slice(0, 12)} to ${live.slice(0, 12)} since the draft was reviewed.`);
         }
+        const into = pullRequestDestination(pr);
+        if (pr.crossRepository !== false) {
+          state.logs.push(`Pull request #${pr.number} may come from another repository, so the change goes into ${into} as a new pull request, which also carries the commits of #${pr.number}.`);
+          baseBranch = into;
+          state.intoDefault = into;
+        }
       }
       baseBranch = baseBranch.replace(/^origin\//, "");
       if (!await onRemote(baseBranch)) {
@@ -16996,6 +17135,7 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
     if (wtAdd.code !== 0) {
       throw new Error(`Failed to create Git worktree: ${wtAdd.stderr}`);
     }
+    const startSha = (await runCmd("git", ["rev-parse", "HEAD"], worktreeDir)).stdout.trim();
     emit("Running autonomous coding agent in isolated worktree...", "Agent modifying files...", "changing");
     try {
       await runCodingCliInDir(worktreeDir);
@@ -17004,8 +17144,9 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
       throw err;
     }
     emit("Checking the changes...", void 0, "checking");
-    const statusRes = await runCmd("git", ["status", "--porcelain"], worktreeDir);
-    if (!statusRes.stdout.trim()) {
+    const statusRes = await runCmd("git", ["status", "--porcelain", "--untracked-files=all"], worktreeDir);
+    const agentCommitted = (await runCmd("git", ["rev-parse", "HEAD"], worktreeDir)).stdout.trim() !== startSha;
+    if (!statusRes.stdout.trim() && !agentCommitted) {
       failure = "nothingChanged";
       throw new Error("Agent finished without producing any file changes.");
     }
@@ -17015,31 +17156,47 @@ async function executeAgentChanges(snapshot, req, onProgress, customApplier, pla
     const commitMsg = `${commitTitle}
 
 Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
-    const commitRes = await runCmd(
-      "git",
-      [
-        "-c",
-        "user.name=MoleCode Agent",
-        "-c",
-        "user.email=molecode@users.noreply.github.com",
-        "commit",
-        "-m",
-        commitMsg
-      ],
-      worktreeDir
-    );
-    if (commitRes.code !== 0) {
-      throw new Error(`Git commit failed: ${commitRes.stderr || commitRes.stdout}`);
+    if (statusRes.stdout.trim()) {
+      const commitRes = await runCmd(
+        "git",
+        [
+          "-c",
+          "user.name=MoleCode Agent",
+          "-c",
+          "user.email=molecode@users.noreply.github.com",
+          "commit",
+          "-m",
+          commitMsg
+        ],
+        worktreeDir
+      );
+      if (commitRes.code !== 0) {
+        throw new Error(`Git commit failed: ${commitRes.stderr || commitRes.stdout}`);
+      }
     }
-    const shaRes = await runCmd("git", ["rev-parse", "HEAD"], worktreeDir);
-    const commitSha = shaRes.stdout.trim();
+    const commitSha = (await runCmd("git", ["rev-parse", "HEAD"], worktreeDir)).stdout.trim();
+    const published = await committedPaths(worktreeDir, startSha, commitSha);
+    if (published === null) {
+      dropBranch = true;
+      throw new Error("The agent's work could not be traced back to the code you reviewed, so nothing was kept.");
+    }
+    if (keepOut.length > 0) {
+      const touched = partsTouched(keepOut, published);
+      if (touched.length > 0) {
+        dropBranch = true;
+        failure = "outOfScope";
+        throw new Error(`The agent changed ${touched.join(", ")}, which you kept out of the build.`);
+      }
+    }
+    const pinned = await runCmd("git", ["update-ref", `refs/heads/${branchName}`, commitSha], worktreeDir);
+    if (pinned.code !== 0) throw new Error(`Could not keep the change on ${branchName}: ${pinned.stderr.trim()}`);
     state.branchName = branchName;
     state.commitSha = commitSha;
     if (hasRemote) {
       emit(`Pushing branch ${branchName} to origin...`, `Pushing ${branchName}...`, "publishing");
       const pushRes = await runCmd(
         "git",
-        ["push", "-u", "origin", branchName],
+        ["push", "origin", `${commitSha}:refs/heads/${branchName}`],
         worktreeDir,
         45e3
       );
@@ -17088,6 +17245,7 @@ Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>`;
       fs10.rmSync(worktreeDir, { recursive: true, force: true });
     } catch {
     }
+    if (dropBranch) await runCmd("git", ["branch", "-D", branchName], repoPath, 15e3);
   }
 }
 
@@ -18528,7 +18686,7 @@ async function testForgeProviderConnection(_cwd, targetProvider = "github", over
 }
 
 // src/core/engine.ts
-import { createHash, randomUUID as randomUUID4 } from "node:crypto";
+import { createHash as createHash2, randomUUID as randomUUID4 } from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs20 from "node:fs";
 import path26 from "node:path";
@@ -21810,7 +21968,7 @@ function isDraft(value) {
     d && typeof d.id === "string" && typeof d.levelId === "string" && typeof d.understood === "string" && typeof d.updatedAt === "string" && (d.source === "ai" || d.source === "words") && d.scope && SCOPE_KINDS.has(d.scope.kind) && Array.isArray(d.intents) && d.intents.every((i) => typeof i === "string") && Array.isArray(d.edits) && d.edits.every(
       (e) => e && typeof e.id === "string" && typeof e.summary === "string" && Array.isArray(e.affectedFiles) && isDelta(e.delta)
     ) && (d.baseCommit === void 0 || typeof d.baseCommit === "string") && (d.mapPrint === void 0 || typeof d.mapPrint === "string") && (d.dropped === void 0 || Array.isArray(d.dropped) && d.dropped.every((x) => x && typeof x.summary === "string" && isDelta(x.delta))) && // Earlier revisions are checked one by one when read (withUsableHistory): a bad one costs only itself.
-    (d.history === void 0 || Array.isArray(d.history))
+    (d.history === void 0 || Array.isArray(d.history)) && (d.alsoAffects === void 0 || Array.isArray(d.alsoAffects) && d.alsoAffects.every((a) => a && typeof a.layerId === "string" && typeof a.why === "string" && (a.included === void 0 || typeof a.included === "boolean") && (a.includedPrint === void 0 || typeof a.includedPrint === "string"))) && [d.keptOut, d.askedAgain, d.lostHandEdits].every((list) => list === void 0 || Array.isArray(list) && list.every((x) => typeof x === "string"))
   );
 }
 function loadDesignDraft(repoPath) {
@@ -21855,6 +22013,7 @@ function ghostLayerId(editId, part) {
 var MAX_NAME_LENGTH2 = 60;
 var MAX_PURPOSE_LENGTH2 = 240;
 var MAX_INTENT_LENGTH = 2e3;
+var BRIEF_FILES_SHOWN = 12;
 var clean = (text) => typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
 var cleanList = (list) => Array.isArray(list) ? Array.from(new Set(list.map(clean).filter(Boolean))) : [];
 function designModelView(model) {
@@ -22375,7 +22534,7 @@ function resolveDraftForAgent(draft, model) {
   }
   return errors.length > 0 ? { ok: false, errors } : { ok: true, edits };
 }
-function draftBriefInstruction(draft) {
+function draftBriefInstruction(draft, nameOf = (id) => id, filesOf2 = () => []) {
   const lines = [
     "The engineer reviewed the design edits that follow on their architecture map and approved them. Build exactly those edits: they are the whole change."
   ];
@@ -22388,6 +22547,27 @@ function draftBriefInstruction(draft) {
   if (draft.dropped && draft.dropped.length > 0) {
     lines.push("The engineer looked at these changes and dropped them. Do not make them:", ...draft.dropped.map((d) => `- ${d.summary}`));
   }
+  const also = draft.alsoAffects ?? [];
+  const codeOf = (layerId) => {
+    const files = filesOf2(layerId);
+    if (files.length === 0) return "";
+    const shown = files.slice(0, BRIEF_FILES_SHOWN).join(", ");
+    return files.length > BRIEF_FILES_SHOWN ? `. Its code: ${shown} and ${files.length - BRIEF_FILES_SHOWN} more files` : `. Its code: ${shown}`;
+  };
+  const included = also.filter((a) => a.included);
+  const excluded = also.filter((a) => !a.included);
+  if (included.length > 0) {
+    lines.push(
+      "The engineer let the change reach into these parts elsewhere in the code, only as far as it needs:",
+      ...included.map((a) => `- ${nameOf(a.layerId)} (layer ${a.layerId}): ${a.why}${codeOf(a.layerId)}`)
+    );
+  }
+  if (excluded.length > 0) {
+    lines.push(
+      "Do not change the code of these parts; the engineer kept the change out of them. If the edits cannot be made without them, change nothing there and say so in your summary:",
+      ...excluded.map((a) => `- ${nameOf(a.layerId)} (layer ${a.layerId})${codeOf(a.layerId)}`)
+    );
+  }
   return lines.join("\n");
 }
 
@@ -22396,6 +22576,8 @@ var MAX_ATTEMPTS3 = 3;
 var MAX_EDITS = 8;
 var MAX_MODULES_SHOWN = 12;
 var MAX_UNDERSTOOD_LENGTH = 240;
+var MAX_ELSEWHERE = 60;
+var MAX_ALSO_AFFECTS = 3;
 var AI_CALL_TIMEOUT_MS3 = 18e4;
 var DRAFT_DEADLINE_MS = 24e4;
 var MIN_ATTEMPT_MS = 15e3;
@@ -22429,8 +22611,25 @@ function buildDraftOperationInput(params) {
     scope: params.scope,
     requests: params.requests,
     ...params.current ? { current: params.current } : {},
-    ...params.dropped && params.dropped.length > 0 ? { dropped: params.dropped } : {}
+    ...params.dropped && params.dropped.length > 0 ? { dropped: params.dropped } : {},
+    elsewhere: layersElsewhere(model, levelId)
   };
+}
+function layersElsewhere(model, levelId) {
+  const out = [];
+  const visit = (nodes, trail, depth, insideLevel) => {
+    for (const node of nodes) {
+      const onLevel = (node.parentId ?? ARCHITECTURE_ROOT_ID) === levelId;
+      const holdsLevel = node.id === levelId || isAncestorOf(node, levelId);
+      if (!onLevel && !holdsLevel && !insideLevel) out.push({ id: node.id, name: node.name, path: [...trail, node.name].join(" \u203A "), depth });
+      visit(node.children, [...trail, node.name], depth + 1, insideLevel || onLevel);
+    }
+  };
+  visit(model.layers, [], 0, levelId === ARCHITECTURE_ROOT_ID);
+  return out.sort((a, b) => a.depth - b.depth).slice(0, MAX_ELSEWHERE).map(({ id, name, path: path29 }) => ({ id, name, path: path29 }));
+}
+function isAncestorOf(node, id) {
+  return node.children.some((c) => c.id === id || isAncestorOf(c, id));
 }
 function readText(value) {
   return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
@@ -22613,11 +22812,63 @@ function validateDraftSubmission(input, model, raw) {
   if (rawEdits.length > 0 && edits.length === 0 && issues.length === 0) {
     issues.push("Every edit asked for something the map already shows; change what the request asks for.");
   }
-  const normalized = { understood, edits };
+  const alsoAffects = readAlsoAffects(input, model, raw.alsoAffects, issues, repairs);
+  const normalized = { understood, edits, ...alsoAffects.length > 0 ? { alsoAffects } : {} };
   return { approved: issues.length === 0, issues, repairs, normalized };
 }
 function isModuleUnder(layer, module) {
   return layer.modules.includes(module) || layer.children.some((c) => isModuleUnder(c, module));
+}
+function readAlsoAffects(input, model, raw, issues, repairs) {
+  if (raw === void 0 || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    issues.push("`alsoAffects` must be a list of {layerId, why}.");
+    return [];
+  }
+  const elsewhere = new Map(input.elsewhere.map((l) => [l.id, l]));
+  const byName = /* @__PURE__ */ new Map();
+  for (const l of input.elsewhere) {
+    const key = l.name.toLocaleLowerCase();
+    byName.set(key, [...byName.get(key) ?? [], l.id]);
+  }
+  const notElsewhere = /* @__PURE__ */ new Set();
+  const walk = (nodes) => {
+    for (const n of nodes) {
+      if (!elsewhere.has(n.id)) notElsewhere.add(n.id).add(n.name.toLocaleLowerCase());
+      walk(n.children);
+    }
+  };
+  walk(model.layers);
+  notElsewhere.add(input.level.id);
+  const out = [];
+  raw.forEach((entry, i) => {
+    const e = entry && typeof entry === "object" ? entry : {};
+    const text = readText(e.layerId ?? e.id ?? e.name);
+    const named = byName.get(text.toLocaleLowerCase()) ?? [];
+    const shared = named.length > 1 || named.length === 1 && notElsewhere.has(text.toLocaleLowerCase());
+    if (!elsewhere.has(text) && shared) {
+      issues.push(`alsoAffects ${i + 1}: more than one layer is called "${text}"; give the id of the one you mean from \`elsewhere\`.`);
+      return;
+    }
+    const id = elsewhere.has(text) ? text : named[0];
+    if (!id) {
+      if (notElsewhere.has(text) || notElsewhere.has(text.toLocaleLowerCase())) {
+        repairs.push(`alsoAffects ${i + 1}: ${text} is on this level or holds it (drawn here, not elsewhere); left out`);
+      } else issues.push(`alsoAffects ${i + 1}: "${text}" is not one of the layers in \`elsewhere\`; use their ids.`);
+      return;
+    }
+    if (id !== text) repairs.push(`alsoAffects ${i + 1}: "${text}" read as layer ${id}`);
+    if (out.some((a) => a.layerId === id)) {
+      repairs.push(`alsoAffects ${i + 1}: repeats ${id}; left out`);
+      return;
+    }
+    const why = fitProse(readText(e.why ?? e.reason), MAX_PURPOSE_LENGTH2);
+    if (!why) issues.push(`alsoAffects ${i + 1}: say in \`why\`, in one plain line, what the change needs there.`);
+    else if (why.length > MAX_PURPOSE_LENGTH2) issues.push(`alsoAffects ${i + 1}: keep \`why\` to one sentence under ${MAX_PURPOSE_LENGTH2} characters.`);
+    out.push({ layerId: id, why });
+  });
+  if (out.length > MAX_ALSO_AFFECTS) issues.push(`Name at most ${MAX_ALSO_AFFECTS} parts in \`alsoAffects\`: only the ones the change truly needs.`);
+  return out.slice(0, MAX_ALSO_AFFECTS);
 }
 function renderScope(input) {
   const name = (id) => input.layers.find((l) => l.id === id)?.name ?? id;
@@ -22649,7 +22900,8 @@ function renderPrompt2(input, skillMarkdown, attempt, priorIssues, priorSubmissi
     "3. Edits (one JSON object each, with a `reason`):",
     '   {"op":"add-layer","name":\u2026,"purpose":\u2026,"calls":[ids],"calledBy":[ids]} \xB7 {"op":"split-layer","layerId":\u2026,"parts":[{"name":\u2026,"purpose":\u2026,"members":[member ids]}]} (every member in exactly one part) \xB7 {"op":"merge-layers","layerIds":[ids],"name":\u2026,"purpose":\u2026} \xB7 {"op":"rename-layer","layerId":\u2026,"name":\u2026} \xB7 {"op":"remove-layer","layerId":\u2026} \xB7 {"op":"move-module","module":path,"toLayerId":\u2026} \xB7 {"op":"add-call","fromId":\u2026,"toId":\u2026,"why":\u2026} \xB7 {"op":"remove-call","fromId":\u2026,"toId":\u2026,"why":\u2026} \xB7 {"op":"change-behaviour","layerId":\u2026,"what":one plain line} (when the shape stays and what it does changes; the level id for the whole level).',
     `4. Names are short (under ${MAX_NAME_LENGTH2} characters) and plain; purposes, reasons and \`understood\` are one plain sentence each.`,
-    '5. Submit ONLY valid JSON: {"understood": string, "edits": [Edit]}. The host repairs mechanical slips itself (a name instead of an id, a call already on the map), then accepts the draft or rejects it with reasons. Reply with the JSON once; do not run tools or check it yourself.'
+    input.elsewhere.length > 0 ? `5. If the change would also need code changed in a part elsewhere on the map (\`elsewhere\`: the layers off this level, with where each sits), name it in \`alsoAffects\` as {"layerId", "why"} with one plain line; at most ${MAX_ALSO_AFFECTS}, only what the change truly needs, and no edits there. Most changes need none: then leave it out.` : "5. Draw only on this level.",
+    '6. Submit ONLY valid JSON: {"understood": string, "edits": [Edit], "alsoAffects"?: [{"layerId", "why"}]}. The host repairs mechanical slips itself (a name instead of an id, a call already on the map), then accepts the draft or rejects it with reasons. Reply with the JSON once; do not run tools or check it yourself.'
   ];
   if (priorIssues.length > 0) {
     lines.push("", "# Previous submission rejected", ...priorIssues.slice(0, 20).map((i) => `- ${i}`));
@@ -25219,11 +25471,45 @@ var Run = class {
 
 // src/core/engine.ts
 var MAX_LAYER_EXPLANATION_RUNS = 2;
+function keptOutPartOf(layer, model) {
+  const files = filesInLayer(layer);
+  const own = new Set(files);
+  const foldersOf = (file) => {
+    const folders = [];
+    for (let dir = path26.posix.dirname(file.replace(/\\/g, "/")); dir !== "." && dir !== "/" && dir !== ""; dir = path26.posix.dirname(dir)) folders.push(dir);
+    return folders;
+  };
+  const shared = new Set(model.layers.flatMap(filesInLayer).filter((f) => !own.has(f)).flatMap(foldersOf));
+  const owned = new Set(files.flatMap(foldersOf).filter((d) => !shared.has(d)));
+  return { name: layer.name, files, dirs: [...owned].filter((d) => !owned.has(path26.posix.dirname(d))) };
+}
+function mentionsName(words, name) {
+  const word = name.toLocaleLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return name.length >= 3 && new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, "u").test(words.toLocaleLowerCase());
+}
+function partPrint(layer) {
+  return layer ? createHash2("sha1").update(filesInLayer(layer).slice().sort().join("\n")).digest("hex").slice(0, 16) : "";
+}
 var MAX_DRAFT_REVISIONS = 20;
 function draftForScreen(draft) {
   if (!draft) return void 0;
   const { history, ...rest } = draft;
   return { ...rest, undoable: history?.length ?? 0 };
+}
+function withLiveInclusions(draft, model) {
+  if (!draft?.alsoAffects || !model) return draft;
+  const live = (a) => !a.included || a.includedPrint === partPrint(findArchitectureLayer(model, a.layerId));
+  return draft.alsoAffects.every(live) ? draft : { ...draft, alsoAffects: draft.alsoAffects.map((a) => live(a) ? a : { ...a, included: false }) };
+}
+function draftReach(draft, model) {
+  const named = new Set((draft.alsoAffects ?? []).map((a) => a.layerId));
+  return {
+    ...draft,
+    alsoAffects: [
+      ...withLiveInclusions(draft, model)?.alsoAffects ?? [],
+      ...(draft.keptOut ?? []).filter((id) => !named.has(id)).map((layerId) => ({ layerId, why: "" }))
+    ]
+  };
 }
 var PROGRESS_INTERVAL_MS = 100;
 function sameCodeRead(a, b) {
@@ -25804,7 +26090,7 @@ var MoleCodeEngine = class extends EventEmitter {
       pinnedChanges: [...this.pinnedChanges],
       activeAgentRun: this.activeAgentRun,
       architecture: this.architecture && refinement ? { ...this.architecture, refinement } : this.architecture,
-      designDraft: draftForScreen(this.draftOf(base.target.repoPath))
+      designDraft: withLiveInclusions(draftForScreen(this.draftOf(base.target.repoPath)), this.architecture)
     };
     const reading = this.readings.get(base) ?? (this.analysis && (this.sameReading.get(this.analysis) ?? this.analysis));
     if (reading) this.readings.set(composed, reading);
@@ -26003,7 +26289,13 @@ var MoleCodeEngine = class extends EventEmitter {
       scope,
       requests: [...earlier, intent],
       language,
-      ...usable ? { current: { understood: usable.understood, edits: usable.edits.map((e) => ({ delta: e.delta, reason: e.reason })) } } : {},
+      ...usable ? {
+        current: {
+          understood: usable.understood,
+          edits: usable.edits.map((e) => ({ delta: e.delta, reason: e.reason })),
+          ...usable.alsoAffects?.length ? { alsoAffects: usable.alsoAffects.map(({ layerId, why }) => ({ layerId, why })) } : {}
+        }
+      } : {},
       dropped
     });
     const runner = this.draftCompleteFn ?? this.aiCompleteFn ?? (process.env.MOLECODE_DISABLE_BG_AI === "1" ? void 0 : completePrompt);
@@ -26030,11 +26322,24 @@ var MoleCodeEngine = class extends EventEmitter {
     let understood;
     let edits;
     let source;
+    let alsoAffects = (redraw ?? usable)?.alsoAffects ?? [];
+    let keptOut = (redraw ?? usable)?.keptOut ?? [];
+    const askedAgain = [];
     if (result && !result.approved && !result.noModel) return this.draftError([{ code: "draftUnclear" }]);
     if (result?.approved && result.output) {
       understood = result.output.understood;
       edits = result.output.edits.filter((e) => !droppedExact.has(designEffectKey(e.delta))).map(toEdit);
       source = "ai";
+      const included = new Map(alsoAffects.filter((a) => a.included).map((a) => [a.layerId, a]));
+      alsoAffects = (result.output.alsoAffects ?? []).map((a) => {
+        const yes = included.get(a.layerId);
+        const print = partPrint(findArchitectureLayer(model, a.layerId));
+        if (yes && yes.why === a.why && yes.includedPrint === print) return { ...a, included: true, includedPrint: print };
+        if (yes) askedAgain.push(findArchitectureLayer(model, a.layerId)?.name ?? a.layerId);
+        return a;
+      });
+      const named = new Set(alsoAffects.map((a) => a.layerId));
+      keptOut = [.../* @__PURE__ */ new Set([...keptOut, ...((redraw ?? usable)?.alsoAffects ?? []).map((a) => a.layerId)])].filter((id) => !named.has(id));
     } else {
       if (redraw && redraw.source === "ai") return this.draftError([{ code: "draftFailed" }]);
       const layerId = scope.kind === "layer" || scope.kind === "module" ? scope.layerId : scope.kind === "call" ? scope.fromId : levelId;
@@ -26073,6 +26378,9 @@ var MoleCodeEngine = class extends EventEmitter {
       ...dropped.length > 0 ? { dropped } : {},
       ...baseCommit ? { baseCommit } : {},
       ...carried.lost.length > 0 ? { lostHandEdits: carried.lost } : {},
+      ...alsoAffects.length > 0 ? { alsoAffects } : {},
+      ...askedAgain.length > 0 ? { askedAgain } : {},
+      ...keptOut.length > 0 ? { keptOut } : {},
       mapPrint: architectureFingerprint(model)
     };
     if (edits.length === 0) return this.draftError([{ code: "draftEmpty" }]);
@@ -26316,9 +26624,33 @@ var MoleCodeEngine = class extends EventEmitter {
         continue;
       }
       const opposite = (e) => (hand.delta.op === "add-call" || hand.delta.op === "remove-call") && e.delta.op === (hand.delta.op === "add-call" ? "remove-call" : "add-call") && e.delta.fromId === hand.delta.fromId && e.delta.toId === hand.delta.toId;
-      const revertsToAi = (e) => hand.aiDelta !== void 0 && designEditKey(e.delta) === aiKey && JSON.stringify(e.delta) === JSON.stringify(hand.aiDelta);
-      if (request && this.requestTouches(request, hand.delta, model) && !edits.some(revertsToAi)) {
-        if (!edits.some((e) => sameEdit(e) || opposite(e))) lost.push(hand.summary);
+      const touch = request ? this.requestTouch(request, hand.delta, model) : null;
+      if (touch) {
+        const theirs = edits.find(sameEdit);
+        if (!theirs && !edits.some(opposite)) {
+          lost.push(hand.summary);
+          continue;
+        }
+        const handName = "name" in hand.delta ? hand.delta.name : void 0;
+        const aiName = hand.aiDelta && "name" in hand.aiDelta ? hand.aiDelta.name : void 0;
+        const revertsToAi = Boolean(theirs && aiName !== void 0 && "name" in theirs.delta && theirs.delta.name === aiName && !mentionsName(request.intent, aiName));
+        if ((touch === "points" || revertsToAi) && theirs && handName !== void 0 && "name" in theirs.delta && theirs.delta.name !== handName) {
+          const named = { ...theirs.delta, name: handName };
+          const others2 = edits.filter((e) => e !== theirs && !sameEdit(e));
+          const check2 = validateDesignDelta(named, model, movedAwayBy(others2.map((e) => e.delta)));
+          if (!check2.ok || findDraftConflicts([...others2.map((e) => e.delta), check2.delta], layersOnLevel(model, levelId), memberModules(model)).length > 0) {
+            lost.push(hand.summary);
+            continue;
+          }
+          const kept = {
+            ...this.makeEdit(check2.delta, theirs.reason, model, createTranslator(this.getLanguage())),
+            id: hand.id,
+            byUser: true,
+            kept: true,
+            aiDelta: hand.aiDelta ?? theirs.delta
+          };
+          edits = [...others2, kept];
+        }
         continue;
       }
       const others = edits.filter((e) => !sameEdit(e) && !opposite(e));
@@ -26332,8 +26664,11 @@ var MoleCodeEngine = class extends EventEmitter {
     }
     return { edits, lost };
   }
-  /** Whether a request is about the layers a change touches: it points at one, or names one. */
-  requestTouches(request, delta, model) {
+  /**
+   * Whether a request is about the layers a change touches: it names one (as a whole word), or only
+   * points at one. Null when it is about neither.
+   */
+  requestTouch(request, delta, model) {
     const ids = /* @__PURE__ */ new Set();
     const d = delta;
     for (const field of ["layerId", "fromId", "toId", "parentId", "toLayerId"]) if (typeof d[field] === "string") ids.add(d[field]);
@@ -26342,14 +26677,30 @@ var MoleCodeEngine = class extends EventEmitter {
     }
     const scope = request.scope;
     const pointed = scope.kind === "layer" || scope.kind === "module" ? [scope.layerId] : scope.kind === "call" ? [scope.fromId, scope.toId] : [];
-    if (pointed.some((id) => ids.has(id))) return true;
+    const points = pointed.some((id) => ids.has(id));
     const names = [...ids].map((id) => findArchitectureLayer(model, id)?.name).filter((n) => Boolean(n));
     if (typeof d.name === "string") names.push(d.name);
-    const asked = request.intent.toLocaleLowerCase();
-    return names.some((name) => {
-      const word = name.toLocaleLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      return name.length >= 3 && new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, "u").test(asked);
-    });
+    const named = names.some((name) => mentionsName(request.intent, name));
+    return named ? "names" : points ? "points" : null;
+  }
+  /**
+   * Lets the build reach into a part elsewhere on the map the draft says it needs (or keeps it out
+   * again). A revision of its own, bound like every change to the draft the user sees.
+   */
+  includeAlsoAffected(change) {
+    const snapshot = this.snapshot;
+    const draft = snapshot ? this.draftOf(snapshot.target.repoPath) : void 0;
+    if (!snapshot || !draft) return this.draftError([{ code: change.seen ? "draftChanged" : "noDraft" }]);
+    if (this.drafting || this.building || !this.seesDraft(draft, snapshot, change.seen)) return this.draftError([{ code: "draftChanged" }]);
+    const also = draft.alsoAffects ?? [];
+    const entry = also.find((a) => a.layerId === change.layerId);
+    if (!entry) return this.draftError([{ code: "unknownLayer", subject: change.layerId }]);
+    if (Boolean(entry.included) === change.include) return { ok: true, draft: this.snapshot.designDraft };
+    const alsoAffects = also.map(
+      (a) => a.layerId === change.layerId ? change.include ? { ...a, included: true, includedPrint: partPrint(this.architecture ? findArchitectureLayer(this.architecture, a.layerId) : void 0) } : { layerId: a.layerId, why: a.why } : a
+    );
+    this.storeDraft(snapshot.target.repoPath, { ...draft, alsoAffects, updatedAt: (/* @__PURE__ */ new Date()).toISOString() }, draft);
+    return { ok: true, draft: this.snapshot.designDraft };
   }
   /** Marks an edit as looked at and kept. */
   keepDraftEdit(editId) {
@@ -26387,8 +26738,9 @@ var MoleCodeEngine = class extends EventEmitter {
   storeDraft(repoPath, draft, replaces) {
     const stored = this.draftOf(repoPath);
     if (stored && draft.lostHandEdits === stored.lostHandEdits) draft = { ...draft, lostHandEdits: void 0 };
+    if (stored && draft.askedAgain === stored.askedAgain) draft = { ...draft, askedAgain: void 0 };
     if (replaces) {
-      const before = { ...replaces, history: void 0, undoable: void 0, stale: void 0, lostHandEdits: void 0 };
+      const before = { ...replaces, history: void 0, undoable: void 0, stale: void 0, lostHandEdits: void 0, askedAgain: void 0 };
       draft = { ...draft, history: [...replaces.history ?? [], before].slice(-MAX_DRAFT_REVISIONS) };
     }
     saveDesignDraft(repoPath, draft);
@@ -26646,6 +26998,7 @@ var MoleCodeEngine = class extends EventEmitter {
     let request = req;
     let builtDraft;
     let builtOn = "";
+    let keepOut = [];
     if (req.draft) {
       const draft = this.draftOf(snap.target.repoPath);
       const reviewedOther = Boolean(
@@ -26676,12 +27029,20 @@ var MoleCodeEngine = class extends EventEmitter {
         instruction: designEditInstruction(edit, this.architecture),
         createdAt: draft.updatedAt
       }));
+      const reach = draftReach(draft, this.architecture);
       const requestItem = {
         id: `design-request-${draft.id}`,
         targetType: "stage",
         targetId: draft.id,
         targetLabel: resolved.edits[0] ? publicLabel(resolved.edits[0]) : draft.id,
-        instruction: draftBriefInstruction(draft),
+        instruction: draftBriefInstruction(
+          reach,
+          (id) => findArchitectureLayer(this.architecture, id)?.name ?? id,
+          (id) => {
+            const layer = findArchitectureLayer(this.architecture, id);
+            return layer ? filesInLayer(layer) : [];
+          }
+        ),
         createdAt: draft.updatedAt
       };
       request = {
@@ -26692,6 +27053,10 @@ var MoleCodeEngine = class extends EventEmitter {
       };
       builtDraft = `${draft.id}@${draft.updatedAt}`;
       builtOn = draft.baseCommit ?? commit;
+      keepOut = (reach.alsoAffects ?? []).filter((a) => !a.included).flatMap((a) => {
+        const layer = findArchitectureLayer(this.architecture, a.layerId);
+        return layer ? [keptOutPartOf(layer, this.architecture)] : [];
+      });
     }
     const place = builtDraft ? { startPoint: builtOn, targetBranch: reviewedPlace(snap.target).targetBranch } : void 0;
     const targetKey2 = this.shownTargetKey();
@@ -26707,7 +27072,8 @@ var MoleCodeEngine = class extends EventEmitter {
         if (progress.status === "running") publishRun(progress);
       },
       this.changeApplier,
-      place
+      place,
+      keepOut
     );
     const finish = () => {
       publishRun(result);
@@ -26850,7 +27216,7 @@ var fingerprints = /* @__PURE__ */ new WeakMap();
 function architectureFingerprint(model) {
   const known = fingerprints.get(model);
   if (known) return known;
-  const hash = createHash("sha256");
+  const hash = createHash2("sha256");
   const walk = (layers) => {
     for (const l of layers) {
       hash.update(`${l.id}[${l.modules.join(",")}](`);
@@ -27019,7 +27385,7 @@ function listDirectory(requestedPath, options = {}) {
 }
 
 // src/build-id.ts
-var BUILD_ID = true ? "bb1f929b34c1" : "dev";
+var BUILD_ID = true ? "7132b4ba1ee7" : "dev";
 
 // src/server/http-server.ts
 var MIME_TYPES = {
@@ -27613,6 +27979,29 @@ data: ${JSON.stringify({ connected: true })}
           return;
         }
         sendJson(res, 200, { draft: result.draft ?? null });
+        return;
+      }
+      const alsoAction = req.method === "POST" ? /^\/api\/draft\/also\/([^/]+)$/.exec(pathname) : null;
+      if (alsoAction) {
+        let layerId;
+        try {
+          layerId = decodeURIComponent(alsoAction[1]);
+        } catch {
+          sendJson(res, 400, { error: "The layer id is not valid.", errors: [{ code: "badRequest" }] });
+          return;
+        }
+        const raw = await readJsonBody(req);
+        const include = raw && typeof raw === "object" ? raw.include : void 0;
+        if (typeof include !== "boolean") {
+          sendJson(res, 400, { error: "Send { include, seen } as JSON.", errors: [{ code: "badRequest" }] });
+          return;
+        }
+        const result = engine.includeAlsoAffected({ layerId, include, seen: draftSeenOf(raw) });
+        if (!result.ok) {
+          sendJson(res, draftErrorStatus(result.errors), { error: result.message, errors: result.errors });
+          return;
+        }
+        sendJson(res, 200, { draft: result.draft });
         return;
       }
       const editAction = req.method === "POST" ? /^\/api\/draft\/edits\/([^/]+)\/(keep|drop)$/.exec(pathname) : null;
@@ -28303,6 +28692,7 @@ export {
   detectImprovements,
   detectLanguage2 as detectLanguage,
   detectRepoForge,
+  draftReach,
   executeAgentChanges,
   extractCommitNotesByFile,
   extractDecisionsFromBody,
@@ -28321,6 +28711,7 @@ export {
   isInAnalysisIgnoredDir,
   isSupportedSourceFile,
   keepProductNames,
+  keptOutPartOf,
   knowsQuestionElement,
   listBranches,
   listForgeOpenPullRequests,
@@ -28338,6 +28729,8 @@ export {
   parseSourceFile,
   parseTargetInput,
   parseUnifiedDiff,
+  partsTouched,
+  pullRequestDestination,
   queryGitCredentialFill,
   readGitBlobsBatch,
   readIndexedSourceTree,

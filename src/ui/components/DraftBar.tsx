@@ -3,6 +3,7 @@ import { Loader2, RefreshCw, Rocket, Undo2, X } from "lucide-react";
 import { DRAFT_BAR_HEIGHT, useChromeSafeZone } from "../chromeSafeZone";
 import { useT } from "../i18n";
 import type { DesignDraft } from "../types";
+import { DraftAlsoAffects, type DraftAlsoAffectsProps } from "./DraftAlsoAffects";
 import "./DesignDraft.css";
 
 export type DraftView = "draft" | "now";
@@ -24,6 +25,8 @@ export interface DraftBarProps {
   branchOnly?: boolean;
   /** A call is being drawn by hand from this card: the line says how to finish it instead. */
   connectingFrom?: string | null;
+  /** Parts elsewhere on the map the change also needs, to review and include. */
+  also?: Omit<DraftAlsoAffectsProps, "disabled">;
   /** Set when the draft is drawn on another level than the one on screen. */
   elsewhere?: { name: string; onShow: () => void };
 }
@@ -33,7 +36,7 @@ export interface DraftBarProps {
  * Now | Draft to compare, and the one button that builds it. It reserves its band in the safe
  * zone, so the map never fits a card under it.
  */
-export function DraftBar({ draft, drafting, building, view, onViewChange, onBuild, onDiscard, onUndo, onRedraw, branchOnly, elsewhere, connectingFrom }: DraftBarProps) {
+export function DraftBar({ draft, drafting, building, view, onViewChange, onBuild, onDiscard, onUndo, onRedraw, branchOnly, elsewhere, connectingFrom, also }: DraftBarProps) {
   const t = useT();
   const { setDraftBarOpen } = useChromeSafeZone();
   useLayoutEffect(() => {
@@ -88,6 +91,7 @@ export function DraftBar({ draft, drafting, building, view, onViewChange, onBuil
           {t("design.bar.changes", { count: draft.edits.length })}
         </span>
       )}
+      {also && !stale && <DraftAlsoAffects {...also} disabled={drafting || building || view !== "draft"} />}
       {elsewhere && !stale && (
         <button type="button" className="fl-draft-bar-link" data-testid="draft-show" onClick={elsewhere.onShow}>
           <span dir="auto">{t("design.bar.showOn", { name: elsewhere.name })}</span>

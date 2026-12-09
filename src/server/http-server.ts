@@ -794,6 +794,30 @@ export async function startMoleCodeServer(
         return;
       }
 
+      // A part elsewhere on the map the draft needs: { include, seen } lets the build reach into it, or not.
+      const alsoAction = req.method === "POST" ? /^\/api\/draft\/also\/([^/]+)$/.exec(pathname) : null;
+      if (alsoAction) {
+        let layerId: string;
+        try {
+          layerId = decodeURIComponent(alsoAction[1]!);
+        } catch {
+          sendJson(res, 400, { error: "The layer id is not valid.", errors: [{ code: "badRequest" }] });
+          return;
+        }
+        const raw = await readJsonBody<unknown>(req);
+        const include = raw && typeof raw === "object" ? (raw as { include?: unknown }).include : undefined;
+        if (typeof include !== "boolean") {
+          sendJson(res, 400, { error: "Send { include, seen } as JSON.", errors: [{ code: "badRequest" }] });
+          return;
+        }
+        const result = engine.includeAlsoAffected({ layerId, include, seen: draftSeenOf(raw) });
+        if (!result.ok) {
+          sendJson(res, draftErrorStatus(result.errors), { error: result.message, errors: result.errors });
+          return;
+        }
+        sendJson(res, 200, { draft: result.draft });
+        return;
+      }
       const editAction = req.method === "POST" ? /^\/api\/draft\/edits\/([^/]+)\/(keep|drop)$/.exec(pathname) : null;
       if (editAction) {
         let editId: string;

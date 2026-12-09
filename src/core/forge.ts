@@ -682,8 +682,8 @@ export async function listForgeOpenPullRequests(
           title: string;
           user?: { login?: string };
           state: string;
-          head: { ref: string };
-          base: { ref: string };
+          head: { ref: string; repo?: { full_name?: string } | null };
+          base: { ref: string; repo?: { full_name?: string } | null };
           html_url: string;
         }>;
         return items.map((pr) => ({
@@ -692,6 +692,8 @@ export async function listForgeOpenPullRequests(
           author: pr.user?.login ?? "unknown",
           state: pr.state.toUpperCase(),
           headRefName: pr.head.ref,
+          // A deleted fork has no head repository: still not this one.
+          crossRepository: !pr.head.repo?.full_name || pr.head.repo.full_name !== pr.base.repo?.full_name,
           baseRefName: pr.base.ref,
           url: pr.html_url
         }));
@@ -714,7 +716,7 @@ export async function listForgeOpenPullRequests(
         "--limit",
         "20",
         "--json",
-        "number,title,author,state,headRefName,baseRefName,url"
+        "number,title,author,state,headRefName,baseRefName,url,isCrossRepository"
       ],
       repoPath,
       8000
@@ -728,6 +730,7 @@ export async function listForgeOpenPullRequests(
           state: string;
           headRefName: string;
           baseRefName: string;
+          isCrossRepository?: boolean;
           url: string;
         }>;
         return parsed.map((p) => ({
@@ -736,6 +739,7 @@ export async function listForgeOpenPullRequests(
           author: p.author?.login ?? "unknown",
           state: p.state,
           headRefName: p.headRefName,
+          crossRepository: p.isCrossRepository,
           baseRefName: p.baseRefName,
           url: p.url
         }));
@@ -772,6 +776,7 @@ export async function listForgeOpenPullRequests(
               status: string;
               createdBy?: { displayName?: string; uniqueName?: string };
               sourceRefName: string;
+              forkSource?: unknown;
               targetRefName: string;
             }>;
           };
@@ -782,6 +787,7 @@ export async function listForgeOpenPullRequests(
               pr.createdBy?.displayName ?? pr.createdBy?.uniqueName ?? "unknown",
             state: pr.status.toUpperCase(),
             headRefName: pr.sourceRefName.replace(/^refs\/heads\//, ""),
+            crossRepository: Boolean(pr.forkSource),
             baseRefName: pr.targetRefName.replace(/^refs\/heads\//, ""),
             url: `${forge.webUrl}/pullrequest/${pr.pullRequestId}`
           }));
@@ -820,6 +826,7 @@ export async function listForgeOpenPullRequests(
             status: string;
             createdBy?: { displayName?: string };
             sourceRefName: string;
+            forkSource?: unknown;
             targetRefName: string;
           }>;
           return list.map((pr) => ({
@@ -828,6 +835,7 @@ export async function listForgeOpenPullRequests(
             author: pr.createdBy?.displayName ?? "unknown",
             state: pr.status.toUpperCase(),
             headRefName: pr.sourceRefName.replace(/^refs\/heads\//, ""),
+            crossRepository: Boolean(pr.forkSource),
             baseRefName: pr.targetRefName.replace(/^refs\/heads\//, ""),
             url: `${forge.webUrl}/pullrequest/${pr.pullRequestId}`
           }));
@@ -872,8 +880,8 @@ export async function fetchForgePullRequestMetadata(
           title: string;
           user?: { login?: string };
           state: string;
-          head: { ref: string };
-          base: { ref: string };
+          head: { ref: string; repo?: { full_name?: string } | null };
+          base: { ref: string; repo?: { full_name?: string } | null };
           html_url: string;
           additions?: number;
           deletions?: number;
@@ -885,6 +893,8 @@ export async function fetchForgePullRequestMetadata(
           author: pr.user?.login ?? "unknown",
           state: pr.state.toUpperCase(),
           headRefName: pr.head.ref,
+          // A deleted fork has no head repository: still not this one.
+          crossRepository: !pr.head.repo?.full_name || pr.head.repo.full_name !== pr.base.repo?.full_name,
           baseRefName: pr.base.ref,
           url: pr.html_url,
           additions: pr.additions,
@@ -905,7 +915,7 @@ export async function fetchForgePullRequestMetadata(
         ? forge.fullName
         : `${forge.host}/${forge.fullName}`,
       "--json",
-      "number,title,author,state,headRefName,baseRefName,url,additions,deletions,body"
+      "number,title,author,state,headRefName,baseRefName,url,additions,deletions,body,isCrossRepository"
     ];
     const ghRes = await runCmd("gh", ghArgs, repoPath, 10000);
     if (ghRes.code === 0 && ghRes.stdout.trim()) {
@@ -917,6 +927,7 @@ export async function fetchForgePullRequestMetadata(
           state: string;
           headRefName: string;
           baseRefName: string;
+          isCrossRepository?: boolean;
           url: string;
           additions?: number;
           deletions?: number;
@@ -928,6 +939,7 @@ export async function fetchForgePullRequestMetadata(
           author: p.author?.login ?? "unknown",
           state: p.state,
           headRefName: p.headRefName,
+          crossRepository: p.isCrossRepository,
           baseRefName: p.baseRefName,
           url: p.url,
           additions: p.additions,
@@ -966,6 +978,7 @@ export async function fetchForgePullRequestMetadata(
             description?: string;
             createdBy?: { displayName?: string; uniqueName?: string };
             sourceRefName: string;
+            forkSource?: unknown;
             targetRefName: string;
           };
           return {
@@ -975,6 +988,7 @@ export async function fetchForgePullRequestMetadata(
               pr.createdBy?.displayName ?? pr.createdBy?.uniqueName ?? "unknown",
             state: pr.status.toUpperCase(),
             headRefName: pr.sourceRefName.replace(/^refs\/heads\//, ""),
+            crossRepository: Boolean(pr.forkSource),
             baseRefName: pr.targetRefName.replace(/^refs\/heads\//, ""),
             url: `${forge.webUrl}/pullrequest/${pr.pullRequestId}`,
             body: pr.description
@@ -1011,6 +1025,7 @@ export async function fetchForgePullRequestMetadata(
             description?: string;
             createdBy?: { displayName?: string };
             sourceRefName: string;
+            forkSource?: unknown;
             targetRefName: string;
           };
           return {
@@ -1019,6 +1034,7 @@ export async function fetchForgePullRequestMetadata(
             author: pr.createdBy?.displayName ?? "unknown",
             state: pr.status.toUpperCase(),
             headRefName: pr.sourceRefName.replace(/^refs\/heads\//, ""),
+            crossRepository: Boolean(pr.forkSource),
             baseRefName: pr.targetRefName.replace(/^refs\/heads\//, ""),
             url: `${forge.webUrl}/pullrequest/${pr.pullRequestId}`,
             body: pr.description

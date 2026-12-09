@@ -24,6 +24,7 @@ import { ARCH_CALL_PREFIX, ARCHITECTURE_ROOT_ID, archCallSelectionId, fileBaseNa
 import {
   isGhostLayerId,
   projectDraft,
+  alsoAffectedCounts,
   type CardMark,
   type DraftCallKind,
   type GhostCard
@@ -1024,6 +1025,11 @@ export const ArchitectureMap = memo(function ArchitectureMap({
   const projection = useMemo(
     () => projectDraft(model.layers, draft, modelIndex),
     [model.layers, draft, modelIndex]
+  );
+  // Parts elsewhere the draft also needs: a card shows how many it is or holds.
+  const alsoCounts = useMemo(
+    () => (draft && !draft.stale && draft.alsoAffects?.length ? alsoAffectedCounts(modelIndex, draft.alsoAffects.map((a) => a.layerId)) : null),
+    [draft, modelIndex]
   );
 
   // The draft adds or takes away one direction of a call: that call keeps its own arrow, and the
@@ -2046,6 +2052,25 @@ export const ArchitectureMap = memo(function ArchitectureMap({
             />
           ) : null;
         })}
+        {alsoCounts &&
+          closedLayers.map((item) => {
+            const count = alsoCounts.get(item.id);
+            if (!count || isGhostLayerId(item.id)) return null;
+            return (
+              <span
+                key={`also:${item.id}`}
+                className="fl-draft-also-card fl-draft-only"
+                data-testid="arch-also-dot"
+                data-layer-id={item.id}
+                role="img"
+                aria-label={t("design.also.cardDot", { count })}
+                title={t("design.also.cardDot", { count })}
+                style={{ left: `${rtl ? item.bounds.x : item.bounds.x + item.bounds.width}px`, top: `${item.bounds.y}px` }}
+              >
+                {count}
+              </span>
+            );
+          })}
         {projection.levelNotes.length > 0 && levelNotesBox && (
           <div
             className="fl-draft-level-notes fl-draft-only"

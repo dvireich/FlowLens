@@ -820,6 +820,8 @@ const AGENT_RUN_FAILURE_KINDS = {
   prNotOpened: true,
   prMoved: true,
   prUnverified: true,
+  outOfScope: true,
+  outOfScopeLocal: true,
   busy: true
 } satisfies Record<AgentRunFailure, true>;
 export const AGENT_RUN_FAILURES = Object.keys(AGENT_RUN_FAILURE_KINDS) as AgentRunFailure[];
@@ -2340,6 +2342,12 @@ export async function undoDraft(seen: DraftSeen): Promise<DesignDraft | null> {
 export async function tweakDraft(delta: DesignDelta, seen: DraftSeen, replaceEditId?: string): Promise<DesignDraft | null> {
   if (isDemoModeRequested()) return demoDraft;
   return draftRequest("/api/draft/edits", { method: "POST", body: JSON.stringify({ delta, replaceEditId, seen }) });
+}
+
+/** Lets the build reach into a part elsewhere on the map the draft needs (or keeps it out), on the draft on screen. */
+export async function includeAlsoAffected(layerId: string, include: boolean, seen: DraftSeen): Promise<DesignDraft | null> {
+  if (isDemoModeRequested()) return demoDraft;
+  return draftRequest(`/api/draft/also/${encodeURIComponent(layerId)}`, { method: "POST", body: JSON.stringify({ include, seen }) });
 }
 
 /** Draws a draft the map no longer fits again from what the user asked for. */

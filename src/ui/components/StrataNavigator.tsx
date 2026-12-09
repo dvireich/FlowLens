@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { isCompactCoachStrip, useChromeSafeZone } from "../chromeSafeZone";
 import { indexArchitecture } from "../architecture";
+import { alsoAffectedCounts } from "../designDraft";
 import { sanitizePlainTextLabel } from "../layout";
 import { groupJourneys } from "../systemOutline";
 import { Trans, useT, type TranslationKey } from "../i18n";
@@ -42,6 +43,8 @@ export interface StrataArchitecture {
   focusPath: string[];
   /** Flies the map to a layer (or the whole system for null) and centers it. */
   onGoTo: (layerId: string | null) => void;
+  /** Parts elsewhere on the map the draft also needs: each level on the way shows how many it holds. */
+  alsoAffected?: readonly string[];
 }
 
 export interface StrataNavigatorProps {
@@ -406,6 +409,8 @@ interface StairRow {
   id: string | null;
   name: string;
   changed: boolean;
+  /** How many parts the draft also needs are this layer or in it. */
+  also: number;
 }
 
 interface StairLevel {
@@ -416,8 +421,8 @@ interface StairLevel {
   pathId?: string | null;
 }
 
-function toStairRow(layer: ArchitectureLayerNode): StairRow {
-  return { id: layer.id, name: layer.name, changed: layerChanged(layer) };
+function toStairRow(layer: ArchitectureLayerNode, also: ReadonlyMap<string, number>): StairRow {
+  return { id: layer.id, name: layer.name, changed: layerChanged(layer), also: also.get(layer.id) ?? 0 };
 }
 
 /**
@@ -429,14 +434,18 @@ function stairLevels(
   systemName: string,
   model: ArchitectureModel,
   focusPath: string[],
-  index: ReturnType<typeof indexArchitecture>
+  index: ReturnType<typeof indexArchitecture>,
+  alsoAffected: readonly string[] = []
 ): StairLevel[] {
   const path = focusPath.filter((id) => index.byId.has(id));
+  const also = alsoAffectedCounts(index, alsoAffected);
+  const row = (layer: ArchitectureLayerNode) => toStairRow(layer, also);
+  const alsoTotal = alsoAffected.filter((id) => index.byId.has(id)).length;
   const levels: StairLevel[] = [
     {
       key: "system",
       state: path.length === 0 ? "here" : "above",
-      rows: [{ id: null, name: systemName, changed: model.layers.some(layerChanged) }],
+      rows: [{ id: null, name: systemName, changed: model.layers.some(layerChanged), also: alsoTotal }],
       pathId: null
     }
   ];
@@ -445,14 +454,14 @@ function stairLevels(
     levels.push({
       key: parent?.id ?? "root",
       state: i === path.length - 1 ? "here" : "above",
-      rows: (parent ? parent.children : model.layers).map(toStairRow),
+      rows: (parent ? parent.children : model.layers).map(row),
       pathId: id
     });
   });
   const hereId = path[path.length - 1];
   const below = hereId ? index.byId.get(hereId)!.children : model.layers;
   if (below.length > 0) {
-    levels.push({ key: hereId ?? "root", state: "ahead", rows: below.map(toStairRow) });
+    levels.push({ key: hereId ?? "root", state: "ahead", rows: below.map(row) });
   }
   return levels;
 }
@@ -486,6 +495,17 @@ function StairRowButton({
       onClick={() => onGoTo(row.id)}
     >
       <OneLine className="fl-stair-row-name" text={row.name} />
+      {row.also > 0 && (
+        <span
+          className="fl-stair-also-dot"
+          data-testid="stair-also-dot"
+          role="img"
+          aria-label={t("design.also.cardDot", { count: row.also })}
+          title={t("design.also.cardDot", { count: row.also })}
+        >
+          {row.also}
+        </span>
+      )}
       {row.changed && (
         <span
           className="fl-stair-change-dot"
@@ -604,7 +624,7 @@ function LayerStaircase({
   const { model, focusPath, onGoTo } = architecture;
   const t = useT();
   const index = useMemo(() => indexArchitecture(model.layers), [model]);
-  const levels = stairLevels(systemName, model, focusPath, index);
+  const levels = stairLevels(systemName, model, focusPath, index, architecture.alsoAffected);
   const pathKey = focusPath.join("/");
   const [folds, setFolds] = useState<{ path: string; open: Record<string, boolean> }>({
     path: pathKey,
@@ -680,6 +700,8 @@ export function StrataNavigator({
   const panelRef = useRef<HTMLDivElement | null>(null);
   const isEmpty =
     !waitingForMap && (architecture ? architecture.model.layers.length === 0 : scenarios.length === 0);
+  // Parts elsewhere the draft also needs, said on the pill as well as on the levels inside.
+  const alsoTotal = architecture?.alsoAffected?.length ?? 0;
 
   // An empty map has nothing to explore: the outline opens by itself to say why and offer a way out.
   useEffect(() => {
@@ -861,7 +883,11 @@ export function StrataNavigator({
         data-testid="layers-button"
         onClick={() => setIsExpanded((open) => !open)}
         aria-expanded={isExpanded}
-        aria-label={t("navigator.whereYouAreLabel", { path: pillPath })}
+        aria-label={
+          alsoTotal > 0
+            ? `${t("navigator.whereYouAreLabel", { path: pillPath })}. ${t("design.also.cardDot", { count: alsoTotal })}`
+            : t("navigator.whereYouAreLabel", { path: pillPath })
+        }
       >
         <MiniGlassStairs
           activeDepth={Math.min(pillDepth, 3) as StrataDepthLevel}
@@ -879,6 +905,11 @@ export function StrataNavigator({
                 {t("navigator.whereYouAre")}
               </span>
             </span>
+            {alsoTotal > 0 && (
+              <span className="fl-strata-also-dot" data-testid="where-also-dot" title={t("design.also.cardDot", { count: alsoTotal })}>
+                {alsoTotal}
+              </span>
+            )}
             {roughMap && (
               <span
                 className="fl-strata-rough-tag"
