@@ -63,11 +63,9 @@
       rgba(255, 255, 255, 0.04) 18%,
       rgba(255, 255, 255, 0) 34%
     ),
-    repeating-linear-gradient(
-      135deg,
-      rgba(255, 255, 255, 0.035) 0 1px,
-      rgba(255, 255, 255, 0) 1px 7px
-    ),
+    /* The grain as a small tile: a repeating gradient is worked out pixel by pixel over the whole
+       pane, which software rendering (CI, many laptops) pays for on every toggle. */
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Cpath d='M-1 1l2-2M0 10L10 0M9 11l2-2' stroke='%23fff' stroke-opacity='.035'/%3E%3C/svg%3E") 0 0 / 10px 10px repeat,
     linear-gradient(
       160deg,
       rgba(var(--sheet-rgb), 0.16) 0%,
@@ -288,12 +286,14 @@
 }
 
 /*
- * Fade onto the map, and away when switched off. Only opacity moves, on a layer of its own for
- * just that long (will-change while the class is on; the sheet drops it once it has landed): a
- * sheet that moved or sat on the map's own layer repainted the whole map under it on every frame,
- * which software compositing (CI, many laptops) cannot keep up with.
+ * Fade onto the map, and away when switched off. Only opacity moves, and every sheet keeps a
+ * layer of its own from the moment it appears until it is gone (will-change: opacity never fixes
+ * the scale it is drawn at, so it still zooms crisp): a sheet that moved, or joined or left the
+ * map's own layer, repainted the whole map under it, which software compositing (CI, many
+ * laptops) cannot keep up with.
  */
 .fl-layer-sheet.is-landing,
+.fl-layer-sheet.is-landed,
 .fl-layer-sheet.is-leaving {
   will-change: opacity;
 }
