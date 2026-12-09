@@ -71,6 +71,8 @@ const MAP_NODE_QUERY = SELECTORS.node.join(", ");
 interface FrameSample {
   phase: string;
   delta: number;
+  /** When the frame ended (performance.now()), to place drops against the input that caused them. */
+  at: number;
 }
 
 interface LongTaskSample {
@@ -82,6 +84,8 @@ interface LongTaskSample {
 interface PerfState {
   phase: string | null;
   frames: FrameSample[];
+  /** When each input of a phase that reports them was given (performance.now()). */
+  inputs: Array<{ phase: string; at: number }>;
   longTasks: LongTaskSample[];
   firstMapAt: number | null;
 }
@@ -153,7 +157,7 @@ const ONLY_TARGETS = process.env.PERF_TARGETS
   : null;
 
 function installPerfRecorder(mapNodeQuery: string): void {
-  const state: PerfState = { phase: null, frames: [], longTasks: [], firstMapAt: null };
+  const state: PerfState = { phase: null, frames: [], inputs: [], longTasks: [], firstMapAt: null };
   (window as unknown as { __perf: PerfState }).__perf = state;
 
   try {
@@ -190,7 +194,7 @@ function installPerfRecorder(mapNodeQuery: string): void {
       state.firstMapAt = now;
     }
     if (state.phase !== null && last > 0) {
-      state.frames.push({ phase: state.phase, delta: now - last });
+      state.frames.push({ phase: state.phase, delta: now - last, at: now });
     }
     last = now;
     requestAnimationFrame(tick);
@@ -723,9 +727,16 @@ const INTERACTIONS: Interaction[] = [
         })
       );
       await measure(async () => {
+        const noteInput = () =>
+          page.evaluate(() => {
+            const perf = (window as unknown as { __perf: PerfState }).__perf;
+            perf.inputs.push({ phase: "layer-toggle", at: performance.now() });
+          });
         for (const toggle of toggles) {
+          await noteInput();
           await page.mouse.click(toggle.x, toggle.y);
           await page.waitForTimeout(250);
+          await noteInput();
           await page.mouse.click(toggle.x, toggle.y);
           await page.waitForTimeout(250);
         }
@@ -947,7 +958,23 @@ async function measureRun(page: Page, url: string, run: number): Promise<RunResu
   });
   const { skipped } = await runInteractions(page);
   const state = await page.evaluate(() => (window as unknown as { __perf: PerfState }).__perf);
+  logDropsPerInput(run, state);
   return summarize(run, firstMapMs, state, skipped);
+}
+
+/** Dropped frames after each input of a phase that notes its inputs: do they gather on the first ones? */
+function logDropsPerInput(run: number, state: PerfState): void {
+  const phases = new Set(state.inputs.map((i) => i.phase));
+  for (const phase of phases) {
+    const inputs = state.inputs.filter((i) => i.phase === phase).map((i) => i.at);
+    const frames = state.frames.filter((f) => f.phase === phase);
+    const drops = inputs.map((at, i) => {
+      const until = inputs[i + 1] ?? Number.POSITIVE_INFINITY;
+      return frames.filter((f) => f.at > at && f.at <= until && f.delta > FRAME_BUDGET_MS * 1.5).length;
+    });
+    const before = frames.filter((f) => f.at <= (inputs[0] ?? 0) && f.delta > FRAME_BUDGET_MS * 1.5).length;
+    console.log(`  run ${run} ${phase} dropped frames before the first input: ${before}; after each input: [${drops.join(", ")}]`);
+  }
 }
 
 // ---------- Chrome trace analysis: top stacks inside long tasks ----------
